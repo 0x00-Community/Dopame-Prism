@@ -1,7 +1,8 @@
 import { applyViewRotation } from '../../model/viewXf.ts'
 import { useEffect, useRef, useState } from 'react'
 import { viewport } from '../../actions/index.ts'
-import { clipHole, removeDilation, removeHole, strokeCloses, type Hole } from '../../paint/removeHole.ts'
+import { clipHoleSteps, removeDilation, removeHoleSteps, strokeCloses, type Hole, type HoleClip, type HoleStroke, type Steps } from '../../paint/removeHole.ts'
+import { runSliced, type SliceRun } from '../../platform/slices.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 
 const STROKE = 'rgb(255, 48, 160)'
@@ -12,24 +13,43 @@ interface Painted {
   readonly generation: number
   readonly hole: Hole | null
   readonly image: HTMLCanvasElement | null
-  readonly at: number
-  readonly cost: number
 }
 
-function paintHole(hole: Hole): HTMLCanvasElement | null {
+interface Job {
+  readonly version: number
+  readonly generation: number
+  run: SliceRun | null
+}
+
+const BAND = 1 << 18
+
+function* paintHole(hole: Hole): Steps<HTMLCanvasElement | null> {
   const image = document.createElement('canvas')
   image.width = hole.w
   image.height = hole.h
   const ctx = image.getContext('2d')
   if (!ctx) return null
-  const data = ctx.createImageData(hole.w, hole.h)
-  const px = new Uint32Array(data.data.buffer)
-  for (let i = 0; i < hole.mask.length; i++) {
-    const a = hole.mask[i]!
-    if (a) px[i] = a === 255 ? FILL : ((a << 24) | (FILL & 0xffffff)) >>> 0
+  const rows = Math.max(1, Math.floor(BAND / hole.w))
+  for (let y0 = 0; y0 < hole.h; y0 += rows) {
+    const n = Math.min(rows, hole.h - y0)
+    const data = ctx.createImageData(hole.w, n)
+    const px = new Uint32Array(data.data.buffer)
+    const base = y0 * hole.w
+    for (let i = 0; i < n * hole.w; i++) {
+      const a = hole.mask[base + i]!
+      if (a) px[i] = a === 255 ? FILL : ((a << 24) | (FILL & 0xffffff)) >>> 0
+    }
+    ctx.putImageData(data, 0, y0)
+    yield
   }
-  ctx.putImageData(data, 0, 0)
   return image
+}
+
+function* holeImage(strokes: readonly HoleStroke[], width: number, height: number, selection: HoleClip | null): Steps<{ hole: Hole | null; image: HTMLCanvasElement | null }> {
+  const hole = yield* removeHoleSteps(strokes, width, height)
+  const clipped = hole ? yield* clipHoleSteps(hole, selection) : null
+  const image = clipped && clipped.area > 0 ? yield* paintHole(clipped) : null
+  return { hole: clipped, image }
 }
 
 export function RemoveStrokesOverlay() {
@@ -37,39 +57,47 @@ export function RemoveStrokesOverlay() {
   const draft = useApp((s) => s.removeDraft)
   const ref = useRef<HTMLCanvasElement>(null)
   const painted = useRef<Painted | null>(null)
+  const job = useRef<Job | null>(null)
   const [, setTick] = useState(0)
+  useEffect(
+    () => () => {
+      job.current?.run?.cancel()
+      job.current = null
+    },
+    [],
+  )
   useEffect(() => {
     const canvas = ref.current
     if (!canvas || !doc || !draft) {
       painted.current = null
+      job.current?.run?.cancel()
+      job.current = null
       return
     }
     const generation = doc.mask?.generation ?? -1
-    const last = painted.current
-    const now = performance.now()
-    const stale = !last || last.version !== draft.version || last.generation !== generation
-    let retry: ReturnType<typeof setTimeout> | null = null
-    if (stale) {
-      const wait = last && draft.live ? last.at + last.cost * 3 - now : 0
-      if (wait <= 0) {
-        const hole = removeHole(draft.strokes, doc.snapshot.width, doc.snapshot.height)
-        const clipped = hole ? clipHole(hole, doc.mask) : null
-        const image = clipped && clipped.area > 0 ? paintHole(clipped) : null
-        painted.current = { version: draft.version, generation, hole: clipped, image, at: now, cost: performance.now() - now }
-      } else {
-        retry = setTimeout(() => setTick((t) => t + 1), wait)
-      }
+    const current = (p: { version: number; generation: number } | null) => p !== null && p.version === draft.version && p.generation === generation
+    const running = job.current
+    if (running && !current(running) && (!draft.live || running.generation !== generation)) {
+      running.run?.cancel()
+      job.current = null
+    }
+    if (!current(painted.current) && !job.current) {
+      const strokes = draft.strokes.map((s) => ({ size: s.size, dabs: s.dabs.slice() }))
+      const entry: Job = { version: draft.version, generation, run: null }
+      job.current = entry
+      entry.run = runSliced(holeImage(strokes, doc.snapshot.width, doc.snapshot.height, doc.mask), (out) => {
+        if (job.current === entry) job.current = null
+        painted.current = { version: entry.version, generation: entry.generation, ...out }
+        setTick((t) => t + 1)
+      })
     }
     const dpr = viewport.dpr
     const w = Math.round(viewport.width * dpr)
     const h = Math.round(viewport.height * dpr)
     if (canvas.width !== w) canvas.width = w
     if (canvas.height !== h) canvas.height = h
-    const cleanup = () => {
-      if (retry) clearTimeout(retry)
-    }
     const ctx = canvas.getContext('2d')
-    if (!ctx) return cleanup
+    if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
     applyViewRotation(ctx, doc.view, w, h)
@@ -104,7 +132,6 @@ export function RemoveStrokesOverlay() {
         ctx.stroke()
       }
     }
-    return cleanup
   })
   if (!doc || !draft) return null
   return <canvas ref={ref} className="transform-overlay remove-overlay" />

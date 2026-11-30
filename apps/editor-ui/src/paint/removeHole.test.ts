@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, test } from 'node:test'
-import { clipHole, removeDilation, removeHole, strokeCloses, type HoleStroke } from './removeHole.ts'
+import { clipHole, clipHoleSteps, removeDilation, removeHole, removeHoleSteps, strokeCloses, type HoleStroke, type Steps } from './removeHole.ts'
 
 interface FixtureCase {
   readonly name: string
@@ -61,5 +61,28 @@ describe('removeHole rules', () => {
 
   test('strokes outside the canvas give no hole', () => {
     assert.equal(removeHole([{ size: 10, dabs: [-100, -100, -60, -100] }], 50, 50), null)
+  })
+
+  test('the sliced steps give the same hole as one call and yield on a large stroke', () => {
+    const dabs: number[] = []
+    for (let i = 0; i <= 400; i++) dabs.push(4 + i * 4, 800 + Math.round(500 * Math.sin(i / 40)))
+    const strokes = [{ size: 30, dabs }, { size: 12, dabs: [100, 100, 600, 120, 620, 700, 90, 690, 110, 110] }]
+    const drain = <T>(steps: Steps<T>): { value: T; yields: number } => {
+      let yields = 0
+      for (;;) {
+        const r = steps.next()
+        if (r.done) return { value: r.value, yields }
+        yields++
+      }
+    }
+    const whole = removeHole(strokes, 1700, 1400)!
+    const sliced = drain(removeHoleSteps(strokes, 1700, 1400))
+    assert.ok(sliced.yields > 10)
+    assert.deepEqual(sliced.value, whole)
+    const bytes = new Uint8Array(900 * 1400).fill(200)
+    const selection = { rect: { x: 0, y: 0, w: 900, h: 1400 }, bytes }
+    const clipped = drain(clipHoleSteps(whole, selection))
+    assert.ok(clipped.yields > 0)
+    assert.deepEqual(clipped.value, clipHole(whole, selection))
   })
 })

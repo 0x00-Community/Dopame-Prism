@@ -19,7 +19,17 @@ interface Box {
   h: number
 }
 
+export type Steps<T> = Generator<void, T, void>
+
+const STEP = 1 << 16
 const f = Math.fround
+
+export function finish<T>(steps: Steps<T>): T {
+  for (;;) {
+    const r = steps.next()
+    if (r.done) return r.value
+  }
+}
 const TENTH = f(0.1)
 const FIFTH = f(0.2)
 
@@ -66,6 +76,10 @@ export function strokeCloses(stroke: HoleStroke): boolean {
 }
 
 export function removeHole(strokes: readonly HoleStroke[], canvasW: number, canvasH: number): Hole | null {
+  return finish(removeHoleSteps(strokes, canvasW, canvasH))
+}
+
+export function* removeHoleSteps(strokes: readonly HoleStroke[], canvasW: number, canvasH: number): Steps<Hole | null> {
   const segs: number[] = []
   let bounds: Box = { x: 0, y: 0, w: 0, h: 0 }
   for (const s of strokes) {
@@ -95,6 +109,7 @@ export function removeHole(strokes: readonly HoleStroke[], canvasW: number, canv
   const box = intersect(bounds, { x: 0, y: 0, w: canvasW, h: canvasH })
   if (box.w <= 0 || box.h <= 0) return null
   const out = new Uint8Array(box.w * box.h)
+  let work = 0
   for (let k = 0; k < segs.length; k += 5) {
     const x0 = segs[k]!
     const y0 = segs[k + 1]!
@@ -126,13 +141,25 @@ export function removeHole(strokes: readonly HoleStroke[], canvasW: number, canv
         const oy = f(py - f(t * dy))
         if (f(f(ox * ox) + f(oy * oy)) <= r2) out[row + x] = 255
       }
+      work += sb.w
+      if (work >= STEP) {
+        work = 0
+        yield
+      }
     }
   }
-  const outside = floodFromBorder(out, box.w, box.h)
+  const outside = yield* floodFromBorder(out, box.w, box.h)
   let area = 0
-  for (let i = 0; i < out.length; i++) {
-    if (outside[i] === 0) out[i] = 255
-    if (out[i] === 255) area++
+  for (let y = 0; y < box.h; y++) {
+    for (let i = y * box.w; i < (y + 1) * box.w; i++) {
+      if (outside[i] === 0) out[i] = 255
+      if (out[i] === 255) area++
+    }
+    work += box.w
+    if (work >= STEP) {
+      work = 0
+      yield
+    }
   }
   return { ...box, mask: out, area }
 }
@@ -143,11 +170,21 @@ export interface HoleClip {
 }
 
 export function clipHole(hole: Hole, selection: HoleClip | null): Hole {
+  return finish(clipHoleSteps(hole, selection))
+}
+
+export function* clipHoleSteps(hole: Hole, selection: HoleClip | null): Steps<Hole> {
   if (!selection) return hole
   const s = selection.rect
   const mask = new Uint8Array(hole.mask.length)
   let area = 0
+  let work = 0
   for (let y = 0; y < hole.h; y++) {
+    work += hole.w
+    if (work >= STEP) {
+      work = 0
+      yield
+    }
     const sy = hole.y + y - s.y
     if (sy < 0 || sy >= s.h) continue
     for (let x = 0; x < hole.w; x++) {
@@ -162,7 +199,7 @@ export function clipHole(hole: Hole, selection: HoleClip | null): Hole {
   return { ...hole, mask, area }
 }
 
-function floodFromBorder(wall: Uint8Array, w: number, h: number): Uint8Array {
+function* floodFromBorder(wall: Uint8Array, w: number, h: number): Steps<Uint8Array> {
   const outside = new Uint8Array(wall.length)
   const open = (i: number) => wall[i] === 0 && outside[i] === 0
   const stack: number[] = []
@@ -176,7 +213,12 @@ function floodFromBorder(wall: Uint8Array, w: number, h: number): Uint8Array {
       inRun = free
     }
   }
+  let work = 0
   while (stack.length > 0) {
+    if (work >= STEP) {
+      work = 0
+      yield
+    }
     const i = stack.pop()!
     if (!open(i)) continue
     const y = Math.floor(i / w)
@@ -186,6 +228,7 @@ function floodFromBorder(wall: Uint8Array, w: number, h: number): Uint8Array {
     while (l > 0 && open(row + l - 1)) l--
     while (r + 1 < w && open(row + r + 1)) r++
     outside.fill(1, row + l, row + r + 1)
+    work += 3 * (r - l + 1)
     if (y > 0) scan(row - w, l, r)
     if (y + 1 < h) scan(row + w, l, r)
   }
