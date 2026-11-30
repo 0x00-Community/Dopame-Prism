@@ -376,8 +376,16 @@ export function SelectAndMaskDialog() {
   }, [radius, smartRadius, smooth, feather, contrast, shift, strokes, showEdge, showOriginal])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof HTMLElement && e.target.closest('input, textarea'))) return
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return
       const k = e.key.toLowerCase()
+      if ((e.metaKey || e.ctrlKey) && k === 'z' && !e.shiftKey && !e.altKey) {
+        if (actions.undoSelectMaskStroke()) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+        return
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return
       const pick = REFINE_VIEWS.find((v) => v.label.endsWith(`(${k.toUpperCase()})`))
       if (pick) setView(pick.id)
       else if (k === 'f') setView(REFINE_VIEWS[(REFINE_VIEWS.findIndex((v) => v.id === view) + 1) % REFINE_VIEWS.length]!.id)

@@ -469,8 +469,10 @@ RefineOutput refine_selection_tiles(const Mask &selection, const RefineParams &p
     const std::size_t n = static_cast<std::size_t>(w) * h;
     std::vector<std::uint8_t> m(n);
     read_mask_region(selection, e, m.data());
+    std::vector<std::uint8_t> before;
     std::vector<float> cov;
     std::vector<float> refine_cov;
+    std::vector<std::uint8_t> painted;
     for (const StrokeBox &b : strokes) {
       if (intersect(b.box, e).empty()) {
         continue;
@@ -482,12 +484,17 @@ RefineOutput refine_selection_tiles(const Mask &selection, const RefineParams &p
         stamp_stroke(b, e, refine_cov.data());
         continue;
       }
+      if (before.empty()) {
+        before = m;
+        painted.assign(n, 0);
+      }
       cov.assign(n, 0.0f);
       stamp_stroke(b, e, cov.data());
       const bool add = b.stroke->kind == RefineStrokeKind::Add;
       for (std::size_t i = 0; i < n; ++i) {
         const int c = static_cast<int>(std::lround(cov[i] * 255.0f));
         m[i] = static_cast<std::uint8_t>(add ? std::max<int>(m[i], c) : std::min<int>(m[i], 255 - c));
+        painted[i] = painted[i] || c > 0;
       }
     }
     std::vector<float> a(n);
@@ -498,13 +505,16 @@ RefineOutput refine_selection_tiles(const Mask &selection, const RefineParams &p
     std::vector<std::uint8_t> known;
     if (plan.matting) {
       std::vector<float> inside(n);
+      std::vector<float> edge_of(n);
       for (std::size_t i = 0; i < n; ++i) {
         inside[i] = m[i] >= 128 ? 1.0f : 0.0f;
+        edge_of[i] = (before.empty() ? m[i] : before[i]) >= 128 ? 1.0f : 0.0f;
       }
-      const std::vector<float> near = R > 0 ? box_mean(inside, w, h, R) : inside;
+      const std::vector<float> near = R > 0 ? box_mean(edge_of, w, h, R) : edge_of;
       bool any = false;
       for (std::size_t i = 0; i < n; ++i) {
-        const bool b = (R > 0 && near[i] > 0.0f && near[i] < 1.0f) || (!refine_cov.empty() && refine_cov[i] >= 0.5f);
+        const bool b = ((R > 0 && near[i] > 0.0f && near[i] < 1.0f) || (!refine_cov.empty() && refine_cov[i] >= 0.5f)) &&
+                       (painted.empty() || !painted[i]);
         in_band[i] = b ? 1 : 0;
         any = any || b;
       }
