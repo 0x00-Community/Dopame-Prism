@@ -3,6 +3,7 @@
 #include "editor/base/endian.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_layers.hpp"
+#include "editor/document/psd_smart.hpp"
 #include "editor/document/style_args.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/selection.hpp"
@@ -347,6 +348,7 @@ int keep_blocks(Layer &layer, const PsdLayer &l, const std::set<std::string> &mo
   }
   kept->layer_id = layer.id;
   kept->generation = layer.generation;
+  kept->smart_version = layer.smart_version;
   kept->vector_mask = vector_mask_state(layer);
   kept->style = style_state(layer);
   layer.psd_kept = kept;
@@ -361,17 +363,22 @@ std::string key_list(const std::set<std::string> &keys) {
   return out;
 }
 
+bool smart_key(const std::string &key) { return key == "SoLd" || key == "SoLE" || key == "PlLd"; }
+
 struct KeptWriter {
   Report &report;
   int written = 0;
   std::set<std::string> keys;
+  std::set<std::string> smart_ids;
+  std::map<std::string, std::shared_ptr<const SmartFile>> smart_files;
 
   bool attach(PsdOutLayer &o, const Layer &layer) {
     if (!layer.psd_kept || layer.psd_kept->layer_id != layer.id) {
       return false;
     }
     const LayerKept &k = *layer.psd_kept;
-    const bool pixels = layer.generation == k.generation && vector_mask_state(layer) == k.vector_mask;
+    const bool pixels = layer.generation == k.generation && layer.smart_version == k.smart_version &&
+                        vector_mask_state(layer) == k.vector_mask;
     const bool style = style_state(layer) == k.style;
     std::set<std::string> dropped;
     bool style_kept = false;
@@ -379,13 +386,21 @@ struct KeptWriter {
       const bool ok = b.guard == KeptGuard::Free || (b.guard == KeptGuard::Pixels && pixels) ||
                       (b.guard == KeptGuard::Style && style);
       if (!ok) {
-        dropped.insert(b.key);
+        if (!(layer.smart && smart_key(b.key))) {
+          dropped.insert(b.key);
+        }
         continue;
       }
       o.kept.push_back({b.key, *b.data});
       keys.insert(b.key);
       ++written;
       style_kept = style_kept || b.guard == KeptGuard::Style;
+      if (smart_key(b.key)) {
+        const std::string id = psd_smart_id(b.key, *b.data);
+        if (!id.empty()) {
+          smart_ids.insert(id);
+        }
+      }
     }
     if (!dropped.empty()) {
       report.degraded("layer " + quoted(layer.name) + ": Photoshop data not written because the layer changed since it was opened (" +
@@ -395,10 +410,25 @@ struct KeptWriter {
   }
 
   void documents(const DocState &state, std::vector<PsdResource> &resources, std::vector<PsdBlock> *globals) {
-    if (!state.psd_kept) {
+    std::vector<std::uint8_t> linked;
+    std::set<std::string> placed;
+    if (state.psd_kept) {
+      kept_documents(*state.psd_kept, state, resources, globals, linked, placed);
+    }
+    if (!globals) {
       return;
     }
-    const DocKept &k = *state.psd_kept;
+    for (const auto &entry : smart_files) {
+      const std::vector<std::uint8_t> bytes = psd_linked_entry(*entry.second);
+      append_linked_entry(linked, bytes.data(), bytes.size());
+    }
+    if (!linked.empty()) {
+      globals->push_back({"lnk2", std::move(linked)});
+    }
+  }
+
+  void kept_documents(const DocKept &k, const DocState &state, std::vector<PsdResource> &resources,
+                      std::vector<PsdBlock> *globals, std::vector<std::uint8_t> &linked, std::set<std::string> &placed) {
     const bool resized = k.width != state.width || k.height != state.height;
     std::set<std::string> dropped;
     for (const KeptBlock &r : k.resources) {
@@ -412,7 +442,26 @@ struct KeptWriter {
     const bool type = keys.count("TySh") != 0 || keys.count("tySh") != 0;
     const bool smart = keys.count("SoLd") != 0 || keys.count("PlLd") != 0 || keys.count("SoLE") != 0;
     for (const KeptBlock &g : k.globals) {
-      if (!globals || (g.key == "Txt2" && !type) || (key_in(g.key, {"lnk2", "lnkD", "lnk3", "lnkE"}) && !smart)) {
+      if (globals && psd_linked_key(g.key) && smart_files.empty()) {
+        if (smart) {
+          globals->push_back({g.key, *g.data});
+          ++written;
+        }
+        continue;
+      }
+      if (globals && psd_linked_key(g.key)) {
+        bool used = false;
+        for (const PsdLinkedFile &f : psd_linked_files(*g.data)) {
+          if (!f.kind.empty() && smart_ids.count(f.id) != 0 && smart_files.count(f.id) == 0 &&
+              placed.insert(f.id).second) {
+            append_linked_entry(linked, g.data->data() + f.entry, f.entry_size);
+            used = true;
+          }
+        }
+        written += used ? 1 : 0;
+        continue;
+      }
+      if (!globals || (g.key == "Txt2" && !type) || (g.key == "lnkE" && !smart)) {
         continue;
       }
       globals->push_back({g.key, *g.data});
@@ -617,6 +666,15 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     import_extras(psd, state, report, pool);
     return report.json();
   }
+  std::vector<PsdLinkedFile> linked;
+  for (const PsdBlock &g : psd.globals) {
+    if (psd_linked_key(g.key) || g.key == "lnkE") {
+      const std::vector<PsdLinkedFile> files = psd_linked_files(g.data);
+      linked.insert(linked.end(), files.begin(), files.end());
+    }
+  }
+  int smart_objects = 0;
+  PsdSmartCache smart_cache;
   std::vector<std::string> open;
   int pixel_layers = 0;
   int adjustments = 0;
@@ -734,8 +792,13 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (has_block(l, {"TySh", "tySh"})) {
       report.degraded("type layer " + name + " imported as pixels");
     }
-    if (has_block(l, {"SoLd", "PlLd", "SoLE"})) {
-      report.degraded("smart object " + name + " imported as pixels");
+    const PsdSmartImport smart = smart_from_psd(l, linked, smart_cache, pool);
+    if (smart.smart) {
+      layer.smart = smart.smart;
+      ++layer.smart_version;
+      ++smart_objects;
+    } else if (smart.found) {
+      report.degraded("smart object " + name + " imported as pixels (" + smart.why + ")");
     }
     const PsdFillImport fill = fill_from_psd(l.kept);
     if (fill.found && fill.ok) {
@@ -804,6 +867,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   if (groups > 0) {
     report.preserved(std::to_string(groups) + " layer groups");
   }
+  if (smart_objects > 0) {
+    report.preserved(std::to_string(smart_objects) + " smart objects with their embedded contents and transforms");
+  }
   if (kept_blocks > 0) {
     report.preserved(std::to_string(kept_blocks) +
                      " layer data blocks the editor does not model, written back on PSD export while their layers are unchanged");
@@ -848,7 +914,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       resources.push_back(
           {static_cast<std::uint16_t>(2000 + i), p.name, path_records(p.subpaths, state.width, state.height)});
     }
-    KeptWriter flat_kept{report, 0, {}};
+    KeptWriter flat_kept{report, 0, {}, {}, {}};
     flat_kept.documents(state, resources, nullptr);
     std::vector<std::array<std::uint8_t, 3>> palette(state.palette.begin(), state.palette.end());
     const int w = state.width;
@@ -887,7 +953,8 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   int fill_layers = 0;
   int styled_layers = 0;
   int vector_masks = 0;
-  KeptWriter kept{report, 0, {}};
+  int smart_layers = 0;
+  KeptWriter kept{report, 0, {}, {}, {}};
   auto attach_mask = [&](PsdOutLayer &o, const Layer &layer) {
     if (layer.vmask) {
       o.blocks.push_back({"vmsk", vector_mask_block(*layer.vmask, state.width, state.height)});
@@ -1047,7 +1114,19 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       report.degraded("shape layer " + quoted(layer.name) + " saved as pixels");
     }
     if (layer.smart) {
-      report.degraded("smart object " + quoted(layer.name) + " saved as pixels");
+      const bool original = std::any_of(o.kept.begin(), o.kept.end(), [](const PsdBlock &b) { return smart_key(b.key); });
+      if (!original) {
+        std::shared_ptr<const SmartFile> file = smart_file_for(*layer.smart, layer.name, pool);
+        const std::vector<PsdBlock> blocks = smart_to_psd(*layer.smart, *file, layer.id);
+        o.blocks.insert(o.blocks.end(), blocks.begin(), blocks.end());
+        kept.smart_files.emplace(file->id, file);
+      }
+      if (std::any_of(layer.smart->filters.begin(), layer.smart->filters.end(),
+                      [](const SmartFilter &f) { return f.enabled; })) {
+        report.degraded("smart object " + quoted(layer.name) +
+                        ": smart filters saved only in its pixels (Photoshop re-renders it without them)");
+      }
+      ++smart_layers;
     }
     if (layer.fill_layer && layer.fill_layer->kind == FillLayerKind::Pattern) {
       report.degraded("pattern fill layer " + quoted(layer.name) + " saved as pixels");
@@ -1125,6 +1204,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   }
   if (styled_layers > 0) {
     report.preserved(std::to_string(styled_layers) + " layer styles");
+  }
+  if (smart_layers > 0) {
+    report.preserved(std::to_string(smart_layers) + " smart objects with their embedded contents and transforms");
   }
   if (state.paths.size() > 0) {
     report.preserved(std::to_string(std::min<std::size_t>(state.paths.size(), 998)) + " paths");

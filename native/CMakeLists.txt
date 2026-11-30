@@ -147,6 +147,7 @@ add_library(editor_document STATIC
   src/document/path.cpp
   src/document/psd_document.cpp
   src/document/psd_kept.cpp
+  src/document/psd_smart.cpp
   src/document/psd_layers.cpp
   src/document/read_cache.cpp
   src/document/recovery.cpp
@@ -232,6 +233,7 @@ add_executable(editor_tests
   tests/document/test_psd_layers.cpp
   tests/document/test_psd_masks.cpp
   tests/document/test_psd_kept.cpp
+  tests/document/test_psd_smart.cpp
   tests/document/test_recovery.cpp
   tests/document/test_adjust_layers.cpp
   tests/document/test_styles.cpp

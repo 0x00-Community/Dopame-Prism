@@ -118,6 +118,7 @@ void op_smart_replace(OpContext &c, const Json &op, const Json &args) {
   Raster source(w, h);
   write_pixels(source, 0, 0, slice.data, w, h, static_cast<std::size_t>(w) * 4, c.pool);
   next->source = std::move(source);
+  next->file.reset();
   render_smart_layer(c, idx, std::move(next));
 }
 

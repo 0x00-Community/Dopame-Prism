@@ -171,6 +171,9 @@ std::vector<PackBlob> Kernel::collect_blobs(const DocState &from, const DocState
     if (l.psd_kept) {
       add_kept(l.psd_kept->blocks);
     }
+    if (l.smart && l.smart->file && l.smart->file->data) {
+      add(PackKind::Blob, l.smart->file->digest, l.smart->file->data->data(), l.smart->file->data->size());
+    }
   }
   if (to.psd_kept) {
     add_kept(to.psd_kept->resources);

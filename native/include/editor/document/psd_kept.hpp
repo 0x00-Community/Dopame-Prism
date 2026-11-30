@@ -27,6 +27,7 @@ struct KeptBlock {
 struct LayerKept {
   std::string layer_id;
   std::uint64_t generation = 0;
+  std::uint64_t smart_version = 0;
   Json vector_mask;
   Json style;
   std::vector<KeptBlock> blocks;

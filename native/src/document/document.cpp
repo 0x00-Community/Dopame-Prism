@@ -544,6 +544,13 @@ Json layer_json(const DocState &state, std::size_t i) {
              {"matrix", std::vector<double>(std::begin(layer.smart->matrix.m), std::end(layer.smart->matrix.m))},
              {"version", layer.smart_version},
              {"filters", std::move(filters)}};
+    if (const SmartFile *f = layer.smart->file.get()) {
+      out["smart"]["file"] = Json{{"id", f->id},
+                                  {"name", f->name},
+                                  {"type", f->type},
+                                  {"sha256", to_hex(f->digest)},
+                                  {"size", f->data ? f->data->size() : 0}};
+    }
   }
   if (layer.style) {
     out["style"] = style_json(*layer.style);

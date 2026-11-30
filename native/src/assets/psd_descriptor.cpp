@@ -40,6 +40,25 @@ Descriptor read_value(ByteReader &in, const std::string &type, int depth) {
   if (type == "Objc" || type == "GlbO") {
     return read_body(in, depth + 1);
   }
+  if (type == "ObAr") {
+    const std::uint32_t items = in.u32();
+    Descriptor d = read_body(in, depth + 1);
+    d["_objarray"] = items;
+    return d;
+  }
+  if (type == "UnFl") {
+    const std::string unit = in.raw(4);
+    const std::uint32_t n = in.u32();
+    if (n > (1u << 20)) {
+      throw std::runtime_error("descriptor unit list too long");
+    }
+    in.need(std::size_t{n} * 8);
+    Descriptor values = Descriptor::array();
+    for (std::uint32_t i = 0; i < n; ++i) {
+      values.push_back(in.f64());
+    }
+    return Descriptor{{"_unitfloats", unit}, {"_values", std::move(values)}};
+  }
   if (type == "VlLs") {
     const std::uint32_t n = in.u32();
     Descriptor list = Descriptor::array();
@@ -124,7 +143,18 @@ void put_unicode(Writer &out, const std::string &s) {
 void write_body(Writer &out, const Descriptor &d);
 
 void write_value(Writer &out, const Descriptor &v) {
-  if (v.is_object() && v.contains("_class")) {
+  if (v.is_object() && v.contains("_objarray")) {
+    out.raw("ObAr");
+    out.u32(v["_objarray"].get<std::uint32_t>());
+    write_body(out, v);
+  } else if (v.is_object() && v.contains("_unitfloats")) {
+    out.raw("UnFl");
+    out.raw(v["_unitfloats"].get<std::string>());
+    out.u32(static_cast<std::uint32_t>(v["_values"].size()));
+    for (const Descriptor &x : v["_values"]) {
+      out.f64(x.get<double>());
+    }
+  } else if (v.is_object() && v.contains("_class")) {
     out.raw("Objc");
     write_body(out, v);
   } else if (v.is_object() && v.contains("_enum")) {
