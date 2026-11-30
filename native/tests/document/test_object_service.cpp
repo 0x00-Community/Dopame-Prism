@@ -61,7 +61,7 @@ TEST(object_selection_ops_select_one_object_per_history_step) {
   Call blank = env.commit(doc, 4, {op_of("layer.create", {{"name", "Empty"}}, "")});
   REQUIRE(blank.ok());
   const std::string empty = blank.result()["affected"]["created"][0];
-  Call none = env.commit(doc, 5, {op_of("selection.object", box, empty)});
+  Call none = env.validate(doc, 5, {op_of("selection.object", box, empty)});
   REQUIRE(none.ok());
-  CHECK(!none.result()["warnings"].empty());
+  CHECK_EQ(none.result()["warnings"].size(), static_cast<std::size_t>(1));
 }

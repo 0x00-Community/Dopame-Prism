@@ -26,7 +26,7 @@ import { BrushPicker } from './brushPicker.tsx'
 import { ToolPresetPicker } from '../panels/toolPresets.tsx'
 import { RulerOptions } from './rulerOptions.tsx'
 import { GradientPicker } from './gradientPicker.tsx'
-import { SelectionModes } from './selectionModes.tsx'
+import { SelectionModes, SelectSubjectButton } from './selectionModes.tsx'
 import { TypeOptions } from './typeOptions.tsx'
 import { WARP_STYLES, type WarpStyle } from '../../model/geometry/warp.ts'
 import { isBrushTool } from '../viewport/gestures/paint.ts'
@@ -97,6 +97,7 @@ export function OptionsBar() {
   const crop = useApp((s) => s.crop)
   const cropDelete = useApp((s) => s.cropDelete)
   const wand = useApp((s) => s.wand)
+  const objectSel = useApp((s) => s.objectSel)
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
   const doc = useDoc()
@@ -865,6 +866,31 @@ export function OptionsBar() {
           </button>
         </>
       ) : null}
+      {tool === 'objectSelection' ? (
+        <>
+          <SelectionModes />
+          <span className="options-divider" />
+          <Field label="Mode:">
+            <Dropdown<'rect' | 'lasso'>
+              value={objectSel.mode}
+              options={[
+                { id: 'rect', label: 'Rectangle' },
+                { id: 'lasso', label: 'Lasso' },
+              ]}
+              width={96}
+              onChange={(mode) => store.set((s) => ({ objectSel: { ...s.objectSel, mode } }))}
+            />
+          </Field>
+          <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
+          <Check label="Hard Edge" checked={objectSel.hardEdge} onChange={(v) => store.set((s) => ({ objectSel: { ...s.objectSel, hardEdge: v } }))} />
+          <Check label="Object Subtract" checked={objectSel.objectSubtract} onChange={(v) => store.set((s) => ({ objectSel: { ...s.objectSel, objectSubtract: v } }))} />
+          <span className="options-divider" />
+          <SelectSubjectButton />
+          <button className="small" disabled={!doc?.selection} onClick={() => store.set({ dialog: 'selectAndMask' })}>
+            Select and Mask…
+          </button>
+        </>
+      ) : null}
       {tool === 'quickSelection' ? (
         <>
           <SelectionModes />
@@ -875,6 +901,7 @@ export function OptionsBar() {
           <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
           <Check label="Enhance Edge" checked={wand.enhanceEdge === true} onChange={(v) => setWand({ enhanceEdge: v })} />
           <span className="options-divider" />
+          <SelectSubjectButton />
           <button className="small" disabled={!doc?.selection} onClick={() => store.set({ dialog: 'selectAndMask' })}>
             Select and Mask…
           </button>
@@ -891,6 +918,7 @@ export function OptionsBar() {
           <Check label="Contiguous" checked={wand.contiguous} onChange={(v) => setWand({ contiguous: v })} />
           <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
           <span className="options-divider" />
+          <SelectSubjectButton />
           <button className="small" disabled={!doc?.selection} onClick={() => store.set({ dialog: 'selectAndMask' })}>
             Select and Mask…
           </button>

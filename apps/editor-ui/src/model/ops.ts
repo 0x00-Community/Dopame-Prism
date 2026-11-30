@@ -293,6 +293,14 @@ export interface OpArgs {
     readonly sample: 'layer' | 'composite'
     readonly enhance_edge?: boolean
   }
+  'selection.object': {
+    readonly shape: SelectionShape
+    readonly mode: SelectionMode
+    readonly sample: 'layer' | 'composite'
+    readonly hard_edge?: boolean
+    readonly object_subtract?: boolean
+  }
+  'selection.subject': { readonly mode: SelectionMode; readonly sample: 'layer' | 'composite'; readonly hard_edge?: boolean; readonly backend?: 'classic' | 'model' }
   'selection.grow': { readonly tolerance: number; readonly similar: boolean; readonly sample: 'layer' | 'composite' }
   'pixels.background_erase': { readonly dabs: readonly number[]; readonly size: number; readonly hardness: number; readonly tolerance: number; readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly protect?: readonly number[] }
   'pixels.magic_erase': { readonly x: number; readonly y: number; readonly tolerance: number; readonly contiguous: boolean; readonly antialias: boolean; readonly opacity: number; readonly sample: 'layer' | 'composite' }
@@ -624,6 +632,8 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.clip.set': true,
   'selection.grow': true,
   'selection.quick': true,
+  'selection.object': true,
+  'selection.subject': true,
   'history.fade': true,
   'fill.pattern': true,
   'filter.liquify': true,

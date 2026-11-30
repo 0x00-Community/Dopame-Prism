@@ -11,7 +11,7 @@ import { menuCommand } from './menus.ts'
 
 export type CanvasMenuModel = readonly MenuEntry[] | 'brushPicker'
 
-const SELECT_TOOLS = new Set<ToolId>(['marquee', 'ellipse', 'rowMarquee', 'columnMarquee', 'lasso', 'polygon', 'magneticLasso', 'quickSelection', 'wand'])
+const SELECT_TOOLS = new Set<ToolId>(['marquee', 'ellipse', 'rowMarquee', 'columnMarquee', 'lasso', 'polygon', 'magneticLasso', 'objectSelection', 'quickSelection', 'wand'])
 const TONING_TOOLS = new Set<ToolId>(['backgroundEraser', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge', 'mixer'])
 const VIEW_TOOLS = new Set<ToolId>(['hand', 'zoom', 'rotateView'])
 

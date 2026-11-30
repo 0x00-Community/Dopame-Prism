@@ -596,6 +596,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         'separator',
         { label: 'Color Range…', run: () => store.set({ dialog: 'colorRange', colorSamples: [] }), disabled: !hasDoc },
         { label: 'Focus Area…', run: () => store.set({ dialog: 'focusArea' }), disabled: !hasDoc },
+        { label: 'Subject', run: () => void actions.selectSubject(), disabled: !hasDoc },
         'separator',
         {
           label: 'Modify',

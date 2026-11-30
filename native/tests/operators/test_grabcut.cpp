@@ -127,6 +127,7 @@ std::vector<double> octagon(double cx, double cy, double rx, double ry) {
 TEST(grabcut_box_selects_the_object_on_a_textured_background) {
   Scene s = textured(640, 480, 7);
   paint(s, blob(320, 240, 120, 90), {205, 80, 60}, {170, 55, 95}, true, 11);
+  paint(s, blob(185, 135, 6, 6), {205, 80, 60}, {205, 80, 60}, false, 12);
   ObjectSeed seed;
   seed.box = {170, 120, 300, 240};
   SegmentResult seg;
@@ -136,6 +137,7 @@ TEST(grabcut_box_selects_the_object_on_a_textured_background) {
   note("box 640x480", v);
   CHECK(v >= 0.95);
   CHECK(stats.iterations >= 2);
+  CHECK(full_cover(s, seg)[static_cast<std::size_t>(135) * s.w + 185] < 128);
 }
 
 TEST(grabcut_lasso_keeps_a_neighbour_outside_the_loop) {
@@ -285,4 +287,78 @@ TEST(grabcut_is_deterministic_and_misses_off_canvas_boxes) {
   off.box = {500, 400, 50, 50};
   SegmentResult none;
   CHECK(!object_select(s.reader(), s.w, s.h, off, false, pool(), none));
+}
+
+TEST(grabcut_box_holds_a_low_contrast_object) {
+  Scene s = textured(800, 600, 27);
+  paint(s, blob(250, 450, 120, 90), {175, 120, 95}, {130, 120, 140}, false, 28);
+  paint(s, blob(420, 290, 150, 120), {170, 140, 100}, {105, 125, 95}, true, 29);
+  ObjectSeed seed;
+  seed.box = {240, 140, 360, 300};
+  SegmentResult seg;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, false, pool(), seg));
+  const double v = iou(full_cover(s, seg), s.truth);
+  note("box, low contrast", v);
+  CHECK(v >= 0.85);
+}
+
+TEST(grabcut_select_subject_on_a_low_contrast_scene) {
+  Scene s = textured(900, 600, 31);
+  paint(s, blob(470, 320, 160, 170), {170, 140, 100}, {105, 125, 95}, true, 32);
+  SegmentResult seg;
+  REQUIRE(subject_select(s.reader(), s.w, s.h, SubjectBackend::Classic, nullptr, false, pool(), seg));
+  const double v = iou(full_cover(s, seg), s.truth);
+  note("subject, low contrast", v);
+  CHECK(v >= 0.8);
+}
+
+TEST(grabcut_lasso_through_an_object_stays_inside_the_loop_after_refinement) {
+  Scene s = textured(1400, 1000, 33);
+  paint(s, blob(700, 500, 330, 280), {205, 80, 60}, {170, 55, 95}, false, 34);
+  const std::vector<double> loop = {300, 150, 960, 150, 960, 850, 300, 850};
+  ObjectSeed seed;
+  seed.polygon = loop;
+  seed.box = {300, 150, 661, 701};
+  SegmentResult seg;
+  SegmentStats stats;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, false, pool(), seg, &stats));
+  CHECK(stats.step > 1);
+  const std::vector<std::uint8_t> cover = full_cover(s, seg);
+  int outside = 0;
+  int inside = 0;
+  for (int y = 0; y < s.h; ++y) {
+    for (int x = 0; x < s.w; ++x) {
+      if (cover[static_cast<std::size_t>(y) * s.w + x] >= 128) {
+        (x >= 300 && x < 960 && y >= 150 && y < 850 ? inside : outside) += 1;
+      }
+    }
+  }
+  CHECK_EQ(outside, 0);
+  CHECK(inside > 100000);
+}
+
+TEST(grabcut_select_subject_prefers_the_central_object_to_one_in_a_corner) {
+  Scene s = textured(900, 600, 35);
+  paint(s, blob(450, 300, 150, 130), {205, 80, 60}, {170, 55, 95}, true, 36);
+  paint(s, blob(150, 140, 100, 90), {230, 210, 60}, {210, 190, 40}, false, 37);
+  SegmentResult seg;
+  REQUIRE(subject_select(s.reader(), s.w, s.h, SubjectBackend::Classic, nullptr, false, pool(), seg));
+  const std::vector<std::uint8_t> cover = full_cover(s, seg);
+  const double v = iou(cover, s.truth);
+  note("subject with a corner distractor", v);
+  CHECK(v >= 0.9);
+  CHECK(cover[static_cast<std::size_t>(140) * s.w + 150] < 128);
+}
+
+TEST(grabcut_fills_a_small_background_coloured_hole_in_the_object) {
+  Scene s = textured(640, 480, 39);
+  paint(s, blob(320, 240, 130, 100), {205, 80, 60}, {170, 55, 95}, true, 40);
+  paint(s, blob(330, 230, 7, 7), {120, 135, 150}, {150, 160, 120}, false, 41);
+  ObjectSeed seed;
+  seed.box = {160, 110, 320, 260};
+  SegmentResult seg;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, true, pool(), seg));
+  const std::vector<std::uint8_t> cover = full_cover(s, seg);
+  CHECK_EQ(static_cast<int>(cover[static_cast<std::size_t>(230) * s.w + 330]), 255);
+  CHECK(iou(cover, s.truth) >= 0.97);
 }

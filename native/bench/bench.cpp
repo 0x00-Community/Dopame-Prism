@@ -15,6 +15,7 @@
 #include "editor/operators/move_pixels.hpp"
 #include "editor/operators/edge_map.hpp"
 #include "editor/operators/quick_select.hpp"
+#include "editor/operators/grabcut.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/resize.hpp"
 #include "editor/operators/retouch.hpp"
@@ -1274,6 +1275,126 @@ int quick_bench(Bench &b, int iterations, const std::string &loop, double second
     char name[160];
     std::snprintf(name, sizeof(name), "%dx%d sky stroke updates (2..40 dabs)", w, h);
     print(name, updates, updates);
+  }
+  return 0;
+}
+
+std::vector<std::uint8_t> object_scene(int w, int h) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  const double cx = w * 0.5;
+  const double cy = h * 0.55;
+  const double rx = h * 0.22;
+  const double ry = h * 0.28;
+  std::vector<std::uint8_t> noise(4096);
+  std::mt19937 rng(23);
+  for (std::uint8_t &v : noise) {
+    v = static_cast<std::uint8_t>(rng() % 41);
+  }
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const int n = noise[static_cast<std::size_t>((x * 7 + y * 13) & 4095)] - 20;
+      const double a = std::atan2(y - cy, x - cx);
+      const double r = 1.0 + 0.18 * std::sin(3.0 * a) + 0.08 * std::cos(5.0 * a);
+      const double dx = (x - cx) / rx;
+      const double dy = (y - cy) / ry;
+      int c[3];
+      if (dx * dx + dy * dy <= r * r) {
+        const bool alt = (x / 9 + y / 13) % 3 == 0;
+        c[0] = alt ? 170 : 205;
+        c[1] = alt ? 55 : 80;
+        c[2] = alt ? 95 : 60;
+      } else {
+        const bool stripe = ((x + 2 * y) / 23) % 2 == 0;
+        const bool leaf = ((x / 41) * 7 + (y / 37) * 3) % 5 == 0;
+        c[0] = leaf ? 70 : stripe ? 150 : 120;
+        c[1] = leaf ? 120 : stripe ? 160 : 135;
+        c[2] = leaf ? 60 : stripe ? 120 : 150;
+      }
+      for (int k = 0; k < 3; ++k) {
+        p[k] = static_cast<std::uint8_t>(std::clamp(c[k] + n, 0, 255));
+      }
+      p[3] = 255;
+    }
+  }
+  return px;
+}
+
+int object_bench(Bench &b, int iterations, const std::string &loop, double seconds) {
+  for (const auto &dim : std::vector<std::pair<int, int>>{{3840, 2160}, {6000, 4000}}) {
+    const int w = dim.first;
+    const int h = dim.second;
+    if (!loop.empty() && w != 6000) {
+      continue;
+    }
+    Raster layer(w, h);
+    std::vector<std::uint8_t> px = object_scene(w, h);
+    write_pixels(layer, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
+    std::vector<std::uint8_t>().swap(px);
+    RgbaReader read = [&](const IRect &r, std::uint8_t *dst, std::size_t stride) {
+      read_pixels(layer, r, dst, stride, b.pool);
+    };
+    ObjectSeed box;
+    box.box = {static_cast<int>(w * 0.5 - h * 0.3), static_cast<int>(h * 0.55 - h * 0.36), static_cast<int>(h * 0.6),
+               static_cast<int>(h * 0.72)};
+    ObjectSeed lasso;
+    for (int k = 0; k < 16; ++k) {
+      const double a = k * 3.14159265358979 / 8.0;
+      lasso.polygon.push_back(w * 0.5 + h * 0.3 * std::cos(a));
+      lasso.polygon.push_back(h * 0.55 + h * 0.36 * std::sin(a));
+    }
+    lasso.box = {static_cast<int>(w * 0.5 - h * 0.3), static_cast<int>(h * 0.55 - h * 0.36), static_cast<int>(h * 0.6) + 1,
+                 static_cast<int>(h * 0.72) + 1};
+    struct Case {
+      const char *name;
+      std::function<bool(SegmentResult &, SegmentStats &)> run;
+    };
+    const std::vector<Case> cases = {
+        {"object box around the blob",
+         [&](SegmentResult &out, SegmentStats &st) { return object_select(read, w, h, box, false, b.pool, out, &st); }},
+        {"object lasso around the blob",
+         [&](SegmentResult &out, SegmentStats &st) { return object_select(read, w, h, lasso, false, b.pool, out, &st); }},
+        {"select subject",
+         [&](SegmentResult &out, SegmentStats &st) {
+           return subject_select(read, w, h, SubjectBackend::Classic, nullptr, false, b.pool, out, &st);
+         }},
+    };
+    if (!loop.empty()) {
+      const Case &c = loop == "subject" ? cases[2] : cases[0];
+      auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+      int n = 0;
+      while (Clock::now() < end) {
+        SegmentResult out;
+        SegmentStats st;
+        c.run(out, st);
+        ++n;
+      }
+      std::printf("loop %s %dx%d: %d iterations\n", loop.c_str(), w, h, n);
+      continue;
+    }
+    for (const Case &c : cases) {
+      std::vector<double> wall;
+      SegmentResult out;
+      SegmentStats st;
+      for (int i = 0; i < iterations; ++i) {
+        out = SegmentResult();
+        st = SegmentStats();
+        auto t0 = Clock::now();
+        c.run(out, st);
+        wall.push_back(ms_since(t0));
+      }
+      std::size_t selected = 0;
+      for (std::uint8_t v : out.cover) {
+        selected += v >= 128 ? 1 : 0;
+      }
+      char name[160];
+      std::snprintf(name, sizeof(name), "%dx%d %s", w, h, c.name);
+      print(name, wall, wall);
+      std::printf("  window %dx%d step %d, %d iterations, %zu coarse nodes, %zu band nodes in %zu tiles, %zu px "
+                  "selected; last run: read %.1f model %.1f cut %.1f refine %.1f ms\n",
+                  out.rect.w, out.rect.h, st.step, st.iterations, st.nodes, st.band_nodes, st.band_tiles, selected,
+                  st.read_ms, st.model_ms, st.cut_ms, st.refine_ms);
+    }
   }
   return 0;
 }
@@ -2544,6 +2665,7 @@ int run(int argc, char **argv) {
   bool jobs_only = false;
   bool gate = false;
   bool quick_only = false;
+  bool object_only = false;
   std::vector<std::string> worker_args;
   std::string commit_sync;
   std::uint64_t history_budget = 0;
@@ -2589,6 +2711,8 @@ int run(int argc, char **argv) {
       remove_only = true;
     } else if (a == "--quick") {
       quick_only = true;
+    } else if (a == "--object") {
+      object_only = true;
     } else if (a == "--jobs") {
       jobs_only = true;
     } else if (a == "--gate") {
@@ -2607,12 +2731,12 @@ int run(int argc, char **argv) {
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] [--quick] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
+                   "[--selection] [--quick] [--object] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
                    "[--gate] [--json out.json] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
-                   "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|quick-disc|quick-sky|"
+                   "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|quick-disc|quick-sky|object-box|subject|"
                    "adjust-levels|adjust-hsl|remove "
                    "--seconds S] [--dump export.png] [--commit-sync os|device] "
                    "[--history-budget MiB] [--history-limit N] [--hold S] "
@@ -2651,6 +2775,10 @@ int run(int argc, char **argv) {
   if (quick_only || loop == "quick-disc" || loop == "quick-sky") {
     std::printf("editor-bench quick selection: %u threads\n", b.pool.threads());
     return quick_bench(b, iterations, loop, seconds);
+  }
+  if (object_only || loop == "object-box" || loop == "subject") {
+    std::printf("editor-bench object selection: %u threads\n", b.pool.threads());
+    return object_bench(b, iterations, loop, seconds);
   }
   if (styles_only || loop == "style-all") {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());

@@ -102,6 +102,7 @@ const GLYPHS = {
   triangle: 0xe192,
   pointer: 0xe1e8,
   quickSel: 0xe2e8,
+  objectSel: 0xe509,
   ruler: 0xe14b,
   sampler: 0xe0ac,
   blend: 0xe59c,

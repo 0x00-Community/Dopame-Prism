@@ -68,7 +68,7 @@ export interface CloneSlotState {
   readonly xf: CloneXf
 }
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'objectSelection' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -96,6 +96,12 @@ export interface WandSettings {
   contiguous: boolean
   allLayers: boolean
   enhanceEdge: boolean
+}
+
+export interface ObjectSelectSettings {
+  readonly mode: 'rect' | 'lasso'
+  readonly hardEdge: boolean
+  readonly objectSubtract: boolean
 }
 
 export type SelectionDraft =
@@ -346,6 +352,7 @@ export interface AppState {
   readonly gradientPresets: readonly GradientDef[]
   readonly select: SelectSettings
   readonly wand: WandSettings
+  readonly objectSel: ObjectSelectSettings
   readonly draft: SelectionDraft | null
   readonly layerOffset: { readonly ids: readonly string[]; readonly dx: number; readonly dy: number } | null
   readonly activePath: string | null
@@ -686,6 +693,7 @@ class Store {
     gradientPresets: [],
     select: { mode: 'replace', feather: 0, antialias: true, style: 'normal', styleW: 1, styleH: 1 },
     wand: { tolerance: 32, contiguous: true, allLayers: false, enhanceEdge: false },
+    objectSel: { mode: 'rect', hardEdge: false, objectSubtract: true },
     draft: null,
     layerOffset: null,
     activePath: null,
@@ -823,6 +831,7 @@ const TOOL_KEYS = [
   'gradient',
   'select',
   'wand',
+  'objectSel',
   'eyedropper',
   'moveOptions',
   'zoomOut',
@@ -855,6 +864,7 @@ const TOOL_GROUPS: Readonly<Record<string, readonly ToolKey[]>> = {
   gradient: ['gradient'],
   wand: ['wand', 'select'],
   quickSelection: ['wand', 'select'],
+  objectSelection: ['wand', 'select', 'objectSel'],
   eyedropper: ['eyedropper'],
   colorSampler: ['eyedropper'],
   move: ['moveOptions'],

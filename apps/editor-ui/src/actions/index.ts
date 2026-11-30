@@ -125,6 +125,8 @@ export {
   magicWand,
   selectLayerPixels,
   quickSelect,
+  selectObject,
+  selectSubject,
   growSelection,
   previewRefine,
   finishRefine,

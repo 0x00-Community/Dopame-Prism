@@ -1,6 +1,7 @@
 import * as actions from '../../../actions/index.ts'
 import { snapValue } from '../../../actions/guides.ts'
-import { store } from '../../../state/store.ts'
+import { store, type SelectionMode } from '../../../state/store.ts'
+import type { SelectionShape } from '../../../model/ops.ts'
 import { modeOf, samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 import { px, showHud, signedPx } from '../../overlays/hud.tsx'
@@ -55,10 +56,17 @@ export function patchTool(ctx: GestureContext, drop: (dx: number, dy: number) =>
   }
 }
 
-export function marquee(ctx: GestureContext): Gesture | null {
+type ShapeFinish = (shape: SelectionShape, mode: SelectionMode) => Promise<unknown>
+
+export function objectSelection(ctx: GestureContext): Gesture | null {
+  const lasso = store.state.objectSel.mode === 'lasso'
+  return marquee({ ...ctx, active: lasso ? 'lasso' : 'marquee' }, (shape, mode) => actions.selectObject(shape, mode))
+}
+
+export function marquee(ctx: GestureContext, finish?: ShapeFinish): Gesture | null {
   const { e, d, canvas, active, start } = ctx
   const mode = modeOf(e)
-  if (mode === 'replace' && d.selected(start.x, start.y)) return moveSelection(ctx, () => actions.deselect())
+  if (!finish && mode === 'replace' && d.selected(start.x, start.y)) return moveSelection(ctx, () => actions.deselect())
   const abandon = () => {
     store.set({ draft: null })
     if (mode === 'replace') actions.deselect()
@@ -78,7 +86,8 @@ export function marquee(ctx: GestureContext): Gesture | null {
       },
       up: () => {
         if (points.length < 6) return abandon()
-        void actions.selectShape('Lasso', { kind: 'polygon', points }, mode).finally(() => store.set({ draft: null }))
+        const shape = { kind: 'polygon' as const, points }
+        void (finish ? finish(shape, mode) : actions.selectShape('Lasso', shape, mode)).finally(() => store.set({ draft: null }))
       },
     }
   }
@@ -94,7 +103,7 @@ export function marquee(ctx: GestureContext): Gesture | null {
       const p = toDoc(d, canvas, ev)
       let dx = snapX(p.x) - sx
       let dy = snapY(p.y) - sy
-      const style = store.state.select
+      const style = finish ? { ...store.state.select, style: 'normal' as const } : store.state.select
       if (style.style === 'size') {
         dx = style.styleW
         dy = style.styleH
@@ -119,8 +128,12 @@ export function marquee(ctx: GestureContext): Gesture | null {
     },
     up: () => {
       const fixed = store.state.select
-      const b = box ?? (fixed.style === 'size' ? { x: sx, y: sy, w: fixed.styleW, h: fixed.styleH } : null)
+      const b = box ?? (!finish && fixed.style === 'size' ? { x: sx, y: sy, w: fixed.styleW, h: fixed.styleH } : null)
       if (!b || b.w < 1 || b.h < 1) return abandon()
+      if (finish) {
+        void finish({ kind: 'rect', ...b }, mode).finally(() => store.set({ draft: null }))
+        return
+      }
       void actions.selectShape(kind === 'rect' ? 'Rectangular Marquee' : 'Elliptical Marquee', { kind, ...b }, mode).finally(() => store.set({ draft: null }))
     },
   }

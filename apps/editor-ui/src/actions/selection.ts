@@ -9,6 +9,7 @@ import type { SelectMask, SelectMaskStroke } from '../state/types.ts'
 import { DocumentSession } from '../session/session.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { adopt } from './view.ts'
+import { perf } from '../platform/perf.ts'
 
 export function moveSelectedPixels(id: string, dx: number, dy: number): Promise<void> {
   const doc = store.doc
@@ -227,6 +228,30 @@ export function quickSelect(dabs: readonly number[], size: number, mode: 'replac
   const sample: 'layer' | 'composite' = allLayers ? 'composite' : 'layer'
   const args: OpArgs['selection.quick'] = enhanceEdge === true ? { size, dabs, mode, sample, enhance_edge: true } : { size, dabs, mode, sample }
   return guarded(() => doc.commit('Quick Selection', [op('selection.quick', doc.activeLayerId, args)], { amend: !first })).then(() => viewport.invalidate())
+}
+
+function timedSelection<K extends 'selection.object' | 'selection.subject'>(label: string, span: string, name: K, args: OpArgs[K]): Promise<void> {
+  const doc = store.doc
+  if (!doc) return Promise.resolve()
+  const t0 = performance.now()
+  return guarded(() => doc.commit(label, [op(name, doc.activeLayerId, args)])).then(() => {
+    viewport.invalidate()
+    const applied = performance.now() - t0
+    requestAnimationFrame(() => perf.span('gesture', span, performance.now() - t0, { applied: +applied.toFixed(1) }))
+  })
+}
+
+export function selectObject(shape: SelectionShape, mode: SelectionMode): Promise<void> {
+  const { allLayers } = store.state.wand
+  const { hardEdge, objectSubtract } = store.state.objectSel
+  const args: OpArgs['selection.object'] = { shape, mode, sample: allLayers ? 'composite' : 'layer', hard_edge: hardEdge, object_subtract: objectSubtract }
+  return timedSelection('Object Selection', 'object-selection', 'selection.object', args)
+}
+
+export function selectSubject(mode: SelectionMode = 'replace'): Promise<void> {
+  const { allLayers } = store.state.wand
+  const hardEdge = store.state.tool === 'objectSelection' && store.state.objectSel.hardEdge
+  return timedSelection('Select Subject', 'select-subject', 'selection.subject', { mode, sample: allLayers ? 'composite' : 'layer', hard_edge: hardEdge })
 }
 
 export function growSelection(similar: boolean): void {

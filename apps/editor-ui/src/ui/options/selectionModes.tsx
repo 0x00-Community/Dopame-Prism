@@ -1,4 +1,5 @@
-import { store, useApp, type SelectionMode } from '../../state/store.ts'
+import * as actions from '../../actions/index.ts'
+import { store, useApp, useDoc, type SelectionMode } from '../../state/store.ts'
 import { Icon, type IconName } from '../widgets/widgets.tsx'
 
 const MODES: ReadonlyArray<readonly [SelectionMode, IconName, string]> = [
@@ -18,5 +19,14 @@ export function SelectionModes() {
         </span>
       ))}
     </span>
+  )
+}
+
+export function SelectSubjectButton() {
+  const doc = useDoc()
+  return (
+    <button className="small" disabled={!doc} title="Select the main subject of the image (classic GrabCut; no model backend installed)" onClick={() => void actions.selectSubject()}>
+      Select Subject
+    </button>
   )
 }

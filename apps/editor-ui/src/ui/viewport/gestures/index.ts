@@ -11,7 +11,7 @@ import { isBrushTool, paintGuard, stroke } from './paint.ts'
 import { editAnchor, pathSelect, pen } from './paths.ts'
 import { backgroundEraser, quickSelection, wand } from './region.ts'
 import { adjustPick, colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
-import { freeformPen, magneticLasso, marquee, patchTool, polygon, singleLine } from './select.ts'
+import { freeformPen, magneticLasso, marquee, objectSelection, patchTool, polygon, singleLine } from './select.ts'
 import { drawCustomShape, drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
 import { countGesture, noteGesture } from './annotations.ts'
@@ -64,6 +64,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
   if (active === 'customShape') return drawCustomShape(ctx)
   if (active === 'marquee' || active === 'ellipse' || active === 'lasso') return marquee(ctx)
+  if (active === 'objectSelection') return objectSelection(ctx)
   if (active === 'polygon') return polygon(ctx)
   if (active === 'magneticLasso') return magneticLasso(ctx)
   if (active === 'patch') return patchTool(ctx)

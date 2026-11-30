@@ -1300,6 +1300,41 @@ selection.refine {radius, smart_radius, smooth, feather, contrast, shift, decont
 - **测试**（`native/tests/operators/test_matting.cpp`，合成毛发：半径 120 的圆 + 220 根 0.6–1.8 px 宽、14–44 px 长的毛，`I = αF + (1 − α)B`，误差在圆外 46 px、内 8 px 的环上量）：硬选区 MAE 0.0967 → radius 30 0.0135、智能半径 0.0139、调整边缘画笔（radius 4 + 70 px 弧）0.0123；有噪声的硬边、净化颜色、瓦片平移无缝 + 1 MiB 预算下逐块执行、大画布只处理少数瓦片、画笔加 / 减。`test_select_mask.cpp` 加输出到新图层（带 / 不带蒙版、原层隐藏、撤销）、无选区时画笔加、净化颜色与 `selection` 输出冲突、未知键。变异：投影公式、halo、数量、智能半径、低 α 混合、减法画笔、瓦片外扩各改一处，都有测试失败。
 - **性能**（`acdev-next-8651fb4-f7ac8ab`（`build/bin/acdev-next-latest`），Bun 1.4.5，Apple M4 10 线程；同机同时在跑另一个 A/B 基准，数字有噪声）：3840 × 2160 毛发图、1672 × 1282 椭圆选区、radius 20 + 智能半径、60 px 调整边缘画笔沿左边画 4 笔（`acdev input` 回放，每笔约 1 s、60 个移动）。Worker 每次重算（`[perf] edit` 的 workerMs）：只有 radius 58 ms、加智能半径 93 ms、1–4 笔 135 / 182 / 146 / 160 ms；加引导图缓存之前是 92 / 197 / 482–717 ms。Worker 火焰图（`docs/measurements/flame-select-mask-4k-worker.svg`，`tools/flame-native.sh`）：重算占忙样本 96 %，其中 `composite_region` 30 %（缓存前 43 %），其余是盒式均值与数组分配。之后单个正常、不透明、无蒙版的图层直接 `read_pixels` 作引导（透明像素清零，与合成逐字节相同，测试 `matting_single_layer_guide_equals_the_composite`）：火焰图里 `composite_region` 31 % 换成 `read_pixels` 19 %，但同一回放的忙样本数几乎相同（637 → 630），机器负载约每核 0.9，墙钟时间（68 / 119 / 177–295 ms）没有可见改善，`read_pixels` 为什么占这么多没有查；提交、日志、SHA-256 不在前列。宿主火焰图（`flame-select-mask-4k-host.svg`）基本是等待与 IPC，没有编辑器相关热点。页面：拖动期间每帧 p50 16.7、p95 19.4、p99 27.3、最大 41.5 ms（rAF 间隔）；每笔一次 `selection.read`（选区包围盒 2.1–2.3 MB，不是整幅画布，2.5–8.6 ms），没有缩略图重建。试过让预览 amend 上一次预览以省掉一次 drop + 读回，结果在黑白视图里留下被撤掉笔迹的残影（amend 的回执按预览前的状态报告选区变化，只有上一个预览动过的区域没有重读），已撤回。
 
+### 6.76 对象选择与选择主体：经典 GrabCut（`grabcut.cpp`、`ops/object_ops.cpp`；页面 `gestures/select.ts`、`actions/selection.ts`，里程碑 360）
+
+算法是 GrabCut（C. Rother, V. Kolmogorov, A. Blake, “GrabCut: Interactive Foreground Extraction using Iterated Graph Cuts”, SIGGRAPH 2004）：前景、背景各一个 5 分量全协方差高斯混合（GMM），与 8 邻域图割交替迭代。最大流复用快速选择的 `FlowGraph`（§6.72，≥ 256 节点用 push-relabel），按条带读图与双线性放大复用 `quick_select.cpp` 的 `read_working` / `upsample`（`segment_internal.hpp`）。代码是自己写的，没有移植 PhotoCraft（本机没有它的 `segment.rs`）。
+
+```
+selection.object {shape: rect | polygon, mode, sample, hard_edge?, object_subtract?}
+  │ 窗口 = 形状包围盒外扩 max(16, 0.15·长边)，与画布求交
+  │ 区域掩码（窗口大小 1 B/px）：矩形直接填，套索用 rasterize_shape 光栅化
+  │ 步长 s = ceil(sqrt(窗口面积 / 65536))，read_working 按 s×s 盒式平均读成工作图（不留原分辨率整图）
+  ▼
+工作图上的 GrabCut
+  │ 工作像素过半在区域外 → 固定背景（不进图）；区域内初值为前景
+  │ 区域外几乎没有背景（< 2 %，形状盖住整个窗口）时，区域最外一圈作为初始背景、仍可变
+  │ 初始化：每类确定性 k-means（最远点取种子，至多 2 万个样本，8 轮）→ 学 GMM
+  │ 迭代 ≤ 5 次：按当前标签分配分量 → 重学 GMM → 割；变化 ≤ 0.1 % 停
+  │   t 边：−log p_bg / −log p_fg（减去两者较小值，容量非负）
+  │   n 边：γ·exp(−β|Δc|²)/距离，γ = 50，β = 1 / (2·⟨|Δc|²⟩)
+  │ 清理：去掉小于最大块 5 % 的前景岛，填上不连到窗口边或固定背景、小于前景 1 % 的洞
+  ▼
+s > 1 时原分辨率带内重割
+  │ 粗标签双线性放大，0 < v < 255 的过渡带（宽约 s）再膨胀 2 px；区域外的像素去掉
+  │ 只读带所在的 256² 瓦片（合成到 50 % 灰上存 RGB8），带内像素用最终 GMM 做 t 边，
+  │ 带外邻居按放大后的标签当作源 / 汇容量，β 在带内重算
+  ▼
+边缘 1 px 抗锯齿（标签有异的像素取 3×3 平均）；hard_edge 时保持二值
+  ▼
+sample: "layer" 时与图层不透明像素求交 → apply_coverage(选区, 结果, mode)
+```
+
+- **减选**：`object_subtract`（默认开，同 PS 的“对象减去”）时，在形状里照样找对象，再从选区里减去找到的对象；关掉时直接减去形状本身，不做割。加选、交叉同理是“找到的对象”与选区合并。
+- **选择主体**（`selection.subject`）：窗口是整幅图。没有模型时用经典显著性做种子：4 % 宽的边框四条边各算平均色，与其他三边差得最多、且超过其他三边平均差 1.5 倍（和 0.3）的那条边视为主体接触的边，不参与背景模型；其余边框像素学一个 GMM，每个像素的分数 = max(0, −log p_border − 边框像素的 95 % 分位) × 中心高斯（σ = 0.35 宽 / 高），3×3 盒式平滑两遍后 Otsu 阈值得到初始前景（占比 < 0.5 % 或 > 70 % 时退回中心圆）。图像最外一圈中未被选为前景、且属于参与背景模型的边的像素固定为背景，其余与对象选择相同，清理时去掉小于最大块 15 % 的块。
+- **模型后端的扩展点**：`SubjectBackend { Classic, Model }` 与 `SubjectPrior`（任意尺寸的前景概率图）。`subject_select` 拿到先验时用它代替显著性分数做种子，GrabCut 和原分辨率带内重割照旧，所以将来页面上用 WebGPU 跑的分割模型（SAM 类，许可待审，README C7）只需要把一张低分辨率概率图传进 Worker，边缘仍由这里贴到原图。协议上 `backend: "model"` 已保留，现在回 `UNSUPPORTED`；单元测试用真值缩成 100 × 75 的先验走通了这条路径。
+- **内存**：窗口大小的字节数组（区域、标签、过渡带、覆盖，约 4–5 B/px）加工作图（≤ 65536 × 12 B）和带所在瓦片（每块 192 KB）。不保存原分辨率的整窗 RGB。
+- **取消**：两个 op 在 `edit.commit` 作业里跑（里程碑 346），每次割前后、读每个瓦片后都检查中断，最大流里也挂了取消探针。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。
