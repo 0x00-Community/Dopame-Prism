@@ -10,6 +10,12 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")
 
+# Clang before 20 (no CWG 2137) turns Json x = {y} into a copy of y instead of a one-element array, so commits with a
+# single operation fail and nothing warns (docs/native.md 6.80).
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 20)
+  message(FATAL_ERROR "clang ${CMAKE_CXX_COMPILER_VERSION} is too old for the worker: use clang 20 or newer, or GCC")
+endif()
+
 find_package(Threads REQUIRED)
 find_package(ZLIB)
 
@@ -106,6 +112,12 @@ add_library(editor_ops STATIC
   src/operators/transform.cpp
 )
 target_link_libraries(editor_ops PUBLIC editor_base)
+# The vectorize(enable) hints in these files cover loops that call libm; whether those calls vectorize depends on the
+# target's vector maths library and the clang version (docs/native.md 6.80), so a missed hint is not an error.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  set_source_files_properties(src/operators/composite.cpp src/operators/gradient.cpp PROPERTIES COMPILE_OPTIONS
+                              -Wno-pass-failed)
+endif()
 
 add_library(editor_io STATIC
   src/assets/asset_store.cpp
