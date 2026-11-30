@@ -643,26 +643,63 @@ void dilate(std::vector<std::uint8_t> &on, int w, int h, int r, ThreadPool &pool
   });
 }
 
+int working_step(const IRect &win, std::size_t work_px) {
+  const double area = static_cast<double>(win.w) * win.h;
+  const int need = std::max(1, static_cast<int>(std::ceil(std::sqrt(area / static_cast<double>(std::max<std::size_t>(work_px, 64))))));
+  static const int kSteps[] = {1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64};
+  for (int k : kSteps) {
+    if (k >= need) {
+      return k;
+    }
+  }
+  return need;
+}
+
+std::vector<std::uint8_t> coarse_inside(const std::vector<std::uint8_t> &region, const IRect &win, int step, int lw,
+                                        int lh, ThreadPool &pool) {
+  std::vector<std::uint8_t> inside(static_cast<std::size_t>(lw) * lh, 0);
+  pool.parallel_for(static_cast<std::size_t>(lh), [&](std::size_t cy) {
+    for (int cx = 0; cx < lw; ++cx) {
+      int on = 0;
+      int all = 0;
+      for (int y = static_cast<int>(cy) * step; y < std::min(win.h, (static_cast<int>(cy) + 1) * step); ++y) {
+        for (int x = cx * step; x < std::min(win.w, (cx + 1) * step); ++x) {
+          on += region[static_cast<std::size_t>(y) * win.w + x] >= 128 ? 1 : 0;
+          ++all;
+        }
+      }
+      inside[cy * static_cast<std::size_t>(lw) + static_cast<std::size_t>(cx)] = on * 2 >= all ? 1 : 0;
+    }
+  });
+  return inside;
+}
+
 struct TileStore {
   IRect win;
   int tx = 0;
   int ty = 0;
   std::vector<std::int32_t> slot;
   std::vector<std::vector<std::uint8_t>> rgb;
-  std::vector<std::vector<std::uint32_t>> node;
 
-  TileStore(const IRect &window) : win(window) {
+  explicit TileStore(const IRect &window) : win(window) {
     tx = (win.w + kTile - 1) / kTile;
     ty = (win.h + kTile - 1) / kTile;
     slot.assign(static_cast<std::size_t>(tx) * ty, -1);
   }
 
-  void mark(int x, int y) {
-    std::int32_t &s = slot[static_cast<std::size_t>(y / kTile) * tx + x / kTile];
-    if (s < 0) {
-      s = static_cast<std::int32_t>(rgb.size());
-      rgb.emplace_back();
-      node.emplace_back();
+  void mark_rect(int x0, int y0, int x1, int y1) {
+    x0 = std::clamp(x0, 0, win.w - 1);
+    y0 = std::clamp(y0, 0, win.h - 1);
+    x1 = std::clamp(x1, 0, win.w - 1);
+    y1 = std::clamp(y1, 0, win.h - 1);
+    for (int j = y0 / kTile; j <= y1 / kTile; ++j) {
+      for (int i = x0 / kTile; i <= x1 / kTile; ++i) {
+        std::int32_t &s = slot[static_cast<std::size_t>(j) * tx + i];
+        if (s < 0) {
+          s = static_cast<std::int32_t>(rgb.size());
+          rgb.emplace_back();
+        }
+      }
     }
   }
 
@@ -671,7 +708,7 @@ struct TileStore {
     for (int j = 0; j < ty; ++j) {
       for (int i = 0; i < tx; ++i) {
         const std::int32_t s = slot[static_cast<std::size_t>(j) * tx + i];
-        if (s < 0) {
+        if (s < 0 || !rgb[static_cast<std::size_t>(s)].empty()) {
           continue;
         }
         const IRect r{win.x + i * kTile, win.y + j * kTile, std::min(kTile, win.w - i * kTile),
@@ -689,32 +726,77 @@ struct TileStore {
             }
           }
         }
-        node[static_cast<std::size_t>(s)].assign(static_cast<std::size_t>(kTile) * kTile, kNoNode);
         Interrupt::check();
       }
     }
   }
 
-  std::int32_t slot_of(int x, int y) const { return slot[static_cast<std::size_t>(y / kTile) * tx + x / kTile]; }
-
-  void colour(int x, int y, float *out) const {
-    const std::uint8_t *p = rgb[static_cast<std::size_t>(slot_of(x, y))].data() +
-                            (static_cast<std::size_t>(y % kTile) * kTile + x % kTile) * 3;
-    for (int c = 0; c < 3; ++c) {
-      out[c] = p[c] / 255.0f;
-    }
+  const std::uint8_t *pixel(int x, int y) const {
+    return rgb[static_cast<std::size_t>(slot[static_cast<std::size_t>(y / kTile) * tx + x / kTile])].data() +
+           (static_cast<std::size_t>(y % kTile) * kTile + x % kTile) * 3;
   }
 
-  std::uint32_t &node_at(int x, int y) {
-    return node[static_cast<std::size_t>(slot_of(x, y))][static_cast<std::size_t>(y % kTile) * kTile + x % kTile];
+  void colour(int x, int y, int k, float *out) const {
+    const int x0 = x * k;
+    const int y0 = y * k;
+    const int x1 = std::min(win.w, x0 + k);
+    const int y1 = std::min(win.h, y0 + k);
+    int acc[3] = {0, 0, 0};
+    for (int yy = y0; yy < y1; ++yy) {
+      for (int xx = x0; xx < x1; ++xx) {
+        const std::uint8_t *p = pixel(xx, yy);
+        acc[0] += p[0];
+        acc[1] += p[1];
+        acc[2] += p[2];
+      }
+    }
+    const float n = static_cast<float>((x1 - x0) * (y1 - y0)) * 255.0f;
+    for (int c = 0; c < 3; ++c) {
+      out[c] = static_cast<float>(acc[c]) / n;
+    }
   }
 };
 
-void refine_band(const RgbaReader &read, const IRect &win, int step, const std::vector<std::uint8_t> &low, int lw,
-                 int lh, const std::vector<std::uint8_t> *region, const Model &model, const GrabCutTuning &t,
-                 ThreadPool &pool, std::vector<std::uint8_t> &fine, SegmentStats *stats) {
-  const int w = win.w;
-  const int h = win.h;
+struct SparseIndex {
+  int tx = 0;
+  std::vector<std::int32_t> slot;
+  std::vector<std::vector<std::uint32_t>> blocks;
+
+  SparseIndex(int w, int h) {
+    tx = (w + kTile - 1) / kTile;
+    slot.assign(static_cast<std::size_t>(tx) * ((h + kTile - 1) / kTile), -1);
+  }
+
+  void set(int x, int y, std::uint32_t v) {
+    std::int32_t &s = slot[static_cast<std::size_t>(y / kTile) * tx + x / kTile];
+    if (s < 0) {
+      s = static_cast<std::int32_t>(blocks.size());
+      blocks.emplace_back(static_cast<std::size_t>(kTile) * kTile, kNoNode);
+    }
+    blocks[static_cast<std::size_t>(s)][static_cast<std::size_t>(y % kTile) * kTile + x % kTile] = v;
+  }
+
+  std::uint32_t get(int x, int y) const {
+    const std::int32_t s = slot[static_cast<std::size_t>(y / kTile) * tx + x / kTile];
+    return s < 0 ? kNoNode : blocks[static_cast<std::size_t>(s)][static_cast<std::size_t>(y % kTile) * kTile + x % kTile];
+  }
+};
+
+int next_level(int k) {
+  for (int d = k / 3; d > 1; --d) {
+    if (k % d == 0) {
+      return d;
+    }
+  }
+  return 1;
+}
+
+void refine_level(const RgbaReader &read, const IRect &win, int from, int to, const std::vector<std::uint8_t> &low,
+                  int lw, int lh, const std::vector<std::uint8_t> *region, const Model &model, const GrabCutTuning &t,
+                  ThreadPool &pool, TileStore &tiles, std::vector<std::uint8_t> &fine, SegmentStats *stats) {
+  const int step = from / to;
+  const int w = (win.w + to - 1) / to;
+  const int h = (win.h + to - 1) / to;
   const std::size_t n = static_cast<std::size_t>(w) * h;
   fine.assign(n, 0);
   std::vector<std::uint8_t> band(n, 0);
@@ -766,9 +848,12 @@ void refine_band(const RgbaReader &read, const IRect &win, int step, const std::
   });
   dilate(band, w, h, t.band, pool);
   if (region) {
+    const std::vector<std::uint8_t> inside = to == 1 ? std::vector<std::uint8_t>() : coarse_inside(*region, win, to, w, h, pool);
+    const std::vector<std::uint8_t> &in = to == 1 ? *region : inside;
+    const std::uint8_t on = to == 1 ? 128 : 1;
     rows_parallel(pool, h, [&](int y0, int y1) {
       for (std::size_t i = static_cast<std::size_t>(y0) * w; i < static_cast<std::size_t>(y1) * w; ++i) {
-        if ((*region)[i] < 128) {
+        if (in[i] < on) {
           fine[i] = 0;
           band[i] = 0;
         }
@@ -778,29 +863,17 @@ void refine_band(const RgbaReader &read, const IRect &win, int step, const std::
   if (!t.refine) {
     return;
   }
-  TileStore tiles(win);
   std::vector<std::uint32_t> members;
+  SparseIndex index(w, h);
   for (int y = 0; y < h; ++y) {
     const std::uint8_t *row = band.data() + static_cast<std::size_t>(y) * w;
     for (int x = 0; x < w; ++x) {
       if (!row[x]) {
         continue;
       }
+      index.set(x, y, static_cast<std::uint32_t>(members.size()));
       members.push_back(static_cast<std::uint32_t>(static_cast<std::size_t>(y) * w + x));
-      tiles.mark(x, y);
-      const int lx = x % kTile;
-      const int ly = y % kTile;
-      if (lx == 0 || ly == 0 || lx == kTile - 1 || ly == kTile - 1) {
-        for (int dy = -1; dy <= 1; ++dy) {
-          for (int dx = -1; dx <= 1; ++dx) {
-            const int nx = x + dx;
-            const int ny = y + dy;
-            if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
-              tiles.mark(nx, ny);
-            }
-          }
-        }
-      }
+      tiles.mark_rect((x - 1) * to, (y - 1) * to, (x + 2) * to - 1, (y + 2) * to - 1);
     }
   }
   if (members.empty()) {
@@ -809,18 +882,16 @@ void refine_band(const RgbaReader &read, const IRect &win, int step, const std::
   tiles.load(read);
   if (stats) {
     stats->band_tiles = tiles.rgb.size();
-    stats->band_nodes = members.size();
-  }
-  for (std::size_t f = 0; f < members.size(); ++f) {
-    const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
-    const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
-    tiles.node_at(x, y) = static_cast<std::uint32_t>(f);
+    stats->band_nodes += members.size();
   }
   std::vector<float> rgb(members.size() * 3);
-  for (std::size_t f = 0; f < members.size(); ++f) {
-    tiles.colour(static_cast<int>(members[f] % static_cast<std::uint32_t>(w)),
-                 static_cast<int>(members[f] / static_cast<std::uint32_t>(w)), rgb.data() + f * 3);
-  }
+  pool.parallel_for((members.size() + 4095) / 4096, [&](std::size_t c) {
+    const std::size_t end = std::min(members.size(), (c + 1) * 4096);
+    for (std::size_t f = c * 4096; f < end; ++f) {
+      tiles.colour(static_cast<int>(members[f] % static_cast<std::uint32_t>(w)),
+                   static_cast<int>(members[f] / static_cast<std::uint32_t>(w)), to, rgb.data() + f * 3);
+    }
+  });
   double sum = 0.0;
   double count = 0.0;
   for (std::size_t f = 0; f < members.size(); ++f) {
@@ -829,10 +900,14 @@ void refine_band(const RgbaReader &read, const IRect &win, int step, const std::
     for (int k = 0; k < 4; ++k) {
       const int nx = x + kNb[k][0];
       const int ny = y + kNb[k][1];
-      if (nx < 0 || nx >= w || ny >= h || !band[static_cast<std::size_t>(ny) * w + nx]) {
+      if (nx < 0 || nx >= w || ny >= h) {
         continue;
       }
-      sum += dist2(rgb.data() + f * 3, rgb.data() + static_cast<std::size_t>(tiles.node_at(nx, ny)) * 3);
+      const std::uint32_t j = index.get(nx, ny);
+      if (j == kNoNode) {
+        continue;
+      }
+      sum += dist2(rgb.data() + f * 3, rgb.data() + static_cast<std::size_t>(j) * 3);
       count += 1.0;
     }
   }
@@ -860,15 +935,21 @@ void refine_band(const RgbaReader &read, const IRect &win, int step, const std::
         if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
           continue;
         }
-        const std::size_t j = static_cast<std::size_t>(ny) * w + nx;
+        const std::size_t jn = static_cast<std::size_t>(ny) * w + nx;
+        const std::uint32_t j = index.get(nx, ny);
         float other[3];
-        tiles.colour(nx, ny, other);
-        const float wt = t.gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * dist2(rgb.data() + f * 3, other)));
-        if (band[j]) {
-          if (dir == 0) {
-            g.add_edge(static_cast<std::uint32_t>(f), tiles.node_at(nx, ny), wt, wt);
+        if (j != kNoNode) {
+          if (dir != 0) {
+            continue;
           }
-        } else if (fine[j]) {
+          std::memcpy(other, rgb.data() + static_cast<std::size_t>(j) * 3, sizeof(other));
+        } else {
+          tiles.colour(nx, ny, to, other);
+        }
+        const float wt = t.gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * dist2(rgb.data() + f * 3, other)));
+        if (j != kNoNode) {
+          g.add_edge(static_cast<std::uint32_t>(f), j, wt, wt);
+        } else if (fine[jn]) {
           src[f] += wt;
         } else {
           snk[f] += wt;
@@ -925,40 +1006,23 @@ void finish_cover(const std::vector<std::uint8_t> &fine, int w, int h, bool hard
   });
 }
 
-int working_step(const IRect &win, std::size_t work_px) {
-  const double area = static_cast<double>(win.w) * win.h;
-  return std::max(1, static_cast<int>(std::ceil(std::sqrt(area / static_cast<double>(std::max<std::size_t>(work_px, 64))))));
-}
-
-std::vector<std::uint8_t> coarse_inside(const std::vector<std::uint8_t> &region, const IRect &win, int step, int lw,
-                                        int lh, ThreadPool &pool) {
-  std::vector<std::uint8_t> inside(static_cast<std::size_t>(lw) * lh, 0);
-  pool.parallel_for(static_cast<std::size_t>(lh), [&](std::size_t cy) {
-    for (int cx = 0; cx < lw; ++cx) {
-      int on = 0;
-      int all = 0;
-      for (int y = static_cast<int>(cy) * step; y < std::min(win.h, (static_cast<int>(cy) + 1) * step); ++y) {
-        for (int x = cx * step; x < std::min(win.w, (cx + 1) * step); ++x) {
-          on += region[static_cast<std::size_t>(y) * win.w + x] >= 128 ? 1 : 0;
-          ++all;
-        }
-      }
-      inside[cy * static_cast<std::size_t>(lw) + static_cast<std::size_t>(cx)] = on * 2 >= all ? 1 : 0;
-    }
-  });
-  return inside;
-}
-
 bool finish(const RgbaReader &read, const IRect &win, int step, std::vector<std::uint8_t> &label, int lw, int lh,
             const std::vector<std::uint8_t> *region, const Model &model, bool hard_edge, const GrabCutTuning &t,
             ThreadPool &pool, SegmentResult &out, SegmentStats *stats) {
   auto t0 = std::chrono::steady_clock::now();
-  std::vector<std::uint8_t> fine;
-  if (step == 1) {
-    fine = std::move(label);
-  } else {
-    refine_band(read, win, step, label, lw, lh, region, model, t, pool, fine, stats);
-    label = {};
+  std::vector<std::uint8_t> fine = std::move(label);
+  TileStore tiles(win);
+  int level = step;
+  int lw_cur = lw;
+  int lh_cur = lh;
+  while (level > 1) {
+    const int next = t.refine ? next_level(level) : 1;
+    std::vector<std::uint8_t> finer;
+    refine_level(read, win, level, next, fine, lw_cur, lh_cur, region, model, t, pool, tiles, finer, stats);
+    fine = std::move(finer);
+    level = next;
+    lw_cur = (win.w + level - 1) / level;
+    lh_cur = (win.h + level - 1) / level;
   }
   out.rect = win;
   finish_cover(fine, win.w, win.h, hard_edge, pool, out.cover);

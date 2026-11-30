@@ -1320,15 +1320,29 @@ std::vector<std::uint8_t> object_scene(int w, int h) {
   return px;
 }
 
-int object_bench(Bench &b, int iterations, const std::string &loop, double seconds) {
-  for (const auto &dim : std::vector<std::pair<int, int>>{{3840, 2160}, {6000, 4000}}) {
+int object_bench(Bench &b, int iterations, const std::string &loop, double seconds, const std::string &image,
+                 const std::vector<int> &image_box) {
+  Image photo;
+  if (!image.empty()) {
+    std::ifstream in(image, std::ios::binary);
+    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string error;
+    if (!decode_png(bytes.data(), bytes.size(), photo, error)) {
+      std::fprintf(stderr, "cannot read %s: %s\n", image.c_str(), error.c_str());
+      return 1;
+    }
+  }
+  const std::vector<std::pair<int, int>> dims =
+      image.empty() ? std::vector<std::pair<int, int>>{{3840, 2160}, {6000, 4000}}
+                    : std::vector<std::pair<int, int>>{{photo.width, photo.height}};
+  for (const auto &dim : dims) {
     const int w = dim.first;
     const int h = dim.second;
-    if (!loop.empty() && w != 6000) {
+    if (!loop.empty() && image.empty() && w != 6000) {
       continue;
     }
     Raster layer(w, h);
-    std::vector<std::uint8_t> px = object_scene(w, h);
+    std::vector<std::uint8_t> px = image.empty() ? object_scene(w, h) : std::move(photo.rgba);
     write_pixels(layer, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
     std::vector<std::uint8_t>().swap(px);
     RgbaReader read = [&](const IRect &r, std::uint8_t *dst, std::size_t stride) {
@@ -1337,6 +1351,9 @@ int object_bench(Bench &b, int iterations, const std::string &loop, double secon
     ObjectSeed box;
     box.box = {static_cast<int>(w * 0.5 - h * 0.3), static_cast<int>(h * 0.55 - h * 0.36), static_cast<int>(h * 0.6),
                static_cast<int>(h * 0.72)};
+    if (image_box.size() == 4) {
+      box.box = {image_box[0], image_box[1], image_box[2], image_box[3]};
+    }
     ObjectSeed lasso;
     for (int k = 0; k < 16; ++k) {
       const double a = k * 3.14159265358979 / 8.0;
@@ -2666,6 +2683,8 @@ int run(int argc, char **argv) {
   bool gate = false;
   bool quick_only = false;
   bool object_only = false;
+  std::string object_image;
+  std::vector<int> object_box;
   std::vector<std::string> worker_args;
   std::string commit_sync;
   std::uint64_t history_budget = 0;
@@ -2713,6 +2732,12 @@ int run(int argc, char **argv) {
       quick_only = true;
     } else if (a == "--object") {
       object_only = true;
+    } else if (a == "--image" && i + 1 < argc) {
+      object_image = argv[++i];
+    } else if (a == "--box" && i + 4 < argc) {
+      for (int k = 0; k < 4; ++k) {
+        object_box.push_back(std::atoi(argv[++i]));
+      }
     } else if (a == "--jobs") {
       jobs_only = true;
     } else if (a == "--gate") {
@@ -2731,7 +2756,7 @@ int run(int argc, char **argv) {
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] [--quick] [--object] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
+                   "[--selection] [--quick] [--object [--image in.png] [--box x y w h]] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
                    "[--gate] [--json out.json] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
@@ -2778,7 +2803,7 @@ int run(int argc, char **argv) {
   }
   if (object_only || loop == "object-box" || loop == "subject") {
     std::printf("editor-bench object selection: %u threads\n", b.pool.threads());
-    return object_bench(b, iterations, loop, seconds);
+    return object_bench(b, iterations, loop, seconds, object_image, object_box);
   }
   if (styles_only || loop == "style-all") {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());
