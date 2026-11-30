@@ -831,7 +831,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - **图像资源块**：`'8BIM'`、id、Pascal 名、数据；路径是 id 2000..2997。
 - **Alpha 通道**：名字来自资源 1045（Unicode）或 1006（Pascal），平面（w × h 字节）来自图像数据最后的几个通道。Photoshop 给颜色通道之后的每个通道命名，合并透明度排第一（“Transparency”），其余是 alpha 通道。导出时 alpha 通道跟在合成图的四个通道之后，由 1006 / 1045 命名（名字以 NUL 结尾），资源 1053（alpha 标识）里 0 标记合并透明度，和 Photoshop 写的一样。
 - **蒙版**：图层或组的蒙版写成记录的蒙版通道，浓度 / 羽化写成蒙版记录的参数（§6.73）；读入后路径和 alpha 通道一起导入文档（不能解析的路径记为 degraded）。
-- **未建模数据的回写**（协议 §3.2 “Unmodelled data”）：`psd_read` 把记录字段以外的每个图层块原样放进 `PsdLayer::kept`（`psd_record_block` 列出例外），`psd_kept_resource` / `psd_kept_global` 决定留下哪些图像资源和图层信息之后的文档级块（`PsdDocument::resources` / `globals`）。导入时去掉由模型重建的块，其余变成 `Layer::psd_kept`（`LayerKept`：图层 id、导入时的 `generation`、矢量蒙版和样式的 JSON、块列表）与 `DocState::psd_kept`（`DocKept`：导入时的画布尺寸、资源、文档级块）；每块是 `KeptBlock`（键或资源 id + 名字、守卫类别、共享的字节、SHA-256）。快照里只放键 / 守卫 / 哈希 / 长度（`layer_kept_json`），字节作为 tile pack 的第 2 类 blob（`PackKind::Blob`）由 `collect_blobs` 写入、恢复时按哈希取回（缺失与瓦片缺失一样拒绝恢复）。导出由 `KeptWriter` 按守卫筛选：自由块总写；样式块在样式（含隐藏开关）与导入时相同时写原始字节并跳过 `style_to_psd`；其余块要求 `generation` 和矢量蒙版（不含 `generation`）都没变。图层 id 不同（复制出来的图层）不写。`write_psd` 把图层的 `kept` 写在自己的块之后、`lsct` 之前，长度照原样（奇数长度补 1 个不计入的 0）；文档级块写在全局蒙版信息之后，长度照原样、补 0 到 4 字节，并在图层信息末尾补 0 / 2 个字节让它们从 4 字节边界开始（我们的读取器按绝对位置对齐，psd-tools 按长度对齐，这样两者一致）。
+- **未建模数据的回写**（协议 §3.2 “Unmodelled data”）：`psd_read` 把记录字段以外的每个图层块原样放进 `PsdLayer::kept`（`psd_record_block` 列出例外），`psd_kept_resource` / `psd_kept_global` 决定留下哪些图像资源和图层信息之后的文档级块（`PsdDocument::resources` / `globals`）。导入时去掉由模型重建的块，其余变成 `Layer::psd_kept`（`LayerKept`：图层 id、导入时的 `generation`、矢量蒙版和样式的 JSON、块列表）与 `DocState::psd_kept`（`DocKept`：导入时的画布尺寸、资源、文档级块）；每块是 `KeptBlock`（键或资源 id + 名字、守卫类别、共享的字节、SHA-256）。快照里只放键 / 守卫 / 哈希 / 长度（`layer_kept_json`），字节作为 tile pack 的第 2 类 blob（`PackKind::Blob`）由 `collect_blobs` 写入、恢复时按哈希取回（缺失与瓦片缺失一样拒绝恢复）。导出由 `KeptWriter` 按守卫筛选：自由块总写；样式块在样式（含隐藏开关）与导入时相同时写原始字节并跳过 `style_to_psd`；其余块要求 `generation`、`smart_version`（§6.74）和矢量蒙版（不含 `generation`）都没变。图层 id 不同（复制出来的图层）不写。`write_psd` 把图层的 `kept` 写在自己的块之后、`lsct` 之前，长度照原样（奇数长度补 1 个不计入的 0）；文档级块写在全局蒙版信息之后，长度照原样、补 0 到 4 字节，并在图层信息末尾补 0 / 2 个字节让它们从 4 字节边界开始（我们的读取器按绝对位置对齐，psd-tools 按长度对齐，这样两者一致）。
 - **最初的问题**：保留了资源 1057（版本信息）时，psd-tools 的 `has_preview()` 读到原文件“没有真合并图”的标记（原文件关了“最大兼容”），把我们写出的真合并图当作没有。1057 描述的是原文件，所以和缩略图一样不保留。
 
 ### 6.42 色彩配置文件（`color_profile.cpp`、`color_convert.cpp`、`color_ops.cpp`）
@@ -1225,6 +1225,51 @@ apply_coverage(选区, 结果, mode)
 - **曲线**：Photoshop 的铅笔曲线（任意 256 项表）写在同一个 `curv` 块里，第一字节 is map = 1：`u8 1 · u16 版本 1 · u32 通道位图`，按位顺序每条曲线 256 字节输出值，然后 `'Crv ' · u16 4 · u32 条数`，每条 `u16 通道号 + 256 字节`（psd-tools 1.11 的 `Curves` / `CurvesExtraItem` 就这样读；语料里没有 Photoshop 写的 map 曲线）。Worker 只通过 256 项表应用曲线（8 位查表，16 位在相邻两项间线性插值，`curves_deep`），所以 map 形式在 8 位和 16 位都逐像素无损；以前写成 16 个采样点、读回是过这些点的样条，16 位对拍差 3。is map 对整块只有一个，所以画出来的曲线与带控制点的曲线混在一个调整图层里时全部写成 map：像素不变，带点曲线的控制点丢掉，导出报告 degraded 说明；全是控制点的曲线仍写点形式（`is map = 0`）。读 map 时清空该曲线的控制点。
 - **语料对照**（`tools/psd-oracle.py`）：通过（每像素差 ≤ 3）从 90 个到 93 个，新通过 `mask-density-layervectormask.psd`（最大差 191 → 2）、`mask-density-vectormask.psd`、`mask-vector-density.psd`（191 → 1）；`layer_mask_data.ps[db]` 差 ≤ 3 的像素 19.9 % → 70.6 %，`mask-density-layermask.psd` 38 % → 91 %（剩下的差在矢量蒙版的半像素边缘），`passthrough_vector_mask.psd` 最大差 122 → 8；`masks.psd` 98.92 %（以前 99.06 %：它的形状图层以前把 Photoshop 渲染的 −2 当像素蒙版又乘了一次我们的矢量蒙版，边缘跟着 Photoshop 的抗锯齿，现在只用我们自己的矢量渲染）。地板 `within3` 升到 93。
 - **测试**（`test_psd_masks.cpp`）：`psd_mask_record` 与三个 Photoshop 文件的蒙版记录逐字节相同（只有用户浓度、只有矢量浓度 + 渲染位、用户羽化 + 矢量浓度 + 矢量羽化无真实字段），四项参数 + 真实字段的布局；像素、矢量、像素 + 矢量（两个羽化，带 −3）、组（像素 + 矢量）、调整图层（矢量 + 像素浓度）各自的浓度 / 羽化导出再读回不变、合成逐字节相同、两边报告都没有 degraded，`read_psd` 直接读写出的字节核对参数值；非整百分比浓度的报告与读回值；画出来的复合 + 红色曲线在 8 位与 16 位导出再打开后调整图层 JSON 相同、8 位合成相同、16 位 PNG 导出逐字节相同，`curv` 字节逐字段核对；混合曲线像素不变并报告丢掉的控制点。psd-tools 1.11 读我们写出的文件：参数、真实字段、`is_map True` 的曲线都读对。
+
+### 6.74 PSD 智能对象往返（`psd_smart.cpp`、`psd_document.cpp`、`psd_descriptor.cpp`，里程碑 358）
+
+- **格式**（按 psd-tools 1.11 的读写代码与语料里 Photoshop 自己写的文件）：图层块 `PlLd` = `'plcL' · u32 3 · Pascal 唯一 id · 页 u32 · 总页 u32 · 抗锯齿 u32 · 类型 u32（2 栅格）· 8 个 f64（左上、右上、右下、左下的文档坐标）· u32 0 · 版本 16 的 warp 描述符`；`SoLd` = `'soLD' · u32 4 · 版本 16 的描述符`（`Idnt` 唯一 id、`placed` 图层实例 id、`Trnf` / `nonAffineTransform` 同样的 8 个数、`warp`、`Sz  ` 内容尺寸、`Rslt` 等）。文档级 `lnk2`（`lnkD` / `lnk3` 同格式）是一串条目，每条 `u64 长度 · 正文 · 补 0 到 4 字节`，正文是 `类别 4（liFD 嵌入 / liFE 外链 / liFA 别名）· u32 版本 · Pascal id · Unicode 文件名 · 类型 4 · 创建者 4 · u64 数据长度 · u8 有无打开描述符（有则 u32 + 描述符）· [liFD：数据] · 版本 ≥ 5 时 Unicode 子文档 id · ≥ 6 时 f64 修改时间 · ≥ 7 时 u8 锁定`。`psd_linked_files` 解析条目，只记偏移，不复制。描述符读写补上 `ObAr`（u32 个数 + 对象体，存为带 `_objarray` 的对象）和 `UnFl`（单位 + u32 个数 + f64 列表，存为 `_unitfloats` / `_values`）；自定义 warp 的网格点用的就是这两种。
+- **读**（`smart_from_psd`）：有 `SoLd` / `PlLd` / `SoLE` 的像素图层先找 id（`SoLd` 的 `Idnt`，没有时取 `PlLd` 的 id），再在 `lnk2` / `lnkD` / `lnk3` / `lnkE` 的条目里找文件。下列情况仍按像素导入，报告 `smart object '<name>' imported as pixels (<原因>)`，原始块照旧作为未建模块保留：
+  - 只有 `SoLE`，或条目不是 `liFD`（外链）；
+  - 描述符读不出；
+  - 有 `filterFX`（智能滤镜）；
+  - warp 不是恒等；
+  - 找不到条目、内容解码不了、四边形退化。
+
+  warp 恒等指三种情况之一：`warpStyle` 为 `warpNone`；`warpCustom`，但网格点（`customEnvelopeWarp.meshPoints` 的 `Hrzn` / `Vrtc`）与 `bounds` 上均匀的 u×v 网格相差 ≤ 1e-6 × 尺寸；其它样式，但 `warpValue` 和两个透视值都为 0。语料 `placedLayer.psd` 的三个智能对象都是均匀 4×4 网格。
+
+  内容：数据以 `8BPS` 开头（PSD / PSB）时，用 `read_psd` + `import_psd` 读成一个临时文档，再按 `composite_program` 合成一张栅格（最多嵌套 2 层）；否则按文件头嗅探 PNG / JPEG / GIF / BMP / TIFF，用 `decode_image` 解码；尺寸不超过 `kMaxCanvas`。变换依次取 `nonAffineTransform`、`Trnf`、`PlLd` 的 8 个数，用 `quad_homography` 求把内容矩形 `(0,0)–(w,h)` 映到四边形的射影矩阵；m8 归一，m6 / m7 < 1e-12 时置 0（仿射）。同一个文件 id 在一次导入里只解码一次（`PsdSmartCache`）：`rgb-blend-modes.psd` 的 54 个图层共用一个 247 KB 的 PNG 和一份源栅格瓦片。
+
+  图层像素仍取 PSD 里的像素（Photoshop 渲染的预览），所以打开后的合成与以前逐像素相同，下次变换时才从源重新渲染。`SmartObject::file`（id、文件名、类型、字节、SHA-256）记下嵌入的原文件：`layer.smart.replace` 时清掉，变换和智能滤镜只复制指针。快照的 `smart.file` 只放元数据，字节作为第 2 类 blob 进 tile pack，恢复时按哈希取回并核对。
+- **写**：智能对象图层的原 `SoLd` / `PlLd` 仍是受像素守卫的保留块，只在 `generation`、`smart_version` 和矢量蒙版都没变时原样写出。`smart_version` 是新加进 `LayerKept` 的：栅格化智能对象不改像素，也不改 `generation`，以前会把 `SoLd` 写给已经栅格化的图层。条件不满足时，`KeptWriter` 不把这些块报告为丢弃，导出改用 `smart_to_psd` 生成：
+  - `PlLd` 版本 3，`SoLd` 版本 4；
+  - 四边形是矩阵作用于内容四个角的结果，`Trnf` 与 `nonAffineTransform` 写同一个四边形；
+  - warp 写 `warpNone`，`Sz  ` 写内容尺寸，`Rslt` 写 72；
+  - `placed` 由图层 id 与文件 id 的 SHA-256 生成。
+
+  文件：有 `file` 就用原字节，嵌套 PSD 的图层也随之保留；没有时（编辑器里转换的智能对象）把源编码成 PNG（`encode_png_bands`），id 取 PNG 的 SHA-256 排成 UUID 形式，所以同一内容总得到同一 id 和同一字节。
+
+  `lnk2`：没有新生成的智能对象时，原 `lnk2` / `lnkD` / `lnk3` 按 M348 的规则整块写回。有新生成的智能对象时合成一个 `lnk2`：先原样复制原块里的条目（只取被写出的保留 `SoLd` / `PlLd` 引用、且没有被新文件覆盖的），再为每个新文件加一条 `liFD` 版本 7（无打开描述符、子文档 id 为空、修改时间 0、不锁定）。`lnkE` 仍只在写出保留的智能对象块时才写。启用的智能滤镜只体现在像素里，报告 `smart filters saved only in its pixels`。
+- **测试**（`test_psd_smart.cpp`；夹具 `native/tests/fixtures/psd-tools-smartobject-layer.psd`、`psd-tools-placedLayer.psd` 取自 psd-tools 语料 96eb134，MIT 许可）：
+  - Photoshop 文件打开后是嵌入 32×32 PNG 的智能对象，图层像素与 PSD 逐字节相同，源与嵌入 PNG 的解码逐字节相同；原样保存时 `SoLd` / `PlLd` / `lnk2` 逐字节相同。
+  - 恒等网格 warp 的嵌入 PNG 成为平移 (96, 96) 的智能对象；两个外链按像素导入并报告；`lnk2` / `lnkE` 原样写回。
+  - 透视变换后保存：生成的块指向原 id，`lnk2` 只有一条，字节就是原 PNG。重新打开后矩阵差 ≤ 1e-9、合成逐字节相同；恢复后再导出，嵌入文件仍在。
+  - 编辑器里转换并旋转的智能对象存成 PNG，解码与源逐字节相同；重新打开仍是智能对象，源和合成都相同；再存一次，块与 `lnk2` 逐字节相同。
+  - 栅格化后不写 `SoLd` / `PlLd` / `lnk2` / `lnkE`。
+
+  变异测试：关掉导入，5 个测试失败；去掉 `smart_version` 守卫，栅格化那个失败；不生成块，透视那个失败（崩在空指针上）；不恢复 `file`，恢复那段失败；把自定义 warp 一律当作非恒等，`placedLayer` 那个失败。
+- **语料对照**：`opened` 247、`within3` 93 不变。与 main 的 Worker 逐文件比较，合成结果全部相同，只有 degraded 条数下降：`rgb-blend-modes` / `gray-blend-modes` 41 → 0，`smartobject-layer` 1 → 0，`placedLayer.ps[db]` 3 → 2，`smart-object-slice.ps[db]` 1 → 0（后者的内容是 1 MB 的嵌套 PSB，合成为 22×20）。psd-tools 1.11 读我们写的文件：透视变换后的智能对象，`kind data`、文件名、类型、id、嵌入数据长度和 `transform_box` 都对；编辑内容后保存的文件，嵌入的是新的 64×64 PNG。
+- **测量**（不经 `editor-bench`，由 Python 驱动真实 Worker 进程；Apple M4，同机负载 6–7）：6000×4000 的照片类 PNG（42 MB）转成智能对象，再旋转缩放。
+  - 变换 90 ms。
+  - 导出 PSD（147 MB）的 `document.export` 调用 780 ms；同样像素的普通图层 430 ms。多出的约 350 ms 是每次保存都把源重新编码成 PNG、再复制进 `lnk2`。
+  - 打开这个 PSD 599 ms（热 375 ms）；重新打开后（带原文件）变换并导出 641 ms（含读回）。
+  - 峰值内存（`/usr/bin/time -l` 的 peak memory footprint）：导出普通图层 381 MB，导出智能对象 547 MB（多出源栅格 96 MB 和两份 PNG），打开 549 MB。
+  - 火焰图 `docs/measurements/flame-psd-smart-export-24mp.svg`（`tools/flame-native.sh`，5 次导出）：主线程上 `write_psd` 71 %、`encode_png_bands` 24 %，其中由 `smart_file_for` 触发的约 10 %，其余压缩在线程池里。
+- **没做**：
+  - 外链智能对象（`SoLE` / `liFE`）、非恒等 warp、智能滤镜（`filterFX`）仍按像素导入。
+  - 编辑器里新建的智能对象每次保存都重新编码 PNG，没有缓存。
+  - 透视时生成的 `Trnf` 与 `nonAffineTransform` 相同；Photoshop 自己在透视时 `Trnf` 写什么，没有核对。
+  - 没有验证 Photoshop 本身能否打开我们生成的块。
 
 ### 6.41 其它算子说明
 
@@ -1801,7 +1846,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 - 图像大小与非对齐的画布大小会给每个非均匀图层分配一整套新瓦片（无法与旧状态共享），它们和旧网格一起留在历史里：4096² 照片层每做一次约多 64–100 MiB；历史的字节预算（§6.70）会丢掉旧步，但这一步本身执行前不做内存估算。
 - 历史按步数与字节两道上限裁剪（§6.70）。字节只数像素瓦片（图层、低字节平面、画布外像素、蒙版、通道、选区、效果缓存、智能对象源）；JSON 元数据、路径、PSD 原样保留块与 `DocState` 里的指针数组本身不计入。最新一步总是保留，所以一步就超过预算时历史仍比预算大（页面会显示）。没有溢出到磁盘（PhotoCraft 对比研究 D7 的结论：macOS 的压缩器与动态交换已经承担这一层）。
 - 导入接收只在 `document.open`、`document.open_png`、`image.place` 上做；`document.create`、`canvas.resize`、`image.resize`、滤镜等其他会大量分配的路径不预估，内存真的用尽时仍是 `bad_alloc` → `OUT_OF_BUDGET`。估算不含 journal 写瓦片摘要的临时内存与 PSD 的图层蒙版。
-- PSD：未建模的块只在图层未变时回写（§6.40），编辑过的文字 / 智能对象图层仍然只剩像素；智能对象导入为像素（嵌入的源文件不成为 M98 的智能对象图层）；不导出 PSB（超过 4 GiB 的图层数据以 `UNSUPPORTED` 拒绝，画布上限 16384² 时实际碰不到）；读入时一个图层整块解码在内存里（8192² 图层约 256 MiB 临时内存）；CMYK、Lab、索引色、32 位不支持。
+- PSD：未建模的块只在图层未变时回写（§6.40），编辑过的文字图层仍然只剩像素；嵌入的智能对象导入为智能对象图层并写回（§6.74），外链、带智能滤镜或非恒等 warp 的智能对象仍导入为像素；不导出 PSB（超过 4 GiB 的图层数据以 `UNSUPPORTED` 拒绝，画布上限 16384² 时实际碰不到）；读入时一个图层整块解码在内存里（8192² 图层约 256 MiB 临时内存）；CMYK、Lab、索引色、32 位不支持。
 - journal：检查点与压缩已有（§6.28），但撤销历史不恢复。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
 - `deadline_ms` 只在开始执行前检查；执行中的操作不可中断，`job.cancel` 恒返回 `false`。
 - 图层种类：栅格、文字、组（§6.22）、调整图层（§6.23）、形状（§6.25）、填充图层（§6.38）；剪贴蒙版（§6.38）。没有智能对象、矢量蒙版、蒙版的“链接”开关（`layer.translate` / `layer.transform` 总是带着蒙版，`pixels.move` 总是不动蒙版）、蒙版属性面板的浓度 / 羽化。文字图层的像素全部由页面渲染，Worker 不排版、不检查像素与 `text` 是否一致。

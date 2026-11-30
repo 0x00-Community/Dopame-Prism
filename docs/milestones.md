@@ -78,6 +78,27 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 
 **里程碑 254：画笔姿态（Brush Pose）**：画笔设置左栏“画笔姿态”（在传递之后，Photoshop 的位置）：倾斜 X / Y（−100 % … 100 %，对应 ±90°）、压力（1–100 %），以及“覆盖倾斜”“覆盖压力”。开启后鼠标输入一律用这里的倾斜和压力（鼠标本来没有），笔输入只在勾了覆盖时才用，所以用笔压 / 笔倾斜控制大小、角度、圆度、不透明度、流量的笔刷在鼠标下也能按设定的姿态工作；画笔设置底部预览同样经过姿态。只在页面里（`tools/dabs.ts` 的 `posed`），Worker 不变。没做：旋转（笔的转动角还没有进笔输入）。截图核对：60 px、圆度 30 % 的笔，大小控制 = 笔压、角度控制 = 笔倾斜；姿态关时鼠标笔迹全尺寸、扁椭圆水平；姿态开（压力 30 %、倾斜 Y 100 %）时笔迹变细、椭圆转向；预览与提交 golden 差 0。
 
+**里程碑 358：PSD 智能对象往返**（PhotoCraft 对照 README C3 后半、04 §10.2、05 §5.1，native §6.74）：
+
+- **读**：`PlLd` / `SoLd` 加上文档级 `lnk2` / `lnkD` / `lnk3` 的嵌入文件（`liFD`），打开后就是编辑器的智能对象。内容支持 PNG / JPEG / GIF / BMP / TIFF；嵌套的 PSD / PSB 合成为一张栅格。8 个数的四边形转成射影矩阵，透视也能表示。图层像素仍用 PSD 里 Photoshop 渲染的预览，所以打开后的合成与以前逐像素相同。同一个嵌入文件只解码一次：`rgb-blend-modes.psd` 的 54 个鸭子图层共用一份。下列情况仍按像素导入，报告里写明原因：外链（`SoLE` / `liFE`）、智能滤镜（`filterFX`）、非恒等 warp、内容读不出。描述符读写补上 `ObAr` / `UnFl`，这样才能判断 Photoshop 写的均匀 4×4 自定义网格其实是恒等 warp（`placedLayer.psd`）。
+- **写**：智能对象没改动时，原 `SoLd` / `PlLd` / `lnk2` 逐字节写回。变换过或在编辑器里新建的智能对象，生成 `PlLd` / `SoLd`，并合成一个 `lnk2`：原文件没变就用原字节（嵌套 PSD 的图层也保留），否则把源编码成 PNG，id 由内容哈希得到。嵌入文件随 journal 保存，恢复后仍在。M348 的守卫加上 `smart_version`：栅格化智能对象不改像素也不改 `generation`，以前会照样写出 `SoLd`，现在不会。
+- **界面实测**（`acdev-next` 会话，Bun 1.4.5，Apple M4，截图在 `docs/measurements/2026-11-30_psd-smart-*.png`）：
+  - 打开 `placedLayer.psd`：兼容性对话框只列出两个外链智能对象“imported as pixels”；embedded-png 在图层面板上带智能对象角标，属性面板显示“Embedded Smart Object 64 × 64 px”。
+  - 用 Edit ▸ Transform ▸ Perspective 拉成梯形，另存为 PSD 再打开：仍是智能对象，Scale 168.8 % × 304.7 %；画布区域 512 × 512 设备像素与保存前逐像素相同（最大差 0）。
+  - Edit Contents 打开内容、反相、⌘S 回写后，再另存并打开：画布同样逐像素相同；psd-tools 读出嵌入的是新的 64 × 64 白色 PNG，`transform_box` 是梯形。
+- **测量**（Worker 进程，6000 × 4000 照片类内容）：
+  - 编辑器里新建的智能对象，导出 PSD 780 ms，同样像素的普通图层 430 ms；多出的部分是每次保存都重新编码 PNG。
+  - 打开 147 MB 的结果 599 ms（热 375 ms）。
+  - 峰值内存：导出 547 MB（普通图层 381 MB），打开 549 MB。
+  - 火焰图 `docs/measurements/flame-psd-smart-export-24mp.svg`。
+- **测试**：原生 535 → 540（`test_psd_smart.cpp`，两个 psd-tools 语料文件作夹具），五种变异都有测试失败。`bun run check` 8 步通过。oracle 地板不变（opened 247、within3 93）；与 main 逐文件比较合成全部相同，degraded 减少（`rgb-blend-modes` 41 → 0 等）。
+- **没做 / 未验证**：
+  - 外链智能对象、非恒等 warp、智能滤镜的读写。
+  - 新建智能对象保存时 PNG 没有缓存。
+  - Photoshop 打开我们生成的块（只用 psd-tools 1.11 核对过）；透视时 Photoshop 的 `Trnf` 写法。
+  - 界面上 Perspective 拖动中的预览不画智能对象的内容，松手提交后正确。编辑器里新转换的智能对象也一样，与本次导入无关，没有修。
+  - 智能对象的 Edit Contents 打开的是展平后的源，不是嵌套 PSD 的图层。
+
 **里程碑 357：移除工具 / 污点修复 / 快速选择 / 磁性套索的遗留项**（M353、M354 的未做项，native §6.71、§6.72）：
 
 - **工具选项跨重载**：画笔大小、移除工具的“对所有图层取样 / 每笔后移除”、污点修复的类型与对所有图层取样写进已有的工具记忆 `dopame.toolbar.memory` 的 `options`（没有新开存储键，读取时逐字段校验），重载后恢复（界面实测：60 px、近似匹配、对所有图层取样、关掉每笔后移除，重载后都在）；`spot`、`remove` 同时成为工具设置键，工具预设与 Reset Tool 都覆盖它们。
