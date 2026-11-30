@@ -1,0 +1,1201 @@
+#include "editor/operators/grabcut.hpp"
+
+#include "segment_internal.hpp"
+
+#include "editor/operators/max_flow.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/scheduler/interrupt.hpp"
+#include "editor/scheduler/thread_pool.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <limits>
+#include <unordered_map>
+
+namespace editor {
+
+namespace {
+
+constexpr int kMaxComponents = 8;
+constexpr double kRidge = 1e-5;
+constexpr int kTile = 256;
+constexpr std::uint8_t kFree = 0;
+constexpr std::uint8_t kBg = 2;
+constexpr std::uint32_t kNoNode = 0xffffffffu;
+constexpr int kRows = 16;
+
+double ms_since(std::chrono::steady_clock::time_point t0) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+std::function<bool()> interrupt_probe() {
+  Interrupt *interrupt = Interrupt::current();
+  if (!interrupt) {
+    return {};
+  }
+  return [interrupt] { return interrupt->requested(); };
+}
+
+void rows_parallel(ThreadPool &pool, int h, const std::function<void(int, int)> &fn) {
+  const std::size_t chunks = static_cast<std::size_t>((h + kRows - 1) / kRows);
+  pool.parallel_for(chunks, [&](std::size_t c) {
+    const int y0 = static_cast<int>(c) * kRows;
+    fn(y0, std::min(h, y0 + kRows));
+  });
+}
+
+class Gmm {
+public:
+  explicit Gmm(int k) : k_(std::clamp(k, 1, kMaxComponents)) { clear(); }
+
+  int k() const { return k_; }
+  bool empty() const { return total_ <= 0.0; }
+
+  void clear() {
+    std::memset(n_, 0, sizeof(n_));
+    std::memset(s_, 0, sizeof(s_));
+    std::memset(p_, 0, sizeof(p_));
+    total_ = 0.0;
+  }
+
+  void add(int comp, const float *c) {
+    n_[comp] += 1.0;
+    for (int a = 0; a < 3; ++a) {
+      s_[comp][a] += c[a];
+    }
+    p_[comp][0] += static_cast<double>(c[0]) * c[0];
+    p_[comp][1] += static_cast<double>(c[0]) * c[1];
+    p_[comp][2] += static_cast<double>(c[0]) * c[2];
+    p_[comp][3] += static_cast<double>(c[1]) * c[1];
+    p_[comp][4] += static_cast<double>(c[1]) * c[2];
+    p_[comp][5] += static_cast<double>(c[2]) * c[2];
+  }
+
+  void finish() {
+    total_ = 0.0;
+    for (int k = 0; k < k_; ++k) {
+      total_ += n_[k];
+    }
+    for (int k = 0; k < k_; ++k) {
+      Component &g = g_[k];
+      g.live = n_[k] > 0.0 && total_ > 0.0;
+      if (!g.live) {
+        continue;
+      }
+      const double n = n_[k];
+      double m[3];
+      for (int a = 0; a < 3; ++a) {
+        m[a] = s_[k][a] / n;
+        g.mean[a] = m[a];
+      }
+      const double c00 = p_[k][0] / n - m[0] * m[0] + kRidge;
+      const double c01 = p_[k][1] / n - m[0] * m[1];
+      const double c02 = p_[k][2] / n - m[0] * m[2];
+      const double c11 = p_[k][3] / n - m[1] * m[1] + kRidge;
+      const double c12 = p_[k][4] / n - m[1] * m[2];
+      const double c22 = p_[k][5] / n - m[2] * m[2] + kRidge;
+      const double i00 = c11 * c22 - c12 * c12;
+      const double i01 = c02 * c12 - c01 * c22;
+      const double i02 = c01 * c12 - c02 * c11;
+      double det = c00 * i00 + c01 * i01 + c02 * i02;
+      if (!(det > 1e-30)) {
+        det = 1e-30;
+      }
+      g.inv[0] = i00 / det;
+      g.inv[1] = i01 / det;
+      g.inv[2] = i02 / det;
+      g.inv[3] = (c00 * c22 - c02 * c02) / det;
+      g.inv[4] = (c02 * c01 - c00 * c12) / det;
+      g.inv[5] = (c00 * c11 - c01 * c01) / det;
+      g.log_norm = std::log(n / total_) - 0.5 * (3.0 * std::log(2.0 * 3.14159265358979323846) + std::log(det));
+    }
+  }
+
+  double term(int k, const float *c) const {
+    const Component &g = g_[k];
+    const double d0 = c[0] - g.mean[0];
+    const double d1 = c[1] - g.mean[1];
+    const double d2 = c[2] - g.mean[2];
+    const double q = d0 * (g.inv[0] * d0 + 2.0 * (g.inv[1] * d1 + g.inv[2] * d2)) +
+                     d1 * (g.inv[3] * d1 + 2.0 * g.inv[4] * d2) + d2 * g.inv[5] * d2;
+    return g.log_norm - 0.5 * q;
+  }
+
+  double neg_log(const float *c) const {
+    double t[kMaxComponents];
+    double best = -std::numeric_limits<double>::infinity();
+    for (int k = 0; k < k_; ++k) {
+      t[k] = g_[k].live ? term(k, c) : -std::numeric_limits<double>::infinity();
+      best = std::max(best, t[k]);
+    }
+    if (!std::isfinite(best)) {
+      return 700.0;
+    }
+    double sum = 0.0;
+    for (int k = 0; k < k_; ++k) {
+      if (g_[k].live) {
+        sum += std::exp(t[k] - best);
+      }
+    }
+    return std::clamp(-(best + std::log(sum)), -700.0, 700.0);
+  }
+
+  int which(const float *c) const {
+    int best_k = 0;
+    double best = -std::numeric_limits<double>::infinity();
+    for (int k = 0; k < k_; ++k) {
+      if (!g_[k].live) {
+        continue;
+      }
+      const double v = term(k, c);
+      if (v > best) {
+        best = v;
+        best_k = k;
+      }
+    }
+    return best_k;
+  }
+
+private:
+  struct Component {
+    bool live = false;
+    double mean[3] = {0.0, 0.0, 0.0};
+    double inv[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    double log_norm = 0.0;
+  };
+
+  int k_;
+  Component g_[kMaxComponents];
+  double n_[kMaxComponents];
+  double s_[kMaxComponents][3];
+  double p_[kMaxComponents][6];
+  double total_ = 0.0;
+};
+
+float dist2(const float *a, const float *b) {
+  const float d0 = a[0] - b[0];
+  const float d1 = a[1] - b[1];
+  const float d2 = a[2] - b[2];
+  return d0 * d0 + d1 * d1 + d2 * d2;
+}
+
+void kmeans_components(const WorkImage &img, const std::vector<std::uint8_t> &label, std::uint8_t cls, int k,
+                       std::vector<std::uint8_t> &comp) {
+  const std::size_t n = static_cast<std::size_t>(img.w) * img.h;
+  std::vector<std::uint32_t> members;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (label[i] == cls) {
+      members.push_back(static_cast<std::uint32_t>(i));
+    }
+  }
+  if (members.empty()) {
+    return;
+  }
+  const std::size_t stride = std::max<std::size_t>(1, members.size() / 20000);
+  std::vector<const float *> sample;
+  for (std::size_t s = 0; s < members.size(); s += stride) {
+    sample.push_back(img.px.data() + static_cast<std::size_t>(members[s]) * 3);
+  }
+  float mean[3] = {0.0f, 0.0f, 0.0f};
+  for (const float *p : sample) {
+    for (int a = 0; a < 3; ++a) {
+      mean[a] += p[a];
+    }
+  }
+  for (float &v : mean) {
+    v /= static_cast<float>(sample.size());
+  }
+  std::vector<std::array<float, 3>> centres;
+  std::vector<float> nearest(sample.size(), std::numeric_limits<float>::max());
+  std::size_t first = 0;
+  float first_d = std::numeric_limits<float>::max();
+  for (std::size_t s = 0; s < sample.size(); ++s) {
+    const float d = dist2(sample[s], mean);
+    if (d < first_d) {
+      first_d = d;
+      first = s;
+    }
+  }
+  std::size_t pick = first;
+  while (static_cast<int>(centres.size()) < k) {
+    centres.push_back({sample[pick][0], sample[pick][1], sample[pick][2]});
+    float far = -1.0f;
+    for (std::size_t s = 0; s < sample.size(); ++s) {
+      nearest[s] = std::min(nearest[s], dist2(sample[s], centres.back().data()));
+      if (nearest[s] > far) {
+        far = nearest[s];
+        pick = s;
+      }
+    }
+    if (far <= 1e-9f) {
+      break;
+    }
+  }
+  const int kc = static_cast<int>(centres.size());
+  std::vector<int> owner(sample.size(), 0);
+  for (int iter = 0; iter < 8; ++iter) {
+    double acc[kMaxComponents][4] = {};
+    for (std::size_t s = 0; s < sample.size(); ++s) {
+      int best = 0;
+      float bd = std::numeric_limits<float>::max();
+      for (int c = 0; c < kc; ++c) {
+        const float d = dist2(sample[s], centres[static_cast<std::size_t>(c)].data());
+        if (d < bd) {
+          bd = d;
+          best = c;
+        }
+      }
+      owner[s] = best;
+      for (int a = 0; a < 3; ++a) {
+        acc[best][a] += sample[s][a];
+      }
+      acc[best][3] += 1.0;
+    }
+    for (int c = 0; c < kc; ++c) {
+      if (acc[c][3] > 0.0) {
+        for (int a = 0; a < 3; ++a) {
+          centres[static_cast<std::size_t>(c)][static_cast<std::size_t>(a)] = static_cast<float>(acc[c][a] / acc[c][3]);
+        }
+      }
+    }
+  }
+  for (std::uint32_t i : members) {
+    const float *p = img.px.data() + static_cast<std::size_t>(i) * 3;
+    int best = 0;
+    float bd = std::numeric_limits<float>::max();
+    for (int c = 0; c < kc; ++c) {
+      const float d = dist2(p, centres[static_cast<std::size_t>(c)].data());
+      if (d < bd) {
+        bd = d;
+        best = c;
+      }
+    }
+    comp[i] = static_cast<std::uint8_t>(best);
+  }
+}
+
+void learn(const WorkImage &img, const std::vector<std::uint8_t> &label, const std::vector<std::uint8_t> &comp,
+           Gmm &fg, Gmm &bg) {
+  fg.clear();
+  bg.clear();
+  const std::size_t n = static_cast<std::size_t>(img.w) * img.h;
+  for (std::size_t i = 0; i < n; ++i) {
+    (label[i] ? fg : bg).add(comp[i], img.px.data() + i * 3);
+  }
+  fg.finish();
+  bg.finish();
+}
+
+constexpr int kNb[4][2] = {{1, 0}, {0, 1}, {1, 1}, {-1, 1}};
+constexpr float kInvLen[4] = {1.0f, 1.0f, 0.70710678f, 0.70710678f};
+
+struct Smoothness {
+  std::vector<float> w[4];
+};
+
+Smoothness smoothness(const WorkImage &img, float gamma, ThreadPool &pool) {
+  const int w = img.w;
+  const int h = img.h;
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  Smoothness s;
+  for (auto &v : s.w) {
+    v.assign(n, 0.0f);
+  }
+  std::vector<double> sums(static_cast<std::size_t>((h + kRows - 1) / kRows), 0.0);
+  std::vector<double> counts(sums.size(), 0.0);
+  rows_parallel(pool, h, [&](int y0, int y1) {
+    double sum = 0.0;
+    double count = 0.0;
+    for (int y = y0; y < y1; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y) * w + x;
+        for (int k = 0; k < 4; ++k) {
+          const int nx = x + kNb[k][0];
+          const int ny = y + kNb[k][1];
+          if (nx < 0 || nx >= w || ny >= h) {
+            continue;
+          }
+          const float d = dist2(img.px.data() + i * 3, img.px.data() + (static_cast<std::size_t>(ny) * w + nx) * 3);
+          s.w[k][i] = d;
+          sum += d;
+          count += 1.0;
+        }
+      }
+    }
+    sums[static_cast<std::size_t>(y0 / kRows)] = sum;
+    counts[static_cast<std::size_t>(y0 / kRows)] = count;
+  });
+  double sum = 0.0;
+  double count = 0.0;
+  for (std::size_t c = 0; c < sums.size(); ++c) {
+    sum += sums[c];
+    count += counts[c];
+  }
+  const double beta = sum > 0.0 ? count / (2.0 * sum) : 0.0;
+  rows_parallel(pool, h, [&](int y0, int y1) {
+    for (std::size_t i = static_cast<std::size_t>(y0) * w; i < static_cast<std::size_t>(y1) * w; ++i) {
+      for (int k = 0; k < 4; ++k) {
+        s.w[k][i] = gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * s.w[k][i]));
+      }
+    }
+  });
+  return s;
+}
+
+int cut_free(const WorkImage &img, const std::vector<std::uint8_t> &fixed, std::vector<std::uint8_t> &label,
+             const Smoothness &sm, const Gmm &fg, const Gmm &bg, ThreadPool &pool, std::size_t &nodes) {
+  const int w = img.w;
+  const int h = img.h;
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  std::vector<std::uint32_t> idx(n, kNoNode);
+  std::vector<std::uint32_t> free;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (fixed[i] == kFree) {
+      idx[i] = static_cast<std::uint32_t>(free.size());
+      free.push_back(static_cast<std::uint32_t>(i));
+    }
+  }
+  if (free.empty()) {
+    return 0;
+  }
+  nodes += free.size();
+  std::vector<float> dfg(free.size());
+  std::vector<float> dbg(free.size());
+  pool.parallel_for((free.size() + 4095) / 4096, [&](std::size_t c) {
+    const std::size_t end = std::min(free.size(), (c + 1) * 4096);
+    for (std::size_t f = c * 4096; f < end; ++f) {
+      const float *p = img.px.data() + static_cast<std::size_t>(free[f]) * 3;
+      dfg[f] = static_cast<float>(fg.neg_log(p));
+      dbg[f] = static_cast<float>(bg.neg_log(p));
+    }
+  });
+  FlowGraph g(free.size(), free.size() * 4);
+  std::vector<float> src(free.size());
+  std::vector<float> snk(free.size());
+  for (std::size_t f = 0; f < free.size(); ++f) {
+    const float m = std::min(dfg[f], dbg[f]);
+    src[f] = dbg[f] - m;
+    snk[f] = dfg[f] - m;
+  }
+  for (std::size_t f = 0; f < free.size(); ++f) {
+    const std::size_t i = free[f];
+    const int x = static_cast<int>(i % static_cast<std::size_t>(w));
+    const int y = static_cast<int>(i / static_cast<std::size_t>(w));
+    for (int k = 0; k < 4; ++k) {
+      for (int dir = 0; dir < 2; ++dir) {
+        const int nx = dir == 0 ? x + kNb[k][0] : x - kNb[k][0];
+        const int ny = dir == 0 ? y + kNb[k][1] : y - kNb[k][1];
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
+          continue;
+        }
+        const std::size_t j = static_cast<std::size_t>(ny) * w + nx;
+        const float wt = dir == 0 ? sm.w[k][i] : sm.w[k][j];
+        if (idx[j] != kNoNode) {
+          if (dir == 0) {
+            g.add_edge(static_cast<std::uint32_t>(f), idx[j], wt, wt);
+          }
+        } else if (label[j]) {
+          src[f] += wt;
+        } else {
+          snk[f] += wt;
+        }
+      }
+    }
+    g.add_terminal(static_cast<std::uint32_t>(f), src[f], snk[f]);
+  }
+  Interrupt::check();
+  if (auto probe = interrupt_probe()) {
+    g.set_cancel(probe);
+  }
+  g.solve();
+  Interrupt::check();
+  int changed = 0;
+  for (std::size_t f = 0; f < free.size(); ++f) {
+    const std::uint8_t v = g.source_side(static_cast<std::uint32_t>(f)) ? 1 : 0;
+    if (label[free[f]] != v) {
+      ++changed;
+      label[free[f]] = v;
+    }
+  }
+  return changed;
+}
+
+struct Model {
+  Gmm fg;
+  Gmm bg;
+  explicit Model(int k) : fg(k), bg(k) {}
+};
+
+void grabcut(const WorkImage &img, const std::vector<std::uint8_t> &fixed, std::vector<std::uint8_t> &label,
+             Model &model, const GrabCutTuning &t, ThreadPool &pool, SegmentStats *stats) {
+  const std::size_t n = static_cast<std::size_t>(img.w) * img.h;
+  auto t0 = std::chrono::steady_clock::now();
+  std::vector<std::uint8_t> comp(n, 0);
+  kmeans_components(img, label, 1, model.fg.k(), comp);
+  kmeans_components(img, label, 0, model.bg.k(), comp);
+  learn(img, label, comp, model.fg, model.bg);
+  const Smoothness sm = smoothness(img, t.gamma, pool);
+  if (stats) {
+    stats->model_ms += ms_since(t0);
+  }
+  std::size_t nodes = 0;
+  for (int iter = 0; iter < t.iterations; ++iter) {
+    if (iter > 0) {
+      t0 = std::chrono::steady_clock::now();
+      rows_parallel(pool, img.h, [&](int y0, int y1) {
+        for (std::size_t i = static_cast<std::size_t>(y0) * img.w; i < static_cast<std::size_t>(y1) * img.w; ++i) {
+          comp[i] = static_cast<std::uint8_t>((label[i] ? model.fg : model.bg).which(img.px.data() + i * 3));
+        }
+      });
+      learn(img, label, comp, model.fg, model.bg);
+      if (stats) {
+        stats->model_ms += ms_since(t0);
+      }
+    }
+    if (model.fg.empty() || model.bg.empty()) {
+      break;
+    }
+    t0 = std::chrono::steady_clock::now();
+    const int changed = cut_free(img, fixed, label, sm, model.fg, model.bg, pool, nodes);
+    if (stats) {
+      stats->cut_ms += ms_since(t0);
+      stats->iterations = iter + 1;
+    }
+    if (iter > 0 && static_cast<std::size_t>(changed) * 1000 <= n) {
+      break;
+    }
+  }
+  if (stats) {
+    stats->nodes = nodes;
+  }
+}
+
+void label_components(const std::vector<std::uint8_t> &label, std::uint8_t cls, int w, int h,
+                      std::vector<std::int32_t> &id, std::vector<std::size_t> &sizes) {
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  id.assign(n, -1);
+  sizes.clear();
+  std::vector<std::uint32_t> stack;
+  for (std::size_t s = 0; s < n; ++s) {
+    if (label[s] != cls || id[s] >= 0) {
+      continue;
+    }
+    const std::int32_t cur = static_cast<std::int32_t>(sizes.size());
+    std::size_t size = 0;
+    id[s] = cur;
+    stack.push_back(static_cast<std::uint32_t>(s));
+    while (!stack.empty()) {
+      const std::uint32_t i = stack.back();
+      stack.pop_back();
+      ++size;
+      const int x = static_cast<int>(i % static_cast<std::uint32_t>(w));
+      const int y = static_cast<int>(i / static_cast<std::uint32_t>(w));
+      const int nb[4][2] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+      for (const auto &q : nb) {
+        if (q[0] < 0 || q[0] >= w || q[1] < 0 || q[1] >= h) {
+          continue;
+        }
+        const std::size_t j = static_cast<std::size_t>(q[1]) * w + q[0];
+        if (label[j] == cls && id[j] < 0) {
+          id[j] = cur;
+          stack.push_back(static_cast<std::uint32_t>(j));
+        }
+      }
+    }
+    sizes.push_back(size);
+  }
+}
+
+bool clean(std::vector<std::uint8_t> &label, const std::vector<std::uint8_t> &fixed, int w, int h,
+           const GrabCutTuning &t) {
+  std::vector<std::int32_t> id;
+  std::vector<std::size_t> sizes;
+  label_components(label, 1, w, h, id, sizes);
+  if (sizes.empty()) {
+    return false;
+  }
+  const std::size_t largest = *std::max_element(sizes.begin(), sizes.end());
+  const double keep = t.keep_island * static_cast<double>(largest);
+  std::size_t area = 0;
+  for (std::size_t i = 0; i < label.size(); ++i) {
+    if (label[i] && static_cast<double>(sizes[static_cast<std::size_t>(id[i])]) < keep) {
+      label[i] = 0;
+    } else if (label[i]) {
+      ++area;
+    }
+  }
+  label_components(label, 0, w, h, id, sizes);
+  std::vector<std::uint8_t> open(sizes.size(), 0);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const std::size_t i = static_cast<std::size_t>(y) * w + x;
+      if (!label[i] && (x == 0 || y == 0 || x == w - 1 || y == h - 1 || fixed[i] == kBg)) {
+        open[static_cast<std::size_t>(id[i])] = 1;
+      }
+    }
+  }
+  const double hole = t.fill_hole * static_cast<double>(area);
+  for (std::size_t i = 0; i < label.size(); ++i) {
+    if (!label[i] && !open[static_cast<std::size_t>(id[i])] &&
+        static_cast<double>(sizes[static_cast<std::size_t>(id[i])]) < hole) {
+      label[i] = 1;
+    }
+  }
+  return true;
+}
+
+void dilate(std::vector<std::uint8_t> &on, int w, int h, int r, ThreadPool &pool) {
+  if (r <= 0) {
+    return;
+  }
+  std::vector<std::uint8_t> tmp(on.size(), 0);
+  rows_parallel(pool, h, [&](int y0, int y1) {
+    for (int y = y0; y < y1; ++y) {
+      const std::uint8_t *row = on.data() + static_cast<std::size_t>(y) * w;
+      std::uint8_t *dst = tmp.data() + static_cast<std::size_t>(y) * w;
+      int last = -1000000;
+      for (int x = 0; x < w + r; ++x) {
+        if (x < w && row[x]) {
+          last = x;
+        }
+        const int c = x - r;
+        if (c >= 0 && c < w && x - last <= 2 * r) {
+          dst[c] = 1;
+        }
+      }
+    }
+  });
+  pool.parallel_for(static_cast<std::size_t>((w + 63) / 64), [&](std::size_t c) {
+    const int x0 = static_cast<int>(c) * 64;
+    const int x1 = std::min(w, x0 + 64);
+    for (int x = x0; x < x1; ++x) {
+      int last = -1000000;
+      for (int y = 0; y < h + r; ++y) {
+        if (y < h && tmp[static_cast<std::size_t>(y) * w + x]) {
+          last = y;
+        }
+        const int c2 = y - r;
+        if (c2 >= 0 && c2 < h) {
+          on[static_cast<std::size_t>(c2) * w + x] = y - last <= 2 * r ? 1 : 0;
+        }
+      }
+    }
+  });
+}
+
+struct TileStore {
+  IRect win;
+  int tx = 0;
+  int ty = 0;
+  std::vector<std::int32_t> slot;
+  std::vector<std::vector<std::uint8_t>> rgb;
+  std::vector<std::vector<std::uint32_t>> node;
+
+  TileStore(const IRect &window) : win(window) {
+    tx = (win.w + kTile - 1) / kTile;
+    ty = (win.h + kTile - 1) / kTile;
+    slot.assign(static_cast<std::size_t>(tx) * ty, -1);
+  }
+
+  void mark(int x, int y) {
+    std::int32_t &s = slot[static_cast<std::size_t>(y / kTile) * tx + x / kTile];
+    if (s < 0) {
+      s = static_cast<std::int32_t>(rgb.size());
+      rgb.emplace_back();
+      node.emplace_back();
+    }
+  }
+
+  void load(const RgbaReader &read) {
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kTile) * kTile * 4);
+    for (int j = 0; j < ty; ++j) {
+      for (int i = 0; i < tx; ++i) {
+        const std::int32_t s = slot[static_cast<std::size_t>(j) * tx + i];
+        if (s < 0) {
+          continue;
+        }
+        const IRect r{win.x + i * kTile, win.y + j * kTile, std::min(kTile, win.w - i * kTile),
+                      std::min(kTile, win.h - j * kTile)};
+        read(r, rgba.data(), static_cast<std::size_t>(kTile) * 4);
+        std::vector<std::uint8_t> &dst = rgb[static_cast<std::size_t>(s)];
+        dst.assign(static_cast<std::size_t>(kTile) * kTile * 3, 0);
+        for (int y = 0; y < r.h; ++y) {
+          for (int x = 0; x < r.w; ++x) {
+            const std::uint8_t *p = rgba.data() + (static_cast<std::size_t>(y) * kTile + x) * 4;
+            std::uint8_t *o = dst.data() + (static_cast<std::size_t>(y) * kTile + x) * 3;
+            const int a = p[3];
+            for (int c = 0; c < 3; ++c) {
+              o[c] = static_cast<std::uint8_t>((p[c] * a + 128 * (255 - a) + 127) / 255);
+            }
+          }
+        }
+        node[static_cast<std::size_t>(s)].assign(static_cast<std::size_t>(kTile) * kTile, kNoNode);
+        Interrupt::check();
+      }
+    }
+  }
+
+  std::int32_t slot_of(int x, int y) const { return slot[static_cast<std::size_t>(y / kTile) * tx + x / kTile]; }
+
+  void colour(int x, int y, float *out) const {
+    const std::uint8_t *p = rgb[static_cast<std::size_t>(slot_of(x, y))].data() +
+                            (static_cast<std::size_t>(y % kTile) * kTile + x % kTile) * 3;
+    for (int c = 0; c < 3; ++c) {
+      out[c] = p[c] / 255.0f;
+    }
+  }
+
+  std::uint32_t &node_at(int x, int y) {
+    return node[static_cast<std::size_t>(slot_of(x, y))][static_cast<std::size_t>(y % kTile) * kTile + x % kTile];
+  }
+};
+
+void refine_band(const RgbaReader &read, const IRect &win, int step, const std::vector<std::uint8_t> &low, int lw,
+                 int lh, const std::vector<std::uint8_t> *region, const Model &model, const GrabCutTuning &t,
+                 ThreadPool &pool, std::vector<std::uint8_t> &fine, SegmentStats *stats) {
+  const int w = win.w;
+  const int h = win.h;
+  std::vector<std::uint8_t> soft;
+  upsample(low, lw, lh, step, w, h, soft, pool);
+  fine.assign(soft.size(), 0);
+  std::vector<std::uint8_t> band(soft.size(), 0);
+  rows_parallel(pool, h, [&](int y0, int y1) {
+    for (std::size_t i = static_cast<std::size_t>(y0) * w; i < static_cast<std::size_t>(y1) * w; ++i) {
+      fine[i] = soft[i] >= 128 ? 1 : 0;
+      band[i] = soft[i] > 0 && soft[i] < 255 ? 1 : 0;
+    }
+  });
+  soft = {};
+  dilate(band, w, h, t.band, pool);
+  if (region) {
+    rows_parallel(pool, h, [&](int y0, int y1) {
+      for (std::size_t i = static_cast<std::size_t>(y0) * w; i < static_cast<std::size_t>(y1) * w; ++i) {
+        if ((*region)[i] < 128) {
+          fine[i] = 0;
+          band[i] = 0;
+        }
+      }
+    });
+  }
+  if (!t.refine) {
+    return;
+  }
+  TileStore tiles(win);
+  std::vector<std::uint32_t> members;
+  for (int y = 0; y < h; ++y) {
+    const std::uint8_t *row = band.data() + static_cast<std::size_t>(y) * w;
+    for (int x = 0; x < w; ++x) {
+      if (!row[x]) {
+        continue;
+      }
+      members.push_back(static_cast<std::uint32_t>(static_cast<std::size_t>(y) * w + x));
+      tiles.mark(x, y);
+      const int lx = x % kTile;
+      const int ly = y % kTile;
+      if (lx == 0 || ly == 0 || lx == kTile - 1 || ly == kTile - 1) {
+        for (int dy = -1; dy <= 1; ++dy) {
+          for (int dx = -1; dx <= 1; ++dx) {
+            const int nx = x + dx;
+            const int ny = y + dy;
+            if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
+              tiles.mark(nx, ny);
+            }
+          }
+        }
+      }
+    }
+  }
+  if (members.empty()) {
+    return;
+  }
+  tiles.load(read);
+  if (stats) {
+    stats->band_tiles = tiles.rgb.size();
+    stats->band_nodes = members.size();
+  }
+  for (std::size_t f = 0; f < members.size(); ++f) {
+    const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
+    const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
+    tiles.node_at(x, y) = static_cast<std::uint32_t>(f);
+  }
+  std::vector<float> rgb(members.size() * 3);
+  for (std::size_t f = 0; f < members.size(); ++f) {
+    tiles.colour(static_cast<int>(members[f] % static_cast<std::uint32_t>(w)),
+                 static_cast<int>(members[f] / static_cast<std::uint32_t>(w)), rgb.data() + f * 3);
+  }
+  double sum = 0.0;
+  double count = 0.0;
+  for (std::size_t f = 0; f < members.size(); ++f) {
+    const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
+    const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
+    for (int k = 0; k < 4; ++k) {
+      const int nx = x + kNb[k][0];
+      const int ny = y + kNb[k][1];
+      if (nx < 0 || nx >= w || ny >= h || !band[static_cast<std::size_t>(ny) * w + nx]) {
+        continue;
+      }
+      sum += dist2(rgb.data() + f * 3, rgb.data() + static_cast<std::size_t>(tiles.node_at(nx, ny)) * 3);
+      count += 1.0;
+    }
+  }
+  const double beta = sum > 0.0 ? count / (2.0 * sum) : 0.0;
+  std::vector<float> src(members.size());
+  std::vector<float> snk(members.size());
+  pool.parallel_for((members.size() + 4095) / 4096, [&](std::size_t c) {
+    const std::size_t end = std::min(members.size(), (c + 1) * 4096);
+    for (std::size_t f = c * 4096; f < end; ++f) {
+      const float dfg = static_cast<float>(model.fg.neg_log(rgb.data() + f * 3));
+      const float dbg = static_cast<float>(model.bg.neg_log(rgb.data() + f * 3));
+      const float m = std::min(dfg, dbg);
+      src[f] = dbg - m;
+      snk[f] = dfg - m;
+    }
+  });
+  FlowGraph g(members.size(), members.size() * 4);
+  for (std::size_t f = 0; f < members.size(); ++f) {
+    const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
+    const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
+    for (int k = 0; k < 4; ++k) {
+      for (int dir = 0; dir < 2; ++dir) {
+        const int nx = dir == 0 ? x + kNb[k][0] : x - kNb[k][0];
+        const int ny = dir == 0 ? y + kNb[k][1] : y - kNb[k][1];
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
+          continue;
+        }
+        const std::size_t j = static_cast<std::size_t>(ny) * w + nx;
+        float other[3];
+        tiles.colour(nx, ny, other);
+        const float wt = t.gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * dist2(rgb.data() + f * 3, other)));
+        if (band[j]) {
+          if (dir == 0) {
+            g.add_edge(static_cast<std::uint32_t>(f), tiles.node_at(nx, ny), wt, wt);
+          }
+        } else if (fine[j]) {
+          src[f] += wt;
+        } else {
+          snk[f] += wt;
+        }
+      }
+    }
+    g.add_terminal(static_cast<std::uint32_t>(f), src[f], snk[f]);
+  }
+  Interrupt::check();
+  if (auto probe = interrupt_probe()) {
+    g.set_cancel(probe);
+  }
+  g.solve();
+  Interrupt::check();
+  for (std::size_t f = 0; f < members.size(); ++f) {
+    fine[members[f]] = g.source_side(static_cast<std::uint32_t>(f)) ? 1 : 0;
+  }
+}
+
+void finish_cover(const std::vector<std::uint8_t> &fine, int w, int h, bool hard_edge, ThreadPool &pool,
+                  std::vector<std::uint8_t> &cover) {
+  cover.assign(fine.size(), 0);
+  rows_parallel(pool, h, [&](int y0, int y1) {
+    for (int y = y0; y < y1; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y) * w + x;
+        const std::uint8_t v = fine[i];
+        bool edge = false;
+        if (!hard_edge) {
+          edge = (x > 0 && fine[i - 1] != v) || (x + 1 < w && fine[i + 1] != v) ||
+                 (y > 0 && fine[i - static_cast<std::size_t>(w)] != v) ||
+                 (y + 1 < h && fine[i + static_cast<std::size_t>(w)] != v);
+        }
+        if (!edge) {
+          cover[i] = v ? 255 : 0;
+          continue;
+        }
+        int on = 0;
+        int all = 0;
+        for (int dy = -1; dy <= 1; ++dy) {
+          for (int dx = -1; dx <= 1; ++dx) {
+            const int nx = x + dx;
+            const int ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+              continue;
+            }
+            on += fine[static_cast<std::size_t>(ny) * w + nx];
+            ++all;
+          }
+        }
+        cover[i] = static_cast<std::uint8_t>((on * 255 + all / 2) / all);
+      }
+    }
+  });
+}
+
+int working_step(const IRect &win, std::size_t work_px) {
+  const double area = static_cast<double>(win.w) * win.h;
+  return std::max(1, static_cast<int>(std::ceil(std::sqrt(area / static_cast<double>(std::max<std::size_t>(work_px, 64))))));
+}
+
+std::vector<std::uint8_t> coarse_inside(const std::vector<std::uint8_t> &region, const IRect &win, int step, int lw,
+                                        int lh, ThreadPool &pool) {
+  std::vector<std::uint8_t> inside(static_cast<std::size_t>(lw) * lh, 0);
+  pool.parallel_for(static_cast<std::size_t>(lh), [&](std::size_t cy) {
+    for (int cx = 0; cx < lw; ++cx) {
+      int on = 0;
+      int all = 0;
+      for (int y = static_cast<int>(cy) * step; y < std::min(win.h, (static_cast<int>(cy) + 1) * step); ++y) {
+        for (int x = cx * step; x < std::min(win.w, (cx + 1) * step); ++x) {
+          on += region[static_cast<std::size_t>(y) * win.w + x] >= 128 ? 1 : 0;
+          ++all;
+        }
+      }
+      inside[cy * static_cast<std::size_t>(lw) + static_cast<std::size_t>(cx)] = on * 2 >= all ? 1 : 0;
+    }
+  });
+  return inside;
+}
+
+bool finish(const RgbaReader &read, const IRect &win, int step, std::vector<std::uint8_t> &label, int lw, int lh,
+            const std::vector<std::uint8_t> *region, const Model &model, bool hard_edge, const GrabCutTuning &t,
+            ThreadPool &pool, SegmentResult &out, SegmentStats *stats) {
+  auto t0 = std::chrono::steady_clock::now();
+  std::vector<std::uint8_t> fine;
+  if (step == 1) {
+    fine = std::move(label);
+  } else {
+    refine_band(read, win, step, label, lw, lh, region, model, t, pool, fine, stats);
+    label = {};
+  }
+  out.rect = win;
+  finish_cover(fine, win.w, win.h, hard_edge, pool, out.cover);
+  if (stats) {
+    stats->refine_ms += ms_since(t0);
+  }
+  return std::any_of(fine.begin(), fine.end(), [](std::uint8_t v) { return v != 0; });
+}
+
+void box_blur(std::vector<float> &v, int w, int h, int r) {
+  std::vector<float> tmp(v.size());
+  for (int pass = 0; pass < 2; ++pass) {
+    const bool horiz = pass == 0;
+    const int len = horiz ? w : h;
+    const int lines = horiz ? h : w;
+    for (int l = 0; l < lines; ++l) {
+      for (int p = 0; p < len; ++p) {
+        float acc = 0.0f;
+        int n = 0;
+        for (int q = std::max(0, p - r); q <= std::min(len - 1, p + r); ++q) {
+          acc += horiz ? v[static_cast<std::size_t>(l) * w + q] : v[static_cast<std::size_t>(q) * w + l];
+          ++n;
+        }
+        (horiz ? tmp[static_cast<std::size_t>(l) * w + p] : tmp[static_cast<std::size_t>(p) * w + l]) =
+            acc / static_cast<float>(n);
+      }
+    }
+    v.swap(tmp);
+  }
+}
+
+float otsu(const std::vector<float> &score) {
+  float hi = 0.0f;
+  for (float s : score) {
+    hi = std::max(hi, s);
+  }
+  if (hi <= 0.0f) {
+    return 1.0f;
+  }
+  constexpr int kBins = 256;
+  std::vector<double> hist(kBins, 0.0);
+  for (float s : score) {
+    hist[static_cast<std::size_t>(std::min(kBins - 1, static_cast<int>(s / hi * (kBins - 1))))] += 1.0;
+  }
+  const double total = static_cast<double>(score.size());
+  double sum_all = 0.0;
+  for (int b = 0; b < kBins; ++b) {
+    sum_all += b * hist[static_cast<std::size_t>(b)];
+  }
+  double w0 = 0.0;
+  double sum0 = 0.0;
+  double best = -1.0;
+  int cut = kBins / 2;
+  for (int b = 0; b < kBins - 1; ++b) {
+    w0 += hist[static_cast<std::size_t>(b)];
+    sum0 += b * hist[static_cast<std::size_t>(b)];
+    const double w1 = total - w0;
+    if (w0 <= 0.0 || w1 <= 0.0) {
+      continue;
+    }
+    const double m0 = sum0 / w0;
+    const double m1 = (sum_all - sum0) / w1;
+    const double between = w0 * w1 * (m0 - m1) * (m0 - m1);
+    if (between > best) {
+      best = between;
+      cut = b;
+    }
+  }
+  return (static_cast<float>(cut) + 0.5f) / (kBins - 1) * hi;
+}
+
+std::vector<float> saliency(const WorkImage &img, const GrabCutTuning &t, std::vector<std::uint8_t> &border_side) {
+  const int w = img.w;
+  const int h = img.h;
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  const int b = std::max(2, static_cast<int>(std::lround(0.04 * std::min(w, h))));
+  auto side_of = [&](int x, int y) -> int {
+    if (y < b) {
+      return 0;
+    }
+    if (y >= h - b) {
+      return 1;
+    }
+    if (x < b) {
+      return 2;
+    }
+    if (x >= w - b) {
+      return 3;
+    }
+    return -1;
+  };
+  double mean[4][3] = {};
+  double cnt[4] = {};
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const int s = side_of(x, y);
+      if (s < 0) {
+        continue;
+      }
+      const float *p = img.px.data() + (static_cast<std::size_t>(y) * w + x) * 3;
+      for (int c = 0; c < 3; ++c) {
+        mean[s][c] += p[c];
+      }
+      cnt[s] += 1.0;
+    }
+  }
+  for (int s = 0; s < 4; ++s) {
+    for (int c = 0; c < 3; ++c) {
+      mean[s][c] /= std::max(1.0, cnt[s]);
+    }
+  }
+  double far[4] = {};
+  for (int s = 0; s < 4; ++s) {
+    for (int o = 0; o < 4; ++o) {
+      if (o != s) {
+        far[s] += std::sqrt((mean[s][0] - mean[o][0]) * (mean[s][0] - mean[o][0]) +
+                            (mean[s][1] - mean[o][1]) * (mean[s][1] - mean[o][1]) +
+                            (mean[s][2] - mean[o][2]) * (mean[s][2] - mean[o][2]));
+      }
+    }
+  }
+  const int odd = static_cast<int>(std::max_element(far, far + 4) - far);
+  double others = 0.0;
+  for (int s = 0; s < 4; ++s) {
+    others += s == odd ? 0.0 : far[s];
+  }
+  border_side.assign(4, 1);
+  if (far[odd] > 1.5 * others / 3.0 && far[odd] > 0.3) {
+    border_side[static_cast<std::size_t>(odd)] = 0;
+  }
+  std::vector<std::uint8_t> label(n, 2);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const int s = side_of(x, y);
+      if (s >= 0 && border_side[static_cast<std::size_t>(s)]) {
+        label[static_cast<std::size_t>(y) * w + x] = 0;
+      }
+    }
+  }
+  std::vector<std::uint8_t> comp(n, 0);
+  Gmm border(t.components);
+  kmeans_components(img, label, 0, border.k(), comp);
+  for (std::size_t i = 0; i < n; ++i) {
+    if (label[i] == 0) {
+      border.add(comp[i], img.px.data() + i * 3);
+    }
+  }
+  border.finish();
+  std::vector<float> u(n);
+  std::vector<float> edge_u;
+  for (std::size_t i = 0; i < n; ++i) {
+    u[i] = static_cast<float>(border.neg_log(img.px.data() + i * 3));
+    if (label[i] == 0) {
+      edge_u.push_back(u[i]);
+    }
+  }
+  float q = 0.0f;
+  if (!edge_u.empty()) {
+    const std::size_t at = edge_u.size() * 95 / 100;
+    std::nth_element(edge_u.begin(), edge_u.begin() + static_cast<std::ptrdiff_t>(at), edge_u.end());
+    q = edge_u[at];
+  }
+  const float sx = 0.35f * static_cast<float>(w);
+  const float sy = 0.35f * static_cast<float>(h);
+  std::vector<float> score(n);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const std::size_t i = static_cast<std::size_t>(y) * w + x;
+      const float dx = (static_cast<float>(x) + 0.5f - 0.5f * static_cast<float>(w)) / sx;
+      const float dy = (static_cast<float>(y) + 0.5f - 0.5f * static_cast<float>(h)) / sy;
+      score[i] = std::max(0.0f, u[i] - q) * std::exp(-0.5f * (dx * dx + dy * dy));
+    }
+  }
+  box_blur(score, w, h, 1);
+  return score;
+}
+
+bool segment_subject(const WorkImage &img, const std::vector<float> &score, const std::vector<std::uint8_t> &sides,
+                     std::vector<std::uint8_t> &fixed, std::vector<std::uint8_t> &label) {
+  const int w = img.w;
+  const int h = img.h;
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  const float cut = otsu(score);
+  label.assign(n, 0);
+  std::size_t on = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    label[i] = score[i] > cut ? 1 : 0;
+    on += label[i];
+  }
+  if (on * 200 < n || on * 10 > n * 7) {
+    on = 0;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const float dx = (static_cast<float>(x) + 0.5f) / static_cast<float>(w) - 0.5f;
+        const float dy = (static_cast<float>(y) + 0.5f) / static_cast<float>(h) - 0.5f;
+        const std::uint8_t v = dx * dx + dy * dy <= 0.09f ? 1 : 0;
+        label[static_cast<std::size_t>(y) * w + x] = v;
+        on += v;
+      }
+    }
+  }
+  fixed.assign(n, kFree);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const int s = y == 0 ? 0 : y == h - 1 ? 1 : x == 0 ? 2 : x == w - 1 ? 3 : -1;
+      const std::size_t i = static_cast<std::size_t>(y) * w + x;
+      if (s >= 0 && sides[static_cast<std::size_t>(s)] && !label[i]) {
+        fixed[i] = kBg;
+      }
+    }
+  }
+  return on > 0;
+}
+
+}
+
+bool object_select(const RgbaReader &read, int width, int height, const ObjectSeed &seed, bool hard_edge,
+                   ThreadPool &pool, SegmentResult &out, SegmentStats *stats, const GrabCutTuning &t) {
+  const IRect canvas{0, 0, width, height};
+  const IRect box = intersect(seed.box, canvas);
+  if (box.w < 2 || box.h < 2) {
+    return false;
+  }
+  const int margin = std::max(t.margin_min, static_cast<int>(t.margin_frac * static_cast<float>(std::max(box.w, box.h))));
+  const IRect win = intersect(IRect{box.x - margin, box.y - margin, box.w + 2 * margin, box.h + 2 * margin}, canvas);
+  auto t0 = std::chrono::steady_clock::now();
+  std::vector<std::uint8_t> region(static_cast<std::size_t>(win.w) * win.h, 0);
+  if (seed.polygon.size() >= 6) {
+    SelectionShape shape;
+    shape.kind = ShapeKind::Polygon;
+    shape.points = seed.polygon;
+    const Coverage cov = rasterize_shape(shape, false, width, height, pool);
+    read_selection(cov.grid, win, region.data(), static_cast<std::size_t>(win.w), pool);
+  } else {
+    for (int y = box.y; y < box.bottom(); ++y) {
+      std::memset(region.data() + static_cast<std::size_t>(y - win.y) * win.w + (box.x - win.x), 255,
+                  static_cast<std::size_t>(box.w));
+    }
+  }
+  const int step = working_step(win, t.work_px);
+  const WorkImage img = read_working(read, win, step, nullptr, nullptr, pool);
+  if (stats) {
+    stats->read_ms += ms_since(t0);
+    stats->step = step;
+  }
+  const int lw = img.w;
+  const int lh = img.h;
+  const std::size_t n = static_cast<std::size_t>(lw) * lh;
+  const std::vector<std::uint8_t> inside = coarse_inside(region, win, step, lw, lh, pool);
+  std::vector<std::uint8_t> fixed(n, kFree);
+  std::vector<std::uint8_t> label(n, 0);
+  std::size_t outside = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    label[i] = inside[i];
+    if (!inside[i]) {
+      fixed[i] = kBg;
+      ++outside;
+    }
+  }
+  if (outside == n) {
+    return false;
+  }
+  if (outside * 50 < n) {
+    for (int y = 0; y < lh; ++y) {
+      for (int x = 0; x < lw; ++x) {
+        if (x == 0 || y == 0 || x == lw - 1 || y == lh - 1) {
+          label[static_cast<std::size_t>(y) * lw + x] = 0;
+        }
+      }
+    }
+  }
+  Model model(t.components);
+  grabcut(img, fixed, label, model, t, pool, stats);
+  if (!clean(label, fixed, lw, lh, t)) {
+    return false;
+  }
+  return finish(read, win, step, label, lw, lh, &region, model, hard_edge, t, pool, out, stats);
+}
+
+bool subject_select(const RgbaReader &read, int width, int height, SubjectBackend backend, const SubjectPrior *prior,
+                    bool hard_edge, ThreadPool &pool, SegmentResult &out, SegmentStats *stats,
+                    const GrabCutTuning &t) {
+  if (width <= 0 || height <= 0 || (backend == SubjectBackend::Model && (!prior || prior->fg.empty()))) {
+    return false;
+  }
+  const IRect win{0, 0, width, height};
+  auto t0 = std::chrono::steady_clock::now();
+  const int step = working_step(win, t.work_px);
+  const WorkImage img = read_working(read, win, step, nullptr, nullptr, pool);
+  if (stats) {
+    stats->read_ms += ms_since(t0);
+    stats->step = step;
+  }
+  const int lw = img.w;
+  const int lh = img.h;
+  if (lw < 8 || lh < 8) {
+    return false;
+  }
+  t0 = std::chrono::steady_clock::now();
+  std::vector<std::uint8_t> sides;
+  std::vector<float> score;
+  if (prior && !prior->fg.empty() && prior->w > 0 && prior->h > 0) {
+    sides.assign(4, 1);
+    score.resize(static_cast<std::size_t>(lw) * lh);
+    for (int y = 0; y < lh; ++y) {
+      for (int x = 0; x < lw; ++x) {
+        const int px = std::min(prior->w - 1, x * prior->w / lw);
+        const int py = std::min(prior->h - 1, y * prior->h / lh);
+        score[static_cast<std::size_t>(y) * lw + x] = prior->fg[static_cast<std::size_t>(py) * prior->w + px];
+      }
+    }
+  } else {
+    score = saliency(img, t, sides);
+  }
+  std::vector<std::uint8_t> fixed;
+  std::vector<std::uint8_t> label;
+  const bool seeded = segment_subject(img, score, sides, fixed, label);
+  if (stats) {
+    stats->model_ms += ms_since(t0);
+  }
+  if (!seeded) {
+    return false;
+  }
+  Model model(t.components);
+  grabcut(img, fixed, label, model, t, pool, stats);
+  GrabCutTuning subject = t;
+  subject.keep_island = std::max(t.keep_island, 0.15f);
+  if (!clean(label, fixed, lw, lh, subject)) {
+    return false;
+  }
+  return finish(read, win, step, label, lw, lh, nullptr, model, hard_edge, t, pool, out, stats);
+}
+
+}

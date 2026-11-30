@@ -92,6 +92,7 @@ add_library(editor_ops STATIC
   src/operators/move_pixels.cpp
   src/operators/overflow.cpp
   src/operators/quick_select.cpp
+  src/operators/grabcut.cpp
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/rotate.cpp
@@ -171,6 +172,7 @@ add_library(editor_document STATIC
   src/document/ops/registry.cpp
   src/document/ops/op_keys.cpp
   src/document/ops/selection_ops.cpp
+  src/document/ops/object_ops.cpp
   src/document/ops/shape_ops.cpp
   src/document/ops/smart_ops.cpp
   src/document/ops/text_ops.cpp
@@ -220,6 +222,8 @@ add_executable(editor_tests
   tests/service/test_jobs.cpp
   tests/operators/test_selection.cpp
   tests/operators/test_quick_select.cpp
+  tests/operators/test_grabcut.cpp
+  tests/document/test_object_service.cpp
   tests/document/test_selection_service.cpp
   tests/operators/test_adjust.cpp
   tests/operators/test_adjust_channels.cpp

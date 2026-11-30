@@ -133,6 +133,7 @@ void add_path_ops(OpTable &table);
 void add_color_ops(OpTable &table);
 void add_smart_ops(OpTable &table);
 void add_deep_ops(OpTable &table);
+void add_object_ops(OpTable &table);
 
 using LowTwin = std::unordered_map<std::string, std::pair<Raster, OverflowPtr>>;
 bool low_twin_op(const Json &op);

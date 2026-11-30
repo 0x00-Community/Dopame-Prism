@@ -1,0 +1,288 @@
+#include "harness.hpp"
+
+#include "editor/operators/grabcut.hpp"
+#include "editor/scheduler/thread_pool.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace editor;
+
+namespace {
+
+ThreadPool &pool() {
+  static ThreadPool p(4);
+  return p;
+}
+
+struct Scene {
+  int w = 0;
+  int h = 0;
+  std::vector<std::uint8_t> px;
+  std::vector<std::uint8_t> truth;
+
+  RgbaReader reader() const {
+    return [this](const IRect &r, std::uint8_t *dst, std::size_t stride) {
+      for (int y = 0; y < r.h; ++y) {
+        std::memcpy(dst + static_cast<std::size_t>(y) * stride,
+                    px.data() + (static_cast<std::size_t>(r.y + y) * w + r.x) * 4, static_cast<std::size_t>(r.w) * 4);
+      }
+    };
+  }
+};
+
+using Inside = std::function<bool(double, double)>;
+
+Scene textured(int w, int h, std::uint32_t seed) {
+  Scene s{w, h, std::vector<std::uint8_t>(static_cast<std::size_t>(w) * h * 4), {}};
+  s.truth.assign(static_cast<std::size_t>(w) * h, 0);
+  std::mt19937 rng(seed);
+  std::uniform_int_distribution<int> noise(-22, 22);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const bool stripe = ((x + 2 * y) / 23) % 2 == 0;
+      const bool leaf = ((x / 41) * 7 + (y / 37) * 3) % 5 == 0;
+      const std::array<int, 3> base = leaf ? std::array<int, 3>{70, 120, 60} : stripe ? std::array<int, 3>{150, 160, 120} : std::array<int, 3>{120, 135, 150};
+      std::uint8_t *p = s.px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      for (int c = 0; c < 3; ++c) {
+        p[c] = static_cast<std::uint8_t>(std::clamp(base[static_cast<std::size_t>(c)] + noise(rng), 0, 255));
+      }
+      p[3] = 255;
+    }
+  }
+  return s;
+}
+
+void paint(Scene &s, const Inside &inside, std::array<int, 3> a, std::array<int, 3> b, bool truth, std::uint32_t seed) {
+  std::mt19937 rng(seed);
+  std::uniform_int_distribution<int> noise(-18, 18);
+  for (int y = 0; y < s.h; ++y) {
+    for (int x = 0; x < s.w; ++x) {
+      if (!inside(x + 0.5, y + 0.5)) {
+        continue;
+      }
+      const auto &c = ((x / 9 + y / 13) % 3 == 0) ? b : a;
+      std::uint8_t *p = s.px.data() + (static_cast<std::size_t>(y) * s.w + x) * 4;
+      for (int k = 0; k < 3; ++k) {
+        p[k] = static_cast<std::uint8_t>(std::clamp(c[static_cast<std::size_t>(k)] + noise(rng), 0, 255));
+      }
+      if (truth) {
+        s.truth[static_cast<std::size_t>(y) * s.w + x] = 1;
+      }
+    }
+  }
+}
+
+Inside blob(double cx, double cy, double rx, double ry) {
+  return [=](double x, double y) {
+    const double a = std::atan2(y - cy, x - cx);
+    const double r = 1.0 + 0.18 * std::sin(3.0 * a) + 0.08 * std::cos(5.0 * a);
+    const double dx = (x - cx) / rx;
+    const double dy = (y - cy) / ry;
+    return dx * dx + dy * dy <= r * r;
+  };
+}
+
+std::vector<std::uint8_t> full_cover(const Scene &s, const SegmentResult &seg) {
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(s.w) * s.h, 0);
+  for (int y = 0; y < seg.rect.h; ++y) {
+    std::memcpy(out.data() + static_cast<std::size_t>(seg.rect.y + y) * s.w + seg.rect.x,
+                seg.cover.data() + static_cast<std::size_t>(y) * seg.rect.w, static_cast<std::size_t>(seg.rect.w));
+  }
+  return out;
+}
+
+double iou(const std::vector<std::uint8_t> &cover, const std::vector<std::uint8_t> &truth) {
+  std::size_t both = 0;
+  std::size_t any = 0;
+  for (std::size_t i = 0; i < cover.size(); ++i) {
+    const bool a = cover[i] >= 128;
+    const bool b = truth[i] != 0;
+    both += a && b ? 1 : 0;
+    any += a || b ? 1 : 0;
+  }
+  return any ? static_cast<double>(both) / static_cast<double>(any) : 0.0;
+}
+
+void note(const char *what, double v) { std::printf("  [grabcut] %s IoU %.4f\n", what, v); }
+
+std::vector<double> octagon(double cx, double cy, double rx, double ry) {
+  std::vector<double> pts;
+  for (int k = 0; k < 8; ++k) {
+    const double a = (k + 0.5) * 3.14159265358979 / 4.0;
+    pts.push_back(cx + rx * std::cos(a));
+    pts.push_back(cy + ry * std::sin(a));
+  }
+  return pts;
+}
+
+}
+
+TEST(grabcut_box_selects_the_object_on_a_textured_background) {
+  Scene s = textured(640, 480, 7);
+  paint(s, blob(320, 240, 120, 90), {205, 80, 60}, {170, 55, 95}, true, 11);
+  ObjectSeed seed;
+  seed.box = {170, 120, 300, 240};
+  SegmentResult seg;
+  SegmentStats stats;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, false, pool(), seg, &stats));
+  const double v = iou(full_cover(s, seg), s.truth);
+  note("box 640x480", v);
+  CHECK(v >= 0.95);
+  CHECK(stats.iterations >= 2);
+}
+
+TEST(grabcut_lasso_keeps_a_neighbour_outside_the_loop) {
+  Scene s = textured(640, 480, 8);
+  paint(s, blob(260, 240, 100, 90), {205, 80, 60}, {170, 55, 95}, true, 12);
+  paint(s, blob(470, 240, 60, 60), {200, 85, 65}, {175, 60, 90}, false, 13);
+  ObjectSeed seed;
+  seed.polygon = octagon(260, 240, 150, 135);
+  seed.box = {110, 105, 300, 270};
+  SegmentResult seg;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, false, pool(), seg));
+  const std::vector<std::uint8_t> cover = full_cover(s, seg);
+  const double v = iou(cover, s.truth);
+  note("lasso 640x480", v);
+  CHECK(v >= 0.93);
+  CHECK(cover[static_cast<std::size_t>(240) * s.w + 470] < 128);
+}
+
+TEST(grabcut_box_around_two_objects_then_one_for_subtract) {
+  Scene s = textured(800, 500, 9);
+  Scene b = s;
+  paint(s, blob(250, 250, 100, 110), {205, 80, 60}, {170, 55, 95}, true, 14);
+  paint(s, blob(560, 250, 90, 100), {60, 70, 200}, {90, 60, 170}, false, 15);
+  paint(b, blob(250, 250, 100, 110), {205, 80, 60}, {170, 55, 95}, true, 14);
+  paint(b, blob(560, 250, 90, 100), {60, 70, 200}, {90, 60, 170}, true, 15);
+  ObjectSeed both;
+  both.box = {120, 110, 570, 290};
+  SegmentResult all;
+  REQUIRE(object_select(s.reader(), s.w, s.h, both, false, pool(), all));
+  const std::vector<std::uint8_t> union_cover = full_cover(s, all);
+  const double vb = iou(union_cover, b.truth);
+  note("box around two objects", vb);
+  CHECK(vb >= 0.9);
+  ObjectSeed right;
+  right.box = {440, 120, 240, 260};
+  SegmentResult sub;
+  REQUIRE(object_select(s.reader(), s.w, s.h, right, false, pool(), sub));
+  const std::vector<std::uint8_t> sub_cover = full_cover(s, sub);
+  std::vector<std::uint8_t> left(union_cover.size());
+  for (std::size_t i = 0; i < left.size(); ++i) {
+    left[i] = static_cast<std::uint8_t>(std::max(0, union_cover[i] - sub_cover[i]));
+  }
+  const double vs = iou(left, s.truth);
+  note("subtract the right object", vs);
+  CHECK(vs >= 0.9);
+}
+
+TEST(grabcut_large_box_cuts_coarse_then_refines_a_full_resolution_band) {
+  Scene s = textured(3000, 2000, 10);
+  paint(s, blob(1500, 1000, 600, 450), {205, 80, 60}, {170, 55, 95}, true, 16);
+  ObjectSeed seed;
+  seed.box = {780, 430, 1440, 1140};
+  SegmentResult soft;
+  SegmentStats stats;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, false, pool(), soft, &stats));
+  CHECK(stats.step > 1);
+  CHECK(stats.band_nodes > 0);
+  CHECK(stats.band_tiles < 40);
+  const std::vector<std::uint8_t> cover = full_cover(s, soft);
+  const double v = iou(cover, s.truth);
+  note("box 3000x2000 (pyramid + band)", v);
+  CHECK(v >= 0.97);
+  std::size_t partial = 0;
+  for (std::uint8_t c : soft.cover) {
+    partial += c > 0 && c < 255 ? 1 : 0;
+  }
+  CHECK(partial > 1000);
+  SegmentResult hard;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, true, pool(), hard));
+  std::size_t hard_partial = 0;
+  for (std::uint8_t c : hard.cover) {
+    hard_partial += c > 0 && c < 255 ? 1 : 0;
+  }
+  CHECK_EQ(hard_partial, static_cast<std::size_t>(0));
+  CHECK(iou(full_cover(s, hard), s.truth) >= 0.97);
+}
+
+TEST(grabcut_band_refinement_beats_the_upsampled_coarse_cut) {
+  Scene s = textured(3000, 2000, 17);
+  paint(s, blob(1500, 1000, 600, 450), {205, 80, 60}, {170, 55, 95}, true, 18);
+  ObjectSeed seed;
+  seed.box = {780, 430, 1440, 1140};
+  SegmentResult refined;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, true, pool(), refined));
+  GrabCutTuning coarse;
+  coarse.refine = false;
+  SegmentResult rough;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, true, pool(), rough, nullptr, coarse));
+  const double a = iou(full_cover(s, refined), s.truth);
+  const double b = iou(full_cover(s, rough), s.truth);
+  note("refined band", a);
+  note("coarse only", b);
+  CHECK(a > b + 0.002);
+}
+
+TEST(grabcut_select_subject_finds_the_central_object) {
+  Scene s = textured(900, 600, 19);
+  paint(s, blob(450, 300, 170, 150), {205, 80, 60}, {170, 55, 95}, true, 20);
+  SegmentResult seg;
+  REQUIRE(subject_select(s.reader(), s.w, s.h, SubjectBackend::Classic, nullptr, false, pool(), seg));
+  const double v = iou(full_cover(s, seg), s.truth);
+  note("subject centred", v);
+  CHECK(v >= 0.9);
+}
+
+TEST(grabcut_select_subject_keeps_a_subject_cut_by_the_bottom_edge) {
+  Scene s = textured(900, 600, 21);
+  paint(s, blob(450, 520, 190, 260), {205, 80, 60}, {170, 55, 95}, true, 22);
+  SegmentResult seg;
+  REQUIRE(subject_select(s.reader(), s.w, s.h, SubjectBackend::Classic, nullptr, false, pool(), seg));
+  const double v = iou(full_cover(s, seg), s.truth);
+  note("subject on the bottom edge", v);
+  CHECK(v >= 0.85);
+}
+
+TEST(grabcut_subject_model_backend_needs_a_prior) {
+  Scene s = textured(400, 300, 23);
+  paint(s, blob(200, 150, 80, 70), {205, 80, 60}, {170, 55, 95}, true, 24);
+  SegmentResult seg;
+  CHECK(!subject_select(s.reader(), s.w, s.h, SubjectBackend::Model, nullptr, false, pool(), seg));
+  SubjectPrior prior;
+  prior.w = 100;
+  prior.h = 75;
+  prior.fg.assign(static_cast<std::size_t>(prior.w) * prior.h, 0.0f);
+  for (int y = 0; y < prior.h; ++y) {
+    for (int x = 0; x < prior.w; ++x) {
+      prior.fg[static_cast<std::size_t>(y) * prior.w + x] = s.truth[static_cast<std::size_t>(y * 4 + 2) * s.w + x * 4 + 2];
+    }
+  }
+  REQUIRE(subject_select(s.reader(), s.w, s.h, SubjectBackend::Model, &prior, false, pool(), seg));
+  const double v = iou(full_cover(s, seg), s.truth);
+  note("subject from a model prior", v);
+  CHECK(v >= 0.93);
+}
+
+TEST(grabcut_is_deterministic_and_misses_off_canvas_boxes) {
+  Scene s = textured(400, 300, 25);
+  paint(s, blob(200, 150, 80, 70), {205, 80, 60}, {170, 55, 95}, true, 26);
+  ObjectSeed seed;
+  seed.box = {100, 60, 200, 180};
+  SegmentResult a;
+  SegmentResult b;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, false, pool(), a));
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, false, pool(), b));
+  CHECK(a.cover == b.cover);
+  ObjectSeed off;
+  off.box = {500, 400, 50, 50};
+  SegmentResult none;
+  CHECK(!object_select(s.reader(), s.w, s.h, off, false, pool(), none));
+}
