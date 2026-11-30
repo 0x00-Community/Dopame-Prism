@@ -287,7 +287,9 @@ async function lasso(): Promise<void> {
 async function selectAndMask(): Promise<void> {
   await selectTool('m', null)
   const [x, y, w, h] = viewport()
-  input(gesture(path('line', [x + w * 0.1, y + h * 0.1, w * 0.6, h * 0.6], 20, 0), 0))
+  const corners: Point[] = []
+  for (let i = 0; i <= 20; i++) corners.push([Math.round(x + w * (0.3 + 0.4 * (i / 20))), Math.round(y + h * (0.15 + 0.7 * (i / 20)))])
+  input(gesture(corners, 0))
   await sleep(800)
   press('r', 'Alt', 'Meta')
   for (let i = 0; i < 20 && !page<boolean>("document.body.textContent.includes('View Mode')"); i++) await sleep(250)
