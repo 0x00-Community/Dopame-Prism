@@ -23,8 +23,13 @@ add_compile_options(-Wall -Wextra -Werror -ffp-contract=off)
 
 option(EDITOR_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 if(EDITOR_SANITIZE)
-  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g
-                      -Wno-pass-failed -fsanitize-ignorelist=${CMAKE_CURRENT_SOURCE_DIR}/sanitize-ignorelist.txt)
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_compile_options(-Wno-pass-failed -fsanitize-ignorelist=${CMAKE_CURRENT_SOURCE_DIR}/sanitize-ignorelist.txt)
+  else()
+    # GCC has no ignorelist, so the stb_image_write shift the list covers is excluded by its check instead.
+    add_compile_options(-fno-sanitize=shift-base)
+  endif()
   add_link_options(-fsanitize=address,undefined)
 endif()
 
