@@ -136,9 +136,14 @@ if(EDITOR_TEXT)
   if(EDITOR_TEXT_STATIC)
     set(CMAKE_FIND_LIBRARY_SUFFIXES .a ${CMAKE_FIND_LIBRARY_SUFFIXES})
   endif()
-  find_package(Freetype REQUIRED)
   find_path(HARFBUZZ_INCLUDE_DIR hb.h PATH_SUFFIXES harfbuzz REQUIRED)
   find_library(HARFBUZZ_LIBRARY harfbuzz REQUIRED)
+  if(EDITOR_TEXT_STATIC AND NOT HARFBUZZ_LIBRARY MATCHES "\\.a$")
+    message(STATUS "editor_text: no static HarfBuzz, linking HarfBuzz and FreeType as shared libraries")
+    set(EDITOR_TEXT_STATIC OFF)
+    set(CMAKE_FIND_LIBRARY_SUFFIXES ${EDITOR_SAVED_SUFFIXES})
+  endif()
+  find_package(Freetype REQUIRED)
   add_library(editor_text STATIC
     src/text/font_source.cpp
     src/text/layout.cpp

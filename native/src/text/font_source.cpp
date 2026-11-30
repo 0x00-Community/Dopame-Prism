@@ -130,6 +130,8 @@ private:
   std::vector<DirFace> faces_;
 };
 
+#if defined(__APPLE__)
+
 int face_index_for(FT_Library lib, const std::string &path, const std::string &postscript) {
   FT_Face probe = nullptr;
   if (FT_New_Face(lib, path.c_str(), -1, &probe) != 0) {
@@ -151,8 +153,6 @@ int face_index_for(FT_Library lib, const std::string &path, const std::string &p
   }
   return 0;
 }
-
-#if defined(__APPLE__)
 
 std::string cf_string(CFStringRef s) {
   if (!s) {
