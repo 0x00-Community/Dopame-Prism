@@ -1320,8 +1320,34 @@ std::vector<std::uint8_t> object_scene(int w, int h) {
   return px;
 }
 
+void dump_selection(const RgbaReader &read, int w, int h, const SegmentResult &out, const std::string &path) {
+  const int k = std::max(1, std::max(w, h) / 1500);
+  const int dw = w / k;
+  const int dh = h / k;
+  std::vector<std::uint8_t> img(static_cast<std::size_t>(dw) * dh * 4);
+  std::vector<std::uint8_t> row(static_cast<std::size_t>(w) * 4);
+  for (int y = 0; y < dh; ++y) {
+    read(IRect{0, y * k, w, 1}, row.data(), row.size());
+    const int sy = y * k - out.rect.y;
+    for (int x = 0; x < dw; ++x) {
+      const int sx = x * k - out.rect.x;
+      const bool in = sx >= 0 && sy >= 0 && sx < out.rect.w && sy < out.rect.h &&
+                      out.cover[static_cast<std::size_t>(sy) * out.rect.w + sx] >= 128;
+      const std::uint8_t *p = row.data() + static_cast<std::size_t>(x) * k * 4;
+      std::uint8_t *o = img.data() + (static_cast<std::size_t>(y) * dw + x) * 4;
+      o[0] = in ? p[0] : static_cast<std::uint8_t>(p[0] / 4);
+      o[1] = in ? p[1] : static_cast<std::uint8_t>(p[1] / 4);
+      o[2] = in ? p[2] : static_cast<std::uint8_t>(p[2] / 4 + 96);
+      o[3] = 255;
+    }
+  }
+  const ByteBuffer png = encode_png(img.data(), dw, dh, static_cast<std::size_t>(dw) * 4, nullptr);
+  std::ofstream(path, std::ios::binary)
+      .write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
+}
+
 int object_bench(Bench &b, int iterations, const std::string &loop, double seconds, const std::string &image,
-                 const std::vector<int> &image_box) {
+                 const std::vector<int> &image_box, const std::string &dump) {
   Image photo;
   if (!image.empty()) {
     std::ifstream in(image, std::ios::binary);
@@ -1407,6 +1433,14 @@ int object_bench(Bench &b, int iterations, const std::string &loop, double secon
       char name[160];
       std::snprintf(name, sizeof(name), "%dx%d %s", w, h, c.name);
       print(name, wall, wall);
+      if (!dump.empty()) {
+        const std::string path = dump + "-" + std::to_string(w) + "-" + std::to_string(&c - cases.data()) + ".png";
+        dump_selection(read, w, h, out, path);
+      }
+      if (!dump.empty()) {
+        const std::string path = dump + "-" + std::to_string(w) + "-" + std::to_string(&c - cases.data()) + ".png";
+        dump_selection(read, w, h, out, path);
+      }
       std::printf("  window %dx%d step %d, %d iterations, %zu coarse nodes, %zu band nodes in %zu tiles, %zu px "
                   "selected; last run: read %.1f model %.1f cut %.1f refine %.1f (tiles %.1f, band cut %.1f in %zu "
                   "pieces) ms\n",
@@ -2804,7 +2838,7 @@ int run(int argc, char **argv) {
   }
   if (object_only || loop == "object-box" || loop == "subject") {
     std::printf("editor-bench object selection: %u threads\n", b.pool.threads());
-    return object_bench(b, iterations, loop, seconds, object_image, object_box);
+    return object_bench(b, iterations, loop, seconds, object_image, object_box, dump);
   }
   if (styles_only || loop == "style-all") {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());

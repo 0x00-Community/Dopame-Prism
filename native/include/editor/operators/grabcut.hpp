@@ -24,6 +24,9 @@ struct GrabCutTuning {
   float fill_hole = 0.01f;
   int cut_block = 256;
   int cut_overlap = 32;
+  float centre_sigma = 0.35f;
+  float barrier = 0.45f;
+  float hysteresis = 0.3f;
 };
 
 struct SegmentStats {
@@ -62,6 +65,8 @@ struct SubjectPrior {
 bool object_select(const RgbaReader &read, int width, int height, const ObjectSeed &seed, bool hard_edge,
                    ThreadPool &pool, SegmentResult &out, SegmentStats *stats = nullptr,
                    const GrabCutTuning &tuning = {});
+std::vector<float> subject_seed_score(const RgbaReader &read, int width, int height, ThreadPool &pool, int &work_w,
+                                      int &work_h, const GrabCutTuning &tuning = {});
 bool subject_select(const RgbaReader &read, int width, int height, SubjectBackend backend,
                     const SubjectPrior *prior, bool hard_edge, ThreadPool &pool, SegmentResult &out,
                     SegmentStats *stats = nullptr, const GrabCutTuning &tuning = {});

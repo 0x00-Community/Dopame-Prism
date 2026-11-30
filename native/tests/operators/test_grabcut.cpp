@@ -415,3 +415,76 @@ TEST(grabcut_box_through_an_object_selects_the_part_inside) {
   note("box through a larger object", v);
   CHECK(v >= 0.9);
 }
+
+namespace {
+
+Scene meadow(int w, int h, std::uint32_t seed) {
+  Scene s{w, h, std::vector<std::uint8_t>(static_cast<std::size_t>(w) * h * 4), {}};
+  s.truth.assign(static_cast<std::size_t>(w) * h, 0);
+  std::mt19937 rng(seed);
+  std::uniform_int_distribution<int> noise(-14, 14);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const bool straw = y >= h - h / 8 && ((x / 17 + y / 5) % 4 != 0);
+      const bool leaf = ((x / 23) * 5 + (y / 19) * 3) % 4 == 0;
+      const std::array<int, 3> base = straw  ? std::array<int, 3>{225, 190, 150}
+                                      : leaf ? std::array<int, 3>{35, 80, 45}
+                                             : std::array<int, 3>{20, 45, 35};
+      std::uint8_t *p = s.px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      for (int c = 0; c < 3; ++c) {
+        p[c] = static_cast<std::uint8_t>(std::clamp(base[static_cast<std::size_t>(c)] + noise(rng), 0, 255));
+      }
+      p[3] = 255;
+    }
+  }
+  return s;
+}
+
+}
+
+TEST(grabcut_select_subject_keeps_a_part_coloured_like_one_border_strip) {
+  Scene s = meadow(900, 600, 51);
+  paint(s, blob(500, 290, 190, 120), {235, 235, 232}, {215, 218, 220}, true, 52);
+  paint(s, blob(250, 300, 110, 55), {228, 192, 152}, {222, 186, 146}, true, 53);
+  SegmentResult seg;
+  REQUIRE(subject_select(s.reader(), s.w, s.h, SubjectBackend::Classic, nullptr, false, pool(), seg));
+  const std::vector<std::uint8_t> cover = full_cover(s, seg);
+  const double v = iou(cover, s.truth);
+  note("subject with a part coloured like the bottom strip", v);
+  CHECK(v >= 0.9);
+  CHECK(cover[static_cast<std::size_t>(300) * s.w + 200] >= 128);
+  CHECK(cover[static_cast<std::size_t>(580) * s.w + 450] < 128);
+}
+
+TEST(grabcut_subject_seed_score_favours_the_centre) {
+  Scene s = textured(900, 600, 55);
+  paint(s, blob(450, 300, 70, 60), {205, 80, 60}, {170, 55, 95}, true, 56);
+  paint(s, blob(170, 140, 70, 60), {205, 80, 60}, {170, 55, 95}, false, 56);
+  auto ratio = [&](float sigma) {
+    GrabCutTuning t;
+    t.centre_sigma = sigma;
+    int lw = 0;
+    int lh = 0;
+    const std::vector<float> score = subject_seed_score(s.reader(), s.w, s.h, pool(), lw, lh, t);
+    const float centre = score[static_cast<std::size_t>(300 * lh / 600) * lw + 450 * lw / 900];
+    const float off = score[static_cast<std::size_t>(140 * lh / 600) * lw + 170 * lw / 900];
+    std::printf("  [grabcut] seed score sigma %.2f: centre %.3f, off-centre %.3f\n", sigma, centre, off);
+    return off > 0.0f ? centre / off : 0.0f;
+  };
+  CHECK(ratio(0.35f) >= 1.5f);
+  const float flat = ratio(1000.0f);
+  CHECK(flat > 0.8f && flat < 1.25f);
+}
+
+TEST(grabcut_select_subject_grows_its_seed_into_a_faint_part_joined_to_it) {
+  Scene s = meadow(900, 600, 51);
+  paint(s, blob(500, 290, 190, 120), {235, 235, 232}, {215, 218, 220}, true, 52);
+  paint(s, blob(250, 300, 140, 55), {160, 133, 106}, {154, 127, 100}, true, 53);
+  SegmentResult seg;
+  REQUIRE(subject_select(s.reader(), s.w, s.h, SubjectBackend::Classic, nullptr, false, pool(), seg));
+  const std::vector<std::uint8_t> cover = full_cover(s, seg);
+  const double v = iou(cover, s.truth);
+  note("subject with a faint part joined to it", v);
+  CHECK(v >= 0.95);
+  CHECK(cover[static_cast<std::size_t>(300) * s.w + 160] >= 128);
+}

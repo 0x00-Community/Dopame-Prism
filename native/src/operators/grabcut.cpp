@@ -1306,7 +1306,81 @@ float otsu(const std::vector<float> &score) {
   return (static_cast<float>(cut) + 0.5f) / (kBins - 1) * hi;
 }
 
-std::vector<float> saliency(const WorkImage &img, const GrabCutTuning &t, std::vector<std::uint8_t> &border_side) {
+std::vector<float> border_barrier(const WorkImage &img, const std::vector<std::uint8_t> &border_side) {
+  const int w = img.w;
+  const int h = img.h;
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  std::vector<float> d(n, std::numeric_limits<float>::max());
+  std::vector<float> hi(n * 3);
+  std::vector<float> lo(n * 3);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const int s = y == 0 ? 0 : y == h - 1 ? 1 : x == 0 ? 2 : x == w - 1 ? 3 : -1;
+      const std::size_t i = static_cast<std::size_t>(y) * w + x;
+      for (int c = 0; c < 3; ++c) {
+        hi[i * 3 + c] = img.px[i * 3 + c];
+        lo[i * 3 + c] = img.px[i * 3 + c];
+      }
+      if (s >= 0 && border_side[static_cast<std::size_t>(s)]) {
+        d[i] = 0.0f;
+      }
+    }
+  }
+  auto relax = [&](std::size_t i, std::size_t j) {
+    if (d[j] == std::numeric_limits<float>::max()) {
+      return;
+    }
+    float nh[3];
+    float nl[3];
+    float bar = 0.0f;
+    for (int c = 0; c < 3; ++c) {
+      const float v = img.px[i * 3 + c];
+      nh[c] = std::max(hi[j * 3 + c], v);
+      nl[c] = std::min(lo[j * 3 + c], v);
+      bar = std::max(bar, nh[c] - nl[c]);
+    }
+    if (bar < d[i]) {
+      d[i] = bar;
+      for (int c = 0; c < 3; ++c) {
+        hi[i * 3 + c] = nh[c];
+        lo[i * 3 + c] = nl[c];
+      }
+    }
+  };
+  for (int pass = 0; pass < 3; ++pass) {
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y) * w + x;
+        if (x > 0) {
+          relax(i, i - 1);
+        }
+        if (y > 0) {
+          relax(i, i - static_cast<std::size_t>(w));
+        }
+      }
+    }
+    for (int y = h - 1; y >= 0; --y) {
+      for (int x = w - 1; x >= 0; --x) {
+        const std::size_t i = static_cast<std::size_t>(y) * w + x;
+        if (x + 1 < w) {
+          relax(i, i + 1);
+        }
+        if (y + 1 < h) {
+          relax(i, i + static_cast<std::size_t>(w));
+        }
+      }
+    }
+  }
+  for (float &v : d) {
+    if (v == std::numeric_limits<float>::max()) {
+      v = 0.0f;
+    }
+  }
+  return d;
+}
+
+std::vector<float> saliency(const WorkImage &img, const GrabCutTuning &t, std::vector<std::uint8_t> &border_side,
+                           std::vector<std::uint8_t> &enclosed) {
   const int w = img.w;
   const int h = img.h;
   const std::size_t n = static_cast<std::size_t>(w) * h;
@@ -1397,15 +1471,26 @@ std::vector<float> saliency(const WorkImage &img, const GrabCutTuning &t, std::v
     std::nth_element(edge_u.begin(), edge_u.begin() + static_cast<std::ptrdiff_t>(at), edge_u.end());
     q = edge_u[at];
   }
-  const float sx = 0.35f * static_cast<float>(w);
-  const float sy = 0.35f * static_cast<float>(h);
+  float hi = 0.0f;
+  for (std::size_t i = 0; i < n; ++i) {
+    hi = std::max(hi, u[i] - q);
+  }
+  const std::vector<float> barrier = t.barrier > 0.0f ? border_barrier(img, border_side) : std::vector<float>();
+  const float sx = t.centre_sigma * static_cast<float>(w);
+  const float sy = t.centre_sigma * static_cast<float>(h);
   std::vector<float> score(n);
+  enclosed.assign(barrier.empty() ? 0 : n, 0);
   for (int y = 0; y < h; ++y) {
     for (int x = 0; x < w; ++x) {
       const std::size_t i = static_cast<std::size_t>(y) * w + x;
       const float dx = (static_cast<float>(x) + 0.5f - 0.5f * static_cast<float>(w)) / sx;
       const float dy = (static_cast<float>(y) + 0.5f - 0.5f * static_cast<float>(h)) / sy;
-      score[i] = std::max(0.0f, u[i] - q) * std::exp(-0.5f * (dx * dx + dy * dy));
+      float v = hi > 0.0f ? std::max(0.0f, u[i] - q) / hi : 0.0f;
+      if (!barrier.empty() && barrier[i] > t.barrier) {
+        v = std::max(v, (barrier[i] - t.barrier) / (1.0f - t.barrier));
+        enclosed[i] = 1;
+      }
+      score[i] = v * std::exp(-0.5f * (dx * dx + dy * dy));
     }
   }
   box_blur(score, w, h, 1);
@@ -1413,15 +1498,43 @@ std::vector<float> saliency(const WorkImage &img, const GrabCutTuning &t, std::v
 }
 
 bool segment_subject(const WorkImage &img, const std::vector<float> &score, const std::vector<std::uint8_t> &sides,
-                     std::vector<std::uint8_t> &fixed, std::vector<std::uint8_t> &label) {
+                     const std::vector<std::uint8_t> &enclosed, float hysteresis, std::vector<std::uint8_t> &fixed,
+                     std::vector<std::uint8_t> &label) {
   const int w = img.w;
   const int h = img.h;
   const std::size_t n = static_cast<std::size_t>(w) * h;
   const float cut = otsu(score);
   label.assign(n, 0);
   std::size_t on = 0;
+  std::vector<std::uint32_t> stack;
   for (std::size_t i = 0; i < n; ++i) {
     label[i] = score[i] > cut ? 1 : 0;
+    if (label[i]) {
+      stack.push_back(static_cast<std::uint32_t>(i));
+    }
+  }
+  const float weak = cut * hysteresis;
+  if (enclosed.empty()) {
+    stack.clear();
+  }
+  while (!stack.empty()) {
+    const std::uint32_t i = stack.back();
+    stack.pop_back();
+    const int x = static_cast<int>(i % static_cast<std::uint32_t>(w));
+    const int y = static_cast<int>(i / static_cast<std::uint32_t>(w));
+    const int nb[4][2] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+    for (const auto &q : nb) {
+      if (q[0] < 0 || q[0] >= w || q[1] < 0 || q[1] >= h) {
+        continue;
+      }
+      const std::size_t j = static_cast<std::size_t>(q[1]) * w + q[0];
+      if (!label[j] && enclosed[j] && score[j] > weak) {
+        label[j] = 1;
+        stack.push_back(static_cast<std::uint32_t>(j));
+      }
+    }
+  }
+  for (std::size_t i = 0; i < n; ++i) {
     on += label[i];
   }
   if (on * 200 < n || on * 10 > n * 7) {
@@ -1514,6 +1627,17 @@ bool object_select(const RgbaReader &read, int width, int height, const ObjectSe
   return finish(read, win, step, label, lw, lh, &region, model, hard_edge, t, pool, out, stats);
 }
 
+std::vector<float> subject_seed_score(const RgbaReader &read, int width, int height, ThreadPool &pool, int &work_w,
+                                      int &work_h, const GrabCutTuning &t) {
+  const IRect win{0, 0, width, height};
+  const WorkImage img = read_working(read, win, working_step(win, t.work_px), nullptr, nullptr, pool);
+  work_w = img.w;
+  work_h = img.h;
+  std::vector<std::uint8_t> sides;
+  std::vector<std::uint8_t> enclosed;
+  return saliency(img, t, sides, enclosed);
+}
+
 bool subject_select(const RgbaReader &read, int width, int height, SubjectBackend backend, const SubjectPrior *prior,
                     bool hard_edge, ThreadPool &pool, SegmentResult &out, SegmentStats *stats,
                     const GrabCutTuning &t) {
@@ -1535,6 +1659,7 @@ bool subject_select(const RgbaReader &read, int width, int height, SubjectBacken
   }
   t0 = std::chrono::steady_clock::now();
   std::vector<std::uint8_t> sides;
+  std::vector<std::uint8_t> enclosed;
   std::vector<float> score;
   if (prior && !prior->fg.empty() && prior->w > 0 && prior->h > 0) {
     sides.assign(4, 1);
@@ -1547,11 +1672,11 @@ bool subject_select(const RgbaReader &read, int width, int height, SubjectBacken
       }
     }
   } else {
-    score = saliency(img, t, sides);
+    score = saliency(img, t, sides, enclosed);
   }
   std::vector<std::uint8_t> fixed;
   std::vector<std::uint8_t> label;
-  const bool seeded = segment_subject(img, score, sides, fixed, label);
+  const bool seeded = segment_subject(img, score, sides, enclosed, t.hysteresis, fixed, label);
   if (stats) {
     stats->model_ms += ms_since(t0);
   }
