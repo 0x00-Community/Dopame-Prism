@@ -1,4 +1,4 @@
-import { applyViewRotation } from '../../model/viewXf.ts'
+import { applyViewRotation, docToScreen } from '../../model/viewXf.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
@@ -146,6 +146,7 @@ export function TextOverlay() {
     }
   })
   if (!doc || !edit) return null
+  const [anchorX, anchorY] = docToScreen(doc.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, edit.spec.x, edit.spec.y)
   const track = (el: HTMLTextAreaElement) => actions.setTextSelection(Math.min(el.selectionStart, el.selectionEnd), Math.max(el.selectionStart, el.selectionEnd))
   return (
     <>
@@ -153,7 +154,7 @@ export function TextOverlay() {
       <textarea
         ref={input}
         className="text-input"
-        style={{ left: edit.spec.x * doc.view.zoom + doc.view.panX / dpr, top: edit.spec.y * doc.view.zoom + doc.view.panY / dpr }}
+        style={{ left: anchorX / dpr, top: anchorY / dpr }}
         onInput={(e) => {
           const el = e.target as HTMLTextAreaElement
           typedAt = performance.now()
