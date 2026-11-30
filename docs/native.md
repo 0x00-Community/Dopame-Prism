@@ -1408,7 +1408,7 @@ TextSpec（原字段不变，是“基础样式”）
 
 **确定性**：同一字体文件、同一 HarfBuzz / FreeType 版本下，字形位置与像素逐字节确定（无 hint、无多线程归约）。golden 测试用 `native/tests/fixtures/fonts/` 里的 Noto Sans / Noto Sans SC 子集（OFL 1.1，许可证在同目录），位置用整数 1/64 像素比较，像素用 SHA-256 比较；HarfBuzz / FreeType 换版本时像素摘要可能变，位置摘要一般不变。
 
-**依赖与构建**：CMake 选项 `EDITOR_TEXT`（默认开）。FreeType 用 CMake 的 `FindFreetype`，HarfBuzz 用 `find_path` / `find_library`；`EDITOR_TEXT_STATIC`（默认开）优先链接 `.a` 并补上它们的私有依赖（libpng、brotli、bzip2、zlib；Apple 上加 `-lhvf` 和 CoreText / ApplicationServices 框架，Linux 上加 fontconfig）。Homebrew 的 HarfBuzz 静态库引用 graphite2，而 Homebrew 只装了 graphite2 的动态库，所以 macOS 开发机上的 Worker 会动态依赖 `libgraphite2`（`otool -L` 可见）；Dopame OS 上用发行版的静态库。关掉 `EDITOR_TEXT` 时 `text.layout` 和不带像素的 `text.create` / `text.update` 返回 `UNSUPPORTED`。
+**依赖与构建**：CMake 选项 `EDITOR_TEXT`（默认开）。FreeType 用 CMake 的 `FindFreetype`，HarfBuzz 用 `find_path` / `find_library`；`EDITOR_TEXT_STATIC`（默认开）优先链接 `.a` 并补上它们的私有依赖（libpng、brotli、bzip2、zlib；Apple 上加 `-lhvf` 和 CoreText / ApplicationServices 框架，Linux 上加 fontconfig）。Homebrew 的 HarfBuzz 静态库引用 graphite2，而 Homebrew 只装了 graphite2 的动态库，所以 macOS 开发机上的 Worker 会动态依赖 `libgraphite2`（`otool -L` 可见）；Dopame OS 上用发行版的库：找不到静态 HarfBuzz 时 FreeType 也改用共享库（静态 FreeType 配共享 HarfBuzz 会链接失败），这时 Worker 依赖 `libharfbuzz`、`libfreetype`、`libfontconfig`、`libgraphite2` 的共享库。Debian trixie（HarfBuzz 10.2、FreeType 2.13）上 golden 的位置和像素摘要与 macOS（15.2 / 2.15）相同。关掉 `EDITOR_TEXT` 时 `text.layout` 和不带像素的 `text.create` / `text.update` 返回 `UNSUPPORTED`。
 
 ### 6.41 其它算子说明
 
