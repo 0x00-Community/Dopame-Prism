@@ -17,6 +17,7 @@
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace editor {
@@ -423,11 +424,41 @@ void op_selection_feather(OpContext &c, const Json &args) {
   c.state.selection = feather_selection(*current, radius, c.pool);
 }
 
+RefineStroke parse_refine_stroke(const Json &value) {
+  if (!value.is_object()) {
+    fail(StatusCode::InvalidArgument, "each Select and Mask stroke must be an object");
+  }
+  RefineStroke s;
+  const std::string kind = get_string(value, "kind");
+  if (kind == "refine") {
+    s.kind = RefineStrokeKind::Refine;
+  } else if (kind == "add") {
+    s.kind = RefineStrokeKind::Add;
+  } else if (kind == "subtract") {
+    s.kind = RefineStrokeKind::Subtract;
+  } else {
+    fail(StatusCode::InvalidArgument, "stroke kind must be refine, add or subtract");
+  }
+  s.size = get_number(value, "size");
+  if (!(s.size >= 1.0 && s.size <= 2500.0)) {
+    fail(StatusCode::InvalidArgument, "stroke size must be in [1, 2500]");
+  }
+  const Json &points = value.contains("points") ? value["points"] : Json();
+  if (!points.is_array() || points.empty() || points.size() % 2 != 0 || points.size() > 200000) {
+    fail(StatusCode::InvalidArgument, "stroke points must be a non-empty array of x, y pairs");
+  }
+  s.points.reserve(points.size());
+  for (const Json &v : points) {
+    if (!v.is_number() || !std::isfinite(v.get<double>()) || std::fabs(v.get<double>()) > 1e6) {
+      fail(StatusCode::InvalidArgument, "stroke points must be finite numbers");
+    }
+    s.points.push_back(v.get<double>());
+  }
+  return s;
+}
+
 void op_selection_refine(OpContext &c, const Json &op, const Json &args) {
   const Mask *current = selection_of(c.state);
-  if (!current) {
-    fail(StatusCode::InvalidArgument, "Select and Mask needs a selection");
-  }
   RefineParams p;
   p.radius = static_cast<int>(has_field(args, "radius") ? get_int_in(args, "radius", 0, 250) : 0);
   auto number = [&](const char *key, double lo, double hi) {
@@ -445,26 +476,100 @@ void op_selection_refine(OpContext &c, const Json &op, const Json &args) {
   p.feather = number("feather", 0, 250);
   p.contrast = number("contrast", 0, 100);
   p.shift = number("shift", -100, 100);
+  p.decontaminate = number("decontaminate", 0, 100);
+  p.smart_radius = get_bool_or(args, "smart_radius", false);
+  const bool show_edge = get_bool_or(args, "show_edge", false);
+  if (has_field(args, "strokes")) {
+    const Json &list = args["strokes"];
+    if (!list.is_array() || list.size() > 4096) {
+      fail(StatusCode::InvalidArgument, "strokes must be an array of at most 4096 strokes");
+    }
+    for (const Json &s : list) {
+      p.strokes.push_back(parse_refine_stroke(s));
+    }
+  }
   const std::string output = get_string_or(args, "output", "selection");
-  if (output != "selection" && output != "layer_mask") {
-    fail(StatusCode::InvalidArgument, "output must be \"selection\" or \"layer_mask\"");
+  const bool to_layer = output == "new_layer" || output == "new_layer_mask";
+  if (output != "selection" && output != "layer_mask" && !to_layer) {
+    fail(StatusCode::InvalidArgument, "output must be selection, layer_mask, new_layer or new_layer_mask");
+  }
+  if (p.decontaminate > 0.0 && !to_layer) {
+    fail(StatusCode::InvalidArgument, "Decontaminate Colors outputs to a new layer or a new layer with a layer mask");
+  }
+  if (show_edge && output != "selection") {
+    fail(StatusCode::InvalidArgument, "show_edge is a preview of the selection output");
+  }
+  bool paints = false;
+  for (const RefineStroke &s : p.strokes) {
+    paints = paints || s.kind == RefineStrokeKind::Add;
+  }
+  Mask blank;
+  if (!current) {
+    if (!paints) {
+      fail(StatusCode::InvalidArgument, "Select and Mask needs a selection");
+    }
+    blank = Mask(c.state.width, c.state.height);
+    current = &blank;
+  }
+  std::size_t idx = 0;
+  if (to_layer) {
+    idx = target_index(c, op);
+    require_raster(c, idx);
+    if (c.state.depth != 8) {
+      fail(StatusCode::Unsupported, "Select and Mask outputs to a new layer only in 8-bit documents");
+    }
   }
   const std::vector<CompositeLayer> program = composite_program(c.state);
   const GuideReader guide = [&](const IRect &rect, std::uint8_t *dst, std::size_t stride) {
     composite_region(program, rect, dst, stride, c.pool);
   };
-  MaskPtr refined = refine_selection(*current, p, guide, c.state.width, c.state.height, c.pool);
+  const Raster *source = to_layer ? &c.state.layers[idx].raster : nullptr;
+  const GuideReader colors = [&](const IRect &rect, std::uint8_t *dst, std::size_t stride) {
+    read_pixels(*source, rect, dst, stride, c.pool);
+  };
+  RefineOutput result = refine_selection_tiles(*current, p, guide, to_layer && p.decontaminate > 0.0 ? &colors : nullptr,
+                                               c.state.width, c.state.height, c.pool);
   if (output == "selection") {
-    c.state.selection = std::move(refined);
+    MaskPtr shown = std::move(result.alpha);
+    if (show_edge) {
+      Coverage band{*result.band, 255};
+      shown = apply_coverage(shown.get(), band, 0.0, SelectMode::Intersect, c.pool);
+    }
+    c.state.selection = shown && !shown->empty() ? std::move(shown) : nullptr;
     return;
   }
-  const std::size_t idx = target_index(c, op);
-  Layer &layer = c.state.layers[idx];
-  if (layer.mask) {
-    fail(StatusCode::InvalidArgument, "the layer already has a mask; delete it or output to a selection");
+  if (output == "layer_mask") {
+    const std::size_t target = target_index(c, op);
+    Layer &layer = c.state.layers[target];
+    if (layer.mask) {
+      fail(StatusCode::InvalidArgument, "the layer already has a mask; delete it or output to a selection");
+    }
+    layer.mask = make_layer_mask(MaskSource::Selection, result.alpha, c.state.width, c.state.height, c.pool);
+    add_mask_rect(c, layer.id, canvas_of(c.state));
+    c.state.selection = nullptr;
+    return;
   }
-  layer.mask = make_layer_mask(MaskSource::Selection, refined, c.state.width, c.state.height, c.pool);
-  add_mask_rect(c, layer.id, canvas_of(c.state));
+  Layer copy = c.state.layers[idx];
+  copy.id = new_layer_id(c);
+  copy.name = get_string_or(args, "name", c.state.layers[idx].name + " copy");
+  copy.visible = true;
+  for (const RefineColorTile &t : result.colors) {
+    const IRect r = intersect(copy.raster.tile_rect(t.tx, t.ty), canvas_of(c.state));
+    if (r.empty()) {
+      continue;
+    }
+    const std::uint8_t *src = t.rgba.data() + (static_cast<std::size_t>(r.y - t.ty * kTileSize) * kTileSize +
+                                               static_cast<std::size_t>(r.x - t.tx * kTileSize)) * 4;
+    write_pixels(copy.raster, r.x, r.y, src, r.w, r.h, kTileStride, c.pool);
+  }
+  copy.mask = make_layer_mask(MaskSource::Selection, result.alpha, c.state.width, c.state.height, c.pool);
+  if (output == "new_layer") {
+    apply_mask_to_alpha(copy.raster, *copy.mask, c.pool);
+    copy.mask.reset();
+  }
+  c.touched.insert(copy.id);
+  c.state.layers[idx].visible = false;
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(copy));
   c.state.selection = nullptr;
 }
 
