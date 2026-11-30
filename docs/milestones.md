@@ -4,6 +4,14 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 363：换到新上游运行时（`acdev`，O23）**（工作区 `docs/os/o23-editor-on-new-runtime.md`）：
+
+- **换了什么**：上游 CLI 从 `acdev-next` 改名 `acdev`（1.1.0），历史重写过。新包装 `../build/acdev-o22`（CLI 在 `os/topics/o22-runtime-refresh/acdev-next`，运行时 `acdev-next-o22-6377afb-e7a8d08`），`bun run dev:o22` 用它；`bun run dev` 仍是旧的 `acdev-next-8651fb4-f7ac8ab`。SDK 用 `acdev sdk update` 升到 `@acde/api` 1.1.1（只多类型，契约级别仍是 1，旧 CLI 只警告）。`acde.config.jsonc`、页面和 Backend 代码不用改。
+- **新冒烟脚本** `e2e/runtime-smoke.ts`：打开分层 PSD、新图层上画一笔、拼合、快速选择、选择并遮住、对象选择、打开带智能对象的 PSD 并“编辑内容”、输入并提交文字、Quick Export as PNG；每步留截图和画布矩形，两个运行时可以逐步比较。只开新文档，每次回车前先 Esc 掉 Recover Documents 对话框。
+- **验证**（Apple M4，Bun 1.4.5）：`bun run check` 8 步通过；`e2e/parity.ts` 在旧、新运行时都是 PASS 36 / 36（maxDiff ≤ 1）；冒烟两边都走完 10 步，画布区（去掉标尺）打开、画笔、智能对象、编辑内容、提交文字逐像素相同，其余只差蚁线相位、光标闪烁和浮层文字宽度。
+- **发现**：新运行时上带 ▸ 的菜单项的子菜单不画也点不到（上游 blitz `c1035ba5` 把 fixed 子菜单放进了父菜单的层叠上下文，被父菜单的 `overflow-y: auto` 裁掉）；在运行时修了（blitz `876e08eb`），编辑器不改。界面文字比旧运行时宽约 15 %（上游改成与 Chrome 一样用系统字体的 Text 字形），冒烟里没有截断。文字工具按 Esc 是取消，两个运行时一样。
+- **没做**：默认运行时没切（其他会话还在用 `acdev-next`）；没跑 `bun run perf`、a11y e2e；文字变宽后没逐个面板查溢出。
+
 **已验证（截图 + 日志，macOS 宿主，补丁运行时 `acdev-os-f7556ce-dc69ad6`，Bun Backend）**：新建文档、文档标签、画笔（GPU 实时预览 → bake → Worker 提交；golden 比对 446,022 像素最大差 1）、新建图层、拾色、混合模式（Multiply 结果正确）、历史面板与 undo/redo、缩略图、属性面板、空闲内存、Worker 监管（重启上限、SIGTERM 视为停止）。原生 Worker：31 个单元测试 + 真实进程 e2e。
 
 **里程碑 2（与 PS 对齐，均截图 / 取样核实）**：工具按组（右下角小三角、右键或长按弹出、Shift+字母循环）；每个工具一套选项栏（未实现的选项置灰，不做假功能）；渐变工具（线性 / 径向，拖动引导线，Shift 吸附 45°）与油漆桶（容差、连续、所有图层）；标尺（⌘R）、可输入的缩放比例、方向键微移；面板标签可切换、Swatches、图层面板的种类筛选 / 锁定 / Fill 行、右键菜单、⌘ 点缩略图载入选区；Image Size（⌥⌘I）与 Canvas Size（⌥⌘C，锚点、相对尺寸）及撤销恢复尺寸；自由变换（⌘T：缩放 / 旋转 / 移动的实时预览，回车提交，Esc 取消；预览用双线性，提交用双三次，边缘差几级）。Worker 新增 `fill.flood`、`gradient.apply`、`canvas.resize`、`image.resize`、`layer.transform`（64 个单元测试）。
