@@ -411,7 +411,7 @@ int cut_free(const WorkImage &img, const std::vector<std::uint8_t> &fixed, std::
   if (auto probe = interrupt_probe()) {
     g.set_cancel(probe);
   }
-  g.solve();
+  g.solve(FlowGraph::Solver::BoykovKolmogorov);
   Interrupt::check();
   int changed = 0;
   for (std::size_t f = 0; f < free.size(); ++f) {
@@ -659,17 +659,55 @@ void refine_band(const RgbaReader &read, const IRect &win, int step, const std::
                  ThreadPool &pool, std::vector<std::uint8_t> &fine, SegmentStats *stats) {
   const int w = win.w;
   const int h = win.h;
-  std::vector<std::uint8_t> soft;
-  upsample(low, lw, lh, step, w, h, soft, pool);
-  fine.assign(soft.size(), 0);
-  std::vector<std::uint8_t> band(soft.size(), 0);
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  fine.assign(n, 0);
+  std::vector<std::uint8_t> band(n, 0);
+  std::vector<std::uint8_t> mixed(static_cast<std::size_t>(lw) * lh, 0);
+  for (int cy = 0; cy < lh; ++cy) {
+    for (int cx = 0; cx < lw; ++cx) {
+      const std::uint8_t v = low[static_cast<std::size_t>(cy) * lw + cx] ? 1 : 0;
+      for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+          const int nx = std::clamp(cx + dx, 0, lw - 1);
+          const int ny = std::clamp(cy + dy, 0, lh - 1);
+          if ((low[static_cast<std::size_t>(ny) * lw + nx] ? 1 : 0) != v) {
+            mixed[static_cast<std::size_t>(cy) * lw + cx] = 1;
+          }
+        }
+      }
+    }
+  }
+  const float sf = static_cast<float>(step);
+  auto at = [&](int x, int y) -> float {
+    x = std::clamp(x, 0, lw - 1);
+    y = std::clamp(y, 0, lh - 1);
+    return low[static_cast<std::size_t>(y) * lw + x] ? 1.0f : 0.0f;
+  };
   rows_parallel(pool, h, [&](int y0, int y1) {
-    for (std::size_t i = static_cast<std::size_t>(y0) * w; i < static_cast<std::size_t>(y1) * w; ++i) {
-      fine[i] = soft[i] >= 128 ? 1 : 0;
-      band[i] = soft[i] > 0 && soft[i] < 255 ? 1 : 0;
+    for (int y = y0; y < y1; ++y) {
+      const int cy = std::min(y / step, lh - 1);
+      const float fy = (static_cast<float>(y) + 0.5f) / sf - 0.5f;
+      const int iy = static_cast<int>(std::floor(fy));
+      const float ty = fy - static_cast<float>(iy);
+      for (int x = 0; x < w; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y) * w + x;
+        const int cx = std::min(x / step, lw - 1);
+        const std::size_t c = static_cast<std::size_t>(cy) * lw + cx;
+        if (!mixed[c]) {
+          fine[i] = low[c] ? 1 : 0;
+          continue;
+        }
+        const float fx = (static_cast<float>(x) + 0.5f) / sf - 0.5f;
+        const int ix = static_cast<int>(std::floor(fx));
+        const float tx = fx - static_cast<float>(ix);
+        const float v = (at(ix, iy) * (1.0f - tx) + at(ix + 1, iy) * tx) * (1.0f - ty) +
+                        (at(ix, iy + 1) * (1.0f - tx) + at(ix + 1, iy + 1) * tx) * ty;
+        const long q = std::lround(v * 255.0f);
+        fine[i] = q >= 128 ? 1 : 0;
+        band[i] = q > 0 && q < 255 ? 1 : 0;
+      }
     }
   });
-  soft = {};
   dilate(band, w, h, t.band, pool);
   if (region) {
     rows_parallel(pool, h, [&](int y0, int y1) {
@@ -787,7 +825,7 @@ void refine_band(const RgbaReader &read, const IRect &win, int step, const std::
   if (auto probe = interrupt_probe()) {
     g.set_cancel(probe);
   }
-  g.solve();
+  g.solve(FlowGraph::Solver::BoykovKolmogorov);
   Interrupt::check();
   for (std::size_t f = 0; f < members.size(); ++f) {
     fine[members[f]] = g.source_side(static_cast<std::uint32_t>(f)) ? 1 : 0;
