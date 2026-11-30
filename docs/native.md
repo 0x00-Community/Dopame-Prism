@@ -1515,6 +1515,7 @@ Dopame OS 是 Linux（Arch x86_64 的包），此前 Worker 只在 macOS 上跑�
 | Debian trixie arm64 | clang 19.1.7 | 现在配置即报错；加检查前 2 个文件 `-Wpass-failed`，压制后能编 | 大量提交失败后段错误（上文） | — |
 | Arch x86_64（Rosetta） | GCC 16.2.1 | 无诊断 | 577 / 578（见下）；592 / 592（67 s） | 0 失败 |
 | Arch x86_64（Rosetta） | clang 23.1.5 | 无诊断 | 578 / 578（93 s）；592 / 592（58 s） | 0 失败 |
+| Arch x86_64（Rosetta），ASan + UBSan | clang 23.1.5 | 无诊断 | 变基后 592 / 592（211 s），没有 ASan / UBSan / LeakSanitizer 报告 | 0 失败 |
 | Debian trixie arm64，ASan + UBSan | GCC 14.2 | 失败：`-Werror` 下 GCC 的流分析告警误报（下文） | — | — |
 
 变基后 Debian 上用 `tools/build-native.sh` 也走通了：ctest 两项通过，产物复制到 `public/bin/linux-arm64/editor-worker`。
@@ -1538,7 +1539,7 @@ Dopame OS 是 Linux（Arch x86_64 的包），此前 Worker 只在 macOS 上跑�
 
 全部 24 项在 `docs/measurements/2026-11-30_linux-worker-tests.txt`。
 
-**Sanitizer 构建在 Linux 上没有跑通**：clang 专有的 `-Wno-pass-failed`、`-fsanitize-ignorelist` 现在只给 clang，GCC 改用 `-fno-sanitize=shift-base`。GCC 14 带 `-fsanitize=address,undefined` 时在 `-Werror` 下报出 Release 构建没有的流分析告警：`psd_layers.cpp` 的两个 `a[0] < b[0]` 排序比较器被相同代码折叠合并后 `-Warray-bounds` 误判越界，`deep_ops.cpp` 对只有一个元素的 `OpSpec` 初始化列表报 `-Warray-bounds`，关掉它之后又报 `-Wstringop-overread`。按“同一检查两种修法都失败就停”的规则，没有再加第三个压制，CMake 里也没有留下这两次尝试。Debian 的 clang 是 19（被拒绝），Arch 的 clang 23 只能在 Rosetta 下跑，它的 ASan + UBSan 构建在写这段时还没跑完。
+**Sanitizer 构建**：clang 23 的 ASan + UBSan 构建在 Arch x86_64（Rosetta）上通过，Linux 上 LeakSanitizer 默认开启（macOS arm64 上没有），也没有报告泄漏。GCC 的没有跑通：clang 专有的 `-Wno-pass-failed`、`-fsanitize-ignorelist` 现在只给 clang，GCC 改用 `-fno-sanitize=shift-base`。GCC 14 带 `-fsanitize=address,undefined` 时在 `-Werror` 下报出 Release 构建没有的流分析告警：`psd_layers.cpp` 的两个 `a[0] < b[0]` 排序比较器被相同代码折叠合并后 `-Warray-bounds` 误判越界，`deep_ops.cpp` 对只有一个元素的 `OpSpec` 初始化列表报 `-Warray-bounds`，关掉它之后又报 `-Wstringop-overread`。按“同一检查两种修法都失败就停”的规则，没有再加第三个压制，CMake 里也没有留下这两次尝试；在 Linux 上做 sanitizer 检查请用 clang ≥ 20。
 
 ### 6.41 其它算子说明
 

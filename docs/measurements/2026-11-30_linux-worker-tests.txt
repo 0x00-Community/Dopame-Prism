@@ -174,3 +174,10 @@ psd document.export 5 layers 2048                       332.98    680.43    464.
 psd document.open 5 layers 2048                          42.83    148.87    100.61
 journal edit.commit 60-dab stroke, 1000 edits 4096        1.64      5.23      5.74
 journal history.list after 1000 edits                     0.10      0.12      0.16
+
+== Sanitizers on Linux
+Arch x86_64 (Rosetta), clang 23.1.5, EDITOR_SANITIZE=ON (ASan + UBSan, LeakSanitizer on by default on Linux), rebased tree:
+  build: no diagnostics
+  editor_tests: 592 tests, 0 failed, 0 failed checks (211 s); op sweep slowest 4641 ms
+  editor_e2e: 0 failures
+  grep AddressSanitizer|runtime error|LeakSanitizer in both logs: 0 lines
