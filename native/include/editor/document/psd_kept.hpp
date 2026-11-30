@@ -30,6 +30,7 @@ struct LayerKept {
   std::uint64_t smart_version = 0;
   Json vector_mask;
   Json style;
+  Json text;
   std::vector<KeptBlock> blocks;
 };
 

@@ -72,5 +72,7 @@ TextLayout layout_text(const Json &spec, double scale);
 TextRaster rasterize_text(const Json &spec, const TextLayout &layout, const TextRect *clip = nullptr);
 Json text_layout_json(const TextLayout &layout, const TextRaster *raster);
 std::size_t utf16_length(const std::string &utf8);
+bool text_font_from_postscript(const std::string &name, std::string &family, bool &bold, bool &italic);
+std::string text_font_postscript_name(const std::string &family, bool bold, bool italic);
 
 }

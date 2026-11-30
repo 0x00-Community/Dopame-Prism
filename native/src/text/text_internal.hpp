@@ -27,6 +27,11 @@ public:
   virtual ~FontSource() = default;
   virtual bool resolve(const std::string &family, bool bold, bool italic, FontFile &out) = 0;
   virtual bool fallback(char32_t cp, const std::string &family, FontFile &out) = 0;
+  virtual bool by_postscript(const std::string &name, FontFile &out) {
+    (void)name;
+    (void)out;
+    return false;
+  }
 };
 
 std::unique_ptr<FontSource> make_dir_source(const std::string &dir, FT_Library lib);
@@ -59,6 +64,8 @@ public:
   Face &face(std::size_t id) { return *faces_[id]; }
   FT_Library library() const { return lib_; }
   void set_dir(const std::string &dir);
+  bool postscript(const std::string &name, std::string &family, bool &bold, bool &italic);
+  std::string postscript_name(const std::string &family, bool bold, bool italic);
   const std::string &dir() const { return dir_; }
 
 private:

@@ -151,6 +151,16 @@ std::string text_font_dir() {
   return registry().dir();
 }
 
+bool text_font_from_postscript(const std::string &name, std::string &family, bool &bold, bool &italic) {
+  std::lock_guard<std::mutex> lock(text::engine_mutex());
+  return registry().postscript(name, family, bold, italic);
+}
+
+std::string text_font_postscript_name(const std::string &family, bool bold, bool italic) {
+  std::lock_guard<std::mutex> lock(text::engine_mutex());
+  return registry().postscript_name(family, bold, italic);
+}
+
 TextLayout layout_text(const Json &spec, double scale) {
   std::lock_guard<std::mutex> lock(text::engine_mutex());
   return text::layout_entry(spec, scale);

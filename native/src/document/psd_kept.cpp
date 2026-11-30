@@ -76,6 +76,7 @@ Json layer_kept_json(const LayerKept &kept) {
               {"smart_version", kept.smart_version},
               {"vector_mask", kept.vector_mask},
               {"style", kept.style},
+              {"text", kept.text},
               {"blocks", blocks_json(kept.blocks)}};
 }
 
@@ -96,6 +97,7 @@ LayerKeptPtr parse_layer_kept(const Json &value, const KeptLoader &load) {
   kept->smart_version = value.value("smart_version", std::uint64_t{0});
   kept->vector_mask = value.value("vector_mask", Json());
   kept->style = value.value("style", Json());
+  kept->text = value.value("text", Json());
   kept->blocks = parse_blocks(value.value("blocks", Json::array()), load);
   if (kept->blocks.empty()) {
     return nullptr;

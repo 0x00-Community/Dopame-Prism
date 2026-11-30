@@ -3,6 +3,7 @@
 #   psd-check.py <editor-worker> import <file.psd>...     worker layers vs psd-tools layers
 #   psd-check.py <editor-worker> roundtrip <file.psd>...  also export PSD from the worker and read it back with psd-tools
 #   psd-check.py <editor-worker> layers                   adjustment and fill layers made in the worker, read by psd-tools
+#   psd-check.py <editor-worker> text [<file.psd>...]     type layers made, opened, edited and saved by the worker, read by psd-tools
 import hashlib
 import json
 import struct
@@ -13,6 +14,7 @@ import tempfile
 import numpy as np
 from attr import astuple
 from psd_tools import PSDImage
+from psd_tools.constants import Tag
 
 MAGIC = 0x31465044
 CHUNK = 8 << 20
@@ -282,9 +284,128 @@ def check_layers(w):
     return problems
 
 
+def effective_runs(spec):
+    base = {'font': spec['font'], 'size': spec['size'], 'color': list(spec['color']), 'tracking': spec.get('tracking', 0)}
+    runs = spec.get('runs') or [{'length': len(spec['content'].encode('utf-16-le')) // 2}]
+    return [dict(base, **{k: v for k, v in r.items() if k in ('length', 'font', 'size', 'color', 'tracking')}) for r in runs]
+
+
+def psd_tools_runs(layer):
+    ed, rd = layer.engine_dict, layer.resource_dict
+    fonts = [f['Name'] for f in rd['FontSet']]
+    normal = dict(rd['StyleSheetSet'][int(rd.get('TheNormalStyleSheet', 0))]['StyleSheetData'])
+    normal.update(dict(ed['StyleRun']['DefaultRunData']['StyleSheet']['StyleSheetData']))
+    scale = layer.tagged_blocks.get_data(Tag.TYPE_TOOL_OBJECT_SETTING).transform[3]
+    out = []
+    for r, n in zip(ed['StyleRun']['RunArray'], ed['StyleRun']['RunLengthArray']):
+        s = dict(normal)
+        s.update(dict(r['StyleSheet']['StyleSheetData']))
+        run = {'length': int(n), 'font': fonts[int(s['Font'])], 'size': round(float(s['FontSize']) * scale, 3),
+               'color': [round(float(v) * 255) for v in list(s['FillColor']['Values'])[1:]],
+               'tracking': int(s.get('Tracking', 0))}
+        if out and all(out[-1][k] == run[k] for k in ('font', 'size', 'color')):
+            out[-1]['length'] += run['length']
+        else:
+            out.append(run)
+    if out:
+        out[-1]['length'] -= 1
+    return out
+
+
+def check_text(w, files):
+    rev = {}
+
+    def commit(doc, ops):
+        r = rev.get(doc, 0)
+        tx = {'schema_version': '1.0', 'transaction_id': f't{doc}{r}', 'document_id': doc, 'expected_revision': r,
+              'origin': 'human', 'label': 'psd-check', 'operations': ops,
+              'policy': {'principal': 'user', 'scopes': ['document:write'], 'approved': True}}
+        result, _ = w.call('edit.commit', {'document_id': doc, 'transaction': tx})
+        rev[doc] = r + 1
+        return result
+
+    def saved(doc):
+        exported, _ = w.call('document.export', {'document_id': doc, 'format': 'psd'})
+        out = tempfile.NamedTemporaryFile(suffix='.psd', delete=False)
+        out.write(w.download(exported['asset_id'], exported['size']))
+        out.close()
+        w.call('asset.release', {'asset_id': exported['asset_id']})
+        return PSDImage.open(out.name), exported.get('export_report', {}), out.name
+
+    def compare(label, psd, nodes):
+        problems = []
+        by_name = {}
+        for l in psd.descendants():
+            by_name.setdefault(l.name, []).append(l)
+        for node in nodes:
+            if node.get('kind') != 'text':
+                continue
+            b = node.get('bounds', {})
+            box = (b.get('x', 0), b.get('y', 0), b.get('x', 0) + b.get('w', 0), b.get('y', 0) + b.get('h', 0))
+            same = by_name.get(node['name'], [])
+            layer = next((l for l in same if tuple(l.bbox) == box), same[0] if same else None)
+            spec = node['text']
+            if layer is None or layer.kind != 'type':
+                problems.append(f'{label} {node["name"]!r}: psd-tools sees {layer.kind if layer else "nothing"}')
+                continue
+            text = layer.text.replace('\r', '\n').rstrip('\n')
+            got = psd_tools_runs(layer)
+            want = effective_runs(spec)
+            sizes_ok = len(got) >= 1 and sum(r['length'] for r in got) == sum(r['length'] for r in want)
+            colours = [(r['length'], r['color'], round(r['size'], 3)) for r in got]
+            wanted = [(r['length'], list(r['color']), round(r['size'], 3)) for r in want]
+            ok = text == spec['content'] and sizes_ok and colours == wanted
+            print(f'{"OK  " if ok else "FAIL"} {label} {node["name"]!r}: text {text!r}, runs {colours}, fonts {[r["font"] for r in got]}')
+            if not ok:
+                problems.append(f'{label} {node["name"]!r}: {text!r} {colours} != {spec["content"]!r} {wanted}')
+        return problems
+
+    problems = []
+    d, _ = w.call('document.create', {'width': 240, 'height': 120})
+    doc = d['document_id']
+    spec = {'content': 'Mixed runs\nline two', 'font': '"Helvetica"', 'size': 24, 'color': [10, 20, 30], 'x': 12, 'y': 40,
+            'align': 'left', 'leading': 30, 'antialias': True, 'aa': 'smooth',
+            'runs': [{'length': 5, 'color': [255, 0, 0], 'size': 30}, {'length': 5, 'font': 'bold "Helvetica"'},
+                     {'length': 9, 'color': [0, 0, 255], 'underline': True}]}
+    made = commit(doc, [{'op': 'text.create', 'args': {'name': 'made', 'text': spec}}])
+    psd, report, path = saved(doc)
+    problems += compare('made', psd, made['snapshot']['nodes'])
+    for path in files:
+        data = open(path, 'rb').read()
+        source = w.upload(data, path.split('/')[-1])
+        opened, _ = w.call('document.open', {'asset_id': source})
+        w.call('asset.release', {'asset_id': source})
+        doc = opened['document_id']
+        nodes = opened['nodes']
+        psd, report, _ = saved(doc)
+        problems += compare('unchanged', psd, nodes)
+        texts = [n for n in nodes if n.get('kind') == 'text' and 'warp' not in n['text']]
+        if not texts:
+            continue
+        node = texts[0]
+        spec = dict(node['text'])
+        n = len(spec['content'].encode('utf-16-le')) // 2
+        first = 1 if n > 1 else n
+        runs = [{'length': first, 'color': [0, 128, 255], 'size': round(spec['size'] * 1.5, 3)}]
+        if n > first:
+            runs.append({'length': n - first})
+        spec['runs'] = runs
+        edited = commit(doc, [{'op': 'text.update', 'target_id': node['id'], 'args': {'text': spec}}])
+        psd, report, out = saved(doc)
+        problems += compare('edited', psd, [x for x in edited['snapshot']['nodes'] if x['id'] == node['id']])
+        print(f'     saved {out}; report degraded: {report.get("degraded", [])}')
+    print(f'{len(problems)} problems')
+    return problems
+
+
 def main():
     worker_path, mode, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     w = Worker(worker_path)
+    if mode == 'text':
+        problems = check_text(w, files)
+        w.proc.stdin.close()
+        w.proc.wait()
+        sys.exit(1 if problems else 0)
     if mode == 'layers':
         problems = check_layers(w)
         w.proc.stdin.close()

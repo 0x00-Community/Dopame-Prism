@@ -4,6 +4,7 @@
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_layers.hpp"
 #include "editor/document/psd_smart.hpp"
+#include "editor/document/psd_text.hpp"
 #include "editor/document/style_args.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/selection.hpp"
@@ -349,6 +350,7 @@ int keep_blocks(Layer &layer, const PsdLayer &l, const std::set<std::string> &mo
   kept->layer_id = layer.id;
   kept->generation = layer.generation;
   kept->smart_version = layer.smart_version;
+  kept->text = layer.text ? *layer.text : Json();
   kept->vector_mask = vector_mask_state(layer);
   kept->style = style_state(layer);
   layer.psd_kept = kept;
@@ -371,6 +373,7 @@ struct KeptWriter {
   std::set<std::string> keys;
   std::set<std::string> smart_ids;
   std::map<std::string, std::shared_ptr<const SmartFile>> smart_files;
+  bool text_generated = false;
 
   bool attach(PsdOutLayer &o, const Layer &layer) {
     if (!layer.psd_kept || layer.psd_kept->layer_id != layer.id) {
@@ -378,6 +381,7 @@ struct KeptWriter {
     }
     const LayerKept &k = *layer.psd_kept;
     const bool pixels = layer.generation == k.generation && layer.smart_version == k.smart_version &&
+                        (layer.text ? *layer.text : Json()) == k.text &&
                         vector_mask_state(layer) == k.vector_mask;
     const bool style = style_state(layer) == k.style;
     std::set<std::string> dropped;
@@ -386,7 +390,7 @@ struct KeptWriter {
       const bool ok = b.guard == KeptGuard::Free || (b.guard == KeptGuard::Pixels && pixels) ||
                       (b.guard == KeptGuard::Style && style);
       if (!ok) {
-        if (!(layer.smart && smart_key(b.key))) {
+        if (!(layer.smart && smart_key(b.key)) && !(layer.text && b.key == "TySh")) {
           dropped.insert(b.key);
         }
         continue;
@@ -459,6 +463,11 @@ struct KeptWriter {
           }
         }
         written += used ? 1 : 0;
+        continue;
+      }
+      if (globals && g.key == "Txt2" && text_generated) {
+        report.degraded("Photoshop's document text data (Txt2) not written because type layers changed; "
+                        "Photoshop rebuilds it from the layers");
         continue;
       }
       if (!globals || (g.key == "Txt2" && !type) || (g.key == "lnkE" && !smart)) {
@@ -674,6 +683,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     }
   }
   int smart_objects = 0;
+  int type_layers = 0;
   PsdSmartCache smart_cache;
   std::vector<std::string> open;
   int pixel_layers = 0;
@@ -789,8 +799,16 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (import_masks(layer, l, "layer " + name)) {
       ++masks;
     }
-    if (has_block(l, {"TySh", "tySh"})) {
-      report.degraded("type layer " + name + " imported as pixels");
+    const PsdTextImport text = text_from_psd(l);
+    if (text.ok) {
+      layer.text = text.spec;
+      ++layer.text_version;
+      ++type_layers;
+      for (const std::string &note : text.notes) {
+        report.degraded("type layer " + name + ": " + note);
+      }
+    } else if (text.found) {
+      report.degraded("type layer " + name + " imported as pixels (" + text.why + ")");
     }
     const PsdSmartImport smart = smart_from_psd(l, linked, smart_cache, pool);
     if (smart.smart) {
@@ -866,6 +884,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   }
   if (groups > 0) {
     report.preserved(std::to_string(groups) + " layer groups");
+  }
+  if (type_layers > 0) {
+    report.preserved(std::to_string(type_layers) + " type layers with their text, character runs and paragraph settings");
   }
   if (smart_objects > 0) {
     report.preserved(std::to_string(smart_objects) + " smart objects with their embedded contents and transforms");
@@ -954,6 +975,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   int styled_layers = 0;
   int vector_masks = 0;
   int smart_layers = 0;
+  int type_layers = 0;
   KeptWriter kept{report, 0, {}, {}, {}};
   auto attach_mask = [&](PsdOutLayer &o, const Layer &layer) {
     if (layer.vmask) {
@@ -1108,7 +1130,12 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     }
     attach_mask(o, layer);
     if (layer.text) {
-      report.degraded("type layer " + quoted(layer.name) + " saved as pixels");
+      const bool original = std::any_of(o.kept.begin(), o.kept.end(), [](const PsdBlock &b) { return b.key == "TySh"; });
+      if (!original) {
+        o.blocks.push_back(text_to_psd(*layer.text, rect));
+        kept.text_generated = true;
+      }
+      ++type_layers;
     }
     if (layer.shape) {
       report.degraded("shape layer " + quoted(layer.name) + " saved as pixels");
@@ -1204,6 +1231,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   }
   if (styled_layers > 0) {
     report.preserved(std::to_string(styled_layers) + " layer styles");
+  }
+  if (type_layers > 0) {
+    report.preserved(std::to_string(type_layers) + " type layers with their text and character runs");
   }
   if (smart_layers > 0) {
     report.preserved(std::to_string(smart_layers) + " smart objects with their embedded contents and transforms");

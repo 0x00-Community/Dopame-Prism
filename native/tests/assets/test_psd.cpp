@@ -259,7 +259,8 @@ TEST(psd_export_then_open_round_trips_layers_masks_and_pixels) {
   Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
   REQUIRE(exported.ok());
   CHECK_EQ(exported.result()["mime"].get<std::string>(), std::string("image/vnd.adobe.photoshop"));
-  CHECK(mentions(exported.result()["export_report"]["degraded"], "type layer 'Type' saved as pixels"));
+  CHECK(mentions(exported.result()["export_report"]["preserved"], "1 type layers with their text"));
+  CHECK(!mentions(exported.result()["export_report"]["degraded"], "type layer"));
   Bytes file = download(env, exported.result()["asset_id"], exported.result()["size"]);
   CHECK_EQ(to_hex(sha256(file.data(), file.size())), exported.result()["sha256"].get<std::string>());
 
@@ -285,6 +286,13 @@ TEST(psd_export_then_open_round_trips_layers_masks_and_pixels) {
   CHECK(env.read_composite(doc2) == env.read_composite(doc));
   CHECK(mentions(opened.result()["import_report"]["preserved"], "4 layers"));
   CHECK(mentions(opened.result()["import_report"]["preserved"], "2 layer masks"));
+  CHECK(mentions(opened.result()["import_report"]["preserved"], "1 type layers"));
+  const Json &typed = after[after.size() - 1];
+  REQUIRE(typed.contains("text"));
+  CHECK_EQ(typed["text"]["content"].get<std::string>(), std::string("Hi"));
+  CHECK(typed["text"]["x"] == 250);
+  CHECK(typed["text"]["y"] == 230);
+  CHECK(typed["text"]["size"] == 24);
 }
 
 TEST(psd_import_maps_groups_and_reports_unsupported_content) {

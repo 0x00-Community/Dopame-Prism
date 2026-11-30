@@ -34,6 +34,7 @@ struct DirFace {
   std::string family;
   bool bold = false;
   bool italic = false;
+  std::string postscript;
 };
 
 bool font_extension(const std::string &name) {
@@ -76,6 +77,8 @@ public:
         df.family = f->family_name ? f->family_name : "";
         df.bold = (f->style_flags & FT_STYLE_FLAG_BOLD) != 0;
         df.italic = (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0;
+        const char *ps = FT_Get_Postscript_Name(f);
+        df.postscript = ps ? ps : "";
         FT_Done_Face(f);
         faces_.push_back(df);
       }
@@ -115,6 +118,17 @@ public:
       const bool has = FT_Get_Char_Index(face, cp) != 0;
       FT_Done_Face(face);
       if (has) {
+        out.path = f.path;
+        out.index = f.index;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool by_postscript(const std::string &name, FontFile &out) override {
+    for (const DirFace &f : faces_) {
+      if (f.postscript == name) {
         out.path = f.path;
         out.index = f.index;
         return true;
@@ -264,6 +278,26 @@ public:
     return ok;
   }
 
+  bool by_postscript(const std::string &name, FontFile &out) override {
+    CFStringRef ps = CFStringCreateWithCString(nullptr, name.c_str(), kCFStringEncodingUTF8);
+    if (!ps) {
+      return false;
+    }
+    CTFontRef font = CTFontCreateWithName(ps, 12.0, nullptr);
+    CFRelease(ps);
+    if (!font) {
+      return false;
+    }
+    CFStringRef got = CTFontCopyPostScriptName(font);
+    const bool same = cf_string(got) == name;
+    if (got) {
+      CFRelease(got);
+    }
+    const bool ok = same && file_of(lib_, font, out);
+    CFRelease(font);
+    return ok;
+  }
+
 private:
   FT_Library lib_;
 };
@@ -293,6 +327,32 @@ public:
     const bool ok = match(pat, nullptr, out);
     FcCharSetDestroy(cs);
     FcPatternDestroy(pat);
+    return ok;
+  }
+
+  bool by_postscript(const std::string &name, FontFile &out) override {
+    FcPattern *pat = FcPatternCreate();
+    FcPatternAddString(pat, FC_POSTSCRIPT_NAME, reinterpret_cast<const FcChar8 *>(name.c_str()));
+    FcConfigSubstitute(nullptr, pat, FcMatchPattern);
+    FcDefaultSubstitute(pat);
+    FcResult result = FcResultNoMatch;
+    FcPattern *m = FcFontMatch(nullptr, pat, &result);
+    FcPatternDestroy(pat);
+    if (!m) {
+      return false;
+    }
+    FcChar8 *file = nullptr;
+    FcChar8 *ps = nullptr;
+    int index = 0;
+    bool ok = FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch &&
+              FcPatternGetString(m, FC_POSTSCRIPT_NAME, 0, &ps) == FcResultMatch &&
+              name == reinterpret_cast<const char *>(ps);
+    if (ok) {
+      FcPatternGetInteger(m, FC_INDEX, 0, &index);
+      out.path = reinterpret_cast<const char *>(file);
+      out.index = index;
+    }
+    FcPatternDestroy(m);
     return ok;
   }
 
@@ -458,6 +518,57 @@ std::size_t FaceRegistry::primary(const std::string &family, bool bold, bool ita
   std::size_t id = open(file);
   primaries_.emplace(key, id);
   return id;
+}
+
+bool FaceRegistry::postscript(const std::string &name, std::string &family, bool &bold, bool &italic) {
+  FontFile file;
+  if (name.empty() || !source().by_postscript(name, file)) {
+    return false;
+  }
+  FT_Face f = nullptr;
+  if (FT_New_Face(lib_, file.path.c_str(), file.index, &f) != 0) {
+    return false;
+  }
+  family = f->family_name ? f->family_name : "";
+  bold = (f->style_flags & FT_STYLE_FLAG_BOLD) != 0;
+  italic = (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0;
+#if defined(__APPLE__)
+  if (dir_.empty()) {
+    CFStringRef ps = CFStringCreateWithCString(nullptr, name.c_str(), kCFStringEncodingUTF8);
+    CTFontRef font = ps ? CTFontCreateWithName(ps, 12.0, nullptr) : nullptr;
+    if (font) {
+      CFStringRef fam = CTFontCopyFamilyName(font);
+      if (fam) {
+        family = cf_string(fam);
+        CFRelease(fam);
+      }
+      const CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(font);
+      bold = (traits & kCTFontTraitBold) != 0;
+      italic = (traits & kCTFontTraitItalic) != 0;
+      CFRelease(font);
+    }
+    if (ps) {
+      CFRelease(ps);
+    }
+  }
+#endif
+  FT_Done_Face(f);
+  return !family.empty();
+}
+
+std::string FaceRegistry::postscript_name(const std::string &family, bool bold, bool italic) {
+  FontFile file;
+  if (!source().resolve(family, bold, italic, file) || file.synthetic_bold || file.synthetic_italic) {
+    return {};
+  }
+  FT_Face f = nullptr;
+  if (FT_New_Face(lib_, file.path.c_str(), file.index, &f) != 0) {
+    return {};
+  }
+  const char *ps = FT_Get_Postscript_Name(f);
+  std::string out = ps ? ps : "";
+  FT_Done_Face(f);
+  return out;
 }
 
 bool FaceRegistry::has_glyph(std::size_t id, char32_t cp) const {
