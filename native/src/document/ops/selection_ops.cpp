@@ -31,40 +31,6 @@ SelectMode parse_mode(const Json &args) {
   return mode;
 }
 
-SelectionShape parse_shape(const Json &args) {
-  const Json &shape = require_object(args, "shape");
-  std::string kind = get_string(shape, "kind");
-  SelectionShape out;
-  if (kind == "all") {
-    out.kind = ShapeKind::All;
-    return out;
-  }
-  if (kind == "rect" || kind == "ellipse") {
-    out.kind = kind == "rect" ? ShapeKind::Rect : ShapeKind::Ellipse;
-    out.x = finite_coordinate(require_field(shape, "x"), "x");
-    out.y = finite_coordinate(require_field(shape, "y"), "y");
-    out.w = finite_coordinate(require_field(shape, "w"), "w");
-    out.h = finite_coordinate(require_field(shape, "h"), "h");
-    if (out.w <= 0.0 || out.h <= 0.0) {
-      fail(StatusCode::InvalidArgument, "shape: w and h must be > 0");
-    }
-    return out;
-  }
-  if (kind != "polygon") {
-    fail(StatusCode::InvalidArgument, "shape.kind must be \"rect\", \"ellipse\", \"polygon\" or \"all\"");
-  }
-  out.kind = ShapeKind::Polygon;
-  const Json &points = require_field(shape, "points");
-  if (!points.is_array() || points.size() % 2 != 0 || points.size() < 6) {
-    fail(StatusCode::InvalidArgument, "shape.points must be [x0, y0, x1, y1, ...] with at least 3 points");
-  }
-  out.points.reserve(points.size());
-  for (const Json &v : points) {
-    out.points.push_back(finite_coordinate(v, "points"));
-  }
-  return out;
-}
-
 double parse_feather(const Json &args, const char *key, bool required) {
   double v = required ? get_number(args, key) : get_number_or(args, key, 0.0);
   if (v < 0.0 || v > kMaxFeather || (required && v <= 0.0)) {
@@ -75,32 +41,11 @@ double parse_feather(const Json &args, const char *key, bool required) {
 
 void op_selection_set(OpContext &c, const Json &args) {
   SelectMode mode = parse_mode(args);
-  SelectionShape shape = parse_shape(args);
+  SelectionShape shape = parse_selection_shape(args);
   bool antialias = get_bool_or(args, "antialias", true);
   double feather = parse_feather(args, "feather", false);
   Coverage coverage = rasterize_shape(shape, antialias, c.state.width, c.state.height, c.pool);
   c.state.selection = apply_coverage(selection_of(c.state), coverage, feather, mode, c.pool);
-}
-
-std::size_t source_layer(OpContext &c, const Json &op) {
-  if (!has_field(op, "target_id")) {
-    fail(StatusCode::InvalidArgument, "target_id is required");
-  }
-  const Json &t = op["target_id"];
-  if (!t.is_string()) {
-    fail(StatusCode::InvalidArgument, "target_id must be a string");
-  }
-  int idx = find_layer(c.state, t.get<std::string>());
-  if (idx < 0) {
-    fail(StatusCode::NotFound, "layer " + t.get<std::string>() + " not found");
-  }
-  if (c.state.layers[static_cast<std::size_t>(idx)].group) {
-    fail(StatusCode::InvalidArgument, "the source is a layer group, which has no pixels");
-  }
-  if (c.state.layers[static_cast<std::size_t>(idx)].adjust) {
-    fail(StatusCode::InvalidArgument, "the source is an adjustment layer, which has no pixels");
-  }
-  return static_cast<std::size_t>(idx);
 }
 
 void op_selection_wand(OpContext &c, const Json &op, const Json &args) {

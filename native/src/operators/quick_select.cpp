@@ -3,6 +3,8 @@
 
 #include "editor/operators/quick_select.hpp"
 
+#include "segment_internal.hpp"
+
 #include "editor/operators/max_flow.hpp"
 #include "editor/scheduler/interrupt.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -18,18 +20,77 @@ namespace editor {
 
 namespace {
 
+constexpr int kStripRows = 256;
+
+}
+
+WorkImage read_working(const RgbaReader &read, const IRect &win, int step, const Mask *existing,
+                       std::vector<std::uint8_t> *selected, ThreadPool &pool) {
+  WorkImage img;
+  img.w = (win.w + step - 1) / step;
+  img.h = (win.h + step - 1) / step;
+  img.px.assign(static_cast<std::size_t>(img.w) * img.h * 3, 0.0f);
+  if (selected) {
+    selected->assign(static_cast<std::size_t>(img.w) * img.h, 0);
+  }
+  const int strip_rows = std::max(step, kStripRows / step * step);
+  std::vector<std::uint8_t> rgba(static_cast<std::size_t>(win.w) * strip_rows * 4);
+  std::vector<std::uint8_t> sel(existing ? static_cast<std::size_t>(win.w) * strip_rows : 0);
+  for (int y0 = 0; y0 < win.h; y0 += strip_rows) {
+    const int rows = std::min(strip_rows, win.h - y0);
+    const IRect strip{win.x, win.y + y0, win.w, rows};
+    read(strip, rgba.data(), static_cast<std::size_t>(win.w) * 4);
+    if (existing) {
+      read_selection(*existing, strip, sel.data(), static_cast<std::size_t>(win.w), pool);
+    }
+    const int oy0 = y0 / step;
+    const int oy1 = (y0 + rows + step - 1) / step;
+    pool.parallel_for(static_cast<std::size_t>(oy1 - oy0), [&](std::size_t k) {
+      const int oy = oy0 + static_cast<int>(k);
+      const int ry0 = oy * step - y0;
+      const int ry1 = std::min(rows, ry0 + step);
+      for (int ox = 0; ox < img.w; ++ox) {
+        const int rx0 = ox * step;
+        const int rx1 = std::min(win.w, rx0 + step);
+        float acc[3] = {0.0f, 0.0f, 0.0f};
+        int sacc = 0;
+        int count = 0;
+        for (int ry = ry0; ry < ry1; ++ry) {
+          const std::uint8_t *row = rgba.data() + static_cast<std::size_t>(ry) * win.w * 4;
+          for (int rx = rx0; rx < rx1; ++rx) {
+            const std::uint8_t *p = row + static_cast<std::size_t>(rx) * 4;
+            const float a = p[3] / 255.0f;
+            for (int c = 0; c < 3; ++c) {
+              acc[c] += p[c] / 255.0f * a + 0.5f * (1.0f - a);
+            }
+            if (existing) {
+              sacc += sel[static_cast<std::size_t>(ry) * win.w + rx];
+            }
+            ++count;
+          }
+        }
+        const std::size_t o = static_cast<std::size_t>(oy) * img.w + ox;
+        for (int c = 0; c < 3; ++c) {
+          img.px[o * 3 + c] = acc[c] / static_cast<float>(count);
+        }
+        if (selected) {
+          (*selected)[o] = sacc >= 128 * count ? 1 : 0;
+        }
+      }
+    });
+  }
+  return img;
+}
+
+namespace {
+
 constexpr std::uint8_t kFree = 0;
 constexpr std::uint8_t kFg = 1;
 constexpr std::uint8_t kBg = 2;
 constexpr float kBand = 3.0f;
 constexpr float kFreeReach = 4.0f;
-constexpr int kStripRows = 256;
 
-struct Rgb {
-  int w = 0;
-  int h = 0;
-  std::vector<float> px;
-};
+using Rgb = WorkImage;
 
 double ms_since(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -98,64 +159,6 @@ std::vector<std::uint8_t> stroke_mask(const std::vector<double> &pts, double rad
     }
   }
   return m;
-}
-
-Rgb read_working(const RgbaReader &read, const IRect &win, int step, const Mask *existing,
-                 std::vector<std::uint8_t> *selected, ThreadPool &pool) {
-  Rgb img;
-  img.w = (win.w + step - 1) / step;
-  img.h = (win.h + step - 1) / step;
-  img.px.assign(static_cast<std::size_t>(img.w) * img.h * 3, 0.0f);
-  if (selected) {
-    selected->assign(static_cast<std::size_t>(img.w) * img.h, 0);
-  }
-  const int strip_rows = std::max(step, kStripRows / step * step);
-  std::vector<std::uint8_t> rgba(static_cast<std::size_t>(win.w) * strip_rows * 4);
-  std::vector<std::uint8_t> sel(existing ? static_cast<std::size_t>(win.w) * strip_rows : 0);
-  for (int y0 = 0; y0 < win.h; y0 += strip_rows) {
-    const int rows = std::min(strip_rows, win.h - y0);
-    const IRect strip{win.x, win.y + y0, win.w, rows};
-    read(strip, rgba.data(), static_cast<std::size_t>(win.w) * 4);
-    if (existing) {
-      read_selection(*existing, strip, sel.data(), static_cast<std::size_t>(win.w), pool);
-    }
-    const int oy0 = y0 / step;
-    const int oy1 = (y0 + rows + step - 1) / step;
-    pool.parallel_for(static_cast<std::size_t>(oy1 - oy0), [&](std::size_t k) {
-      const int oy = oy0 + static_cast<int>(k);
-      const int ry0 = oy * step - y0;
-      const int ry1 = std::min(rows, ry0 + step);
-      for (int ox = 0; ox < img.w; ++ox) {
-        const int rx0 = ox * step;
-        const int rx1 = std::min(win.w, rx0 + step);
-        float acc[3] = {0.0f, 0.0f, 0.0f};
-        int sacc = 0;
-        int count = 0;
-        for (int ry = ry0; ry < ry1; ++ry) {
-          const std::uint8_t *row = rgba.data() + static_cast<std::size_t>(ry) * win.w * 4;
-          for (int rx = rx0; rx < rx1; ++rx) {
-            const std::uint8_t *p = row + static_cast<std::size_t>(rx) * 4;
-            const float a = p[3] / 255.0f;
-            for (int c = 0; c < 3; ++c) {
-              acc[c] += p[c] / 255.0f * a + 0.5f * (1.0f - a);
-            }
-            if (existing) {
-              sacc += sel[static_cast<std::size_t>(ry) * win.w + rx];
-            }
-            ++count;
-          }
-        }
-        const std::size_t o = static_cast<std::size_t>(oy) * img.w + ox;
-        for (int c = 0; c < 3; ++c) {
-          img.px[o * 3 + c] = acc[c] / static_cast<float>(count);
-        }
-        if (selected) {
-          (*selected)[o] = sacc >= 128 * count ? 1 : 0;
-        }
-      }
-    });
-  }
-  return img;
 }
 
 Rgb downsample2(const Rgb &img) {
@@ -375,6 +378,8 @@ struct Cutter {
   }
 };
 
+}
+
 void upsample(const std::vector<std::uint8_t> &low, int lw, int lh, int step, int w, int h,
               std::vector<std::uint8_t> &out, ThreadPool &pool) {
   out.assign(static_cast<std::size_t>(w) * h, 0);
@@ -404,8 +409,6 @@ void upsample(const std::vector<std::uint8_t> &low, int lw, int lh, int step, in
       out[static_cast<std::size_t>(y) * w + x] = static_cast<std::uint8_t>(std::lround(v * 255.0f));
     }
   });
-}
-
 }
 
 int quick_working_step(int width, int height) {

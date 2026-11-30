@@ -3,6 +3,7 @@
 #include "editor/document/document.hpp"
 #include "editor/document/transaction.hpp"
 #include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
 #include "editor/operators/smart_object.hpp"
 
 #include <cstddef>
@@ -114,6 +115,8 @@ void resample_outside(OpContext &c, double sx, double sy, Resample mode);
 void rotate_outside(OpContext &c, Rotation r, int width, int height);
 std::vector<CompositeLayer> composite_layers(const DocState &state);
 double finite_coordinate(const Json &value, const char *key);
+SelectionShape parse_selection_shape(const Json &args);
+std::size_t source_layer(OpContext &c, const Json &op);
 
 void add_layer_ops(OpTable &table);
 void add_layer_tree_ops(OpTable &table);
