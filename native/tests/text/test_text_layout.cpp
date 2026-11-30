@@ -133,6 +133,18 @@ TEST(text_mixed_runs_fall_back_to_cjk_and_keep_their_style) {
   CHECK_EQ(hash(r), std::string("10,39,154,65:121626b34ee07954"));
 }
 
+TEST(text_line_box_covers_shifted_and_fallback_glyphs) {
+  use_test_fonts();
+  Json plain = spec(u8"a中", 40);
+  Json shifted = plain;
+  shifted["runs"] = Json::array({Json{{"length", 1}}, Json{{"length", 1}, {"baseline_shift", 30}}});
+  TextLayout a = layout_text(plain, 1.0);
+  TextLayout b = layout_text(shifted, 1.0);
+  CHECK_NEAR(b.lines[0].ascent, 1.16 * 40.0 + 30.0, 0.1);
+  CHECK_NEAR(b.lines[0].baseline, a.lines[0].baseline, 1e-9);
+  CHECK(b.lines[0].ascent > a.lines[0].ascent + 20.0);
+}
+
 TEST(text_missing_glyphs_are_reported) {
   use_test_fonts();
   TextLayout l = layout_text(spec(u8"A\U0001F600", 20), 1.0);

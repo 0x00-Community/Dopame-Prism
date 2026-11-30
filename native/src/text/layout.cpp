@@ -404,16 +404,24 @@ TextLayout layout_impl(const Json &spec, double scale, std::vector<Style> &style
         asc = reg.face(st.face).ascender * st.size * scale;
         desc = reg.face(st.face).descender * st.size * scale;
       }
+      double ink_asc = asc;
+      double ink_desc = desc;
       for (std::size_t k = ls.from; k < ls.to; ++k) {
-        const Style &st = styles[p.clusters[k].run];
+        const Cluster &c = p.clusters[k];
+        const Style &st = styles[c.run];
         asc = std::max(asc, reg.face(st.face).ascender * st.size * scale);
         desc = std::max(desc, reg.face(st.face).descender * st.size * scale);
+        for (std::size_t g = c.glyph; g < c.glyph + c.glyphs; ++g) {
+          const Face &used = reg.face(p.glyphs[g].face);
+          ink_asc = std::max(ink_asc, used.ascender * st.size * scale + st.shift * scale);
+          ink_desc = std::max(ink_desc, used.descender * st.size * scale - st.shift * scale);
+        }
       }
       if (first_ascent < 0) {
         first_ascent = asc;
       }
-      line.ascent = asc;
-      line.descent = desc;
+      line.ascent = std::max(asc, ink_asc);
+      line.descent = std::max(desc, ink_desc);
       const double natural = span_width(p, ls.from, ls.to);
       std::size_t spaces = 0;
       std::size_t visible = ls.to;
