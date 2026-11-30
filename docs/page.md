@@ -152,7 +152,8 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 
 - `model/gradient.ts`：渐变工具的类型与预设（protocol §5.2）。`gradientT(kind, qx, qy, dx, dy)` 是相对起点偏移 (qx, qy)、拖动向量 (dx, dy) 时的 t，公式与 Worker 的 `gradient.apply` 相同；`gradientSwatch` 生成 w×h 的 RGBA 色板，合在浅色棋盘格上，带 `kind` 时显示从中心拖出的样子（Linear、Reflected 从左边 / 中心）。
 - `model/patterns.ts`：图案预设库（不属于文档）；`patternThumb` 平铺生成预览。
-- `paint/removeHole.ts`：移除工具的洞，是 Worker `remove_hole`（native §6.71）的页面副本：每一步都用 `Math.fround` 按 float32 算（Worker 以 `-ffp-contract=off` 编译，没有融合乘加，所以逐步取整就能对上），闭合判定 `strokeCloses` 与外扩 `removeDilation` 同规则，从外接框边上的扫描线泛洪找围住的区域；`clipHole` 按 `(洞 × 选区 + 127) / 255` 乘选区。`native/tests/fixtures/remove-hole.json` 的九个用例记着 Worker 的框、面积和 FNV-1a，Worker 测试和页面测试都对它检查，所以两份实现只要有一边变了就会有一边失败。4K 文档上 300 px 的圈 2.6 ms、700 px 10 ms、绕整张图 1200 px 的圈 45 ms（bun）。叠加层（`ui/overlays/removeStrokes.tsx`）把洞画成一张图；正在画且上一次算得慢时，拖动中最多每 3 倍耗时重算一次，其间在图上补画外扩后的笔画。
+- `paint/removeHole.ts`：移除工具的洞，是 Worker `remove_hole`（native §6.71）的页面副本：每一步都用 `Math.fround` 按 float32 算（Worker 以 `-ffp-contract=off` 编译，没有融合乘加，所以逐步取整就能对上），闭合判定 `strokeCloses` 与外扩 `removeDilation` 同规则，从外接框边上的扫描线泛洪找围住的区域；`clipHole` 按 `(洞 × 选区 + 127) / 255` 乘选区。`native/tests/fixtures/remove-hole.json` 的九个用例记着 Worker 的框、面积和 FNV-1a，Worker 测试和页面测试都对它检查，所以两份实现只要有一边变了就会有一边失败。4K 文档上 300 px 的圈 2.6 ms、700 px 10 ms、绕整张图 1200 px 的圈 45 ms（bun）。叠加层（`ui/overlays/removeStrokes.tsx`）把洞画成一张图，整条路径（建洞 `removeHoleSteps` → 乘选区 `clipHoleSteps` → 按行带填图）是一个生成器，由 `platform/slices.ts` 每帧跑一片（见下）；同一时间只有一个重建在跑，跑完若笔画已经变了（版本号或选区代次）就接着按最新的笔画再建一次，笔画结束（`live` 为假）或选区变了时丢掉正在跑的旧重建、立即按最终笔画重建。没建好之前显示上一张洞图，并在上面补画外扩后的笔画。洞图按显示分辨率画：`holeStep(zoom, dpr)` 取不粗于屏幕的 2 的幂步长（1–16），每格取洞的平均值，绘制时开平滑；缩放改变步长时只重画图、不重建洞。M362 之前整条路径在一个任务里同步做（只靠“每 3 倍耗时一次”节流），4K 上一笔 400 点的波浪随笔画变长到 40–90 ms 一次、松手时 70–200 ms 一次，正是 O22 记下的移除工具长任务（不是 Worker 结果到达时）。
+- `platform/slices.ts` `runSliced(steps, done, budgetMs = 6)`：页面线程上可分片的长计算。`steps` 是 `Generator<void, T>`，每做完约一小块工作 `yield` 一次；`runSliced` 在每个 `requestAnimationFrame` 回调里跑到预算用完，下一帧接着跑，完成后调 `done(value)`；`cancel()` 取消排着的帧回调并 `return()` 生成器，之后不会再调 `done`。同一个生成器用同文件的 `finish(steps)` 一口气跑完就是同步版本（`removeHole`、`clipHole` 就是这样），所以分片版与同步版逐字节相同（共用夹具测试）。`removeHoleSteps` 每约 64 Ki 像素的工作 `yield` 一次（画墙、泛洪、数面积三遍都算，`removeHole.test.ts` 在 4K 笔画上检查次数）。
 - `ui/hooks/pointer.ts`：指针下的文档点，给跟随指针的面板（Info）订阅。
 - `model/adjustments.ts`：调整在线上是扁平的 `{kind, ...params, lut?}`（protocol §5.7），页面上是 `{kind, params, lut}`；破坏性的 `adjust.apply` 和调整图层共用这些转换（`adjustArgs`、`adjustmentOf`）。LUT 相关见 [gpu.md](gpu.md) §5。
 - `model/styles.ts`：`DEFAULT_STYLE` 是 Photoshop 各效果的默认值（protocol §5.12），没有样式的图层从它开始、全部关闭。
@@ -196,6 +197,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | 渲染循环 | `ui/viewport/renderLoop.ts` 的 `useRenderLoop`（`ui/viewport/viewport.tsx` 调用） | 同一时间最多一个 `requestAnimationFrame` 和一个 100 ms 的蚂蚁线定时器；卸载时取消两者、移除 resize 监听和 500 ms 的尺寸轮询，并在 `actions.viewport.invalidate` 仍指向自己时把它重置为空函数 |
 | 画布上的指针手势 | `Viewport` 的指针 effect | `pointermove` / `pointerup` / `pointercancel` 挂在 `window` 上，`pointercancel` 与 `pointerup` 同样结束手势；卸载时全部移除 |
 | 面板里的拖动（滑块、曲线、色板、图层拖放、标尺拖参考线） | `ui/widgets/drag.ts` `dragSession` | 在 `window` 上监听 `pointermove` / `pointerup` / `pointercancel`，抬起或取消时结束；返回的函数供组件卸载时调用 |
+| 分片计算（移除工具叠加层的洞图重建） | `ui/overlays/removeStrokes.tsx` 的 `job` ref，经 `platform/slices.ts` `runSliced` | 同一时间最多一个；笔画结束或不在画时步长变了（丢掉旧重建）、选区变了、草稿清空、组件卸载时 `cancel()`（取消排着的帧回调并结束生成器） |
 | 一组释放动作 | `platform/dispose.ts` `Disposer` | `dispose()` 按登记的逆序执行，每个释放动作的异常记日志后继续；已释放后再 `defer` 的动作立即执行 |
 | `editor-worker` 子进程 | 后端 `WorkerSupervisor`（`apps/editor-backend/worker.ts`） | 见下 |
 

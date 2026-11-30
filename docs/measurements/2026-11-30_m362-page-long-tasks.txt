@@ -1,0 +1,81 @@
+M362: page long tasks during Remove strokes (and the result-arrival path of other tools)
+2026-11-30, Apple M4 (10 cores) 16 GB, macOS 26.5, runtime build/bin/acdev-next-8651fb4-f7ac8ab with the old CLI
+build/acdev-next, Bun 1.4.5 backend. Each run: fresh `acdev-next dev` on an rsync copy of the tree (no .git/.claude, so other
+agents' worktrees do not reload the page), page switched to ?perf&budget=64, Recover dialog escaped, file opened (fresh
+document), workload from e2e/os-workloads.ts. RUST_LOG=perf=debug; "page tasks" = acde `perf::task dopame-ps#1` lines
+logged while the workload ran (only tasks above the runtime's logging threshold, about 8 ms, are logged); frames = page rAF
+intervals from the os-workloads probe. Load = 1-minute load average at start / end. Other agents were building and testing
+on the same machine. Trees: main b5c5cd7; "slices only" d07c31f; M362 = 5f9568c.
+
+1. Remove tool, lighthouse-4k.jpg (3840 x 3840), `remove --runs 3 --points 400 --gap 3000`, listed in run order
+   (alternating). The 4 runs at load < 7 are the comparable ones: main frame p95 46-73 ms, task max 81-133 ms;
+   M362 frame p95 18-19 ms, task max 21 ms.
+
+| run | tree | load start / end (1 min) | frame p50 / p95 / p99 / max | frames > 50 ms | page tasks logged | task p95 / max | tasks > 33 / > 50 ms |
+|---|---|---|---|---|---|---|---|
+| remove-base-1 | main b5c5cd7 | 5.22 / 5.62 | 16.65 / 50.24 / 86.28 / 122.59 | 95 | 275 | 77.5 / 108.0 | 122 / 54 |
+| remove-fix-1 | slices only (d07c31f) | 6.93 / 6.92 | 16.68 / 24.66 / 36.31 / 84.53 | 10 | 688 | 21.5 / 54.4 | 6 / 3 |
+| remove-base-2 | main b5c5cd7 | 6.25 / 6.15 | 16.66 / 46.04 / 90.84 / 148.77 | 85 | 256 | 88.4 / 132.7 | 96 / 71 |
+| remove-fix-2 | slices only (d07c31f) | 4.69 / 7.31 | 16.67 / 22.76 / 32.09 / 58.38 | 3 | 982 | 22.0 / 44.9 | 7 / 0 |
+| remove-fix2-1 | M362 (5f9568c) | 15.32 / 15.04 | 16.71 / 25.05 / 38.61 / 77.75 | 6 | 1126 | 25.2 / 86.9 | 30 / 6 |
+| remove-fix2-2 | M362 (5f9568c) | 4.09 / 3.78 | 16.66 / 19.41 / 21.14 / 33.49 | 0 | 720 | 15.8 / 20.8 | 0 / 0 |
+| remove-fix-3 | slices only (d07c31f) | 6.67 / 16.70 | 17 / 38.44 / 60.44 / 112.16 | 36 | 974 | 46.5 / 155.6 | 130 / 37 |
+| remove-base-3 | main b5c5cd7 | 12.63 / 9.67 | 16.67 / 63.08 / 119.06 / 130.65 | 93 | 133 | 116.2 / 122.8 | 99 / 83 |
+| remove-fix2-3 | M362 (5f9568c) | 6.64 / 4.62 | 16.66 / 18.42 / 21.05 / 33.09 | 0 | 600 | 15.5 / 20.7 | 0 / 0 |
+| remove-base-4 | main b5c5cd7 | 3.65 / 2.89 | 16.65 / 73.24 / 85.66 / 95.89 | 111 | 168 | 74.1 / 81.3 | 121 / 103 |
+
+2. Where the long tasks were (V8 profile, ACDE_PROFILE_DIR, 10 s profiles; busy stretch = consecutive non-idle samples)
+   main, Remove run "base-prof" (load 8-10): 109 stretches >= 30 ms during the strokes, 5,472 ms in total, growing from
+   31 ms to 99 ms along each stroke, plus 195 ms at pointer-up. Inclusive time inside them:
+     removeHole 3,614 ms (66 %), of which floodFromBorder 2,580 ms (47 %); paintHole 671 ms (12 %);
+     clearRect / canvas command flush of the hole image 779 ms (14 %); React commit of the overlay effect.
+   All of it under RemoveStrokesOverlay's effect (ui/overlays/removeStrokes.tsx) -> removeHole -> paintHole.
+   Receipts of stroke.remove (edit.commit 2.5-4.5 s in the worker) apply in 19-67 ms of async work, 9.8 MB re-read in
+   256 KiB layer.read calls; the largest page task within 400 ms after a receipt was 27-60 ms and came from the overlay
+   rebuilding for the next stroke (the result shrinks the draft, which bumps its version). No task was the receipt itself.
+   Flame graphs (busy stretches >= 25 ms only, counts = 0.1 ms): flame-m362-remove-page-before.svg,
+   flame-m362-remove-page-after.svg (the after run had load 6-14 and the profiler on: its tasks were 2-5x the
+   unprofiled runs; slices are 6 ms of holeImage per frame, the rest is the runtime frame's canvas flush).
+
+3. Other tools, M362 vs main, one alternating pair each (load 4-11):
+| run | tree | load start / end (1 min) | frame p50 / p95 / p99 / max | frames > 50 ms | page tasks logged | task p95 / max | tasks > 33 / > 50 ms |
+|---|---|---|---|---|---|---|---|
+| quick-fix2-1 | M362 (5f9568c) | 6.04 / 6.50 | 16.66 / 19.2 / 25.6 / 31.3 | 0 | 2 | 13.1 / 13.1 | 0 / 0 |
+| quick-base-1 | main b5c5cd7 | 6.33 / 6.72 | 16.66 / 18.74 / 23.4 / 31.88 | 0 | 2 | 12.1 / 12.1 | 0 / 0 |
+| brush-fix2-1 | M362 (5f9568c) | 5.17 / 5.23 | 16.67 / 18.02 / 19.72 / 26.9 | 0 | 4 | 12.6 / 12.6 | 0 / 0 |
+| brush-base-1 | main b5c5cd7 | 4.83 / 5.00 | 16.67 / 18.3 / 22.61 / 30.98 | 0 | 5 | 12.7 / 12.7 | 0 / 0 |
+| spot-fix2-1 | M362 (5f9568c) | 4.70 / 5.07 | 16.66 / 18.4 / 26.11 / 34.71 | 0 | 5 | 13.5 / 13.5 | 0 / 0 |
+| spot-base-1 | main b5c5cd7 | 4.45 / 6.18 | 16.67 / 18.38 / 22.59 / 34.23 | 0 | 4 | 10.7 / 10.7 | 0 / 0 |
+| selmask-fix2-1 | M362 (5f9568c) | 7.59 / 11.19 | 16.67 / 20.53 / 27.79 / 71.41 | 3 | 45 | 18.8 / 22.8 | 0 / 0 |
+| selmask-base-1 | main b5c5cd7 | 7.83 / 6.81 | 16.66 / 19.59 / 27.36 / 33.35 | 0 | 2 | 9.6 / 9.6 | 0 / 0 |
+| selmask-base-2 | main b5c5cd7 | 10.04 / 9.25 | 16.66 / 18.3 / 24.34 / 34.35 | 0 | 13 | 13.7 / 13.7 | 0 / 0 |
+| selmask-fix2-2 | M362 (5f9568c) | 9.53 / 20.43 | 16.67 / 22.48 / 34.11 / 110.86 | 4 | 56 | 26.7 / 62.2 | 2 / 1 |
+   quick = Quick Selection, lighthouse-24mp-1.jpg, 3 x 300 points: 106 selection.quick commits per run, receipts 1-58 ms
+     async (no pixels), no page task above 13 ms in either tree.
+   brush = Brush 30 px on the 4K document, 3 x 300 points: 3 commits, each receipt re-reads 45 MB (the wave covers most of
+     the layer) in 600-670 ms of async reads; no page task above 13 ms.
+   spot = Spot Healing (Content-Aware), 4K, 3 x 300 points: 3 commits, receipts 45 MB in 100-160 ms async; page task max
+     11-14 ms (38 ms in the profiled main run, a runtime frame uploading the re-read pages).
+   selmask = elliptical marquee, Select and Mask, 3 refine-brush strokes, 4K: preview commits 56-158 ms in the worker,
+     receipts 2-49 ms async (selection re-read); page task max 10-62 ms. Both M362 runs logged more 10-60 ms tasks
+     than the main runs (see 4); the code they run is the same in both trees.
+
+4. Select and Mask on M362, profiled (fix2-selmask-prof, load 20-27): 21 busy stretches >= 20 ms; none contains M362 code
+   (no holeImage / removeHoleSteps / runSliced). The largest during the strokes (131 ms) is the rulers' redraw
+   (ui/overlays/rulers.tsx draw2 with measureText, 43 ms self) plus the runtime frame's native canvas work (55 ms) and a
+   Layers panel render; receipts (#apply) are 4-5 ms. So the extra tasks in the M362 selmask runs are load and the
+   rulers / frame path, which both trees share; the rulers redraw on every cursor move was not changed (not M362 scope).
+
+5. Visual (Remove with "Remove after each stroke" off, closed wavy loop of 300 points at 17 %, shots in the canvas box):
+   2026-11-30_m362-remove-{mid,overlay,result}-{before,after}.jpg (crops of 1270 x 1290 device px, scaled to 640).
+   Overlay after the stroke, main (vis-base) vs M362 (vis-fix2b): 52,675 vs 52,666 "pink" samples of 409,575, 0.04 % of
+   samples differ by more than 32 levels, max difference 75 (the M362 image is averaged at step 2 and drawn smoothed;
+   differences sit on the hole's edge). For scale, two main runs (vis-base vs vis-base2) differ on 1.75 % of samples by
+   more than 32 levels, because the injected pointer path does not land on exactly the same pixels each time.
+   After Enter both show the lighthouse removed (worker result, random seed so pixels differ) with no overlay left; the
+   Layers thumbnail changed between the overlay shot and the result shot in both (14 % of its pixels by > 8).
+   Tool flake: in 3 of 5 visual runs (both trees) the injected Enter after the stroke did not reach commitRemove (no
+   edit.commit in the log, ✓ still shown); the comparisons above use the runs where it did (vis-base, vis-fix2b).
+
+6. bun run perf at load 2.0-2.1 per core: 24 of 24 cases compared, output digests unchanged, 17 "slower"; no native file
+   differs from main (git diff b5c5cd7 -- native is empty), so the verdict is load.
