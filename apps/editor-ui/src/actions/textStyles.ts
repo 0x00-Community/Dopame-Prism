@@ -1,4 +1,4 @@
-import { restyleTextLayer, updateText } from './text.ts'
+import { restyleTextLayer, styleText } from './text.ts'
 import { store } from '../state/store.ts'
 import type { Rgb, TextAlign, TextSpec } from '../model/types.ts'
 import { notify } from '../state/notify.ts'
@@ -88,7 +88,7 @@ export function applyTextStyle(style: CharacterStyle | ParagraphStyle, kind: 'ch
   const patch = patchOf(style)
   if (kind === 'paragraph' && store.state.textEdit && !store.state.textEdit.spec.box) delete (patch as { justify?: boolean }).justify
   if (store.state.textEdit) {
-    updateText(patch)
+    styleText(patch)
     store.set({ activeTextStyle: { ...store.state.activeTextStyle, [kind]: style.name } })
     return true
   }

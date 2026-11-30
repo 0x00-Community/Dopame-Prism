@@ -19,8 +19,10 @@ export function WarpTextDialog() {
   useEffect(() => {
     if (!id) return
     const timer = setTimeout(() => {
-      const next = changed ? actions.warpTextEdit(id, warp) : null
-      void actions.previewWorkerOp('Warp Text', next?.edit ?? null, next?.bin)
+      void (async () => {
+        const next = changed ? await actions.warpTextEdit(id, warp) : null
+        await actions.previewWorkerOp('Warp Text', next?.edit ?? null, next?.bin)
+      })()
     }, 60)
     return () => clearTimeout(timer)
   }, [id, JSON.stringify(warp)])
@@ -30,8 +32,7 @@ export function WarpTextDialog() {
       void actions.previewWorkerOp('Warp Text', null)
       return
     }
-    const next = actions.warpTextEdit(id, warp)
-    if (next) void actions.finishWorkerOp('Warp Text', next.edit, next.bin)
+    void actions.warpTextEdit(id, warp).then((next) => (next ? actions.finishWorkerOp('Warp Text', next.edit, next.bin) : undefined))
   }
   const cancel = () => {
     close()

@@ -1,4 +1,4 @@
-import { layout, parseFont, render, type TextSpec } from '../paint/text.ts'
+import { knownLayout, layoutText, parseFont, rememberLayout, render, type TextSpec } from '../paint/text.ts'
 import { store } from '../state/store.ts'
 import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../model/types.ts'
 import { guarded } from './internal.ts'
@@ -150,11 +150,30 @@ function xml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+const svgPixels = new Map<string, { rect: { x: number; y: number; w: number; h: number }; rgba: Uint8Array }>()
+
+function imageOnly(spec: TextSpec): boolean {
+  return !!(spec.vertical || spec.warp || spec.runs)
+}
+
+export async function prepareSvgText(nodes: readonly LayerNode[]): Promise<void> {
+  for (const n of nodes) {
+    if (!n.text) continue
+    const key = JSON.stringify(n.text)
+    if (imageOnly(n.text)) {
+      if (!svgPixels.has(key)) svgPixels.set(key, await render(n.text))
+    } else if (!knownLayout(n.text)) {
+      rememberLayout(n.text, (await layoutText(n.text, 1, false)).layout)
+    }
+  }
+}
+
 function svgText(spec: TextSpec, opacity: number): string {
   const fade = opacity < 1 ? ` opacity="${+opacity.toFixed(2)}"` : ''
-  if (spec.vertical || spec.warp) {
-    const { rect, rgba } = render(spec)
-    if (rect.w <= 0 || rect.h <= 0) return ''
+  if (imageOnly(spec)) {
+    const pixels = svgPixels.get(JSON.stringify(spec))
+    if (!pixels || pixels.rect.w <= 0 || pixels.rect.h <= 0) return ''
+    const { rect, rgba } = pixels
     const canvas = document.createElement('canvas')
     canvas.width = rect.w
     canvas.height = rect.h
@@ -162,12 +181,21 @@ function svgText(spec: TextSpec, opacity: number): string {
     return `<image x="${rect.x}" y="${rect.y}" width="${rect.w}" height="${rect.h}" href="${canvas.toDataURL('image/png')}"${fade}/>`
   }
   const f = parseFont(spec.font)
-  const lines = layout(spec).lines
+  const known = knownLayout(spec)
+  let offset = 0
+  const lines = known
+    ? known.lines.map((l) => ({ x: l.x, baseline: l.baseline, text: spec.content.slice(l.start, l.end) }))
+    : spec.content.split('\n').map((text, i) => {
+        const line = { x: spec.x, baseline: spec.y + i * spec.leading, text }
+        offset += text.length + 1
+        return line
+      })
   const spacing = spec.tracking ? ` letter-spacing="${num((spec.tracking / 1000) * spec.size)}"` : ''
   const weight = /bold/i.test(f.style) ? ' font-weight="bold"' : ''
   const italic = /italic/i.test(f.style) ? ' font-style="italic"' : ''
+  const anchor = !known && spec.align !== 'left' ? ` text-anchor="${spec.align === 'center' ? 'middle' : 'end'}"` : ''
   const spans = lines.map((l) => `<tspan x="${num(l.x)}" y="${num(l.baseline)}">${xml(l.text)}</tspan>`).join('')
-  return `<text font-family="${xml(f.family)}" font-size="${spec.size}" fill="${hex(spec.color)}"${weight}${italic}${spacing}${fade} xml:space="preserve">${spans}</text>`
+  return `<text font-family="${xml(f.family)}" font-size="${spec.size}" fill="${hex(spec.color)}"${weight}${italic}${spacing}${anchor}${fade} xml:space="preserve">${spans}</text>`
 }
 
 let gradientSeq = 0
@@ -242,6 +270,7 @@ export function copySvg(): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
+    await prepareSvgText(selected())
     const svg = layersSvg(selected(), doc.snapshot.width, doc.snapshot.height)
     if (!svg) {
       notify('refusal', 'Copy SVG works on shape, custom shape and type layers; none is selected.')

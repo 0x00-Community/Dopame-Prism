@@ -149,7 +149,7 @@ export {
   deletePath,
   renamePath,
 } from './paths.ts'
-export { setTool, beginText, editTextLayer, updateText, cancelText, commitText, rasterizeType, convertToSmartObject, restyleTextLayer, warpTextEdit, updateAllTextLayers, pasteLoremIpsum, toggleTextOrientation } from './text.ts'
+export { setTool, beginText, editTextLayer, updateText, cancelText, commitText, rasterizeType, convertToSmartObject, restyleTextLayer, styleText, setTextSelection, warpTextEdit, updateAllTextLayers, pasteLoremIpsum, toggleTextOrientation } from './text.ts'
 export { deleteHiddenLayers, findLayers, isolateLayers, setLayerColor } from './layers.ts'
 export { newSmartObjectViaCopy, resetSmartTransform, replaceSmartContents, exportSmartContents } from './smartObjects.ts'
 export { gradientFill, patternFill, newPresetFillLayer, placeCustomShape } from './shapes.ts'

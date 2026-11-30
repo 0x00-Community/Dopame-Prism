@@ -1,4 +1,4 @@
-import { fontString, render, antialiasPatch, type TextSpec } from '../paint/text.ts'
+import { fontString, antialiasPatch, type TextSpec } from '../paint/text.ts'
 import { releaseAsset, type AssetRef } from '../session/assets.ts'
 import { op } from '../model/ops.ts'
 import { DocumentSession } from '../session/session.ts'
@@ -92,8 +92,7 @@ export function contactSheet(o: ContactSheetOptions): Promise<void> {
             ...antialiasPatch('sharp'),
             box: { w: cell.w, h: caption },
           }
-          const { rect, rgba } = render(spec)
-          await doc.commit('Type Layer', [op('text.create', '', { name: spec.content.slice(0, 40), text: spec, rect, index: doc.layers.length, binary_index: 0 })], { bin: rgba })
+          await doc.commit('Type Layer', [op('text.create', '', { name: spec.content.slice(0, 40), text: spec, index: doc.layers.length })])
         }
       }
       const top = doc.layers.filter((n) => n.parent_id === null).reverse()

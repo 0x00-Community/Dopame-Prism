@@ -782,6 +782,19 @@ export interface FrameSpec {
 
 export type TextAntialias = 'sharp' | 'crisp' | 'strong' | 'smooth'
 
+export interface TextRun {
+  readonly length: number
+  readonly font?: string
+  readonly size?: number
+  readonly color?: Rgb
+  readonly tracking?: number
+  readonly baseline_shift?: number
+  readonly faux_bold?: boolean
+  readonly faux_italic?: boolean
+  readonly underline?: boolean
+  readonly strike?: boolean
+}
+
 export interface TextSpec {
   readonly content: string
   readonly font: string
@@ -798,6 +811,7 @@ export interface TextSpec {
   readonly justify?: boolean
   readonly warp?: import('./geometry/warpStyles.ts').TextWarp
   readonly vertical?: boolean
+  readonly runs?: readonly TextRun[]
 }
 
 export interface BrushTextureData {

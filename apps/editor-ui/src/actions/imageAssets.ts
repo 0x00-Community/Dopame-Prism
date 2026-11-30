@@ -3,7 +3,7 @@ import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import type { ExportFormat, LayerNode } from '../model/types.ts'
 import { guarded } from './internal.ts'
-import { layersSvg, svgBounds } from './copyCss.ts'
+import { layersSvg, prepareSvgText, svgBounds } from './copyCss.ts'
 import { fileIn, pickFolder, writeBytes } from '../platform/fileAccess.ts'
 import { notify } from '../state/notify.ts'
 
@@ -93,6 +93,7 @@ function variantSpec(base: AssetSpec, v: AssetVariant): AssetSpec {
 async function writeOne(doc: DocumentSession, root: FileSystemDirectoryHandle, node: LayerNode, spec: AssetSpec): Promise<boolean> {
   const target = await folderFor(root, spec.file)
   if (spec.format === 'svg') {
+    await prepareSvgText([node])
     const svg = layersSvg([node], doc.snapshot.width, doc.snapshot.height, svgBounds(node))
     if (!svg) return false
     await writeBytes(await fileIn(target.dir, target.name), svg)

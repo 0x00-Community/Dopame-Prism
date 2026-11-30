@@ -2,15 +2,73 @@ import { applyViewRotation } from '../../model/viewXf.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
-import { bounds, caretAt, drawText, layout } from '../../paint/text.ts'
+import { bounds, caretAt, layoutText, rememberLayout, selectionRects, type TextLayout } from '../../paint/text.ts'
+import { perf } from '../../platform/perf.ts'
+import type { TextSpec } from '../../model/types.ts'
+
+const MAX_SCALE = 4
+const MAX_PIXELS = 24_000_000
+
+interface Shown {
+  readonly key: string
+  readonly layout: TextLayout
+  readonly image: HTMLCanvasElement | null
+}
+
+let typedAt = 0
+
+function picture(layout: TextLayout, rgba: Uint8Array): HTMLCanvasElement | null {
+  const r = layout.rect
+  if (!r || r.w <= 0 || r.h <= 0 || rgba.byteLength !== r.w * r.h * 4) return null
+  const c = document.createElement('canvas')
+  c.width = r.w
+  c.height = r.h
+  c.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba), r.w, r.h), 0, 0)
+  return c
+}
+
+function useWorkerLayout(spec: TextSpec | null, viewScale: number): Shown | null {
+  const [shown, setShown] = useState<Shown | null>(null)
+  const pending = useRef<{ busy: boolean; next: { spec: TextSpec; scale: number; key: string } | null }>({ busy: false, next: null })
+  const area = spec ? Math.max(1, bounds(spec).w * bounds(spec).h) : 1
+  const scale = Math.min(MAX_SCALE, viewScale, Math.sqrt(MAX_PIXELS / area))
+  const key = spec ? `${scale}|${JSON.stringify(spec)}` : ''
+  useEffect(() => {
+    if (!spec) return
+    const q = pending.current
+    q.next = { spec, scale, key }
+    if (q.busy) return
+    const pump = async () => {
+      q.busy = true
+      while (q.next) {
+        const job = q.next
+        q.next = null
+        try {
+          const { layout, rgba } = await layoutText(job.spec, job.scale, true)
+          if (job.scale !== 1) void layoutText(job.spec, 1, false).then((r) => rememberLayout(job.spec, r.layout)).catch(() => undefined)
+          else rememberLayout(job.spec, layout)
+          if (!q.next) setShown({ key: job.key, layout, image: picture(layout, rgba) })
+        } catch {
+          continue
+        }
+      }
+      q.busy = false
+    }
+    void pump()
+  }, [key])
+  return spec ? shown : null
+}
 
 export function TextOverlay() {
   const doc = useDoc()
   const edit = useApp((s) => s.textEdit)
   const ref = useRef<HTMLCanvasElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
-  const [caret, setCaret] = useState(0)
   const [blink, setBlink] = useState(true)
+  const dpr = actions.viewport.dpr
+  const viewScale = doc ? doc.view.zoom * dpr : 1
+  const shown = useWorkerLayout(edit?.spec ?? null, viewScale)
+  const sel = edit?.sel ?? [edit?.spec.content.length ?? 0, edit?.spec.content.length ?? 0]
   useEffect(() => {
     if (!edit) return
     const t = setInterval(() => setBlink((b) => !b), 530)
@@ -21,13 +79,12 @@ export function TextOverlay() {
       input.current.value = edit.spec.content
       input.current.focus()
       input.current.setSelectionRange(edit.spec.content.length, edit.spec.content.length)
-      setCaret(edit.spec.content.length)
+      actions.setTextSelection(edit.spec.content.length, edit.spec.content.length)
     }
   }, [edit?.layerId, edit?.spec.x, edit?.spec.y, !!edit])
   useEffect(() => {
     const canvas = ref.current
     if (!canvas || !doc || !edit) return
-    const dpr = actions.viewport.dpr
     const w = Math.round(actions.viewport.width * dpr)
     const h = Math.round(actions.viewport.height * dpr)
     if (canvas.width !== w) canvas.width = w
@@ -36,51 +93,67 @@ export function TextOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    if (doc) applyViewRotation(ctx, doc.view, w, h)
-    const scale = doc.view.zoom * dpr
+    applyViewRotation(ctx, doc.view, w, h)
     const spec = edit.spec
-    const l = layout(spec, scale)
     const ox = doc.view.panX
     const oy = doc.view.panY
+    const l = shown?.layout
+    const k = l ? viewScale / l.scale : 1
+    const put = (x: number, y: number) => [x * k + ox, y * k + oy] as const
     if (edit.mask) {
       ctx.fillStyle = 'rgba(255, 0, 0, 0.5)'
-      ctx.fillRect(ox, oy, doc.snapshot.width * scale, doc.snapshot.height * scale)
+      ctx.fillRect(ox, oy, doc.snapshot.width * viewScale, doc.snapshot.height * viewScale)
       ctx.globalCompositeOperation = 'destination-out'
-      ctx.fillStyle = '#000000'
-      drawText(ctx, spec, l, scale, ox, oy)
-      ctx.globalCompositeOperation = 'source-over'
-    } else {
-      ctx.fillStyle = `rgb(${spec.color[0]}, ${spec.color[1]}, ${spec.color[2]})`
-      drawText(ctx, spec, l, scale, ox, oy)
     }
-    const b = spec.box ? { x: spec.x, y: spec.y, w: spec.box.w, h: spec.box.h } : bounds(spec)
+    if (l?.rect && shown?.image) {
+      const [x, y] = put(l.rect.x, l.rect.y)
+      ctx.imageSmoothingEnabled = k !== 1
+      ctx.drawImage(shown.image, x, y, l.rect.w * k, l.rect.h * k)
+    }
+    ctx.globalCompositeOperation = 'source-over'
+    if (l && typedAt > 0 && shown?.key.endsWith(JSON.stringify(spec))) {
+      perf.span('text', 'key-to-pixels', performance.now() - typedAt, { chars: spec.content.length })
+      typedAt = 0
+    }
+    const b = bounds(spec)
     ctx.strokeStyle = 'rgba(160, 160, 160, 0.9)'
     ctx.lineWidth = dpr
     ctx.setLineDash([2 * dpr, 2 * dpr])
-    ctx.strokeRect(Math.round(b.x * scale + ox) + 0.5, Math.round(b.y * scale + oy) + 0.5, Math.round(b.w * scale), Math.round(b.h * scale))
+    ctx.strokeRect(Math.round(b.x * viewScale + ox) + 0.5, Math.round(b.y * viewScale + oy) + 0.5, Math.round(b.w * viewScale), Math.round(b.h * viewScale))
     ctx.setLineDash([])
-    if (blink) {
-      const at = caretAt(spec, l, caret, scale)
+    if (!l) return
+    if (sel[1] > sel[0]) {
+      ctx.fillStyle = 'rgba(40, 110, 230, 0.35)'
+      for (const r of selectionRects(l, sel[0], sel[1])) {
+        const [x, y] = put(r.x, r.y)
+        ctx.fillRect(x, y, r.w * k, r.h * k)
+      }
+    } else if (blink) {
+      const at = caretAt(l, sel[1])
       ctx.fillStyle = '#000000'
-      if (at.across !== undefined) ctx.fillRect(Math.round(at.x + ox), Math.round(at.baseline + oy), Math.round(at.across), Math.max(1, dpr))
-      else ctx.fillRect(Math.round(at.x + ox), Math.round(at.baseline + oy - l.ascent), Math.max(1, dpr), Math.round(l.ascent + l.descent))
+      const [x, y] = put(at.x, at.top)
+      if (at.across !== undefined) ctx.fillRect(Math.round(x), Math.round(y), Math.round(at.across * k), Math.max(1, dpr))
+      else ctx.fillRect(Math.round(x), Math.round(y), Math.max(1, dpr), Math.round((at.bottom - at.top) * k))
     }
   })
   if (!doc || !edit) return null
+  const track = (el: HTMLTextAreaElement) => actions.setTextSelection(Math.min(el.selectionStart, el.selectionEnd), Math.max(el.selectionStart, el.selectionEnd))
   return (
     <>
       <canvas ref={ref} className="transform-overlay" />
       <textarea
         ref={input}
         className="text-input"
-        style={{ left: edit.spec.x * doc.view.zoom + doc.view.panX / actions.viewport.dpr, top: edit.spec.y * doc.view.zoom + doc.view.panY / actions.viewport.dpr }}
+        style={{ left: edit.spec.x * doc.view.zoom + doc.view.panX / dpr, top: edit.spec.y * doc.view.zoom + doc.view.panY / dpr }}
         onInput={(e) => {
           const el = e.target as HTMLTextAreaElement
+          typedAt = performance.now()
           actions.updateText({ content: el.value })
-          setCaret(el.selectionStart ?? el.value.length)
+          track(el)
           setBlink(true)
         }}
-        onKeyUp={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
+        onSelect={(e) => track(e.target as HTMLTextAreaElement)}
+        onKeyUp={(e) => track(e.target as HTMLTextAreaElement)}
         onBlur={() => {
           setTimeout(() => {
             const active = document.activeElement

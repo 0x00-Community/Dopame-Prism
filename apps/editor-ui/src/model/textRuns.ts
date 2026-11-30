@@ -1,0 +1,136 @@
+import type { TextRun, TextSpec } from './types.ts'
+
+export type RunStyle = Omit<TextRun, 'length'>
+
+export const RUN_KEYS = ['font', 'size', 'color', 'tracking', 'baseline_shift', 'faux_bold', 'faux_italic', 'underline', 'strike'] as const
+
+type RunKey = (typeof RUN_KEYS)[number]
+
+const BASE_KEYS: ReadonlySet<RunKey> = new Set(['font', 'size', 'color', 'tracking'])
+
+function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function baseStyle(spec: TextSpec): RunStyle {
+  return { font: spec.font, size: spec.size, color: spec.color, tracking: spec.tracking ?? 0 }
+}
+
+function pick(style: RunStyle): RunStyle {
+  const out: Record<string, unknown> = {}
+  for (const k of RUN_KEYS) if (style[k] !== undefined) out[k] = style[k]
+  return out as RunStyle
+}
+
+function effective(spec: TextSpec, run: RunStyle): Required<Pick<RunStyle, 'font' | 'size' | 'color' | 'tracking'>> & RunStyle {
+  return { ...baseStyle(spec), ...pick(run) } as Required<Pick<RunStyle, 'font' | 'size' | 'color' | 'tracking'>> & RunStyle
+}
+
+export function runsOf(spec: TextSpec): TextRun[] {
+  if (spec.runs && spec.runs.length > 0) return spec.runs.map((r) => ({ ...r }))
+  return [{ length: spec.content.length }]
+}
+
+export function styleAt(spec: TextSpec, index: number): ReturnType<typeof effective> {
+  const runs = runsOf(spec)
+  const at = Math.max(0, Math.min(index, spec.content.length - 1))
+  let pos = 0
+  for (const r of runs) {
+    if (at < pos + r.length) return effective(spec, r)
+    pos += r.length
+  }
+  return effective(spec, runs[runs.length - 1] ?? { length: 0 })
+}
+
+function strip(spec: TextSpec, style: RunStyle): RunStyle {
+  const base = baseStyle(spec)
+  const out: Record<string, unknown> = {}
+  for (const k of RUN_KEYS) {
+    const v = style[k]
+    if (v === undefined) continue
+    if (BASE_KEYS.has(k) && same(v, base[k as keyof RunStyle])) continue
+    if (!BASE_KEYS.has(k) && v === false) continue
+    if (k === 'baseline_shift' && v === 0) continue
+    out[k] = v
+  }
+  return out as RunStyle
+}
+
+export function normalize(spec: TextSpec, runs: readonly TextRun[]): TextSpec {
+  const merged: TextRun[] = []
+  for (const r of runs) {
+    if (r.length <= 0) continue
+    const style = strip(spec, r)
+    const prev = merged[merged.length - 1]
+    if (prev && same(strip(spec, prev), style)) merged[merged.length - 1] = { ...prev, length: prev.length + r.length }
+    else merged.push({ ...style, length: r.length })
+  }
+  const { runs: _old, ...rest } = spec
+  if (merged.length === 0) return rest
+  if (merged.length === 1) {
+    const only = merged[0]!
+    const { length: _l, ...style } = only
+    const lifted: Record<string, unknown> = {}
+    const left: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(style)) (BASE_KEYS.has(k as RunKey) ? lifted : left)[k] = v
+    const next = { ...rest, ...lifted } as TextSpec
+    return Object.keys(left).length === 0 ? next : { ...next, runs: [{ ...(left as RunStyle), length: only.length }] }
+  }
+  return { ...rest, runs: merged }
+}
+
+export function applyToRange(spec: TextSpec, start: number, end: number, patch: RunStyle): TextSpec {
+  const a = Math.max(0, Math.min(start, end))
+  const b = Math.min(spec.content.length, Math.max(start, end))
+  if (b <= a) return spec
+  const out: TextRun[] = []
+  let pos = 0
+  for (const r of runsOf(spec)) {
+    const r0 = pos
+    const r1 = pos + r.length
+    pos = r1
+    const style = effective(spec, r)
+    const pieces: Array<[number, number, boolean]> = [
+      [r0, Math.min(r1, a), false],
+      [Math.max(r0, a), Math.min(r1, b), true],
+      [Math.max(r0, b), r1, false],
+    ]
+    for (const [p0, p1, inside] of pieces) if (p1 > p0) out.push({ ...(inside ? { ...style, ...patch } : style), length: p1 - p0 })
+  }
+  return normalize(spec, out)
+}
+
+export function applyToAll(spec: TextSpec, patch: RunStyle): TextSpec {
+  if (!spec.runs) return { ...spec, ...patch } as TextSpec
+  const runs = runsOf(spec).map((r) => ({ ...effective(spec, r), ...patch, length: r.length }))
+  const base: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(patch)) if (BASE_KEYS.has(k as RunKey)) base[k] = v
+  return normalize({ ...spec, ...base }, runs)
+}
+
+export function editContent(spec: TextSpec, content: string): TextSpec {
+  if (!spec.runs) return { ...spec, content }
+  const old = spec.content
+  let p = 0
+  while (p < old.length && p < content.length && old[p] === content[p]) p++
+  let s = 0
+  while (s < old.length - p && s < content.length - p && old[old.length - 1 - s] === content[content.length - 1 - s]) s++
+  const removedEnd = old.length - s
+  const inserted = content.length - p - s
+  const runs = runsOf(spec)
+  const out: TextRun[] = []
+  let pos = 0
+  let host = -1
+  for (let i = 0; i < runs.length; i++) {
+    const r = runs[i]!
+    const r0 = pos
+    const r1 = pos + r.length
+    pos = r1
+    const keep = Math.max(0, Math.min(r1, p) - r0) + Math.max(0, r1 - Math.max(r0, removedEnd))
+    out.push({ ...r, length: keep })
+    if (host < 0 && ((p > r0 && p <= r1) || (p === 0 && i === 0))) host = i
+  }
+  if (host < 0) host = out.length - 1
+  if (inserted > 0 && out[host]) out[host] = { ...out[host]!, length: out[host]!.length + inserted }
+  return normalize({ ...spec, content }, out)
+}

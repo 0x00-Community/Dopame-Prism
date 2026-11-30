@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { applyToAll, applyToRange, editContent, styleAt } from './textRuns.ts'
+import type { TextSpec } from './types.ts'
+
+const base: TextSpec = { content: 'Hello 世界', font: '"Helvetica"', size: 40, color: [0, 0, 0], x: 0, y: 0, align: 'left', leading: 48, antialias: true }
+
+describe('text runs', () => {
+  test('styling a range splits runs and leaves the rest on the layer style', () => {
+    const s = applyToRange(base, 6, 8, { size: 80, color: [255, 0, 0] })
+    assert.deepEqual(s.runs, [{ length: 6 }, { length: 2, size: 80, color: [255, 0, 0] }])
+    assert.equal(styleAt(s, 7).size, 80)
+    assert.equal(styleAt(s, 0).size, 40)
+    assert.equal(s.size, 40)
+  })
+
+  test('styling everything folds back into the layer fields', () => {
+    const s = applyToRange(applyToRange(base, 0, 3, { size: 60 }), 3, 8, { size: 60 })
+    assert.equal(s.runs, undefined)
+    assert.equal(s.size, 60)
+  })
+
+  test('run lengths always cover the content', () => {
+    const s = applyToRange(base, 2, 4, { underline: true })
+    assert.equal((s.runs ?? []).reduce((n, r) => n + r.length, 0), s.content.length)
+    const typed = editContent(s, 'Helxo 世界')
+    assert.deepEqual(typed.runs, [{ length: 2 }, { length: 2, underline: true }, { length: 4 }])
+    assert.equal((typed.runs ?? []).reduce((n, r) => n + r.length, 0), typed.content.length)
+  })
+
+  test('typed characters inherit the run before the caret and deletions shrink runs', () => {
+    const s = applyToRange(base, 6, 8, { color: [255, 0, 0] })
+    const typed = editContent(s, 'Hello 世界界')
+    assert.deepEqual(typed.runs, [{ length: 6 }, { length: 3, color: [255, 0, 0] }])
+    const cut = editContent(typed, 'Hello ')
+    assert.equal(cut.runs, undefined)
+  })
+
+  test('whole-layer edits keep per-run overrides of other keys', () => {
+    const s = applyToRange(base, 0, 5, { size: 20 })
+    const all = applyToAll(s, { color: [0, 0, 255] })
+    assert.deepEqual(all.color, [0, 0, 255])
+    assert.equal(styleAt(all, 0).size, 20)
+    assert.equal(styleAt(all, 7).size, 40)
+  })
+})

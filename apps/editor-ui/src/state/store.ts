@@ -595,7 +595,7 @@ export interface AppState {
     readonly vertical?: boolean
     readonly aa?: import('../paint/text.ts').AntialiasMode
   }
-  readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec; readonly mask?: boolean } | null
+  readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec; readonly mask?: boolean; readonly sel?: readonly [number, number] } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly perspCrop: Quad | null
   readonly perspSize: { readonly w: number; readonly h: number } | null

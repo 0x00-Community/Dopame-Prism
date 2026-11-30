@@ -2,7 +2,7 @@ import { readAsset, releaseAsset } from '../session/assets.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import type { LayerNode } from '../model/types.ts'
-import { layerId, vectorElement } from './copyCss.ts'
+import { layerId, prepareSvgText, vectorElement } from './copyCss.ts'
 import { guarded } from './internal.ts'
 import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 import { notify } from '../state/notify.ts'
@@ -62,6 +62,7 @@ export async function buildSvg(doc: DocumentSession, size?: { readonly width: nu
         groups += 1
         continue
       }
+      if (n.text) await prepareSvgText([n])
       const vector = n.kind !== 'group' && plain(n) ? vectorElement(n, width, height) : null
       if (vector) {
         out.push(`${pad}<g id="${layerId(n.name)}">${vector}</g>`)

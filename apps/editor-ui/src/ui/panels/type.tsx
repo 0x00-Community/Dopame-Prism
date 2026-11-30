@@ -2,13 +2,14 @@ import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import type { Rgb3, TextAlign, TextSpec, TextStyle } from '../../model/types.ts'
 import { FONTS, fontString, parseFont } from '../../paint/text.ts'
+import { styleAt } from '../../model/textRuns.ts'
 import { ColorField, Dropdown, Icon, NumberField, Panel } from '../widgets/widgets.tsx'
 
 const STYLES: readonly TextStyle[] = ['Regular', 'Bold', 'Italic', 'Bold Italic']
 
 const TARGET_NOTES = {
   layer: 'Applies to the selected type layer',
-  edit: 'Applies to the text being edited',
+  edit: 'Applies to the selected characters, or to all the text when nothing is selected',
   defaults: 'Settings for the next type layer',
 } as const
 
@@ -36,14 +37,15 @@ function useTypeState(): TypeState {
   const layer = doc?.activeLayer?.kind === 'text' ? doc.activeLayer.text : undefined
   const spec: TextSpec | undefined = edit?.spec ?? layer
   if (spec) {
-    const f = parseFont(spec.font)
+    const at = styleAt(spec, edit?.sel ? edit.sel[0] : 0)
+    const f = parseFont(at.font)
     return {
       family: f.family,
       style: f.style,
-      size: spec.size,
+      size: at.size,
       leading: spec.leading,
-      tracking: spec.tracking ?? 0,
-      color: [spec.color[0], spec.color[1], spec.color[2]],
+      tracking: at.tracking,
+      color: [at.color[0], at.color[1], at.color[2]],
       align: spec.align,
       justify: !!spec.justify,
       paragraph: !!spec.box,
@@ -78,7 +80,7 @@ function apply(state: TypeState, patch: Partial<TextSpec>, label: string): void 
       ...(patch.justify !== undefined ? { justify: patch.justify } : {}),
     },
   })
-  if (state.target === 'edit') return actions.updateText(patch)
+  if (state.target === 'edit') return actions.styleText(patch)
   if (state.target === 'layer' && store.doc) return actions.restyleTextLayer(store.doc.activeLayerId, patch, label)
   if (patch.color) store.set({ fg: [patch.color[0], patch.color[1], patch.color[2]] })
 }

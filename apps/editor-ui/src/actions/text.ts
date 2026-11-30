@@ -1,4 +1,5 @@
-import { antialiasPatch, fontString, render, type TextSpec } from '../paint/text.ts'
+import { antialiasPatch, fontString, needsPagePixels, render, type TextSpec } from '../paint/text.ts'
+import { applyToAll, applyToRange, editContent, type RunStyle } from '../model/textRuns.ts'
 import type { TextWarp } from '../model/geometry/warpStyles.ts'
 
 import { store, type ToolId } from '../state/store.ts'
@@ -52,7 +53,41 @@ export function editTextLayer(id: string): void {
 export function updateText(patch: Partial<TextSpec>): void {
   const edit = store.state.textEdit
   if (!edit) return
-  store.set({ textEdit: { ...edit, spec: { ...edit.spec, ...patch } } })
+  const { content, ...rest } = patch
+  const typed = content !== undefined ? editContent(edit.spec, content) : edit.spec
+  store.set({ textEdit: { ...edit, spec: { ...typed, ...rest } } })
+}
+
+const CHARACTER_KEYS = ['font', 'size', 'color', 'tracking', 'baseline_shift', 'faux_bold', 'faux_italic', 'underline', 'strike'] as const
+
+export function splitCharacterPatch(patch: Partial<TextSpec> & RunStyle): { character: RunStyle; paragraph: Partial<TextSpec> } {
+  const character: Record<string, unknown> = {}
+  const paragraph: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(patch)) ((CHARACTER_KEYS as readonly string[]).includes(k) ? character : paragraph)[k] = v
+  return { character: character as RunStyle, paragraph: paragraph as Partial<TextSpec> }
+}
+
+export function styleText(patch: Partial<TextSpec> & RunStyle): void {
+  const edit = store.state.textEdit
+  if (!edit) return
+  const { character, paragraph } = splitCharacterPatch(patch)
+  const sel = edit.sel
+  const ranged = !!sel && sel[1] > sel[0]
+  const styled = ranged ? applyToRange(edit.spec, sel[0], sel[1], character) : applyToAll(edit.spec, character)
+  const { leading: _leading, ...withoutLeading } = paragraph
+  store.set({ textEdit: { ...edit, spec: { ...styled, ...(ranged ? withoutLeading : paragraph) } } })
+}
+
+export function setTextSelection(start: number, end: number): void {
+  const edit = store.state.textEdit
+  if (!edit || (edit.sel && edit.sel[0] === start && edit.sel[1] === end)) return
+  store.set({ textEdit: { ...edit, sel: [start, end] } })
+}
+
+export async function textOp(kind: 'text.create' | 'text.update', target: string, spec: TextSpec, extra: Record<string, unknown> = {}): Promise<{ edit: EditOp; bin?: Uint8Array }> {
+  if (!needsPagePixels(spec)) return { edit: op(kind, target, { ...extra, text: spec }) }
+  const { rect, rgba } = await render(spec)
+  return { edit: op(kind, target, { ...extra, text: spec, rect, binary_index: 0 }), bin: rgba }
 }
 
 export function cancelText(): void {
@@ -67,22 +102,23 @@ export function commitText(): void {
   if (!doc || !edit) return
   if (edit.spec.content.trim() === '') return cancelText()
   if (edit.mask) {
-    const { rect, rgba } = render(edit.spec)
     store.set({ textEdit: null })
-    void guarded(() => doc.commit('Type Mask', [op('selection.from_bitmap', '', { mode: 'replace', rect, binary_index: 0 })], { bin: rgba })).finally(() => viewport.invalidate())
+    void guarded(async () => {
+      const { rect, rgba } = await render(edit.spec)
+      await doc.commit('Type Mask', [op('selection.from_bitmap', '', { mode: 'replace', rect, binary_index: 0 })], { bin: rgba })
+    }).finally(() => viewport.invalidate())
     return
   }
-  const { rect, rgba } = render(edit.spec)
   const name = edit.spec.content.split('\n')[0]!.slice(0, 40)
-  const textOp = edit.layerId
-    ? op('text.update', edit.layerId, { text: edit.spec, rect, binary_index: 0 })
-    : op('text.create', '', { name, text: edit.spec, rect, binary_index: 0 })
   const node = edit.layerId ? doc.layers.find((n) => n.id === edit.layerId) : undefined
   const autoNamed = node?.text && node.name === node.text.content.split('\n')[0]!.slice(0, 40)
-  const ops = autoNamed && node.name !== name ? [textOp, op('layer.rename', edit.layerId!, { name })] : [textOp]
   store.set({ textEdit: null })
   const label = edit.layerId ? 'Edit Type Layer' : 'Type Layer'
-  void guarded(() => doc.commit(label, ops, { bin: rgba, onApply: () => doc.display.setHidden(null) })).finally(() => {
+  void guarded(async () => {
+    const made = edit.layerId ? await textOp('text.update', edit.layerId, edit.spec) : await textOp('text.create', '', edit.spec, { name })
+    const ops = autoNamed && node.name !== name ? [made.edit, op('layer.rename', edit.layerId!, { name })] : [made.edit]
+    await doc.commit(label, ops, { ...(made.bin ? { bin: made.bin } : {}), onApply: () => doc.display.setHidden(null) })
+  }).finally(() => {
     doc.display.setHidden(null)
     viewport.invalidate()
   })
@@ -92,10 +128,13 @@ export function restyleTextLayer(id: string, patch: Partial<TextSpec>, label = '
   const doc = store.doc
   const node = doc?.layers.find((n) => n.id === id)
   if (!doc || !node?.text) return
-  const spec = { ...node.text, ...patch }
+  const { character, paragraph } = splitCharacterPatch(patch)
+  const spec = { ...applyToAll(node.text, character), ...paragraph }
   if (JSON.stringify(spec) === JSON.stringify(node.text)) return
-  const { rect, rgba } = render(spec)
-  void guarded(() => doc.commit(label, [op('text.update', id, { text: spec, rect, binary_index: 0 })], { bin: rgba })).finally(() => viewport.invalidate())
+  void guarded(async () => {
+    const made = await textOp('text.update', id, spec)
+    await doc.commit(label, [made.edit], made.bin ? { bin: made.bin } : {})
+  }).finally(() => viewport.invalidate())
 }
 
 export function rasterizeType(id = store.doc?.activeLayerId): void {
@@ -119,28 +158,32 @@ export function convertToSmartObject(id = store.doc?.activeLayerId): void {
   void guarded(() => doc.commit('Convert to Smart Object', [op('layer.smart.convert', id, {})]))
 }
 
-export function warpTextEdit(id: string, warp: TextWarp): { edit: EditOp; bin: Uint8Array } | null {
+export async function warpTextEdit(id: string, warp: TextWarp): Promise<{ edit: EditOp; bin?: Uint8Array } | null> {
   const node = store.doc?.layers.find((n) => n.id === id)
   if (!node?.text) return null
-  const spec: TextSpec = { ...node.text, warp }
-  const { rect, rgba } = render(spec)
-  return { edit: op('text.update', id, { text: spec, rect, binary_index: 0 }), bin: rgba }
+  return textOp('text.update', id, { ...node.text, warp })
 }
 
 export function updateAllTextLayers(): void {
   const doc = store.doc
   if (!doc) return
-  const ops: EditOp[] = []
-  const bins: Uint8Array[] = []
-  for (const node of doc.layers) {
-    if (!node.text) continue
-    const { rect, rgba } = render(node.text)
-    ops.push(op('text.update', node.id, { text: node.text, rect, binary_index: bins.length }))
-    bins.push(rgba)
-  }
-  if (ops.length === 0) return
-  const bin = bins.length === 1 ? bins[0]! : container(bins)
-  void guarded(() => doc.commit('Update All Text Layers', ops, { bin })).finally(() => viewport.invalidate())
+  void guarded(async () => {
+    const ops: EditOp[] = []
+    const bins: Uint8Array[] = []
+    for (const node of doc.layers) {
+      if (!node.text) continue
+      if (!needsPagePixels(node.text)) {
+        ops.push(op('text.update', node.id, { text: node.text }))
+        continue
+      }
+      const { rect, rgba } = await render(node.text)
+      ops.push(op('text.update', node.id, { text: node.text, rect, binary_index: bins.length }))
+      bins.push(rgba)
+    }
+    if (ops.length === 0) return
+    const bin = bins.length === 0 ? undefined : bins.length === 1 ? bins[0]! : container(bins)
+    await doc.commit('Update All Text Layers', ops, bin ? { bin } : {})
+  }).finally(() => viewport.invalidate())
 }
 
 function container(parts: readonly Uint8Array[]): Uint8Array {
@@ -181,7 +224,7 @@ export function toggleTextOrientation(): void {
 async function traceText(id: string): Promise<{ subpaths: Subpath[]; color: readonly [number, number, number] } | null> {
   const node = store.doc?.layers.find((n) => n.id === id)
   if (!node?.text) return null
-  const { rect, rgba } = render(node.text)
+  const { rect, rgba } = await render(node.text)
   if (rect.w <= 0 || rect.h <= 0) return null
   const reply = await call<{ subpaths: Subpath[] }>('path.trace', { rect, tolerance: 0.5 }, { bin: rgba })
   const subpaths = reply.result.subpaths

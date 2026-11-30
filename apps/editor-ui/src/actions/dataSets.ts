@@ -1,4 +1,5 @@
-import { render } from '../paint/text.ts'
+import { textOp } from './text.ts'
+import { editContent } from '../model/textRuns.ts'
 import { op, type EditOp } from '../model/ops.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
@@ -69,7 +70,7 @@ export interface PlannedEdit {
   readonly bin?: Uint8Array
 }
 
-export function planDataSet(nodes: readonly LayerNode[], vars: Variables, sets: DataSets, index: number): PlannedEdit[] {
+export async function planDataSet(nodes: readonly LayerNode[], vars: Variables, sets: DataSets, index: number): Promise<PlannedEdit[]> {
   const row = sets.rows[index]
   if (!row) return []
   const out: PlannedEdit[] = []
@@ -81,9 +82,8 @@ export function planDataSet(nodes: readonly LayerNode[], vars: Variables, sets: 
     const node = nodes.find((n) => n.name === name && n.text)
     const v = value(name)
     if (!node?.text || v === null || v === node.text.content) continue
-    const spec = { ...node.text, content: v }
-    const { rect, rgba } = render(spec)
-    out.push({ ops: [op('text.update', node.id, { text: spec, rect, binary_index: 0 })], bin: rgba })
+    const made = await textOp('text.update', node.id, editContent(node.text, v))
+    out.push({ ops: [made.edit], ...(made.bin ? { bin: made.bin } : {}) })
   }
   const vis: EditOp[] = []
   for (const name of vars.visibility) {
@@ -98,7 +98,7 @@ export function planDataSet(nodes: readonly LayerNode[], vars: Variables, sets: 
 
 export function applyDataSet(doc: DocumentSession, vars: Variables, sets: DataSets, index: number): Promise<void> {
   return guarded(async () => {
-    const plan = planDataSet(doc.layers, vars, sets, index)
+    const plan = await planDataSet(doc.layers, vars, sets, index)
     for (const [i, step] of plan.entries()) {
       await doc.commit('Apply Data Set', step.ops, { ...(step.bin ? { bin: step.bin } : {}), ...(i > 0 ? { amend: true } : {}) })
     }
@@ -116,7 +116,7 @@ export function exportDataSets(doc: DocumentSession, vars: Variables, sets: Data
     for (const [i, row] of sets.rows.entries()) {
       store.set({ status: `Data Sets as Files: ${i + 1} of ${sets.rows.length}` })
       await TempDoc.use(TempDoc.duplicate(doc), async (temp) => {
-        for (const step of planDataSet(temp.snapshot.nodes, vars, sets, i)) await temp.commit('Apply Data Set', step.ops, step.bin)
+        for (const step of await planDataSet(temp.snapshot.nodes, vars, sets, i)) await temp.commit('Apply Data Set', step.ops, step.bin)
         const label = col >= 0 && row[col]?.trim() ? row[col]!.trim() : `${doc.snapshot.name}_${String(i + 1).padStart(2, '0')}`
         await temp.exportTo(dir, `${fileSafe(label, '_')}.${EXTENSION[format]}`, format, format === 'psd' ? {} : { quality: 90, convert_srgb: true, embed_profile: false })
       })
