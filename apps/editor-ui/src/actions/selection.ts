@@ -234,8 +234,12 @@ function timedSelection<K extends 'selection.object' | 'selection.subject'>(labe
   const doc = store.doc
   if (!doc) return Promise.resolve()
   const t0 = performance.now()
+  const before = doc.snapshot.selection?.generation ?? -1
   return guarded(() => doc.commit(label, [op(name, doc.activeLayerId, args)])).then(() => {
     viewport.invalidate()
+    const after = doc.snapshot.selection
+    const found = args.mode === 'replace' ? !!after && after.bounds.w > 0 : (after?.generation ?? -1) !== before
+    if (!found) notify('info', name === 'selection.subject' ? 'Select Subject found no subject.' : 'Object Selection found no object in the region.')
     const applied = performance.now() - t0
     requestAnimationFrame(() => perf.span('gesture', span, performance.now() - t0, { applied: +applied.toFixed(1) }))
   })

@@ -362,3 +362,23 @@ TEST(grabcut_fills_a_small_background_coloured_hole_in_the_object) {
   CHECK_EQ(static_cast<int>(cover[static_cast<std::size_t>(230) * s.w + 330]), 255);
   CHECK(iou(cover, s.truth) >= 0.97);
 }
+
+TEST(grabcut_box_through_an_object_selects_the_part_inside) {
+  Scene s = textured(900, 600, 43);
+  paint(s, blob(500, 300, 260, 200), {235, 235, 230}, {215, 215, 220}, false, 44);
+  const IRect box{560, 120, 260, 300};
+  for (int y = 0; y < s.h; ++y) {
+    for (int x = 0; x < s.w; ++x) {
+      const std::uint8_t *p = s.px.data() + (static_cast<std::size_t>(y) * s.w + x) * 4;
+      const bool white = p[0] > 190 && p[1] > 190;
+      s.truth[static_cast<std::size_t>(y) * s.w + x] = white && x >= box.x && x < box.right() && y >= box.y && y < box.bottom();
+    }
+  }
+  ObjectSeed seed;
+  seed.box = box;
+  SegmentResult seg;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, true, pool(), seg));
+  const double v = iou(full_cover(s, seg), s.truth);
+  note("box through a larger object", v);
+  CHECK(v >= 0.9);
+}

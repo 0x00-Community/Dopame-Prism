@@ -278,16 +278,70 @@ void kmeans_components(const WorkImage &img, const std::vector<std::uint8_t> &la
   }
 }
 
+struct Model {
+  Gmm fg;
+  Gmm bg;
+  explicit Model(int k) : fg(k), bg(k) {}
+};
+
 void learn(const WorkImage &img, const std::vector<std::uint8_t> &label, const std::vector<std::uint8_t> &comp,
-           Gmm &fg, Gmm &bg) {
+           const std::vector<std::uint8_t> &ignore, Gmm &fg, Gmm &bg) {
   fg.clear();
   bg.clear();
   const std::size_t n = static_cast<std::size_t>(img.w) * img.h;
   for (std::size_t i = 0; i < n; ++i) {
-    (label[i] ? fg : bg).add(comp[i], img.px.data() + i * 3);
+    if (ignore.empty() || !ignore[i]) {
+      (label[i] ? fg : bg).add(comp[i], img.px.data() + i * 3);
+    }
   }
   fg.finish();
   bg.finish();
+}
+
+std::vector<std::uint8_t> object_overhang(const WorkImage &img, const std::vector<std::uint8_t> &fixed,
+                                          const Model &model) {
+  const int w = img.w;
+  const int h = img.h;
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  std::vector<std::uint8_t> ignore(n, 0);
+  auto fg_like = [&](std::size_t i) {
+    const float *p = img.px.data() + i * 3;
+    return model.fg.neg_log(p) < model.bg.neg_log(p);
+  };
+  std::vector<std::uint32_t> stack;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const std::size_t i = static_cast<std::size_t>(y) * w + x;
+      if (fixed[i] != kBg) {
+        continue;
+      }
+      const bool touches = (x > 0 && fixed[i - 1] == kFree) || (x + 1 < w && fixed[i + 1] == kFree) ||
+                           (y > 0 && fixed[i - static_cast<std::size_t>(w)] == kFree) ||
+                           (y + 1 < h && fixed[i + static_cast<std::size_t>(w)] == kFree);
+      if (touches && fg_like(i)) {
+        ignore[i] = 1;
+        stack.push_back(static_cast<std::uint32_t>(i));
+      }
+    }
+  }
+  while (!stack.empty()) {
+    const std::uint32_t i = stack.back();
+    stack.pop_back();
+    const int x = static_cast<int>(i % static_cast<std::uint32_t>(w));
+    const int y = static_cast<int>(i / static_cast<std::uint32_t>(w));
+    const int nb[4][2] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+    for (const auto &q : nb) {
+      if (q[0] < 0 || q[0] >= w || q[1] < 0 || q[1] >= h) {
+        continue;
+      }
+      const std::size_t j = static_cast<std::size_t>(q[1]) * w + q[0];
+      if (fixed[j] == kBg && !ignore[j] && fg_like(j)) {
+        ignore[j] = 1;
+        stack.push_back(static_cast<std::uint32_t>(j));
+      }
+    }
+  }
+  return ignore;
 }
 
 constexpr int kNb[4][2] = {{1, 0}, {0, 1}, {1, 1}, {-1, 1}};
@@ -346,8 +400,9 @@ Smoothness smoothness(const WorkImage &img, float gamma, ThreadPool &pool) {
   return s;
 }
 
-int cut_free(const WorkImage &img, const std::vector<std::uint8_t> &fixed, std::vector<std::uint8_t> &label,
-             const Smoothness &sm, const Gmm &fg, const Gmm &bg, ThreadPool &pool, std::size_t &nodes) {
+int cut_free(const WorkImage &img, const std::vector<std::uint8_t> &fixed, const std::vector<std::uint8_t> &ignore,
+             std::vector<std::uint8_t> &label, const Smoothness &sm, const Gmm &fg, const Gmm &bg, ThreadPool &pool,
+             std::size_t &nodes) {
   const int w = img.w;
   const int h = img.h;
   const std::size_t n = static_cast<std::size_t>(w) * h;
@@ -398,6 +453,8 @@ int cut_free(const WorkImage &img, const std::vector<std::uint8_t> &fixed, std::
           if (dir == 0) {
             g.add_edge(static_cast<std::uint32_t>(f), idx[j], wt, wt);
           }
+        } else if (!ignore.empty() && ignore[j]) {
+          continue;
         } else if (label[j]) {
           src[f] += wt;
         } else {
@@ -424,20 +481,19 @@ int cut_free(const WorkImage &img, const std::vector<std::uint8_t> &fixed, std::
   return changed;
 }
 
-struct Model {
-  Gmm fg;
-  Gmm bg;
-  explicit Model(int k) : fg(k), bg(k) {}
-};
-
 void grabcut(const WorkImage &img, const std::vector<std::uint8_t> &fixed, std::vector<std::uint8_t> &label,
-             Model &model, const GrabCutTuning &t, ThreadPool &pool, SegmentStats *stats) {
+             Model &model, const GrabCutTuning &t, ThreadPool &pool, SegmentStats *stats, bool overhang) {
   const std::size_t n = static_cast<std::size_t>(img.w) * img.h;
   auto t0 = std::chrono::steady_clock::now();
   std::vector<std::uint8_t> comp(n, 0);
   kmeans_components(img, label, 1, model.fg.k(), comp);
   kmeans_components(img, label, 0, model.bg.k(), comp);
-  learn(img, label, comp, model.fg, model.bg);
+  std::vector<std::uint8_t> ignore;
+  learn(img, label, comp, ignore, model.fg, model.bg);
+  if (overhang && !model.fg.empty() && !model.bg.empty()) {
+    ignore = object_overhang(img, fixed, model);
+    learn(img, label, comp, ignore, model.fg, model.bg);
+  }
   const Smoothness sm = smoothness(img, t.gamma, pool);
   if (stats) {
     stats->model_ms += ms_since(t0);
@@ -451,7 +507,7 @@ void grabcut(const WorkImage &img, const std::vector<std::uint8_t> &fixed, std::
           comp[i] = static_cast<std::uint8_t>((label[i] ? model.fg : model.bg).which(img.px.data() + i * 3));
         }
       });
-      learn(img, label, comp, model.fg, model.bg);
+      learn(img, label, comp, ignore, model.fg, model.bg);
       if (stats) {
         stats->model_ms += ms_since(t0);
       }
@@ -460,7 +516,7 @@ void grabcut(const WorkImage &img, const std::vector<std::uint8_t> &fixed, std::
       break;
     }
     t0 = std::chrono::steady_clock::now();
-    const int changed = cut_free(img, fixed, label, sm, model.fg, model.bg, pool, nodes);
+    const int changed = cut_free(img, fixed, ignore, label, sm, model.fg, model.bg, pool, nodes);
     if (stats) {
       stats->cut_ms += ms_since(t0);
       stats->iterations = iter + 1;
@@ -1175,7 +1231,7 @@ bool object_select(const RgbaReader &read, int width, int height, const ObjectSe
     }
   }
   Model model(t.components);
-  grabcut(img, fixed, label, model, t, pool, stats);
+  grabcut(img, fixed, label, model, t, pool, stats, true);
   if (!clean(label, fixed, lw, lh, t)) {
     return false;
   }
@@ -1227,7 +1283,7 @@ bool subject_select(const RgbaReader &read, int width, int height, SubjectBacken
     return false;
   }
   Model model(t.components);
-  grabcut(img, fixed, label, model, t, pool, stats);
+  grabcut(img, fixed, label, model, t, pool, stats, false);
   GrabCutTuning subject = t;
   subject.keep_island = std::max(t.keep_island, 0.15f);
   if (!clean(label, fixed, lw, lh, subject)) {
