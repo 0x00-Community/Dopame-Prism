@@ -203,6 +203,7 @@ float pointwise(float v, const RefineParams &p) {
 }
 
 constexpr double kSmartFloor = 0.02;
+constexpr double kConfidence = 0.1;
 constexpr double kSmartSpan = 0.10;
 
 struct Plan {
@@ -474,14 +475,28 @@ RefineOutput refine_selection_tiles(const Mask &selection, const RefineParams &p
           }
           double num = 0.0;
           double den = 0.0;
+          double F[3];
+          double B[3];
+          double I[3];
           for (int c = 0; c < 3; ++c) {
-            const double F = mm.fm[static_cast<std::size_t>(c)][i] / mm.fw[i];
-            const double B = mm.gm[static_cast<std::size_t>(c)][i] / mm.gw[i];
-            const double I = rgba[i * 4 + static_cast<std::size_t>(c)] / 255.0;
-            num += (I - B) * (F - B);
-            den += (F - B) * (F - B);
+            F[c] = mm.fm[static_cast<std::size_t>(c)][i] / mm.fw[i];
+            B[c] = mm.gm[static_cast<std::size_t>(c)][i] / mm.gw[i];
+            I[c] = rgba[i * 4 + static_cast<std::size_t>(c)] / 255.0;
+            num += (I[c] - B[c]) * (F[c] - B[c]);
+            den += (F[c] - B[c]) * (F[c] - B[c]);
           }
-          a[i] = den > 1e-4 ? static_cast<float>(std::clamp(num / den, 0.0, 1.0)) : inside[i];
+          if (den <= 1e-4) {
+            a[i] = inside[i];
+            continue;
+          }
+          const double al = std::clamp(num / den, 0.0, 1.0);
+          double res = 0.0;
+          for (int c = 0; c < 3; ++c) {
+            const double d = I[c] - B[c] - al * (F[c] - B[c]);
+            res += d * d;
+          }
+          const double conf = std::exp(-res / (den * kConfidence));
+          a[i] = static_cast<float>(conf * al + (1.0 - conf) * inside[i]);
         }
         if (params.smart_radius && R > 0) {
           std::vector<float> soft(n), edge(n);
