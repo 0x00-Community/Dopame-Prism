@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 
-const CLI = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-next'
+const CLI = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-o22'
 const WEB = 'dopame-ps'
 
 type Point = readonly [number, number]

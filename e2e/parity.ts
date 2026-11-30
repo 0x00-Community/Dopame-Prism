@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const CLI = process.env.ACDEV_CLI ?? join(ROOT, '..', 'build', 'acdev-next')
+const CLI = process.env.ACDEV_CLI ?? join(ROOT, '..', 'build', 'acdev-o22')
 const WEB = 'dopame-ps'
 const LIMIT = 1
 
@@ -79,7 +79,7 @@ function parseArgs(argv: readonly string[]): Options {
 
 function usage(): never {
   console.error('usage: bun e2e/parity.ts --session <acdev dev pid> [--cases dir] [--budgets default,16] [--only name,...] [--out dir]')
-  console.error('Needs a running acdev-next dev of this repo; ACDEV_SESSION may replace --session, ACDEV_CLI the runtime path.')
+  console.error('Needs a running acdev dev of this repo; ACDEV_SESSION may replace --session, ACDEV_CLI the runtime path.')
   process.exit(2)
 }
 

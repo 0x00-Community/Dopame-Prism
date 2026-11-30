@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 
 type A11yNode = { role: string; name: string; states: string[]; ref: string; tag: string }
 
-const cli = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-next'
+const cli = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-o22'
 const session = process.env.ACDEV_SESSION ? ['--session', process.env.ACDEV_SESSION] : []
 let failures = 0
 
