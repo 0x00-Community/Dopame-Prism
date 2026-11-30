@@ -164,8 +164,14 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         color = mix(color, color * 0.5 + vec3<f32>(0.5, 0.0, 0.0), 1.0 - s);
       } else if (V.selView == 2u) {
         color = color * s;
-      } else {
+      } else if (V.selView == 3u) {
         color = mix(vec3<f32>(1.0), color, s);
+      } else if (V.selView == 4u) {
+        color = vec3<f32>(s);
+      } else if (V.selView == 5u) {
+        color = mix(checker(screen), color, 0.5 + 0.5 * s);
+      } else {
+        color = mix(checker(screen), color, s);
       }
     }
     if ((V.ovFlags & 1u) != 0u && ((V.ovFlags & 2u) == 0u || length(screen - V.ovClip.xy) <= V.ovClip.z)) {

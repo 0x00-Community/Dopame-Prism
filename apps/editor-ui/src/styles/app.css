@@ -5592,3 +5592,25 @@ input:disabled {
 .adjust-props .rows:not(:has(> .field)) > * {
   grid-column: 1;
 }
+
+.select-mask-body {
+  min-width: 360px;
+}
+
+.select-mask-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.select-mask-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding-left: var(--s5);
+}
+
+.disabled-group {
+  opacity: 0.4;
+  pointer-events: none;
+}

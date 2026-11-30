@@ -62,11 +62,12 @@ export function useRenderLoop(
       const t0 = performance.now()
       d.display.attach(canvas)
       const settings = store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? store.state.eraser : store.state.brush
-      const brushy = ['brush', 'pencil', 'colorReplace', 'patternStamp', 'eraser', 'backgroundEraser', 'quickSelection', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'remove', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge', 'mixer'].includes(store.state.tool)
+      const sm = store.state.selectMask
+      const brushy = sm !== null || ['brush', 'pencil', 'colorReplace', 'patternStamp', 'eraser', 'backgroundEraser', 'quickSelection', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'remove', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge', 'mixer'].includes(store.state.tool)
       const c = cursor.current
       const prefs = store.state.prefs
       const tipShown = prefs.paintingCursor === 'normal' || prefs.paintingCursor === 'full'
-      const tipRadius = prefs.paintingCursor === 'full' ? settings.size / 2 : (settings.size / 2) * (0.5 + 0.5 * Math.min(1, Math.max(0, settings.hardness)))
+      const tipRadius = sm ? sm.size / 2 : prefs.paintingCursor === 'full' ? settings.size / 2 : (settings.size / 2) * (0.5 + 0.5 * Math.min(1, Math.max(0, settings.hardness)))
       d.display.frame({
         zoom: d.view.zoom,
         panX: d.view.panX,
@@ -79,7 +80,7 @@ export function useRenderLoop(
         hideSelection: !!store.state.transform?.selection || (store.state.selectionView === 0 && !extraShown(store.state, 'selectionEdges')),
         selectionView: store.state.selectionView,
         selectionInverse: store.state.transform?.outline ? invert(actions.transformAffine(store.state.transform) ?? forward(store.state.transform)) : null,
-        cursor: brushy && c && !spaceDown.current && tipShown ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: tipRadius, ...(store.state.tool !== 'smudge' && store.state.tool !== 'mixer' ? { angle: settings.angle - d.view.rotation, roundness: settings.roundness } : {}) } : null,
+        cursor: brushy && c && !spaceDown.current && (tipShown || sm) ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: tipRadius, ...(!sm && store.state.tool !== 'smudge' && store.state.tool !== 'mixer' ? { angle: settings.angle - d.view.rotation, roundness: settings.roundness } : {}) } : null,
         line: guide.current,
         cloneOverlay: overlayOf(d, c, spaceDown.current, tipShown ? tipRadius : settings.size / 2),
         time: time / 1000,

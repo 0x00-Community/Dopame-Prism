@@ -18,6 +18,7 @@ import { countGesture, noteGesture } from './annotations.ts'
 import { perspectiveWarpGesture } from './perspectiveWarp.ts'
 import { sampleBrushGesture } from './contentAwareFill.ts'
 import { removeGesture } from './remove.ts'
+import { selectMaskStroke } from './selectMask.ts'
 
 export type { GestureInput } from './context.ts'
 
@@ -31,6 +32,8 @@ export function begin(input: GestureInput): Gesture | null {
   if (store.state.adjustPick) return adjustPick(ctx)
   if (store.state.dialog === 'colorRange' || store.state.dialog === 'replaceColor') return sampleColorRange(ctx)
   if (active === 'hand' || e.button === 1) return pan(ctx)
+  const selectMask = store.state.selectMask
+  if (selectMask && active !== 'zoom') return selectMaskStroke(ctx, selectMask)
   if (active === 'rotateView') return rotateViewGesture(ctx)
   const field = store.state.fieldBlur
   if (field) return fieldBlurGesture(ctx, field)

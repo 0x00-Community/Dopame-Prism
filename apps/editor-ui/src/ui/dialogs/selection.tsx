@@ -3,7 +3,7 @@ import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import type { Adjustment } from '../../model/types.ts'
 import type { SelectionMode } from '../../state/store.ts'
-import { Check, Dropdown, Field, fieldKeys, NumberField, Slider } from '../widgets/widgets.tsx'
+import { Check, Dropdown, Field, fieldKeys, NumberField, Section, Slider } from '../widgets/widgets.tsx'
 import { DialogFrame, close, Radios } from './frame.tsx'
 import { useAdjustPreview } from './adjust.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'
@@ -320,32 +320,81 @@ export function ReplaceColorDialog() {
 }
 
 const REFINE_VIEWS = [
-  { id: '1', label: 'Overlay' },
-  { id: '2', label: 'On Black' },
-  { id: '3', label: 'On White' },
+  { id: 'onion', label: 'Onion Skin (O)', view: 5 },
+  { id: 'ants', label: 'Marching Ants (M)', view: 0 },
+  { id: 'overlay', label: 'Overlay (V)', view: 1 },
+  { id: 'black', label: 'On Black (A)', view: 2 },
+  { id: 'white', label: 'On White (T)', view: 3 },
+  { id: 'bw', label: 'Black & White (K)', view: 4 },
+  { id: 'layers', label: 'On Layers (Y)', view: 6 },
 ] as const
+
+type RefineViewId = (typeof REFINE_VIEWS)[number]['id']
+
+const REFINE_OUTPUTS: readonly { id: actions.RefineOutput; label: string; layer: boolean }[] = [
+  { id: 'selection', label: 'Selection', layer: false },
+  { id: 'layer_mask', label: 'Layer Mask', layer: false },
+  { id: 'new_layer', label: 'New Layer', layer: true },
+  { id: 'new_layer_mask', label: 'New Layer with Layer Mask', layer: true },
+  { id: 'new_document', label: 'New Document', layer: true },
+  { id: 'new_document_mask', label: 'New Document with Layer Mask', layer: true },
+]
 
 export function SelectAndMaskDialog() {
   const keep = useDialogValues()
-  const [view, setView] = keep<'1' | '2' | '3'>('1')
+  const [storedView, setView] = keep<string>('overlay')
+  const view: RefineViewId = REFINE_VIEWS.find((v) => v.id === storedView)?.id ?? 'overlay'
   const [radius, setRadius] = keep(0)
+  const [smartRadius, setSmartRadius] = keep(false)
   const [smooth, setSmooth] = keep(0)
   const [feather, setFeather] = keep(0)
   const [contrast, setContrast] = keep(0)
   const [shift, setShift] = keep(0)
-  const [output, setOutput] = keep<'selection' | 'layer_mask'>('selection')
-  const settings = { radius, smooth, feather, contrast, shift }
+  const [decontaminate, setDecontaminate] = keep(false)
+  const [amount, setAmount] = keep(100)
+  const [storedOutput, setOutput] = keep<string>('selection')
+  const [showEdge, setShowEdge] = useState(false)
+  const [showOriginal, setShowOriginal] = useState(false)
+  const strokes = useApp((s) => s.selectMask?.strokes)
+  const choice = REFINE_OUTPUTS.find((o) => o.id === storedOutput) ?? REFINE_OUTPUTS[0]!
+  const output = decontaminate && !choice.layer ? 'new_layer_mask' : choice.id
+  const settings: actions.RefineSettings = { radius, smartRadius, smooth, feather, contrast, shift, decontaminate: decontaminate ? amount : 0 }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
-    store.set({ selectionView: Number(view) })
+    actions.setSelectMask({ strokes: [], live: null, pending: null })
+    return () => actions.setSelectMask(null)
+  }, [])
+  useEffect(() => {
+    store.set({ selectionView: REFINE_VIEWS.find((v) => v.id === view)?.view ?? 1 })
   }, [view])
   useEffect(() => {
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void actions.previewRefine(settings), 150)
+    timer.current = setTimeout(() => void actions.previewRefine(settings, { showEdge, showOriginal }), strokes?.length ? 0 : 150)
     return () => {
       if (timer.current) clearTimeout(timer.current)
     }
-  }, [radius, smooth, feather, contrast, shift])
+  }, [radius, smartRadius, smooth, feather, contrast, shift, strokes, showEdge, showOriginal])
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof HTMLElement && e.target.closest('input, textarea'))) return
+      const k = e.key.toLowerCase()
+      const pick = REFINE_VIEWS.find((v) => v.label.endsWith(`(${k.toUpperCase()})`))
+      if (pick) setView(pick.id)
+      else if (k === 'f') setView(REFINE_VIEWS[(REFINE_VIEWS.findIndex((v) => v.id === view) + 1) % REFINE_VIEWS.length]!.id)
+      else if (k === 'j') setShowEdge((v) => !v)
+      else if (k === 'p') setShowOriginal((v) => !v)
+      else if (k === 'r') actions.setSelectMask({ tool: 'refine' })
+      else if (k === 'b') actions.setSelectMask({ tool: 'brush' })
+      else if (k === '[' || k === ']') {
+        const size = store.state.selectMask?.size ?? 60
+        actions.setSelectMask({ size: Math.max(1, Math.min(2500, Math.round(k === ']' ? size * 1.2 + 1 : size / 1.2))) })
+      } else return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', keys, true)
+    return () => window.removeEventListener('keydown', keys, true)
+  }, [view])
   const ok = () => {
     if (timer.current) clearTimeout(timer.current)
     close()
@@ -356,34 +405,63 @@ export function SelectAndMaskDialog() {
     close()
     void actions.cancelRefine()
   }
-  const slider = (label: string, value: number, min: number, max: number, unit: string, set: (v: number) => void) => (
+  const slider = (label: string, value: number, min: number, max: number, unit: string, set: (v: number) => void, step = 1) => (
     <Field label={label}>
-      <Slider value={value} min={min} max={max} format={(v) => `${v}${unit}`} onChange={set} width={180} />
+      <Slider value={value} min={min} max={max} step={step} format={(v) => `${v}${unit}`} onChange={set} width={170} />
     </Field>
   )
   return (
-    <DialogFrame title="Select and Mask" body="dialog-body column adjust" passthrough buttons={{ ok, cancel }}>
-      <span className="muted">View Mode</span>
-      <Radios<'1' | '2' | '3'> value={view} options={REFINE_VIEWS} onChange={setView} />
-      <span className="muted">Edge Detection</span>
-      {slider('Radius:', radius, 0, 250, ' px', setRadius)}
-      <span className="muted">Global Refinements</span>
-      {slider('Smooth:', smooth, 0, 100, '', setSmooth)}
-      {slider('Feather:', feather, 0, 250, ' px', setFeather)}
-      {slider('Contrast:', contrast, 0, 100, '%', setContrast)}
-      {slider('Shift Edge:', shift, -100, 100, '%', setShift)}
-      <span className="muted">Output Settings</span>
-      <Field label="Output To:">
-        <Dropdown<'selection' | 'layer_mask'>
-          value={output}
-          options={[
-            { id: 'selection', label: 'Selection' },
-            { id: 'layer_mask', label: 'Layer Mask' },
-          ]}
-          onChange={setOutput}
-          width={180}
-        />
-      </Field>
+    <DialogFrame title="Select and Mask" className="select-mask" body="dialog-body column select-mask-body" passthrough buttons={{ ok, cancel }}>
+      <Section id="selectMask.view" title="View Mode">
+        <div className="select-mask-view">
+          <div className="rows">
+            <Field label="View:">
+              <Dropdown<string> value={view} options={REFINE_VIEWS} onChange={setView} width={170} />
+            </Field>
+          </div>
+          <div className="select-mask-checks">
+            <Check label="Show Edge (J)" checked={showEdge} onChange={setShowEdge} />
+            <Check label="Show Original (P)" checked={showOriginal} onChange={setShowOriginal} />
+            <Check label="High Quality Preview" checked={false} disabled />
+          </div>
+        </div>
+      </Section>
+      <Section id="selectMask.edge" title="Edge Detection">
+        <div className="rows">
+          {slider('Radius:', radius, 0, 250, ' px', setRadius)}
+          <Field label="">
+            <Check label="Smart Radius" checked={smartRadius} onChange={setSmartRadius} disabled={radius === 0} />
+          </Field>
+        </div>
+      </Section>
+      <Section id="selectMask.global" title="Global Refinements">
+        <div className="rows">
+          {slider('Smooth:', smooth, 0, 100, '', setSmooth)}
+          {slider('Feather:', feather, 0, 250, ' px', setFeather, 0.1)}
+          {slider('Contrast:', contrast, 0, 100, '%', setContrast)}
+          {slider('Shift Edge:', shift, -100, 100, '%', setShift)}
+        </div>
+      </Section>
+      <Section id="selectMask.output" title="Output Settings">
+        <div className="rows">
+          <Field label="">
+            <Check label="Decontaminate Colors" checked={decontaminate} onChange={setDecontaminate} />
+          </Field>
+          <Field label="Amount:">
+            <span className={decontaminate ? undefined : 'disabled-group'}>
+              <Slider value={amount} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => decontaminate && setAmount(v)} width={170} />
+            </span>
+          </Field>
+          <Field label="Output To:">
+            <Dropdown<string>
+              value={output}
+              options={REFINE_OUTPUTS.filter((o) => o.layer || !decontaminate)}
+              onChange={setOutput}
+              width={200}
+            />
+          </Field>
+        </div>
+      </Section>
     </DialogFrame>
   )
 }

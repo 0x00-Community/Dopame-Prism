@@ -17,6 +17,7 @@ import { PerspectiveWarpOverlay } from '../overlays/perspectiveWarp.tsx'
 import { AnnotationOverlay } from '../overlays/annotation.tsx'
 import { ContentAwareFillOverlay } from '../overlays/contentAwareFill.tsx'
 import { RemoveStrokesOverlay } from '../overlays/removeStrokes.tsx'
+import { SelectMaskOverlay } from '../overlays/selectMask.tsx'
 import { FieldBlurOverlay } from '../overlays/fieldBlur.tsx'
 import { GuideOverlay } from '../overlays/guide.tsx'
 import { clearHud, PointerHud } from '../overlays/hud.tsx'
@@ -58,6 +59,7 @@ export function Viewport() {
   const docs = useApp((s) => s.docs)
   const tool = useApp((s) => s.tool)
   const picking = useApp((s) => s.adjustPick) !== null
+  const masking = useApp((s) => s.selectMask) !== null
   const status = useApp((s) => s.status)
   const rulers = useApp((s) => s.rulers)
   const screen = useApp((s) => s.screenMode)
@@ -174,7 +176,7 @@ export function Viewport() {
   return (
     <div className="document-area">
       {screen === 'standard' ? <DocTabs active={doc?.id} /> : null}
-      <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : picking ? 'crosshair' : canvasCursor(CURSORS[tool], CURSORS[tool] === 'none', prefs) }}>
+      <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : picking ? 'crosshair' : masking ? 'none' : canvasCursor(CURSORS[tool], CURSORS[tool] === 'none', prefs) }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
         <TransformOverlay />
         <WarpOverlay />
@@ -185,6 +187,7 @@ export function Viewport() {
         <AnnotationOverlay />
         <ContentAwareFillOverlay />
         <RemoveStrokesOverlay />
+        <SelectMaskOverlay />
         <FieldBlurOverlay />
         <SelectionOverlay />
         <PathOverlay />

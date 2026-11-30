@@ -129,8 +129,10 @@ export {
   previewRefine,
   finishRefine,
   cancelRefine,
+  setSelectMask,
+  undoSelectMaskStroke,
 } from './selection.ts'
-export type { ModifyKind, ColorRangeKind } from './selection.ts'
+export type { ModifyKind, ColorRangeKind, RefineOutput, RefineSettings } from './selection.ts'
 export {
   penAnchor, freeformPath,
   editPath,

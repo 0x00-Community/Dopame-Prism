@@ -1,4 +1,4 @@
-import type { CaFill, Measurement, MeasureScale, PurgeKind } from './types.ts'
+import type { CaFill, Measurement, MeasureScale, PurgeKind, SelectMask } from './types.ts'
 import type { RemoveStroke, ReplaceMode, SpotHealType } from '../model/ops.ts'
 import type { ProofSetup } from '../model/colorProfile.ts'
 import type { BlendMode } from '../model/types.ts'
@@ -571,6 +571,7 @@ export interface AppState {
   readonly iris: IrisBlur | null
   readonly fieldBlur: { readonly pins: readonly BlurPin[]; readonly selected: number } | null
   readonly caFill: CaFill | null
+  readonly selectMask: SelectMask | null
   readonly perspWarp: { readonly layerId: string; readonly mode: 'layout' | 'warp'; readonly planes: readonly import('../model/geometry/perspectiveWarp.ts').WarpPlane[] } | null
   readonly puppet: { readonly layerId: string; readonly pins: readonly Pin[]; readonly selected: number | null } | null
   readonly filterEdit: { readonly layerId: string; readonly index: number; readonly label: string } | null
@@ -757,6 +758,7 @@ class Store {
     iris: null,
     fieldBlur: null,
     caFill: null,
+    selectMask: null,
     perspWarp: null,
     puppet: null,
     lastFilter: null,

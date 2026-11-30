@@ -5,6 +5,10 @@ import type { Rgb } from '../model/types.ts'
 import { viewport, lockBlocks, guarded, channelArg, backgroundFill } from './internal.ts'
 import { guardLayer } from './guard.ts'
 import { notify } from '../state/notify.ts'
+import type { SelectMask, SelectMaskStroke } from '../state/types.ts'
+import { DocumentSession } from '../session/session.ts'
+import { displayFactory } from '../session/displayFactory.ts'
+import { adopt } from './view.ts'
 
 export function moveSelectedPixels(id: string, dx: number, dy: number): Promise<void> {
   const doc = store.doc
@@ -235,44 +239,119 @@ export function growSelection(similar: boolean): void {
 
 export interface RefineSettings {
   readonly radius: number
+  readonly smartRadius: boolean
   readonly smooth: number
   readonly feather: number
   readonly contrast: number
   readonly shift: number
+  readonly decontaminate: number
+}
+
+export type RefineOutput = 'selection' | 'layer_mask' | 'new_layer' | 'new_layer_mask' | 'new_document' | 'new_document_mask'
+
+export interface RefineView {
+  readonly showEdge: boolean
+  readonly showOriginal: boolean
+}
+
+function refineArgs(settings: RefineSettings, output: OpArgs['selection.refine']['output'], strokes: readonly SelectMaskStroke[]): OpArgs['selection.refine'] {
+  const { radius, smartRadius, smooth, feather, contrast, shift, decontaminate } = settings
+  const toLayer = output === 'new_layer' || output === 'new_layer_mask'
+  return {
+    radius,
+    smooth,
+    feather,
+    contrast,
+    shift,
+    output,
+    ...(smartRadius && radius > 0 ? { smart_radius: true } : {}),
+    ...(toLayer && decontaminate > 0 ? { decontaminate } : {}),
+    ...(strokes.length > 0 ? { strokes } : {}),
+  }
+}
+
+function refineIdle(settings: RefineSettings, strokes: readonly SelectMaskStroke[]): boolean {
+  return settings.radius === 0 && settings.smooth === 0 && settings.feather === 0 && settings.contrast === 0 && settings.shift === 0 && strokes.length === 0
 }
 
 let refineChain: Promise<unknown> = Promise.resolve()
 
-export function previewRefine(settings: RefineSettings): Promise<unknown> {
+function refineFailed(error: unknown): void {
+  store.set({ status: `Select and Mask: ${error instanceof Error ? error.message : String(error)}` })
+}
+
+export function previewRefine(settings: RefineSettings, view: RefineView = { showEdge: false, showOriginal: false }): Promise<unknown> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
+  const strokes = store.state.selectMask?.strokes ?? []
   refineChain = refineChain
     .then(async () => {
-      if (!Object.values(settings).some((v) => v !== 0)) return doc.dropPreview()
-      await doc.commitPreview('Select and Mask', [op('selection.refine', '', { ...settings, output: 'selection' })], 'refine')
+      if (view.showOriginal || (refineIdle(settings, strokes) && !view.showEdge)) return doc.dropPreview()
+      const args = { ...refineArgs(settings, 'selection', strokes), ...(view.showEdge ? { show_edge: true } : {}) }
+      await doc.commitPreview('Select and Mask', [op('selection.refine', '', args)], JSON.stringify(args), { cancellable: true })
     })
-    .catch((error: unknown) => store.set({ status: `Select and Mask: ${error instanceof Error ? error.message : String(error)}` }))
+    .catch(refineFailed)
+    .finally(() => {
+      const sm = store.state.selectMask
+      if (sm?.pending && sm.strokes.length === strokes.length) store.set({ selectMask: { ...sm, pending: null } })
+    })
   return refineChain
 }
 
-export function finishRefine(settings: RefineSettings, output: 'selection' | 'layer_mask'): Promise<unknown> {
+export function finishRefine(settings: RefineSettings, output: RefineOutput): Promise<unknown> {
   const doc = store.doc
-  store.set({ selectionView: 0 })
+  const strokes = store.state.selectMask?.strokes ?? []
+  store.set({ selectionView: 0, selectMask: null })
   if (!doc) return Promise.resolve()
+  const layer = doc.activeLayer
   refineChain = refineChain
     .then(async () => {
-      if (output === 'selection' && doc.keepPreview('refine')) return
+      if (output === 'new_document' || output === 'new_document_mask') {
+        await doc.dropPreview()
+        if (!layer) return
+        const args = refineArgs(settings, output === 'new_document' ? 'new_layer' : 'new_layer_mask', strokes)
+        await refineToDocument(doc, layer.id, layer.name, args)
+        return
+      }
+      const args = refineArgs(settings, output, strokes)
+      if (output === 'selection' && doc.keepPreview(JSON.stringify(args))) return
       await doc.dropPreview()
-      await doc.commit('Select and Mask', [op('selection.refine', doc.activeLayerId, { ...settings, output })])
+      await doc.commit('Select and Mask', [op('selection.refine', doc.activeLayerId, args)], { cancellable: true })
     })
-    .catch((error: unknown) => store.set({ status: `Select and Mask: ${error instanceof Error ? error.message : String(error)}` }))
+    .catch(refineFailed)
   return refineChain
+}
+
+async function refineToDocument(doc: NonNullable<typeof store.doc>, layerId: string, name: string, args: OpArgs['selection.refine']): Promise<void> {
+  const copy = await DocumentSession.duplicate(displayFactory(), doc, `${doc.snapshot.name} copy`)
+  const before = new Set(copy.layers.map((l) => l.id))
+  await copy.commit('Select and Mask', [op('selection.refine', layerId, { ...args, name })])
+  const made = copy.layers.find((l) => !before.has(l.id))
+  if (made) {
+    const keep = new Set<string>([made.id])
+    for (let at: string | null = made.parent_id; at; at = copy.layers.find((l) => l.id === at)?.parent_id ?? null) keep.add(at)
+    const drop = copy.layers.filter((l) => !keep.has(l.id) && (l.parent_id === null || keep.has(l.parent_id)))
+    if (drop.length > 0) await copy.commit('Delete Layers', drop.map((l) => op('layer.delete', l.id, {})))
+  }
+  adopt(copy)
 }
 
 export function cancelRefine(): Promise<unknown> {
   const doc = store.doc
-  store.set({ selectionView: 0 })
+  store.set({ selectionView: 0, selectMask: null })
   if (!doc) return Promise.resolve()
   refineChain = refineChain.then(() => doc.dropPreview())
   return refineChain
+}
+
+export function setSelectMask(patch: Partial<SelectMask> | null): void {
+  if (patch === null) return store.set({ selectMask: null })
+  store.set((s) => ({ selectMask: { tool: 'refine', mode: 'add', size: 60, strokes: [], live: null, pending: null, ...s.selectMask, ...patch } }))
+}
+
+export function undoSelectMaskStroke(): boolean {
+  const sm = store.state.selectMask
+  if (!sm || sm.strokes.length === 0) return false
+  store.set({ selectMask: { ...sm, strokes: sm.strokes.slice(0, -1) } })
+  return true
 }

@@ -107,6 +107,7 @@ export function OptionsBar() {
   const puppet = useApp((s) => s.puppet)
   const persp = useApp((s) => s.perspWarp)
   const ca = useApp((s) => s.caFill)
+  const sm = useApp((s) => s.selectMask)
   const field = useApp((s) => s.fieldBlur)
   const eyedrop = useApp((s) => s.eyedropper)
   const moveOptions = useApp((s) => s.moveOptions)
@@ -137,6 +138,36 @@ export function OptionsBar() {
         <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitFieldBlur()}>
           <Icon name="check" size={13} />
         </button>
+      </div>
+    )
+  }
+  if (sm) {
+    return (
+      <div className="options-bar">
+        <span className="segmented" role="radiogroup" aria-label="Select and Mask tool">
+          <button className={sm.tool === 'refine' ? 'small on' : 'small'} role="radio" aria-checked={sm.tool === 'refine'} title="Refine Edge Brush Tool (R)" onClick={() => actions.setSelectMask({ tool: 'refine' })}>
+            <Icon name="brushCleaning" size={14} /> Refine Edge
+          </button>
+          <button className={sm.tool === 'brush' ? 'small on' : 'small'} role="radio" aria-checked={sm.tool === 'brush'} title="Brush Tool (B)" onClick={() => actions.setSelectMask({ tool: 'brush' })}>
+            <Icon name="brush" size={14} /> Brush
+          </button>
+        </span>
+        <span className="options-divider" />
+        <span className="segmented" role="radiogroup" aria-label="Brush mode">
+          <button className={sm.mode === 'add' ? 'small on' : 'small'} role="radio" aria-checked={sm.mode === 'add'} title="Expand detection area / add to selection" onClick={() => actions.setSelectMask({ mode: 'add' })}>
+            <Icon name="plus" size={13} />
+          </button>
+          <button className={sm.mode === 'subtract' ? 'small on' : 'small'} role="radio" aria-checked={sm.mode === 'subtract'} disabled={sm.tool === 'refine'} title="Subtract from selection (Option)" onClick={() => actions.setSelectMask({ mode: 'subtract' })}>
+            <Icon name="minus" size={13} />
+          </button>
+        </span>
+        <Field label="Size:">
+          <Slider value={sm.size} min={1} max={1000} format={(v) => `${v} px`} onChange={(size) => actions.setSelectMask({ size })} width={130} />
+        </Field>
+        <button className="small" disabled={sm.strokes.length === 0} title="Remove the last stroke (⌘Z)" onClick={() => actions.undoSelectMaskStroke()}>
+          <Icon name="undo" size={13} />
+        </button>
+        <span className="options-note muted">{sm.tool === 'refine' ? 'Paint over hair or fur to widen the refined edge' : 'Paint to add to the selection · Option subtracts'}</span>
       </div>
     )
   }

@@ -122,6 +122,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'enter') return actions.commitRemove(), true
     if (key === 'escape') return actions.cancelRemove(), true
   }
+  if (store.state.selectMask && mod && key === 'z' && !e.shiftKey) return actions.undoSelectMaskStroke(), true
   if (store.state.caFill) {
     if (key === 'enter') return actions.commitContentAwareFill(), true
     if (key === 'escape') return actions.cancelContentAwareFill(), true

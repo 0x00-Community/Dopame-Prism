@@ -230,7 +230,19 @@ export interface OpArgs {
   'selection.from_mask': { readonly mode: SelectionMode }
   'selection.invert': Empty
   'selection.feather': { readonly radius: number }
-  'selection.refine': { readonly radius: number; readonly smooth: number; readonly feather: number; readonly contrast: number; readonly shift: number; readonly output: 'selection' | 'layer_mask' }
+  'selection.refine': {
+    readonly radius: number
+    readonly smart_radius?: boolean
+    readonly smooth: number
+    readonly feather: number
+    readonly contrast: number
+    readonly shift: number
+    readonly decontaminate?: number
+    readonly strokes?: readonly RefineStroke[]
+    readonly show_edge?: boolean
+    readonly name?: string
+    readonly output: 'selection' | 'layer_mask' | 'new_layer' | 'new_layer_mask'
+  }
   'selection.translate': { readonly dx: number; readonly dy: number }
   'selection.clear': Empty
   'selection.reselect': Empty
@@ -492,6 +504,12 @@ export interface OpArgs {
 export type OpName = keyof OpArgs
 
 export type SpotHealType = 'content_aware' | 'texture' | 'proximity'
+
+export interface RefineStroke {
+  readonly kind: 'refine' | 'add' | 'subtract'
+  readonly size: number
+  readonly points: readonly number[]
+}
 
 export interface RemoveStroke {
   readonly size: number
