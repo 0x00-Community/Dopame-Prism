@@ -22,6 +22,8 @@ struct GrabCutTuning {
   bool refine = true;
   float keep_island = 0.05f;
   float fill_hole = 0.01f;
+  int cut_block = 256;
+  int cut_overlap = 32;
 };
 
 struct SegmentStats {
@@ -29,11 +31,14 @@ struct SegmentStats {
   double model_ms = 0.0;
   double cut_ms = 0.0;
   double refine_ms = 0.0;
+  double tile_ms = 0.0;
+  double band_cut_ms = 0.0;
   int step = 1;
   int iterations = 0;
   std::size_t nodes = 0;
   std::size_t band_nodes = 0;
   std::size_t band_tiles = 0;
+  std::size_t band_pieces = 0;
 };
 
 struct SegmentResult {

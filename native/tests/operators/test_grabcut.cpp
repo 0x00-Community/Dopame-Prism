@@ -215,6 +215,39 @@ TEST(grabcut_large_box_cuts_coarse_then_refines_a_full_resolution_band) {
   CHECK(iou(full_cover(s, hard), s.truth) >= 0.97);
 }
 
+TEST(grabcut_band_cut_in_overlapping_pieces_matches_one_whole_band_cut) {
+  Scene s = textured(3000, 2000, 41);
+  paint(s, blob(1500, 1000, 900, 700), {205, 80, 60}, {170, 55, 95}, true, 42);
+  ObjectSeed seed;
+  seed.box = {420, 180, 2160, 1640};
+  GrabCutTuning whole;
+  whole.cut_block = 0;
+  SegmentResult one;
+  SegmentStats one_stats;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, true, pool(), one, &one_stats, whole));
+  SegmentResult pieces;
+  SegmentStats piece_stats;
+  REQUIRE(object_select(s.reader(), s.w, s.h, seed, true, pool(), pieces, &piece_stats));
+  CHECK(piece_stats.band_pieces > 8);
+  CHECK(one_stats.band_pieces <= 2);
+  const std::vector<std::uint8_t> a = full_cover(s, one);
+  const std::vector<std::uint8_t> b = full_cover(s, pieces);
+  std::size_t differ = 0;
+  std::size_t on = 0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    differ += (a[i] >= 128) != (b[i] >= 128) ? 1 : 0;
+    on += a[i] >= 128 ? 1 : 0;
+  }
+  const double vo = iou(a, s.truth);
+  const double vp = iou(b, s.truth);
+  std::printf("  [grabcut] band in pieces: %zu pieces, %zu of %zu px differ from one cut\n", piece_stats.band_pieces,
+              differ, on);
+  note("band cut as one graph", vo);
+  note("band cut in pieces", vp);
+  CHECK(differ * 200000 <= on);
+  CHECK(vp >= vo - 0.0005);
+}
+
 TEST(grabcut_band_refinement_beats_the_upsampled_coarse_cut) {
   Scene s = textured(3000, 2000, 17);
   paint(s, blob(1500, 1000, 600, 450), {205, 80, 60}, {170, 55, 95}, true, 18);

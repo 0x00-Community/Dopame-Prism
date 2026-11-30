@@ -1408,9 +1408,10 @@ int object_bench(Bench &b, int iterations, const std::string &loop, double secon
       std::snprintf(name, sizeof(name), "%dx%d %s", w, h, c.name);
       print(name, wall, wall);
       std::printf("  window %dx%d step %d, %d iterations, %zu coarse nodes, %zu band nodes in %zu tiles, %zu px "
-                  "selected; last run: read %.1f model %.1f cut %.1f refine %.1f ms\n",
+                  "selected; last run: read %.1f model %.1f cut %.1f refine %.1f (tiles %.1f, band cut %.1f in %zu "
+                  "pieces) ms\n",
                   out.rect.w, out.rect.h, st.step, st.iterations, st.nodes, st.band_nodes, st.band_tiles, selected,
-                  st.read_ms, st.model_ms, st.cut_ms, st.refine_ms);
+                  st.read_ms, st.model_ms, st.cut_ms, st.refine_ms, st.tile_ms, st.band_cut_ms, st.band_pieces);
     }
   }
   return 0;

@@ -27,6 +27,7 @@ constexpr std::uint8_t kFree = 0;
 constexpr std::uint8_t kBg = 2;
 constexpr std::uint32_t kNoNode = 0xffffffffu;
 constexpr int kRows = 16;
+constexpr int kBlock = 32;
 
 double ms_since(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -643,6 +644,97 @@ void dilate(std::vector<std::uint8_t> &on, int w, int h, int r, ThreadPool &pool
   });
 }
 
+void dilate_sparse(std::vector<std::uint8_t> &on, int w, int h, int r, ThreadPool &pool) {
+  if (r <= 0) {
+    return;
+  }
+  if (r > kBlock / 4) {
+    dilate(on, w, h, r, pool);
+    return;
+  }
+  const int bw = (w + kBlock - 1) / kBlock;
+  const int bh = (h + kBlock - 1) / kBlock;
+  std::vector<std::uint8_t> active(static_cast<std::size_t>(bw) * bh, 0);
+  pool.parallel_for(static_cast<std::size_t>(bh), [&](std::size_t by) {
+    const int y0 = static_cast<int>(by) * kBlock;
+    const int y1 = std::min(h, y0 + kBlock);
+    for (int y = y0; y < y1; ++y) {
+      const std::uint8_t *row = on.data() + static_cast<std::size_t>(y) * w;
+      for (int bx = 0; bx < bw; ++bx) {
+        std::uint8_t &a = active[by * static_cast<std::size_t>(bw) + static_cast<std::size_t>(bx)];
+        if (a) {
+          continue;
+        }
+        const int x1 = std::min(w, (bx + 1) * kBlock);
+        for (int x = bx * kBlock; x < x1; ++x) {
+          if (row[x]) {
+            a = 1;
+            break;
+          }
+        }
+      }
+    }
+  });
+  std::vector<std::uint32_t> targets;
+  for (int by = 0; by < bh; ++by) {
+    for (int bx = 0; bx < bw; ++bx) {
+      bool near = false;
+      for (int dy = -1; dy <= 1 && !near; ++dy) {
+        for (int dx = -1; dx <= 1 && !near; ++dx) {
+          const int nx = bx + dx;
+          const int ny = by + dy;
+          near = nx >= 0 && ny >= 0 && nx < bw && ny < bh && active[static_cast<std::size_t>(ny) * bw + nx];
+        }
+      }
+      if (near) {
+        targets.push_back(static_cast<std::uint32_t>(by * bw + bx));
+      }
+    }
+  }
+  std::vector<std::uint8_t> out(targets.size() * kBlock * kBlock, 0);
+  pool.parallel_for(targets.size(), [&](std::size_t t) {
+    const int x0 = static_cast<int>(targets[t] % static_cast<std::uint32_t>(bw)) * kBlock;
+    const int y0 = static_cast<int>(targets[t] / static_cast<std::uint32_t>(bw)) * kBlock;
+    const int x1 = std::min(w, x0 + kBlock);
+    const int y1 = std::min(h, y0 + kBlock);
+    const int ry0 = std::max(0, y0 - r);
+    const int ry1 = std::min(h, y1 + r);
+    std::uint8_t hz[kBlock + kBlock / 2][kBlock] = {};
+    const int rr = r;
+    for (int y = ry0; y < ry1; ++y) {
+      const std::uint8_t *row = on.data() + static_cast<std::size_t>(y) * w;
+      for (int x = x0; x < x1; ++x) {
+        std::uint8_t v = 0;
+        for (int q = std::max(0, x - rr); q <= std::min(w - 1, x + rr) && !v; ++q) {
+          v = row[q];
+        }
+        hz[y - y0 + rr][x - x0] = v ? 1 : 0;
+      }
+    }
+    std::uint8_t *dst = out.data() + t * kBlock * kBlock;
+    for (int y = y0; y < y1; ++y) {
+      for (int x = x0; x < x1; ++x) {
+        std::uint8_t v = 0;
+        for (int q = std::max(ry0, y - rr); q <= std::min(ry1 - 1, y + rr) && !v; ++q) {
+          v = hz[q - y0 + rr][x - x0];
+        }
+        dst[(y - y0) * kBlock + (x - x0)] = v;
+      }
+    }
+  });
+  pool.parallel_for(targets.size(), [&](std::size_t t) {
+    const int x0 = static_cast<int>(targets[t] % static_cast<std::uint32_t>(bw)) * kBlock;
+    const int y0 = static_cast<int>(targets[t] / static_cast<std::uint32_t>(bw)) * kBlock;
+    const int x1 = std::min(w, x0 + kBlock);
+    const int y1 = std::min(h, y0 + kBlock);
+    const std::uint8_t *src = out.data() + t * kBlock * kBlock;
+    for (int y = y0; y < y1; ++y) {
+      std::memcpy(on.data() + static_cast<std::size_t>(y) * w + x0, src + (y - y0) * kBlock,
+                  static_cast<std::size_t>(x1 - x0));
+    }
+  });
+}
+
 int working_step(const IRect &win, std::size_t work_px) {
   const double area = static_cast<double>(win.w) * win.h;
   const int need = std::max(1, static_cast<int>(std::ceil(std::sqrt(area / static_cast<double>(std::max<std::size_t>(work_px, 64))))));
@@ -687,48 +779,44 @@ struct TileStore {
     slot.assign(static_cast<std::size_t>(tx) * ty, -1);
   }
 
-  void mark_rect(int x0, int y0, int x1, int y1) {
-    x0 = std::clamp(x0, 0, win.w - 1);
-    y0 = std::clamp(y0, 0, win.h - 1);
-    x1 = std::clamp(x1, 0, win.w - 1);
-    y1 = std::clamp(y1, 0, win.h - 1);
-    for (int j = y0 / kTile; j <= y1 / kTile; ++j) {
-      for (int i = x0 / kTile; i <= x1 / kTile; ++i) {
-        std::int32_t &s = slot[static_cast<std::size_t>(j) * tx + i];
-        if (s < 0) {
-          s = static_cast<std::int32_t>(rgb.size());
-          rgb.emplace_back();
-        }
+  void mark(const std::vector<std::uint8_t> &need) {
+    for (std::size_t k = 0; k < slot.size(); ++k) {
+      if (need[k] && slot[k] < 0) {
+        slot[k] = static_cast<std::int32_t>(rgb.size());
+        rgb.emplace_back();
       }
     }
   }
 
-  void load(const RgbaReader &read) {
-    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kTile) * kTile * 4);
-    for (int j = 0; j < ty; ++j) {
-      for (int i = 0; i < tx; ++i) {
-        const std::int32_t s = slot[static_cast<std::size_t>(j) * tx + i];
-        if (s < 0 || !rgb[static_cast<std::size_t>(s)].empty()) {
-          continue;
-        }
-        const IRect r{win.x + i * kTile, win.y + j * kTile, std::min(kTile, win.w - i * kTile),
-                      std::min(kTile, win.h - j * kTile)};
-        read(r, rgba.data(), static_cast<std::size_t>(kTile) * 4);
-        std::vector<std::uint8_t> &dst = rgb[static_cast<std::size_t>(s)];
-        dst.assign(static_cast<std::size_t>(kTile) * kTile * 3, 0);
-        for (int y = 0; y < r.h; ++y) {
-          for (int x = 0; x < r.w; ++x) {
-            const std::uint8_t *p = rgba.data() + (static_cast<std::size_t>(y) * kTile + x) * 4;
-            std::uint8_t *o = dst.data() + (static_cast<std::size_t>(y) * kTile + x) * 3;
-            const int a = p[3];
-            for (int c = 0; c < 3; ++c) {
-              o[c] = static_cast<std::uint8_t>((p[c] * a + 128 * (255 - a) + 127) / 255);
-            }
-          }
-        }
-        Interrupt::check();
+  void load(const RgbaReader &read, ThreadPool &pool) {
+    std::vector<std::size_t> todo;
+    for (std::size_t k = 0; k < slot.size(); ++k) {
+      const std::int32_t s = slot[k];
+      if (s >= 0 && rgb[static_cast<std::size_t>(s)].empty()) {
+        todo.push_back(k);
       }
     }
+    pool.parallel_for(todo.size(), [&](std::size_t t) {
+      const int i = static_cast<int>(todo[t] % static_cast<std::size_t>(tx));
+      const int j = static_cast<int>(todo[t] / static_cast<std::size_t>(tx));
+      std::vector<std::uint8_t> rgba(static_cast<std::size_t>(kTile) * kTile * 4);
+      const IRect r{win.x + i * kTile, win.y + j * kTile, std::min(kTile, win.w - i * kTile),
+                    std::min(kTile, win.h - j * kTile)};
+      read(r, rgba.data(), static_cast<std::size_t>(kTile) * 4);
+      std::vector<std::uint8_t> &dst = rgb[static_cast<std::size_t>(slot[todo[t]])];
+      dst.assign(static_cast<std::size_t>(kTile) * kTile * 3, 0);
+      for (int y = 0; y < r.h; ++y) {
+        for (int x = 0; x < r.w; ++x) {
+          const std::uint8_t *p = rgba.data() + (static_cast<std::size_t>(y) * kTile + x) * 4;
+          std::uint8_t *o = dst.data() + (static_cast<std::size_t>(y) * kTile + x) * 3;
+          const int a = p[3];
+          for (int c = 0; c < 3; ++c) {
+            o[c] = static_cast<std::uint8_t>((p[c] * a + 128 * (255 - a) + 127) / 255);
+          }
+        }
+      }
+    });
+    Interrupt::check();
   }
 
   const std::uint8_t *pixel(int x, int y) const {
@@ -832,7 +920,9 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
         const int cx = std::min(x / step, lw - 1);
         const std::size_t c = static_cast<std::size_t>(cy) * lw + cx;
         if (!mixed[c]) {
-          fine[i] = low[c] ? 1 : 0;
+          const int end = cx == lw - 1 ? w : std::min(w, (cx + 1) * step);
+          std::memset(fine.data() + i, low[c] ? 1 : 0, static_cast<std::size_t>(end - x));
+          x = end - 1;
           continue;
         }
         const float fx = (static_cast<float>(x) + 0.5f) / sf - 0.5f;
@@ -846,7 +936,7 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
       }
     }
   });
-  dilate(band, w, h, t.band, pool);
+  dilate_sparse(band, w, h, t.band, pool);
   if (region) {
     const std::vector<std::uint8_t> inside = to == 1 ? std::vector<std::uint8_t>() : coarse_inside(*region, win, to, w, h, pool);
     const std::vector<std::uint8_t> &in = to == 1 ? *region : inside;
@@ -863,26 +953,58 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
   if (!t.refine) {
     return;
   }
+  std::vector<std::vector<std::uint32_t>> strips(static_cast<std::size_t>((h + kRows - 1) / kRows));
+  rows_parallel(pool, h, [&](int y0, int y1) {
+    std::vector<std::uint32_t> &out = strips[static_cast<std::size_t>(y0 / kRows)];
+    for (int y = y0; y < y1; ++y) {
+      const std::uint8_t *row = band.data() + static_cast<std::size_t>(y) * w;
+      int x = 0;
+      while (x < w) {
+        if (x + 8 <= w) {
+          std::uint64_t word;
+          std::memcpy(&word, row + x, sizeof(word));
+          if (word == 0) {
+            x += 8;
+            continue;
+          }
+        }
+        if (row[x]) {
+          out.push_back(static_cast<std::uint32_t>(static_cast<std::size_t>(y) * w + x));
+        }
+        ++x;
+      }
+    }
+  });
   std::vector<std::uint32_t> members;
   SparseIndex index(w, h);
-  for (int y = 0; y < h; ++y) {
-    const std::uint8_t *row = band.data() + static_cast<std::size_t>(y) * w;
-    for (int x = 0; x < w; ++x) {
-      if (!row[x]) {
-        continue;
-      }
+  std::vector<std::uint8_t> need(static_cast<std::size_t>(tiles.tx) * tiles.ty, 0);
+  for (const std::vector<std::uint32_t> &strip : strips) {
+    for (std::uint32_t m : strip) {
+      const int x = static_cast<int>(m % static_cast<std::uint32_t>(w));
+      const int y = static_cast<int>(m / static_cast<std::uint32_t>(w));
       index.set(x, y, static_cast<std::uint32_t>(members.size()));
-      members.push_back(static_cast<std::uint32_t>(static_cast<std::size_t>(y) * w + x));
-      tiles.mark_rect((x - 1) * to, (y - 1) * to, (x + 2) * to - 1, (y + 2) * to - 1);
+      members.push_back(m);
+      const int tx0 = std::clamp((x - 1) * to, 0, win.w - 1) / kTile;
+      const int tx1 = std::clamp((x + 2) * to - 1, 0, win.w - 1) / kTile;
+      const int ty0 = std::clamp((y - 1) * to, 0, win.h - 1) / kTile;
+      const int ty1 = std::clamp((y + 2) * to - 1, 0, win.h - 1) / kTile;
+      for (int j = ty0; j <= ty1; ++j) {
+        for (int i = tx0; i <= tx1; ++i) {
+          need[static_cast<std::size_t>(j) * tiles.tx + i] = 1;
+        }
+      }
     }
   }
+  tiles.mark(need);
   if (members.empty()) {
     return;
   }
-  tiles.load(read);
+  auto tl = std::chrono::steady_clock::now();
+  tiles.load(read, pool);
   if (stats) {
     stats->band_tiles = tiles.rgb.size();
     stats->band_nodes += members.size();
+    stats->tile_ms += ms_since(tl);
   }
   std::vector<float> rgb(members.size() * 3);
   pool.parallel_for((members.size() + 4095) / 4096, [&](std::size_t c) {
@@ -892,29 +1014,39 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
                    static_cast<int>(members[f] / static_cast<std::uint32_t>(w)), to, rgb.data() + f * 3);
     }
   });
+  const std::size_t chunks = (members.size() + 4095) / 4096;
+  std::vector<double> sums(chunks, 0.0);
+  std::vector<double> counts(chunks, 0.0);
+  pool.parallel_for(chunks, [&](std::size_t c) {
+    const std::size_t end = std::min(members.size(), (c + 1) * 4096);
+    for (std::size_t f = c * 4096; f < end; ++f) {
+      const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
+      const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
+      for (int k = 0; k < 4; ++k) {
+        const int nx = x + kNb[k][0];
+        const int ny = y + kNb[k][1];
+        if (nx < 0 || nx >= w || ny >= h) {
+          continue;
+        }
+        const std::uint32_t j = index.get(nx, ny);
+        if (j == kNoNode) {
+          continue;
+        }
+        sums[c] += dist2(rgb.data() + f * 3, rgb.data() + static_cast<std::size_t>(j) * 3);
+        counts[c] += 1.0;
+      }
+    }
+  });
   double sum = 0.0;
   double count = 0.0;
-  for (std::size_t f = 0; f < members.size(); ++f) {
-    const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
-    const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
-    for (int k = 0; k < 4; ++k) {
-      const int nx = x + kNb[k][0];
-      const int ny = y + kNb[k][1];
-      if (nx < 0 || nx >= w || ny >= h) {
-        continue;
-      }
-      const std::uint32_t j = index.get(nx, ny);
-      if (j == kNoNode) {
-        continue;
-      }
-      sum += dist2(rgb.data() + f * 3, rgb.data() + static_cast<std::size_t>(j) * 3);
-      count += 1.0;
-    }
+  for (std::size_t c = 0; c < chunks; ++c) {
+    sum += sums[c];
+    count += counts[c];
   }
   const double beta = sum > 0.0 ? count / (2.0 * sum) : 0.0;
   std::vector<float> src(members.size());
   std::vector<float> snk(members.size());
-  pool.parallel_for((members.size() + 4095) / 4096, [&](std::size_t c) {
+  pool.parallel_for(chunks, [&](std::size_t c) {
     const std::size_t end = std::min(members.size(), (c + 1) * 4096);
     for (std::size_t f = c * 4096; f < end; ++f) {
       const float dfg = static_cast<float>(model.fg.neg_log(rgb.data() + f * 3));
@@ -924,48 +1056,128 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
       snk[f] = dfg - m;
     }
   });
-  FlowGraph g(members.size(), members.size() * 4);
+  const int bw = (w + kBlock - 1) / kBlock;
+  const int bh = (h + kBlock - 1) / kBlock;
+  std::vector<std::vector<std::uint32_t>> bucket(static_cast<std::size_t>(bw) * bh);
   for (std::size_t f = 0; f < members.size(); ++f) {
     const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
     const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
-    for (int k = 0; k < 4; ++k) {
-      for (int dir = 0; dir < 2; ++dir) {
-        const int nx = dir == 0 ? x + kNb[k][0] : x - kNb[k][0];
-        const int ny = dir == 0 ? y + kNb[k][1] : y - kNb[k][1];
-        if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
-          continue;
-        }
-        const std::size_t jn = static_cast<std::size_t>(ny) * w + nx;
-        const std::uint32_t j = index.get(nx, ny);
-        float other[3];
-        if (j != kNoNode) {
-          if (dir != 0) {
-            continue;
-          }
-          std::memcpy(other, rgb.data() + static_cast<std::size_t>(j) * 3, sizeof(other));
-        } else {
-          tiles.colour(nx, ny, to, other);
-        }
-        const float wt = t.gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * dist2(rgb.data() + f * 3, other)));
-        if (j != kNoNode) {
-          g.add_edge(static_cast<std::uint32_t>(f), j, wt, wt);
-        } else if (fine[jn]) {
-          src[f] += wt;
-        } else {
-          snk[f] += wt;
+    bucket[static_cast<std::size_t>(y / kBlock) * bw + x / kBlock].push_back(static_cast<std::uint32_t>(f));
+  }
+  const bool whole = t.cut_block <= 0 || (w <= t.cut_block && h <= t.cut_block);
+  const int span = whole ? std::max(bw, bh) : std::max(1, (t.cut_block + kBlock - 1) / kBlock);
+  struct Piece {
+    int bx = 0;
+    int by = 0;
+  };
+  std::vector<Piece> pieces;
+  for (int by = 0; by < bh; by += span) {
+    for (int bx = 0; bx < bw; bx += span) {
+      bool any = false;
+      for (int y = by; y < std::min(bh, by + span) && !any; ++y) {
+        for (int x = bx; x < std::min(bw, bx + span) && !any; ++x) {
+          any = !bucket[static_cast<std::size_t>(y) * bw + x].empty();
         }
       }
+      if (any) {
+        pieces.push_back({bx, by});
+      }
     }
-    g.add_terminal(static_cast<std::uint32_t>(f), src[f], snk[f]);
   }
-  Interrupt::check();
-  if (auto probe = interrupt_probe()) {
-    g.set_cancel(probe);
+  const int reach = pieces.size() > 1 ? (t.cut_overlap + kBlock - 1) / kBlock : 0;
+  std::vector<std::uint8_t> result(members.size(), 0);
+  Interrupt *interrupt = Interrupt::current();
+  tl = std::chrono::steady_clock::now();
+  pool.parallel_for(pieces.size(), [&](std::size_t p) {
+    const int bx0 = std::max(0, pieces[p].bx - reach);
+    const int by0 = std::max(0, pieces[p].by - reach);
+    const int bx1 = std::min(bw, pieces[p].bx + span + reach);
+    const int by1 = std::min(bh, pieces[p].by + span + reach);
+    const int ox = bx0 * kBlock;
+    const int oy = by0 * kBlock;
+    const int lw2 = std::min(w, bx1 * kBlock) - ox;
+    const int lh2 = std::min(h, by1 * kBlock) - oy;
+    std::vector<std::uint32_t> local;
+    for (int y = by0; y < by1; ++y) {
+      for (int x = bx0; x < bx1; ++x) {
+        const std::vector<std::uint32_t> &b = bucket[static_cast<std::size_t>(y) * bw + x];
+        local.insert(local.end(), b.begin(), b.end());
+      }
+    }
+    std::vector<std::uint32_t> at(static_cast<std::size_t>(lw2) * lh2, kNoNode);
+    for (std::size_t l = 0; l < local.size(); ++l) {
+      const std::uint32_t m = members[local[l]];
+      const int x = static_cast<int>(m % static_cast<std::uint32_t>(w)) - ox;
+      const int y = static_cast<int>(m / static_cast<std::uint32_t>(w)) - oy;
+      at[static_cast<std::size_t>(y) * lw2 + x] = static_cast<std::uint32_t>(l);
+    }
+    FlowGraph g(local.size(), local.size() * 4);
+    for (std::size_t l = 0; l < local.size(); ++l) {
+      const std::uint32_t f = local[l];
+      const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
+      const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
+      float s = src[f];
+      float k_snk = snk[f];
+      for (int k = 0; k < 4; ++k) {
+        for (int dir = 0; dir < 2; ++dir) {
+          const int nx = dir == 0 ? x + kNb[k][0] : x - kNb[k][0];
+          const int ny = dir == 0 ? y + kNb[k][1] : y - kNb[k][1];
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
+            continue;
+          }
+          const std::size_t jn = static_cast<std::size_t>(ny) * w + nx;
+          const bool inside = nx >= ox && nx < ox + lw2 && ny >= oy && ny < oy + lh2;
+          const std::uint32_t lj = inside ? at[static_cast<std::size_t>(ny - oy) * lw2 + (nx - ox)] : kNoNode;
+          if (lj != kNoNode && dir != 0) {
+            continue;
+          }
+          float other[3];
+          const std::uint32_t j = lj != kNoNode ? local[lj] : index.get(nx, ny);
+          if (j != kNoNode) {
+            std::memcpy(other, rgb.data() + static_cast<std::size_t>(j) * 3, sizeof(other));
+          } else {
+            tiles.colour(nx, ny, to, other);
+          }
+          const float wt =
+              t.gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * dist2(rgb.data() + f * 3, other)));
+          if (lj != kNoNode) {
+            g.add_edge(static_cast<std::uint32_t>(l), lj, wt, wt);
+          } else if (fine[jn]) {
+            s += wt;
+          } else {
+            k_snk += wt;
+          }
+        }
+      }
+      g.add_terminal(static_cast<std::uint32_t>(l), s, k_snk);
+    }
+    if (interrupt) {
+      g.set_cancel([interrupt] { return interrupt->requested(); });
+    }
+    g.solve(FlowGraph::Solver::BoykovKolmogorov);
+    if (g.cancelled()) {
+      return;
+    }
+    const int cx0 = pieces[p].bx * kBlock;
+    const int cy0 = pieces[p].by * kBlock;
+    const int cx1 = (pieces[p].bx + span) * kBlock;
+    const int cy1 = (pieces[p].by + span) * kBlock;
+    for (std::size_t l = 0; l < local.size(); ++l) {
+      const std::uint32_t m = members[local[l]];
+      const int x = static_cast<int>(m % static_cast<std::uint32_t>(w));
+      const int y = static_cast<int>(m / static_cast<std::uint32_t>(w));
+      if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) {
+        result[local[l]] = g.source_side(static_cast<std::uint32_t>(l)) ? 1 : 0;
+      }
+    }
+  });
+  if (stats) {
+    stats->band_cut_ms += ms_since(tl);
+    stats->band_pieces += pieces.size();
   }
-  g.solve(FlowGraph::Solver::BoykovKolmogorov);
   Interrupt::check();
   for (std::size_t f = 0; f < members.size(); ++f) {
-    fine[members[f]] = g.source_side(static_cast<std::uint32_t>(f)) ? 1 : 0;
+    fine[members[f]] = result[f];
   }
 }
 
