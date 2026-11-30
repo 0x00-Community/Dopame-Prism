@@ -120,7 +120,7 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
   - 现在刻度画布只在宽高、缩放、平移、dpr 变化时重画。光标位置改成一个 1 px 的元素，用 transform 移动。标签宽度有缓存。
   - 测量：新加的 `e2e/os-workloads.ts hover` 让指针不按键在画布上移动 300 次（间隔 8 ms），同时用 MessageChannel 探针统计页面忙时，并给 canvas 2D 调用计时。同一会话里交替换 `rulers.tsx`，共 3 轮，负载 23–26 / 10 核，记录在 `docs/measurements/2026-11-30_m364-ruler-hover.txt`。
   - main：每轮 canvas 2D 4.7–6.5 万次调用、214–246 ms，页面忙 35–50 %。M364：632–720 次、12–23 ms，页面忙 4–37 %。第一轮没有 2D 计时，两边都约 71 %，这时负载高，标尺的差别被淹没了。
-- **测试与门**：`bun run check` 8 步通过（原生 569、op 表 134、PSD 对照 93 / 247）。`bun run perf`：PERF_RESULT
+- **测试与门**：`bun run check` 8 步通过（原生 569、op 表 134、PSD 对照 93 / 247）。`bun run perf` 在每核负载 2.1 下 24 / 24 比较，摘要全部不变，21 个判为 “slower”（基线的 2.0–3.4 倍）。随后与 main `8a1b9d1` 编出的 editor-bench 交替各跑两次 `--gate`（负载 30–60，机器上还有别的代理在编译），四次摘要相同；M364 / main 的中位数比在 0.62–1.52 之间来回跳，没有一致偏慢的场景（`composite.read` 0.94、PSD 导出 0.88、打开 0.91），判为负载。表在 `docs/measurements/2026-11-30_m364-perf-ab.txt`。另外 10 个对拍用例全部在页面上重跑（默认预算与 16 MiB，打开 / 切回共 40 次），全部 `maxDiff 1`、`over1 0`。
 - **没做 / 未验证**：
   - 挖空（Knockout）没做，按计划留到第二阶段。
   - 通道限制、内部效果混合成组、剪贴图层混合成组、透明形状图层这些高级混合选项没做。
@@ -130,7 +130,8 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
   - 本机没有 Photoshop，没有拿它的 Blend If 结果直接对照；公式和分级取整依据 PhotoCraft 的实测记录。
   - 语料里没有带 Blend If 的 PSD，所以没能和 Photoshop 的合成图对照。
   - 双击组的行仍然是改名（Photoshop 在组的空白处双击会打开混合选项）。
-  - 标尺的 hover 量是在高负载下量的，没在空闲机器上重测；其余 6 个对拍用例这次没在页面上重跑。
+  - 标尺的 hover 量是在高负载下量的，没在空闲机器上重测。
+  - `bun run perf` 没有在安静的机器上通过（见上，A/B 判为负载）。
 
 **里程碑 361：文字排版移进 Worker（HarfBuzz + FreeType），逐字符 run**（PhotoCraft 对照 README C8 第一阶段、04 §6.1 / §6.2 / §6.5，native §6.77，protocol §5.10 与 `text.layout`）：
 

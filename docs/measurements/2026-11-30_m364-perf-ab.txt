@@ -1,0 +1,29 @@
+M364 perf A/B: editor-bench --gate --iterations 5, main 8a1b9d1 vs M364, alternating main/m364/main/m364.
+Apple M4 10 cores, Release; loads at start: main1 29.8, m364-1 37.3, main2 60.1, m364-2 56.1 (other agents building).
+bun run perf just before: 21 of 24 "slower" (2.0-3.4x baseline) at 2.1 load per core, no digest change.
+case (median ms)                                        main1   m364-1    main2   m364-2 m/main
+stroke 2000 dabs empty layer 4096                       19.87    22.59    21.39    13.42   0.87
+stroke 2000 dabs + dual brush empty layer 4096          21.00    27.46    21.18    17.95   1.08
+stroke 2000 dabs opaque layer 4096                      32.89    27.15    18.84    19.11   0.89
+smudge 146 dabs photo layer 4096                       123.30    88.34   107.80    55.90   0.62
+transform rotate 15 bicubic 4096                       285.90   178.23   155.38   103.84   0.64
+transform scale 50% bicubic 4096                        54.72    56.30    46.95    26.81   0.82
+filter gaussian_blur r8 2048x1536                      109.98    92.51    75.09    64.55   0.85
+filter unsharp_mask r3 2048x1536                        84.21    65.38    64.99    50.83   0.78
+filter median r3 2048x1536                             108.73   112.37    87.85    61.75   0.89
+filter surface_blur r10 t25 2048x1536                  862.70   764.60   585.40   401.69   0.81
+filter motion_blur 30deg d20 2048x1536                 103.34   152.63    62.41    42.71   1.18
+filter lens_blur r15 hex 2048x1536                     208.65   221.60   104.83    83.45   0.97
+adjust levels 30/220 gamma 1.7 out 10/240 4000x3000      8.88     9.90     5.81     9.00   1.29
+adjust hue_saturation 73/40/-20 4000x3000               87.07    98.86    49.54    45.48   1.06
+adjust curves (v*v/255) 4000x3000                        5.72     5.06     5.94     4.11   0.79
+layer style all effects 2048                           270.08   523.20   145.13   109.33   1.52
+doc edit.commit stroke.apply 2000 dabs 4096             52.72    55.04    28.19    34.01   1.10
+doc edit.undo stroke 4096                                0.55     0.35     0.52     0.97   1.24
+doc composite.read 5 layers 4096                       116.54    94.58    74.55    85.53   0.94
+doc document.export_png 5 layers 4096                 1856.51  1048.39   577.49   573.05   0.67
+psd document.export 5 layers 2048                     2493.66  2047.88   830.75   867.11   0.88
+psd document.open 5 layers 2048                        204.83   193.03    84.00    70.20   0.91
+journal edit.commit 60-dab stroke, 1000 edits 4096       3.88     3.76     3.68     3.78   1.00
+journal history.list after 1000 edits                    0.21     0.21     0.21     0.20   0.98
+digest mismatches between the four runs: 0

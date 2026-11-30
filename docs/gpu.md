@@ -236,7 +236,7 @@ PSD 往返的差异（Worker 内，与 GPU 无关）：`masks` 最大差 64—�
 
 里程碑 356 修正了这两处（[native.md](native.md) §6.73）并扩展了用例（上面的 `masks` 与 `adjustment-layers`）。重跑（2026-11-26，`acdev-next-8651fb4-f7ac8ab`，Bun 1.4.5，Apple M4）：9 个用例的 Worker 往返全部 0、节点字段没有变化（旧 Worker 上 `masks` 139、`adjustment-layers` 1 且画出来的曲线变成了控制点、`deep-16bit` 3）；页面 36 次全部 `maxDiff 1`、`over1 0`，16 MiB 下切回时 `masks` 重读 53 页、`adjustment-layers` 60 页。用例里画出来的曲线故意取斜率 ≤ 1：第一版用了相邻项跳 16 级的锯齿表，页面与 Worker 在曲线之前的调整里允许的 ±1 被曲线放大，`adjustment-layers` 出现 2 个差 2 的像素（GPU 与 Worker 都是对同一张合并后的表做整数查表，`ADJ_CURVES` / `curves_channel`，差来自输入）；任何陡的曲线都会这样放大上游的 ±1，所以这不是曲线本身的偏差。
 
-里程碑 364 加了 `blend-if` 用例（1024×768，9 个带 Blend If 的条目：本图层灰色两点都分开、下一图层灰 + 红且正片叠底、本图层绿 + 蓝且颜色减淡 Fill 0.45、隔离组的下一图层蓝、穿透组的本图层灰、色相 / 饱和度调整图层的下一图层灰、剪贴组底层的下一图层灰、被剪贴的滤色层的本图层红、不透明度 0.6 的溶解层的下一图层灰），往返检查的字段加上 `blend_if`。结果（2026-11-30，`acdev-next`（`acdev-next-latest`），Bun 1.4.5，Apple M4，负载 20 以上）：Worker 往返 0、`blend_if` 没有变化；页面上 `blend-if`、`special-eight-fill`、`clipping`、`adjustment-layers` 在默认预算与 16 MiB 下打开 / 切回共 16 次全部 `maxDiff 1`、`over1 0`。其余 6 个用例这次没在页面上重跑。
+里程碑 364 加了 `blend-if` 用例（1024×768，9 个带 Blend If 的条目：本图层灰色两点都分开、下一图层灰 + 红且正片叠底、本图层绿 + 蓝且颜色减淡 Fill 0.45、隔离组的下一图层蓝、穿透组的本图层灰、色相 / 饱和度调整图层的下一图层灰、剪贴组底层的下一图层灰、被剪贴的滤色层的本图层红、不透明度 0.6 的溶解层的下一图层灰），往返检查的字段加上 `blend_if`。结果（2026-11-30，`acdev-next`（`acdev-next-latest`），Bun 1.4.5，Apple M4，负载 20 以上）：Worker 往返 0、`blend_if` 没有变化；页面上 `blend-if`、`special-eight-fill`、`clipping`、`adjustment-layers` 在默认预算与 16 MiB 下打开 / 切回共 16 次全部 `maxDiff 1`、`over1 0`。其余 6 个用例（`blend-modes`、`groups-nested-12`、`masks`、`layer-styles`、`deep-16bit`、`large-2048`）同一会话里重跑 24 次，也全部 `maxDiff 1`、`over1 0`。
 
 ## 9. 设备丢失
 
