@@ -1,0 +1,176 @@
+Milestone 366: the native worker on Linux (docs/native.md 6.80)
+Date: 2026-11-30. Worker source: editor branch worktree-m366 (base 4d7b487) with the M366 commits.
+Host: Apple M-series Mac, macOS 26, podman machine dopame-build (applehv, 8 CPU, 11 GiB).
+Containers: debian:trixie arm64 (native in the VM); archlinux:base-devel x86_64 (Rosetta in the VM).
+Build: Release (-O2 -Wall -Wextra -Werror -ffp-contract=off), Ninja, source copied into /src, build in /b/<compiler>.
+Tests: /b/<compiler>/editor_tests (578 tests), /b/<compiler>/editor_e2e /b/<compiler>/editor-worker.
+
+== Before the fixes (base 4d7b487 plus the macOS HarfBuzz change)
+
+Arch x86_64, GCC 16.2.1 20260810
+  build: 13 x -Werror=dangling-reference (request_binary(..., const std::string &label) with a temporary label):
+    geometry_ops.cpp:855, layer_ops.cpp:200, paint_ops.cpp:287 338 354 380 487 831 859,
+    selection_ops.cpp:342, shape_ops.cpp:57, smart_ops.cpp:113, text_ops.cpp:180
+  1 x -Werror=range-loop-construct: tests/document/test_op_sweep.cpp:160 (const Json& bound to a temporary from double)
+
+Debian trixie arm64, clang 19.1.7
+  build: 2 x -Werror,-Wpass-failed=transform-warning (loop not vectorized):
+    composite.cpp:140 (composite_row inlined into composite_span), gradient.cpp:297 (coverage_row loops at 123 and 135)
+    -Rpass-analysis: "instruction cannot be vectorized" (libm calls in the forced loops)
+  tests (with -Wno-pass-failed): every single-operation commit fails, then the run segfaults (exit 139)
+    first failures: test_deep.cpp:59, test_service.cpp:202 (service_idempotent_replay), :244, :458, ...
+    response printed from test_service.cpp:202:
+      {"error":{"code":"INVALID_ARGUMENT","message":"operations must be a non-empty array"},"ok":false,...}
+    last lines before the crash: test_transform_selection.cpp:1823 (clone_stamp_samples_through_a_source_transform)
+  probe (nlohmann::json 3.11.3, Json obj() returns {"k":1}):
+                         Json a = {obj()}   Json c{obj()}   take({obj()})   Json::array({obj()})
+    clang 19.1.7 Debian  {"k":1}            {"k":1}         {"k":1}         [{"k":1}]
+    GCC 14.2 Debian      [{"k":1}]          [{"k":1}]       [{"k":1}]       [{"k":1}]
+    clang 23.1.5 Arch    [{"k":1}]          [{"k":1}]       [{"k":1}]       [{"k":1}]
+    Apple clang 21 host  [{"k":1}]          [{"k":1}]       [{"k":1}]       [{"k":1}]
+
+== After the fixes
+
+macOS arm64 host, Apple clang 21.0.0
+  tools/build-native.sh: no diagnostics; editor_tests 578 tests, 0 failed; e2e_worker passed
+  bun run check: all 8 steps passed (126 s)
+
+Debian trixie arm64, GCC 14.2.0-19 (HarfBuzz 10.2.0, FreeType 2.13.3, fontconfig 2.15.0)
+  build: no diagnostics
+  editor_tests: 578 tests, 0 failed, 0 failed checks (127 s wall)
+    op sweep: 4514 calls over 133 ops, slowest 6742 ms (adjustment.create / huge array)
+  editor_e2e: 0 failures
+
+Debian trixie arm64, clang 19.1.7
+  configure: CMake Error: clang 19.1.7 is too old for the worker: use clang 20 or newer, or GCC
+
+Arch x86_64 under Rosetta, GCC 16.2.1 (HarfBuzz 15.2.0, FreeType 2.15.0, fontconfig 2.18.4)
+  build: no diagnostics
+  editor_tests: 578 tests, 1 failed, 1 failed checks
+    op sweep: 4514 calls over 133 ops, slowest 13139 ms (filter.apply / huge array)
+    FAIL test_op_sweep.cpp:175: CHECK(slowest < 10000.0)   (run while a clang build ran in the other container)
+  editor_e2e: 0 failures
+
+Arch x86_64 under Rosetta, clang 23.1.5
+  build: no diagnostics
+  editor_tests: 578 tests, 0 failed, 0 failed checks (93 s wall)
+    op sweep: 4514 calls over 133 ops, slowest 2282 ms (filter.apply / huge array)
+  editor_e2e: 0 failures
+
+Op sweep slowest case on the host (probe, filter.apply, 187 keys x 70000-element arrays): 8118 ms per commit call,
+worker_ms 260; macOS `sample`: 1684 of 2069 samples in Service::open -> Json::parse; the rest in the test's dump().
+
+== Dependencies
+
+macOS: otool -L public/bin/darwin-arm64/editor-worker (EDITOR_HARFBUZZ_SOURCE=ON, HarfBuzz 15.2.0 from source)
+	/usr/lib/libz.1.dylib (compatibility version 1.0.0, current version 1.2.12)
+	/usr/lib/libbz2.1.0.dylib (compatibility version 1.0.0, current version 1.0.8)
+	/usr/lib/libhvf.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+	/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+	/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+	/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+  before (M361): additionally /opt/homebrew/opt/graphite2/lib/libgraphite2.3.dylib
+
+Linux NEEDED (readelf -d, same on Debian arm64 GCC 14 and Arch x86_64 GCC 16):
+  libz.so.1 libharfbuzz.so.0 libfreetype.so.6 libfontconfig.so.1 libstdc++.so.6 libm.so.6 libgcc_s.so.1 libc.so.6
+
+ldd, Arch x86_64 (GCC 16 build):
+	libz.so.1 => /usr/lib/libz.so.1
+	libharfbuzz.so.0 => /usr/lib/libharfbuzz.so.0
+	libfreetype.so.6 => /usr/lib/libfreetype.so.6
+	libfontconfig.so.1 => /usr/lib/libfontconfig.so.1
+	libstdc++.so.6 => /usr/lib/libstdc++.so.6
+	libm.so.6 => /usr/lib/libm.so.6
+	libgcc_s.so.1 => /usr/lib/libgcc_s.so.1
+	libc.so.6 => /usr/lib/libc.so.6
+	libglib-2.0.so.0 => /usr/lib/libglib-2.0.so.0
+	libgraphite2.so.3 => /usr/lib/libgraphite2.so.3
+	libbz2.so.1.0 => /usr/lib/libbz2.so.1.0
+	libpng16.so.16 => /usr/lib/libpng16.so.16
+	libbrotlidec.so.1 => /usr/lib/libbrotlidec.so.1
+	libexpat.so.1 => /usr/lib/libexpat.so.1
+	/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2
+	libpcre2-8.so.0 => /usr/lib/libpcre2-8.so.0
+	libbrotlicommon.so.1 => /usr/lib/libbrotlicommon.so.1
+  packages: harfbuzz 15.2.0-1, freetype2 2.15.0-1, fontconfig 2:2.18.4-1, zlib 1:1.4-1, gcc-libs 16.2.1, glibc 2.44
+
+ldd, Debian trixie arm64 (GCC 14 build):
+	libz.so.1 => /lib/aarch64-linux-gnu/libz.so.1
+	libharfbuzz.so.0 => /lib/aarch64-linux-gnu/libharfbuzz.so.0
+	libfreetype.so.6 => /lib/aarch64-linux-gnu/libfreetype.so.6
+	libfontconfig.so.1 => /lib/aarch64-linux-gnu/libfontconfig.so.1
+	libstdc++.so.6 => /lib/aarch64-linux-gnu/libstdc++.so.6
+	libm.so.6 => /lib/aarch64-linux-gnu/libm.so.6
+	libgcc_s.so.1 => /lib/aarch64-linux-gnu/libgcc_s.so.1
+	libc.so.6 => /lib/aarch64-linux-gnu/libc.so.6
+	/lib/ld-linux-aarch64.so.1
+	libglib-2.0.so.0 => /lib/aarch64-linux-gnu/libglib-2.0.so.0
+	libgraphite2.so.3 => /lib/aarch64-linux-gnu/libgraphite2.so.3
+	libbz2.so.1.0 => /lib/aarch64-linux-gnu/libbz2.so.1.0
+	libpng16.so.16 => /lib/aarch64-linux-gnu/libpng16.so.16
+	libbrotlidec.so.1 => /lib/aarch64-linux-gnu/libbrotlidec.so.1
+	libexpat.so.1 => /lib/aarch64-linux-gnu/libexpat.so.1
+	libatomic.so.1 => /lib/aarch64-linux-gnu/libatomic.so.1
+	libpcre2-8.so.0 => /lib/aarch64-linux-gnu/libpcre2-8.so.0
+	libbrotlicommon.so.1 => /lib/aarch64-linux-gnu/libbrotlicommon.so.1
+  packages: libharfbuzz0b 10.2.0-1+deb13u1, libfreetype6 2.13.3+dfsg-1+deb13u2, libfontconfig1 2.15.0-2.3,
+            zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, libstdc++6 14.2.0-19, libc6 2.41-12+deb13u5
+
+== After rebasing onto editor main eb073b0 (M363-M365 added; 592 tests, 134 ops), with the fontconfig fix
+
+macOS arm64 host, Apple clang 21: bun run check all 8 steps passed (195 s); editor_tests 592 tests, 0 failed;
+  op table 134 ops; otool -L unchanged (system libraries only)
+Debian trixie arm64, GCC 14.2: build no diagnostics; editor_tests 592 tests, 0 failed (52 s); editor_e2e 0 failures
+  tools/build-native.sh: unit Passed, e2e_worker Passed, editor-worker -> /src/public/bin/linux-arm64/editor-worker
+Arch x86_64 (Rosetta), GCC 16.2.1: build no diagnostics; editor_tests 592 tests, 0 failed (67 s), op sweep slowest 3329 ms;
+  editor_e2e 0 failures
+Arch x86_64 (Rosetta), clang 23.1.5: build no diagnostics; editor_tests 592 tests, 0 failed (58 s), op sweep slowest
+  2380 ms; editor_e2e 0 failures
+Debian trixie arm64, GCC 14.2, EDITOR_SANITIZE=ON: build fails under -Werror
+  base flags: psd_layers.cpp:366 / curve_lut sort comparators, -Werror=array-bounds= (ICF-merged a[0] < b[0] lambdas)
+  with -fno-ipa-icf: deep_ops.cpp, stl_algobase.h:452 -Werror=array-bounds= (memcpy of a 1-element OpSpec list)
+  with -Wno-array-bounds: deep_ops.cpp, stl_algobase.h:452 -Werror=stringop-overread
+  stopped there (two different fixes failed); neither attempt is kept
+
+fontconfig probes (Debian has DejaVu Sans regular + bold only; Arch has the full DejaVu set)
+  FaceRegistry::primary("DejaVu Sans", bold, italic) before the fix (Debian):
+    italic=1 -> DejaVuSans.ttf synthetic_italic=0; bold=1 italic=1 -> DejaVuSans-Bold.ttf synthetic_italic=0
+  after the fix (Debian):
+    italic=1 -> DejaVuSans.ttf synthetic_italic=1; bold=1 italic=1 -> DejaVuSans-Bold.ttf synthetic_italic=1
+  text_font_from_postscript / text_font_postscript_name, Debian:
+    DejaVuSans -> DejaVu Sans regular; DejaVuSans-Bold -> bold; DejaVuSans-Oblique -> false; NoSuchFont-Regular -> false
+    postscript_name(DejaVu Sans, bold, italic): DejaVuSans-Bold before the fix, empty after
+  Arch: DejaVuSans-Oblique -> italic; DejaVuSans-BoldOblique -> bold italic; postscript_name(bold, italic) ->
+    DejaVuSans-BoldOblique
+
+== editor-bench --gate --iterations 5 (baseline only, not comparable with macOS)
+Digests: all 24 identical between macOS arm64 (Apple clang 21), Debian arm64 (GCC 14) and Arch x86_64 (clang 23).
+Debian ran while the Arch container compiled (load 5.1 on 8 vCPUs); Arch ran with load 2.0.
+case (median ms)                                        macOS     Debian    Arch x86_64
+stroke 2000 dabs empty layer 4096                         7.51     12.14      9.96
+stroke 2000 dabs + dual brush empty layer 4096            7.48     11.39     10.15
+stroke 2000 dabs opaque layer 4096                        7.07     10.64     10.17
+smudge 146 dabs photo layer 4096                         15.72     35.28     36.32
+transform rotate 15 bicubic 4096                         37.57    102.63    117.05
+transform scale 50% bicubic 4096                         11.64     29.00     32.83
+filter gaussian_blur r8 2048x1536                        14.30     56.87     39.20
+filter unsharp_mask r3 2048x1536                         13.68     30.69     29.92
+filter median r3 2048x1536                               23.33     59.34     44.13
+filter surface_blur r10 t25 2048x1536                   140.48    381.28    393.16
+filter motion_blur 30deg d20 2048x1536                   18.14     43.18     40.49
+filter lens_blur r15 hex 2048x1536                       34.45    170.80    123.65
+adjust levels 30/220 gamma 1.7 out 10/240 4000x3000       2.44     16.01     10.66
+adjust hue_saturation 73/40/-20 4000x3000                18.94     42.79     49.55
+adjust curves (v*v/255) 4000x3000                         2.50      9.82     10.11
+layer style all effects 2048                             43.47    159.43    102.98
+doc edit.commit stroke.apply 2000 dabs 4096               9.86     37.60     27.61
+doc edit.undo stroke 4096                                 0.22      0.52      0.62
+doc composite.read 5 layers 4096                         36.14     71.78     74.37
+doc document.export_png 5 layers 4096                   283.30    456.67    396.44
+psd document.export 5 layers 2048                       332.98    680.43    464.49
+psd document.open 5 layers 2048                          42.83    148.87    100.61
+journal edit.commit 60-dab stroke, 1000 edits 4096        1.64      5.23      5.74
+journal history.list after 1000 edits                     0.10      0.12      0.16

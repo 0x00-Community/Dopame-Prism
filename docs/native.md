@@ -3,7 +3,7 @@
 C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、CPU 算子（golden 参考实现）、PNG 编解码、journal。线协议以 [protocol.md](protocol.md) 为准，本文只写 Worker 内部怎么做、为什么这样做、测出来多少。
 
 - 进程模型：Backend 拉起 `editor-worker --data-dir <dir>`，stdin/stdout 走 DPF1 帧，stderr 只写日志。stdin 到 EOF 后答完已读到的请求、关闭 journal，退出码 0（ARCH ADR-005）。
-- 构建：`tools/build-native.sh`（CMake ≥ 3.20 + Ninja，Release `-O2`，`-Wall -Wextra -Werror -ffp-contract=off`）→ `native/build/` → 跑 ctest → 复制到 `public/bin/darwin-arm64/editor-worker`（755）。`SANITIZE=1` 时改为 ASan + UBSan 构建到 `native/build-asan/`，只跑测试不复制（§11）。
+- 构建：`tools/build-native.sh`（CMake ≥ 3.20 + Ninja，Release `-O2`，`-Wall -Wextra -Werror -ffp-contract=off`）→ `native/build/` → 跑 ctest → 复制到 `public/bin/<os>-<arch>/editor-worker`（755；macOS 上是 `darwin-arm64`，Linux 上是 `linux-arm64` / `linux-x64`）。`SANITIZE=1` 时改为 ASan + UBSan 构建到 `native/build-asan/`，只跑测试不复制（§11）。编译器：Apple clang、GCC ≥ 14、clang ≥ 20（clang 19 及更早在配置时就报错，原因见 §6.80）。Linux 上的依赖包与各平台验证见 §6.80。
 - 依赖：`native/third_party/`（nlohmann/json 3.11.3、stb_image 2.30、stb_image_write 1.16，均未修改）+ 系统 zlib（macOS SDK 自带的 `libz.tbd`，见 §6.4）。找不到 zlib 时 PNG 导出自动退回 stb_image_write。
 
 ## 1. 模块地图
@@ -1408,7 +1408,7 @@ TextSpec（原字段不变，是“基础样式”）
 
 **确定性**：同一字体文件、同一 HarfBuzz / FreeType 版本下，字形位置与像素逐字节确定（无 hint、无多线程归约）。golden 测试用 `native/tests/fixtures/fonts/` 里的 Noto Sans / Noto Sans SC 子集（OFL 1.1，许可证在同目录），位置用整数 1/64 像素比较，像素用 SHA-256 比较；HarfBuzz / FreeType 换版本时像素摘要可能变，位置摘要一般不变。
 
-**依赖与构建**：CMake 选项 `EDITOR_TEXT`（默认开）。FreeType 用 CMake 的 `FindFreetype`，HarfBuzz 用 `find_path` / `find_library`；`EDITOR_TEXT_STATIC`（默认开）优先链接 `.a` 并补上它们的私有依赖（libpng、brotli、bzip2、zlib；Apple 上加 `-lhvf` 和 CoreText / ApplicationServices 框架，Linux 上加 fontconfig）。Homebrew 的 HarfBuzz 静态库引用 graphite2，而 Homebrew 只装了 graphite2 的动态库，所以 macOS 开发机上的 Worker 会动态依赖 `libgraphite2`（`otool -L` 可见）；Dopame OS 上用发行版的库：找不到静态 HarfBuzz 时 FreeType 也改用共享库（静态 FreeType 配共享 HarfBuzz 会链接失败），这时 Worker 依赖 `libharfbuzz`、`libfreetype`、`libfontconfig`、`libgraphite2` 的共享库。Debian trixie（HarfBuzz 10.2、FreeType 2.13）上 golden 的位置和像素摘要与 macOS（15.2 / 2.15）相同。关掉 `EDITOR_TEXT` 时 `text.layout` 和不带像素的 `text.create` / `text.update` 返回 `UNSUPPORTED`。
+**依赖与构建**：CMake 选项 `EDITOR_TEXT`（默认开）。FreeType 用 CMake 的 `FindFreetype`，HarfBuzz 用 `find_path` / `find_library`；`EDITOR_TEXT_STATIC`（默认开）优先链接 `.a` 并补上它们的私有依赖（libpng、brotli、bzip2、zlib；Apple 上加 `-lhvf` 和 CoreText / ApplicationServices 框架，Linux 上加 fontconfig）。macOS 上 HarfBuzz 由 CMake 从固定版本的源码构建（`EDITOR_HARFBUZZ_SOURCE`，Apple 上默认开，§6.80），不再链接 Homebrew 的 HarfBuzz 和 graphite2；Dopame OS 上用发行版的库：找不到静态 HarfBuzz 时 FreeType 也改用共享库（静态 FreeType 配共享 HarfBuzz 会链接失败），这时 Worker 依赖 `libharfbuzz`、`libfreetype`、`libfontconfig`、`libgraphite2` 的共享库。Debian trixie（HarfBuzz 10.2、FreeType 2.13）上 golden 的位置和像素摘要与 macOS（15.2 / 2.15）相同。关掉 `EDITOR_TEXT` 时 `text.layout` 和不带像素的 `text.create` / `text.update` 返回 `UNSUPPORTED`。
 
 ### 6.78 Blend If（混合颜色带）（`blend_if.hpp`、`blend_if_args.cpp`、`composite.cpp`、`layer_tree.cpp`、`psd_document.cpp`，里程碑 364）
 
@@ -1482,6 +1482,63 @@ PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文
   - 旋转 / 斜切 / 横纵缩放不同的文字、路径文字、多段落不同样式、上下标、大小写、水平垂直缩放、描边、视觉字偶距没有建模；竖排框文字按竖排点文字重排。
   - 写出时 `TextIndex` 一律为 0，变换只有平移；`boundingBox` 用像素范围，不是字形墨迹。
   - 有文字层改过时整份 `Txt2` 都不写，没有只更新改过的那一项。
+
+### 6.80 Linux 构建与可移植性（`native/CMakeLists.txt`、`ops/op_context.cpp`、`text/font_source.cpp`，里程碑 366）
+
+Dopame OS 是 Linux（Arch x86_64 的包），此前 Worker 只在 macOS 上跑过。里程碑 361 在 Debian 容器里看到三类问题：clang 19 要 `-Wno-pass-failed`、GCC 14 报 `-Wdangling-reference`、所有提交编辑的服务测试失败且全量运行段错误。本节记录查到的原因和修法。环境：podman 虚拟机 `dopame-build`（applehv，8 CPU / 11 GiB，宿主 Apple M 系列），Debian trixie arm64 原生运行，Arch Linux x86_64 在 Rosetta 下运行；日志摘要在 `docs/measurements/2026-11-30_linux-worker-tests.txt`。
+
+**提交失败与段错误：clang 19 把 `Json x = {y}` 当成拷贝**。测试里普遍这样写单个操作：`d.commit({op(...)})`、`Json ops = {stroke(...)}`。nlohmann::json 的意图（也是 Apple clang 21、GCC 14 / 16、clang 23 的行为）是一个元素的数组 `[y]`；clang 19 却选了拷贝构造，`ops` 变成对象 `y` 本身，Worker 正确地回 `INVALID_ARGUMENT "operations must be a non-empty array"`。这是语言规则的变更（CWG 2137：花括号列表里只有一个与目标同类型的元素时，非聚合类仍优先 `initializer_list` 构造函数；按 clang 的 DR 状态表是 clang 20 才实现的，20 本身没有测过），不是 Worker 的平台差异。同一段探针（`Json a = {obj()}`、`Json c{obj()}`、按值传参 `take({obj()})`）在 clang 19 下都得到 `{"k":1}`，其余编译器都得到 `[{"k":1}]`。之后的段错误发生在一连串 `REQUIRE` 失败之后（最后一条输出是 `clone_stamp_samples_through_a_source_transform`），换 GCC / clang 23 后不再出现，没有逐行追。没有把测试里几百处写法改成 `Json::array(...)`：产品代码里按模式搜不到单元素花括号初始化，但搜索不能保证找全，静默地把数组变成对象的编译器不该用来构建 Worker，所以 CMake 在 clang < 20 时直接报错（Apple clang 不在此列，宿主的 Apple clang 21 行为正确；更早的 Xcode 没有验证）。
+
+**GCC 的 `-Wdangling-reference`**（GCC 14、16，13 处）：`request_binary(c, obj, const std::string &label = "binary_index")` 返回 `c.binaries` 里元素的引用，但每次调用都为 `label` 造一个临时 `std::string`，GCC 的启发式因此认为返回的引用可能指向这个临时对象。引用实际上不悬空，但改法很便宜：`label` 改成 `const char *`，没有临时对象，告警消失，不需要压制。测试 `test_op_sweep.cpp` 里 `for (const Json &bad : {std::nan(""), HUGE_VAL, -HUGE_VAL})` 把引用绑到从 `double` 现造的临时对象上（GCC 16 `-Wrange-loop-construct`），改成显式构造 `Json`。
+
+**clang 的 `-Wpass-failed`**：`composite.cpp`、`gradient.cpp` 里 `#pragma clang loop vectorize(enable)` 的循环会调用 libm（角度 / 径向渐变、部分混合模式）；能否向量化取决于目标平台有没有向量数学库和 clang 版本（clang 19 aarch64 Linux 报 “instruction cannot be vectorized”，Apple clang 能做）。这是优化提示没生效，不是代码问题，所以只对这两个文件、只在 clang 下加 `-Wno-pass-failed`（CMake 里有注释）。Sanitizer 构建原来的 `-Wno-pass-failed`、`-fsanitize-ignorelist` 是 clang 专有参数，GCC 不认；GCC 下改用 `-fno-sanitize=shift-base` 排除 stb_image_write 那处负数左移（GCC 没有 ignorelist，所以排除的是整个程序的这一种检查）。
+
+**fontconfig 的“合成样式”让缺字重的斜体画成正体**（`font_source.cpp` 的 `FontconfigSource::match`）：解析字体时用 `FcFontMatch` 结果里的 `FC_WEIGHT` / `FC_SLANT` 判断要不要仿粗 / 仿斜，但发行版默认启用的 `90-synthetic.conf` 在家族没有该样式时会把匹配结果改写成 `slant = oblique`（加一个 FreeType 不用的错切矩阵）、`weight = bold`，于是 `synthetic_italic` / `synthetic_bold` 永远是 false：Linux 上这类家族的斜体 run 画成正体，M365 写 PSD 时还会把正体那个字面的 PostScript 名当成斜体的名字。现在样式从字体文件本身读（`FcFreeTypeQuery`），匹配结果只用来选文件。容器里的探针（DejaVu Sans 只装了常规和粗体）：要斜体 / 粗斜体时 `synthetic_italic` 由 0 变 1，`postscript_name("DejaVu Sans", 粗, 斜)` 由 `DejaVuSans-Bold` 变为空（按 M365 的约定，没有真字面就不写名字）。M365 新加的 `by_postscript`（`FC_POSTSCRIPT_NAME` 匹配后再核对名字）在 Linux 上第一次编译运行：`DejaVuSans`、`DejaVuSans-Bold` 解析成 DejaVu Sans 常规 / 粗体，没装的 `DejaVuSans-Oblique` 和不存在的名字返回 false。这条路径依赖系统字体，单元测试只用 `EDITOR_FONT_DIR` 的目录源，所以没有自动测试覆盖。
+
+**检查过、在 Linux 上没有问题的平台代码**：`durable.cpp` 的 `F_FULLFSYNC` 在非 Apple 上退回 `fsync`；`memory.cpp` 的 `MAP_ANON`、`_SC_PHYS_PAGES`、`/proc/self/statm`、`malloc_trim`；临时目录用 `TMPDIR` 或 `/tmp`；源码里没有只给 ARM 的计算分支（`__aarch64__` / `__ARM_NEON` 只出现在 SHA-256 的硬件指令和 `capabilities` 里报告的 SIMD 名字）；`tools/build-native.sh` 在 Linux 上用 `nproc`、按 `uname` 选 `public/bin/linux-<arch>/`。
+
+**macOS 打包：不再依赖 Homebrew 的动态库**。Homebrew 的静态 `libharfbuzz.a` 引用 graphite2，而 Homebrew 只有 `libgraphite2.dylib`，所以 Worker 运行时要 `/opt/homebrew/opt/graphite2/lib/libgraphite2.3.dylib`，放进应用包就找不到。Worker 只用 HarfBuzz 的核心整形接口（`hb_buffer_*`、`hb_shape`、`hb_font_*`、`hb_face_create`、`hb_blob_create_from_file_or_fail`、`hb_feature_from_string`），不用 graphite2、glib、ICU、CoreText 或 FreeType 集成，所以 CMake 选项 `EDITOR_HARFBUZZ_SOURCE`（Apple 上默认开）用 FetchContent 下载 HarfBuzz 15.2.0 的发布包（与 Homebrew 同版本，SHA-256 固定），把合并源码 `src/harfbuzz.cc` 编成静态库 `editor_harfbuzz`（`-w -fno-exceptions -fno-rtti`，单文件约 14 s），不带任何可选后端。首次配置需要联网（约 20 MB，之后缓存在 `native/build/_deps/`）；离线时可以 `-DEDITOR_HARFBUZZ_SOURCE=OFF` 退回 Homebrew 的库（又会依赖 graphite2 的 dylib）。FreeType 仍用 Homebrew 的静态库，它的私有依赖 libpng、brotli 也取静态库，bzip2、zlib 用系统的。文字 golden 不变。改后 `otool -L public/bin/darwin-arm64/editor-worker` 只有系统库：`/usr/lib/libz.1.dylib`、`/usr/lib/libbz2.1.0.dylib`、`/usr/lib/libhvf.dylib`、CoreText、CoreFoundation、CoreGraphics、ApplicationServices、`/usr/lib/libc++.1.dylib`、`/usr/lib/libSystem.B.dylib`。
+
+**Linux 依赖**：Linux 上用发行版的共享库（`EDITOR_HARFBUZZ_SOURCE` 默认关，随系统更新）。Worker 直接依赖（`readelf -d` 的 NEEDED）`libz.so.1`、`libharfbuzz.so.0`、`libfreetype.so.6`、`libfontconfig.so.1`、`libstdc++.so.6`、`libm.so.6`、`libgcc_s.so.1`、`libc.so.6`；`ldd` 另外列出它们的间接依赖（glib、graphite2、bzip2、libpng、brotli、expat、pcre2，Debian arm64 上还有 libatomic）。
+
+| 发行版 | 运行时包 | 构建包 |
+|---|---|---|
+| Arch Linux | `harfbuzz`、`freetype2`、`fontconfig`、`zlib`、`gcc-libs`、`glibc`（字体例如 `ttf-dejavu`） | `cmake`、`ninja`、`gcc`（或 `clang` ≥ 20）、`pkgconf` |
+| Debian trixie | `libharfbuzz0b`、`libfreetype6`、`libfontconfig1`、`zlib1g`、`libstdc++6`（字体例如 `fonts-dejavu-core`） | `cmake`、`ninja-build`、`g++`（trixie 的 clang 是 19，不能用）、`libharfbuzz-dev`、`libfreetype-dev`、`libfontconfig-dev`、`zlib1g-dev`、`pkg-config` |
+
+**各平台结果**（2026-11-30，Release）。先在 M361 之后的 4d7b487 上查明并修好（578 个测试），再变基到 eb073b0（加上 M363–M365，592 个测试）重跑：
+
+| 平台 | 编译器 | 构建 | `editor_tests`（4d7b487 上 / 变基后） | `editor_e2e` |
+|---|---|---|---|---|
+| macOS arm64（宿主） | Apple clang 21 | 无诊断 | 578 / 578；592 / 592，`bun run check` 8 步通过 | 0 失败 |
+| Debian trixie arm64 | GCC 14.2 | 无诊断 | 578 / 578（127 s）；592 / 592（52 s） | 0 失败 |
+| Debian trixie arm64 | clang 19.1.7 | 现在配置即报错；加检查前 2 个文件 `-Wpass-failed`，压制后能编 | 大量提交失败后段错误（上文） | — |
+| Arch x86_64（Rosetta） | GCC 16.2.1 | 无诊断 | 577 / 578（见下）；592 / 592（67 s） | 0 失败 |
+| Arch x86_64（Rosetta） | clang 23.1.5 | 无诊断 | 578 / 578（93 s）；592 / 592（58 s） | 0 失败 |
+| Debian trixie arm64，ASan + UBSan | GCC 14.2 | 失败：`-Werror` 下 GCC 的流分析告警误报（下文） | — | — |
+
+变基后 Debian 上用 `tools/build-native.sh` 也走通了：ctest 两项通过，产物复制到 `public/bin/linux-arm64/editor-worker`。
+
+4d7b487 上 Arch GCC 唯一的失败是 `every_op_survives_adversarial_arguments` 的时间上限（`slowest < 10000 ms`）：最慢的一例是 `filter.apply` 的 187 个参数键各填一个 7 万元素的数组（约 1300 万个数），时间主要花在测试和 `Service::open` 对这条请求的 JSON 序列化与解析上（宿主 `sample`：`Service::open` 里的 `Json::parse` 占 82 % 样本；Worker 自己报 `worker_ms` 260）。那次是 13.1 s，当时另一个容器在编译；这个测试的最慢一例在宿主上 6.5 s，Debian arm64 里 1.8–6.7 s，Rosetta 下变基后 GCC 3.3 s、clang 2.3–3.1 s，随机器负载变化很大。没有放宽这个上限；它量的是 JSON 处理速度，不是 x86_64 代码路径的问题。原生 x86_64 机器上没有跑过。
+
+**`editor-bench --gate` 的跨平台对照**（`--iterations 5`，三处都是 5 次，因为 `doc edit.commit stroke.apply` 的摘要随次数变化）：24 个输出摘要在 macOS arm64（Apple clang）、Debian arm64（GCC 14）、Arch x86_64（clang 23，Rosetta）上全部相同，即同样的输入在三个平台上得到逐字节相同的像素。时间只作基线、不能与 macOS 比（虚拟机 8 个 vCPU，Debian 那次另一个容器在编译，load 5.1；x86_64 是模拟的）：
+
+| 用例（中位数 ms） | macOS M 系列 | Debian arm64 虚拟机 | Arch x86_64 Rosetta |
+|---|---|---|---|
+| stroke 2000 dabs empty layer 4096 | 7.5 | 12.1 | 10.0 |
+| transform rotate 15 bicubic 4096 | 37.6 | 102.6 | 117.1 |
+| filter gaussian_blur r8 2048x1536 | 14.3 | 56.9 | 39.2 |
+| filter surface_blur r10 t25 2048x1536 | 140.5 | 381.3 | 393.2 |
+| adjust hue_saturation 4000x3000 | 18.9 | 42.8 | 49.6 |
+| layer style all effects 2048 | 43.5 | 159.4 | 103.0 |
+| doc edit.commit stroke.apply 2000 dabs 4096 | 9.9 | 37.6 | 27.6 |
+| doc document.export_png 5 layers 4096 | 283.3 | 456.7 | 396.4 |
+| psd document.open 5 layers 2048 | 42.8 | 148.9 | 100.6 |
+| journal edit.commit 60-dab stroke | 1.64 | 5.23 | 5.74 |
+
+全部 24 项在 `docs/measurements/2026-11-30_linux-worker-tests.txt`。
+
+**Sanitizer 构建在 Linux 上没有跑通**：clang 专有的 `-Wno-pass-failed`、`-fsanitize-ignorelist` 现在只给 clang，GCC 改用 `-fno-sanitize=shift-base`。GCC 14 带 `-fsanitize=address,undefined` 时在 `-Werror` 下报出 Release 构建没有的流分析告警：`psd_layers.cpp` 的两个 `a[0] < b[0]` 排序比较器被相同代码折叠合并后 `-Warray-bounds` 误判越界，`deep_ops.cpp` 对只有一个元素的 `OpSpec` 初始化列表报 `-Warray-bounds`，关掉它之后又报 `-Wstringop-overread`。按“同一检查两种修法都失败就停”的规则，没有再加第三个压制，CMake 里也没有留下这两次尝试。Debian 的 clang 是 19（被拒绝），Arch 的 clang 23 只能在 Rosetta 下跑，它的 ASan + UBSan 构建在写这段时还没跑完。
 
 ### 6.41 其它算子说明
 

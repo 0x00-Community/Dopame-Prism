@@ -4,6 +4,17 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 366：原生 Worker 在 Linux 上构建并通过测试**（`docs/native.md` §6.80，日志摘要 `docs/measurements/2026-11-30_linux-worker-tests.txt`）：
+
+- **起因**：M361 在 Debian 容器里发现 clang 19 要 `-Wno-pass-failed`、GCC 14 报 `-Wdangling-reference`、所有提交编辑的服务测试失败且全量运行段错误；macOS 上 Worker 动态链接 Homebrew 的 `libgraphite2`。
+- **环境**：podman 虚拟机 `dopame-build` 里的 Debian trixie arm64（原生）和 Arch Linux x86_64（Rosetta，Dopame OS 包的架构）；GCC 14.2 / 16.2.1，clang 19.1.7 / 23.1.5，Apple clang 21。
+- **提交失败的原因**：不是 Worker 的平台问题。clang 19 把 nlohmann::json 的单元素花括号初始化 `Json ops = {op(...)}` 当成拷贝（还没实现 CWG 2137），得到对象而不是数组，Worker 正确地回 `INVALID_ARGUMENT "operations must be a non-empty array"`；段错误跟在这一串失败之后，换编译器后消失。探针在 clang 19 上得到 `{"k":1}`，GCC、clang 23、Apple clang 都是 `[{"k":1}]`。CMake 现在拒绝 clang < 20。
+- **告警**：`request_binary` 的标签参数从 `const std::string &` 改成 `const char *`，GCC 的 13 处 `-Wdangling-reference` 消失（没有压制）；`test_op_sweep.cpp` 的循环改为显式构造 `Json`（GCC 16 `-Wrange-loop-construct`）；clang 只对 `composite.cpp`、`gradient.cpp` 关 `-Wpass-failed`（强制向量化的循环调用 libm，能否向量化看平台）。Sanitizer 构建的 clang 专有参数只给 clang，GCC 用 `-fno-sanitize=shift-base`。
+- **fontconfig 的合成样式**（变基后检查 M365 的 PostScript 名查找时发现，是 M361 的解析代码）：发行版默认的 `90-synthetic.conf` 把缺斜体 / 粗体家族的匹配结果改写成 oblique / bold，Worker 因此从不仿斜 / 仿粗，斜体画成正体，PSD 里还会写错 PostScript 名；现在从字体文件本身（`FcFreeTypeQuery`）读样式。Debian 上 DejaVu Sans 斜体请求的 `synthetic_italic` 由 0 变 1；M365 的 `by_postscript` 在 Debian 和 Arch 上都能把 `DejaVuSans`、`DejaVuSans-Bold`（Arch 上还有 Oblique / BoldOblique）解析回家族和样式。没有自动测试（依赖系统字体）。
+- **macOS 打包**：HarfBuzz 15.2.0 由 CMake FetchContent 下载（SHA-256 固定）并把合并源码 `harfbuzz.cc` 编成静态库，不带 graphite2 / glib / ICU（Worker 只用核心整形接口）；`otool -L` 只剩 `/usr/lib` 与系统框架。首次配置要联网。Linux 用发行版的共享库，包名见 §6.80。
+- **结果**：先在 4d7b487 上（578 个）：macOS、Debian arm64 GCC 14、Arch x86_64 clang 23 全过；Arch x86_64 GCC 16 577 / 578，失败的是对抗参数扫测的 10 s 上限（Rosetta 下 13.1 s，同时另一个容器在编译；时间花在测试自己序列化 / 解析约 1300 万个数的请求上）。变基到 eb073b0 后（592 个）：macOS `bun run check` 8 步通过；Debian arm64 GCC 14、Arch x86_64 GCC 16、Arch x86_64 clang 23 都是 592 / 592，e2e 0 失败；Debian 上 `tools/build-native.sh` 产出 `public/bin/linux-arm64/editor-worker`。`editor-bench --gate --iterations 5` 的 24 个输出摘要在三个平台上逐字节相同；时间只作基线（§6.80 表）。Linux 上没有跑通 sanitizer 构建（见下）。
+- **没做 / 未验证**：原生 x86_64 机器（只有 Rosetta）；Dopame OS 虚拟机里实际运行 Worker 与编辑器（只在容器里跑测试）；clang 20–22 和更早的 Xcode；GCC 的 sanitizer 构建（`-Werror` 下流分析告警误报，两次修法失败后停下）；测试里大量 `Json x = {y}` 写法没有改（靠 CMake 拒绝旧 clang）；没有缺粗体的字体可测仿粗那一半；应用包本身（签名、`public/bin/linux-*` 进包）没有做。
+
 **里程碑 365：PSD 文字图层往返（`TySh` / EngineData）**（PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2，native §6.79，protocol §5.10）：
 
 - **做了什么**：新文件 `psd_text.cpp` 解析和写出 Photoshop 文字引擎的 EngineData，把 `TySh` 读成带 run 的文字图层：内容、逐 run 的字体（PostScript 名经 Worker 字体源解析成家族名和粗 / 斜体）、字号（乘变换缩放）、颜色、字距、基线偏移、仿粗斜体、下划线、删除线；对齐、行距、点 / 框文字、横 / 竖排、抗锯齿、M187 的变形样式。像素仍取文件里的，改了文字才重画。编辑器的文字图层导出为生成的 `TySh`；导入后没改的文字原样写回（`LayerKept.text` 守卫，栅格化也算改）。旋转 / 斜切 / 横纵缩放不同和路径文字仍按像素导入，建模不了的特性逐项报告。改过文字时不写原 `Txt2`，并报告。
