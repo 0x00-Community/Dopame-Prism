@@ -520,8 +520,23 @@ void op_selection_refine(OpContext &c, const Json &op, const Json &args) {
     }
   }
   const std::vector<CompositeLayer> program = composite_program(c.state);
+  const CompositeLayer *only = program.size() == 1 ? &program[0] : nullptr;
+  const bool plain = only && only->op == CompositeOp::Layer && only->raster && only->mode == BlendMode::Normal &&
+                     only->opacity >= 1.0f && only->fill >= 1.0f && !only->mask && !only->adjust && !only->low;
   const GuideReader guide = [&](const IRect &rect, std::uint8_t *dst, std::size_t stride) {
-    composite_region(program, rect, dst, stride, c.pool);
+    if (!plain) {
+      composite_region(program, rect, dst, stride, c.pool);
+      return;
+    }
+    read_pixels(*only->raster, rect, dst, stride, c.pool);
+    for (int y = 0; y < rect.h; ++y) {
+      std::uint8_t *row = dst + static_cast<std::size_t>(y) * stride;
+      for (int x = 0; x < rect.w; ++x) {
+        if (row[x * 4 + 3] == 0) {
+          std::memset(row + x * 4, 0, 4);
+        }
+      }
+    }
   };
   const Raster *source = to_layer ? &c.state.layers[idx].raster : nullptr;
   const GuideReader colors = [&](const IRect &rect, std::uint8_t *dst, std::size_t stride) {

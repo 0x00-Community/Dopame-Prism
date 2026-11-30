@@ -1,6 +1,8 @@
 #include "harness.hpp"
 
+#include "editor/operators/composite.hpp"
 #include "editor/operators/layer_mask.hpp"
+#include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/operators/selection_refine.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -353,4 +355,35 @@ TEST(matting_brush_strokes_add_and_subtract_before_refining) {
   CHECK_EQ(+out->at(300, 250), 0);
   CHECK_EQ(+out->at(300, 270), 255);
   CHECK(out->at(300, 259) > 0 && out->at(300, 259) < 255);
+}
+
+TEST(matting_single_layer_guide_equals_the_composite) {
+  Raster r(300, 200);
+  std::vector<std::uint8_t> px(300 * 200 * 4);
+  std::mt19937 rng(3);
+  for (auto &v : px) {
+    v = static_cast<std::uint8_t>(rng() & 0xff);
+  }
+  for (std::size_t i = 0; i < px.size(); i += 4 * 7) {
+    px[i + 3] = 0;
+  }
+  write_pixels(r, 0, 0, px.data(), 300, 200, 300 * 4, pool());
+  CompositeLayer layer;
+  layer.raster = &r;
+  const IRect rect{13, 7, 260, 180};
+  std::vector<std::uint8_t> a(static_cast<std::size_t>(rect.w) * rect.h * 4);
+  std::vector<std::uint8_t> b(a.size());
+  composite_region({layer}, rect, a.data(), static_cast<std::size_t>(rect.w) * 4, pool());
+  read_pixels(r, rect, b.data(), static_cast<std::size_t>(rect.w) * 4, pool());
+  int worst = 0;
+  for (std::size_t i = 0; i < b.size(); i += 4) {
+    if (b[i + 3] == 0) {
+      std::memset(b.data() + i, 0, 4);
+    }
+    for (int c = 0; c < 4; ++c) {
+      worst = std::max(worst, std::abs(a[i + static_cast<std::size_t>(c)] - b[i + static_cast<std::size_t>(c)]));
+    }
+  }
+  std::printf("  single-layer guide vs composite: max diff %d\n", worst);
+  CHECK(worst <= 1);
 }
