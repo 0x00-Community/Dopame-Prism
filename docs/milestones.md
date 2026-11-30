@@ -96,7 +96,7 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 - **守卫**：
   - `removeHole.test.ts` 新增三项：分片与同步结果相同；4K 笔画每一遍都按工作量让出（去掉泛洪里的计数时这条失败）；`holeStep` 的取值。
   - `platform/slices.test.ts` 测切片和取消。
-  - `e2e/os-workloads.ts` 新增 `draw --tool --marker`、`selmask` 两种负载和 `--max-p99 ms`：帧 p99 超过限值就以非零退出，例如 `remove --max-p99 50`（M362 低负载下 21 ms，main 86–119 ms）。
+  - `e2e/os-workloads.ts` 新增 `draw --tool --marker`、`selmask` 两种负载和 `--max-p99 ms`：帧 p99 超过限值就以非零退出，例如 `remove --max-p99 50`（M362 低负载下 21 ms，main 86–119 ms；负载 17–29 下背靠背各跑一次：M362 p99 26.9 ms 通过，main 288 ms 报出超限）。
 - **画面**：同一个闭合波浪圈（关掉每笔后移除），叠加层截图在 409,575 个取样里，main 与 M362 只有 0.04 % 差超过 32 级，都在洞的边缘（块平均加平滑）；作为对照，同一棵树两次运行之间是 1.75 %。回车后两边洞都填上了，叠加层消失，图层缩略图跟着更新（`2026-11-30_m362-remove-{mid,overlay,result}-{before,after}.jpg`）。
 - **测试与门**：`bun run check` 8 步通过。`bun run perf` 在每核负载 2.0–2.1 下 24 / 24 比较、摘要全部不变、17 个 “slower”；这次没有改任何原生文件，判为负载。
 - **没做 / 未验证**：

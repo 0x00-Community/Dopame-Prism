@@ -79,3 +79,8 @@ on the same machine. Trees: main b5c5cd7; "slices only" d07c31f; M362 = 5f9568c.
 
 6. bun run perf at load 2.0-2.1 per core: 24 of 24 cases compared, output digests unchanged, 17 "slower"; no native file
    differs from main (git diff b5c5cd7 -- native is empty), so the verdict is load.
+
+7. Guard check, `remove --runs 3 --points 400 --gap 3000 --max-p99 50`, back to back at load 17-29:
+   M362 frame p95 / p99 / max 21.1 / 26.9 / 50.1 ms, passes; main 43.5 / 287.6 / 491.3 ms, prints
+   "frame p99 287.63 ms is above --max-p99 50 ms" (process.exitCode 1; the driver piped the output, so the exit code
+   itself was not captured).
