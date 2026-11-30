@@ -1,3 +1,5 @@
+import { finish, type SliceSteps as Steps } from '../platform/slices.ts'
+
 export interface HoleStroke {
   readonly size: number
   readonly dabs: readonly number[]
@@ -19,19 +21,16 @@ interface Box {
   h: number
 }
 
-export type Steps<T> = Generator<void, T, void>
-
 const STEP = 1 << 16
 const f = Math.fround
-
-export function finish<T>(steps: Steps<T>): T {
-  for (;;) {
-    const r = steps.next()
-    if (r.done) return r.value
-  }
-}
 const TENTH = f(0.1)
 const FIFTH = f(0.2)
+
+export function holeStep(zoom: number, dpr: number): number {
+  const shown = zoom * dpr
+  if (!(shown > 0) || shown >= 1) return 1
+  return Math.min(16, 2 ** Math.floor(Math.log2(1 / shown)))
+}
 
 export function removeDilation(size: number): number {
   return Math.min(16, Math.max(2, Math.floor(f(f(size) * TENTH) + 0.5)))

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, test } from 'node:test'
-import { clipHole, clipHoleSteps, removeDilation, removeHole, removeHoleSteps, strokeCloses, type HoleStroke, type Steps } from './removeHole.ts'
+import { clipHole, clipHoleSteps, holeStep, removeDilation, removeHole, removeHoleSteps, strokeCloses, type HoleStroke } from './removeHole.ts'
+import type { SliceSteps as Steps } from '../platform/slices.ts'
 
 interface FixtureCase {
   readonly name: string
@@ -84,5 +85,26 @@ describe('removeHole rules', () => {
     const clipped = drain(clipHoleSteps(whole, selection))
     assert.ok(clipped.yields > 0)
     assert.deepEqual(clipped.value, clipHole(whole, selection))
+  })
+
+  test('the overlay paints the hole at the power of two at or above the shown resolution', () => {
+    assert.equal(holeStep(1, 2), 1)
+    assert.equal(holeStep(0.5, 2), 1)
+    assert.equal(holeStep(0.21, 2), 2)
+    assert.equal(holeStep(0.1, 1), 8)
+    assert.equal(holeStep(0.001, 1), 16)
+    assert.equal(holeStep(0, 2), 1)
+  })
+
+  test('a 4K stroke yields about once per 64 Ki pixels of work in every pass over its box (wall, flood fill, area)', () => {
+    const dabs: number[] = []
+    for (let i = 0; i <= 1200; i++) dabs.push(i * 3.2, 1920 + 960 * Math.sin((i / 1200) * Math.PI * 4))
+    const steps = removeHoleSteps([{ size: 30, dabs }], 3840, 3840)
+    let yields = 0
+    let r = steps.next()
+    for (; !r.done; r = steps.next()) yields++
+    const hole = r.value!
+    assert.deepEqual([hole.w, hole.h], [3840, 1959])
+    assert.ok(yields >= (3 * hole.w * hole.h) / (1 << 16), `${yields} yields`)
   })
 })

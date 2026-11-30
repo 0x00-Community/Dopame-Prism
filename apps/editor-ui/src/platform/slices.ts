@@ -8,6 +8,13 @@ export type SliceScheduler = (run: () => void) => () => void
 
 export const SLICE_MS = 6
 
+export function finish<T>(steps: SliceSteps<T>): T {
+  for (;;) {
+    const r = steps.next()
+    if (r.done) return r.value
+  }
+}
+
 const nextFrame: SliceScheduler = (run) => {
   const handle = requestAnimationFrame(run)
   return () => cancelAnimationFrame(handle)
