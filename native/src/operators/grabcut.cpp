@@ -1232,9 +1232,26 @@ void finish_cover(const std::vector<std::uint8_t> &fine, int w, int h, bool hard
   cover.assign(fine.size(), 0);
   rows_parallel(pool, h, [&](int y0, int y1) {
     for (int y = y0; y < y1; ++y) {
+      const std::uint8_t *row = fine.data() + static_cast<std::size_t>(y) * w;
+      const std::uint8_t *up = y > 0 ? row - w : row;
+      const std::uint8_t *down = y + 1 < h ? row + w : row;
       for (int x = 0; x < w; ++x) {
         const std::size_t i = static_cast<std::size_t>(y) * w + x;
         const std::uint8_t v = fine[i];
+        if (x + 9 <= w) {
+          std::uint64_t a;
+          std::uint64_t b;
+          std::uint64_t c;
+          std::memcpy(&a, row + x, 8);
+          std::memcpy(&b, up + x, 8);
+          std::memcpy(&c, down + x, 8);
+          const std::uint64_t same = v ? 0x0101010101010101ull : 0ull;
+          if (a == same && b == same && c == same && row[x + 8] == v && (x == 0 || row[x - 1] == v)) {
+            std::memset(cover.data() + i, v ? 255 : 0, 8);
+            x += 7;
+            continue;
+          }
+        }
         bool edge = false;
         if (!hard_edge) {
           edge = (x > 0 && fine[i - 1] != v) || (x + 1 < w && fine[i + 1] != v) ||
