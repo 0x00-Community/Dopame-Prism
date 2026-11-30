@@ -28,6 +28,7 @@ constexpr std::uint8_t kBg = 2;
 constexpr std::uint32_t kNoNode = 0xffffffffu;
 constexpr int kRows = 16;
 constexpr int kBlock = 32;
+constexpr int kStripRows = 256;
 
 double ms_since(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -733,6 +734,51 @@ void dilate_sparse(std::vector<std::uint8_t> &on, int w, int h, int r, ThreadPoo
                   static_cast<std::size_t>(x1 - x0));
     }
   });
+}
+
+WorkImage read_rgb(const RgbaReader &read, const IRect &win, int step, ThreadPool &pool) {
+  WorkImage img;
+  img.w = (win.w + step - 1) / step;
+  img.h = (win.h + step - 1) / step;
+  img.px.assign(static_cast<std::size_t>(img.w) * img.h * 3, 0.0f);
+  const int band = std::max(1, kStripRows / step);
+  const std::size_t bands = static_cast<std::size_t>((img.h + band - 1) / band);
+  pool.parallel_for(bands, [&](std::size_t b) {
+    const int oy0 = static_cast<int>(b) * band;
+    const int oy1 = std::min(img.h, oy0 + band);
+    const int y0 = oy0 * step;
+    const int rows = std::min(win.h, oy1 * step) - y0;
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(win.w) * rows * 4);
+    read(IRect{win.x, win.y + y0, win.w, rows}, rgba.data(), static_cast<std::size_t>(win.w) * 4);
+    std::vector<std::uint64_t> acc(static_cast<std::size_t>(img.w) * 3);
+    for (int oy = oy0; oy < oy1; ++oy) {
+      std::fill(acc.begin(), acc.end(), 0);
+      const int ry0 = oy * step - y0;
+      const int ry1 = std::min(rows, ry0 + step);
+      for (int ry = ry0; ry < ry1; ++ry) {
+        const std::uint8_t *row = rgba.data() + static_cast<std::size_t>(ry) * win.w * 4;
+        for (int x = 0; x < win.w; ++x) {
+          const std::uint8_t *p = row + static_cast<std::size_t>(x) * 4;
+          const std::uint32_t a = p[3];
+          const std::uint32_t back = 255u * (255u - a);
+          std::uint64_t *o = acc.data() + static_cast<std::size_t>(x / step) * 3;
+          o[0] += 2u * p[0] * a + back;
+          o[1] += 2u * p[1] * a + back;
+          o[2] += 2u * p[2] * a + back;
+        }
+      }
+      for (int ox = 0; ox < img.w; ++ox) {
+        const int count = (std::min(win.w, (ox + 1) * step) - ox * step) * (ry1 - ry0);
+        const double scale = 1.0 / (2.0 * 255.0 * 255.0 * count);
+        float *out = img.px.data() + (static_cast<std::size_t>(oy) * img.w + ox) * 3;
+        for (int c = 0; c < 3; ++c) {
+          out[c] = static_cast<float>(static_cast<double>(acc[static_cast<std::size_t>(ox) * 3 + c]) * scale);
+        }
+      }
+    }
+  });
+  Interrupt::check();
+  return img;
 }
 
 int working_step(const IRect &win, std::size_t work_px) {
@@ -1588,7 +1634,7 @@ bool object_select(const RgbaReader &read, int width, int height, const ObjectSe
     }
   }
   const int step = working_step(win, t.work_px);
-  const WorkImage img = read_working(read, win, step, nullptr, nullptr, pool);
+  const WorkImage img = read_rgb(read, win, step, pool);
   if (stats) {
     stats->read_ms += ms_since(t0);
     stats->step = step;
@@ -1630,7 +1676,7 @@ bool object_select(const RgbaReader &read, int width, int height, const ObjectSe
 std::vector<float> subject_seed_score(const RgbaReader &read, int width, int height, ThreadPool &pool, int &work_w,
                                       int &work_h, const GrabCutTuning &t) {
   const IRect win{0, 0, width, height};
-  const WorkImage img = read_working(read, win, working_step(win, t.work_px), nullptr, nullptr, pool);
+  const WorkImage img = read_rgb(read, win, working_step(win, t.work_px), pool);
   work_w = img.w;
   work_h = img.h;
   std::vector<std::uint8_t> sides;
@@ -1647,7 +1693,7 @@ bool subject_select(const RgbaReader &read, int width, int height, SubjectBacken
   const IRect win{0, 0, width, height};
   auto t0 = std::chrono::steady_clock::now();
   const int step = working_step(win, t.work_px);
-  const WorkImage img = read_working(read, win, step, nullptr, nullptr, pool);
+  const WorkImage img = read_rgb(read, win, step, pool);
   if (stats) {
     stats->read_ms += ms_since(t0);
     stats->step = step;
