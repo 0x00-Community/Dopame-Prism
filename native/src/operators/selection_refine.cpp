@@ -204,6 +204,7 @@ float pointwise(float v, const RefineParams &p) {
 
 constexpr double kSmartFloor = 0.015;
 constexpr double kConfidence = 0.1;
+constexpr double kColorReach = 0.2;
 constexpr double kSmartSpan = 0.05;
 
 struct Plan {
@@ -590,13 +591,22 @@ RefineOutput refine_selection_tiles(const Mask &selection, const RefineParams &p
             continue;
           }
           const double t_solve = std::clamp((al - 0.1) / 0.4, 0.0, 1.0);
+          double I[3];
+          double Fm[3];
+          double Fs[3];
+          double dist = 0.0;
           for (int c = 0; c < 3; ++c) {
-            const double I = src[c] / 255.0;
-            const double B = has_b ? mm.gm[static_cast<std::size_t>(c)][si] / mm.gw[si] : I;
-            const double Fm = has_f ? mm.fm[static_cast<std::size_t>(c)][si] / mm.fw[si] : I;
-            const double Fs = al > 1e-3 ? std::clamp((I - (1.0 - al) * B) / al, 0.0, 1.0) : Fm;
-            const double F = has_b ? t_solve * Fs + (1.0 - t_solve) * Fm : Fm;
-            dst[c] = static_cast<std::uint8_t>(std::lround(std::clamp(I + amount * (F - I), 0.0, 1.0) * 255.0));
+            I[c] = src[c] / 255.0;
+            const double B = has_b ? mm.gm[static_cast<std::size_t>(c)][si] / mm.gw[si] : I[c];
+            Fm[c] = has_f ? mm.fm[static_cast<std::size_t>(c)][si] / mm.fw[si] : I[c];
+            Fs[c] = al > 1e-3 ? std::clamp((I[c] - (1.0 - al) * B) / al, 0.0, 1.0) : Fm[c];
+            dist += (Fs[c] - Fm[c]) * (Fs[c] - Fm[c]);
+          }
+          const double reach = has_f && dist > kColorReach * kColorReach ? kColorReach / std::sqrt(dist) : 1.0;
+          for (int c = 0; c < 3; ++c) {
+            const double solved = Fm[c] + (Fs[c] - Fm[c]) * reach;
+            const double F = has_b ? t_solve * solved + (1.0 - t_solve) * Fm[c] : Fm[c];
+            dst[c] = static_cast<std::uint8_t>(std::lround(std::clamp(I[c] + amount * (F - I[c]), 0.0, 1.0) * 255.0));
           }
         }
       }
