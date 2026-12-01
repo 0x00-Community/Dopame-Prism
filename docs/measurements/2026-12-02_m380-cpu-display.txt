@@ -1,0 +1,602 @@
+M380 CPU display on a CPU-raster runtime. Machine: Apple M4 10 cores 16 GB, macOS 26; Bun 1.4.5; worker 0.1.0 (built from 04a6d3cf tree).
+Runtimes: CPU stand-in build/bin/acdev-next-o29-cf14699-bc63643 (O29 A+B+C) and build/bin/acdev-next-o29-689549d-ea27bf1 (O29 base, timing log only), both ACDE_RENDER=cpu, page ?cpu&perf; GPU runtime build/acdev-o22 for CPU-vs-GPU screenshots.
+Copies: main = git archive 796f6e40, branch = worktree m380 (app id dopame-ps-m380 in the copies). The agent shell runs at nice 5 and everything inherits it; runs m1-bB also started acdev dev with nice -n 5 on top, runs m4-bB3 did not. The runtime's priority drops from 46 to 4 (background QoS, efficiency cores) some 30-40 s into most sessions (see QoS line below); compare only frames of the same mode (fast column).
+
+== A/B (bin/ab.sh -> bin/meas.sh, interleaved): page raster = 'perf::raster: cpu pages WxH ms=' lines, full-window size; calls = page probe (bin/probe.js) on viewport-canvas per painted rAF frame
+00:30:28 m1 start load 3.06 3.17 4.54
+00:34:05 m1 end
+00:34:05 b1 start load 3.14 2.98 4.12
+00:37:53 b1 end
+00:37:53 b2 start load 3.89 3.43 4.05
+00:40:55 b2 end
+00:40:55 m2 start load 4.79 3.95 4.13
+00:43:58 m2 end
+00:43:58 m3 start load 5.84 4.64 4.37
+00:47:00 m3 end
+00:47:00 b3 start load 5.59 4.92 4.53
+00:50:02 b3 end
+00:50:02 mB start load 3.66 4.51 4.44
+00:53:05 mB end
+00:53:05 bB start load 3.21 3.98 4.23
+00:56:06 bB end
+00:56:06 finished
+-- rerun without nice on the runtime 00:56:29
+00:56:36 m4 start load 2.14 3.08 3.79
+00:59:40 m4 end
+00:59:40 b4 start load 3.09 3.12 3.66
+01:02:42 b4 end
+01:02:42 bB2 start load 2.90 3.18 3.59
+01:05:44 bB2 end
+01:05:44 mB2 start load 2.88 3.00 3.43
+01:09:17 mB2 end
+01:09:17 b5 start load 7.12 5.90 4.57
+01:12:27 b5 end
+01:12:27 m5 start load 2.86 4.28 4.13
+01:15:31 m5 end
+01:15:31 mB3 start load 2.60 3.56 3.86
+01:18:30 mB3 end
+01:18:30 bB3 start load 2.97 3.33 3.70
+01:21:27 bB3 end
+01:21:27 finished
+m1         pan-fit   load 2.76  raster (2880, 1620) n  466 p50   8.41 p95   9.04 fast(<=2xp5) n 466 p50   8.41 | all-sizes sum    4024 ms n 484 | rAF p50 16.7 p95 18.1 viewFrames 478 calls/frame 7.0 {'clearRect': 478, 'fillRect': 956, 'drawImage': 1912} {'other.putImageData': 479}
+m1         pan-100   load 2.32  raster (2880, 1620) n  478 p50   7.17 p95   7.65 fast(<=2xp5) n 477 p50   7.17 | all-sizes sum    3498 ms n 484 | rAF p50 16.7 p95 18.0 viewFrames 478 calls/frame 7.0 {'clearRect': 478, 'fillRect': 956, 'drawImage': 1912} {'other.putImageData': 502}
+m1         hover     load 2.50  raster (2880, 1620) n    4 p50  10.69 p95  12.12 fast(<=2xp5) n 4 p50  10.69 | all-sizes sum    2022 ms n 1190 | rAF p50 16.7 p95 17.4 viewFrames 0 calls/frame 0 {} {}
+m1         brush     load 2.60  raster (2880, 1620) n  159 p50  14.94 p95  16.73 fast(<=2xp5) n 118 p50  13.01 | all-sizes sum    6135 ms n 1418 | rAF p50 16.7 p95 20.3 viewFrames 690 calls/frame 7.0 {'fillRect': 1380, 'drawImage': 2760, 'fill': 684, 'clearRect': 6} {'other.putImageData': 168}
+m1         tpan-fit  load 2.95  raster (2880, 1620) n  473 p50   9.75 p95  11.04 fast(<=2xp5) n 470 p50   9.75 | all-sizes sum    4756 ms n 481 | rAF p50 16.7 p95 18.5 viewFrames 473 calls/frame 9.0 {'clearRect': 473, 'fillRect': 946, 'drawImage': 2838} {'other.putImageData': 474}
+m1         tpan-100  load 3.32  raster (2880, 1620) n  478 p50   7.36 p95   8.09 fast(<=2xp5) n 477 p50   7.36 | all-sizes sum    3587 ms n 485 | rAF p50 16.7 p95 18.2 viewFrames 478 calls/frame 7.2 {'clearRect': 478, 'fillRect': 956, 'drawImage': 2024} {'other.putImageData': 479}
+b1         pan-fit   load 3.69  raster (2880, 1624) n  478 p50   7.85 p95   8.40 fast(<=2xp5) n 478 p50   7.85 | all-sizes sum    3797 ms n 486 | rAF p50 16.7 p95 18.4 viewFrames 478 calls/frame 8.2 {'clearRect': 478, 'drawImage': 1912, 'fillRect': 1506} {'other.putImageData': 479}
+b1         pan-100   load 3.58  raster (2880, 1624) n  479 p50   6.55 p95   7.04 fast(<=2xp5) n 478 p50   6.55 | all-sizes sum    3196 ms n 487 | rAF p50 16.7 p95 18.2 viewFrames 480 calls/frame 5.0 {'clearRect': 479, 'drawImage': 1918, 'clip': 1} {'other.putImageData': 500}
+b1         hover     load 3.72  raster (2880, 1624) n    2 p50  16.78 p95  16.78 fast(<=2xp5) n 2 p50  16.78 | all-sizes sum    1759 ms n 1193 | rAF p50 16.7 p95 18.1 viewFrames 0 calls/frame 0 {} {}
+b1         brush     load 3.82  raster (2880, 1624) n  252 p50  10.39 p95  12.05 fast(<=2xp5) n 251 p50  10.38 | all-sizes sum    4931 ms n 1463 | rAF p50 16.7 p95 18.2 viewFrames 706 calls/frame 3.2 {'clip': 700, 'drawImage': 836, 'fill': 700, 'clearRect': 6} {'other.putImageData': 114}
+b1         tpan-fit  load 3.95  raster (2880, 1624) n  475 p50  10.21 p95  11.37 fast(<=2xp5) n 474 p50  10.21 | all-sizes sum    4965 ms n 482 | rAF p50 16.7 p95 18.9 viewFrames 475 calls/frame 16.3 {'clearRect': 475, 'drawImage': 3325, 'clip': 2850, 'fillRect': 1109} {'other.putImageData': 476}
+b1         tpan-100  load 3.89  raster (2880, 1624) n  476 p50   7.55 p95   8.19 fast(<=2xp5) n 476 p50   7.55 | all-sizes sum    3653 ms n 483 | rAF p50 16.7 p95 18.3 viewFrames 476 calls/frame 10.5 {'clearRect': 476, 'drawImage': 2492, 'clip': 2016} {'other.putImageData': 477}
+b2         pan-fit   load 3.66  raster (2880, 1624) n  470 p50   7.89 p95   8.29 fast(<=2xp5) n 469 p50   7.89 | all-sizes sum    3750 ms n 477 | rAF p50 16.7 p95 18.3 viewFrames 470 calls/frame 8.2 {'clearRect': 470, 'drawImage': 1880, 'fillRect': 1481} {'other.putImageData': 471}
+b2         pan-100   load 4.07  raster (2880, 1624) n  476 p50   6.75 p95   7.23 fast(<=2xp5) n 475 p50   6.75 | all-sizes sum    3266 ms n 483 | rAF p50 16.7 p95 18.3 viewFrames 476 calls/frame 5.0 {'clearRect': 476, 'drawImage': 1904} {'other.putImageData': 497}
+b2         hover     load 4.43  raster (2880, 1624) n    2 p50  15.42 p95  15.42 fast(<=2xp5) n 2 p50  15.42 | all-sizes sum    1748 ms n 1156 | rAF p50 16.7 p95 18.2 viewFrames 0 calls/frame 0 {} {}
+b2         brush     load 4.22  raster (2880, 1624) n  278 p50  10.33 p95  12.73 fast(<=2xp5) n 274 p50  10.31 | all-sizes sum    4992 ms n 1449 | rAF p50 16.7 p95 18.3 viewFrames 704 calls/frame 3.2 {'clip': 698, 'drawImage': 830, 'fill': 698, 'clearRect': 6} {'other.putImageData': 114}
+b2         tpan-fit  load 5.29  raster (2880, 1624) n  130 p50  50.19 p95  59.04 fast(<=2xp5) n 129 p50  50.11 | all-sizes sum    6449 ms n 138 | rAF p50 17.5 p95 76.9 viewFrames 130 calls/frame 16.4 {'clearRect': 130, 'drawImage': 910, 'clip': 780, 'fillRect': 307} {'other.putImageData': 131}
+b2         tpan-100  load 4.94  raster (2880, 1624) n  165 p50  35.75 p95  41.14 fast(<=2xp5) n 160 p50  35.68 | all-sizes sum    5743 ms n 170 | rAF p50 17.2 p95 63.0 viewFrames 163 calls/frame 10.5 {'clearRect': 163, 'drawImage': 853, 'clip': 690} {'other.putImageData': 164}
+m2         pan-fit   load 4.90  raster (2880, 1630) n  322 p50   9.39 p95  40.06 fast(<=2xp5) n 231 p50   9.21 | all-sizes sum    5203 ms n 336 | rAF p50 17.0 p95 51.4 viewFrames 329 calls/frame 8.0 {'clearRect': 329, 'fillRect': 658, 'clip': 329, 'drawImage': 1316} {'other.putImageData': 330}
+m2         pan-100   load 4.91  raster (2880, 1630) n  179 p50  31.86 p95  37.12 fast(<=2xp5) n 174 p50  31.59 | all-sizes sum    5593 ms n 185 | rAF p50 17.1 p95 55.2 viewFrames 178 calls/frame 8.0 {'clearRect': 178, 'fillRect': 356, 'clip': 178, 'drawImage': 712} {'other.putImageData': 203}
+m2         hover     load 5.32  raster (2880, 1630) n   17 p50  33.55 p95  63.78 fast(<=2xp5) n 14 p50  28.87 | all-sizes sum    8040 ms n 1189 | rAF p50 20.5 p95 31.8 viewFrames 0 calls/frame 0 {} {}
+m2         brush     load 5.25  raster (2880, 1630) n   56 p50  60.70 p95  84.64 fast(<=2xp5) n 23 p50  38.05 | all-sizes sum   10859 ms n 683 | rAF p50 17.0 p95 57.6 viewFrames 382 calls/frame 9.0 {'clip': 758, 'fillRect': 764, 'drawImage': 1528, 'fill': 376, 'clearRect': 6} {'other.putImageData': 168}
+m2         tpan-fit  load 4.49  raster (2880, 1630) n  136 p50  47.13 p95  58.63 fast(<=2xp5) n 133 p50  46.88 | all-sizes sum    6425 ms n 141 | rAF p50 17.0 p95 75.6 viewFrames 134 calls/frame 10.0 {'clearRect': 134, 'fillRect': 268, 'clip': 134, 'drawImage': 804} {'other.putImageData': 135}
+m2         tpan-100  load 5.73  raster (2880, 1630) n  196 p50  31.81 p95  38.69 fast(<=2xp5) n 124 p50  27.32 | all-sizes sum    6012 ms n 202 | rAF p50 17.1 p95 55.4 viewFrames 196 calls/frame 8.3 {'clearRect': 196, 'fillRect': 392, 'clip': 196, 'drawImage': 836} {'other.putImageData': 196}
+m3         pan-fit   load 5.06  raster (2880, 1630) n  343 p50   9.94 p95  43.96 fast(<=2xp5) n 284 p50   9.78 | all-sizes sum    5151 ms n 356 | rAF p50 17.3 p95 57.1 viewFrames 349 calls/frame 8.0 {'clearRect': 349, 'fillRect': 698, 'clip': 349, 'drawImage': 1396} {'other.putImageData': 350}
+m3         pan-100   load 4.93  raster (2880, 1630) n  187 p50  30.03 p95  38.99 fast(<=2xp5) n 152 p50  28.24 | all-sizes sum    5663 ms n 196 | rAF p50 17.1 p95 54.8 viewFrames 187 calls/frame 8.0 {'clearRect': 187, 'fillRect': 374, 'clip': 187, 'drawImage': 748} {'other.putImageData': 212}
+m3         hover     load 4.84  raster (2880, 1630) n   15 p50  36.58 p95  53.75 fast(<=2xp5) n 12 p50  36.06 | all-sizes sum    8207 ms n 1261 | rAF p50 20.5 p95 29.1 viewFrames 0 calls/frame 0 {} {}
+m3         brush     load 4.95  raster (2880, 1630) n   79 p50  46.68 p95  84.92 fast(<=2xp5) n 35 p50  33.86 | all-sizes sum   10515 ms n 707 | rAF p50 17.0 p95 61.2 viewFrames 365 calls/frame 9.0 {'clip': 724, 'fillRect': 730, 'drawImage': 1460, 'fill': 359, 'clearRect': 6} {'other.putImageData': 168}
+m3         tpan-fit  load 5.44  raster (2880, 1630) n  156 p50  45.99 p95  58.62 fast(<=2xp5) n 71 p50  37.13 | all-sizes sum    7020 ms n 161 | rAF p50 17.1 p95 71.6 viewFrames 156 calls/frame 10.0 {'clearRect': 156, 'fillRect': 312, 'clip': 156, 'drawImage': 936} {'other.putImageData': 157}
+m3         tpan-100  load 5.55  raster (2880, 1630) n  192 p50  34.28 p95  41.31 fast(<=2xp5) n 189 p50  34.26 | all-sizes sum    6418 ms n 197 | rAF p50 17.2 p95 55.4 viewFrames 192 calls/frame 8.3 {'clearRect': 192, 'fillRect': 384, 'clip': 192, 'drawImage': 822} {'other.putImageData': 192}
+b3         pan-fit   load 4.85  raster (2880, 1630) n  361 p50   8.53 p95  40.41 fast(<=2xp5) n 309 p50   8.41 | all-sizes sum    4553 ms n 370 | rAF p50 16.7 p95 53.8 viewFrames 361 calls/frame 8.1 {'clearRect': 361, 'drawImage': 1444, 'fillRect': 1136} {'other.putImageData': 362}
+b3         pan-100   load 4.34  raster (2880, 1630) n  193 p50  32.39 p95  36.46 fast(<=2xp5) n 187 p50  32.34 | all-sizes sum    6075 ms n 201 | rAF p50 17.1 p95 54.9 viewFrames 192 calls/frame 5.0 {'clearRect': 192, 'drawImage': 768} {'other.putImageData': 213}
+b3         hover     load 4.83  raster (2880, 1630) n   13 p50  30.57 p95  59.20 fast(<=2xp5) n 11 p50  29.60 | all-sizes sum    7559 ms n 1338 | rAF p50 18.8 p95 27.3 viewFrames 0 calls/frame 0 {} {}
+b3         brush     load 4.91  raster (2880, 1630) n   71 p50  40.39 p95  84.22 fast(<=2xp5) n 48 p50  36.80 | all-sizes sum    9857 ms n 839 | rAF p50 17.0 p95 51.3 viewFrames 423 calls/frame 3.2 {'clip': 417, 'drawImage': 516, 'fill': 417, 'clearRect': 6} {'other.putImageData': 114}
+b3         tpan-fit  load 3.94  raster (2880, 1630) n  125 p50  51.71 p95  59.93 fast(<=2xp5) n 125 p50  51.71 | all-sizes sum    6465 ms n 133 | rAF p50 17.0 p95 77.8 viewFrames 124 calls/frame 16.3 {'clearRect': 124, 'drawImage': 868, 'clip': 744, 'fillRect': 291} {'other.putImageData': 125}
+b3         tpan-100  load 3.72  raster (2880, 1630) n  166 p50  38.49 p95  42.05 fast(<=2xp5) n 165 p50  38.37 | all-sizes sum    6304 ms n 171 | rAF p50 17.1 p95 62.4 viewFrames 165 calls/frame 10.5 {'clearRect': 165, 'drawImage': 867, 'clip': 702} {'other.putImageData': 165}
+mB         pan-fit   load 3.69  raster (2880, 1630) n  309 p50  17.57 p95  73.40 fast(<=2xp5) n 274 p50  17.43 | all-sizes sum    7361 ms n 323 | rAF p50 22.5 p95 88.1 viewFrames 315 calls/frame 8.0 {'clearRect': 315, 'fillRect': 630, 'clip': 315, 'drawImage': 1260} {'other.putImageData': 316}
+mB         pan-100   load 3.63  raster (2880, 1630) n  107 p50  64.40 p95  80.36 fast(<=2xp5) n 106 p50  64.40 | all-sizes sum    6797 ms n 113 | rAF p50 17.0 p95 88.9 viewFrames 105 calls/frame 8.0 {'clearRect': 105, 'fillRect': 210, 'clip': 105, 'drawImage': 420} {'other.putImageData': 130}
+mB         hover     load 3.54  raster (2880, 1630) n    8 p50  59.31 p95  66.00 fast(<=2xp5) n 8 p50  59.31 | all-sizes sum   10360 ms n 849 | rAF p50 29.5 p95 43.9 viewFrames 0 calls/frame 0 {} {}
+mB         brush     load 3.35  raster (2880, 1630) n   44 p50  92.96 p95 114.64 fast(<=2xp5) n 44 p50  92.96 | all-sizes sum   12272 ms n 558 | rAF p50 17.0 p95 76.7 viewFrames 297 calls/frame 9.0 {'clip': 588, 'fillRect': 594, 'drawImage': 1188, 'fill': 291, 'clearRect': 6} {'other.putImageData': 168}
+mB         tpan-fit  load 3.34  raster (2880, 1630) n   90 p50  81.60 p95  90.72 fast(<=2xp5) n 90 p50  81.60 | all-sizes sum    7328 ms n 95 | rAF p50 17.0 p95 106.0 viewFrames 88 calls/frame 10.0 {'clearRect': 88, 'fillRect': 176, 'clip': 88, 'drawImage': 528} {'other.putImageData': 89}
+mB         tpan-100  load 3.21  raster (2880, 1630) n  112 p50  63.48 p95  69.29 fast(<=2xp5) n 111 p50  63.42 | all-sizes sum    6911 ms n 118 | rAF p50 17.0 p95 86.8 viewFrames 111 calls/frame 8.3 {'clearRect': 111, 'fillRect': 222, 'clip': 111, 'drawImage': 474} {'other.putImageData': 111}
+bB         pan-fit   load 2.47  raster (2880, 1630) n  106 p50  67.90 p95  76.60 fast(<=2xp5) n 106 p50  67.90 | all-sizes sum    7108 ms n 112 | rAF p50 20.9 p95 94.5 viewFrames 106 calls/frame 8.2 {'clearRect': 106, 'drawImage': 424, 'fillRect': 336} {'other.putImageData': 107}
+bB         pan-100   load 2.35  raster (2880, 1630) n  134 p50  55.57 p95  61.83 fast(<=2xp5) n 134 p50  55.57 | all-sizes sum    7309 ms n 141 | rAF p50 17.0 p95 71.1 viewFrames 134 calls/frame 5.0 {'clearRect': 134, 'drawImage': 536} {'other.putImageData': 155}
+bB         hover     load 2.68  raster (2880, 1630) n   16 p50  57.48 p95  65.31 fast(<=2xp5) n 16 p50  57.48 | all-sizes sum    9604 ms n 817 | rAF p50 29.6 p95 44.9 viewFrames 0 calls/frame 0 {} {}
+bB         brush     load 2.24  raster (2880, 1630) n   56 p50  64.47 p95 114.34 fast(<=2xp5) n 49 p50  63.62 | all-sizes sum   10714 ms n 628 | rAF p50 17.0 p95 76.1 viewFrames 324 calls/frame 3.2 {'clip': 317, 'drawImage': 406, 'fill': 318, 'clearRect': 7} {'other.putImageData': 114}
+bB         tpan-fit  load 2.51  raster (2880, 1630) n   93 p50  81.14 p95  89.63 fast(<=2xp5) n 93 p50  81.14 | all-sizes sum    7625 ms n 98 | rAF p50 17.0 p95 103.9 viewFrames 92 calls/frame 16.4 {'clearRect': 92, 'drawImage': 644, 'clip': 552, 'fillRect': 218} {'other.putImageData': 93}
+bB         tpan-100  load 2.65  raster (2880, 1630) n  108 p50  64.33 p95  74.23 fast(<=2xp5) n 107 p50  64.01 | all-sizes sum    6891 ms n 112 | rAF p50 17.0 p95 93.0 viewFrames 107 calls/frame 10.6 {'clearRect': 107, 'drawImage': 567, 'clip': 460} {'other.putImageData': 107}
+
+== flame (12 s sample during 3 pan rounds, busy acde threads, O29 cats.py), m1 vs b1
+== /Volumes/dopame/offload/m380/runs/m1/busy-fit.folded: busy 6398, page raster (Pages::draw) 4118 (64.4 %)
+   thread acde-host-1                5392  84.3 %
+   thread acde                        899  14.1 %
+   thread acde-render                  73   1.1 %
+   thread acde-compose                 34   0.5 %
+   raster image: bilinear              1273  30.9 % of raster
+   raster image: nearest                  0   0.0 % of raster
+   raster image: bicubic/other            0   0.0 % of raster
+   raster alpha_composite                98   2.4 % of raster
+   raster copy_solid                    833  20.2 % of raster
+   raster pack (to target)              636  15.4 % of raster
+   raster layers (push/pop/blend)        37   0.9 % of raster
+   raster strips/tiles/coarse           725  17.6 % of raster
+   raster memset/bzero                    0   0.0 % of raster
+   raster other                         516  12.5 % of raster
+== /Volumes/dopame/offload/m380/runs/b1/busy-fit.folded: busy 5341, page raster (Pages::draw) 3227 (60.4 %)
+   thread acde-host-1                4434  83.0 %
+   thread acde                        769  14.4 %
+   thread acde-render                  92   1.7 %
+   thread acde-compose                 46   0.9 %
+   raster image: bilinear              1068  33.1 % of raster
+   raster image: nearest                  0   0.0 % of raster
+   raster image: bicubic/other            0   0.0 % of raster
+   raster alpha_composite                 7   0.2 % of raster
+   raster copy_solid                    558  17.3 % of raster
+   raster pack (to target)              520  16.1 % of raster
+   raster layers (push/pop/blend)         1   0.0 % of raster
+   raster strips/tiles/coarse           652  20.2 % of raster
+   raster memset/bzero                    2   0.1 % of raster
+   raster other                         419  13.0 % of raster
+== /Volumes/dopame/offload/m380/runs/m1/busy-100.folded: busy 6113, page raster (Pages::draw) 3614 (59.1 %)
+   thread acde-host-1                5022  82.2 %
+   thread acde                        935  15.3 %
+   thread acde-render                 110   1.8 %
+   thread acde-compose                 46   0.8 %
+   raster image: bilinear                73   2.0 % of raster
+   raster image: nearest                409  11.3 % of raster
+   raster image: bicubic/other            0   0.0 % of raster
+   raster alpha_composite               349   9.7 % of raster
+   raster copy_solid                    787  21.8 % of raster
+   raster pack (to target)              614  17.0 % of raster
+   raster layers (push/pop/blend)        64   1.8 % of raster
+   raster strips/tiles/coarse           739  20.4 % of raster
+   raster memset/bzero                    2   0.1 % of raster
+   raster other                         577  16.0 % of raster
+== /Volumes/dopame/offload/m380/runs/b1/busy-100.folded: busy 4775, page raster (Pages::draw) 2632 (55.1 %)
+   thread acde-host-1                3860  80.8 %
+   thread acde                        785  16.4 %
+   thread acde-render                  79   1.7 %
+   thread acde-compose                 51   1.1 %
+   raster image: bilinear                70   2.7 % of raster
+   raster image: nearest                282  10.7 % of raster
+   raster image: bicubic/other            0   0.0 % of raster
+   raster alpha_composite               144   5.5 % of raster
+   raster copy_solid                    597  22.7 % of raster
+   raster pack (to target)              479  18.2 % of raster
+   raster layers (push/pop/blend)         2   0.1 % of raster
+   raster strips/tiles/coarse           595  22.6 % of raster
+   raster memset/bzero                    1   0.0 % of raster
+   raster other                         462  17.6 % of raster
+
+
+== compact (fast = frames <= 2 x p5, i.e. the P-core mode)
+m1   pan-fit   load 2.76  n  466 p50   8.41 p95   9.04 fast n  466 p50   8.41
+m1   pan-100   load 2.32  n  478 p50   7.17 p95   7.65 fast n  477 p50   7.17
+m1   hover     load 2.50  n    4 p50  10.69 p95  12.12 fast n    4 p50  10.69
+m1   brush     load 2.60  n  159 p50  14.94 p95  16.73 fast n  118 p50  13.01
+m1   tpan-fit  load 2.95  n  473 p50   9.75 p95  11.04 fast n  470 p50   9.75
+m1   tpan-100  load 3.32  n  478 p50   7.36 p95   8.09 fast n  477 p50   7.36
+b1   pan-fit   load 3.69  n  478 p50   7.85 p95   8.40 fast n  478 p50   7.85
+b1   pan-100   load 3.58  n  479 p50   6.55 p95   7.04 fast n  478 p50   6.55
+b1   hover     load 3.72  n    2 p50  16.78 p95  16.78 fast n    2 p50  16.78
+b1   brush     load 3.82  n  252 p50  10.39 p95  12.05 fast n  251 p50  10.38
+b1   tpan-fit  load 3.95  n  475 p50  10.21 p95  11.37 fast n  474 p50  10.21
+b1   tpan-100  load 3.89  n  476 p50   7.55 p95   8.19 fast n  476 p50   7.55
+b2   pan-fit   load 3.66  n  470 p50   7.89 p95   8.29 fast n  469 p50   7.89
+b2   pan-100   load 4.07  n  476 p50   6.75 p95   7.23 fast n  475 p50   6.75
+b2   hover     load 4.43  n    2 p50  15.42 p95  15.42 fast n    2 p50  15.42
+b2   brush     load 4.22  n  278 p50  10.33 p95  12.73 fast n  274 p50  10.31
+b2   tpan-fit  load 5.29  n  130 p50  50.19 p95  59.04 fast n  129 p50  50.11
+b2   tpan-100  load 4.94  n  165 p50  35.75 p95  41.14 fast n  160 p50  35.68
+m2   pan-fit   load 4.90  n  322 p50   9.39 p95  40.06 fast n  231 p50   9.21
+m2   pan-100   load 4.91  n  179 p50  31.86 p95  37.12 fast n  174 p50  31.59
+m2   hover     load 5.32  n   17 p50  33.55 p95  63.78 fast n   14 p50  28.87
+m2   brush     load 5.25  n   56 p50  60.70 p95  84.64 fast n   23 p50  38.05
+m2   tpan-fit  load 4.49  n  136 p50  47.13 p95  58.63 fast n  133 p50  46.88
+m2   tpan-100  load 5.73  n  196 p50  31.81 p95  38.69 fast n  124 p50  27.32
+m3   pan-fit   load 5.06  n  343 p50   9.94 p95  43.96 fast n  284 p50   9.78
+m3   pan-100   load 4.93  n  187 p50  30.03 p95  38.99 fast n  152 p50  28.24
+m3   hover     load 4.84  n   15 p50  36.58 p95  53.75 fast n   12 p50  36.06
+m3   brush     load 4.95  n   79 p50  46.68 p95  84.92 fast n   35 p50  33.86
+m3   tpan-fit  load 5.44  n  156 p50  45.99 p95  58.62 fast n   71 p50  37.13
+m3   tpan-100  load 5.55  n  192 p50  34.28 p95  41.31 fast n  189 p50  34.26
+b3   pan-fit   load 4.85  n  361 p50   8.53 p95  40.41 fast n  309 p50   8.41
+b3   pan-100   load 4.34  n  193 p50  32.39 p95  36.46 fast n  187 p50  32.34
+b3   hover     load 4.83  n   13 p50  30.57 p95  59.20 fast n   11 p50  29.60
+b3   brush     load 4.91  n   71 p50  40.39 p95  84.22 fast n   48 p50  36.80
+b3   tpan-fit  load 3.94  n  125 p50  51.71 p95  59.93 fast n  125 p50  51.71
+b3   tpan-100  load 3.72  n  166 p50  38.49 p95  42.05 fast n  165 p50  38.37
+m4   pan-fit   load 2.18  n  455 p50   8.66 p95   9.18 fast n  454 p50   8.66
+m4   pan-100   load 2.73  n  171 p50  35.69 p95  40.24 fast n  168 p50  35.65
+m4   hover     load 3.14  n    9 p50  40.58 p95  54.98 fast n    8 p50  40.58
+m4   brush     load 3.90  n   61 p50  53.93 p95  74.88 fast n   44 p50  47.59
+m4   tpan-fit  load 2.89  n  119 p50  51.25 p95  58.62 fast n  119 p50  51.25
+m4   tpan-100  load 3.01  n  149 p50  36.52 p95  41.37 fast n  148 p50  36.52
+b4   pan-fit   load 3.17  n  375 p50   7.91 p95  40.32 fast n  333 p50   7.87
+b4   pan-100   load 3.28  n  191 p50  31.77 p95  36.78 fast n  185 p50  31.51
+b4   hover     load 3.66  n   16 p50  33.20 p95  53.59 fast n    9 p50  30.90
+b4   brush     load 3.48  n   66 p50  45.61 p95  78.56 fast n   30 p50  36.02
+b4   tpan-fit  load 3.43  n  122 p50  54.01 p95  61.08 fast n  122 p50  54.01
+b4   tpan-100  load 2.90  n  146 p50  39.43 p95  43.18 fast n  145 p50  39.38
+b5   pan-fit   load 3.89  n  138 p50  41.15 p95  46.24 fast n  138 p50  41.15
+b5   pan-100   load 3.10  n  202 p50  33.68 p95  37.17 fast n  200 p50  33.66
+b5   hover     load 2.93  n   15 p50  35.70 p95  64.77 fast n   13 p50  35.58
+b5   brush     load 3.29  n  151 p50  42.58 p95  55.73 fast n  144 p50  41.89
+b5   tpan-fit  load 2.76  n  140 p50  50.91 p95  62.10 fast n  140 p50  50.91
+b5   tpan-100  load 2.93  n  180 p50  37.82 p95  43.23 fast n  179 p50  37.77
+m5   pan-fit   load 2.82  n  164 p50  41.58 p95  48.85 fast n  163 p50  41.58
+m5   pan-100   load 2.98  n  169 p50  31.96 p95  39.76 fast n  124 p50  29.75
+m5   hover     load 2.86  n   17 p50  37.73 p95  49.50 fast n    8 p50  32.04
+m5   brush     load 2.83  n   61 p50  57.36 p95  75.58 fast n   50 p50  51.73
+m5   tpan-fit  load 2.39  n  120 p50  52.31 p95  60.68 fast n   75 p50  47.17
+m5   tpan-100  load 2.60  n  146 p50  38.44 p95  41.41 fast n  145 p50  38.18
+mB   pan-fit   load 3.69  n  309 p50  17.57 p95  73.40 fast n  274 p50  17.43
+mB   pan-100   load 3.63  n  107 p50  64.40 p95  80.36 fast n  106 p50  64.40
+mB   hover     load 3.54  n    8 p50  59.31 p95  66.00 fast n    8 p50  59.31
+mB   brush     load 3.35  n   44 p50  92.96 p95 114.64 fast n   44 p50  92.96
+mB   tpan-fit  load 3.34  n   90 p50  81.60 p95  90.72 fast n   90 p50  81.60
+mB   tpan-100  load 3.21  n  112 p50  63.48 p95  69.29 fast n  111 p50  63.42
+bB   pan-fit   load 2.47  n  106 p50  67.90 p95  76.60 fast n  106 p50  67.90
+bB   pan-100   load 2.35  n  134 p50  55.57 p95  61.83 fast n  134 p50  55.57
+bB   hover     load 2.68  n   16 p50  57.48 p95  65.31 fast n   16 p50  57.48
+bB   brush     load 2.24  n   56 p50  64.47 p95 114.34 fast n   49 p50  63.62
+bB   tpan-fit  load 2.51  n   93 p50  81.14 p95  89.63 fast n   93 p50  81.14
+bB   tpan-100  load 2.65  n  108 p50  64.33 p95  74.23 fast n  107 p50  64.01
+bB2  pan-fit   load 2.34  n  110 p50  65.35 p95  71.66 fast n  106 p50  64.92
+bB2  pan-100   load 2.70  n  139 p50  46.07 p95  59.70 fast n   88 p50  41.73
+bB2  hover     load 3.09  n   10 p50  57.69 p95  75.96 fast n   10 p50  57.69
+bB2  brush     load 3.13  n   59 p50  59.42 p95  95.35 fast n   55 p50  58.98
+bB2  tpan-fit  load 3.03  n   88 p50  79.54 p95  93.45 fast n   87 p50  79.16
+bB2  tpan-100  load 2.61  n  107 p50  62.17 p95  72.79 fast n  105 p50  62.09
+mB2  pan-fit   load 2.20  n  355 p50  15.67 p95  67.36 fast n  327 p50  15.63
+mB2  pan-100   load 2.20  n  111 p50  64.24 p95  73.43 fast n  111 p50  64.24
+mB2  hover     load 4.15  n    7 p50  73.66 p95 220.16 fast n    4 p50  72.02
+mB2  brush     load 14.58 n   89 p50  76.61 p95 1459.80 fast n   48 p50  61.14
+mB2  tpan-fit  load 9.29  n   95 p50  81.48 p95  92.19 fast n   42 p50  73.27
+mB2  tpan-100  load 7.65  n  101 p50  68.30 p95  72.24 fast n  100 p50  68.30
+mB3  pan-fit   load 2.73  n   96 p50  66.54 p95  78.44 fast n   96 p50  66.54
+mB3  pan-100   load 3.04  n  154 p50  51.01 p95  70.70 fast n   53 p50  15.20
+mB3  hover     load 3.32  n   21 p50  15.06 p95  18.33 fast n   21 p50  15.06
+mB3  brush     load 3.47  n   95 p50  26.01 p95  27.57 fast n   92 p50  25.99
+mB3  tpan-fit  load 2.89  n  412 p50  17.35 p95  18.44 fast n  411 p50  17.35
+mB3  tpan-100  load 3.06  n  436 p50  14.97 p95  15.85 fast n  435 p50  14.97
+bB3  pan-fit   load 4.02  n  439 p50  14.82 p95  16.13 fast n  439 p50  14.82
+bB3  pan-100   load 3.73  n  476 p50  12.74 p95  13.32 fast n  475 p50  12.73
+bB3  hover     load 3.47  n    2 p50  20.84 p95  20.84 fast n    2 p50  20.84
+bB3  brush     load 2.93  n  112 p50  16.39 p95  18.55 fast n  112 p50  16.39
+bB3  tpan-fit  load 2.96  n  419 p50  17.09 p95  18.26 fast n  419 p50  17.09
+bB3  tpan-100  load 2.78  n  465 p50  14.54 p95  15.31 fast n  464 p50  14.54
+
+== CPU vs GPU, acdev-o22, same window ?gpu then ?cpu (bin/grid.ts, bin/cmp.py); lighthouse-4k.jpg (runs/grid-b)
+r0-z100.png            max   0 mean  0.000 p99.9   0.0 >16       0 >48      0
+r0-z133.33.png         max   3 mean  0.034 p99.9   1.0 >16       0 >48      0
+r0-z300.png            max   0 mean  0.000 p99.9   0.0 >16       0 >48      0
+r0-z33.33.png          max   9 mean  0.268 p99.9   3.0 >16       0 >48      0
+r0-z66.67.png          max   9 mean  0.151 p99.9   3.0 >16       0 >48      0
+r15-z100.png           max   1 mean  0.000 p99.9   0.0 >16       0 >48      0
+r15-z133.33.png        max   4 mean  0.035 p99.9   1.0 >16       0 >48      0
+r15-z300.png           max   6 mean  0.066 p99.9   2.0 >16       0 >48      0
+r15-z33.33.png         max  11 mean  0.248 p99.9   3.0 >16       0 >48      0
+r15-z66.67.png         max  10 mean  0.151 p99.9   3.0 >16       0 >48      0
+r30-z100.png           max   1 mean  0.001 p99.9   0.0 >16       0 >48      0
+r30-z133.33.png        max   4 mean  0.036 p99.9   1.0 >16       0 >48      0
+r30-z300.png           max   7 mean  0.064 p99.9   2.0 >16       0 >48      0
+r30-z33.33.png         max  84 mean  0.258 p99.9   3.0 >16      30 >48     14
+r30-z66.67.png         max  10 mean  0.162 p99.9   3.0 >16       0 >48      0
+-- transparent-3000x2000.png (runs/gridt-b2; its 30 deg shots had the GPU pass at a different zoom (zoom field input lost), reshot in gridt-b3)
+r0-z100.png            max   0 mean  0.000 p99.9   0.0 >16       0 >48      0
+r0-z133.33.png         max   9 mean  0.022 p99.9   1.0 >16       0 >48      0
+r0-z33.33.png          max  36 mean  0.065 p99.9   1.0 >16     770 >48      0
+r0-z66.67.png          max  19 mean  0.082 p99.9   1.0 >16     206 >48      0
+r30-z100.png           max 110 mean  0.079 p99.9  29.0 >16    5843 >48    600
+r30-z133.33.png        max  91 mean  0.084 p99.9  23.0 >16    5051 >48     22
+
+== main vs branch CPU display, O29 A+B+C stand-in, toDataURL (bin/snapab.sh, bin/snapcmp.py)
+snap-light-100.txt
+snap-light-133.33.txt
+snap-light-23.33.txt
+snap-light-300.txt
+snap-light-33.33.txt
+snap-light-66.67.txt
+snap-trans-100.txt
+snap-trans-133.33.txt
+snap-trans-23.33.txt
+snap-trans-300.txt
+snap-trans-33.33.txt
+snap-trans-66.67.txt
+snap-light-100.txt: 2208x1396 vs 2208x1390 shift 0,-3: 0 of 3011808 px differ, max 0, >1 0, >8 0
+snap-light-133.33.txt: 2208x1396 vs 2208x1390 shift 0,-3: 4926 of 3011808 px differ, max 6, >1 622, >8 0, bbox x 0-2188 y 0-1373
+snap-light-23.33.txt: 2208x1396 vs 2208x1390 shift 0,-3: 7740 of 3011808 px differ, max 78, >1 1602, >8 1375, bbox x 201-1991 y 0-1373
+snap-light-300.txt: 2208x1396 vs 2208x1390 shift 0,-3: 0 of 3011808 px differ, max 0, >1 0, >8 0
+snap-light-33.33.txt: 2208x1396 vs 2208x1390 shift 0,-3: 4917 of 3011808 px differ, max 15, >1 428, >8 13, bbox x 0-2191 y 0-1373
+snap-light-66.67.txt: 2208x1396 vs 2208x1390 shift 0,-3: 3380 of 3011808 px differ, max 2, >1 15, >8 0, bbox x 2-2191 y 2-1373
+snap-trans-100.txt: 2208x1396 vs 2208x1390 shift 0,-3: 2092076 of 3011808 px differ, max 215, >1 2091488, >8 2085848, bbox x 0-2191 y 0-1373
+snap-trans-133.33.txt: 2208x1396 vs 2208x1390 shift 0,-3: 1929550 of 3011808 px differ, max 215, >1 1928722, >8 1921604, bbox x 0-2191 y 0-1373
+snap-trans-23.33.txt: 2208x1396 vs 2208x1390 shift 0,-3: 783714 of 3011808 px differ, max 215, >1 780674, >8 753435, bbox x 396-1795 y 223-1156
+snap-trans-300.txt: 2208x1396 vs 2208x1390 shift 0,-3: 1505904 of 3011808 px differ, max 215, >1 1505904, >8 1505904, bbox x 1096-2191 y 0-1373
+snap-trans-33.33.txt: 2208x1396 vs 2208x1390 shift 0,-3: 1594873 of 3011808 px differ, max 215, >1 1587822, >8 1532757, bbox x 96-2095 y 23-1356
+snap-trans-66.67.txt: 2208x1396 vs 2208x1390 shift 0,-3: 2092150 of 3011808 px differ, max 215, >1 2091518, >8 2087235, bbox x 0-2191 y 0-1373
+
+[exited with code 0]
+== QoS: runtime process priority during a session (ps -o pri=,nice=), m5: 01:12:37  46  5;01:12:47  46  5;01:12:57  46  5;01:13:08   4  5;01:13:18   4  5;01:13:28   4  5;01:13:38   4  5;01:13:48   4  5;01:13:58   4  5;01:14:08   4  5;01:14:18   4  5;;[exited with code 0];
+
+== bin/ab.sh
+#!/bin/sh
+M=/Volumes/dopame/offload/m380
+L=$M/runs/ab.log
+export PATH=/Volumes/dopame/dopame/build/tools/bun/node_modules/.bin:$PATH
+for v in main:m4:cpu:0 branch:b4:cpu:0 branch:bB2:base:0 main:mB2:base:0 branch:b5:cpu:0 main:m5:cpu:0 main:mB3:base:0 branch:bB3:base:0; do
+  c=$(echo $v | cut -d: -f1); n=$(echo $v | cut -d: -f2); rt=$(echo $v | cut -d: -f3); fl=$(echo $v | cut -d: -f4)
+  echo "$(date +%T) $n start load $(uptime | sed 's/.*averages: //')" >> $L
+  sh $M/bin/meas.sh $c $n $rt $fl > $M/runs/$n.out 2>&1
+  echo "$(date +%T) $n end" >> $L
+done
+echo "$(date +%T) finished" >> $L
+
+== bin/meas.sh
+#!/bin/sh
+# meas.sh COPY LABEL RT(cpu|base) FLAME(0|1): CPU display on the O29 CPU stand-in; 8K photo pan fit/100, hover, brush; transparent doc pan fit/100
+set -u
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+COPY=$1; L=$2; RT=$3; FL=${4:-0}
+M=/Volumes/dopame/offload/m380
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o29-cpu-raster-pan
+O=$M/runs/$L
+out=$(RUST_LOG=acde=info,perf::raster=debug $M/bin/ses.sh "$COPY" "$L" $RT '?cpu&perf')
+S=$(echo "$out" | awk '{print $2}')
+case $RT in
+  cpu) export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o29-cf14699-bc63643 ;;
+  base) export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o29-689549d-ea27bf1 ;;
+esac
+export ACDEV_CLI=$T/bin/acdev ACDE_RENDER=cpu ACDEV_SESSION=$S
+CLI=$ACDEV_CLI
+PID=$(pgrep -P "$S" -f "app dopame-ps-m380" | head -1)
+W="nice -n 5 bun $M/bin/os-workloads.ts"
+ev() { "$CLI" eval --session "$S" dopame-ps-m380 "$1"; }
+probe() { ev "$(cat $M/bin/probe.js)" > /dev/null; }
+stats() { echo "$1 $(ev "$(cat $M/bin/stats.js)")" >> "$O/summary.txt"; }
+key() { "$CLI" input --session "$S" dopame-ps-m380 "[{\"type\":\"keydown\",\"key\":\"Meta\"},{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"Meta\"}]" > /dev/null; }
+tool() { "$CLI" input --session "$S" dopame-ps-m380 "[{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"}]" > /dev/null; }
+mark() { wc -l < "$O/dev.log"; }
+cut() { sed -n "$(($1 + 1)),\$p" "$O/dev.log" | grep 'cpu pages' > "$O/raster-$2.log"; echo "load-$2 $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"; }
+{ echo "copy $COPY runtime $ACDEV_RUNTIME ACDE_RENDER=cpu"; echo "session $S pid $PID"; echo "load-start $(uptime | sed 's/.*averages: //')"; } > "$O/summary.txt"
+$W open --file "$T/img/photo-8k-1.jpg" >> "$O/summary.txt" 2>&1
+sleep 10
+tool b; sleep 1
+snap() { key $1; sleep 5; ev "(() => { const c = document.querySelector('.viewport-canvas'); return c.width + 'x' + c.height + ' ' + c.toDataURL() })()" > "$O/snap-$2.txt" 2>&1; }
+snap 0 fit; snap 1 100
+probe; probe
+for z in fit 100; do
+  key $( [ $z = fit ] && echo 0 || echo 1 ); sleep 4
+  probe; a=$(mark)
+  $W panonly --zoom $z 2>&1 | grep -v '^\[o21\]' | sed "s/^/pan-$z /" >> "$O/summary.txt"
+  cut $a pan-$z; stats pan-$z
+  "$CLI" shot --session "$S" dopame-ps-m380 -o "$O/pan-$z.png" > /dev/null 2>&1
+  if [ "$FL" = 1 ]; then
+    sleep 2
+    (sleep 1.5; sample "$PID" 12 1 -mayDie -file "$O/flame-$z.sample.txt" > /dev/null 2>&1; python3 "$T/bin/sample2folded.py" "$O/flame-$z.sample.txt" "$O/flame-$z.full.folded"; python3 "$T/bin/busyflame.py" "$O/flame-$z.full.folded" "$O/busy-$z.folded"; rm -f "$O/flame-$z.sample.txt") &
+    F=$!
+    $W panonly --zoom $z --rounds 3 2>&1 | grep -v '^\[o21\]' | sed "s/^/pan-$z-flame /" >> "$O/summary.txt"
+    wait $F
+  fi
+done
+key 1; sleep 3
+probe; a=$(mark)
+nice -n 5 bun $M/bin/hover.ts 12 >> "$O/summary.txt" 2>&1
+cut $a hover; stats hover
+probe; a=$(mark)
+$W pointer --runs 6 --points 120 --wait 16 --gap 800 2>&1 | grep -v '^\[o21\]' | tail -1 | sed 's/^/brush /' >> "$O/summary.txt"
+sleep 2
+cut $a brush; stats brush
+"$CLI" shot --session "$S" dopame-ps-m380 -o "$O/brush.png" > /dev/null 2>&1
+$W open --file "$M/img/transparent-3000x2000.png" >> "$O/summary.txt" 2>&1
+sleep 6
+snap 0 tfit; snap 1 t100
+for z in fit 100; do
+  key $( [ $z = fit ] && echo 0 || echo 1 ); sleep 4
+  probe; a=$(mark)
+  $W panonly --zoom $z 2>&1 | grep -v '^\[o21\]' | sed "s/^/tpan-$z /" >> "$O/summary.txt"
+  cut $a tpan-$z; stats tpan-$z
+  "$CLI" shot --session "$S" dopame-ps-m380 -o "$O/tpan-$z.png" > /dev/null 2>&1
+done
+echo "load-end $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"
+kill "$S" 2>/dev/null; kill "$(cat "$O/dev.pid")" 2>/dev/null
+sleep 3
+
+== bin/ses.sh
+#!/bin/sh
+# ses.sh COPY LABEL RT(o22|cpu|base) QUERY: start acdev dev on a copy, load QUERY, print session pid
+set -u
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+COPY=$1; L=$2; RT=$3; Q=$4
+M=/Volumes/dopame/offload/m380
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o29-cpu-raster-pan
+O=$M/runs/$L; rm -rf "$O"; mkdir -p "$O"
+case $RT in
+  o22) export ACDEV_CLI=/Volumes/dopame/dopame/build/acdev-o22 ;;
+  cpu) export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o29-cf14699-bc63643 ACDEV_CLI=$T/bin/acdev ACDE_RENDER=cpu ;;
+  base) export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o29-689549d-ea27bf1 ACDEV_CLI=$T/bin/acdev ACDE_RENDER=cpu ;;
+esac
+CLI=$ACDEV_CLI
+cd "$M/$COPY" || exit 1
+RUST_LOG=${RUST_LOG:-acde=info} nohup "$CLI" dev --verbose --out "$O/out" > "$O/dev.log" 2>&1 &
+echo $! > "$O/dev.pid"
+S=""
+for i in $(seq 1 120); do
+  sleep 1
+  S=$(sed -n 's/.*listening on .*\/\([0-9]*\)\.sock.*/\1/p' "$O/dev.log" | head -1)
+  [ -n "$S" ] && break
+done
+echo "$S" > "$O/session"
+echo "$CLI" > "$O/cli"
+sleep 6
+for i in 1 2 3 4 5; do
+  sleep 4
+  "$CLI" eval --session "$S" dopame-ps-m380 "(location.search='$Q', 1)" > /dev/null
+  sleep 8
+  "$CLI" eval --session "$S" dopame-ps-m380 "location.href" | grep -q "${Q#?}" && break
+done
+echo "session $S dev $(cat $O/dev.pid)"
+
+== bin/tab.py
+# tab.py RUN...: page raster ms (largest page size) p50/p95 and probe stats per workload
+import json, re, sys, os
+def q(v, p): return v[min(len(v) - 1, int(p * len(v)))] if v else float('nan')
+for run in sys.argv[1:]:
+    summ = open(f'{run}/summary.txt').read()
+    for wl in ['pan-fit', 'pan-100', 'hover', 'brush', 'tpan-fit', 'tpan-100']:
+        p = f'{run}/raster-{wl}.log'
+        if not os.path.exists(p): continue
+        sizes = {}
+        for l in open(p):
+            m = re.search(r'cpu pages (\d+)x(\d+) .*ms=([\d.]+)', l)
+            if m: sizes.setdefault((int(m[1]), int(m[2])), []).append(float(m[3]))
+        big = max(sizes, key=lambda k: k[0] * k[1]) if sizes else None
+        v = sorted(sizes.get(big, []))
+        st = re.search(rf'^{wl} (".*")$', summ, re.M)
+        s = json.loads(json.loads(st[1])) if st else {}
+        tot = sum(sum(x) for x in sizes.values())
+        lo = q(v, .05) if v else 0
+        fast = [x for x in v if x <= 2 * lo]
+        calls = s.get('calls', {})
+        vc = {k.split('.')[1]: n for k, n in calls.items() if k.startswith('viewport-canvas.')}
+        other = {k: n for k, n in calls.items() if k.startswith('other.')}
+        ld = re.search(rf'load-{wl} (\S+)', summ)
+        print(f'{os.path.basename(run):10s} {wl:9s} load {ld[1] if ld else "?":5s} raster {big} n {len(v):4d} p50 {q(v,.5):6.2f} p95 {q(v,.95):6.2f} fast(<=2xp5) n {len(fast)} p50 {q(fast,.5):6.2f} | all-sizes sum {tot:7.0f} ms n {sum(len(x) for x in sizes.values())} | rAF p50 {s.get("p50")} p95 {s.get("p95")} viewFrames {s.get("viewFrames")} calls/frame {s.get("viewCallsPerFrame")} {vc} {other}')
+
+== bin/snapab.sh
+#!/bin/sh
+# snapab.sh COPY LABEL RT: canvas snapshots (toDataURL) of the CPU display at fixed zooms, 4K photo and the transparent document
+set -u
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+COPY=$1; L=$2; RT=$3
+M=/Volumes/dopame/offload/m380
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o29-cpu-raster-pan
+O=$M/runs/$L
+out=$($M/bin/ses.sh "$COPY" "$L" $RT '?cpu')
+S=$(echo "$out" | awk '{print $2}')
+case $RT in
+  cpu) export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o29-cf14699-bc63643 ACDEV_CLI=$T/bin/acdev ACDE_RENDER=cpu ;;
+  o22) export ACDEV_CLI=/Volumes/dopame/dopame/build/acdev-o22 ;;
+esac
+export ACDEV_SESSION=$S
+ev() { "$ACDEV_CLI" eval --session "$S" dopame-ps-m380 "$1"; }
+for img in /Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas/img/lighthouse-4k.jpg $M/img/transparent-3000x2000.png; do
+  n=$(basename $img | cut -c1-5)
+  bun $M/bin/os-workloads.ts open --file $img > /dev/null 2>&1; sleep 8
+  for z in 23.33 33.33 66.67 100 133.33 300; do
+    bun $M/bin/drv.ts field 'input.zoom-field' $z > /dev/null; ev '(document.activeElement?.blur(), 1)' > /dev/null
+    "$ACDEV_CLI" input --session "$S" dopame-ps-m380 '[{"type":"move","x":1430,"y":805}]' > /dev/null
+    sleep 4
+    ev "(() => { const c = document.querySelector('.viewport-canvas'); return c.width + 'x' + c.height + ' ' + c.toDataURL() })()" > "$O/snap-$n-$z.txt" 2>&1
+  done
+done
+"$ACDEV_CLI" input --session "$S" dopame-ps-m380 '[{"type":"keydown","key":"Meta"},{"type":"keydown","key":"0"},{"type":"keyup","key":"0"},{"type":"keyup","key":"Meta"},{"type":"keydown","key":"m"},{"type":"keyup","key":"m"}]' > /dev/null; sleep 2
+"$ACDEV_CLI" input --session "$S" dopame-ps-m380 '[{"type":"move","x":300,"y":250},{"type":"down","x":300,"y":250,"button":"left"},{"type":"move","x":500,"y":400},{"type":"move","x":700,"y":550},{"type":"up","x":700,"y":550,"button":"left"},{"type":"keydown","key":"b"},{"type":"keyup","key":"b"}]' > /dev/null; sleep 2
+"$ACDEV_CLI" input --session "$S" dopame-ps-m380 '[{"type":"move","x":650,"y":420},{"type":"move","x":660,"y":430}]' > /dev/null; sleep 3
+"$ACDEV_CLI" shot --session "$S" dopame-ps-m380 -o "$O/marks.png" > /dev/null 2>&1
+kill "$S" 2>/dev/null; kill "$(cat "$O/dev.pid")" 2>/dev/null
+
+== bin/snapcmp.py
+# snapcmp.py A.txt B.txt: decode two canvas data URLs; if sizes differ, compare the common area at the best vertical/horizontal shift within 4 px
+import base64, io, json, sys
+import numpy as np
+from PIL import Image
+def load(p):
+    t = open(p).read().strip()
+    if t.startswith('"'): t = json.loads(t)
+    size, url = t.split(' ', 1)
+    return np.asarray(Image.open(io.BytesIO(base64.b64decode(url.split(',', 1)[1]))).convert('RGBA')).astype(np.int16)
+a, b = load(sys.argv[1]), load(sys.argv[2])
+h, w = min(a.shape[0], b.shape[0]), min(a.shape[1], b.shape[1])
+best = None
+for dy in range(-4, 5):
+    for dx in range(-4, 5):
+        aa = a[8:h - 8, 8:w - 8]
+        bb = b[8 + dy:h - 8 + dy, 8 + dx:w - 8 + dx]
+        d = np.abs(aa - bb).max(axis=2)
+        k = (d > 0).sum()
+        if best is None or k < best[0]: best = (k, dx, dy, d)
+k, dx, dy, d = best
+ys, xs = np.nonzero(d)
+print(f'{a.shape[1]}x{a.shape[0]} vs {b.shape[1]}x{b.shape[0]} shift {dx},{dy}: {k} of {d.size} px differ, max {d.max()}, >1 {(d > 1).sum()}, >8 {(d > 8).sum()}' + (f', bbox x {xs.min()}-{xs.max()} y {ys.min()}-{ys.max()}' if k else ''))
+if len(sys.argv) > 3: Image.fromarray(np.clip(d * 16, 0, 255).astype(np.uint8)).save(sys.argv[3])
+
+== bin/probe.js
+(() => {
+  const w = window
+  if (w.__m373) { w.__m373.reset(); return 'reset' }
+  const st = { frames: [], calls: {}, drawn: {}, per: [], area: [], reset: null }
+  let cur = {}
+  let area = 0
+  let armed = false
+  const P = CanvasRenderingContext2D.prototype
+  st.created = 0
+  const ce = Document.prototype.createElement
+  Document.prototype.createElement = function (n, ...a) { if (String(n).toLowerCase() === 'canvas') st.created++; return ce.call(this, n, ...a) }
+  const isView = (c) => c.canvas.className === 'viewport-canvas'
+  const clip = P.clip
+  P.clip = function (...a) { if (isView(this)) armed = true; return clip.apply(this, a) }
+  const clear = P.clearRect
+  P.clearRect = function (...a) { if (isView(this) && a[2] >= this.canvas.width && a[3] >= this.canvas.height) armed = true; return clear.apply(this, a) }
+  const fillRect = P.fillRect
+  P.fillRect = function (...a) { if (isView(this) && armed) { area += Math.max(0, a[2]) * Math.max(0, a[3]) / (this.canvas.width * this.canvas.height); armed = false } return fillRect.apply(this, a) }
+  for (const m of ['drawImage', 'fillRect', 'clearRect', 'fill', 'stroke', 'putImageData', 'getImageData', 'clip']) {
+    const orig = P[m]
+    P[m] = function (...a) {
+      const k = (this.canvas.className || 'other') + '.' + m
+      cur[k] = (cur[k] || 0) + 1
+      return orig.apply(this, a)
+    }
+  }
+  const tick = (t) => {
+    st.frames.push(+t.toFixed(2))
+    let n = 0
+    for (const k in cur) {
+      st.calls[k] = (st.calls[k] || 0) + cur[k]
+      if (k.startsWith('viewport-canvas.')) n += cur[k]
+    }
+    for (const c of new Set(Object.keys(cur).map((k) => k.split('.')[0]))) st.drawn[c] = (st.drawn[c] || 0) + 1
+    st.per.push(n)
+    st.area.push(area)
+    area = 0
+    cur = {}
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+  st.reset = () => { st.created = 0; st.frames = []; st.calls = {}; st.drawn = {}; st.per = []; st.area = [] }
+  w.__m373 = st
+  return 'installed'
+})()
+
+
+== bin/stats.js
+(() => {
+  const st = window.__m373
+  if (!st) return 'no probe'
+  const f = st.frames
+  const iv = []
+  for (let i = 1; i < f.length; i++) iv.push(f[i] - f[i - 1])
+  iv.sort((a, b) => a - b)
+  const q = (p) => (iv.length ? iv[Math.min(iv.length - 1, Math.floor(p * iv.length))].toFixed(1) : '-')
+  const painted = st.per.filter((n) => n > 0)
+  const mean = painted.length ? (painted.reduce((a, b) => a + b, 0) / painted.length).toFixed(1) : '0'
+  return JSON.stringify({ frames: f.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), viewFrames: painted.length, viewCallsPerFrame: mean, drawn: st.drawn, calls: st.calls, created: st.created })
+})()
+
+== bin/hover.ts
+import { spawnSync } from 'node:child_process'
+
+const CLI = process.env.ACDEV_CLI!
+const S = process.env.ACDEV_SESSION!
+const seconds = Number(process.argv[2] ?? '10')
+const run = (...a: string[]): string => {
+  const r = spawnSync(CLI, a, { encoding: 'utf8', maxBuffer: 64 << 20 })
+  if (r.status !== 0) throw new Error(r.stderr)
+  return r.stdout
+}
+const box = JSON.parse(run('eval', '--session', S, 'dopame-ps-m380', `(() => { const r = document.querySelector('.viewport-canvas').getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)) as number[]
+const [x, y, w, h] = box as [number, number, number, number]
+const end = Date.now() + seconds * 1000
+let phase = 0
+while (Date.now() < end) {
+  const ev: unknown[] = []
+  for (let i = 0; i < 200; i++) {
+    const t = i / 200
+    ev.push({ type: 'move', x: Math.round(x + w * (0.3 + 0.4 * t)), y: Math.round(y + h * (0.5 + 0.3 * Math.sin(t * Math.PI * 2 + phase))) })
+    ev.push({ type: 'wait', ms: 16 })
+  }
+  run('input', '--session', S, 'dopame-ps-m380', JSON.stringify(ev))
+  phase += 0.9
+}
+console.log(`hover ${seconds}s box ${box.join(',')}`)
+
+
+(grid.ts, cmp.py, drv.ts: as in 2026-12-01_m373-display.txt with the app id dopame-ps-m380 and this os-workloads.ts copy; os-workloads.ts = os/topics/o29-cpu-raster-pan/bin/os-workloads.ts with WEB from env)
+
+== e2e/parity.ts (acdev-o22, branch copy, WEB patched to dopame-ps-m380 in the copy)
+parity: budget default = 4096 MiB
+parity: budget 16 = 16 MiB
+parity: PASS 44 runs (11 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 132 checks (60 cached) maxDiff 0; results in /Volumes/dopame/offload/m380/runs/parity/out
+exit 0
