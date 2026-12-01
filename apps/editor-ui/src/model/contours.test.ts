@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { CONTOUR_PRESETS, LINEAR_CONTOUR, contourAt, movePoint, removePoint, toggleCorner, withPoint } from './contours.ts'
+import { isEffectChannel, parseEffectId } from './layerTree.ts'
 
 describe('contours', () => {
   test('presets pass through their points and stay in range', () => {
@@ -33,5 +34,16 @@ describe('contours', () => {
     assert.equal(c.points[1]!.length, 3)
     assert.equal(removePoint(c, 0).points.length, 3)
     assert.equal(removePoint(c, 1).points.length, 2)
+  })
+})
+
+describe('effect channels', () => {
+  test('instance channels parse, first overlays stay with the layer', () => {
+    assert.equal(isEffectChannel('shadow~2'), true)
+    assert.equal(isEffectChannel('color_overlay~4'), true)
+    assert.equal(isEffectChannel('color_overlay'), false)
+    assert.equal(isEffectChannel('gradient_overlay'), false)
+    assert.equal(isEffectChannel('shadow~x'), false)
+    assert.deepEqual(parseEffectId('L7::stroke~3'), { layer: 'L7', channel: 'stroke~3' })
   })
 })

@@ -63,13 +63,15 @@ const maskFlag = (n: LayerNode): 0 | 1 | 2 | 3 => {
   return pixel !== true && vector !== true ? 3 : 1
 }
 
-const EFFECT_CHANNELS: readonly string[] = ['shadow', 'stroke', 'glow', 'inner', 'inner_glow', 'satin', 'pattern_overlay', 'bevel_highlight', 'bevel_shadow', 'color_overlay', 'gradient_overlay']
+const EFFECT_CHANNELS: readonly string[] = ['shadow', 'stroke', 'glow', 'inner', 'inner_glow', 'satin', 'pattern_overlay', 'bevel_highlight', 'bevel_shadow']
+const INSTANCE_ONLY: readonly string[] = ['color_overlay', 'gradient_overlay']
 
 const channelBase = (c: string): string => (/^[a-z_]+~\d{1,2}$/.test(c) ? c.slice(0, c.indexOf('~')) : c)
 
 const MULTI_CHANNEL: Readonly<Record<MultiKind, BaseChannel>> = { drop_shadow: 'shadow', inner_shadow: 'inner', stroke: 'stroke', color_overlay: 'color_overlay', gradient_overlay: 'gradient_overlay' }
 
-export const isEffectChannel = (c: string | undefined): c is EffectChannel => c !== undefined && EFFECT_CHANNELS.includes(channelBase(c))
+export const isEffectChannel = (c: string | undefined): c is EffectChannel =>
+  c !== undefined && (EFFECT_CHANNELS.includes(channelBase(c)) || (c !== channelBase(c) && INSTANCE_ONLY.includes(channelBase(c))))
 
 export const effectId = (id: string, channel: EffectChannel): string => `${id}::${channel}`
 
