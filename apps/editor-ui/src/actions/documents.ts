@@ -3,7 +3,7 @@ import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
 import { op, type OpArgs } from '../model/ops.ts'
-import { exportImage } from './files.ts'
+import { savePsd } from './files.ts'
 import { adopt, adoptWhenReady } from './view.ts'
 import { notify } from '../state/notify.ts'
 
@@ -100,7 +100,7 @@ export function saveDocument(): Promise<void> {
   const child = store.doc
   if (!child) return Promise.resolve()
   const link = child.smartLink
-  if (!link) return Promise.resolve(void exportImage('psd'))
+  if (!link) return savePsd('save')
   const parent = store.state.docs.find((d) => d.id === link.parent)
   if (!parent || !parent.layers.some((n) => n.id === link.layer && n.kind === 'smart')) {
     notify('refusal', 'The smart object this document came from is no longer open.')
@@ -113,6 +113,10 @@ export function saveDocument(): Promise<void> {
     child.markSaved()
     store.set({ status: `Updated ${parent.snapshot.name}` })
   }) as Promise<void>
+}
+
+export function saveDocumentAs(): Promise<void> {
+  return savePsd('saveAs')
 }
 
 export function setFileInfo(info: OpArgs['document.info.set']['info']): void {

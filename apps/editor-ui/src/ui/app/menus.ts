@@ -130,7 +130,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Close', keys: '⌘W', run: () => actions.closeDocument(), disabled: !hasDoc },
         { label: 'Close All', keys: '⌥⌘W', run: actions.closeAll, disabled: !hasDoc },
         { label: 'Save', keys: '⌘S', run: () => void actions.saveDocument(), disabled: !hasDoc },
-        { label: 'Save As…', keys: '⇧⌘S', run: () => void actions.exportImage('psd'), disabled: !hasDoc },
+        { label: 'Save As…', keys: '⇧⌘S', run: () => void actions.saveDocumentAs(), disabled: !hasDoc },
         { label: 'File Info…', keys: '⌥⇧⌘I', run: () => store.set({ dialog: 'fileInfo' }), disabled: !hasDoc },
         { label: 'Save a Copy…', keys: '⌥⌘S', run: () => store.set({ dialog: 'saveCopy' }), disabled: !hasDoc },
         { label: 'Revert', keys: 'F12', run: actions.revert, disabled: !hasDoc || !store.doc?.historyCursor },

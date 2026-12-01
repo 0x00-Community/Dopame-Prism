@@ -15,6 +15,7 @@ import { buildTransaction } from './transaction.ts'
 import { Disposer } from '../platform/dispose.ts'
 import { type PageData, pageBytes, type TileReply, tileData } from '../model/tileReply.ts'
 import type { HistoryMemory, HistorySourceRef } from '../model/memory.ts'
+import type { DocSource } from '../model/saveTarget.ts'
 
 interface TileRead {
   readonly rect: Rect
@@ -190,6 +191,8 @@ export class DocumentSession {
 
   smartLink: { readonly parent: string; readonly layer: string } | null = null
 
+  source: (DocSource & { readonly handle: FileSystemFileHandle }) | null = null
+
   #savedAt: string | null = null
 
   #stepKey(): string {
@@ -200,8 +203,12 @@ export class DocumentSession {
     return this.#savedAt !== null && this.#savedAt !== this.#stepKey()
   }
 
-  markSaved(): void {
-    this.#savedAt = this.#stepKey()
+  savePoint(): string {
+    return this.#stepKey()
+  }
+
+  markSaved(at = this.#stepKey()): void {
+    this.#savedAt = at
     this.changed()
   }
 

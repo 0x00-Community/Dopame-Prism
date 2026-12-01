@@ -11,7 +11,8 @@ import { guarded } from './internal.ts'
 import { adopt } from './view.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { EXTENSION, fileSafe, stripImageExtension } from '../formats/fileNames.ts'
-import { pickFile, pickFolder, pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
+import { mayWrite, pickFile, pickFileHandle, pickFolder, pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
+import { retryAfterFailure, saveTarget, sourceFormat, type SaveTarget } from '../model/saveTarget.ts'
 import { notify } from '../state/notify.ts'
 
 const IMAGE_TYPES = [
@@ -61,10 +62,14 @@ export async function rasterizeSvg(file: File): Promise<File> {
   }
 }
 
+function isSvg(file: File): boolean {
+  return /\.svg$/i.test(file.name) || file.type === 'image/svg+xml'
+}
+
 async function pickImage(): Promise<File | null> {
   const file = await pickFile(IMAGE_TYPES)
   if (!file) return null
-  return /\.svg$/i.test(file.name) || file.type === 'image/svg+xml' ? await rasterizeSvg(file) : file
+  return isSvg(file) ? await rasterizeSvg(file) : file
 }
 
 function mib(bytes: number): string {
@@ -77,8 +82,9 @@ function progress(verb: string, name: string): (done: number, total: number) => 
 
 export function openImage(): Promise<void> {
   return guarded(async () => {
-    const file = await pickImage()
-    if (!file) return
+    const picked = await pickFileHandle(IMAGE_TYPES)
+    if (!picked) return
+    const file = isSvg(picked.file) ? await rasterizeSvg(picked.file) : picked.file
     store.set({ status: `Reading ${file.name}…` })
     const asset = await uploadFile(file, progress('Reading', file.name))
     try {
@@ -98,6 +104,7 @@ export function openImage(): Promise<void> {
       }
       store.set({ status: `Decoding ${file.name}…` })
       const { session, report, profile } = await DocumentSession.openAsset(displayFactory(), stripImageExtension(file.name), asset, policy)
+      session.source = { name: picked.file.name, format: sourceFormat(picked.file.name), handle: picked.handle }
       adopt(session)
       showSvgNote()
       if (profile?.action === 'ignored') store.set({ status: `Embedded profile ignored: ${profile.reason ?? 'unsupported'}` })
@@ -148,6 +155,50 @@ export function exportImage(format: ExportFormat): Promise<void> {
     } finally {
       releaseAsset(asset)
     }
+  }) as Promise<void>
+}
+
+async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Promise<void> {
+  store.set({ status: `Encoding ${handle.name}…` })
+  const at = doc.savePoint()
+  const asset = await doc.exportAsset('psd')
+  try {
+    await saveAsset(handle, asset, progress('Writing', handle.name))
+    doc.source = { name: handle.name, format: 'psd', handle }
+    doc.markSaved(at)
+    notify('info', `Saved ${handle.name} (${mib(asset.size)})`)
+    showCompat(handle.name, 'save', asset.export_report)
+  } finally {
+    releaseAsset(asset)
+  }
+}
+
+function reasonOf(error: unknown): string {
+  const e = error as { name?: string; message?: string } | null
+  return e?.message || e?.name || String(error)
+}
+
+export function savePsd(command: 'save' | 'saveAs'): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const source = doc.source
+    const writable = command === 'save' && source?.format === 'psd' ? await mayWrite(source.handle) : false
+    let target: SaveTarget = saveTarget({ command, docName: doc.snapshot.name, smartChild: false, source, writable })
+    if (target.kind === 'inPlace' && source) {
+      console.info(`[save] in place ${source.name}`)
+      try {
+        return await writePsd(doc, source.handle)
+      } catch (error) {
+        target = retryAfterFailure(source, reasonOf(error))
+      }
+    }
+    if (target.kind !== 'ask') return
+    console.info(`[save] ask ${target.suggestedName}${target.reason ? `: ${target.reason}` : ''}`)
+    if (target.reason) notify('info', target.reason)
+    const handle = await pickSaveHandle(target.suggestedName, [EXPORT_TYPES.psd], source?.handle)
+    if (!handle) return
+    await writePsd(doc, handle)
   }) as Promise<void>
 }
 
