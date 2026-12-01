@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:editor:native-control:1",
+  "title": "Native RPC envelope v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol_version",
+    "request_id",
+    "method",
+    "payload"
+  ],
+  "properties": {
+    "protocol_version": {
+      "const": "1.0"
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "method": {
+      "enum": [
+        "session.handshake",
+        "document.snapshot",
+        "document.query",
+        "edit.validate",
+        "edit.preview",
+        "edit.commit",
+        "edit.undo",
+        "job.cancel",
+        "tile.request",
+        "capabilities.list"
+      ]
+    },
+    "payload": {
+      "type": "object"
+    },
+    "deadline_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "trace_id": {
+      "type": "string"
+    }
+  }
+}
