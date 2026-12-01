@@ -5,6 +5,7 @@ import { useApp, useDoc } from '../../state/store.ts'
 import { rulerColors, type RulerColors } from '../../platform/prefs.ts'
 import { dragSession } from '../widgets/drag.ts'
 import { trackGuide } from '../viewport/gestures/guide.ts'
+import { NOTHING_DRAWN, rulerKeys, rulerStale } from './rulerRedraw.ts'
 
 export const RULER = 16
 
@@ -21,22 +22,21 @@ function labelWidth(ctx: CanvasRenderingContext2D, label: string): number {
 }
 
 function draw(
-  canvas: HTMLCanvasElement | null,
+  canvas: HTMLCanvasElement,
   horizontal: boolean,
   length: number,
   zoom: number,
   pan: number,
   mirror: number | null,
   colors: RulerColors,
-): void {
-  if (!canvas) return
+): boolean {
   const dpr = viewport.dpr
   const w = Math.max(1, Math.round((horizontal ? length : RULER) * dpr))
   const h = Math.max(1, Math.round((horizontal ? RULER : length) * dpr))
   if (canvas.width !== w) canvas.width = w
   if (canvas.height !== h) canvas.height = h
   const ctx = canvas.getContext('2d')
-  if (!ctx) return
+  if (!ctx) return false
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.fillStyle = colors.ground
   ctx.fillRect(0, 0, horizontal ? length : RULER, horizontal ? RULER : length)
@@ -78,6 +78,7 @@ function draw(
   ctx.fillStyle = colors.edge
   if (horizontal) ctx.fillRect(0, RULER - 1, length, 1)
   else ctx.fillRect(RULER - 1, 0, 1, length)
+  return true
 }
 
 export function Rulers({ point }: { point: { x: number; y: number } | null }) {
@@ -85,21 +86,20 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
   const theme = useApp((s) => s.prefs.theme)
   const top = useRef<HTMLCanvasElement>(null)
   const left = useRef<HTMLCanvasElement>(null)
-  const drawn = useRef({ top: '', left: '' })
+  const drawn = useRef({ top: NOTHING_DRAWN, left: NOTHING_DRAWN })
   useEffect(() => {
     if (!doc) return
-    const { zoom, panX, panY } = doc.view
     const dpr = viewport.dpr
     const mirror = doc.view.flip ? Math.round(viewport.width * dpr) / dpr : null
-    const keyTop = `${viewport.width}|${zoom}|${panX}|${dpr}|${mirror}|${theme}`
-    const keyLeft = `${viewport.height}|${zoom}|${panY}|${dpr}|${theme}`
-    if (drawn.current.top !== keyTop || top.current?.width === 0) {
-      draw(top.current, true, viewport.width, zoom, panX, mirror, rulerColors(theme))
-      drawn.current.top = keyTop
+    const keys = rulerKeys(viewport.width, viewport.height, doc.view, dpr, mirror, theme)
+    const { zoom, panX, panY } = doc.view
+    const t = top.current
+    if (t && rulerStale(drawn.current.top, t, keys.top) && draw(t, true, viewport.width, zoom, panX, mirror, rulerColors(theme))) {
+      drawn.current.top = { canvas: t, key: keys.top }
     }
-    if (drawn.current.left !== keyLeft || left.current?.width === 0) {
-      draw(left.current, false, viewport.height, zoom, panY, null, rulerColors(theme))
-      drawn.current.left = keyLeft
+    const l = left.current
+    if (l && rulerStale(drawn.current.left, l, keys.left) && draw(l, false, viewport.height, zoom, panY, null, rulerColors(theme))) {
+      drawn.current.left = { canvas: l, key: keys.left }
     }
   })
   if (!doc) return null

@@ -302,7 +302,7 @@ Photoshop 的 Interface ▸ Color Theme 四档（photocraft 研究 01 §P2-2）�
 来源：四个面板色和 Medium Gray 的画布底色 `#282828` 取自研究 01（PhotoCraft 对 PS 2026 的实测）；其余令牌（字段、选中行、文字层级、浅色主题的画布底色）是按同样的明暗关系推出来的，没有对照 PS 实测，只保证对比度。
 
 - **画布底色**：首选项里的 pasteboard 为 Default 时 `pasteboardOf` 取当前主题的底色（PS 同样），选了 Black / Dark Gray / Custom 等则不随主题变。
-- **标尺**：标尺是 `<canvas>`，颜色来自 `THEMES[].ruler`（`rulerColors`），主题变了按新颜色重画一次。
+- **标尺**：标尺是 `<canvas>`，颜色来自 `THEMES[].ruler`（`rulerColors`），主题变了按新颜色重画一次。两条刻度画布只在需要时重画（里程碑 364 起，光标位置是另一个 1 px 元素）：`ui/overlays/rulerRedraw.ts` 的 `rulerKeys` 把视口宽 / 高、缩放、平移、dpr、水平翻转和主题拼成每条标尺的键，`rulerStale` 在键变了**或画布元素换了**时为真，画完记下 `{ canvas, key }`。没有文档时 `Rulers` 不渲染画布，新文档会挂上两张新画布（HTML 默认 300 × 150、什么都没画）；里程碑 379 之前只比较键（外加“画布宽为 0”，而新画布宽是 300），关掉全部文档再新建同样大小的文档时视图键不变，两条标尺一直是空的，直到视图变化。切换文档标签不换画布，视图不同时键不同，相同时画布上已是同样的刻度。
 - **快捷键**：⇧F1 变暗、⇧F2 变亮（`actions/appearance.ts` `stepInterfaceTheme`），两端不循环。
 - **首选项**：Edit ▸ Preferences ▸ Interface 的四个色块点下立即换主题（不等 OK），Cancel 换回；画布底色和标尺在 OK 后才跟上，因为它们读的是 store 里的首选项。
 
