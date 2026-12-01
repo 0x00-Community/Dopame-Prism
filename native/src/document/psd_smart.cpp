@@ -204,7 +204,8 @@ std::optional<Raster> decode_nested(const std::uint8_t *data, std::size_t size, 
   }
   PsdDocument psd;
   std::string error;
-  if (!read_psd(data, size, psd, error, pool) || psd.width > kMaxCanvas || psd.height > kMaxCanvas) {
+  if (!read_psd(data, size, psd, error, pool, PsdPixels::Streamed) || psd.width > kMaxCanvas ||
+      psd.height > kMaxCanvas) {
     return std::nullopt;
   }
   DocState state;
@@ -215,6 +216,9 @@ std::optional<Raster> decode_nested(const std::uint8_t *data, std::size_t size, 
   ++nesting;
   try {
     import_psd(psd, state, ids, clock, pool);
+  } catch (const PsdDecodeError &) {
+    --nesting;
+    return std::nullopt;
   } catch (...) {
     --nesting;
     throw;

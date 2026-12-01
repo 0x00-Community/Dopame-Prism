@@ -320,7 +320,7 @@ StagedOpen Kernel::stage_open_asset(const Json &payload) {
     }
     PsdDocument psd;
     std::string error;
-    if (!read_psd(file.data(), file.size(), psd, error, pool_)) {
+    if (!read_psd(file.data(), file.size(), psd, error, pool_, PsdPixels::Streamed)) {
       fail(StatusCode::InvalidArgument, error);
     }
     auto doc = new_document(get_string_or(payload, "name", ""), psd.width, psd.height);

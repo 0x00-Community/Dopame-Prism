@@ -48,6 +48,12 @@ bool psd_record_block(const std::string &key);
 bool psd_kept_resource(std::uint16_t id);
 bool psd_kept_global(const std::string &key);
 
+struct PsdChannelData {
+  int id = 0;
+  std::size_t offset = 0;
+  std::uint64_t length = 0;
+};
+
 struct PsdLayer {
   std::string name;
   IRect rect;
@@ -69,7 +75,24 @@ struct PsdLayer {
   PsdMaskParams mask_params;
   std::vector<std::string> blocks;
   std::vector<PsdBlock> kept;
+  std::vector<PsdChannelData> channels;
 };
+
+struct PsdComposite {
+  bool present = false;
+  int compression = 0;
+  int width = 0;
+  int depth = 8;
+  int mode = 3;
+  int lanes = 3;
+  int used = 0;
+  bool low = false;
+  std::size_t counts = 0;
+  std::vector<std::size_t> starts;
+  std::vector<std::size_t> lengths;
+};
+
+enum class PsdPixels : std::uint8_t { Buffers, Streamed };
 
 struct PsdResource {
   std::uint16_t id = 0;
@@ -98,10 +121,19 @@ struct PsdDocument {
   std::vector<std::array<std::uint8_t, 3>> palette;
   int palette_count = 0;
   int transparent_index = -1;
+  PsdPixels pixels = PsdPixels::Buffers;
+  const std::uint8_t *source = nullptr;
+  std::size_t source_size = 0;
+  PsdComposite composite;
 };
 
 std::vector<std::uint8_t> psd_icc(const std::uint8_t *data, std::size_t size);
-bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std::string &error, ThreadPool &pool);
+bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std::string &error, ThreadPool &pool,
+              PsdPixels pixels = PsdPixels::Buffers);
+bool psd_layer_rows(const PsdDocument &psd, const PsdLayer &layer, const RowSink &rgba, const RowSink *low,
+                    std::string &error, ThreadPool &pool);
+bool psd_composite_rows(const PsdDocument &psd, const RowSink &rgba, const RowSink *low, std::string &error,
+                        ThreadPool &pool);
 
 using PsdRows = std::function<void(int y, int rows, std::uint8_t *dst, std::size_t stride)>;
 

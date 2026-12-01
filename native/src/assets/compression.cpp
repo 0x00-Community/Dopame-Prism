@@ -103,9 +103,71 @@ bool inflate_exact(const std::uint8_t *src, std::size_t len, std::uint8_t *dst, 
   }
 }
 
+struct InflateReader::State {
+  InflateStream stream;
+  std::size_t in_left = 0;
+  bool ended = false;
+  bool failed = false;
+};
+
+InflateReader::InflateReader(const std::uint8_t *src, std::size_t len) : state_(std::make_unique<State>()) {
+  state_->stream.get().next_in = const_cast<Bytef *>(src);
+  state_->in_left = len;
+  state_->failed = !state_->stream.ok();
+}
+
+InflateReader::~InflateReader() = default;
+
+bool InflateReader::read(std::uint8_t *dst, std::size_t want) {
+  if (want == 0) {
+    return true;
+  }
+  State &s = *state_;
+  if (s.failed || s.ended) {
+    return false;
+  }
+  z_stream &zs = s.stream.get();
+  zs.next_out = dst;
+  zs.avail_out = 0;
+  std::size_t out_left = want;
+  constexpr std::size_t kStep = UINT_MAX;
+  for (;;) {
+    if (zs.avail_in == 0 && s.in_left > 0) {
+      zs.avail_in = static_cast<uInt>(std::min(s.in_left, kStep));
+      s.in_left -= zs.avail_in;
+    }
+    if (zs.avail_out == 0) {
+      if (out_left == 0) {
+        return true;
+      }
+      zs.avail_out = static_cast<uInt>(std::min(out_left, kStep));
+      out_left -= zs.avail_out;
+    }
+    const uInt in_before = zs.avail_in;
+    const uInt out_before = zs.avail_out;
+    const int rc = inflate(&zs, Z_NO_FLUSH);
+    if (rc == Z_STREAM_END) {
+      s.ended = true;
+      return zs.avail_out == 0 && out_left == 0;
+    }
+    if ((rc != Z_OK && rc != Z_BUF_ERROR) || (zs.avail_in == in_before && zs.avail_out == out_before)) {
+      s.failed = true;
+      return false;
+    }
+  }
+}
+
 #else
 
 bool inflate_exact(const std::uint8_t *, std::size_t, std::uint8_t *, std::size_t) { return false; }
+
+struct InflateReader::State {};
+
+InflateReader::InflateReader(const std::uint8_t *, std::size_t) {}
+
+InflateReader::~InflateReader() = default;
+
+bool InflateReader::read(std::uint8_t *, std::size_t want) { return want == 0; }
 
 #endif
 

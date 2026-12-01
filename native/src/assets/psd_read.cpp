@@ -4,12 +4,14 @@
 #include "editor/base/memory.hpp"
 #include "editor/base/off_canvas.hpp"
 #include "editor/base/status.hpp"
+#include "editor/base/tile_store.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include "psd_internal.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 
 namespace editor {
@@ -123,6 +125,200 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
     out[i] = static_cast<std::uint8_t>((v * 255u + 32767u) / 65535u);
   }
   return out;
+}
+
+struct ChannelPlan {
+  int compression = 0;
+  int h = 0;
+  std::size_t bpc = 1;
+  std::size_t row = 0;
+  const std::uint8_t *data = nullptr;
+  std::size_t avail = 0;
+  std::vector<std::size_t> rows;
+  std::unique_ptr<InflateReader> zip;
+  int next = 0;
+
+  bool empty() const { return row == 0 || h == 0; }
+};
+
+std::vector<std::size_t> rle_rows(const std::uint8_t *counts, bool wide, int h, std::size_t row, std::size_t avail) {
+  const std::size_t width = wide ? 4 : 2;
+  const std::size_t shortest = 2 * ((row + 127) / 128);
+  std::vector<std::size_t> rows(static_cast<std::size_t>(h) + 1);
+  std::size_t packed = 0;
+  for (int y = 0; y < h; ++y) {
+    const std::uint8_t *c = counts + static_cast<std::size_t>(y) * width;
+    const std::size_t n = wide ? static_cast<std::size_t>(load_be32(c)) : static_cast<std::size_t>(load_be16(c));
+    if (n < shortest || n > avail - packed) {
+      throw PsdError("PSD RLE channel is truncated");
+    }
+    rows[static_cast<std::size_t>(y)] = packed;
+    packed += n;
+  }
+  rows[static_cast<std::size_t>(h)] = packed;
+  return rows;
+}
+
+ChannelPlan plan_channel(const std::uint8_t *src, std::uint64_t len, int w, int h, int depth, bool wide) {
+  ChannelPlan plan;
+  plan.bpc = depth == 16 ? 2 : 1;
+  plan.row = static_cast<std::size_t>(w) * plan.bpc;
+  plan.h = h;
+  const std::size_t total = plan.row * static_cast<std::size_t>(h);
+  if (total == 0) {
+    return plan;
+  }
+  if (len < 2) {
+    throw PsdError("PSD channel has no compression field");
+  }
+  plan.compression = load_be16(src);
+  plan.data = src + 2;
+  plan.avail = static_cast<std::size_t>(len - 2);
+  if (plan.compression == 0) {
+    if (plan.avail < total) {
+      throw PsdError("PSD raw channel is truncated");
+    }
+  } else if (plan.compression == 1) {
+    const std::size_t counts = static_cast<std::size_t>(h) * (wide ? 4 : 2);
+    if (plan.avail < counts) {
+      throw PsdError("PSD RLE channel is truncated");
+    }
+    plan.rows = rle_rows(plan.data, wide, h, plan.row, plan.avail - counts);
+    plan.data += counts;
+    plan.avail -= counts;
+  } else if (plan.compression == 2 || plan.compression == 3) {
+    if (!inflate_fits(plan.avail, total)) {
+      throw PsdError("PSD ZIP channel is truncated");
+    }
+  } else {
+    throw PsdError("PSD channel uses unknown compression " + std::to_string(plan.compression));
+  }
+  return plan;
+}
+
+void unpredict(std::uint8_t *r, std::size_t row, std::size_t bpc) {
+  if (bpc == 1) {
+    for (std::size_t x = 1; x < row; ++x) {
+      r[x] = static_cast<std::uint8_t>(r[x] + r[x - 1]);
+    }
+    return;
+  }
+  for (std::size_t x = 1; x < row / 2; ++x) {
+    const unsigned v = (load_be16(r + (x - 1) * 2) + load_be16(r + x * 2)) & 0xffffu;
+    store_be16(r + x * 2, static_cast<std::uint16_t>(v));
+  }
+}
+
+void decode_rows(ChannelPlan &p, int y0, int n, std::uint8_t *dst) {
+  if (p.empty() || n <= 0) {
+    return;
+  }
+  if (p.compression == 0) {
+    std::memcpy(dst, p.data + static_cast<std::size_t>(y0) * p.row, static_cast<std::size_t>(n) * p.row);
+    return;
+  }
+  if (p.compression == 1) {
+    for (int i = 0; i < n; ++i) {
+      const std::size_t y = static_cast<std::size_t>(y0 + i);
+      if (!packbits_decode(p.data + p.rows[y], p.rows[y + 1] - p.rows[y], dst + static_cast<std::size_t>(i) * p.row,
+                           p.row)) {
+        throw PsdError("PSD RLE row is shorter than the layer width");
+      }
+    }
+    return;
+  }
+  if (!p.zip) {
+    p.zip = std::make_unique<InflateReader>(p.data, p.avail);
+  }
+  while (p.next < y0) {
+    const int skip = std::min(y0 - p.next, n);
+    if (!p.zip->read(dst, static_cast<std::size_t>(skip) * p.row)) {
+      throw PsdError("PSD ZIP channel data is corrupt");
+    }
+    p.next += skip;
+  }
+  if (!p.zip->read(dst, static_cast<std::size_t>(n) * p.row)) {
+    throw PsdError("PSD ZIP channel data is corrupt");
+  }
+  p.next = y0 + n;
+  if (p.compression == 3) {
+    for (int i = 0; i < n; ++i) {
+      unpredict(dst + static_cast<std::size_t>(i) * p.row, p.row, p.bpc);
+    }
+  }
+}
+
+using Strips = std::vector<std::vector<std::uint8_t>>;
+using StripFn = std::function<void(int y, int n, const Strips &strips)>;
+
+constexpr int kStripChunk = 16;
+
+void decode_band(std::vector<ChannelPlan> &plans, int y0, int n, Strips &strips, ThreadPool &pool) {
+  struct Job {
+    std::size_t plan;
+    int y;
+    int n;
+  };
+  std::vector<Job> jobs;
+  for (std::size_t c = 0; c < plans.size(); ++c) {
+    ChannelPlan &p = plans[c];
+    strips[c].resize(p.row * static_cast<std::size_t>(n));
+    if (p.empty()) {
+      continue;
+    }
+    if (p.compression >= 2) {
+      jobs.push_back({c, 0, n});
+      continue;
+    }
+    for (int y = 0; y < n; y += kStripChunk) {
+      jobs.push_back({c, y, std::min(kStripChunk, n - y)});
+    }
+  }
+  pool.parallel_for(jobs.size(), [&](std::size_t j) {
+    const Job &job = jobs[j];
+    ChannelPlan &p = plans[job.plan];
+    decode_rows(p, y0 + job.y, job.n, strips[job.plan].data() + static_cast<std::size_t>(job.y) * p.row);
+  });
+}
+
+void drain_rows(std::vector<ChannelPlan> &plans, int y0, int y1, ThreadPool &pool) {
+  if (y1 <= y0) {
+    return;
+  }
+  pool.parallel_for(plans.size(), [&](std::size_t c) {
+    ChannelPlan &p = plans[c];
+    if (p.empty() || p.compression == 0) {
+      return;
+    }
+    std::vector<std::uint8_t> scratch(p.row * kTileSize);
+    for (int y = y0; y < y1; y += kTileSize) {
+      decode_rows(p, y, std::min(kTileSize, y1 - y), scratch.data());
+    }
+  });
+}
+
+int floor_div(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+void stream_rows(std::vector<ChannelPlan> &plans, int first, int count, int origin, int h, const StripFn &emit,
+                 ThreadPool &pool) {
+  drain_rows(plans, 0, first, pool);
+  Strips strips(plans.size());
+  for (int y = 0; y < count;) {
+    const int next = (floor_div(origin + y, kTileSize) + 1) * kTileSize - origin;
+    const int n = std::min(count, next) - y;
+    decode_band(plans, first + y, n, strips, pool);
+    emit(y, n, strips);
+    y += n;
+  }
+  drain_rows(plans, first + count, h, pool);
+}
+
+int layer_lane(int id, int color_mode) {
+  return id == -1 ? 3 : color_mode == 1 ? (id == 0 ? 0 : -1) : (id <= 2 ? id : -1);
+}
+
+std::uint8_t rounded16(const std::uint8_t *p) {
+  return static_cast<std::uint8_t>((load_be16(p) * 255u + 32767u) / 65535u);
 }
 
 struct ChannelRef {
@@ -299,12 +495,23 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
       jobs.push_back({i, c});
     }
   }
+  const bool streamed = doc.pixels == PsdPixels::Streamed;
+  if (streamed) {
+    for (Record &rec : records) {
+      for (const ChannelRef &ref : rec.channels) {
+        if (ref.id >= -1) {
+          plan_channel(r.at(ref.offset), ref.length, rec.layer.rect.w, rec.layer.rect.h, doc.depth, wide);
+          rec.layer.channels.push_back({ref.id, ref.offset, ref.length});
+        }
+      }
+    }
+  }
   std::vector<std::vector<std::uint8_t>> planes(jobs.size());
   std::vector<std::vector<std::uint8_t>> lows(jobs.size());
   pool.parallel_for(jobs.size(), [&](std::size_t j) {
     const Record &rec = records[jobs[j].record];
     const ChannelRef &ref = rec.channels[jobs[j].channel];
-    if (ref.id < -3 || (ref.id == -3 && !rec.layer.has_real_mask)) {
+    if (ref.id < -3 || (ref.id == -3 && !rec.layer.has_real_mask) || (streamed && ref.id >= -1)) {
       return;
     }
     const IRect area = ref.id == -3 ? rec.layer.real_mask.rect : ref.id == -2 ? rec.layer.mask.rect : rec.layer.rect;
@@ -317,8 +524,10 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
     PsdLayer &layer = rec.layer;
     layer.pixels = intersect(layer.rect, reach);
     const std::size_t pixels = static_cast<std::size_t>(layer.pixels.w) * static_cast<std::size_t>(layer.pixels.h);
-    layer.rgba.assign(pixels * 4, 0);
-    if (doc.depth == 16) {
+    if (!streamed) {
+      layer.rgba.assign(pixels * 4, 0);
+    }
+    if (doc.depth == 16 && !streamed) {
       layer.rgba_low.assign(pixels * 4, 0);
     }
     bool has_alpha = false;
@@ -334,7 +543,7 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
         layer.real_mask.bytes = std::move(plane);
         continue;
       }
-      const int lane = id == -1 ? 3 : doc.color_mode == 1 ? (id == 0 ? 0 : -1) : (id <= 2 ? id : -1);
+      const int lane = layer_lane(id, doc.color_mode);
       if (lane < 0 || plane.empty()) {
         continue;
       }
@@ -366,7 +575,7 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
         }
       }
     }
-    if (!has_alpha) {
+    if (!has_alpha && !streamed) {
       for (std::size_t i = 0; i < pixels; ++i) {
         layer.rgba[i * 4 + 3] = 255;
         if (!layer.rgba_low.empty()) {
@@ -463,8 +672,9 @@ void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &poo
     ++first;
   }
   const int alphas = named;
+  const bool streamed = composite && doc.pixels == PsdPixels::Streamed;
   std::vector<int> want;
-  for (int c = 0; c < (composite ? used : 0); ++c) {
+  for (int c = 0; c < (composite && !streamed ? used : 0); ++c) {
     want.push_back(c);
   }
   for (int c = first; c < first + alphas; ++c) {
@@ -496,6 +706,35 @@ void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &poo
         off += sum;
       }
     }
+    if (streamed) {
+      if (used < lanes) {
+        throw PsdError("PSD composite image has fewer channels than its color mode needs");
+      }
+      const std::size_t counts =
+          starts[0] - static_cast<std::size_t>(channels) * static_cast<std::size_t>(h) * (wide ? 4 : 2);
+      for (int c = 0; c < used; ++c) {
+        const std::size_t k = static_cast<std::size_t>(c);
+        if (starts[k] + lengths[k] > r.size()) {
+          throw PsdError("PSD image data is truncated");
+        }
+        if (compression == 1) {
+          rle_rows(r.at(counts + k * static_cast<std::size_t>(h) * (wide ? 4 : 2)), wide, h,
+                   static_cast<std::size_t>(w) * bpc, lengths[k]);
+        }
+      }
+      PsdComposite &out = doc.composite;
+      out.present = true;
+      out.compression = compression;
+      out.width = w;
+      out.depth = doc.depth;
+      out.mode = doc.color_mode;
+      out.lanes = lanes;
+      out.used = used;
+      out.low = doc.depth == 16 && used <= lanes;
+      out.counts = counts;
+      out.starts.assign(starts.begin(), starts.begin() + used);
+      out.lengths.assign(lengths.begin(), lengths.begin() + used);
+    }
     pool.parallel_for(want.size(), [&](std::size_t k) {
       const std::size_t c = static_cast<std::size_t>(want[k]);
       const std::size_t start = starts[c];
@@ -522,7 +761,7 @@ void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &poo
     doc.alpha_planes.push_back(std::move(planes[static_cast<std::size_t>(c)]));
   }
   doc.alpha_names.resize(static_cast<std::size_t>(alphas));
-  if (!composite) {
+  if (!composite || streamed) {
     return;
   }
   doc.merged.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 255);
@@ -572,6 +811,14 @@ void parse_flat(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &pool)
   doc.depth = mode == 0 ? 1 : 8;
   doc.alpha_planes.clear();
   doc.alpha_names.clear();
+  if (doc.pixels == PsdPixels::Streamed) {
+    doc.composite.mode = mode;
+    if (mode == 2) {
+      const int count = doc.palette_count > 0 && doc.palette_count <= 256 ? doc.palette_count : 256;
+      doc.palette.resize(static_cast<std::size_t>(count));
+    }
+    return;
+  }
   std::vector<std::uint8_t> src = std::move(doc.merged);
   doc.merged.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 255);
   if (mode == 0) {
@@ -755,7 +1002,11 @@ std::vector<std::uint8_t> psd_icc(const std::uint8_t *data, std::size_t size) {
   return {};
 }
 
-bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std::string &error, ThreadPool &pool) {
+bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std::string &error, ThreadPool &pool,
+              PsdPixels pixels) {
+  out.pixels = pixels;
+  out.source = data;
+  out.source_size = size;
   try {
     ByteReader r = psd_reader(data, size);
     if (r.fourcc() != "8BPS") {
@@ -864,6 +1115,203 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
     error = std::string("PSD read failed: ") + e.what();
   }
   return false;
+}
+
+namespace {
+
+bool stream_failed(std::string &error, const std::function<void()> &body) {
+  try {
+    body();
+    return true;
+  } catch (const PsdError &e) {
+    error = e.what();
+  } catch (const ByteRangeError &e) {
+    error = e.what();
+  }
+  return false;
+}
+
+}
+
+bool psd_layer_rows(const PsdDocument &psd, const PsdLayer &layer, const RowSink &rgba, const RowSink *low,
+                    std::string &error, ThreadPool &pool) {
+  return stream_failed(error, [&] {
+    const bool wide = psd.version == 2;
+    std::vector<ChannelPlan> plans;
+    std::vector<int> lanes;
+    bool has_alpha = false;
+    for (const PsdChannelData &ch : layer.channels) {
+      if (ch.offset > psd.source_size || ch.length > psd.source_size - ch.offset) {
+        throw PsdError("PSD file is truncated");
+      }
+      plans.push_back(plan_channel(psd.source + ch.offset, ch.length, layer.rect.w, layer.rect.h, psd.depth, wide));
+      lanes.push_back(layer_lane(ch.id, psd.color_mode));
+      has_alpha = has_alpha || lanes.back() == 3;
+    }
+    const IRect px = layer.pixels;
+    const int first = px.empty() ? layer.rect.h : px.y - layer.rect.y;
+    const int count = px.empty() ? 0 : px.h;
+    const bool deep = low && psd.depth == 16;
+    const bool gray = psd.color_mode == 1;
+    const std::size_t stride = static_cast<std::size_t>(px.w) * 4;
+    const std::size_t skip = static_cast<std::size_t>(px.x - layer.rect.x);
+    std::vector<std::uint8_t> out;
+    std::vector<std::uint8_t> out_low;
+    stream_rows(
+        plans, first, count, px.y, layer.rect.h,
+        [&](int y, int n, const Strips &strips) {
+          out.assign(stride * static_cast<std::size_t>(n), 0);
+          if (deep) {
+            out_low.assign(out.size(), 0);
+          }
+          pool.parallel_for(static_cast<std::size_t>(n), [&](std::size_t i) {
+            std::uint8_t *dst = out.data() + i * stride;
+            std::uint8_t *ldst = deep ? out_low.data() + i * stride : nullptr;
+            for (std::size_t c = 0; c < plans.size(); ++c) {
+              const int lane = lanes[c];
+              if (lane < 0) {
+                continue;
+              }
+              const ChannelPlan &p = plans[c];
+              const std::uint8_t *src = strips[c].data() + i * p.row + skip * p.bpc;
+              for (int x = 0; x < px.w; ++x) {
+                const std::uint8_t v = src[static_cast<std::size_t>(x) * p.bpc];
+                dst[x * 4 + lane] = v;
+                if (gray && lane == 0) {
+                  dst[x * 4 + 1] = v;
+                  dst[x * 4 + 2] = v;
+                }
+              }
+              if (deep) {
+                for (int x = 0; x < px.w; ++x) {
+                  const std::uint8_t v = src[static_cast<std::size_t>(x) * 2 + 1];
+                  ldst[x * 4 + lane] = v;
+                  if (gray && lane == 0) {
+                    ldst[x * 4 + 1] = v;
+                    ldst[x * 4 + 2] = v;
+                  }
+                }
+              }
+            }
+            if (!has_alpha) {
+              for (int x = 0; x < px.w; ++x) {
+                dst[x * 4 + 3] = 255;
+                if (deep) {
+                  ldst[x * 4 + 3] = 255;
+                }
+              }
+            }
+          });
+          rgba(y, n, out.data(), stride);
+          if (deep) {
+            (*low)(y, n, out_low.data(), stride);
+          }
+        },
+        pool);
+  });
+}
+
+bool psd_composite_rows(const PsdDocument &psd, const RowSink &rgba, const RowSink *low, std::string &error,
+                        ThreadPool &pool) {
+  const PsdComposite &cp = psd.composite;
+  if (!cp.present) {
+    return true;
+  }
+  return stream_failed(error, [&] {
+    const bool wide = psd.version == 2;
+    const int h = psd.height;
+    const int w = psd.width;
+    const std::size_t width = wide ? 4 : 2;
+    std::vector<ChannelPlan> plans(static_cast<std::size_t>(cp.used));
+    for (std::size_t c = 0; c < plans.size(); ++c) {
+      ChannelPlan &p = plans[c];
+      p.compression = cp.compression;
+      p.h = h;
+      p.bpc = cp.depth == 16 ? 2 : 1;
+      p.row = static_cast<std::size_t>(cp.width) * p.bpc;
+      p.data = psd.source + cp.starts[c];
+      p.avail = cp.lengths[c];
+      if (cp.compression == 1) {
+        p.rows = rle_rows(psd.source + cp.counts + c * static_cast<std::size_t>(h) * width, wide, h, p.row, p.avail);
+      }
+    }
+    const bool deep = low && cp.low;
+    const int lanes = cp.lanes;
+    const bool alpha = cp.used > lanes;
+    const std::size_t stride = static_cast<std::size_t>(w) * 4;
+    const int count = cp.mode == 2 ? std::max(1, static_cast<int>(psd.palette.size())) : 0;
+    std::vector<std::uint8_t> out;
+    std::vector<std::uint8_t> out_low;
+    stream_rows(
+        plans, 0, h, 0, h,
+        [&](int y, int n, const Strips &strips) {
+          out.assign(stride * static_cast<std::size_t>(n), 255);
+          if (deep) {
+            out_low.assign(out.size(), 255);
+          }
+          pool.parallel_for(static_cast<std::size_t>(n), [&](std::size_t i) {
+            std::uint8_t *o = out.data() + i * stride;
+            const std::size_t bpc = plans[0].bpc;
+            const std::uint8_t *plane[3];
+            for (int c = 0; c < 3; ++c) {
+              plane[c] = strips[lanes == 1 ? 0 : static_cast<std::size_t>(c)].data() + i * plans[0].row;
+            }
+            if (cp.mode == 0) {
+              for (int x = 0; x < w; ++x) {
+                const bool black = (plane[0][x / 8] >> (7 - x % 8)) & 1;
+                const std::uint8_t v = black ? 0 : 255;
+                o[x * 4] = v;
+                o[x * 4 + 1] = v;
+                o[x * 4 + 2] = v;
+              }
+              return;
+            }
+            if (cp.mode == 2) {
+              for (int x = 0; x < w; ++x) {
+                const int index = std::min(static_cast<int>(plane[0][x]), count - 1);
+                const std::array<std::uint8_t, 3> &c = psd.palette[static_cast<std::size_t>(index)];
+                o[x * 4] = c[0];
+                o[x * 4 + 1] = c[1];
+                o[x * 4 + 2] = c[2];
+                o[x * 4 + 3] = index == psd.transparent_index ? 0 : 255;
+              }
+              return;
+            }
+            const std::uint8_t *a =
+                alpha ? strips[static_cast<std::size_t>(lanes)].data() + i * plans[static_cast<std::size_t>(lanes)].row
+                      : nullptr;
+            for (int x = 0; x < w; ++x) {
+              const std::size_t at = static_cast<std::size_t>(x) * bpc;
+              for (int c = 0; c < 3; ++c) {
+                o[x * 4 + c] = plane[c][at];
+              }
+              if (alpha) {
+                const unsigned av = bpc == 1 ? a[at] : rounded16(a + at);
+                o[x * 4 + 3] = static_cast<std::uint8_t>(av);
+                for (int c = 0; c < 3; ++c) {
+                  std::uint8_t &v = o[x * 4 + c];
+                  const int unmatted =
+                      av == 0 ? 0
+                              : ((static_cast<int>(v) - static_cast<int>(255 - av)) * 255 + static_cast<int>(av / 2)) /
+                                    static_cast<int>(av);
+                  v = static_cast<std::uint8_t>(std::clamp(unmatted, 0, 255));
+                }
+              }
+              if (deep) {
+                for (int c = 0; c < 3; ++c) {
+                  out_low[i * stride + static_cast<std::size_t>(x) * 4 + static_cast<std::size_t>(c)] =
+                      plane[c][at + 1];
+                }
+              }
+            }
+          });
+          rgba(y, n, out.data(), stride);
+          if (deep) {
+            (*low)(y, n, out_low.data(), stride);
+          }
+        },
+        pool);
+  });
 }
 
 }

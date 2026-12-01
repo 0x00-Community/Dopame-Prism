@@ -601,6 +601,42 @@ void import_extras(const PsdDocument &psd, DocState &state, Report &report, Thre
   }
 }
 
+void import_streamed_pixels(const PsdDocument &psd, const PsdLayer &l, Layer &layer, bool deep, ThreadPool &pool) {
+  const IRect px = l.pixels;
+  const bool inside = !px.empty() && intersect(px, IRect{0, 0, layer.raster.width(), layer.raster.height()}) == px;
+  Raster full;
+  Raster full_low;
+  if (!inside && !px.empty()) {
+    full = Raster(px.w, px.h);
+    if (deep) {
+      full_low = Raster(px.w, px.h);
+    }
+  }
+  Raster &target = inside ? layer.raster : full;
+  Raster &target_low = inside ? layer.low : full_low;
+  const int ox = inside ? px.x : 0;
+  const int oy = inside ? px.y : 0;
+  const RowSink low = [&](int y, int rows, const std::uint8_t *src, std::size_t stride) {
+    write_plane(target_low, ox, oy + y, src, px.w, rows, stride, pool);
+  };
+  std::string error;
+  if (!psd_layer_rows(
+          psd, l,
+          [&](int y, int rows, const std::uint8_t *src, std::size_t stride) {
+            write_pixels(target, ox, oy + y, src, px.w, rows, stride, pool);
+          },
+          deep ? &low : nullptr, error, pool)) {
+    throw PsdDecodeError(StatusCode::InvalidArgument, error);
+  }
+  if (inside || px.empty()) {
+    return;
+  }
+  layer.outside = scatter_content(full, px, layer.raster, pool);
+  if (deep) {
+    layer.low_outside = scatter_content(full_low, px, layer.low, pool);
+  }
+}
+
 }
 
 Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_layer_id, std::uint64_t &generation_clock,
@@ -683,8 +719,26 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     }
     return keys;
   };
+  const bool streamed = psd.pixels == PsdPixels::Streamed;
   if (psd.layers.empty()) {
     Layer layer = new_layer("Background");
+    if (streamed) {
+      if (psd.composite.present && psd.composite.low) {
+        layer.low = Raster(w, h);
+      }
+      const RowSink low = [&](int y, int rows, const std::uint8_t *src, std::size_t stride) {
+        write_plane(layer.low, 0, y, src, w, rows, stride, pool);
+      };
+      std::string error;
+      if (!psd_composite_rows(
+              psd,
+              [&](int y, int rows, const std::uint8_t *src, std::size_t stride) {
+                write_pixels(layer.raster, 0, y, src, w, rows, stride, pool);
+              },
+              &low, error, pool)) {
+        throw PsdDecodeError(StatusCode::InvalidArgument, error);
+      }
+    }
     if (!psd.merged.empty()) {
       write_pixels(layer.raster, 0, 0, psd.merged.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
     }
@@ -796,11 +850,13 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (!blend_from_key(l.blend_key, layer.blend)) {
       report.degraded("layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
     }
-    const bool deep = !l.rgba_low.empty();
+    const bool deep = streamed ? psd.depth == 16 && !l.pixels.empty() : !l.rgba_low.empty();
     if (deep) {
       layer.low = Raster(w, h);
     }
-    if (!l.pixels.empty() && intersect(l.pixels, IRect{0, 0, w, h}) == l.pixels) {
+    if (streamed) {
+      import_streamed_pixels(psd, l, layer, deep, pool);
+    } else if (!l.pixels.empty() && intersect(l.pixels, IRect{0, 0, w, h}) == l.pixels) {
       write_pixels(layer.raster, l.pixels.x, l.pixels.y, l.rgba.data(), l.pixels.w, l.pixels.h,
                    static_cast<std::size_t>(l.pixels.w) * 4, pool);
       if (deep) {

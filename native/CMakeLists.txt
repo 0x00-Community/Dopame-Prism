@@ -343,6 +343,7 @@ add_executable(editor_tests
   tests/document/test_psd_kept.cpp
   tests/document/test_psd_smart.cpp
   tests/document/test_psd_text.cpp
+  tests/document/test_psd_stream.cpp
   tests/document/test_recovery.cpp
   tests/document/test_adjust_layers.cpp
   tests/document/test_styles.cpp
@@ -373,6 +374,9 @@ add_executable(editor_tests
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 target_include_directories(editor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
+if(ZLIB_FOUND)
+  target_compile_definitions(editor_tests PRIVATE EDITOR_HAVE_ZLIB=1)
+endif()
 add_test(NAME unit COMMAND editor_tests)
 
 add_executable(editor_e2e tests/service/e2e_worker.cpp)
