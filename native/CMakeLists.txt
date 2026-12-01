@@ -33,6 +33,15 @@ if(EDITOR_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+option(EDITOR_FUZZ "Build editor-fuzz, the coverage-guided parser fuzzer (needs EDITOR_SANITIZE and clang, docs/native.md 12)"
+       OFF)
+if(EDITOR_FUZZ)
+  if(NOT EDITOR_SANITIZE OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "EDITOR_FUZZ needs EDITOR_SANITIZE=ON and clang")
+  endif()
+  add_compile_options(-fsanitize-coverage=inline-8bit-counters)
+endif()
+
 file(GLOB EDITOR_LCMS2_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lcms2/src/*.c)
 list(FILTER EDITOR_LCMS2_SOURCES EXCLUDE REGEX "/\\._[^/]*$")
 add_library(editor_lcms2 STATIC ${EDITOR_LCMS2_SOURCES})
@@ -383,6 +392,8 @@ add_executable(editor_tests
   tests/operators/test_perspective_warp.cpp
   tests/operators/test_find_photos.cpp
   tests/support/test_worker_process.cpp
+  tests/assets/test_hostile.cpp
+  tests/fuzz/fuzz_targets.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 target_include_directories(editor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
@@ -390,6 +401,11 @@ if(ZLIB_FOUND)
   target_compile_definitions(editor_tests PRIVATE EDITOR_HAVE_ZLIB=1)
 endif()
 add_test(NAME unit COMMAND editor_tests)
+
+if(EDITOR_FUZZ)
+  add_executable(editor-fuzz tests/fuzz/fuzz_main.cpp tests/fuzz/fuzz_targets.cpp)
+  target_link_libraries(editor-fuzz PRIVATE editor_service)
+endif()
 
 add_executable(editor_e2e tests/service/e2e_worker.cpp)
 target_link_libraries(editor_e2e PRIVATE editor_document)

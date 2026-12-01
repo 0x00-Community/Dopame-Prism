@@ -1,0 +1,32 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace fuzz {
+
+constexpr std::uint64_t kMaxFuzzPixels = std::uint64_t{1} << 22;
+constexpr std::uint64_t kMaxFuzzBytes = std::uint64_t{1} << 30;
+
+struct Target {
+  const char *name;
+  void (*run)(const std::uint8_t *data, std::size_t size);
+};
+
+const std::vector<Target> &targets();
+const Target *find_target(const std::string &name);
+std::vector<std::uint8_t> journal_input(const std::vector<std::uint8_t> &wal, const std::vector<std::uint8_t> &pack);
+
+struct RecordedSession {
+  std::vector<std::uint8_t> input;
+  std::string digest;
+  std::uint64_t revision = 0;
+  int ops = 0;
+};
+
+RecordedSession record_session(unsigned seed, int ops);
+std::string replay_digest(const std::vector<std::uint8_t> &input);
+
+}
