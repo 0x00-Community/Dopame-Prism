@@ -17,6 +17,7 @@ import { type Smudge, StrokeBuffer } from './strokeBuffer.ts'
 import { SHAPE_STRIDE } from '../../paint/dabs.ts'
 import { programDepth } from '../../model/layerTree.ts'
 import { GROUP_STACK } from './shaders/composite.ts'
+import { firstChange } from './prefix.ts'
 
 export { GpuEngine } from './device.ts'
 
@@ -577,27 +578,7 @@ export class DocGpu implements DisplayBackend {
   }
 
   setLayers(order: readonly LayerDisplayMeta[], activeId: string | null): void {
-    const changed =
-      order.length !== this.#order.length ||
-      order.some((m, i) => {
-        const o = this.#order[i]
-        return (
-          !o ||
-          o.id !== m.id ||
-          o.visible !== m.visible ||
-          o.opacity !== m.opacity ||
-          o.fill !== m.fill ||
-          o.blendIf?.join() !== m.blendIf?.join() ||
-          o.mode !== m.mode ||
-          o.mask !== m.mask ||
-          o.op !== m.op ||
-          o.isolated !== m.isolated ||
-          o.solo !== m.solo ||
-          JSON.stringify(o.adjust) !== JSON.stringify(m.adjust) ||
-          JSON.stringify(o.overlay) !== JSON.stringify(m.overlay) ||
-          o.gradient?.table !== m.gradient?.table
-        )
-      })
+    const changed = firstChange(this.#order, order) >= 0
     this.#order = [...order]
     this.#activeId = activeId
     const depth = programDepth(order)
