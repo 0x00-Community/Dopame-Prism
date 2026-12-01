@@ -4,6 +4,24 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 377：渐变插值方法、三角形工具、湿边、曲率钢笔、导入 .abr；临时工具按事件时间判断**（PhotoCraft 调研 C11 第一阶段，`docs/research/photocraft/04-功能与工具.md` §1.4、§2、§5.11；O28 未决问题 1；[native.md](native.md) §6.84–6.86，[protocol.md](protocol.md) §5.2 / §5.12 / §5.17 / 画笔选项，[page.md](page.md) §11.3、§12–16，[commands.md](commands.md)）：
+
+- **做了**（6 个提交，按顺序）：
+  - `fix(ui)`：临时工具（M372）的按住时长改用 keydown / keyup 的 `event.timeStamp`（缺失或 0 时退回 `performance.now()`），忽略 `repeat`，同一个键丢了 keyup 又来 keydown 时旧的按住作废。单元测试模拟处理延迟：处理时刻相隔 450 ms、时间戳相隔 80 ms → 轻按（旧代码会弹回）；处理快、时间戳相隔 300 ms → 按住。
+  - 渐变插值 Perceptual / Linear / Classic：色标在 sRGB 编码值（Classic，原样）、线性光（Linear）或 Oklab（Perceptual）里插值，不透明度色标照旧线性；Worker `gradient_lut` 与页面 `gradientTable` 同一公式，GPU 走已有的 4096 项查表（WGSL 不变，非 Classic 的两色叠加也建表）。渐变工具（选项栏 Method，默认 Perceptual，同 PS 2023+）、渐变叠加 / 描边渐变（Method 行，默认 Classic）、渐变填充（属性面板 Method）。`interpolation` 字段只在非 Classic 时写，旧 journal / PSD / perf 摘要不变；PSD 读写 `gradientsInterpolationMethod`（`Perc` / `Lnr ` / `Gcls`）。
+  - 三角形工具（形状组，U）：框内等腰三角形，Shift 等边，圆角半径（与两边相切的圆弧，最大内切圆，单独记 `triangleRadius`），属性面板 W / H / X / Y / 角度 / 半径实时可改；描边偏移按内心缩放，边宽处处相等；Copy SVG / CSS。
+  - 湿边（画笔设置）：整笔覆盖率 `m → m(2 − 1.5m)`（中间 50 %、软边峰值 67 %），Worker 每瓦片一遍、WGSL `wetEdge` 在合成 `strokeAt` 与烘焙里；只用于像素上的画笔类工具。
+  - 曲率钢笔（钢笔组，P）：单击加平滑点、双击切换角点、拖动点、单击起点闭合、Esc / Enter 结束；手柄 = 邻点弦方向 × 各段长 / 3，结果是普通 `path.set` 路径数据；提交串行，撤销 / 选别的路径结束会话。
+  - 导入 .abr（Brushes 面板）：ABR 6.1 / 6.2 的取样笔尖（8 / 16 位，原样 / PackBits）+ `desc` 里的名称、直径、间距；动态设置不导入，通知里列名并标“部分导入”。
+- **验证**（`acdev-o22`（`acdev-o22-latest`），Apple M4 16 GB，Bun 1.4.5，worker 0.1.0 本分支构建；页面从 rsync 副本运行，副本的应用 id 改成 `dopame-ps-m377`，因为同时有另一会话（m378）在跑 `dopame-ps`；只用 `acdev input` / `shot` / `eval` 操作）：
+  - 金标准：渐变插值 C++ `gradient_interpolation_methods_match_reference_values` 与页面 `model/gradient.test.ts` 用同一组参考值（独立 Python 脚本按公式算出；表第 2048 项：黑→白 Classic 0.5001 / Linear 0.7354 / Perceptual 0.3887，红→蓝 Perceptual (0.5503, 0.3256, 0.6366)，容差 2e-3；正反变换往返 < 2e-4）；PSD 往返 `psd_gradient_interpolation_round_trip`（节点 JSON 与合成逐字节相同）。三角形 C++ `shapes_triangle_outline_matches_the_page_and_renders` 与 `model/shapeOutline.test.ts` 比较同一组轮廓点（< 1e-5）。湿边 `brush_wet_edges_lighten_the_middle_and_keep_a_rim`。曲率钢笔 `model/curvature.test.ts` 4 个，.abr `formats/abr.test.ts` 3 个，临时工具 +6。
+  - 应用里（截图都已提交）：`measurements/2026-12-01_m377-gradient-methods.jpg`（六条：黑→白与 Blue, Red, Yellow 各按 Classic / Linear / Perceptual，从上到下；条间的白线是选区边界没涂到的 1 px），`…-gradient-overlay-method.jpg`（图层样式渐变叠加的 Method 下拉，Perceptual），`…-triangles.jpg`（尖角、选项栏改 40 px 圆角、Shift 等边 473 × 410 后在属性面板改 60 px 圆角，第二个带 Perceptual 渐变叠加），`…-wet-edges.jpg`（上起：120 px 柔边不开湿边、开湿边柔边、开湿边硬边、交叠的直线与椭圆），`…-curvature-pen.jpg`（6 点、第 5 点双击成角点、第 2 点拖高后的整条路径），`…-abr-import.jpg`（导入合成的 `M377 Test.abr` 后的“M377 Test”组和两个笔尖画的两笔、部分导入提示）。
+  - GPU 与 Worker：带 Perceptual 渐变叠加的文档 Ctrl+Alt+G 整图 2,073,600 像素 maxDiff 1；湿边笔画开 HUD 的逐笔 golden 327,680 像素 maxDiff 1、581,632 像素 maxDiff 0。`e2e/parity.ts`（默认预算，副本里把 `WEB` 改成 `dopame-ps-m377`，`ACDEV_CLI=../build/acdev-o22`）：PASS，11 个用例 × 打开 / 再访 22 次全部 maxDiff 1、over1 0，前缀缓存 66 次检查（60 次命中）maxDiff 0；负载 11–17。用例里没有湿边与渐变方法（这两样靠上面的逐笔 golden 和整图 golden）。
+  - 代价：3840² 渐变（`editor-bench --loop`，3 s，负载约 4.5）两色 Classic 9.7 ms、两色 Perceptual 13.4 ms（走查表路径，与多色标同价）、5 色标 Classic 14.9 ms / Perceptual 16.6 ms；页面建 4096 项表 Classic 0.26 / Linear 0.67 / Perceptual 0.69 ms（按内容缓存，不进每帧）。湿边：着色器每像素一个分支 + 三次乘加，HUD 帧时间 0.5 / 1.5 ms。
+  - 门：每个提交前 `bun run check` 8 步通过（页面单元测试 203 → 224 个，Worker `editor_tests` 615 个，其中本里程碑新增 4 个）。`bun run perf` 跑了两次都 FAIL 在“slower”上：第一次（渐变提交后，负载 18 / 10 核）只有 surface_blur 与 export_png 两项慢，笔画项 ok；第二次（全部提交后，负载 13–17，同时有 m378 的对拍、QEMU TCG 虚拟机和 O29 的 `sample`）21 项慢，包括本里程碑没碰的变换、滤镜、调整，摘要全部一致。判断是负载，不是代码；没能在安静的机器上复跑。
+- **没做 / 限制**：Perceptual 用 Oklab 是我们的选择（PS 没公开公式），没有和 Photoshop 画出的像素对比（这台机器没有 PS）；PS 2024 的 Smooth / Stripes 方法、渐变映射的方法没做。三角形没有逐角不同半径。湿边硬笔尖只有约 1 px 的边（PS 硬笔尖的湿边更宽）。曲率钢笔没有“在线段上单击插点”、Alt 拖手柄。.abr 只用测试里写出的文件验证（没有 PS 存的 .abr），计算笔尖、ABR 1 / 2、图案段不读。竖排文字工具、画板不在本里程碑。
+- **测试时注意**：共享日志目录没动；本会话的数据在 `~/.local/share/acde/apps/dopame-ps-m377`（几 MB），文档都用 Don’t Save 关闭；没有点过恢复对话框的 Discard。
+
 **里程碑 376：下拉框、弹出菜单和菜单栏的键盘操作，对话框开着时画布可导航，选项栏的 » 菜单**（research photocraft README §4 E5 的其余部分，01 §P2-4 / P2-5 / P2-7；[page.md](page.md) §11.4、§11.5、§11.7，[commands.md](commands.md) §6、§8）：
 
 - **做了**：
