@@ -7,7 +7,7 @@ import { pageBytes } from '../../model/tileReply.ts'
 import { apply, invert, type Affine } from '../../model/geometry/affine.ts'
 import { boxesArea, boxOf, mergeBoxes, rectCorners, type Box } from './damage.ts'
 import { upscale } from './upscale.ts'
-import { chunkLayout, type ChunkRect } from './plane.ts'
+import { chunkAt, type ChunkRect } from './plane.ts'
 
 const TILE = 256
 const MAX_LEVEL = 4
@@ -36,17 +36,16 @@ interface Tile {
 
 interface Chunk extends ChunkRect {
   readonly canvas: HTMLCanvasElement
+  readonly i: number
+  readonly j: number
+  readonly slots: Map<string, Tile | null>
+  used: number
 }
 
 interface Plane {
   readonly level: number
   readonly k: number
-  readonly tx0: number
-  readonly ty0: number
-  readonly tx1: number
-  readonly ty1: number
-  readonly chunks: readonly Chunk[]
-  readonly slots: Map<string, Tile | null>
+  readonly chunks: Map<string, Chunk>
 }
 
 interface TileRange {
@@ -95,6 +94,7 @@ export class CpuDisplay implements DisplayBackend {
   #pending: PendingStroke[] = []
   #sharp = new Map<string, { tile: Tile; k: number; image: ImageData; used: number }>()
   #plane: Plane | null = null
+  #spare: HTMLCanvasElement[] = []
   #blank: ImageData | null = null
   #prescale = 1
   #retry: ReturnType<typeof setTimeout> | null = null
@@ -128,7 +128,7 @@ export class CpuDisplay implements DisplayBackend {
   }
 
   get memoryBytes(): number {
-    const plane = this.#plane?.chunks.reduce((sum, c) => sum + c.canvas.width * c.canvas.height * 4, 0) ?? 0
+    const plane = [...(this.#plane?.chunks.values() ?? [])].reduce((sum, c) => sum + c.canvas.width * c.canvas.height * 4, 0)
     return this.#tiles.size * TILE * TILE * 4 + plane
   }
 
@@ -421,9 +421,8 @@ export class CpuDisplay implements DisplayBackend {
       if (plane && plane.level === this.#level) {
         const n = 2 ** plane.level
         const u = (n * s) / plane.k
-        const x = view.panX + plane.tx0 * TILE * n * s
-        const y = view.panY + plane.ty0 * TILE * n * s
-        for (const c of plane.chunks) ctx.drawImage(c.canvas, c.x0 - c.cx, c.y0 - c.cy, c.dw, c.dh, x + c.x0 * u, y + c.y0 * u, c.dw * u, c.dh * u)
+        const chunks = [...plane.chunks.values()].filter((c) => c.used === this.#frame).sort((a, b) => a.j - b.j || a.i - b.i)
+        for (const c of chunks) ctx.drawImage(c.canvas, c.x0 - c.cx, c.y0 - c.cy, c.dw, c.dh, view.panX + c.x0 * u, view.panY + c.y0 * u, c.dw * u, c.dh * u)
       }
       this.#drawStrokes(ctx, view, box ? { x0: (area.x0 - view.panX) / s, y0: (area.y0 - view.panY) / s, x1: (area.x1 - view.panX) / s, y1: (area.y1 - view.panY) / s } : null)
       ctx.restore()
@@ -508,7 +507,7 @@ export class CpuDisplay implements DisplayBackend {
     this.#retry = null
     this.#tiles.clear()
     this.#sharp.clear()
-    for (const c of this.#plane?.chunks ?? []) {
+    for (const c of this.#plane?.chunks.values() ?? []) {
       c.canvas.width = 0
       c.canvas.height = 0
     }
@@ -544,51 +543,70 @@ export class CpuDisplay implements DisplayBackend {
   #sync(range: TileRange | null, level: number): void {
     if (!range || range.tx1 <= range.tx0 || range.ty1 <= range.ty0) return
     const k = this.#prescale
+    const lw = levelSize(this.width, level)
+    const lh = levelSize(this.height, level)
+    const per = Math.max(1, Math.floor(CHUNK / (TILE * k)))
     let plane = this.#plane
-    if (!plane || plane.level !== level || plane.k !== k || range.tx0 < plane.tx0 || range.ty0 < plane.ty0 || range.tx1 > plane.tx1 || range.ty1 > plane.ty1) {
-      const cols = Math.ceil(levelSize(this.width, level) / TILE)
-      const rows = Math.ceil(levelSize(this.height, level) / TILE)
-      const wide = { tx0: Math.max(0, range.tx0 - 1), ty0: Math.max(0, range.ty0 - 1), tx1: Math.min(cols, range.tx1 + 1), ty1: Math.min(rows, range.ty1 + 1) }
-      const r = this.#fits(wide, k) ? wide : range
-      plane = { level, k, ...r, chunks: this.#chunks(r, level, k, plane?.chunks ?? []), slots: new Map() }
+    if (!plane || plane.level !== level || plane.k !== k) {
+      for (const c of plane?.chunks.values() ?? []) this.#spare.push(c.canvas)
+      plane = { level, k, chunks: new Map() }
       this.#plane = plane
     }
-    for (let ty = range.ty0; ty < range.ty1; ty++) {
-      for (let tx = range.tx0; tx < range.tx1; tx++) {
+    const cols = Math.ceil(lw / TILE)
+    const rows = Math.ceil(lh / TILE)
+    const i0 = Math.floor(Math.max(0, range.tx0 - 1) / per)
+    const j0 = Math.floor(Math.max(0, range.ty0 - 1) / per)
+    const i1 = Math.floor((Math.min(cols, range.tx1 + 1) - 1) / per)
+    const j1 = Math.floor((Math.min(rows, range.ty1 + 1) - 1) / per)
+    for (const [key, c] of plane.chunks) {
+      if (c.i < i0 || c.i > i1 || c.j < j0 || c.j > j1) {
+        plane.chunks.delete(key)
+        this.#spare.push(c.canvas)
+      }
+    }
+    const vi0 = Math.floor(range.tx0 / per)
+    const vj0 = Math.floor(range.ty0 / per)
+    const vi1 = Math.floor((range.tx1 - 1) / per)
+    const vj1 = Math.floor((range.ty1 - 1) / per)
+    for (let j = vj0; j <= vj1; j++) {
+      for (let i = vi0; i <= vi1; i++) {
+        const key = `${i}:${j}`
+        let c = plane.chunks.get(key)
+        if (!c) {
+          const rect = chunkAt(i, j, lw * k, lh * k, per * TILE * k, APRON)
+          const canvas = this.#spare.pop() ?? document.createElement('canvas')
+          canvas.width = rect.cw
+          canvas.height = rect.ch
+          c = { ...rect, canvas, i, j, slots: new Map(), used: 0 }
+          plane.chunks.set(key, c)
+        }
+        c.used = this.#frame
+        this.#fill(c, level, k, range)
+      }
+    }
+    for (const canvas of this.#spare.splice(8)) {
+      canvas.width = 0
+      canvas.height = 0
+    }
+  }
+
+  #fill(c: Chunk, level: number, k: number, range: TileRange): void {
+    const side = TILE * k
+    const tx0 = Math.max(range.tx0, Math.floor(c.cx / side))
+    const ty0 = Math.max(range.ty0, Math.floor(c.cy / side))
+    const tx1 = Math.min(range.tx1, Math.ceil((c.cx + c.cw) / side))
+    const ty1 = Math.min(range.ty1, Math.ceil((c.cy + c.ch) / side))
+    for (let ty = ty0; ty < ty1; ty++) {
+      for (let tx = tx0; tx < tx1; tx++) {
         const slot = `${tx}:${ty}`
         const tile = this.#tiles.get(`${level}:${tx}:${ty}`)
         const parent = tile ? null : this.#parent(level, tx, ty)
         const token = tile ?? parent?.tile ?? null
-        if (plane.slots.has(slot) && plane.slots.get(slot) === token) continue
-        const image = tile ? this.#scaled(`${level}:${tx}:${ty}`, tile, k) : parent ? parent.image(k) : plane.slots.get(slot) ? this.#empty(k) : null
-        if (image) this.#put(plane, image, (tx - plane.tx0) * TILE * k, (ty - plane.ty0) * TILE * k)
-        plane.slots.set(slot, token)
+        if (c.slots.has(slot) && c.slots.get(slot) === token) continue
+        const image = tile ? this.#scaled(`${level}:${tx}:${ty}`, tile, k) : parent ? parent.image(k) : c.slots.get(slot) ? this.#empty(k) : null
+        if (image) c.canvas.getContext('2d')?.putImageData(image, tx * side - c.cx, ty * side - c.cy)
+        c.slots.set(slot, token)
       }
-    }
-  }
-
-  #chunks(r: TileRange, level: number, k: number, old: readonly Chunk[]): Chunk[] {
-    const width = (Math.min(r.tx1 * TILE, levelSize(this.width, level)) - r.tx0 * TILE) * k
-    const height = (Math.min(r.ty1 * TILE, levelSize(this.height, level)) - r.ty0 * TILE) * k
-    const step = Math.max(1, Math.floor(CHUNK / (TILE * k))) * TILE * k
-    const pool = old.map((c) => c.canvas)
-    const chunks = chunkLayout(width, height, step, APRON).map((rect) => {
-      const canvas = pool.shift() ?? document.createElement('canvas')
-      canvas.width = rect.cw
-      canvas.height = rect.ch
-      return { ...rect, canvas }
-    })
-    for (const canvas of pool) {
-      canvas.width = 0
-      canvas.height = 0
-    }
-    return chunks
-  }
-
-  #put(plane: Plane, image: ImageData, x: number, y: number): void {
-    for (const c of plane.chunks) {
-      if (x >= c.cx + c.canvas.width || y >= c.cy + c.canvas.height || x + image.width <= c.cx || y + image.height <= c.cy) continue
-      c.canvas.getContext('2d')?.putImageData(image, x - c.cx, y - c.cy)
     }
   }
 
