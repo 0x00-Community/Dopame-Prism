@@ -6,7 +6,8 @@ import { perf } from '../platform/perf.ts'
 import { call, newId } from '../platform/rpc.ts'
 import type { EditOp } from '../model/ops.ts'
 import { displayProgram, effectId, effectLayers, isAdjustment, isEffectChannel, isGroup, ownsPixels, parseEffectId, QUICK_MASK_LAYER } from '../model/layerTree.ts'
-import type { ProfilePolicy, ProfileProbe, ProfileReport } from '../model/colorProfile.ts'
+import type { DisplaySpace, ProfilePolicy, ProfileProbe, ProfileReport } from '../model/colorProfile.ts'
+import { type CmykProof, LUT_SIZE, lutFromWire, type ProofLut, type ProofProfile } from '../model/proofLut.ts'
 import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot, type WireColorStop } from '../model/types.ts'
 import { GoldenDiff } from '../platform/golden.ts'
 import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sessionUtil.ts'
@@ -114,8 +115,8 @@ export class DocumentSession {
   onRedraw: () => void = () => {}
 
   #createDisplay(): DisplayBackend {
-    return this.#factory(this.snapshot.width, this.snapshot.height, async (rect, level) => {
-      const reply = await this.#readTiles('composite.read', { document_id: this.id, rect, level, to_srgb: true }, 4)
+    return this.#factory(this.snapshot.width, this.snapshot.height, async (rect, level, raw) => {
+      const reply = await this.#readTiles('composite.read', { document_id: this.id, rect, level, to_srgb: !raw }, 4)
       const got = reply.rect
       return got.w === rect.w && got.h === rect.h ? pageBytes(reply.data, got.w, got.h) : null
     })
@@ -1027,6 +1028,20 @@ export class DocumentSession {
     return reply.bin
   }
 
+  async proofLut(proof: CmykProof, display: DisplaySpace): Promise<{ lut: ProofLut; buildMs: number; name: string }> {
+    const reply = await call<{ size: number; out_of_gamut: number; build_ms: number; name: string }>('proof.lut', {
+      document_id: this.id,
+      profile: proof.profile,
+      intent: proof.intent,
+      bpc: proof.bpc,
+      simulate: proof.simulate,
+      display,
+      size: LUT_SIZE,
+    })
+    const r = reply.result
+    return { lut: lutFromWire(reply.bin, r.size, r.out_of_gamut), buildMs: r.build_ms, name: r.name }
+  }
+
   async histogram(): Promise<{ r: number[]; g: number[]; b: number[]; l: number[] }> {
     const reply = await call<{ r: number[]; g: number[]; b: number[]; l: number[] }>('composite.histogram', { document_id: this.id })
     return reply.result
@@ -1103,4 +1118,9 @@ export class DocumentSession {
     if (notifyWorker) void this.#queue.then(() => call('document.close', { document_id: id })).catch(() => undefined)
     this.display.destroy()
   }
+}
+
+export async function proofProfiles(): Promise<{ profiles: ProofProfile[]; working: string }> {
+  const reply = await call<{ profiles: ProofProfile[]; working: string }>('proof.profiles', {})
+  return reply.result
 }

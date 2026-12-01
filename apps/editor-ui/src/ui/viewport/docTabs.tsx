@@ -8,6 +8,8 @@ import { PopupMenu } from '../widgets/popupMenu.tsx'
 import { docTabMenuFor } from '../app/canvasMenu.tsx'
 import { Icon } from '../widgets/widgets.tsx'
 
+const PROOF_SHORT: Record<string, string> = { internet: '/sRGB', mac: '/Mac RGB', protanopia: '/Protanopia', deuteranopia: '/Deuteranopia' }
+
 const MIN_TAB = 96
 const MORE = 28
 
@@ -16,7 +18,9 @@ type Doc = AppState['docs'][number]
 function title(d: Doc): string {
   const depth = bitDepth(d.snapshot.color)
   const mode = d.quickMask ? `Quick Mask/${depth}` : d.overlayChannel ? `${d.overlayChannel.name}/${depth}` : d.maskTarget ? `Layer Mask/${depth}` : `${modeLabel(d.snapshot.color_mode, depth)}${profileMark(d.snapshot.color?.profile)}`
-  return `${d.snapshot.name} @ ${Math.round(d.view.zoom * 100)}% (${d.activeLayer?.name ?? '—'}, ${mode})${d.modified ? ' *' : ''}`
+  const s = store.state
+  const proof = s.proofColors ? (s.proofSetup === 'cmyk' ? '/CMYK' : PROOF_SHORT[s.proofSetup]) : ''
+  return `${d.snapshot.name} @ ${Math.round(d.view.zoom * 100)}% (${d.activeLayer?.name ?? '—'}, ${mode}${proof})${d.modified ? ' *' : ''}`
 }
 
 function switchTo(id: string): void {
@@ -27,6 +31,7 @@ function switchTo(id: string): void {
 
 export function DocTabs({ active }: { active: string | undefined }) {
   const docs = useApp((s) => s.docs)
+  useApp((s) => (s.proofColors ? s.proofSetup : null))
   const bar = useRef<HTMLDivElement>(null)
   const more = useRef<HTMLButtonElement>(null)
   const [fit, setFit] = useState(Infinity)

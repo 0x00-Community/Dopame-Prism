@@ -231,11 +231,12 @@ export function App() {
   const hidden = useApp((s) => s.panelsHidden) || screen === 'full'
   const picker = useApp((s) => s.picker !== null)
   const proof = useApp((s) => (s.proofColors ? s.proofSetup : null))
+  const cmykProof = useApp((s) => s.cmykProof)
+  const gamutWarning = useApp((s) => s.gamutWarning)
   const docs = useApp((s) => s.docs)
   useEffect(() => {
-    for (const d of docs) d.display.setProof(proof)
-    actions.viewport.invalidate()
-  }, [proof, docs])
+    actions.syncProof()
+  }, [proof, cmykProof, gamutWarning, docs])
   useEffect(() => {
     void boot()
     const key = (e: KeyboardEvent) => {

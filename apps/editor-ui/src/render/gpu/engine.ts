@@ -1,3 +1,4 @@
+import type { ProofLut } from '../../model/proofLut.ts'
 import { type ColorProfileInfo, DISPLAY_XF_BYTES, type DisplaySpace, displaySpaceFor, displayTransformData, PROOF_BYTES, proofData, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
 import { sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
 import { perf } from '../../platform/perf.ts'
@@ -128,6 +129,7 @@ export class DocGpu implements DisplayBackend {
   #parkedLevel = 0
   readonly #account: BudgetAccount
   readonly #timer: PassTimer
+  readonly #displayTimer: DisplayTimer
   #cut = 0
   #firstIndex = new Map<string, number>()
   #below: Rect | null = null
@@ -185,6 +187,7 @@ export class DocGpu implements DisplayBackend {
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
     this.#prefixUniform = uniform('composite prefix', COMPOSITE_PARAMS.size)
     this.#timer = new PassTimer(device)
+    this.#displayTimer = new DisplayTimer(device)
     this.#prefixPlaceholder = device.createTexture({ label: 'prefix placeholder', size: { width: 1, height: 1 }, format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING })
     this.#bakeUniform = uniform('bake', 96)
     this.#viewUniform = uniform('view', 256)
@@ -493,10 +496,12 @@ export class DocGpu implements DisplayBackend {
     this.#prefixUniform.destroy()
     this.#prefixPlaceholder.destroy()
     this.#timer.destroy()
+    this.#displayTimer.destroy()
     this.#dropPrefix()
     this.#bakeUniform.destroy()
     this.#viewUniform.destroy()
     this.#colorUniform.destroy()
+    this.#lutBuffer?.destroy()
     for (const b of this.#retired) b.destroy()
     this.#retired = []
     for (const t of this.#retiredTextures) t.destroy()
@@ -721,11 +726,34 @@ export class DocGpu implements DisplayBackend {
   }
 
   #proof: ProofSetup | null = null
+  #proofLut: ProofLut | null = null
+  #gamutWarn = false
+  #lutBuffer: GPUBuffer | null = null
 
   setProof(setup: ProofSetup | null): void {
     if (setup === this.#proof || this.#disposed) return
     this.#proof = setup
-    this.engine.device.queue.writeBuffer(this.#colorUniform, DISPLAY_XF_BYTES, proofData(setup))
+    this.#writeProof()
+  }
+
+  setProofLut(lut: ProofLut | null, warn: boolean): void {
+    if ((lut === this.#proofLut && warn === this.#gamutWarn) || this.#disposed) return
+    if (lut !== this.#proofLut && lut) {
+      const bytes = lut.nodes.byteLength
+      if (!this.#lutBuffer || this.#lutBuffer.size !== bytes) {
+        this.#lutBuffer?.destroy()
+        this.#lutBuffer = this.engine.device.createBuffer({ label: 'proof lut', size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+      }
+      this.engine.device.queue.writeBuffer(this.#lutBuffer, 0, lut.nodes)
+    }
+    this.#proofLut = lut
+    this.#gamutWarn = warn
+    this.#writeProof()
+  }
+
+  #writeProof(): void {
+    const size = this.#proofLut && this.#lutBuffer ? this.#proofLut.size : 0
+    this.engine.device.queue.writeBuffer(this.#colorUniform, DISPLAY_XF_BYTES, proofData(this.#proof, size, this.#gamutWarn))
     this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
@@ -1772,6 +1800,7 @@ export class DocGpu implements DisplayBackend {
     const pass = encoder.beginRenderPass({
       label: 'display',
       colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+      ...this.#displayTimer.writes(),
     })
     pass.setPipeline(this.engine.displayPipeline)
     pass.setBindGroup(
@@ -1784,17 +1813,20 @@ export class DocGpu implements DisplayBackend {
           { binding: 2, resource: { buffer: this.#viewUniform } },
           { binding: 3, resource: this.#selection.createView() },
           { binding: 4, resource: { buffer: this.#colorUniform } },
+          { binding: 5, resource: { buffer: this.#lutBuffer ?? this.engine.emptyStorage } },
         ],
       }),
     )
     pass.draw(3)
     pass.end()
+    this.#displayTimer.resolve(encoder)
     const probe = this.#encodeProbe(encoder)
     if (timing && stat) this.#timer.resolve(encoder)
     this.#submit(encoder)
     perf.sample('gpu:encode', performance.now() - t0)
     if (timing && stat) this.#timer.report(stat, this.#region?.level ?? 0)
     else if (timing) this.#timer.cancel()
+    this.#displayTimer.report({ w: canvas.width, h: canvas.height, proof: this.#proofLut && this.#lutBuffer ? this.#proofLut.size : 0, mode: this.#proof ?? 'off', warn: this.#gamutWarn })
     if (probe) void logProbe(probe)
   }
 
@@ -1890,6 +1922,56 @@ function cloneSourceRect(rect: Rect, offset: readonly [number, number], width: n
 }
 
 const TIMED_PASSES = 4
+
+class DisplayTimer {
+  readonly #set: GPUQuerySet | null
+  readonly #resolve: GPUBuffer | null
+  readonly #read: GPUBuffer | null
+  #armed = false
+  #busy = false
+
+  constructor(device: GPUDevice) {
+    const on = device.features.has('timestamp-query')
+    this.#set = on ? device.createQuerySet({ type: 'timestamp', count: 2 }) : null
+    this.#resolve = on ? device.createBuffer({ label: 'display time', size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) : null
+    this.#read = on ? device.createBuffer({ label: 'display time read', size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) : null
+  }
+
+  writes(): { timestampWrites?: GPURenderPassTimestampWrites } {
+    this.#armed = perf.logging && this.#set !== null && !this.#busy
+    return this.#armed && this.#set ? { timestampWrites: { querySet: this.#set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : {}
+  }
+
+  resolve(encoder: GPUCommandEncoder): void {
+    if (!this.#armed || !this.#set || !this.#resolve || !this.#read) return
+    encoder.resolveQuerySet(this.#set, 0, 2, this.#resolve, 0)
+    encoder.copyBufferToBuffer(this.#resolve, 0, this.#read, 0, 16)
+  }
+
+  report(detail: Record<string, unknown>): void {
+    const read = this.#read
+    if (!this.#armed || !read) return
+    this.#armed = false
+    this.#busy = true
+    void read
+      .mapAsync(GPUMapMode.READ, 0, 16)
+      .then(() => {
+        const t = new BigUint64Array(read.getMappedRange(0, 16).slice(0))
+        read.unmap()
+        perf.span('gpu', 'display', Number(t[1]! - t[0]!) / 1e6, { ...detail, clock: 'timestamp' })
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.#busy = false
+      })
+  }
+
+  destroy(): void {
+    this.#set?.destroy()
+    this.#resolve?.destroy()
+    this.#read?.destroy()
+  }
+}
 
 class PassTimer {
   readonly #device: GPUDevice

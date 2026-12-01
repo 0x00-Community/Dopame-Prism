@@ -1,5 +1,6 @@
 import { applyViewRotation, docToScreen, isRotated, isTransformed, sharpSampling, unrotateScreen, viewRotationMatrix } from '../../model/viewXf.ts'
-import { type ColorProfileInfo, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
+import { type ColorProfileInfo, type DisplaySpace, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
+import { type ProofLut, proofPixels } from '../../model/proofLut.ts'
 import { perf } from '../../platform/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../../model/display.ts'
 import type { Rect, StrokeStyle } from '../../model/types.ts'
@@ -154,7 +155,27 @@ export class CpuDisplay implements DisplayBackend {
     this.#markStale({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
-  setProof(_setup: ProofSetup | null): void {}
+  #proof: ProofSetup | null = null
+  #proofLut: ProofLut | null = null
+  #gamutWarn = false
+
+  get displaySpace(): DisplaySpace {
+    return 'srgb'
+  }
+
+  setProof(setup: ProofSetup | null): void {
+    if (setup === this.#proof) return
+    const before = this.#proof === 'cmyk'
+    this.#proof = setup
+    if (this.#proofLut && before !== (setup === 'cmyk')) this.#markStale({ x: 0, y: 0, w: this.width, h: this.height })
+  }
+
+  setProofLut(lut: ProofLut | null, warn: boolean): void {
+    if (lut === this.#proofLut && warn === this.#gamutWarn) return
+    this.#proofLut = lut
+    this.#gamutWarn = warn
+    this.#markStale({ x: 0, y: 0, w: this.width, h: this.height })
+  }
 
   setSelection(rect: Rect | null, bytes?: Uint8Array): void {
     this.#selection = rect && bytes ? { rect, ...this.#ants(rect, bytes) } : null
@@ -670,10 +691,18 @@ export class CpuDisplay implements DisplayBackend {
     const lh = levelSize(this.height, job.level)
     const rect = { x: job.tx * TILE, y: job.ty * TILE, w: Math.min(TILE, lw - job.tx * TILE), h: Math.min(TILE, lh - job.ty * TILE) }
     const epoch = this.#epoch
-    const bytes = await this.#composite(rect, job.level)
+    const lut = this.#proofLut
+    const colours = lut !== null && this.#proof === 'cmyk'
+    const warn = lut !== null && this.#gamutWarn
+    const bytes = await this.#composite(rect, job.level, colours || warn)
     if (!bytes) return
     const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)
     pixels.set(bytes.subarray(0, pixels.length))
+    if (lut && (colours || warn)) {
+      const shown = colours ? null : await this.#composite(rect, job.level)
+      if (!colours && !shown) return
+      proofPixels(pixels, lut, warn, shown ? new Uint8ClampedArray(shown.buffer, shown.byteOffset, pixels.length) : null)
+    }
     const image = new ImageData(pixels, rect.w, rect.h)
     const stale = (this.#dirtyAt.get(job.key) ?? 0) > epoch
     this.#tiles.set(job.key, { image, w: rect.w, h: rect.h, epoch, stale, used: this.#frame })

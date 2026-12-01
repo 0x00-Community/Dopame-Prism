@@ -42,6 +42,7 @@ export class GpuEngine {
   readonly maskBakePipeline: GPURenderPipeline
   readonly displayPipeline: GPURenderPipeline
   readonly sampler: GPUSampler
+  readonly emptyStorage: GPUBuffer
   readonly memory = new GpuMemory()
   probe: { x: number; y: number } | null = null
   prefixCache = true
@@ -63,6 +64,7 @@ export class GpuEngine {
     this.adjustPipeline = compute(ADJUST, 'adjust')
     this.downsamplePipeline = compute(DOWNSAMPLE, 'downsample')
     this.filterPipelines = createFilterPipelines(device)
+    this.emptyStorage = device.createBuffer({ label: 'empty storage', size: 16, usage: GPUBufferUsage.STORAGE })
     const display = device.createShaderModule({ label: 'display', code: DISPLAY })
     this.displayPipeline = device.createRenderPipeline({
       label: 'display',

@@ -1,6 +1,7 @@
 import type { CaFill, Measurement, MeasureScale, PurgeKind, SelectMask } from './types.ts'
 import type { RemoveStroke, ReplaceMode, SpotHealType } from '../model/ops.ts'
 import type { ProofSetup } from '../model/colorProfile.ts'
+import { type CmykProof, DEFAULT_CMYK_PROOF, type ProofProfile } from '../model/proofLut.ts'
 import type { BlendMode } from '../model/types.ts'
 import { NO_SYMMETRY, type SymmetrySettings } from '../paint/symmetry.ts'
 import type { DualModeId } from '../paint/dualBrush.ts'
@@ -522,6 +523,7 @@ export interface AppState {
     | 'profileMismatch'
     | 'assignProfile'
     | 'convertProfile'
+    | 'proofSetup'
     | 'selectAndMask'
     | 'liquify'
     | 'recover'
@@ -553,6 +555,10 @@ export interface AppState {
   readonly showGrid: boolean
   readonly proofSetup: ProofSetup
   readonly proofColors: boolean
+  readonly cmykProof: CmykProof
+  readonly gamutWarning: boolean
+  readonly proofProfiles: readonly ProofProfile[]
+  readonly workingCmyk: string | null
   readonly pixelGrid: boolean
   readonly snapTo: SnapTargets
   readonly screenMode: ScreenMode
@@ -749,8 +755,12 @@ class Store {
     snap: true,
     patterns: BUILT_IN_PATTERNS,
     showGrid: false,
-    proofSetup: 'protanopia',
+    proofSetup: 'cmyk',
     proofColors: false,
+    cmykProof: DEFAULT_CMYK_PROOF,
+    gamutWarning: false,
+    proofProfiles: [],
+    workingCmyk: null,
     pixelGrid: true,
     snapTo: { guides: true, grid: true, layers: true, bounds: true },
     screenMode: 'standard',

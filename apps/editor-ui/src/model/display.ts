@@ -1,4 +1,5 @@
-import type { ColorProfileInfo, ProofSetup } from './colorProfile.ts'
+import type { ColorProfileInfo, DisplaySpace, ProofSetup } from './colorProfile.ts'
+import type { ProofLut } from './proofLut.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from './types.ts'
 import type { PageData } from './tileReply.ts'
 
@@ -12,7 +13,7 @@ export type PageKind = 'pixels' | 'mask'
 
 export type PageLoader = (layerId: string, kind: PageKind, level: number, rect: Rect) => Promise<PageData | null>
 
-export type CompositeLoader = (rect: Rect, level: number) => Promise<Uint8Array | null>
+export type CompositeLoader = (rect: Rect, level: number, raw?: boolean) => Promise<Uint8Array | null>
 
 export interface LayerDisplayMeta {
   readonly id: string
@@ -94,6 +95,8 @@ export interface DisplayBackend {
   setLayers(order: readonly LayerDisplayMeta[], activeId: string | null): void
   setColor(profile: ColorProfileInfo | null): void
   setProof(setup: ProofSetup | null): void
+  setProofLut(lut: ProofLut | null, warn: boolean): void
+  readonly displaySpace: DisplaySpace
   setSelection(rect: Rect | null, bytes?: Uint8Array): void
   invalidate(id: string, rect: Rect, bounds: Rect | null, kind?: PageKind): void
   warm(ids: readonly string[]): Promise<void>

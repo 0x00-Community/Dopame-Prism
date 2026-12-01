@@ -54,6 +54,33 @@ struct ColorXf {
 }
 
 @group(0) @binding(4) var<uniform> X: ColorXf;
+@group(0) @binding(5) var<storage, read> proofNodes: array<vec4<f32>>;
+
+fn lutNode(x: u32, y: u32, z: u32) -> vec4<f32> {
+  let n = X.pm.y;
+  return proofNodes[(z * n + y) * n + x];
+}
+
+fn lutPath(p0: vec4<f32>, p1: vec4<f32>, p2: vec4<f32>, p3: vec4<f32>, w: vec3<f32>) -> vec4<f32> {
+  return p0 + (p1 - p0) * w.x + (p2 - p1) * w.y + (p3 - p2) * w.z;
+}
+
+fn proofLut(c: vec3<f32>) -> vec4<f32> {
+  let n = X.pm.y;
+  let p = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * f32(n - 1u);
+  let x = min(u32(floor(p.x)), n - 2u);
+  let y = min(u32(floor(p.y)), n - 2u);
+  let z = min(u32(floor(p.z)), n - 2u);
+  let f = p - vec3<f32>(f32(x), f32(y), f32(z));
+  let p000 = lutNode(x, y, z);
+  let p111 = lutNode(x + 1u, y + 1u, z + 1u);
+  if (f.x >= f.y && f.y >= f.z) { return lutPath(p000, lutNode(x + 1u, y, z), lutNode(x + 1u, y + 1u, z), p111, f.xyz); }
+  if (f.x >= f.z && f.z >= f.y) { return lutPath(p000, lutNode(x + 1u, y, z), lutNode(x + 1u, y, z + 1u), p111, f.xzy); }
+  if (f.z >= f.x && f.x >= f.y) { return lutPath(p000, lutNode(x, y, z + 1u), lutNode(x + 1u, y, z + 1u), p111, f.zxy); }
+  if (f.y >= f.x && f.x >= f.z) { return lutPath(p000, lutNode(x, y + 1u, z), lutNode(x + 1u, y + 1u, z), p111, f.yxz); }
+  if (f.y >= f.z && f.z >= f.x) { return lutPath(p000, lutNode(x, y + 1u, z), lutNode(x, y + 1u, z + 1u), p111, f.yzx); }
+  return lutPath(p000, lutNode(x, y, z + 1u), lutNode(x, y + 1u, z + 1u), p111, f.zyx);
+}
 
 fn docLinear(v: f32, c: u32) -> f32 {
   let p = clamp(v, 0.0, 1.0) * 255.0;
@@ -86,6 +113,11 @@ fn proofed(c: vec3<f32>) -> vec3<f32> {
 }
 
 fn toDisplay(c: vec3<f32>) -> vec3<f32> {
+  if (X.pm.y != 0u) {
+    let o = proofLut(c);
+    if (X.pm.z != 0u && o.w >= 0.5) { return vec3<f32>(128.0 / 255.0); }
+    if (X.pm.x == 3u) { return clamp(o.rgb, vec3<f32>(0.0), vec3<f32>(1.0)); }
+  }
   if (X.on.x == 0u) { return proofed(c); }
   let l = vec3<f32>(docLinear(c.r, 0u), docLinear(c.g, 1u), docLinear(c.b, 2u));
   return proofed(vec3<f32>(srgbEncode(dot(X.r0.xyz, l)), srgbEncode(dot(X.r1.xyz, l)), srgbEncode(dot(X.r2.xyz, l))));

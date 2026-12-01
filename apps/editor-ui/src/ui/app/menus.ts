@@ -786,13 +786,25 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         'separator',
         {
           label: 'Proof Setup',
-          items: (Object.keys(PROOF_LABELS) as ProofSetup[]).map((id) => ({
-            label: PROOF_LABELS[id],
-            check: s.proofSetup === id,
-            run: () => store.set({ proofSetup: id, proofColors: true }),
-          })),
+          items: [
+            {
+              label: s.cmykProof.custom ? `Custom: ${s.cmykProof.name}` : 'Working CMYK',
+              check: s.proofSetup === 'cmyk',
+              run: () => (s.cmykProof.custom ? store.set({ proofSetup: 'cmyk', proofColors: true }) : actions.useWorkingCmyk()),
+            },
+            { label: 'Custom…', run: () => store.set({ dialog: 'proofSetup' }) },
+            'separator',
+            ...(Object.keys(PROOF_LABELS) as ProofSetup[])
+              .filter((id) => id !== 'cmyk')
+              .map((id) => ({
+                label: PROOF_LABELS[id],
+                check: s.proofSetup === id,
+                run: () => store.set({ proofSetup: id, proofColors: true }),
+              })),
+          ],
         },
         { label: 'Proof Colors', keys: '⌘Y', check: s.proofColors, run: () => store.set({ proofColors: !s.proofColors }), disabled: !hasDoc },
+        { label: 'Gamut Warning', keys: '⇧⌘Y', check: s.gamutWarning, run: actions.toggleGamutWarning, disabled: !hasDoc },
         'separator',
         {
           label: 'Screen Mode',

@@ -5,6 +5,7 @@ import { LayerStyleDialog } from './layerStyle.tsx'
 import { MaskRemoveDialog } from './maskRemove.tsx'
 import { NewActionDialog } from '../panels/actions.tsx'
 import { AssignProfileDialog, ConvertProfileDialog, ProfileMismatchDialog } from './profiles.tsx'
+import { ProofSetupDialog } from './proofSetup.tsx'
 import { SelectAndMaskDialog } from './selection.tsx'
 import { LiquifyDialog } from './liquify.tsx'
 import { GradientEditorDialog } from './gradientEditor.tsx'
@@ -275,6 +276,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   profileMismatch: ProfileMismatchDialog,
   assignProfile: AssignProfileDialog,
   convertProfile: ConvertProfileDialog,
+  proofSetup: ProofSetupDialog,
   selectAndMask: SelectAndMaskDialog,
   recover: RecoverDialog,
   layerStyle: LayerStyleDialog,
