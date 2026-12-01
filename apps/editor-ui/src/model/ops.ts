@@ -2,6 +2,7 @@ import type { DuotoneInk } from './duotone.ts'
 import type { TextSpec } from './types.ts'
 import type { GradientWire } from './gradient.ts'
 import type {
+  ArtboardBackground,
   FillLayerWire,
   AdjustKind,
   BlendIfWire,
@@ -60,6 +61,16 @@ export interface OpArgs {
   'layer.move': { readonly parent: string | null; readonly index: number }
   'layer.group': { readonly name?: string; readonly empty?: boolean; readonly with?: readonly string[] }
   'layer.ungroup': Empty
+  'artboard.create': {
+    readonly rect?: Rect
+    readonly background?: ArtboardBackground
+    readonly color?: readonly [number, number, number]
+    readonly preset?: string
+    readonly name?: string
+    readonly layers?: readonly string[]
+    readonly group?: string
+  }
+  'artboard.set': { readonly rect?: Rect; readonly background?: ArtboardBackground; readonly color?: readonly [number, number, number]; readonly preset?: string }
   'layer.style.set': { readonly style: LayerStyleSpec | null }
   'shape.create': { readonly shape: ShapeSpecWire; readonly name?: string; readonly index?: number }
   'shape.update': { readonly shape: ShapeSpecWire }
@@ -546,6 +557,8 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.move': true,
   'layer.group': true,
   'layer.ungroup': true,
+  'artboard.create': true,
+  'artboard.set': true,
   'layer.style.set': true,
   'shape.create': true,
   'shape.update': true,

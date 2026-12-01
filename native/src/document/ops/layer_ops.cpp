@@ -179,6 +179,13 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
       translate_layer(c, i, dx, dy);
     }
   }
+  if (std::optional<Artboard> &board = c.state.layers[idx].artboard) {
+    const std::int64_t lim = 2LL * kMaxCanvas;
+    board->rect.x = static_cast<int>(std::clamp<std::int64_t>(board->rect.x + dx, -lim, lim));
+    board->rect.y = static_cast<int>(std::clamp<std::int64_t>(board->rect.y + dy, -lim, lim));
+    c.touched.insert(c.state.layers[idx].id);
+    fit_canvas_to_artboards(c);
+  }
 }
 
 void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {

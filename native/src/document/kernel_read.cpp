@@ -363,6 +363,9 @@ Reply Kernel::composite_read(const Json &payload) {
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(rect.h));
     std::vector<std::uint8_t> grey(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h));
     for (CompositeLayer &c : layers) {
+      if (c.board) {
+        c.clip = level_clip(c.clip, level);
+      }
       if (c.op != CompositeOp::Layer && c.op != CompositeOp::Adjust) {
         continue;
       }

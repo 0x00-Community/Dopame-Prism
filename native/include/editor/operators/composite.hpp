@@ -31,7 +31,12 @@ struct CompositeLayer {
   const Raster *low = nullptr;
   float fill = 1.0f;
   const BlendIf *blend_if = nullptr;
+  bool board = false;
+  IRect clip{};
+  Rgba8 board_fill{0, 0, 0, 0};
 };
+
+IRect level_clip(const IRect &clip, int level);
 
 IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool,
                  const Mask *mask = nullptr, std::uint8_t mask_value = 255, float fill = 1.0f,

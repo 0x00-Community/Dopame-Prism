@@ -1,5 +1,7 @@
 #include "editor/document/psd_document.hpp"
+#include "editor/document/transaction.hpp"
 
+#include "editor/assets/psd_descriptor.hpp"
 #include "editor/base/endian.hpp"
 #include "editor/document/blend_if_args.hpp"
 #include "editor/document/layer_tree.hpp"
@@ -307,6 +309,69 @@ void put_blend_ranges(PsdOutLayer &out, const Layer &layer) {
   }
   out.blend_ranges.assign(40, 0);
   blend_if_to_psd(layer.blend_if, out.blend_ranges.data());
+}
+
+std::optional<Artboard> artboard_from_psd(const std::vector<PsdBlock> &blocks) {
+  for (const char *key : {"artb", "artd", "abdd"}) {
+    for (const PsdBlock &b : blocks) {
+      if (b.key != key) {
+        continue;
+      }
+      Descriptor d;
+      std::string error;
+      if (!read_versioned_descriptor(b.data, 0, d, error) || !d.contains("artboardRect")) {
+        continue;
+      }
+      const Descriptor &r = d["artboardRect"];
+      const double left = desc_number(r, "Left", 0.0);
+      const double top = desc_number(r, "Top ", 0.0);
+      const double right = desc_number(r, "Rght", 0.0);
+      const double bottom = desc_number(r, "Btom", 0.0);
+      Artboard a;
+      a.rect = IRect{static_cast<int>(std::lround(left)), static_cast<int>(std::lround(top)),
+                     static_cast<int>(std::lround(right - left)), static_cast<int>(std::lround(bottom - top))};
+      if (a.rect.empty() || a.rect.w > kMaxCanvas || a.rect.h > kMaxCanvas) {
+        continue;
+      }
+      const int kind = static_cast<int>(desc_number(d, "artboardBackgroundType", 1.0));
+      a.background = kind >= 1 && kind <= 4 ? static_cast<ArtboardBackground>(kind) : ArtboardBackground::White;
+      if (d.contains("Clr ")) {
+        const Descriptor &c = d["Clr "];
+        const char *keys[3] = {"Rd  ", "Grn ", "Bl  "};
+        for (int k = 0; k < 3; ++k) {
+          a.color[static_cast<std::size_t>(k)] =
+              static_cast<std::uint8_t>(std::clamp(std::lround(desc_number(c, keys[k], 255.0)), 0L, 255L));
+        }
+      }
+      if (d.contains("artboardPresetName") && d["artboardPresetName"].is_string()) {
+        a.preset = d["artboardPresetName"].get<std::string>();
+        while (!a.preset.empty() && a.preset.back() == '\0') {
+          a.preset.pop_back();
+        }
+      }
+      return a;
+    }
+  }
+  return std::nullopt;
+}
+
+PsdBlock artboard_to_psd(const Artboard &a) {
+  Descriptor d = desc_object("artboard");
+  Descriptor rect = desc_object("classFloatRect");
+  rect["Top "] = static_cast<double>(a.rect.y);
+  rect["Left"] = static_cast<double>(a.rect.x);
+  rect["Btom"] = static_cast<double>(a.rect.bottom());
+  rect["Rght"] = static_cast<double>(a.rect.right());
+  d["artboardRect"] = rect;
+  d["guideIndeces"] = Descriptor::array();
+  d["artboardPresetName"] = a.preset;
+  Descriptor color = desc_object("RGBC");
+  color["Rd  "] = static_cast<double>(a.color[0]);
+  color["Grn "] = static_cast<double>(a.color[1]);
+  color["Bl  "] = static_cast<double>(a.color[2]);
+  d["Clr "] = color;
+  d["artboardBackgroundType"] = static_cast<std::int64_t>(a.background);
+  return PsdBlock{"artb", versioned_descriptor(d)};
 }
 
 void put_label(std::vector<PsdBlock> &blocks, std::uint8_t label) {
@@ -790,6 +855,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   int styled = 0;
   int masks = 0;
   int groups = 0;
+  int artboards = 0;
   int kept_blocks = 0;
   for (std::size_t k = 0; k < psd.layers.size(); ++k) {
     const PsdLayer &l = psd.layers[k];
@@ -824,7 +890,15 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
           report.degraded("group " + quoted(l.name) + ": blend mode '" + l.blend_key + "' replaced by Normal");
         }
       }
-      kept_blocks += keep_blocks(group, l, modelled_masks(group, {}));
+      std::set<std::string> modelled = modelled_masks(group, {});
+      if (open.empty()) {
+        group.artboard = artboard_from_psd(l.kept);
+      }
+      if (group.artboard) {
+        modelled.insert({"artb", "artd", "abdd"});
+        ++artboards;
+      }
+      kept_blocks += keep_blocks(group, l, modelled);
       state.layers.push_back(std::move(group));
       ++groups;
       continue;
@@ -985,6 +1059,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   if (vector_masks > 0) {
     report.preserved(std::to_string(vector_masks) + " vector masks");
   }
+  if (artboards > 0) {
+    report.preserved(std::to_string(artboards) + " artboards");
+  }
   if (groups > 0) {
     report.preserved(std::to_string(groups) + " layer groups");
   }
@@ -1140,6 +1217,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       put_blend_ranges(folder, layer);
       attach_mask(folder, layer);
       put_label(folder.blocks, layer.color_label);
+      if (layer.artboard) {
+        folder.blocks.push_back(artboard_to_psd(*layer.artboard));
+      }
       kept.attach(folder, layer);
       out.push_back(std::move(folder));
       ++groups;

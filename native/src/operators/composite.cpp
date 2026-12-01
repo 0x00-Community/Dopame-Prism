@@ -276,12 +276,22 @@ void adjust_span(float *acc, std::size_t plane, const IRect &sub, int tx, int ty
   }
 }
 
+bool outside_clip(const CompositeLayer &group, int x, int y) {
+  return group.board && (x < group.clip.x || y < group.clip.y || x >= group.clip.right() || y >= group.clip.bottom());
+}
+
 void end_group(float *acc, const float *back, std::size_t plane, const IRect &sub, const CompositeLayer &group,
                const MaskTile *mask) {
   for (std::size_t i = 0; i < plane; ++i) {
     float o = group.opacity;
     const int x = static_cast<int>(i % static_cast<std::size_t>(sub.w));
     const int y = static_cast<int>(i / static_cast<std::size_t>(sub.w));
+    if (outside_clip(group, sub.x + x, sub.y + y)) {
+      for (int c = 0; c < 4; ++c) {
+        acc[i + static_cast<std::size_t>(c) * plane] = back[i + static_cast<std::size_t>(c) * plane];
+      }
+      continue;
+    }
     if (mask) {
       o *= unorm8(mask_row(*mask, sub.x % kTileSize + x, sub.y % kTileSize + y)[0]);
     }
@@ -320,6 +330,15 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
   for (std::size_t li = 0; li < active.layers.size(); ++li) {
     const CompositeLayer &entry = active.layers[li];
     if (entry.op == CompositeOp::Begin) {
+      if (entry.board && intersect(entry.clip, sub).empty()) {
+        int open = 1;
+        while (open > 0 && li + 1 < active.layers.size()) {
+          ++li;
+          const CompositeOp op = active.layers[li].op;
+          open += op == CompositeOp::Begin ? 1 : op == CompositeOp::End ? -1 : 0;
+        }
+        continue;
+      }
       if (stack.size() <= depth) {
         stack.emplace_back();
       }
@@ -327,6 +346,19 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       ++depth;
       if (entry.isolated) {
         std::fill(acc.begin(), acc.end(), 0.0f);
+      }
+      if (entry.board && entry.board_fill[3] != 0) {
+        const IRect in = intersect(entry.clip, sub);
+        for (int y = in.y; y < in.bottom(); ++y) {
+          for (int x = in.x; x < in.right(); ++x) {
+            const std::size_t i =
+                static_cast<std::size_t>(y - sub.y) * static_cast<std::size_t>(sub.w) + static_cast<std::size_t>(x - sub.x);
+            for (int c = 0; c < 3; ++c) {
+              acc[i + static_cast<std::size_t>(c) * plane] = unorm8(entry.board_fill[static_cast<std::size_t>(c)]);
+            }
+            acc[i + 3 * plane] = 1.0f;
+          }
+        }
       }
       continue;
     }
@@ -411,6 +443,21 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
   }
 }
 
+}
+
+IRect level_clip(const IRect &clip, int level) {
+  if (level <= 0) {
+    return clip;
+  }
+  const int n = 1 << level;
+  const int half = n / 2;
+  auto first_inside = [&](int edge) {
+    const int a = edge - half;
+    return a >= 0 ? (a + n - 1) / n : -((-a) / n);
+  };
+  const int x0 = first_inside(clip.x);
+  const int y0 = first_inside(clip.y);
+  return IRect{x0, y0, first_inside(clip.right()) - x0, first_inside(clip.bottom()) - y0};
 }
 
 IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool, const Mask *mask,

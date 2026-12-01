@@ -167,6 +167,16 @@ export interface LayerNode {
   }
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   readonly locks?: LayerLocks
+  readonly artboard?: ArtboardWire
+}
+
+export type ArtboardBackground = 'white' | 'black' | 'transparent' | 'custom'
+
+export interface ArtboardWire {
+  readonly rect: Rect
+  readonly background: ArtboardBackground
+  readonly color: readonly [number, number, number]
+  readonly preset?: string
 }
 
 export interface VectorMaskWire {

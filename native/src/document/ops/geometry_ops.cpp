@@ -35,6 +35,26 @@ constexpr std::int64_t kMaxCropCoord = 1 << 20;
 
 template <typename Map> void map_vector_data(OpContext &c, Map map) {
   auto snap = [](double v) { return std::round(v * 100.0) / 100.0; };
+  for (Layer &l : c.state.layers) {
+    if (!l.artboard) {
+      continue;
+    }
+    const IRect r = l.artboard->rect;
+    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+    for (int k = 0; k < 4; ++k) {
+      double ox = 0.0;
+      double oy = 0.0;
+      map(static_cast<double>((k & 1) ? r.right() : r.x), static_cast<double>((k & 2) ? r.bottom() : r.y), ox, oy);
+      x0 = std::min(x0, ox);
+      y0 = std::min(y0, oy);
+      x1 = std::max(x1, ox);
+      y1 = std::max(y1, oy);
+    }
+    const int nx = static_cast<int>(std::lround(x0));
+    const int ny = static_cast<int>(std::lround(y0));
+    l.artboard->rect = IRect{nx, ny, std::max(1, static_cast<int>(std::lround(x1)) - nx),
+                             std::max(1, static_cast<int>(std::lround(y1)) - ny)};
+  }
   std::vector<Json *> lists;
   for (PathItem &p : c.state.paths) {
     lists.push_back(&p.subpaths);
@@ -160,6 +180,8 @@ template <typename Remap> void remap_channels(OpContext &c, const SelectionPtr &
   c.state.last_selection = nullptr;
 }
 
+}
+
 void resize_canvas_to(OpContext &c, int width, int height, int dx, int dy, const Rgba8 *fill) {
   std::vector<Raster> out = resize_canvas(layer_rasters(c.state), width, height, dx, dy, fill, c.pool);
   std::vector<MaskPtr> masks(c.state.layers.size());
@@ -183,6 +205,8 @@ void resize_canvas_to(OpContext &c, int width, int height, int dx, int dy, const
     return shift_mask(grid, value, width, height, dx, dy, c.pool);
   });
 }
+
+namespace {
 
 void op_canvas_resize(OpContext &c, const Json &args) {
   int width = parse_dimension(args, "width");

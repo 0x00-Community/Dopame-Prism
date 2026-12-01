@@ -441,6 +441,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     if (node.contains("adjustment")) {
       layer.adjust = parse_adjust(node.at("adjustment"));
     }
+    if (node.contains("artboard")) {
+      layer.artboard = parse_artboard(node.at("artboard"), Artboard{});
+    }
     if (node.contains("psd_kept")) {
       layer.psd_kept = parse_layer_kept(node.at("psd_kept"), load_kept);
     }

@@ -122,6 +122,9 @@ std::string check_tree(const DocState &state) {
         return "layer " + l.id + " is not below its group";
       }
     }
+    if (l.artboard && (!l.group || !l.parent.empty())) {
+      return "artboard " + l.id + " is not a top-level group";
+    }
     if (!l.group) {
       continue;
     }
@@ -229,6 +232,11 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
           b.op = CompositeOp::Begin;
           b.isolated = !state.layers[g].pass_through || run_end[g] != none;
           b.index = g;
+          if (const std::optional<Artboard> &board = state.layers[g].artboard) {
+            b.board = true;
+            b.clip = board->rect;
+            b.board_fill = artboard_fill(*board);
+          }
           out.push_back(b);
         }
       }
@@ -272,6 +280,10 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       if (const std::optional<LayerMask> m = effective_mask(l)) {
         e.mask = m->grid.get();
         e.mask_value = m->value;
+      }
+      if (l.artboard) {
+        e.board = true;
+        e.clip = l.artboard->rect;
       }
       out.push_back(e);
       continue;

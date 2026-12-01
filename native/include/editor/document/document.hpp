@@ -33,6 +33,22 @@
 
 namespace editor {
 
+enum class ArtboardBackground : std::uint8_t { White = 1, Black = 2, Transparent = 3, Custom = 4 };
+
+struct Artboard {
+  IRect rect;
+  ArtboardBackground background = ArtboardBackground::White;
+  std::array<std::uint8_t, 3> color{255, 255, 255};
+  std::string preset;
+};
+
+inline bool operator==(const Artboard &a, const Artboard &b) {
+  return a.rect == b.rect && a.background == b.background && a.color == b.color && a.preset == b.preset;
+}
+inline bool operator!=(const Artboard &a, const Artboard &b) { return !(a == b); }
+
+std::array<std::uint8_t, 4> artboard_fill(const Artboard &a);
+
 struct Layer {
   std::string id;
   std::string name;
@@ -70,6 +86,7 @@ struct Layer {
   SmartPtr smart;
   std::uint64_t smart_version = 0;
   LayerKeptPtr psd_kept;
+  std::optional<Artboard> artboard;
 };
 
 constexpr std::uint8_t kLockTransparent = 1;
@@ -245,5 +262,8 @@ Json nodes_json(const DocState &state);
 Json snapshot_json(const Document &doc);
 Json affected_json(const Affected &affected);
 Json rect_json(const IRect &rect);
+Json artboard_json(const Artboard &a);
+Artboard parse_artboard(const Json &value, const Artboard &base);
+std::vector<IRect> artboard_rects(const DocState &state);
 
 }

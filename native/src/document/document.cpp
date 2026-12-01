@@ -2,6 +2,8 @@
 
 #include "editor/base/hex.hpp"
 #include "editor/document/adjust_args.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/transaction.hpp"
 #include "editor/document/blend_if_args.hpp"
 #include "editor/document/fill_layer_args.hpp"
 #include "editor/document/gradient_args.hpp"
@@ -40,7 +42,7 @@ bool same_meta(const Layer &a, const Layer &b) {
   const bool smart = a.smart == b.smart && a.smart_version == b.smart_version;
   return masks && text && adjust && style && shape && fill_layer && smart && a.name == b.name &&
          a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend && a.group == b.group &&
-         a.pass_through == b.pass_through && a.clipped == b.clipped && a.link == b.link && a.fx_hidden == b.fx_hidden && a.color_label == b.color_label && a.parent == b.parent && a.locks == b.locks;
+         a.pass_through == b.pass_through && a.clipped == b.clipped && a.link == b.link && a.fx_hidden == b.fx_hidden && a.color_label == b.color_label && a.parent == b.parent && a.locks == b.locks && a.artboard == b.artboard;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -481,6 +483,87 @@ Json rect_json(const IRect &rect) {
   return Json{{"x", rect.x}, {"y", rect.y}, {"w", rect.w}, {"h", rect.h}};
 }
 
+std::array<std::uint8_t, 4> artboard_fill(const Artboard &a) {
+  switch (a.background) {
+  case ArtboardBackground::White:
+    return {255, 255, 255, 255};
+  case ArtboardBackground::Black:
+    return {0, 0, 0, 255};
+  case ArtboardBackground::Transparent:
+    return {0, 0, 0, 0};
+  case ArtboardBackground::Custom:
+    break;
+  }
+  return {a.color[0], a.color[1], a.color[2], 255};
+}
+
+namespace {
+
+const char *const kArtboardBackgrounds[] = {"white", "black", "transparent", "custom"};
+
+}
+
+Json artboard_json(const Artboard &a) {
+  Json out{{"rect", rect_json(a.rect)},
+           {"background", kArtboardBackgrounds[static_cast<int>(a.background) - 1]},
+           {"color", Json::array({a.color[0], a.color[1], a.color[2]})}};
+  if (!a.preset.empty()) {
+    out["preset"] = a.preset;
+  }
+  return out;
+}
+
+Artboard parse_artboard(const Json &value, const Artboard &base) {
+  if (!value.is_object()) {
+    fail(StatusCode::InvalidArgument, "artboard must be an object");
+  }
+  Artboard a = base;
+  if (has_field(value, "rect")) {
+    const Json &r = value["rect"];
+    if (!r.is_object()) {
+      fail(StatusCode::InvalidArgument, "artboard.rect must be {x, y, w, h}");
+    }
+    const std::int64_t lim = 2LL * kMaxCanvas;
+    a.rect = IRect{static_cast<int>(get_int_in(r, "x", -lim, lim)), static_cast<int>(get_int_in(r, "y", -lim, lim)),
+                   static_cast<int>(get_int_in(r, "w", 1, kMaxCanvas)),
+                   static_cast<int>(get_int_in(r, "h", 1, kMaxCanvas))};
+  }
+  if (has_field(value, "background")) {
+    const std::string bg = get_string(value, "background");
+    bool found = false;
+    for (int k = 0; k < 4; ++k) {
+      if (bg == kArtboardBackgrounds[k]) {
+        a.background = static_cast<ArtboardBackground>(k + 1);
+        found = true;
+      }
+    }
+    if (!found) {
+      fail(StatusCode::InvalidArgument, "artboard.background must be white, black, transparent or custom");
+    }
+  }
+  if (has_field(value, "color")) {
+    const Rgba8 c = parse_color(value["color"], 3, "artboard.color");
+    a.color = {c[0], c[1], c[2]};
+  }
+  if (has_field(value, "preset")) {
+    a.preset = get_string(value, "preset");
+  }
+  if (a.rect.empty()) {
+    fail(StatusCode::InvalidArgument, "artboard.rect is required");
+  }
+  return a;
+}
+
+std::vector<IRect> artboard_rects(const DocState &state) {
+  std::vector<IRect> out;
+  for (const Layer &l : state.layers) {
+    if (l.artboard) {
+      out.push_back(l.artboard->rect);
+    }
+  }
+  return out;
+}
+
 namespace {
 
 Json layer_json(const DocState &state, std::size_t i) {
@@ -521,6 +604,9 @@ Json layer_json(const DocState &state, std::size_t i) {
   }
   if (layer.clipped) {
     out["clipped"] = true;
+  }
+  if (layer.artboard) {
+    out["artboard"] = artboard_json(*layer.artboard);
   }
   out["locks"] = Json{{"transparent", (layer.locks & kLockTransparent) != 0},
                       {"pixels", (layer.locks & kLockPixels) != 0},

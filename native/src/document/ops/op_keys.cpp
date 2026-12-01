@@ -72,6 +72,8 @@ const KeyMap &arg_keys() {
       {"canvas.reveal_all", {"fill"}},
       {"canvas.trim", {"based_on", "bottom", "left", "right", "top"}},
       {"channel.create", {"fill", "name"}},
+      {"artboard.create", {"background", "color", "group", "layers", "name", "preset", "rect"}},
+      {"artboard.set", {"background", "color", "preset", "rect"}},
       {"channel.delete", {"channel_id"}},
       {"channel.duplicate", {"channel_id", "name"}},
       {"channel.options", {"channel_id", "color", "name", "opacity", "selected_areas"}},

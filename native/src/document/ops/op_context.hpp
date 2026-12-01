@@ -90,6 +90,9 @@ void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy);
 std::string new_layer_id(OpContext &c);
 std::size_t insert_index(OpContext &c, const Json &args);
 void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_t dy);
+void resize_canvas_to(OpContext &c, int width, int height, int dx, int dy, const Rgba8 *fill);
+void fit_canvas_to_artboards(OpContext &c);
+void require_top_level_artboards(const DocState &state);
 
 struct LayerPlanes {
   Raster raster;

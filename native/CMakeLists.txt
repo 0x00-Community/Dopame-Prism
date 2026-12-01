@@ -373,6 +373,7 @@ add_executable(editor_tests
   tests/document/test_transform_selection.cpp
   tests/document/test_fill_layers.cpp
   tests/document/test_groups.cpp
+  tests/document/test_artboards.cpp
   tests/document/test_vector_mask.cpp
   tests/document/test_uniform_reads.cpp
   tests/document/test_op_keys.cpp

@@ -264,6 +264,7 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   target.raster = std::move(merged);
   target.low = std::move(merged_low);
   target.group = false;
+  target.artboard.reset();
   target.pass_through = true;
   target.fill = 1.0;
   target.blend_if = BlendIf{};

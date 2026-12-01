@@ -134,7 +134,14 @@ Reply Kernel::export_asset(const Json &payload) {
   const DocState solo_state = solo.empty() ? DocState{} : solo_layer(doc.state, solo);
   const DocState &source_state = solo.empty() ? doc.state : solo_state;
   const std::vector<CompositeLayer> layers = composite_program(source_state);
-  const IRect area = trim ? alpha_bounds(layers, doc.state.width, doc.state.height, pool_) : IRect{0, 0, doc.state.width, doc.state.height};
+  const int solo_at = solo.empty() ? -1 : find_layer(doc.state, solo);
+  const Layer *board = solo_at >= 0 && doc.state.layers[static_cast<std::size_t>(solo_at)].artboard
+                           ? &doc.state.layers[static_cast<std::size_t>(solo_at)]
+                           : nullptr;
+  const IRect canvas{0, 0, doc.state.width, doc.state.height};
+  const IRect area = trim    ? alpha_bounds(layers, doc.state.width, doc.state.height, pool_)
+                     : board ? intersect(board->artboard->rect, canvas)
+                             : canvas;
   if (area.empty()) {
     return {Json{{"empty", true}, {"width", 0}, {"height", 0}, {"format", format}}, {}};
   }

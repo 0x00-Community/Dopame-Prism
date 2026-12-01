@@ -4,6 +4,7 @@
 #   psd-check.py <editor-worker> roundtrip <file.psd>...  also export PSD from the worker and read it back with psd-tools
 #   psd-check.py <editor-worker> layers                   adjustment and fill layers made in the worker, read by psd-tools
 #   psd-check.py <editor-worker> text [<file.psd>...]     type layers made, opened, edited and saved by the worker, read by psd-tools
+#   psd-check.py <editor-worker> artboards [<file.psd>...] artboards made (or opened) and saved by the worker, read by psd-tools
 import hashlib
 import json
 import struct
@@ -76,7 +77,7 @@ def matte(rgba):
 
 
 def pixel_layers(psd):
-    return [l for l in psd.descendants() if l.kind != 'group' and not (l.kind == 'adjustment')]
+    return [l for l in psd.descendants() if l.kind not in ('group', 'artboard', 'adjustment')]
 
 
 def clip_box(layer, w, h):
@@ -96,7 +97,7 @@ def reference(layer, box):
 
 def parent_name(layer):
     p = layer.parent
-    return p.name if p is not None and getattr(p, 'kind', None) == 'group' else None
+    return p.name if p is not None and getattr(p, 'kind', None) in ('group', 'artboard') else None
 
 
 def compare_layers(w, psd, doc, all_nodes, label):
@@ -105,7 +106,7 @@ def compare_layers(w, psd, doc, all_nodes, label):
     nodes = [n for n in all_nodes if n.get('kind') != 'group']
     groups = [n for n in all_nodes if n.get('kind') == 'group']
     problems = []
-    ref_groups = [l for l in psd.descendants() if l.kind == 'group']
+    ref_groups = [l for l in psd.descendants() if l.kind in ('group', 'artboard')]
     if len(groups) != len(ref_groups):
         problems.append(f'{label}: {len(groups)} worker groups vs {len(ref_groups)} psd-tools groups')
     if len(layers) != len(nodes):
@@ -405,9 +406,128 @@ def check_text(w, files):
     return problems
 
 
+ARTBOARD_KINDS = {1: 'white', 2: 'black', 3: 'transparent', 4: 'custom'}
+
+
+def psd_artboards(psd):
+    out = []
+    for layer in psd.descendants():
+        if type(layer).__name__ != 'Artboard':
+            continue
+        data = None
+        for key in (Tag.ARTBOARD_DATA1, Tag.ARTBOARD_DATA2, Tag.ARTBOARD_DATA3):
+            if key in layer.tagged_blocks:
+                data = layer.tagged_blocks.get_data(key)
+        kind = ARTBOARD_KINDS.get(int(data.get(b'artboardBackgroundType', 1)), '?')
+        clr = data.get(b'Clr ')
+        color = [int(round(float(clr.get(k)))) for k in (b'Rd  ', b'Grn ', b'Bl  ')] if clr is not None else [255, 255, 255]
+        raw = data.get(b'artboardPresetName', '')
+        preset = str(getattr(raw, 'value', raw)).rstrip('\x00')
+        left, top, right, bottom = layer.bbox
+        children = [c.name for c in layer]
+        out.append({'name': layer.name, 'rect': [left, top, right - left, bottom - top], 'background': kind,
+                    'color': color, 'preset': preset, 'children': children})
+    return out
+
+
+def node_artboards(nodes):
+    out = []
+    for n in nodes:
+        a = n.get('artboard')
+        if not a:
+            continue
+        r = a['rect']
+        children = [c['name'] for c in nodes if c.get('parent_id') == n['id']]
+        out.append({'name': n['name'], 'rect': [r['x'], r['y'], r['w'], r['h']], 'background': a['background'],
+                    'color': a['color'], 'preset': a.get('preset', ''), 'children': children})
+    return out
+
+
+def same_artboards(label, ours, theirs):
+    problems = []
+    if len(ours) != len(theirs):
+        return [f'{label}: {len(ours)} artboards vs {len(theirs)} in psd-tools']
+    for a, b in zip(ours, theirs):
+        for key in ('name', 'rect', 'background', 'preset', 'children'):
+            if a[key] != b[key]:
+                problems.append(f'{label}: {a["name"]!r} {key} {a[key]} vs psd-tools {b[key]}')
+        if a['background'] == 'custom' and a['color'] != b['color']:
+            problems.append(f'{label}: {a["name"]!r} color {a["color"]} vs psd-tools {b["color"]}')
+    return problems
+
+
+def check_artboards(w, files):
+    problems = []
+
+    def export_read(doc):
+        exported, _ = w.call('document.export', {'document_id': doc, 'format': 'psd'})
+        blob = w.download(exported['asset_id'], exported['size'])
+        w.call('asset.release', {'asset_id': exported['asset_id']})
+        out = tempfile.NamedTemporaryFile(suffix='.psd', delete=False)
+        out.write(blob)
+        out.close()
+        return PSDImage.open(out.name)
+
+    d, _ = w.call('document.create', {'width': 64, 'height': 48, 'background': 'transparent'})
+    doc = d['document_id']
+    rev = 0
+
+    def commit(ops):
+        nonlocal rev
+        tx = {'schema_version': '1.0', 'transaction_id': f't{rev}', 'document_id': doc, 'expected_revision': rev,
+              'origin': 'human', 'label': 'psd-check', 'operations': ops,
+              'policy': {'principal': 'user', 'scopes': ['document:write'], 'approved': True}}
+        w.call('edit.commit', {'document_id': doc, 'transaction': tx})
+        rev += 1
+
+    commit([{'op': 'layer.create', 'args': {'name': 'Kid'}}])
+    snap, _ = w.call('document.snapshot', {'document_id': doc})
+    kid = snap['nodes'][-1]['id']
+    commit([{'op': 'fill.apply', 'target_id': kid, 'args': {'color': [200, 30, 60, 255], 'rect': {'x': 0, 'y': 0, 'w': 40, 'h': 40}}}])
+    commit([{'op': 'artboard.create', 'args': {'layers': [kid], 'rect': {'x': 4, 'y': 4, 'w': 30, 'h': 20}, 'name': 'Phone',
+                                                'preset': 'iPhone 15', 'background': 'white'}}])
+    commit([{'op': 'artboard.create', 'args': {'rect': {'x': 40, 'y': 4, 'w': 30, 'h': 20}, 'background': 'black'}}])
+    commit([{'op': 'artboard.create', 'args': {'rect': {'x': 4, 'y': 30, 'w': 30, 'h': 20}, 'background': 'transparent'}}])
+    commit([{'op': 'artboard.create', 'args': {'rect': {'x': 40, 'y': 30, 'w': 30, 'h': 20}, 'background': 'custom',
+                                                'color': [18, 108, 200]}}])
+    snap, _ = w.call('document.snapshot', {'document_id': doc})
+    ours = node_artboards(snap['nodes'])
+    again = export_read(doc)
+    found = same_artboards('made', ours, psd_artboards(again))
+    print(('OK   ' if not found else 'FAIL ') + f'made: {len(ours)} artboards, canvas {again.width}x{again.height}')
+    for a in psd_artboards(again):
+        print(f'      {a}')
+    problems += found
+    w.call('document.close', {'document_id': doc})
+    for path in files:
+        name = path.split('/')[-1]
+        psd = PSDImage.open(path)
+        source = w.upload(open(path, 'rb').read(), name)
+        opened, _ = w.call('document.open', {'asset_id': source})
+        w.call('asset.release', {'asset_id': source})
+        ours = node_artboards(opened['nodes'])
+        found = same_artboards(f'{name} import', ours, psd_artboards(psd))
+        if not ours:
+            found.append(f'{name} import: no artboards')
+        again = export_read(opened['document_id'])
+        found += same_artboards(f'{name} export', ours, psd_artboards(again))
+        print(('OK   ' if not found else 'FAIL ') + f'{name}: {len(ours)} artboards {[a["rect"] for a in ours]}, '
+              f'backgrounds {[a["background"] for a in ours]}, report {opened.get("import_report", {}).get("preserved")}')
+        problems += found
+        w.call('document.close', {'document_id': opened['document_id']})
+    for p in problems:
+        print('  ' + p)
+    return problems
+
+
 def main():
     worker_path, mode, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     w = Worker(worker_path)
+    if mode == 'artboards':
+        problems = check_artboards(w, files)
+        w.proc.stdin.close()
+        w.proc.wait()
+        sys.exit(1 if problems else 0)
     if mode == 'text':
         problems = check_text(w, files)
         w.proc.stdin.close()
