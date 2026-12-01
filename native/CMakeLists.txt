@@ -393,6 +393,7 @@ add_executable(editor_tests
   tests/operators/test_find_photos.cpp
   tests/support/test_worker_process.cpp
   tests/assets/test_hostile.cpp
+  tests/operators/test_depth_props.cpp
   tests/fuzz/fuzz_targets.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)

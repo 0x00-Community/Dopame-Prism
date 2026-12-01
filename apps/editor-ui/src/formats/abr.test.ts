@@ -116,4 +116,43 @@ describe('ABR import', () => {
     const cut = parseAbr(whole.subarray(0, 60))
     assert.equal(cut.tips.length, 0)
   })
+
+  test('mutated files either parse to consistent tips or throw a plain Error (fuzz property, M387)', () => {
+    let seed = 387
+    const rand = (n: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+      return seed % n
+    }
+    const seeds = [abr(2, true), abr(1, false), abr(2, false)]
+    let parsed = 0
+    let refused = 0
+    for (let i = 0; i < 4000; i++) {
+      const base = seeds[i % seeds.length]!
+      const b = Uint8Array.from(base)
+      const edits = 1 + rand(4)
+      let bytes = b
+      for (let e = 0; e < edits; e++) {
+        const at = rand(bytes.length)
+        const kind = rand(4)
+        if (kind === 0) bytes[at] = rand(256)
+        else if (kind === 1) bytes[at] = [0, 1, 0x7f, 0x80, 0xff][rand(5)]!
+        else if (kind === 2) bytes = bytes.subarray(0, at)
+        else for (let k = 0; k < 4 && at + k < bytes.length; k++) bytes[at + k] = 0xff
+      }
+      try {
+        const r = parseAbr(bytes)
+        for (const t of r.tips) {
+          assert.ok(t.w > 0 && t.h > 0 && t.w <= 10000 && t.h <= 10000)
+          assert.equal(t.data.length, t.w * t.h)
+          assert.ok(t.diameter === null || Number.isFinite(t.diameter))
+          assert.ok(t.spacing === null || Number.isFinite(t.spacing))
+        }
+        parsed++
+      } catch (e) {
+        assert.equal((e as Error).constructor, Error, String(e))
+        refused++
+      }
+    }
+    assert.ok(parsed > 1000 && refused > 100, `${parsed} parsed, ${refused} refused`)
+  })
 })
