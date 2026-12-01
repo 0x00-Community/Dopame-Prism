@@ -193,7 +193,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (key === 'tab' && !mod && onCanvas()) return store.set((s) => ({ panelsHidden: !s.panelsHidden })), true
   if (key === 'escape' && store.state.screenMode === 'full' && !store.state.dialog) return store.set({ screenMode: 'standard' }), true
   const picked = /^[a-z]$/.test(key) ? toolForKey(key, e.shiftKey) : null
-  if (picked) return springTools.press(e.code, store.state.tool, picked), chooseTool(picked), true
+  if (picked) return springTools.press(e.code, store.state.tool, picked, e), chooseTool(picked), true
   if (key === 'x') return actions.swapColors(), true
   if (key === 'q' && store.doc) return actions.toggleQuickMask(), true
   if (key === 'd') return actions.resetColors(), true
@@ -253,7 +253,7 @@ export function App() {
       e.stopPropagation()
       if (!command.disabled) command.run?.()
     }
-    const release = (e: KeyboardEvent) => springTools.release(e.code)
+    const release = (e: KeyboardEvent) => springTools.release(e.code, e)
     const blur = () => springTools.reset()
     window.addEventListener('keydown', key)
     window.addEventListener('keydown', view, true)

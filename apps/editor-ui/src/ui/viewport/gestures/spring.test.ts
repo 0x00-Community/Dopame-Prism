@@ -78,4 +78,58 @@ describe('spring-loaded tools', () => {
     springs.release('KeyE')
     assert.deepEqual(set, ['brush'])
   })
+
+  test('late handling uses the event time stamps: 80 ms apart is a tap', () => {
+    const { springs, set, at } = rig()
+    at(1000)
+    springs.press('KeyB', 'hand', 'brush', { timeStamp: 600 })
+    at(1450)
+    springs.release('KeyB', { timeStamp: 680 })
+    assert.deepEqual(set, [])
+  })
+
+  test('a quick key-down handled on time and a key-up handled late is still a tap', () => {
+    const { springs, set, at } = rig()
+    at(600)
+    springs.press('KeyB', 'hand', 'brush', { timeStamp: 600 })
+    at(1200)
+    springs.release('KeyB', { timeStamp: 690 })
+    assert.deepEqual(set, [])
+  })
+
+  test('a hold measured by time stamps returns even when handled quickly', () => {
+    const { springs, set, at } = rig()
+    at(1000)
+    springs.press('KeyB', 'hand', 'brush', { timeStamp: 100 })
+    at(1010)
+    springs.release('KeyB', { timeStamp: 100 + SPRING_MS })
+    assert.deepEqual(set, ['hand'])
+  })
+
+  test('key repeat does not restart the hold', () => {
+    const { springs, set, at } = rig()
+    springs.press('KeyE', 'brush', 'eraser', { timeStamp: 10 })
+    springs.press('KeyE', 'eraser', 'eraser', { timeStamp: 250, repeat: true })
+    springs.press('KeyE', 'eraser', 'eraser', { timeStamp: 280, repeat: true })
+    at(5000)
+    springs.release('KeyE', { timeStamp: 400 })
+    assert.deepEqual(set, ['brush'])
+  })
+
+  test('a second key-down without a key-up in between drops the lost hold', () => {
+    const { springs, set } = rig()
+    springs.press('KeyB', 'hand', 'brush', { timeStamp: 10 })
+    springs.press('KeyB', 'brush', 'brush', { timeStamp: 900 })
+    springs.release('KeyB', { timeStamp: 950 })
+    assert.deepEqual(set, [])
+  })
+
+  test('missing or zero time stamps fall back to the handling clock', () => {
+    const { springs, set, at } = rig()
+    at(100)
+    springs.press('KeyB', 'move', 'brush', { timeStamp: 0 })
+    at(100 + SPRING_MS)
+    springs.release('KeyB', {})
+    assert.deepEqual(set, ['move'])
+  })
 })

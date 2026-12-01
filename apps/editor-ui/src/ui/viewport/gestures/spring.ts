@@ -3,6 +3,11 @@ import type { ToolId } from '../../../state/store.ts'
 
 export const SPRING_MS = 300
 
+export interface KeyTiming {
+  readonly timeStamp?: number
+  readonly repeat?: boolean
+}
+
 interface Held {
   readonly code: string
   readonly previous: ToolId
@@ -20,18 +25,24 @@ export class SpringTools {
     private readonly now: () => number = () => performance.now(),
   ) {}
 
-  press(code: string, current: ToolId, next: ToolId): void {
-    if (this.held?.code === code) return
-    const previous = this.held?.previous ?? this.pending ?? current
-    this.pending = null
-    this.held = next === previous ? null : { code, previous, since: this.now(), used: this.dragging }
+  private at(event?: KeyTiming): number {
+    const stamp = event?.timeStamp
+    return typeof stamp === 'number' && Number.isFinite(stamp) && stamp > 0 ? stamp : this.now()
   }
 
-  release(code: string): void {
+  press(code: string, current: ToolId, next: ToolId, event?: KeyTiming): void {
+    if (event?.repeat) return
+    if (this.held?.code === code) this.held = null
+    const previous = this.held?.previous ?? this.pending ?? current
+    this.pending = null
+    this.held = next === previous ? null : { code, previous, since: this.at(event), used: this.dragging }
+  }
+
+  release(code: string, event?: KeyTiming): void {
     const held = this.held
     if (!held || held.code !== code) return
     this.held = null
-    if (!held.used && this.now() - held.since < SPRING_MS) return
+    if (!held.used && this.at(event) - held.since < SPRING_MS) return
     if (this.dragging) this.pending = held.previous
     else this.setTool(held.previous)
   }

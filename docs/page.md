@@ -311,8 +311,8 @@ Photoshop 的 Interface ▸ Color Theme 四档（photocraft 研究 01 §P2-2）�
 
 `ui/viewport/gestures/spring.ts` 的 `SpringTools`（单元测试 `spring.test.ts`）：
 
-- `press(code, current, next)`：`shortcut` 里按工具字母选中工具之前调用，记下按下前的工具和时刻；按住同一个键的重复 keydown 被 `shortcut` 过滤掉。按住一个键时再按另一个工具键，仍记最初的工具。
-- `release(code)`：`App` 的 `keyup`。按住 ≥ `SPRING_MS`（300 ms）或按住期间画布上开始过手势（`gestureStart`），就回到原来的工具；否则什么也不做（轻按是永久切换）。
+- `press(code, current, next, event)`：`shortcut` 里按工具字母选中工具之前调用，记下按下前的工具和按键时刻；按住同一个键的重复 keydown 被 `shortcut` 过滤掉，`event.repeat` 的也被这里忽略。按住一个键时再按另一个工具键，仍记最初的工具。同一个键没有 keyup 就又来了 keydown（丢了 keyup），旧的按住作废，按轻按处理。
+- `release(code, event)`：`App` 的 `keyup`。按住时长 = keyup 与 keydown 的 `event.timeStamp` 之差（事件发生的时刻，不是页面处理的时刻；M377 起。O28 在 TCG 虚拟机里一帧超过 300 ms，按处理时刻算会把轻按当成按住，见 `../docs/os/o28-guest-verification.md` 未决问题 1）；`timeStamp` 缺失或为 0 时退回 `performance.now()`。按住 ≥ `SPRING_MS`（300 ms）或按住期间画布上开始过手势（`gestureStart`），就回到原来的工具；否则什么也不做（轻按是永久切换）。
 - `gestureStart` / `gestureEnd`：视口的 pointerdown / pointerup。松键时如果还在拖，回退推迟到 `gestureEnd`，拖动中途不换工具。
 - `reset`：窗口 `blur`，丢掉按住的键（不回退），免得漏掉的 keyup 让下一次按键回到很早以前的工具。
 
