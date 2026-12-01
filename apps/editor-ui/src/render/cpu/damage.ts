@@ -57,3 +57,23 @@ export function mergeBoxes(boxes: readonly Box[], max: number): Box[] {
 export function boxesArea(boxes: readonly Box[]): number {
   return boxes.reduce((sum, b) => sum + area(b), 0)
 }
+
+export function intersectBox(a: Box, b: Box): Box | null {
+  const box = { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) }
+  return box.x1 > box.x0 && box.y1 > box.y0 ? box : null
+}
+
+export function boxMinus(outer: Box, inner: Box | null): Box[] {
+  const cut = inner ? intersectBox(outer, inner) : null
+  if (!cut) return [outer]
+  const out: Box[] = []
+  if (cut.y0 > outer.y0) out.push({ x0: outer.x0, y0: outer.y0, x1: outer.x1, y1: cut.y0 })
+  if (cut.y1 < outer.y1) out.push({ x0: outer.x0, y0: cut.y1, x1: outer.x1, y1: outer.y1 })
+  if (cut.x0 > outer.x0) out.push({ x0: outer.x0, y0: cut.y0, x1: cut.x0, y1: cut.y1 })
+  if (cut.x1 < outer.x1) out.push({ x0: cut.x1, y0: cut.y0, x1: outer.x1, y1: cut.y1 })
+  return out
+}
+
+export function centres(a: number, b: number): [number, number] {
+  return [Math.ceil(a - 0.5), Math.ceil(b - 0.5)]
+}

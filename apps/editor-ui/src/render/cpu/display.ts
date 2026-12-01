@@ -6,8 +6,8 @@ import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisp
 import type { Rect, StrokeStyle } from '../../model/types.ts'
 import { pageBytes } from '../../model/tileReply.ts'
 import { apply, invert, type Affine } from '../../model/geometry/affine.ts'
-import { boxesArea, boxOf, mergeBoxes, rectCorners, type Box } from './damage.ts'
-import { upscale } from './upscale.ts'
+import { boxesArea, boxMinus, boxOf, centres, intersectBox, mergeBoxes, rectCorners, type Box } from './damage.ts'
+import { extend, upscale } from './upscale.ts'
 import { chunkAt, type ChunkRect } from './plane.ts'
 
 const TILE = 256
@@ -30,6 +30,7 @@ interface Tile {
   readonly image: ImageData
   readonly w: number
   readonly h: number
+  readonly opaque: boolean
   epoch: number
   stale: boolean
   used: number
@@ -68,6 +69,11 @@ function intersects(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
+function isOpaque(pixels: Uint8ClampedArray): boolean {
+  for (let i = 3; i < pixels.length; i += 4) if (pixels[i] !== 255) return false
+  return true
+}
+
 function levelSize(size: number, level: number): number {
   return Math.ceil(size / 2 ** level)
 }
@@ -97,6 +103,7 @@ export class CpuDisplay implements DisplayBackend {
   #plane: Plane | null = null
   #spare: HTMLCanvasElement[] = []
   #blank: ImageData | null = null
+  #padBlank: ImageData | null = null
   #prescale = 1
   #retry: ReturnType<typeof setTimeout> | null = null
   #selection: { rect: Rect; canvas: HTMLCanvasElement; scale: number } | null = null
@@ -416,39 +423,103 @@ export class CpuDisplay implements DisplayBackend {
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.globalAlpha = 1
-    const x = box?.x0 ?? 0
-    const y = box?.y0 ?? 0
-    const bw = box ? box.x1 - box.x0 : w
-    const bh = box ? box.y1 - box.y0 : h
+    const bounds = box ?? { x0: 0, y0: 0, x1: w, y1: h }
     if (box) {
       ctx.beginPath()
-      ctx.rect(x, y, bw, bh)
+      ctx.rect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0)
       ctx.clip()
     } else ctx.clearRect(0, 0, w, h)
-    ctx.fillStyle = view.background ? `rgb(${view.background.join(', ')})` : BACKGROUND
-    ctx.fillRect(x, y, bw, bh)
-    applyViewRotation(ctx, view, w, h)
+    const background = view.background ? `rgb(${view.background.join(', ')})` : BACKGROUND
     const area = this.#area(view, w, h, box)
     const range = this.#tileRange(view, this.#level, area)
-    if (area && range) {
-      this.#checker(ctx, area.x0, area.y0, area.x1, area.y1, view)
-      ctx.save()
-      ctx.beginPath()
-      ctx.rect(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0)
-      ctx.clip()
-      ctx.imageSmoothingEnabled = this.#smooth
-      const s = view.zoom * view.dpr
-      const plane = this.#plane
-      if (plane && plane.level === this.#level) {
-        const n = 2 ** plane.level
-        const u = (n * s) / plane.k
-        const chunks = [...plane.chunks.values()].filter((c) => c.used === this.#frame).sort((a, b) => a.j - b.j || a.i - b.i)
-        for (const c of chunks) ctx.drawImage(c.canvas, c.x0 - c.cx, c.y0 - c.cy, c.dw, c.dh, view.panX + c.x0 * u, view.panY + c.y0 * u, c.dw * u, c.dh * u)
+    const s = view.zoom * view.dpr
+    const within = box && area ? { x0: (area.x0 - view.panX) / s, y0: (area.y0 - view.panY) / s, x1: (area.x1 - view.panX) / s, y1: (area.y1 - view.panY) / s } : null
+    if (!isTransformed(view) && Number.isInteger(view.panX) && Number.isInteger(view.panY)) {
+      const [dx0, dx1] = centres(view.panX, view.panX + this.width * s)
+      const [dy0, dy1] = centres(view.panY, view.panY + this.height * s)
+      const doc = intersectBox(bounds, { x0: dx0, y0: dy0, x1: dx1, y1: dy1 })
+      if (doc && area && range) {
+        for (const b of this.#checkerBoxes(view, range, doc)) this.#checker(ctx, b.x0, b.y0, b.x1, b.y1, view)
+        ctx.imageSmoothingEnabled = this.#smooth
+        this.#drawChunks(ctx, view, area, doc)
+        this.#drawStrokes(ctx, view, within)
       }
-      this.#drawStrokes(ctx, view, box ? { x0: (area.x0 - view.panX) / s, y0: (area.y0 - view.panY) / s, x1: (area.x1 - view.panX) / s, y1: (area.y1 - view.panY) / s } : null)
-      ctx.restore()
+      ctx.fillStyle = background
+      for (const b of boxMinus(bounds, doc)) ctx.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
+    } else {
+      ctx.fillStyle = background
+      ctx.fillRect(bounds.x0, bounds.y0, bounds.x1 - bounds.x0, bounds.y1 - bounds.y0)
+      applyViewRotation(ctx, view, w, h)
+      if (area && range) {
+        this.#checker(ctx, area.x0, area.y0, area.x1, area.y1, view)
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0)
+        ctx.clip()
+        ctx.imageSmoothingEnabled = this.#smooth
+        this.#drawChunks(ctx, view, area, null)
+        this.#drawStrokes(ctx, view, within)
+        ctx.restore()
+      }
     }
     ctx.restore()
+  }
+
+  #drawChunks(ctx: CanvasRenderingContext2D, view: ViewState, area: Box, doc: Box | null): void {
+    const plane = this.#plane
+    if (!plane || plane.level !== this.#level) return
+    const u = (2 ** plane.level * view.zoom * view.dpr) / plane.k
+    const chunks = [...plane.chunks.values()].filter((c) => c.used === this.#frame).sort((a, b) => a.j - b.j || a.i - b.i)
+    for (const c of chunks) {
+      const x = view.panX + c.x0 * u
+      const y = view.panY + c.y0 * u
+      if (x >= area.x1 || y >= area.y1 || x + c.cw * u <= area.x0 || y + c.ch * u <= area.y0) continue
+      const cut = doc && [...c.slots.values()].some((t) => t && !t.opaque) ? this.#seams(view, c, u, doc) : null
+      if (cut) {
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(cut.x0, cut.y0, cut.x1 - cut.x0, cut.y1 - cut.y0)
+        ctx.clip()
+      }
+      ctx.drawImage(c.canvas, x, y, c.cw * u, c.ch * u)
+      if (cut) ctx.restore()
+    }
+  }
+
+  #seams(view: ViewState, c: Chunk, u: number, doc: Box): Box | null {
+    const box = {
+      x0: Math.ceil(view.panX + c.x0 * u),
+      y0: Math.ceil(view.panY + c.y0 * u),
+      x1: Math.ceil(view.panX + c.x1 * u),
+      y1: Math.ceil(view.panY + c.y1 * u),
+    }
+    return intersectBox(box, doc) ?? { x0: 0, y0: 0, x1: 0, y1: 0 }
+  }
+
+  #checkerBoxes(view: ViewState, range: TileRange, doc: Box): Box[] {
+    const level = this.#level
+    const step = 2 ** level * TILE
+    const s = view.zoom * view.dpr
+    const out: Box[] = []
+    for (let ty = range.ty0; ty < range.ty1; ty++) {
+      for (let tx = range.tx0; tx < range.tx1; tx++) {
+        if (this.#opaqueAt(level, tx, ty)) continue
+        const box = intersectBox(doc, {
+          x0: Math.floor(view.panX + tx * step * s),
+          y0: Math.floor(view.panY + ty * step * s),
+          x1: Math.ceil(view.panX + (tx + 1) * step * s),
+          y1: Math.ceil(view.panY + (ty + 1) * step * s),
+        })
+        if (box) out.push(box)
+      }
+    }
+    return mergeBoxes(out, MAX_BOXES)
+  }
+
+  #opaqueAt(level: number, tx: number, ty: number): boolean {
+    const tile = this.#tiles.get(`${level}:${tx}:${ty}`)
+    if (tile) return tile.opaque
+    return this.#parent(level, tx, ty)?.tile.opaque ?? false
   }
 
   #marksOf(view: ViewState, viewKey: string): string {
@@ -613,10 +684,10 @@ export class CpuDisplay implements DisplayBackend {
 
   #fill(c: Chunk, level: number, k: number, range: TileRange): void {
     const side = TILE * k
-    const tx0 = Math.max(range.tx0, Math.floor(c.cx / side))
-    const ty0 = Math.max(range.ty0, Math.floor(c.cy / side))
-    const tx1 = Math.min(range.tx1, Math.ceil((c.cx + c.cw) / side))
-    const ty1 = Math.min(range.ty1, Math.ceil((c.cy + c.ch) / side))
+    const tx0 = Math.max(range.tx0, Math.floor(c.x0 / side))
+    const ty0 = Math.max(range.ty0, Math.floor(c.y0 / side))
+    const tx1 = Math.min(range.tx1, Math.ceil((c.x0 + c.cw) / side))
+    const ty1 = Math.min(range.ty1, Math.ceil((c.y0 + c.ch) / side))
     for (let ty = ty0; ty < ty1; ty++) {
       for (let tx = tx0; tx < tx1; tx++) {
         const slot = `${tx}:${ty}`
@@ -625,7 +696,7 @@ export class CpuDisplay implements DisplayBackend {
         const token = tile ?? parent?.tile ?? null
         if (c.slots.has(slot) && c.slots.get(slot) === token) continue
         const image = tile ? this.#scaled(`${level}:${tx}:${ty}`, tile, k) : parent ? parent.image(k) : c.slots.get(slot) ? this.#empty(k) : null
-        if (image) c.canvas.getContext('2d')?.putImageData(image, tx * side - c.cx, ty * side - c.cy)
+        if (image) c.canvas.getContext('2d')?.putImageData(this.#edged(image, level, k, tx, ty), tx * side - c.x0, ty * side - c.y0)
         c.slots.set(slot, token)
       }
     }
@@ -657,6 +728,21 @@ export class CpuDisplay implements DisplayBackend {
     const image = new ImageData(upscale(tile.image.data, tile.w, tile.h, k), tile.w * k, tile.h * k)
     this.#sharp.set(key, { tile, k, image, used: this.#frame })
     return image
+  }
+
+  #edged(image: ImageData, level: number, k: number, tx: number, ty: number): ImageData {
+    const lw = levelSize(this.width, level)
+    const lh = levelSize(this.height, level)
+    const right = tx === Math.ceil(lw / TILE) - 1 ? APRON : 0
+    const bottom = ty === Math.ceil(lh / TILE) - 1 ? APRON : 0
+    if (right === 0 && bottom === 0) return image
+    const cw = Math.min(TILE, lw - tx * TILE) * k
+    const ch = Math.min(TILE, lh - ty * TILE) * k
+    if (image === this.#blank) {
+      if (this.#padBlank?.width !== cw + right || this.#padBlank.height !== ch + bottom) this.#padBlank = new ImageData(cw + right, ch + bottom)
+      return this.#padBlank
+    }
+    return new ImageData(extend(image.data, image.width, image.height, cw, ch, cw + right, ch + bottom), cw + right, ch + bottom)
   }
 
   #empty(k: number): ImageData {
@@ -705,7 +791,7 @@ export class CpuDisplay implements DisplayBackend {
     }
     const image = new ImageData(pixels, rect.w, rect.h)
     const stale = (this.#dirtyAt.get(job.key) ?? 0) > epoch
-    this.#tiles.set(job.key, { image, w: rect.w, h: rect.h, epoch, stale, used: this.#frame })
+    this.#tiles.set(job.key, { image, w: rect.w, h: rect.h, opaque: isOpaque(pixels), epoch, stale, used: this.#frame })
     this.#damage.push(this.#tileRect(job.key))
     this.#onLoaded()
   }

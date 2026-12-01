@@ -15,3 +15,20 @@ export function upscale(src: Uint8ClampedArray, w: number, h: number, k: number,
   }
   return out
 }
+
+export function extend(src: Uint8ClampedArray, w: number, h: number, cw: number, ch: number, ow: number, oh: number): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(ow * oh * 4)
+  const from = new Uint32Array(src.buffer, src.byteOffset, w * h)
+  const to = new Uint32Array(out.buffer)
+  const lastX = Math.min(w, cw) - 1
+  const lastY = Math.min(h, ch) - 1
+  if (lastX < 0 || lastY < 0) return out
+  for (let y = 0; y < oh; y++) {
+    const at0 = Math.min(y, lastY) * w
+    const row = y * ow
+    const n = Math.min(ow, lastX + 1)
+    to.set(from.subarray(at0, at0 + n), row)
+    if (ow > n) to.fill(from[at0 + lastX]!, row + n, row + ow)
+  }
+  return out
+}
