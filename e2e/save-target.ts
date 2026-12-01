@@ -12,17 +12,20 @@ const FIXTURE = join(ROOT, 'native', 'tests', 'fixtures', 'psd-tools-type-layer.
 const RECOVER = 'Recover Documents'
 
 function usage(): never {
-  console.error('usage: bun e2e/save-target.ts --session <acdev dev pid> --dir <scratch folder>')
+  console.error('usage: bun e2e/save-target.ts --session <acdev dev pid> --dir <scratch folder> [--dev-log <acdev dev output>]')
   console.error('Drives File ▸ Open, ⌘S and Save As through `acdev choose` in a running acdev dev of this repo and checks where the bytes land.')
+  console.error('Runtimes that ask for write permission on an opened file (`acdev choose write`) are checked on that path, others on the picker path.')
   process.exit(2)
 }
 
 let session = process.env.ACDEV_SESSION ?? ''
 let dir = ''
+let devLog = process.env.ACDEV_DEV_LOG ?? ''
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i]
   if (a === '--session') session = process.argv[++i] ?? ''
   else if (a === '--dir') dir = process.argv[++i] ?? ''
+  else if (a === '--dev-log') devLog = process.argv[++i] ?? ''
   else usage()
 }
 if (!session || !dir) usage()
@@ -133,6 +136,15 @@ async function close(): Promise<void> {
   await until('the document to close without asking', 15_000, () => (tabs().length === n - 1 ? true : modal() ? (() => { throw new Error(`closing asked: ${modal()}`) })() : null))
 }
 
+function queueWrite(): string | null {
+  try {
+    cli('choose', 'write')
+    return null
+  } catch (error) {
+    return (error as Error).message
+  }
+}
+
 function stamp(file: string): string {
   const s = statSync(file)
   return `${s.size}:${s.mtimeMs}`
@@ -193,11 +205,17 @@ async function main(): Promise<void> {
   await edit()
   let from = lastSeq()
   let before = stamp(psd)
-  cli('choose', 'save', psd)
+  const inode0 = statSync(psd).ino
+  const noWrite = queueWrite()
+  const permission = noWrite === null
+  console.log(permission ? 'path: the runtime asks for write permission (queued `acdev choose write`)' : `path: picker (\`acdev choose write\` refused: ${noWrite.split('\n')[0]})`)
+  if (!permission) cli('choose', 'save', psd)
   press('s', 'Meta')
   let line = await saveLine(from)
   await clean('first ⌘S on the opened PSD')
-  check('⌘S on an opened PSD targets that file', stamp(psd) !== before, `${line} (opened.psd ${before} → ${stamp(psd)})`)
+  const firstDetail = `${line} (opened.psd ${before} → ${stamp(psd)}, inode ${inode0} → ${statSync(psd).ino})`
+  if (permission) check('first ⌘S on an opened PSD writes in place after the write permission', line === '[save] in place opened.psd' && stamp(psd) !== before, firstDetail)
+  else check('first ⌘S on an opened read-only PSD asks and the picker targets that file', line.startsWith('[save] ask opened.psd') && stamp(psd) !== before, firstDetail)
 
   await edit()
   from = lastSeq()
@@ -210,6 +228,18 @@ async function main(): Promise<void> {
   await close()
   await open(psd)
   check('reopened PSD has both edits', layerCount() === layers0 + 2, `${layerCount()} layers, ${layers0} before the edits`)
+  from = lastSeq()
+  const savedAs = join(run, 'saved-as.psd')
+  cli('choose', 'save', savedAs)
+  press('s', 'Meta', 'Shift')
+  line = await saveLine(from)
+  await until('saved-as.psd to be written', 30_000, () => (existsSync(savedAs) ? true : null))
+  const preset = devLog ? (readFileSync(devLog, 'utf8').split('\n').filter((l) => l.includes('saved-as.psd') && l.includes('preset answer')).pop() ?? '') : ''
+  const startsIn = /\(starts in (.*)\): using the preset answer/.exec(preset)?.[1] ?? null
+  const folderOk = startsIn === null || startsIn === `Some("${run}")`
+  const folderNote = !devLog ? 'start folder not checked (no --dev-log)' : startsIn === null ? 'the runtime does not log a start folder' : `starts in ${startsIn}`
+  check('Save As of the opened PSD asks, starting in its folder when the runtime supports startIn', line === '[save] ask opened.psd' && folderOk, `${line}; ${folderNote}`)
+  await clean('Save As of the reopened PSD')
   await close()
 
   await open(pngFile)
