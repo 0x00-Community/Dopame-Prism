@@ -554,6 +554,13 @@ void read_gradient(const Descriptor &d, GradientOverlay &g, std::vector<std::str
   if (!type.empty() && type != "Lnr " && g.style == GradientStyle::Linear) {
     notes.push_back("gradient style '" + type + "' drawn as Linear");
   }
+  const std::string method = desc_enum_value(d, "gradientsInterpolationMethod");
+  g.interpolation = method == "Perc"   ? GradientInterpolation::Perceptual
+                    : method == "Lnr " ? GradientInterpolation::Linear
+                                       : GradientInterpolation::Classic;
+  if (!method.empty() && method != "Perc" && method != "Lnr " && method != "Gcls") {
+    notes.push_back("gradient method '" + method + "' drawn as Classic");
+  }
   const Descriptor grd = d.contains("Grad") ? d["Grad"] : Descriptor::object();
   const auto at_of = [](const Descriptor &s) {
     return std::clamp(static_cast<float>(desc_number(s, "Lctn", 0)) / 4096.0f, 0.0f, 1.0f);
@@ -605,6 +612,10 @@ void put_gradient(Descriptor &d, const GradientOverlay &g) {
                                 : g.style == GradientStyle::Diamond   ? "Dmnd"
                                                                       : "Lnr ");
   d["Grad"] = gradient_descriptor(g);
+  if (g.interpolation != GradientInterpolation::Classic) {
+    d["gradientsInterpolationMethod"] = desc_enum(
+        "gradientInterpolationMethodType", g.interpolation == GradientInterpolation::Perceptual ? "Perc" : "Lnr ");
+  }
   d["Rvrs"] = g.reverse;
   d["Scl "] = desc_unit("#Prc", static_cast<double>(g.scale));
   d["Algn"] = true;

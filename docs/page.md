@@ -354,3 +354,11 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - 指针：非 `passthrough` 的预览对话框的背景层仍然挡住整个窗口（面板、菜单栏、工具栏在对话框开着时仍点不到，和 PS 的模态一致），但落在背景层自己上（`e.target` 是背景层）且在 `.viewport-canvas` 矩形里的滚轮交给 `wheelView`（与视口同一个函数：按偏好缩放或平移）；按下时由 `navGesture` 决定：中键或按住空格 = 平移（`dragSession`，光标 grab / grabbing），⌘ 空格单击放大一倍，⌥ 空格或 ⌘⌥ 空格单击缩小一半，其余按法什么也不做（不会画、不会选）。空格是否按着由 `holdNavigable` 装的捕获阶段键盘监听记下（焦点在输入框里时空格是输入，不算）。逻辑在 `ui/hooks/dialogNav.ts`，单元测试 `dialogNav.test.ts`。
 - `passthrough` 对话框的背景层本来就不接指针，画布自己收到事件：`begin` 先处理取样（`adjustPick`、Color Range / Replace Color、Select and Mask），空格仍是抓手；滚轮由视口处理。
 - 没做：PS 里单击画布把滤镜对话框小预览框的中心移过去（我们的滤镜预览直接画在画布上，没有小预览框）；色阶 / 曲线开着时光标移到画布上自动变吸管（我们要先点对话框里的吸管按钮）。
+
+## 12. 渐变插值方法（M377）
+
+- 状态：`GradientSettings.interpolation`（工具默认 `perceptual`，同 Photoshop 2023+ 新渐变工具）；`GradientStops.interpolation`（叠加、描边渐变、渐变填充，缺省 = `classic`，与 Worker 的缺省一致，旧文档的样子不变）。
+- 发送：`actions/paint.ts` `applyGradient` → `gradientWire(def, reverse, fg, bg, method)`，非 Classic 时加 `interpolation`；样式与填充直接把字段放进规格。
+- 显示：`model/layerTree.ts` `gradientMeta` 在有色标或方法不是 Classic 时带 `table`（`stopsTable` → `gradientTable`），GPU 查表，着色器不变。表按（色标、两端、方法）缓存，最多 64 张。
+- 公式与参考值：`native.md` §6.84；页面与 Worker 用同一组常数，单元测试 `model/gradient.test.ts` 与 C++ 金标准测试共用参考值。
+- 控件：选项栏 Method 下拉；`ui/widgets/gradientField.tsx` `GradientMethod`（图层样式渐变叠加 / 描边渐变、Properties 渐变填充）；渐变条（`gradientSwatch` 的 `method` 参数）按所选方法画。

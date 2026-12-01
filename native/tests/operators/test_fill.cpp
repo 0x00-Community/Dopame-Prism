@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string>
 #include <cstdlib>
 #include <deque>
 #include <random>
@@ -674,6 +675,68 @@ TEST(gradient_stops_midpoints_and_opacity) {
   const std::vector<float> table = gradient_lut({{0.25f, 0.5f, white}}, {{0.0f, 0.5f, 0.5f}});
   CHECK_EQ(table[0], 1.0f);
   CHECK_EQ(table[3], 0.5f);
+}
+
+TEST(gradient_interpolation_methods_match_reference_values) {
+  const Rgba8 black{{0, 0, 0, 255}};
+  const Rgba8 white{{255, 255, 255, 255}};
+  const Rgba8 red{{255, 0, 0, 255}};
+  const Rgba8 blue{{0, 0, 255, 255}};
+  const Rgba8 yellow{{255, 255, 0, 255}};
+  struct Case {
+    Rgba8 a;
+    Rgba8 b;
+    GradientInterpolation method;
+    float expect[3];
+  };
+  const Case cases[] = {
+      {black, white, GradientInterpolation::Classic, {0.5001f, 0.5001f, 0.5001f}},
+      {black, white, GradientInterpolation::Linear, {0.7354f, 0.7354f, 0.7354f}},
+      {black, white, GradientInterpolation::Perceptual, {0.3887f, 0.3887f, 0.3887f}},
+      {red, blue, GradientInterpolation::Linear, {0.7353f, 0.0f, 0.7354f}},
+      {red, blue, GradientInterpolation::Perceptual, {0.5503f, 0.3256f, 0.6366f}},
+      {yellow, blue, GradientInterpolation::Perceptual, {0.4224f, 0.6723f, 0.7806f}},
+  };
+  for (const Case &k : cases) {
+    const std::vector<float> lut = gradient_lut(two_color_stops(k.a, k.b), two_alpha_stops(1.0f, 0.5f), k.method);
+    const float *mid = lut.data() + static_cast<std::size_t>(2048) * 4;
+    for (int c = 0; c < 3; ++c) {
+      CHECK(std::abs(mid[c] - k.expect[c]) < 2e-3f);
+    }
+    CHECK(std::abs(mid[3] - 0.75f) < 1e-3f);
+    const float *first = lut.data();
+    const float *last = lut.data() + static_cast<std::size_t>(kGradientLut - 1) * 4;
+    for (int c = 0; c < 3; ++c) {
+      CHECK(std::abs(first[c] - unorm8(k.a[static_cast<std::size_t>(c)])) < 1e-4f);
+      CHECK(std::abs(last[c] - unorm8(k.b[static_cast<std::size_t>(c)])) < 1e-4f);
+    }
+  }
+  for (int v = 0; v < 256; v += 5) {
+    const float rgb[3] = {unorm8(static_cast<std::uint8_t>(v)), unorm8(static_cast<std::uint8_t>(255 - v)), 0.25f};
+    for (GradientInterpolation m : {GradientInterpolation::Linear, GradientInterpolation::Perceptual}) {
+      float space[3];
+      float back[3];
+      gradient_to_space(m, rgb, space);
+      gradient_from_space(m, space, back);
+      for (int c = 0; c < 3; ++c) {
+        CHECK(std::abs(back[c] - rgb[c]) < 2e-4f);
+      }
+    }
+  }
+  Raster classic(256, 1);
+  Raster linear_light(256, 1);
+  GradientParams p = linear(0.0f, 0.5f, 256.0f, 0.5f, black, white);
+  apply_gradient(classic, p, pool());
+  p.interpolation = GradientInterpolation::Linear;
+  apply_gradient(linear_light, p, pool());
+  CHECK(std::abs(px(classic, 128, 0)[0] - 128) <= 1);
+  CHECK(std::abs(px(linear_light, 128, 0)[0] - 188) <= 1);
+  CHECK(px(linear_light, 0, 0)[0] <= 7 && px(classic, 0, 0)[0] <= 1);
+  CHECK(px(linear_light, 255, 0)[0] >= 254);
+  GradientInterpolation parsed = GradientInterpolation::Classic;
+  CHECK(parse_gradient_interpolation("perceptual", parsed) && parsed == GradientInterpolation::Perceptual);
+  CHECK(!parse_gradient_interpolation("smooth", parsed));
+  CHECK_EQ(std::string(gradient_interpolation_name(GradientInterpolation::Linear)), std::string("linear"));
 }
 
 TEST(gradient_and_bucket_blend_modes_and_gradient_dither) {

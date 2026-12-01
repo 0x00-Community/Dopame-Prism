@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { gradientSwatch, isSimple, resolveGradient, type GradientDef } from '../../model/gradient.ts'
+import { GRADIENT_INTERPOLATIONS, gradientSwatch, isSimple, resolveGradient, type GradientDef, type GradientInterpolation } from '../../model/gradient.ts'
 import { useApp } from '../../state/store.ts'
 import type { GradientStops } from '../../model/types.ts'
 import { GradientEditor } from '../dialogs/gradientEditor.tsx'
-import { ImageCanvas } from './widgets.tsx'
+import { Dropdown, ImageCanvas } from './widgets.tsx'
 
 function defOf(g: GradientStops): GradientDef {
   if (g.stops) {
@@ -51,7 +51,7 @@ export function GradientField({ value, onChange, width = 160 }: { value: Gradien
   return (
     <>
       <span className="gradient-field" title="Click to edit the gradient" onPointerUp={() => setEditing(true)}>
-        <ImageCanvas width={width} height={18} data={gradientSwatch(width, 18, resolveGradient(def, false, fg, bg), null)} />
+        <ImageCanvas width={width} height={18} data={gradientSwatch(width, 18, resolveGradient(def, false, fg, bg), null, value.interpolation ?? 'classic')} />
       </span>
       {editing ? (
         <GradientEditor
@@ -65,4 +65,8 @@ export function GradientField({ value, onChange, width = 160 }: { value: Gradien
       ) : null}
     </>
   )
+}
+
+export function GradientMethod({ value, onChange, width = 110 }: { value: GradientInterpolation | undefined; onChange: (v: GradientInterpolation) => void; width?: number }) {
+  return <Dropdown<GradientInterpolation> value={value ?? 'classic'} options={GRADIENT_INTERPOLATIONS} width={width} onChange={onChange} />
 }

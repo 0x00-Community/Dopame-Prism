@@ -1681,6 +1681,21 @@ PackBits 单线程、从堆里解（`editor-bench --packbits <集合> --threads 
 
 **没做**：蒙版和 alpha 通道是逐块解码，不是按条带（同一时刻一块，8192² 是 64 MB）；ZIP 通道仍从映射读（没有大 ZIP 文件的测量）；部分在画布外的图层短时间两份瓦片（§6.82）没有动；`MADV_SEQUENTIAL` 对十个线程交错读的影响没有单独量清楚（把它换成 `MADV_NORMAL` / `MADV_WILLNEED` 的两个试验版本时间波动太大，没有结论），pread 之后像素数据不再经映射读，这个问题绕开了。
 
+### 6.84 渐变插值方法 Perceptual / Linear / Classic（`gradient.cpp` `gradient_lut`、`effects.cpp` `overlay_table`，里程碑 377）
+
+```
+色标 sRGB 8 位 ──gradient_to_space(method)──▶ 空间值 ──sample_stops（中点弯曲 u）──▶ 插值 ──gradient_from_space──▶ 4096 × RGBA 表
+不透明度色标 ────────────────────────────────────────────────────────────────────────▶ 线性插值（三种方法相同）
+```
+
+- Classic：直接在 sRGB 编码值上插值（以前唯一的做法，也是 Photoshop 2022 及以前的做法）。
+- Linear：先按 IEC 61966-2-1 解码成线性光（`v ≤ 0.04045 ? v/12.92 : ((v+0.055)/1.055)^2.4`），插值后再编码（`v ≤ 0.0031308 ? 12.92 v : 1.055 v^(1/2.4) − 0.055`，先夹到 0..1）。黑→白中点 = 0.7354（188）。
+- Perceptual：线性光再转 Oklab（Björn Ottosson 2020：M1 到 LMS、立方根、M2 到 Lab；逆变换立方、再乘逆矩阵），在 Oklab 上插值，回线性光、编码、夹到 0..1。黑→白中点 = 0.3887（99），红→蓝中点 = (0.5503, 0.3256, 0.6366)。Photoshop 只说 Perceptual 是“按人眼感知”混合、Linear 是“线性光”，没有公开公式；Oklab 是我们的选择，没有拿 Photoshop 画出的像素核对过（这台机器上没有 Photoshop）。文档颜色值一律当 sRGB 处理（工作空间不是 sRGB 时是近似）。
+- 两色渐变（`from` / `to`）选了 Linear / Perceptual 时，Worker 用 `two_color_stops` / `two_alpha_stops` 合成两个色标走查表路径；Classic 仍走原来的 `mix(from, to, t)`，旧 journal 与 PSD 逐字节不变（`interpolation` 缺省 = `classic`，Classic 时快照与 PSD 都不写这个键，perf gate 的摘要不变）。
+- 页面：`model/gradient.ts` 的 `toGradientSpace` / `fromGradientSpace` / `gradientTable` 是同一套公式（同样的常数）；`layerTree.ts` `stopsTable` 对非 Classic 的两色叠加也建表，GPU 走已有的 `grOn = 2 + LUT 基址` 查表路径，WGSL 没有改动（插值只改表的内容）。C++ 金标准测试 `gradient_interpolation_methods_match_reference_values`（`tests/operators/test_fill.cpp`）与页面 `model/gradient.test.ts` 用同一组参考值（由独立的 Python 脚本按上面的公式算出，表第 2048 项，容差 2e-3），另外各自测往返误差 < 2e-4。
+- PSD：渐变叠加、描边渐变、渐变填充图层的描述符读写 `gradientsInterpolationMethod`（枚举类型 `gradientInterpolationMethodType`，`Perc` / `Lnr ` / `Gcls`；按 ag-psd 的键名写的，没有拿 Photoshop 存的文件核对）；其它值（如 `Smoo`）按 Classic 画并写进导入报告。往返测试 `psd_gradient_interpolation_round_trip`。
+- 代价（Apple M4，10 线程，`editor-bench --loop … --size 3840`，3 s，负载约 4.5，另一个代理在跑）：3840² 两色 Classic 9.7 ms，两色 Perceptual 13.4 ms（查表路径，与多色标路径同价）；5 色标 Classic 14.9 ms，5 色标 Perceptual 16.6 ms（多出的是建表 + 噪声）。逐像素仍是一次 t 计算 + 一次查表，与以前的多色标路径相同。页面建一张 4096 项表：Classic 0.26 ms，Linear 0.67 ms，Perceptual 0.69 ms（Bun 1.4.5，同机），表按内容缓存，每帧不重算。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。

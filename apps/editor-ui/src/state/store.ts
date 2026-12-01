@@ -22,7 +22,7 @@ import { loadExtras } from '../platform/toolbarPrefs.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../paint/text.ts'
 import type { Rgb3, ShapeStrokeWire } from '../model/types.ts'
 import type { CompatReport, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from '../model/types.ts'
-import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from '../model/gradient.ts'
+import { DEFAULT_GRADIENT, type GradientDef, type GradientInterpolation, type GradientKind } from '../model/gradient.ts'
 
 export interface SnapTargets {
   readonly guides: boolean
@@ -303,6 +303,7 @@ export interface GradientSettings {
   reverse: boolean
   mode: BlendMode
   dither: boolean
+  interpolation?: GradientInterpolation
 }
 
 export interface AppState {
@@ -689,7 +690,7 @@ class Store {
     lineWeight: 4,
     shapeFill: 'foreground',
     shapeStroke: null,
-    gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false, mode: 'normal', dither: true },
+    gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false, mode: 'normal', dither: true, interpolation: 'perceptual' },
     gradientPresets: [],
     select: { mode: 'replace', feather: 0, antialias: true, style: 'normal', styleW: 1, styleH: 1 },
     wand: { tolerance: 32, contiguous: true, allLayers: false, enhanceEdge: false },

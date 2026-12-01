@@ -369,6 +369,11 @@ int fill_bench(Bench &b, int size, int iterations, const std::string &loop, doub
       } else if (loop == "gradient-stops") {
         Raster r = white;
         apply_gradient(r, gradient_stop_params(size), b.pool);
+      } else if (loop == "gradient-perceptual" || loop == "gradient-stops-perceptual") {
+        Raster r = white;
+        GradientParams g = loop == "gradient-perceptual" ? gradient_params(size) : gradient_stop_params(size);
+        g.interpolation = GradientInterpolation::Perceptual;
+        apply_gradient(r, g, b.pool);
       } else {
         std::fprintf(stderr, "unknown loop %s\n", loop.c_str());
         return 2;
@@ -3067,7 +3072,8 @@ int run(int argc, char **argv) {
   if (!commit_sync.empty()) {
     b.journal.set_commit_sync(commit_sync == "device" ? Durability::Device : Durability::Os);
   }
-  if (fill_only || loop == "flood" || loop == "flood-unshared" || loop == "flood-noisy" || loop == "gradient") {
+  if (fill_only || loop == "flood" || loop == "flood-unshared" || loop == "flood-noisy" ||
+      loop.rfind("gradient", 0) == 0) {
     std::printf("editor-bench fill: %d x %d, %u threads\n", size, size, b.pool.threads());
     return fill_bench(b, size, iterations, loop, seconds);
   }

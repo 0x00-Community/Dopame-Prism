@@ -18,6 +18,13 @@ enum class GradientKind { Linear, Radial, Angle, Reflected, Diamond };
 
 bool parse_gradient_kind(const std::string &name, GradientKind &kind);
 
+enum class GradientInterpolation : std::uint8_t { Classic, Linear, Perceptual };
+
+bool parse_gradient_interpolation(const std::string &name, GradientInterpolation &method);
+const char *gradient_interpolation_name(GradientInterpolation method);
+void gradient_to_space(GradientInterpolation method, const float *rgb, float *out);
+void gradient_from_space(GradientInterpolation method, const float *in, float *rgb);
+
 struct GradientColorStop {
   float at = 0.0f;
   float mid = 0.5f;
@@ -47,10 +54,14 @@ struct GradientParams {
   IRect clip;
   BlendMode blend = BlendMode::Normal;
   bool dither = false;
+  GradientInterpolation interpolation = GradientInterpolation::Classic;
 };
 
 std::vector<float> gradient_lut(const std::vector<GradientColorStop> &colors,
-                                const std::vector<GradientAlphaStop> &alphas);
+                                const std::vector<GradientAlphaStop> &alphas,
+                                GradientInterpolation method = GradientInterpolation::Classic);
+std::vector<GradientColorStop> two_color_stops(const Rgba8 &from, const Rgba8 &to);
+std::vector<GradientAlphaStop> two_alpha_stops(float from, float to);
 bool gradient_degenerate(const GradientParams &params);
 float gradient_t(const GradientParams &params, float px, float py);
 IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool, const Mask *mask = nullptr);

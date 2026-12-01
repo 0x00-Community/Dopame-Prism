@@ -65,6 +65,7 @@ FillLayerSpec parse_fill_layer(const Json &spec) {
   g.scale = static_cast<int>(has_field(spec, "scale") ? get_int_in(spec, "scale", 10, 150) : g.scale);
   g.reverse = get_bool_or(spec, "reverse", false);
   read_stop_fields(spec, g.stops, g.alpha_stops);
+  g.interpolation = read_interpolation(spec, "fill");
   sync_gradient_ends(g);
   return out;
 }
@@ -83,6 +84,7 @@ Json fill_layer_json(const FillLayerSpec &spec) {
            {"angle", g.angle},         {"scale", g.scale},
            {"reverse", g.reverse}};
   write_stop_fields(out, g.stops, g.alpha_stops);
+  write_interpolation(out, g.interpolation);
   return out;
 }
 

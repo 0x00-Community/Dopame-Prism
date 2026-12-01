@@ -1,4 +1,6 @@
-import type { Rgb3 } from './types.ts'
+import type { GradientInterpolation, Rgb3 } from './types.ts'
+
+export type { GradientInterpolation }
 
 export type GradientKind = 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond'
 
@@ -9,6 +11,55 @@ export const GRADIENT_KINDS: ReadonlyArray<readonly [GradientKind, string]> = [
   ['reflected', 'Reflected Gradient'],
   ['diamond', 'Diamond Gradient'],
 ]
+
+export const GRADIENT_INTERPOLATIONS: ReadonlyArray<{ readonly id: GradientInterpolation; readonly label: string }> = [
+  { id: 'perceptual', label: 'Perceptual' },
+  { id: 'linear', label: 'Linear' },
+  { id: 'classic', label: 'Classic' },
+]
+
+export const isInterpolation = (v: unknown): v is GradientInterpolation => v === 'perceptual' || v === 'linear' || v === 'classic'
+
+const srgbDecode = (v: number): number => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+
+function srgbEncode(v: number): number {
+  const c = Math.min(Math.max(v, 0), 1)
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055
+}
+
+export function toGradientSpace(method: GradientInterpolation, rgb: readonly number[]): [number, number, number] {
+  const [r0 = 0, g0 = 0, b0 = 0] = rgb
+  if (method === 'classic') return [r0, g0, b0]
+  const r = srgbDecode(r0)
+  const g = srgbDecode(g0)
+  const b = srgbDecode(b0)
+  if (method === 'linear') return [r, g, b]
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ]
+}
+
+export function fromGradientSpace(method: GradientInterpolation, v: readonly number[]): [number, number, number] {
+  const [a = 0, b = 0, c = 0] = v
+  if (method === 'classic') return [Math.min(Math.max(a, 0), 1), Math.min(Math.max(b, 0), 1), Math.min(Math.max(c, 0), 1)]
+  let lin: [number, number, number] = [a, b, c]
+  if (method === 'perceptual') {
+    const l = (a + 0.3963377774 * b + 0.2158037573 * c) ** 3
+    const m = (a - 0.1055613458 * b - 0.0638541728 * c) ** 3
+    const s = (a - 0.0894841775 * b - 1.291485548 * c) ** 3
+    lin = [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ]
+  }
+  return [srgbEncode(lin[0]), srgbEncode(lin[1]), srgbEncode(lin[2])]
+}
 
 export type StopColor = Rgb3 | 'fg' | 'bg'
 
@@ -156,10 +207,41 @@ function sampleStops<T extends { at: number; mid: number }>(stops: readonly T[],
   return va.map((v, c) => v + (vb[c]! - v) * u)
 }
 
-export function sampleGradient(g: ResolvedGradient, t: number): Stop {
-  const [r, gr, b] = sampleStops(g.colors, t, (s) => s.color)
+export function sampleGradient(g: ResolvedGradient, t: number, method: GradientInterpolation = 'classic'): Stop {
   const [a] = sampleStops(g.opacities, t, (s) => [s.opacity])
-  return [r ?? 0, gr ?? 0, b ?? 0, (a ?? 1) * 255]
+  if (method === 'classic') {
+    const [r, gr, b] = sampleStops(g.colors, t, (s) => s.color)
+    return [r ?? 0, gr ?? 0, b ?? 0, (a ?? 1) * 255]
+  }
+  const v = sampleStops(g.colors, t, (s) => toGradientSpace(method, [s.color[0] / 255, s.color[1] / 255, s.color[2] / 255]))
+  if (v.length === 0) return [0, 0, 0, (a ?? 1) * 255]
+  const [r, gr, b] = fromGradientSpace(method, v)
+  return [r * 255, gr * 255, b * 255, (a ?? 1) * 255]
+}
+
+export function gradientTable(g: ResolvedGradient, method: GradientInterpolation = 'classic', size = GRADIENT_TABLE): number[] {
+  const out: number[] = new Array(size * 4)
+  if (method === 'classic' || g.colors.length === 0) {
+    for (let i = 0; i < size; i++) {
+      const c = sampleGradient(g, i / (size - 1))
+      out[i * 4] = c[0] / 255
+      out[i * 4 + 1] = c[1] / 255
+      out[i * 4 + 2] = c[2] / 255
+      out[i * 4 + 3] = c[3] / 255
+    }
+    return out
+  }
+  const spaced = g.colors.map((s) => ({ at: s.at, mid: s.mid, v: toGradientSpace(method, [s.color[0] / 255, s.color[1] / 255, s.color[2] / 255]) }))
+  for (let i = 0; i < size; i++) {
+    const t = i / (size - 1)
+    const [r, gr, b] = fromGradientSpace(method, sampleStops(spaced, t, (s) => s.v))
+    const [a] = sampleStops(g.opacities, t, (s) => [s.opacity])
+    out[i * 4] = r
+    out[i * 4 + 1] = gr
+    out[i * 4 + 2] = b
+    out[i * 4 + 3] = a ?? 1
+  }
+  return out
 }
 
 export function isSimple(g: ResolvedGradient): boolean {
@@ -167,23 +249,26 @@ export function isSimple(g: ResolvedGradient): boolean {
   return two(g.colors) && two(g.opacities)
 }
 
-export type GradientWire =
+export type GradientWire = (
   | { readonly from: Stop; readonly to: Stop }
   | {
       readonly stops: ReadonlyArray<{ readonly at: number; readonly mid: number; readonly color: Rgb3 }>
       readonly opacity_stops: ReadonlyArray<{ readonly at: number; readonly mid: number; readonly opacity: number }>
     }
+) & { readonly interpolation?: GradientInterpolation }
 
-export function gradientWire(def: GradientDef, reverse: boolean, fg: Rgb3, bg: Rgb3): GradientWire {
+export function gradientWire(def: GradientDef, reverse: boolean, fg: Rgb3, bg: Rgb3, method: GradientInterpolation = 'classic'): GradientWire {
   const g = resolveGradient(def, reverse, fg, bg)
+  const how = method === 'classic' ? {} : { interpolation: method }
   if (isSimple(g)) {
     const alpha = (o: number) => Math.round(o * 255)
     const [c0, c1] = [g.colors[0]!.color, g.colors[1]!.color]
-    return { from: [c0[0], c0[1], c0[2], alpha(g.opacities[0]!.opacity)], to: [c1[0], c1[1], c1[2], alpha(g.opacities[1]!.opacity)] }
+    return { from: [c0[0], c0[1], c0[2], alpha(g.opacities[0]!.opacity)], to: [c1[0], c1[1], c1[2], alpha(g.opacities[1]!.opacity)], ...how }
   }
   return {
     stops: g.colors.map((s) => ({ at: s.at, mid: s.mid, color: s.color })),
     opacity_stops: g.opacities.map((s) => ({ at: s.at, mid: s.mid, opacity: s.opacity })),
+    ...how,
   }
 }
 
@@ -226,7 +311,7 @@ export function gradientT(kind: GradientKind, qx: number, qy: number, dx: number
   return Math.min(Math.max(t, 0), 1)
 }
 
-export function gradientSwatch(w: number, h: number, g: ResolvedGradient, kind: GradientKind | null): Uint8ClampedArray {
+export function gradientSwatch(w: number, h: number, g: ResolvedGradient, kind: GradientKind | null, method: GradientInterpolation = 'classic'): Uint8ClampedArray {
   const data = new Uint8ClampedArray(w * h * 4)
   const centred = kind !== null && kind !== 'linear'
   const ax = centred ? w / 2 : 0
@@ -236,7 +321,7 @@ export function gradientSwatch(w: number, h: number, g: ResolvedGradient, kind: 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const t = gradientT(kind ?? 'linear', x + 0.5 - ax, y + 0.5 - ay, dx, dy)
-      const c = sampleGradient(g, t)
+      const c = sampleGradient(g, t, method)
       const a = c[3] / 255
       const check = ((x >> 2) + (y >> 2)) % 2 === 0 ? 255 : 204
       const i = (y * w + x) * 4

@@ -8,7 +8,7 @@ import { AdjustControls } from '../widgets/adjustControls.tsx'
 import type { Adjustment, FillLayerWire, LayerNode, Rect } from '../../model/types.ts'
 import { patternThumb } from '../../model/patterns.ts'
 import { Check, ColorField, Dropdown, Field, Icon, ImageCanvas, NumberField, Panel, Section, Slider } from '../widgets/widgets.tsx'
-import { GradientField } from '../widgets/gradientField.tsx'
+import { GradientField, GradientMethod } from '../widgets/gradientField.tsx'
 import { CharacterPage, ParagraphPage } from './type.tsx'
 import { ShapeStyleControls, useShapeTarget } from '../widgets/shapeStyle.tsx'
 import { contentBounds, effectiveLocks, ownsPixels } from '../../model/layerTree.ts'
@@ -92,6 +92,8 @@ function FillProperties({ layer }: { layer: LayerNode }) {
       <div className="props-grid fill-grid">
         <span>Gradient</span>
         <GradientField value={fill} width={140} onChange={(g) => set({ ...fill, ...g })} />
+        <span>Method</span>
+        <GradientMethod value={fill.interpolation} onChange={(interpolation) => set({ ...fill, interpolation })} />
         <span>Style</span>
         <Dropdown<'linear' | 'radial'>
           value={fill.style}

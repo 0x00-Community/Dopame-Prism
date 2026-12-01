@@ -159,6 +159,7 @@ struct GradientOverlay {
   bool reverse = false;
   std::vector<GradientColorStop> stops;
   std::vector<GradientAlphaStop> alpha_stops;
+  GradientInterpolation interpolation = GradientInterpolation::Classic;
 };
 
 struct GradientLine {

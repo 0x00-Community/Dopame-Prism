@@ -515,7 +515,10 @@ export type AdjustKind =
   | 'selective_color'
   | 'replace_color'
 
+export type GradientInterpolation = 'perceptual' | 'linear' | 'classic'
+
 export interface GradientStops {
+  readonly interpolation?: GradientInterpolation
   readonly from: Rgb3
   readonly to: Rgb3
   readonly from_opacity?: number

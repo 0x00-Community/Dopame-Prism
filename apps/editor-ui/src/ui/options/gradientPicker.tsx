@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { GRADIENT_PRESETS, gradientSwatch, resolveGradient, type GradientDef } from '../../model/gradient.ts'
+import { GRADIENT_PRESETS, gradientSwatch, resolveGradient, type GradientDef, type GradientInterpolation } from '../../model/gradient.ts'
 import { store, useApp } from '../../state/store.ts'
 import { Popover } from '../widgets/popover.tsx'
 import { Icon, ImageCanvas } from '../widgets/widgets.tsx'
@@ -36,7 +36,7 @@ export function GradientPresetGrid({ current, onPick, onRemove }: { current: Gra
   )
 }
 
-export function GradientPicker({ def, reverse, onPick }: { def: GradientDef; reverse: boolean; onPick: (d: GradientDef) => void }) {
+export function GradientPicker({ def, reverse, method = 'classic', onPick }: { def: GradientDef; reverse: boolean; method?: GradientInterpolation; onPick: (d: GradientDef) => void }) {
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
   const [open, setOpen] = useState(false)
@@ -45,7 +45,7 @@ export function GradientPicker({ def, reverse, onPick }: { def: GradientDef; rev
     <span className="gradient-picker" ref={ref}>
       <span className={open ? 'gradient-swatch open' : 'gradient-swatch'}>
         <span title="Click to edit the gradient" onPointerUp={() => store.set({ dialog: 'gradientEditor' })}>
-          <ImageCanvas width={96} height={18} data={gradientSwatch(96, 18, resolveGradient(def, reverse, fg, bg), null)} />
+          <ImageCanvas width={96} height={18} data={gradientSwatch(96, 18, resolveGradient(def, reverse, fg, bg), null, method)} />
         </span>
         <span className="gradient-chevron" title="Click to open the Gradient picker" onPointerDown={() => setOpen(!open)}>
           <Icon name="chevronDown" size={10} />

@@ -90,7 +90,7 @@ const KeyMap &arg_keys() {
       {"fill_layer.update", {"fill"}},
       {"filter.apply", kFilterKeys},
       {"filter.liquify", {"binary_index", "gh", "gw"}},
-      {"gradient.apply", {"blend", "channel", "channel_id", "clip", "dither", "from", "kind", "opacity",
+      {"gradient.apply", {"blend", "channel", "channel_id", "clip", "dither", "from", "interpolation", "kind", "opacity",
           "opacity_stops", "stops", "to", "x0", "x1", "y0", "y1"}},
       {"history.fade", {"mode", "opacity", "step"}},
       {"history.snapshot.restore", {"index"}},

@@ -610,7 +610,15 @@ void sync_gradient_ends(GradientOverlay &g) {
 }
 
 std::vector<float> overlay_table(const GradientOverlay &g) {
-  return g.stops.empty() ? std::vector<float>{} : gradient_lut(g.stops, g.alpha_stops);
+  if (!g.stops.empty()) {
+    return gradient_lut(g.stops, g.alpha_stops, g.interpolation);
+  }
+  if (g.interpolation == GradientInterpolation::Classic) {
+    return {};
+  }
+  return gradient_lut(two_color_stops({{g.from[0], g.from[1], g.from[2], 255}}, {{g.to[0], g.to[1], g.to[2], 255}}),
+                      two_alpha_stops(static_cast<float>(g.from_alpha), static_cast<float>(g.to_alpha)),
+                      g.interpolation);
 }
 
 double gradient_position(const GradientOverlay &g, const IRect &b, double px, double py) {

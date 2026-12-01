@@ -86,4 +86,18 @@ Json alpha_stops_json(const std::vector<GradientAlphaStop> &stops) {
   return out;
 }
 
+GradientInterpolation read_interpolation(const Json &obj, const char *label) {
+  GradientInterpolation method = GradientInterpolation::Classic;
+  if (has_field(obj, "interpolation") && !parse_gradient_interpolation(get_string(obj, "interpolation"), method)) {
+    fail(StatusCode::InvalidArgument, std::string(label) + ".interpolation must be perceptual, linear or classic");
+  }
+  return method;
+}
+
+void write_interpolation(Json &obj, GradientInterpolation method) {
+  if (method != GradientInterpolation::Classic) {
+    obj["interpolation"] = gradient_interpolation_name(method);
+  }
+}
+
 }

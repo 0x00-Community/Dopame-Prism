@@ -84,7 +84,8 @@ bool same_stops(const GradientOverlay &a, const GradientOverlay &b) {
 
 bool same_gradient(const GradientOverlay &a, const GradientOverlay &b) {
   return a.from == b.from && a.to == b.to && a.from_alpha == b.from_alpha && a.to_alpha == b.to_alpha &&
-         a.style == b.style && a.angle == b.angle && a.scale == b.scale && a.reverse == b.reverse && same_stops(a, b);
+         a.style == b.style && a.angle == b.angle && a.scale == b.scale && a.reverse == b.reverse &&
+         a.interpolation == b.interpolation && same_stops(a, b);
 }
 
 template <class E> bool same_shape(const E &a, const E &b) {

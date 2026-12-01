@@ -5,7 +5,7 @@ import { DEFAULT_STYLE, MAX_INSTANCES, STYLE_PAGES, effectOfPage, instancePage, 
 import { BLEND_MODES, type BlendIfChannel, type BlendIfWire, type BlendMode, type BlendRangeWire, type ContourWire, type GradientStyleName, type LayerStyleSpec, type StyleGradient } from '../../model/types.ts'
 import { BLEND_IF_CHANNELS, dragHandle, formatRange, rangeOf, withRange, type BlendHandle } from '../../model/blendIf.ts'
 import { ownsPixels } from '../../model/layerTree.ts'
-import { GradientField } from '../widgets/gradientField.tsx'
+import { GradientField, GradientMethod } from '../widgets/gradientField.tsx'
 import { ContourPicker } from '../widgets/contourPicker.tsx'
 import { patternThumb, type Pattern } from '../../model/patterns.ts'
 import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../widgets/widgets.tsx'
@@ -63,6 +63,9 @@ function GradientFields({ value, onChange }: { value: StyleGradient; onChange: (
       <Field label="Gradient:">
         <GradientField value={value} onChange={(g) => onChange(g)} />
         <Check label="Reverse" checked={value.reverse} onChange={(reverse) => onChange({ reverse })} />
+      </Field>
+      <Field label="Method:">
+        <GradientMethod value={value.interpolation} width={150} onChange={(interpolation) => onChange({ interpolation })} />
       </Field>
       <Field label="Style:">
         <Dropdown<GradientStyleName> value={value.style} options={GRADIENT_STYLE_OPTIONS} width={150} onChange={(style) => onChange({ style })} />

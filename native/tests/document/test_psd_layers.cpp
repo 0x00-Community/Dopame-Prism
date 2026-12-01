@@ -362,6 +362,42 @@ TEST(psd_gradient_stops_round_trip_for_fill_and_overlay) {
   CHECK(env.read_composite(back.result()["document_id"]) == composite);
 }
 
+TEST(psd_gradient_interpolation_round_trip) {
+  Env env;
+  Json snap = env.create(64, 8);
+  const std::string doc = snap["document_id"];
+  const std::string base = snap["nodes"][0]["id"];
+  Json style{{"gradient_overlay",
+              {{"style", "linear"}, {"angle", 0}, {"from", {0, 0, 0}}, {"to", {255, 255, 255}},
+               {"interpolation", "linear"}}}};
+  REQUIRE(
+      env.commit(doc, 0, Json::array({{{"op", "layer.style.set"}, {"target_id", base}, {"args", {{"style", style}}}}}))
+          .ok());
+  Json fill{{"kind", "gradient"}, {"style", "linear"}, {"angle", 0}, {"from", {255, 0, 0}},
+            {"to", {0, 0, 255}},  {"interpolation", "perceptual"}};
+  REQUIRE(env.commit(doc, 1, Json::array({{{"op", "fill_layer.create"}, {"args", {{"fill", fill}}}}})).ok());
+  Json before = env.snapshot(doc)["nodes"];
+  CHECK_EQ(before[0]["style"]["gradient_overlay"]["interpolation"].get<std::string>(), std::string("linear"));
+  CHECK_EQ(before[1]["fill_layer"]["interpolation"].get<std::string>(), std::string("perceptual"));
+  const std::string layer = before[1]["id"];
+  const std::vector<std::uint8_t> px = env.read_layer(doc, layer);
+  const std::size_t mid = (static_cast<std::size_t>(4) * 64 + 32) * 4;
+  CHECK(std::abs(px[mid] - 140) <= 3 && std::abs(px[mid + 1] - 83) <= 3 && std::abs(px[mid + 2] - 162) <= 3);
+  const std::vector<std::uint8_t> composite = env.read_composite(doc);
+  Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(out.ok());
+  Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+  REQUIRE(back.ok());
+  CHECK(back.result()["import_report"]["degraded"].empty());
+  Json after = back.result()["nodes"];
+  REQUIRE(after.size() == before.size());
+  CHECK_EQ(after[0]["style"]["gradient_overlay"].dump(), before[0]["style"]["gradient_overlay"].dump());
+  CHECK_EQ(after[1]["fill_layer"].dump(), before[1]["fill_layer"].dump());
+  CHECK(env.read_composite(back.result()["document_id"]) == composite);
+  Json bad{{"kind", "gradient"}, {"interpolation", "smooth"}};
+  CHECK(!env.commit(doc, 2, Json::array({{{"op", "fill_layer.create"}, {"args", {{"fill", bad}}}}})).ok());
+}
+
 TEST(psd_vector_masks_round_trip) {
   Env env;
   Json snap = env.create(96, 64);

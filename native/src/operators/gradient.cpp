@@ -7,6 +7,7 @@
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -414,21 +415,121 @@ void sample_stops(const std::vector<Stop> &stops, float t, Value &&value, float 
 
 }
 
+namespace {
+
+float srgb_decode(float v) {
+  return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+}
+
+float srgb_encode(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+}
+
+}
+
+void gradient_to_space(GradientInterpolation method, const float *rgb, float *out) {
+  if (method == GradientInterpolation::Classic) {
+    std::copy(rgb, rgb + 3, out);
+    return;
+  }
+  const float r = srgb_decode(rgb[0]);
+  const float g = srgb_decode(rgb[1]);
+  const float b = srgb_decode(rgb[2]);
+  if (method == GradientInterpolation::Linear) {
+    out[0] = r;
+    out[1] = g;
+    out[2] = b;
+    return;
+  }
+  const float l = std::cbrt(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b);
+  const float m = std::cbrt(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b);
+  const float s = std::cbrt(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b);
+  out[0] = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s;
+  out[1] = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
+  out[2] = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
+}
+
+void gradient_from_space(GradientInterpolation method, const float *in, float *rgb) {
+  if (method == GradientInterpolation::Classic) {
+    for (int c = 0; c < 3; ++c) {
+      rgb[c] = std::clamp(in[c], 0.0f, 1.0f);
+    }
+    return;
+  }
+  float lin[3] = {in[0], in[1], in[2]};
+  if (method == GradientInterpolation::Perceptual) {
+    const float l = in[0] + 0.3963377774f * in[1] + 0.2158037573f * in[2];
+    const float m = in[0] - 0.1055613458f * in[1] - 0.0638541728f * in[2];
+    const float s = in[0] - 0.0894841775f * in[1] - 1.2914855480f * in[2];
+    const float l3 = l * l * l;
+    const float m3 = m * m * m;
+    const float s3 = s * s * s;
+    lin[0] = 4.0767416621f * l3 - 3.3077115913f * m3 + 0.2309699292f * s3;
+    lin[1] = -1.2684380046f * l3 + 2.6097574011f * m3 - 0.3413193965f * s3;
+    lin[2] = -0.0041960863f * l3 - 0.7034186147f * m3 + 1.7076147010f * s3;
+  }
+  for (int c = 0; c < 3; ++c) {
+    rgb[c] = srgb_encode(lin[c]);
+  }
+}
+
+bool parse_gradient_interpolation(const std::string &name, GradientInterpolation &method) {
+  static const std::pair<const char *, GradientInterpolation> kNames[] = {
+      {"classic", GradientInterpolation::Classic},
+      {"linear", GradientInterpolation::Linear},
+      {"perceptual", GradientInterpolation::Perceptual}};
+  for (const auto &[n, m] : kNames) {
+    if (name == n) {
+      method = m;
+      return true;
+    }
+  }
+  return false;
+}
+
+const char *gradient_interpolation_name(GradientInterpolation method) {
+  switch (method) {
+  case GradientInterpolation::Linear:
+    return "linear";
+  case GradientInterpolation::Perceptual:
+    return "perceptual";
+  case GradientInterpolation::Classic:
+    break;
+  }
+  return "classic";
+}
+
+std::vector<GradientColorStop> two_color_stops(const Rgba8 &from, const Rgba8 &to) {
+  return {{0.0f, 0.5f, {{from[0], from[1], from[2], 255}}}, {1.0f, 0.5f, {{to[0], to[1], to[2], 255}}}};
+}
+
+std::vector<GradientAlphaStop> two_alpha_stops(float from, float to) { return {{0.0f, 0.5f, from}, {1.0f, 0.5f, to}}; }
+
 std::vector<float> gradient_lut(const std::vector<GradientColorStop> &colors,
-                                const std::vector<GradientAlphaStop> &alphas) {
+                                const std::vector<GradientAlphaStop> &alphas, GradientInterpolation method) {
   std::vector<float> lut(static_cast<std::size_t>(kGradientLut) * 4, 1.0f);
+  std::vector<std::array<float, 3>> spaced(colors.size());
+  for (std::size_t k = 0; k < colors.size(); ++k) {
+    const float rgb[3] = {unorm8(colors[k].color[0]), unorm8(colors[k].color[1]), unorm8(colors[k].color[2])};
+    gradient_to_space(method, rgb, spaced[k].data());
+  }
+  const GradientColorStop *base = colors.data();
   for (int i = 0; i < kGradientLut; ++i) {
     const float t = static_cast<float>(i) / static_cast<float>(kGradientLut - 1);
     float *o = lut.data() + static_cast<std::size_t>(i) * 4;
+    float v[3] = {0.0f, 0.0f, 0.0f};
     sample_stops(
         colors, t,
-        [](const GradientColorStop &s, float *v) {
-          for (int c = 0; c < 3; ++c) {
-            v[c] = unorm8(s.color[static_cast<std::size_t>(c)]);
-          }
+        [&](const GradientColorStop &s, float *out) {
+          const std::array<float, 3> &c = spaced[static_cast<std::size_t>(&s - base)];
+          std::copy(c.begin(), c.end(), out);
         },
-        o, 3);
-    sample_stops(alphas, t, [](const GradientAlphaStop &s, float *v) { v[0] = s.opacity; }, o + 3, 1);
+        v, 3);
+    if (!colors.empty()) {
+      gradient_from_space(method, v, o);
+    }
+    sample_stops(alphas, t, [](const GradientAlphaStop &s, float *out) { out[0] = s.opacity; }, o + 3, 1);
   }
   return lut;
 }
@@ -474,10 +575,13 @@ namespace {
 
 IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool &pool, const Mask *mask,
                    Raster *raster, const MaskTarget *target, Raster *low = nullptr) {
-  const bool stops = !params.color_stops.empty();
+  const bool stops = !params.color_stops.empty() || params.interpolation != GradientInterpolation::Classic;
   std::vector<float> lut;
-  if (stops) {
-    lut = gradient_lut(params.color_stops, params.alpha_stops);
+  if (!params.color_stops.empty()) {
+    lut = gradient_lut(params.color_stops, params.alpha_stops, params.interpolation);
+  } else if (stops) {
+    lut = gradient_lut(two_color_stops(params.from, params.to),
+                       two_alpha_stops(unorm8(params.from[3]), unorm8(params.to[3])), params.interpolation);
   }
   bool clear = !stops && params.from[3] == 0 && params.to[3] == 0;
   if (stops) {

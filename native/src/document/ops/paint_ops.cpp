@@ -984,6 +984,7 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
     fail(StatusCode::InvalidArgument, "blend must be a layer blend mode");
   }
   p.dither = get_bool_or(args, "dither", false);
+  p.interpolation = read_interpolation(args, "gradient");
   p.has_clip = parse_clip(args, canvas_of(c.state), p.clip);
   Layer &layer = c.state.layers[idx];
   if (alpha) {

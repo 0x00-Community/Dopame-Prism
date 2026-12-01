@@ -152,6 +152,7 @@ void read_gradient_fields(const Json &grad, GradientOverlay &g, const char *labe
   g.scale = int_in(grad, "scale", 10, 150, g.scale);
   g.reverse = get_bool_or(grad, "reverse", false);
   read_stop_fields(grad, g.stops, g.alpha_stops);
+  g.interpolation = read_interpolation(grad, label);
   sync_gradient_ends(g);
 }
 
@@ -165,6 +166,7 @@ Json gradient_fields(const GradientOverlay &g) {
            {"scale", g.scale},
            {"reverse", g.reverse}};
   write_stop_fields(out, g.stops, g.alpha_stops);
+  write_interpolation(out, g.interpolation);
   return out;
 }
 

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
-import { GRADIENT_KINDS, gradientSwatch, twoStop } from '../../model/gradient.ts'
+import { GRADIENT_INTERPOLATIONS, GRADIENT_KINDS, gradientSwatch, twoStop, type GradientInterpolation } from '../../model/gradient.ts'
 import { resetToolSettings, store, useApp, useDoc, type ColorReplaceSettings } from '../../state/store.ts'
 import type { ReplaceMode } from '../../model/ops.ts'
 import { PopupMenu } from '../widgets/popupMenu.tsx'
@@ -693,7 +693,7 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
       {tool === 'customShape' ? <CustomShapeOptions /> : null}
       {tool === 'gradient' ? (
         <>
-          <GradientPicker def={gradient.def} reverse={gradient.reverse} onPick={(def) => setGradient({ def })} />
+          <GradientPicker def={gradient.def} reverse={gradient.reverse} method={gradient.interpolation ?? 'perceptual'} onPick={(def) => setGradient({ def })} />
           <span className="gradient-kinds">
             {GRADIENT_KINDS.map(([k, label]) => (
               <span key={k} className={gradient.kind === k ? 'active' : ''} title={label} aria-label={label} onPointerUp={() => setGradient({ kind: k })}>
@@ -710,6 +710,14 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
           </Field>
           <Check label="Reverse" checked={gradient.reverse} onChange={(v) => setGradient({ reverse: v })} />
           <Check label="Dither" checked={gradient.dither} onChange={(dither) => setGradient({ dither })} />
+          <Field label="Method:">
+            <Dropdown<GradientInterpolation>
+              value={gradient.interpolation ?? 'perceptual'}
+              options={GRADIENT_INTERPOLATIONS}
+              width={100}
+              onChange={(interpolation) => setGradient({ interpolation })}
+            />
+          </Field>
         </>
       ) : null}
       {tool === 'move' ? (

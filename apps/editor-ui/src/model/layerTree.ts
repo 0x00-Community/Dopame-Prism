@@ -2,7 +2,7 @@ import { adjustmentOf } from './adjustments.ts'
 import { packBlendIf } from './blendIf.ts'
 import { hasEffects, styleInstances, type MultiKind } from './styles.ts'
 import type { LayerDisplayMeta } from './display.ts'
-import { GRADIENT_TABLE, sampleGradient } from './gradient.ts'
+import { gradientTable, twoStop } from './gradient.ts'
 import { BLEND_INDEX, FILL_SPECIAL, type Adjustment, type GradientStops, type GradientStyleName, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
 
 export const isGroup = (n: LayerNode): boolean => n.kind === 'group'
@@ -109,22 +109,21 @@ export function gradientMeta(g: LayerStyleSpec['gradient_overlay'], b: Rect): No
     reverse: g.reverse,
     line,
     dir: [dx, dy],
-    ...(g.stops ? { table: stopsTable(g) } : {}),
+    ...(g.stops || (g.interpolation && g.interpolation !== 'classic') ? { table: stopsTable(g) } : {}),
   }
 }
 
 const TABLES = new Map<string, readonly number[]>()
 
 export function stopsTable(g: GradientStops): readonly number[] {
-  const key = JSON.stringify([g.stops, g.opacity_stops])
+  const method = g.interpolation ?? 'classic'
+  const key = JSON.stringify([g.stops, g.opacity_stops, g.stops ? null : [g.from, g.to, g.from_opacity, g.to_opacity], method])
   const hit = TABLES.get(key)
   if (hit) return hit
-  const resolved = { colors: g.stops ?? [], opacities: g.opacity_stops ?? [] }
-  const out: number[] = []
-  for (let i = 0; i < GRADIENT_TABLE; i++) {
-    const c = sampleGradient(resolved, i / (GRADIENT_TABLE - 1))
-    out.push(c[0] / 255, c[1] / 255, c[2] / 255, c[3] / 255)
-  }
+  const resolved = g.stops
+    ? { colors: g.stops, opacities: g.opacity_stops ?? [] }
+    : twoStop([g.from[0], g.from[1], g.from[2], (g.from_opacity ?? 1) * 255], [g.to[0], g.to[1], g.to[2], (g.to_opacity ?? 1) * 255])
+  const out = gradientTable(resolved, method)
   if (TABLES.size > 64) TABLES.clear()
   TABLES.set(key, out)
   return out
