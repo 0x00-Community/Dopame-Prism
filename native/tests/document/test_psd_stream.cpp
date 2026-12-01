@@ -551,6 +551,35 @@ TEST(psd_streamed_import_reports_damaged_rows_like_the_buffered_import) {
   CHECK_EQ(failed, 2);
 }
 
+TEST(psd_streamed_import_decodes_masks_one_layer_at_a_time) {
+  SynFile f;
+  f.width = 300;
+  f.height = 280;
+  f.layers.push_back(syn(IRect{0, 0, 300, 280}, Rle, true, true, IRect{-20, -30, 290, 300}, 255));
+  f.layers.push_back(syn(IRect{10, 10, 200, 200}, Rle, true, true, IRect{5, 5, 260, 250}, 0));
+  Bytes file = build(f);
+  PsdDocument psd;
+  std::string error;
+  REQUIRE(read_psd(file.data(), file.size(), psd, error, spool(), PsdPixels::Streamed));
+  REQUIRE(psd.layers.size() == 2);
+  for (const PsdLayer &l : psd.layers) {
+    CHECK(l.has_mask);
+    CHECK(l.mask.deferred);
+    CHECK(l.mask.bytes.empty());
+  }
+  CHECK_EQ(compare_both(file, "masked layers"), 1);
+  const PsdMask &m = psd.layers[1].mask;
+  const std::size_t end = m.offset + static_cast<std::size_t>(m.length);
+  const std::size_t count = m.offset + 2 + static_cast<std::size_t>(m.rect.h - 1) * 2;
+  const std::size_t last = (static_cast<std::size_t>(file[count]) << 8) | file[count + 1];
+  std::fill(file.begin() + static_cast<std::ptrdiff_t>(end - last), file.begin() + static_cast<std::ptrdiff_t>(end),
+            0x80);
+  CHECK_EQ(compare_both(file, "damaged mask row"), 0);
+  const Outcome bad = open_with(file, PsdPixels::Streamed);
+  CHECK(!bad.ok);
+  CHECK(bad.error.find("RLE row") != std::string::npos);
+}
+
 TEST(psd_streamed_import_fails_cleanly_when_the_file_cannot_be_read) {
   int failed = 0;
   for (int compression : {Raw, Rle}) {

@@ -544,6 +544,12 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
         if (ref.id >= -1) {
           plan_channel(r.at(ref.offset), ref.length, rec.layer.rect.w, rec.layer.rect.h, doc.depth, wide);
           rec.layer.channels.push_back({ref.id, ref.offset, ref.length});
+        } else if (ref.id == -2 || (ref.id == -3 && rec.layer.has_real_mask)) {
+          PsdMask &mask = ref.id == -2 ? rec.layer.mask : rec.layer.real_mask;
+          plan_channel(r.at(ref.offset), ref.length, mask.rect.w, mask.rect.h, doc.depth, wide);
+          mask.deferred = true;
+          mask.offset = ref.offset;
+          mask.length = ref.length;
         }
       }
     }
@@ -553,7 +559,7 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
   pool.parallel_for(jobs.size(), [&](std::size_t j) {
     const Record &rec = records[jobs[j].record];
     const ChannelRef &ref = rec.channels[jobs[j].channel];
-    if (ref.id < -3 || (ref.id == -3 && !rec.layer.has_real_mask) || (streamed && ref.id >= -1)) {
+    if (ref.id < -3 || (ref.id == -3 && !rec.layer.has_real_mask) || streamed) {
       return;
     }
     const IRect area = ref.id == -3 ? rec.layer.real_mask.rect : ref.id == -2 ? rec.layer.mask.rect : rec.layer.rect;
@@ -1170,6 +1176,16 @@ bool stream_failed(std::string &error, const std::function<void()> &body) {
   return false;
 }
 
+}
+
+bool psd_mask_bytes(const PsdDocument &psd, const PsdMask &mask, std::vector<std::uint8_t> &out, std::string &error) {
+  return stream_failed(error, [&] {
+    if (mask.offset > psd.source_size || mask.length > psd.source_size - mask.offset) {
+      throw PsdError("PSD file is truncated");
+    }
+    out = decode_channel(psd.source + mask.offset, mask.length, mask.rect.w, mask.rect.h, psd.depth,
+                         psd.version == 2);
+  });
 }
 
 bool psd_layer_rows(const PsdDocument &psd, const PsdLayer &layer, const RowSink &rgba, const RowSink *low,

@@ -26,6 +26,9 @@ struct PsdMask {
   bool disabled = false;
   bool from_render = false;
   std::vector<std::uint8_t> bytes;
+  bool deferred = false;
+  std::size_t offset = 0;
+  std::uint64_t length = 0;
 };
 
 struct PsdMaskParams {
@@ -133,6 +136,7 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
               PsdPixels pixels = PsdPixels::Buffers);
 bool psd_layer_rows(const PsdDocument &psd, const PsdLayer &layer, const RowSink &rgba, const RowSink *low,
                     std::string &error, ThreadPool &pool);
+bool psd_mask_bytes(const PsdDocument &psd, const PsdMask &mask, std::vector<std::uint8_t> &out, std::string &error);
 bool psd_composite_rows(const PsdDocument &psd, const RowSink &rgba, const RowSink *low, std::string &error,
                         ThreadPool &pool);
 

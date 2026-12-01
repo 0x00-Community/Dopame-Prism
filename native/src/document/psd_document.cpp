@@ -680,12 +680,26 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     layer.raster = Raster(w, h);
     return layer;
   };
+  std::set<const PsdMask *> decoded;
+  auto mask_bytes = [&](const PsdMask &m, std::vector<std::uint8_t> &bytes) -> const std::vector<std::uint8_t> & {
+    if (!m.deferred) {
+      return m.bytes;
+    }
+    decoded.insert(&m);
+    std::string error;
+    if (!psd_mask_bytes(psd, m, bytes, error)) {
+      throw PsdDecodeError(StatusCode::InvalidArgument, error);
+    }
+    return bytes;
+  };
   auto pixel_mask = [&](const PsdMask &m) {
     LayerMask mask;
     mask.value = m.default_color;
     mask.enabled = !m.disabled;
     mask.generation = ++generation_clock;
-    mask.grid = mask_from_bytes(w, h, mask.value, m.rect, m.bytes.data(), static_cast<std::size_t>(m.rect.w), pool);
+    std::vector<std::uint8_t> scratch;
+    const std::vector<std::uint8_t> &bytes = mask_bytes(m, scratch);
+    mask.grid = mask_from_bytes(w, h, mask.value, m.rect, bytes.data(), static_cast<std::size_t>(m.rect.w), pool);
     return mask;
   };
   int vector_masks = 0;
@@ -975,6 +989,14 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   if (kept_blocks > 0) {
     report.preserved(std::to_string(kept_blocks) +
                      " layer data blocks the editor does not model, written back on PSD export while their layers are unchanged");
+  }
+  for (const PsdLayer &l : psd.layers) {
+    for (const PsdMask *m : {&l.mask, &l.real_mask}) {
+      if (m->deferred && !decoded.count(m)) {
+        std::vector<std::uint8_t> scratch;
+        mask_bytes(*m, scratch);
+      }
+    }
   }
   import_extras(psd, state, report, pool);
   refresh_effects(state, pool);
