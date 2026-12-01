@@ -605,6 +605,28 @@ int style_bench(Bench &b, int size, int iterations, const std::string &loop, dou
          s.bevel.size = 20;
        })},
       {"gradient overlay", styled([](LayerStyle &s) { s.gradient.enabled = true; })},
+      {"angle overlay + gradient stroke", styled([](LayerStyle &s) {
+         s.gradient.enabled = true;
+         s.gradient.style = GradientStyle::Angle;
+         s.stroke.enabled = true;
+         s.stroke.size = 20;
+         s.stroke.fill = StrokeFill::Gradient;
+         s.stroke.gradient.style = GradientStyle::Diamond;
+       })},
+      {"all + contours + noise", [] {
+         LayerStyle s = all_effects_style();
+         Contour ring;
+         ring.name = "Ring - Double";
+         ring.points = {{0, 0, false}, {48, 230, false}, {96, 30, false}, {160, 30, false}, {208, 230, false}, {255, 0, false}};
+         s.shadow.contour = s.glow.contour = s.inner.contour = s.inner_glow.contour = s.satin.contour = ring;
+         s.shadow.anti_aliased = s.glow.anti_aliased = true;
+         s.shadow.noise = s.glow.noise = s.inner.noise = s.inner_glow.noise = 0.5;
+         s.bevel.gloss = ring;
+         s.bevel.contour_enabled = true;
+         s.bevel.contour = ring;
+         s.stroke.fill = StrokeFill::Gradient;
+         return s;
+       }()},
       {"all of them", all_effects_style()},
   };
   auto render = [&](const LayerStyle &style) {
@@ -657,6 +679,14 @@ int style_bench(Bench &b, int size, int iterations, const std::string &loop, dou
     EffectsUpdate info;
     time_op("all of them, incremental after a 300 px dab", iterations, [&] {
       update_effects(base, dabbed, nullptr, all, effects_source(dabbed, nullptr, 1), b.pool, &info);
+    });
+    std::printf("  %d changed tiles, window %d x %d, %s\n", info.changed_tiles, info.window.w, info.window.h,
+                info.kind == EffectsUpdate::Kind::Partial ? "partial" : "full");
+    const LayerStyle &shaped = cases[cases.size() - 2].second;
+    const std::shared_ptr<const LayerEffects> shaped_base =
+        render_effects(pixels, nullptr, shaped, effects_source(pixels, nullptr, 1), b.pool);
+    time_op("all + contours + noise, incremental after the dab", iterations, [&] {
+      update_effects(shaped_base, dabbed, nullptr, shaped, effects_source(dabbed, nullptr, 1), b.pool, &info);
     });
     std::printf("  %d changed tiles, window %d x %d, %s\n", info.changed_tiles, info.window.w, info.window.h,
                 info.kind == EffectsUpdate::Kind::Partial ? "partial" : "full");

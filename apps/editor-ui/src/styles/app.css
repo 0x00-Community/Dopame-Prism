@@ -3221,8 +3221,9 @@ input:disabled {
 }
 
 .contour-arrow {
-  padding: 0 var(--s2);
+  padding: var(--s2) var(--s3);
   color: var(--icon);
+  font-size: var(--font-md);
 }
 
 .contour-thumb .contour-fill {
@@ -3235,11 +3236,19 @@ input:disabled {
   stroke-width: 1.2;
 }
 
+.contour-presets,
+.contour-editor {
+  position: absolute;
+  top: calc(100% + var(--s2));
+  left: 0;
+  z-index: 10;
+  box-shadow: 0 4px 12px var(--shadow);
+}
+
 .contour-presets {
   display: grid;
-  grid-template-columns: repeat(5, auto);
+  grid-template-columns: repeat(5, max-content);
   gap: var(--s2);
-  flex-basis: 100%;
   padding: var(--s3);
   border: 1px solid var(--surface-border);
   border-radius: var(--r);
@@ -3249,7 +3258,6 @@ input:disabled {
 .contour-editor {
   display: flex;
   gap: var(--s5);
-  flex-basis: 100%;
   padding: var(--s4);
   border: 1px solid var(--surface-border);
   border-radius: var(--r);
