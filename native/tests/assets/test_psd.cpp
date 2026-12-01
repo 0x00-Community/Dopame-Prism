@@ -9,7 +9,11 @@
 #include "editor/document/psd_document.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
+#include "../../src/assets/compression.hpp"
+
 #include <algorithm>
+#include <cstring>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -200,6 +204,97 @@ Bytes solid(int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::u
   return out;
 }
 
+}
+
+namespace {
+
+bool reference_packbits(const std::uint8_t *src, std::size_t len, std::uint8_t *dst, std::size_t want) {
+  std::size_t i = 0;
+  std::size_t o = 0;
+  while (i < len && o < want) {
+    const auto n = static_cast<std::int8_t>(src[i++]);
+    if (n >= 0) {
+      const std::size_t run = static_cast<std::size_t>(n) + 1;
+      const std::size_t count = std::min(run, want - o);
+      if (count > len - i) {
+        return false;
+      }
+      std::memcpy(dst + o, src + i, count);
+      i += std::min(run, len - i);
+      o += count;
+    } else if (n != -128) {
+      if (i >= len) {
+        return false;
+      }
+      const std::size_t count = std::min(static_cast<std::size_t>(1 - n), want - o);
+      std::memset(dst + o, src[i++], count);
+      o += count;
+    }
+  }
+  return o == want;
+}
+
+}
+
+TEST(packbits_decode_matches_the_reference_on_random_and_damaged_streams) {
+  std::mt19937 rng(374);
+  int decoded = 0;
+  int refused = 0;
+  for (int round = 0; round < 20000; ++round) {
+    const std::size_t want = rng() % 300;
+    Bytes line(want);
+    const int kind = static_cast<int>(rng() % 3);
+    for (std::size_t x = 0; x < want;) {
+      const std::size_t n = std::min<std::size_t>(want - x, 1 + rng() % (kind == 0 ? 4 : 140));
+      const bool flat = rng() % 2 == 0;
+      const auto v = static_cast<std::uint8_t>(rng());
+      for (std::size_t k = 0; k < n; ++k) {
+        line[x + k] = flat ? v : static_cast<std::uint8_t>(rng());
+      }
+      x += n;
+    }
+    ByteBuffer packed;
+    packbits_encode(line.data(), want, packed);
+    Bytes src(packed.begin(), packed.end());
+    const int damage = static_cast<int>(rng() % 4);
+    if (damage == 1 && !src.empty()) {
+      src.resize(rng() % src.size());
+    } else if (damage == 2) {
+      for (int k = 0; k < 3 && !src.empty(); ++k) {
+        src[rng() % src.size()] = static_cast<std::uint8_t>(rng());
+      }
+    } else if (damage == 3) {
+      src.resize(rng() % 400);
+      for (std::uint8_t &b : src) {
+        b = static_cast<std::uint8_t>(rng());
+      }
+    }
+    const std::size_t ask = damage == 0 ? want : rng() % 300;
+    Bytes got(ask + 64, 0xa5);
+    Bytes ref(ask + 64, 0xa5);
+    std::unique_ptr<std::uint8_t[]> tight_src(new std::uint8_t[src.size()]);
+    std::unique_ptr<std::uint8_t[]> tight_dst(new std::uint8_t[ask]);
+    std::copy(src.begin(), src.end(), tight_src.get());
+    const bool ok = packbits_decode(tight_src.get(), src.size(), got.data(), ask);
+    CHECK_EQ(packbits_decode(tight_src.get(), src.size(), tight_dst.get(), ask), ok);
+    const bool ref_ok = reference_packbits(src.data(), src.size(), ref.data(), ask);
+    CHECK_EQ(ok, ref_ok);
+    for (std::size_t k = ask; k < got.size(); ++k) {
+      CHECK_EQ(static_cast<int>(got[k]), 0xa5);
+    }
+    if (ok) {
+      CHECK(std::equal(got.begin(), got.begin() + static_cast<std::ptrdiff_t>(ask), ref.begin()));
+      ++decoded;
+    } else {
+      ++refused;
+    }
+    if (damage == 0) {
+      CHECK(ok);
+      CHECK(std::equal(got.begin(), got.begin() + static_cast<std::ptrdiff_t>(want), line.begin()));
+    }
+  }
+  CHECK(decoded > 5000);
+  CHECK(refused > 1000);
 }
 
 TEST(psd_export_then_open_round_trips_layers_masks_and_pixels) {

@@ -10,30 +10,65 @@
 
 namespace editor {
 
+namespace {
+
+constexpr std::size_t kBlock = 16;
+
+inline void copy_blocks(std::uint8_t *d, const std::uint8_t *s, std::size_t count) {
+  for (std::size_t k = 0; k < count; k += kBlock) {
+    std::memcpy(d + k, s + k, kBlock);
+  }
+}
+
+inline void fill_blocks(std::uint8_t *d, std::uint8_t v, std::size_t count) {
+  std::uint8_t block[kBlock];
+  std::memset(block, v, kBlock);
+  for (std::size_t k = 0; k < count; k += kBlock) {
+    std::memcpy(d + k, block, kBlock);
+  }
+}
+
+}
+
 bool packbits_decode(const std::uint8_t *src, std::size_t len, std::uint8_t *dst, std::size_t want) {
-  std::size_t i = 0;
-  std::size_t o = 0;
-  while (i < len && o < want) {
-    const auto n = static_cast<std::int8_t>(src[i++]);
+  const std::uint8_t *s = src;
+  const std::uint8_t *const se = src + len;
+  std::uint8_t *d = dst;
+  std::uint8_t *const de = dst + want;
+  while (s < se && d < de) {
+    const auto n = static_cast<std::int8_t>(*s++);
+    const std::size_t room = static_cast<std::size_t>(de - d);
     if (n >= 0) {
       const std::size_t run = static_cast<std::size_t>(n) + 1;
-      const std::size_t count = std::min(run, want - o);
-      if (count > len - i) {
+      const std::size_t have = static_cast<std::size_t>(se - s);
+      const std::size_t count = std::min(run, room);
+      if (count > have) {
         return false;
       }
-      std::memcpy(dst + o, src + i, count);
-      i += std::min(run, len - i);
-      o += count;
+      const std::size_t padded = (count + kBlock - 1) & ~(kBlock - 1);
+      if (padded <= room && padded <= have) {
+        copy_blocks(d, s, count);
+      } else {
+        std::memcpy(d, s, count);
+      }
+      s += std::min(run, have);
+      d += count;
     } else if (n != -128) {
-      if (i >= len) {
+      if (s >= se) {
         return false;
       }
-      const std::size_t count = std::min(static_cast<std::size_t>(1 - n), want - o);
-      std::memset(dst + o, src[i++], count);
-      o += count;
+      const std::size_t count = std::min(static_cast<std::size_t>(1 - n), room);
+      const std::size_t padded = (count + kBlock - 1) & ~(kBlock - 1);
+      if (padded <= room) {
+        fill_blocks(d, *s, count);
+      } else {
+        std::memset(d, *s, count);
+      }
+      ++s;
+      d += count;
     }
   }
-  return o == want;
+  return d == de;
 }
 
 void packbits_encode(const std::uint8_t *src, std::size_t n, ByteBuffer &out) {
