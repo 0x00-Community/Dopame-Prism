@@ -21,6 +21,7 @@ void op_shape_create(OpContext &c, const Json &args) {
                              : k == ShapeLayerKind::RoundedRect ? "Rounded Rectangle"
                              : k == ShapeLayerKind::Polygon     ? "Polygon"
                              : k == ShapeLayerKind::Line        ? "Line"
+                             : k == ShapeLayerKind::Triangle    ? "Triangle"
                                                                 : "Rectangle");
   layer.raster = render_shape(*layer.shape, c.state.width, c.state.height, c.pool);
   std::size_t index = insert_index(c, args);

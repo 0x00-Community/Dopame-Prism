@@ -159,7 +159,7 @@ export interface ShapeTarget {
   set(patch: Partial<ShapeSpecWire>): void
 }
 
-const TOOL_KINDS: Record<string, ShapeSpecWire['kind']> = { rectangle: 'rect', roundedRect: 'rounded_rect', ellipseShape: 'ellipse', polygonShape: 'polygon', lineShape: 'line' }
+const TOOL_KINDS: Record<string, ShapeSpecWire['kind']> = { rectangle: 'rect', roundedRect: 'rounded_rect', ellipseShape: 'ellipse', triangleShape: 'triangle', polygonShape: 'polygon', lineShape: 'line' }
 
 export function useShapeTarget(): ShapeTarget {
   const doc = useDoc()
@@ -188,7 +188,7 @@ export function useShapeTarget(): ShapeTarget {
     kind: TOOL_KINDS[s.tool] ?? 'rect',
     fill: s.shapeFill === 'foreground' ? [fg[0], fg[1], fg[2]] : s.shapeFill,
     stroke: s.shapeStroke,
-    radius: s.shapeRadius > 0 || TOOL_KINDS[s.tool] !== 'rounded_rect' ? s.shapeRadius : 10,
+    radius: s.tool === 'triangleShape' ? s.triangleRadius : s.shapeRadius > 0 || TOOL_KINDS[s.tool] !== 'rounded_rect' ? s.shapeRadius : 10,
     sides: s.shapeSides,
     star: s.shapeStar,
     weight: s.lineWeight,
@@ -197,7 +197,7 @@ export function useShapeTarget(): ShapeTarget {
       store.set({
         ...('fill' in patch ? { shapeFill: patch.fill ?? null } : {}),
         ...('stroke' in patch ? { shapeStroke: patch.stroke ?? null } : {}),
-        ...(patch.radius !== undefined ? { shapeRadius: patch.radius } : {}),
+        ...(patch.radius !== undefined ? (s.tool === 'triangleShape' ? { triangleRadius: patch.radius } : { shapeRadius: patch.radius }) : {}),
         ...(patch.sides !== undefined ? { shapeSides: patch.sides } : {}),
         ...(patch.star !== undefined ? { shapeStar: patch.star } : {}),
         ...(patch.weight !== undefined ? { lineWeight: patch.weight } : {}),
@@ -227,7 +227,7 @@ export function ShapeStyleControls({ target }: { target: ShapeTarget }) {
           <StrokeOptions stroke={stroke} onChange={(next) => target.set({ stroke: { ...next, color } })} />
         </>
       ) : null}
-      {target.kind === 'rect' || target.kind === 'rounded_rect' ? (
+      {target.kind === 'rect' || target.kind === 'rounded_rect' || target.kind === 'triangle' ? (
         <Field label="Radius:">
           <NumberField value={Math.round(target.radius)} min={0} max={10000} unit="px" onChange={(radius) => target.set({ radius })} />
         </Field>

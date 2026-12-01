@@ -14,7 +14,7 @@ import { ShapeStyleControls, useShapeTarget } from '../widgets/shapeStyle.tsx'
 import { contentBounds, effectiveLocks, ownsPixels } from '../../model/layerTree.ts'
 
 
-const SHAPE_ICONS = { ellipse: 'ellipseShape', rounded_rect: 'roundRectShape', rect: 'rectShape', polygon: 'polygonShape', line: 'lineShape' } as const
+const SHAPE_ICONS = { ellipse: 'ellipseShape', rounded_rect: 'roundRectShape', rect: 'rectShape', polygon: 'polygonShape', line: 'lineShape', triangle: 'triangleShape' } as const
 
 function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   const committed = adjustmentOf(layer)!
@@ -134,7 +134,7 @@ function ShapeProperties({ layer }: { layer: LayerNode }) {
       </>
     )
   }
-  const label = { ellipse: 'Ellipse', rounded_rect: 'Rounded Rectangle', rect: 'Rectangle', polygon: 'Polygon', line: 'Line' }[shape.kind]
+  const label = { ellipse: 'Ellipse', rounded_rect: 'Rounded Rectangle', rect: 'Rectangle', polygon: 'Polygon', line: 'Line', triangle: 'Triangle' }[shape.kind]
   return (
     <div className="props">
       <div className="props-title">

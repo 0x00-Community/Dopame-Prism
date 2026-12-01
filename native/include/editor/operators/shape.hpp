@@ -11,7 +11,7 @@ namespace editor {
 
 class ThreadPool;
 
-enum class ShapeLayerKind : std::uint8_t { Rect, RoundedRect, Ellipse, Polygon, Line };
+enum class ShapeLayerKind : std::uint8_t { Rect, RoundedRect, Ellipse, Polygon, Line, Triangle };
 enum class StrokeAlign : std::uint8_t { Inside, Center, Outside };
 enum class StrokeCap : std::uint8_t { Butt, Round, Square };
 enum class StrokeJoin : std::uint8_t { Miter, Round, Bevel };
@@ -40,5 +40,6 @@ struct ShapeSpec {
 Raster render_shape(const ShapeSpec &shape, int width, int height, ThreadPool &pool);
 IRect shape_bounds(const ShapeSpec &shape);
 bool transform_spec(ShapeSpec &shape, const double m[6]);
+void triangle_outline(std::vector<double> &pts, double x, double y, double w, double h, double radius, double d);
 
 }

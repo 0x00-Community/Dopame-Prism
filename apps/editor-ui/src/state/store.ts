@@ -68,7 +68,7 @@ export interface CloneSlotState {
   readonly xf: CloneXf
 }
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'objectSelection' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'objectSelection' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'triangleShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -344,6 +344,7 @@ export interface AppState {
   readonly magnetic: { readonly width: number; readonly contrast: number; readonly frequency: number }
   readonly redEye: { readonly pupil: number; readonly darken: number }
   readonly shapeRadius: number
+  readonly triangleRadius: number
   readonly shapeSides: number
   readonly shapeStar: number
   readonly lineWeight: number
@@ -685,6 +686,7 @@ class Store {
     colorReplace: { mode: 'color', sampling: 'continuous', limits: 'contiguous', tolerance: 30 },
     redEye: { pupil: 50, darken: 50 },
     shapeRadius: 0,
+    triangleRadius: 0,
     shapeSides: 5,
     shapeStar: 0,
     lineWeight: 4,

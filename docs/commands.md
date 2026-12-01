@@ -266,6 +266,7 @@
 | ⌘Enter / Paths 面板 “Load path as a selection” | 路径转选区（Shift 加，⌥ 减） | 同 | `selectionFromPath` |
 | Paths 面板 “Stroke path with brush” | 沿路径用画笔描边 | 沿展平的路径按画笔间距放印点 | `strokePath` |
 | Paths 面板 “Make work path from selection” | 容差默认 2 px | 同 | `pathFromSelection` |
+| Triangle Tool（U） | 三角形（PS 2022 起）：拖出框内的等腰三角形，Shift = 等边，Alt 从中心；选项栏与属性面板有圆角半径 | 同 PS：顶点在框上边中点、底边在框下边；Shift 把高定为宽 × √3/2（等边）；圆角半径（选项栏 Radius，与矩形工具的半径分开记）在三个角上画与两边相切的圆弧，最大到内切圆；属性面板 W / H / X / Y / 角度 / 半径实时可改；拖动预览与 Worker 用同一套顶点（`triangleOutline`）；Copy SVG 写 `<polygon>`，Copy CSS 写 `clip-path`。没有 PS 属性面板里逐角不同的半径 | `ui/viewport/gestures/shapes.ts`；`model/shapeOutline.ts` `triangleOutline`；native `triangle_outline` |
 | Polygon Tool / Line Tool（U） | 多边形（边数、星形比例）；直线（粗细）、箭头 | 多边形按拖出的框内切；直线从起点拉到终点，Shift 以 45° 为步长；选项栏有边数、星形比例 %、粗细 px；没有箭头、平滑拐角，旋转整张图后多边形的顶点仍朝上 | `model/shapeOutline.ts`（预览与 Worker 同一顶点公式） |
 | Rectangle / Rounded Rectangle / Ellipse | 新形状图层，前景色填充 | 放在当前层上面；拖动中的草稿按将来图层的样子画出 | `actions/shapes.ts` `createShape`；`ui/overlays/selection.tsx` |
 | Color Sampler | 点击加取样点（最多 4 个），⌥ 点击删最近的；画带编号的靶标 | 同 | `Viewport`；`GuideOverlay` |

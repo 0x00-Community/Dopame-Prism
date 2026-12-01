@@ -689,7 +689,7 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
           <Check label="All Layers" checked={bucket.allLayers} onChange={(v) => setBucket({ allLayers: v })} />
         </>
       ) : null}
-      {tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipseShape' || tool === 'polygonShape' || tool === 'lineShape' ? <ShapeOptions /> : null}
+      {tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipseShape' || tool === 'triangleShape' || tool === 'polygonShape' || tool === 'lineShape' ? <ShapeOptions /> : null}
       {tool === 'customShape' ? <CustomShapeOptions /> : null}
       {tool === 'gradient' ? (
         <>

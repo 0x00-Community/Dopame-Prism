@@ -232,7 +232,7 @@ export interface LayerLocks {
 }
 export type LockName = keyof LayerLocks
 
-export type ShapeKind = 'rect' | 'rounded_rect' | 'ellipse' | 'polygon' | 'line'
+export type ShapeKind = 'rect' | 'rounded_rect' | 'ellipse' | 'polygon' | 'line' | 'triangle'
 export interface ShapeSpecWire {
   readonly kind: ShapeKind
   readonly x: number

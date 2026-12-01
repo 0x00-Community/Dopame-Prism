@@ -1,6 +1,8 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include "editor/operators/shape.hpp"
+
 #include <cmath>
 #include <string>
 #include <vector>
@@ -132,6 +134,65 @@ TEST(shapes_render_edit_and_follow_geometry_ops) {
   Call exported = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
   REQUIRE(exported.ok());
   CHECK(exported.result()["export_report"]["degraded"].dump().find("shape layer") != std::string::npos);
+}
+
+TEST(shapes_triangle_outline_matches_the_page_and_renders) {
+  struct Ref {
+    double r;
+    double d;
+    std::size_t n;
+    double a[4];
+  };
+  const Ref refs[] = {{12, 0, 42, {49.824020, 36.281567, 93.817222, 96.169200}},
+                      {12, 3, 54, {47.280025, 34.691571, 95.271528, 99.093926}},
+                      {0, 2, 6, {60.0, 16.226408, 102.0, 6.391505}},
+                      {100, 0, 90, {36.499947, 57.600085, 85.721709, 81.923145}}};
+  for (const Ref &ref : refs) {
+    std::vector<double> pts;
+    triangle_outline(pts, 10, 20, 100, 80, ref.r, ref.d);
+    REQUIRE(pts.size() == ref.n);
+    const std::size_t h = pts.size() / 2;
+    const double got[4] = {pts[0], pts[1], pts[h], pts[h + 1]};
+    for (int i = 0; i < 4; ++i) {
+      CHECK(std::fabs(got[i] - ref.a[i]) < 1e-5);
+    }
+  }
+  std::vector<double> circle;
+  triangle_outline(circle, 10, 20, 100, 80, 1000, 0);
+  const double side = std::hypot(50.0, 80.0);
+  const double per = 100 + 2 * side;
+  const double ix = (100 * 60 + side * 110 + side * 10) / per;
+  const double iy = (100 * 20 + side * 100 + side * 100) / per;
+  for (std::size_t i = 0; i + 1 < circle.size(); i += 2) {
+    CHECK(std::fabs(std::hypot(circle[i] - ix, circle[i + 1] - iy) - 100 * 80 / per) < 1e-6);
+  }
+
+  Env env;
+  Json snap = env.create(120, 100);
+  Doc d{env, snap["document_id"]};
+  REQUIRE(d.commit({{{"op", "shape.create"}, {"args", {{"shape", shape("triangle", 10, 10, 100, 80)}}}}}).ok());
+  Json n = d.nodes().back();
+  const std::string sharp = n["id"];
+  CHECK_EQ(n["name"].get<std::string>(), std::string("Triangle"));
+  CHECK(!n["shape"].contains("radius"));
+  CHECK_EQ(d.layer_px(sharp, 60, 60)[3], 255);
+  CHECK_EQ(d.layer_px(sharp, 60, 11)[3] > 0, true);
+  CHECK_EQ(d.layer_px(sharp, 15, 15)[3], 0);
+  CHECK_EQ(d.layer_px(sharp, 105, 15)[3], 0);
+  CHECK_EQ(d.layer_px(sharp, 11, 89)[3], 255);
+  REQUIRE(d.commit({{{"op", "shape.create"}, {"args", {{"shape", shape("triangle", 10, 10, 100, 80, 15)}}}}}).ok());
+  n = d.nodes().back();
+  const std::string round = n["id"];
+  CHECK_EQ(n["shape"]["radius"].get<double>(), 15.0);
+  CHECK_EQ(d.layer_px(round, 11, 89)[3], 0);
+  CHECK_EQ(d.layer_px(round, 60, 11)[3], 0);
+  CHECK_EQ(d.layer_px(round, 60, 60)[3], 255);
+  Json flipped = n["shape"];
+  flipped["angle"] = 180;
+  REQUIRE(d.commit({{{"op", "shape.update"}, {"target_id", round}, {"args", {{"shape", flipped}}}}}).ok());
+  CHECK_EQ(d.nodes().back()["shape"]["angle"].get<double>(), 180.0);
+  CHECK_EQ(d.layer_px(round, 60, 85)[3], 0);
+  CHECK_EQ(d.layer_px(round, 60, 40)[3], 255);
 }
 
 TEST(shapes_polygon_star_and_line) {

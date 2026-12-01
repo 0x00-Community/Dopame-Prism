@@ -8,7 +8,7 @@ import { TOOLS } from '../app/toolDefs.ts'
 import { Check, Field, Icon, Panel } from '../widgets/widgets.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'
 
-const PAINTING = new Set(['brush', 'pencil', 'colorReplace', 'bucket', 'gradient', 'rectangle', 'roundedRect', 'ellipseShape', 'polygonShape', 'lineShape', 'customShape', 'type'])
+const PAINTING = new Set(['brush', 'pencil', 'colorReplace', 'bucket', 'gradient', 'rectangle', 'roundedRect', 'ellipseShape', 'triangleShape', 'polygonShape', 'lineShape', 'customShape', 'type'])
 
 function usePresets(): { presets: readonly ToolPreset[]; active: string | null } {
   const tool = useApp((s) => s.tool)

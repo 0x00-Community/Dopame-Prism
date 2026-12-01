@@ -31,6 +31,74 @@ void rounded(std::vector<double> &pts, double x, double y, double w, double h, d
   }
 }
 
+}
+
+void triangle_outline(std::vector<double> &pts, double x, double y, double w, double h, double radius, double d) {
+  if (!(w > 0.0) || !(h > 0.0)) {
+    return;
+  }
+  const double vx[3] = {x + w / 2.0, x + w, x};
+  const double vy[3] = {y, y + h, y + h};
+  const double side = std::hypot(w / 2.0, h);
+  const double perimeter = w + 2.0 * side;
+  const double ix = (w * vx[0] + side * vx[1] + side * vx[2]) / perimeter;
+  const double iy = (w * vy[0] + side * vy[1] + side * vy[2]) / perimeter;
+  const double rin = w * h / perimeter;
+  const double r = std::clamp(radius, 0.0, rin);
+  const double round = r + d;
+  if (r > 0.0 && round > 0.0) {
+    const double k = (rin - r) / rin;
+    double cx[3];
+    double cy[3];
+    for (int i = 0; i < 3; ++i) {
+      cx[i] = ix + (vx[i] - ix) * k;
+      cy[i] = iy + (vy[i] - iy) * k;
+    }
+    double nx[3];
+    double ny[3];
+    for (int i = 0; i < 3; ++i) {
+      const int j = (i + 1) % 3;
+      const double ex = vx[j] - vx[i];
+      const double ey = vy[j] - vy[i];
+      const double len = std::hypot(ex, ey);
+      nx[i] = ey / len;
+      ny[i] = -ex / len;
+      if ((vx[i] - ix) * nx[i] + (vy[i] - iy) * ny[i] < 0.0) {
+        nx[i] = -nx[i];
+        ny[i] = -ny[i];
+      }
+    }
+    const int steps = std::clamp(static_cast<int>(std::ceil(round / 2.0)), 4, 32);
+    for (int i = 0; i < 3; ++i) {
+      const int prev = (i + 2) % 3;
+      const double a0 = std::atan2(ny[prev], nx[prev]);
+      double sweep = std::atan2(ny[i], nx[i]) - a0;
+      while (sweep <= -kPi) {
+        sweep += 2.0 * kPi;
+      }
+      while (sweep > kPi) {
+        sweep -= 2.0 * kPi;
+      }
+      for (int t = 0; t <= steps; ++t) {
+        const double a = a0 + sweep * t / steps;
+        pts.push_back(cx[i] + round * std::cos(a));
+        pts.push_back(cy[i] + round * std::sin(a));
+      }
+    }
+    return;
+  }
+  const double k = (rin + d) / rin;
+  if (!(k > 0.0)) {
+    return;
+  }
+  for (int i = 0; i < 3; ++i) {
+    pts.push_back(ix + (vx[i] - ix) * k);
+    pts.push_back(iy + (vy[i] - iy) * k);
+  }
+}
+
+namespace {
+
 std::vector<double> outline_points(const ShapeSpec &s, double d) {
   std::vector<double> pts;
   if (s.kind == ShapeLayerKind::Line) {
@@ -54,10 +122,11 @@ std::vector<double> outline_points(const ShapeSpec &s, double d) {
   const double y = s.y - d;
   const double w = s.w + 2.0 * d;
   const double h = s.h + 2.0 * d;
-  if (!(w > 0.0) || !(h > 0.0)) {
+  if (s.kind == ShapeLayerKind::Triangle) {
+    triangle_outline(pts, s.x, s.y, s.w, s.h, s.radius, d);
+  } else if (!(w > 0.0) || !(h > 0.0)) {
     return pts;
-  }
-  if (s.kind == ShapeLayerKind::Ellipse) {
+  } else if (s.kind == ShapeLayerKind::Ellipse) {
     const int n = std::clamp(static_cast<int>(std::ceil((w + h) * kPi / 4.0)), 32, 1440);
     for (int i = 0; i < n; ++i) {
       const double a = 2.0 * kPi * i / n;
@@ -332,7 +401,7 @@ bool transform_spec(ShapeSpec &s, const double m[6]) {
   s.w = w;
   s.h = h;
   s.angle = angle;
-  if (s.kind != ShapeLayerKind::Polygon) {
+  if (s.kind != ShapeLayerKind::Polygon && s.kind != ShapeLayerKind::Triangle) {
     const double q = std::fmod(angle, 180.0);
     if (std::fabs(q) < 1e-6 || std::fabs(q - 180.0) < 1e-6) {
       s.angle = 0.0;

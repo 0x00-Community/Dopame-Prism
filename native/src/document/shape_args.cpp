@@ -16,6 +16,8 @@ const char *kind_name(ShapeLayerKind k) {
     return "polygon";
   case ShapeLayerKind::Line:
     return "line";
+  case ShapeLayerKind::Triangle:
+    return "triangle";
   case ShapeLayerKind::Rect:
     break;
   }
@@ -48,8 +50,10 @@ ShapeSpec parse_shape(const Json &shape) {
     s.kind = ShapeLayerKind::Polygon;
   } else if (kind == "line") {
     s.kind = ShapeLayerKind::Line;
+  } else if (kind == "triangle") {
+    s.kind = ShapeLayerKind::Triangle;
   } else {
-    fail(StatusCode::InvalidArgument, "shape.kind must be rect, rounded_rect, ellipse, polygon or line");
+    fail(StatusCode::InvalidArgument, "shape.kind must be rect, rounded_rect, ellipse, polygon, line or triangle");
   }
   const double lim = 1.0e6;
   s.x = coordinate(shape, "x", -lim, lim);
@@ -158,7 +162,7 @@ Json shape_json(const ShapeSpec &s) {
   if (s.angle != 0.0) {
     out["angle"] = s.angle;
   }
-  if (s.kind == ShapeLayerKind::RoundedRect) {
+  if (s.kind == ShapeLayerKind::RoundedRect || (s.kind == ShapeLayerKind::Triangle && s.radius > 0.0)) {
     out["radius"] = s.radius;
   }
   if (s.kind == ShapeLayerKind::Polygon) {

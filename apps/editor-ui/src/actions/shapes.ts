@@ -72,7 +72,7 @@ export function updateFillLayer(id: string, fill: FillLayerWire, bin?: Uint8Arra
   if (doc) void guarded(() => doc.commit('Edit Fill Layer', [op('fill_layer.update', id, { fill })], bin ? { bin } : {}))
 }
 
-const SHAPE_LABELS: Record<ShapeKind, string> = { rect: 'Rectangle', rounded_rect: 'Rounded Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', line: 'Line' }
+const SHAPE_LABELS: Record<ShapeKind, string> = { rect: 'Rectangle', rounded_rect: 'Rounded Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', line: 'Line', triangle: 'Triangle' }
 
 export function createShape(kind: ShapeKind, box: { x: number; y: number; w: number; h: number }): void {
   const doc = store.doc
@@ -84,7 +84,11 @@ export function createShape(kind: ShapeKind, box: { x: number; y: number; w: num
   const extra =
     kind === 'rounded_rect'
       ? { radius: radius > 0 ? radius : 10 }
-      : kind === 'polygon'
+      : kind === 'triangle'
+        ? store.state.triangleRadius > 0
+          ? { radius: store.state.triangleRadius }
+          : {}
+        : kind === 'polygon'
         ? { sides: store.state.shapeSides, star: store.state.shapeStar }
         : kind === 'line'
           ? { weight: store.state.lineWeight }

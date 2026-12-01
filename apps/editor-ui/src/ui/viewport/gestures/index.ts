@@ -61,7 +61,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'pen') return pen(ctx)
   if (active === 'freeformPen') return freeformPen(ctx)
   if (active === 'rowMarquee' || active === 'columnMarquee') return singleLine(ctx, active === 'rowMarquee')
-  if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
+  if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'triangleShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
   if (active === 'customShape') return drawCustomShape(ctx)
   if (active === 'marquee' || active === 'ellipse' || active === 'lasso') return marquee(ctx)
   if (active === 'objectSelection') return objectSelection(ctx)

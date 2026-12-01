@@ -48,7 +48,7 @@ export function SelectionOverlay() {
       const h = draft.h * scale
       ctx.beginPath()
       const { sides, star, weight } = draft
-      const outline = shapeOutline({ kind: draft.shape, x: draft.x, y: draft.y, w: draft.w, h: draft.h, sides, star, weight })
+      const outline = shapeOutline({ kind: draft.shape, x: draft.x, y: draft.y, w: draft.w, h: draft.h, sides, star, weight, radius: draft.radius })
       if (outline) {
         for (let i = 0; i < outline.length; i += 2) ctx.lineTo(sx(outline[i]!), sy(outline[i + 1]!))
         ctx.closePath()

@@ -1,4 +1,5 @@
 import { knownLayout, layoutText, parseFont, rememberLayout, render, type TextSpec } from '../paint/text.ts'
+import { triangleOutline } from '../model/shapeOutline.ts'
 import { store } from '../state/store.ts'
 import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../model/types.ts'
 import { guarded } from './internal.ts'
@@ -51,6 +52,7 @@ export function layerCss(n: LayerNode): string {
     if (s.fill) lines.push(`  background-color: ${hex(s.fill)};`)
     if (s.kind === 'ellipse') lines.push('  border-radius: 50%;')
     else if (s.kind === 'rounded_rect' && s.radius) lines.push(`  border-radius: ${Math.round(s.radius)}px;`)
+    else if (s.kind === 'triangle') lines.push('  clip-path: polygon(50% 0, 100% 100%, 0 100%);')
     if (s.stroke) lines.push(`  border: ${s.stroke.width}px ${s.stroke.dash?.length ? 'dashed' : 'solid'} ${hex(s.stroke.color)};`)
   }
   const t = n.text
@@ -75,6 +77,12 @@ function svgShape(s: ShapeSpecWire, opacity: number): string {
   const rot = s.angle ? ` transform="rotate(${+s.angle.toFixed(2)} ${s.x + s.w / 2} ${s.y + s.h / 2})"` : ''
   if (s.kind === 'ellipse') return `<ellipse cx="${s.x + s.w / 2}" cy="${s.y + s.h / 2}" rx="${s.w / 2}" ry="${s.h / 2}" ${paint}${rot}/>`
   if (s.kind === 'line') return `<line x1="${s.x}" y1="${s.y}" x2="${s.x + s.w}" y2="${s.y + s.h}" stroke="${hex(s.fill ?? s.stroke?.color ?? [0, 0, 0])}" stroke-width="${s.weight ?? 1}"${rot}/>`
+  if (s.kind === 'triangle') {
+    const pts = triangleOutline(s.x, s.y, s.w, s.h, s.radius ?? 0)
+    const list: string[] = []
+    for (let i = 0; i + 1 < pts.length; i += 2) list.push(`${+pts[i]!.toFixed(2)},${+pts[i + 1]!.toFixed(2)}`)
+    return `<polygon points="${list.join(' ')}" ${paint}${rot}/>`
+  }
   if (s.kind === 'polygon') {
     const sides = Math.max(3, s.sides ?? 5)
     const inner = s.star ? 1 - s.star / 100 : 1

@@ -362,3 +362,10 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - 显示：`model/layerTree.ts` `gradientMeta` 在有色标或方法不是 Classic 时带 `table`（`stopsTable` → `gradientTable`），GPU 查表，着色器不变。表按（色标、两端、方法）缓存，最多 64 张。
 - 公式与参考值：`native.md` §6.84；页面与 Worker 用同一组常数，单元测试 `model/gradient.test.ts` 与 C++ 金标准测试共用参考值。
 - 控件：选项栏 Method 下拉；`ui/widgets/gradientField.tsx` `GradientMethod`（图层样式渐变叠加 / 描边渐变、Properties 渐变填充）；渐变条（`gradientSwatch` 的 `method` 参数）按所选方法画。
+
+## 13. 三角形工具（M377）
+
+- 工具 `triangleShape`（形状组，在椭圆与多边形之间，同 PS 的顺序；快捷键 U 轮换），光标十字，手势是 `ui/viewport/gestures/shapes.ts` `drawShape`（kind `triangle`）；Shift 等边（高 = 宽 × √3/2），Alt 从中心。
+- 圆角半径存在 `triangleRadius`（与矩形的 `shapeRadius` 分开，PS 的两个工具也各记各的）；`useShapeTarget` 按当前工具读写，选中三角形图层时改图层的 `shape.radius`。选项栏与属性面板都用 `ShapeStyleControls` 的 Radius 行。
+- 预览轮廓：`ui/overlays/selection.tsx` 用 `shapeOutline`（含 radius）。
+

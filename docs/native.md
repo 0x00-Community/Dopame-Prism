@@ -1696,6 +1696,19 @@ PackBits 单线程、从堆里解（`editor-bench --packbits <集合> --threads 
 - PSD：渐变叠加、描边渐变、渐变填充图层的描述符读写 `gradientsInterpolationMethod`（枚举类型 `gradientInterpolationMethodType`，`Perc` / `Lnr ` / `Gcls`；按 ag-psd 的键名写的，没有拿 Photoshop 存的文件核对）；其它值（如 `Smoo`）按 Classic 画并写进导入报告。往返测试 `psd_gradient_interpolation_round_trip`。
 - 代价（Apple M4，10 线程，`editor-bench --loop … --size 3840`，3 s，负载约 4.5，另一个代理在跑）：3840² 两色 Classic 9.7 ms，两色 Perceptual 13.4 ms（查表路径，与多色标路径同价）；5 色标 Classic 14.9 ms，5 色标 Perceptual 16.6 ms（多出的是建表 + 噪声）。逐像素仍是一次 t 计算 + 一次查表，与以前的多色标路径相同。页面建一张 4096 项表：Classic 0.26 ms，Linear 0.67 ms，Perceptual 0.69 ms（Bun 1.4.5，同机），表按内容缓存，每帧不重算。
 
+### 6.85 三角形形状（`shape.cpp` `triangle_outline`，里程碑 377）
+
+```
+框 (x, y, w, h) → 顶点 A(x+w/2, y)、B(x+w, y+h)、C(x, y+h) → 内心 I（按对边长加权）、内切圆半径 rin = w·h / 周长
+radius r = clamp(r, 0, rin)，偏移 d（描边内外侧）：
+  r > 0 且 r + d > 0：圆心 = I + (V − I)·(rin − r)/rin，半径 r + d，弧从前一条边的外法线扫到后一条边的外法线（每角 4..32 段，ceil((r+d)/2)）
+  否则：尖角三角形 = I + (V − I)·(rin + d)/rin（每条边恰好平移 d）
+```
+
+- 圆角三角形 = 收缩后的三角形与半径 r 的圆盘的闵可夫斯基和，所以描边偏移只改圆盘半径，边始终平行、宽度处处相等（多边形用的“框外扩”在斜边上不等宽，三角形没沿用）。
+- 页面 `model/shapeOutline.ts` `triangleOutline` 是同一公式；C++ `shapes_triangle_outline_matches_the_page_and_renders` 与页面 `shapeOutline.test.ts` 比较同一组参考点（由页面函数算出，差 < 1e-5），并检查 r ≥ rin 时所有点落在内切圆上。
+- 渲染走已有的多边形覆盖（`cover`），每像素代价与多边形相同；旋转 180° 时保留 `angle`。PSD 导出与其它形状一样存成像素并报告（形状图层没有矢量导出）。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。
