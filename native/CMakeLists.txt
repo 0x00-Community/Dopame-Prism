@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(dopame_editor_worker VERSION 0.1.0 LANGUAGES CXX)
+project(dopame_editor_worker VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,8 +33,16 @@ if(EDITOR_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+file(GLOB EDITOR_LCMS2_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lcms2/src/*.c)
+add_library(editor_lcms2 STATIC ${EDITOR_LCMS2_SOURCES})
+target_include_directories(editor_lcms2 SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lcms2/include)
+target_include_directories(editor_lcms2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lcms2/src)
+target_compile_options(editor_lcms2 PRIVATE -w)
+set_target_properties(editor_lcms2 PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+
 add_library(editor_base STATIC
   src/base/color_profile.cpp
+  src/base/proof_lut.cpp
   src/base/durable.cpp
   src/base/mapped_file.cpp
   src/base/memory.cpp
@@ -48,7 +56,7 @@ add_library(editor_base STATIC
 target_include_directories(editor_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(editor_base SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 target_compile_definitions(editor_base PUBLIC EDITOR_WORKER_VERSION="${PROJECT_VERSION}")
-target_link_libraries(editor_base PUBLIC Threads::Threads)
+target_link_libraries(editor_base PUBLIC Threads::Threads PRIVATE editor_lcms2)
 
 add_library(editor_ops STATIC
   src/operators/adjust.cpp
@@ -243,6 +251,7 @@ add_library(editor_document STATIC
   src/document/kernel_history.cpp
   src/document/kernel_persist.cpp
   src/document/kernel_read.cpp
+  src/document/kernel_proof.cpp
   src/document/layer_tree.cpp
   src/document/path.cpp
   src/document/psd_document.cpp
@@ -307,6 +316,7 @@ add_executable(editor_tests
   tests/support/test_main.cpp
   tests/base/test_sha256.cpp
   tests/base/test_color.cpp
+  tests/base/test_proof.cpp
   tests/document/test_deep.cpp
   tests/operators/test_content_aware.cpp
   tests/operators/test_remove.cpp

@@ -1,0 +1,181 @@
+#include "harness.hpp"
+
+#include "editor/base/color_profile.hpp"
+#include "editor/base/proof_lut.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
+using namespace editor;
+
+namespace {
+
+struct LutStats {
+  int max_diff = 0;
+  double mean_diff = 0;
+  std::size_t over1 = 0;
+  std::size_t flag_mismatch = 0;
+  std::size_t flagged = 0;
+  std::size_t samples = 0;
+};
+
+LutStats compare_lut(const std::vector<std::uint8_t> &src, const std::vector<std::uint8_t> &dst,
+                     const ProofSettings &settings, int size) {
+  ProofLut lut;
+  std::string reason;
+  LutStats s;
+  if (!build_proof_lut(src, dst, settings, size, lut, reason)) {
+    s.max_diff = 1000;
+    return s;
+  }
+  std::vector<std::uint16_t> rgb;
+  for (int b = 0; b < 256; b += 5) {
+    for (int g = 0; g < 256; g += 5) {
+      for (int r = 0; r < 256; r += 5) {
+        rgb.push_back(static_cast<std::uint16_t>(r * 257));
+        rgb.push_back(static_cast<std::uint16_t>(g * 257));
+        rgb.push_back(static_cast<std::uint16_t>(b * 257));
+      }
+    }
+  }
+  const std::size_t n = rgb.size() / 3;
+  std::vector<std::uint16_t> direct(n * 4);
+  if (!proof_transform(src, dst, settings, rgb.data(), n, direct.data(), reason)) {
+    s.max_diff = 1000;
+    return s;
+  }
+  double sum = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::array<float, 4> v =
+        sample_proof_lut(lut, rgb[i * 3] / 65535.0f, rgb[i * 3 + 1] / 65535.0f, rgb[i * 3 + 2] / 65535.0f);
+    for (int c = 0; c < 3; ++c) {
+      const int a = static_cast<int>(std::lround(v[static_cast<std::size_t>(c)] * 255.0f));
+      const int d = static_cast<int>(std::lround(direct[i * 4 + static_cast<std::size_t>(c)] / 257.0));
+      const int diff = std::abs(a - d);
+      s.max_diff = std::max(s.max_diff, diff);
+      s.over1 += diff > 1 ? 1 : 0;
+      sum += diff;
+    }
+    const bool lut_flag = v[3] >= 0.5f;
+    const bool direct_flag = direct[i * 4 + 3] != 0;
+    s.flagged += direct_flag ? 1 : 0;
+    s.flag_mismatch += lut_flag != direct_flag ? 1 : 0;
+  }
+  s.samples = n;
+  s.mean_diff = sum / static_cast<double>(n * 3);
+  return s;
+}
+
+void report(const char *what, const LutStats &s) {
+  std::printf("[proof] %s: samples %zu max %d mean %.3f over1 %zu flagged %zu flag-mismatch %zu\n", what, s.samples,
+              s.max_diff, s.mean_diff, s.over1, s.flagged, s.flag_mismatch);
+}
+
+}
+
+TEST(proof_synthetic_cmyk_profile_is_a_cmyk_output_profile) {
+  const std::vector<std::uint8_t> &icc = synthetic_cmyk_profile();
+  REQUIRE(!icc.empty());
+  CHECK(icc_is_cmyk_output(icc.data(), icc.size()));
+  CHECK_EQ(icc_description(icc), std::string("Dopame Synthetic CMYK"));
+  const std::vector<ProofProfileInfo> none = find_cmyk_profiles({"/nonexistent-proof-dir"});
+  REQUIRE(none.size() == 1);
+  CHECK_EQ(none[0].path, std::string(kSyntheticCmykPath));
+  std::vector<std::uint8_t> loaded;
+  std::string reason;
+  CHECK(load_proof_profile(kSyntheticCmykPath, {}, loaded, reason));
+  CHECK(!load_proof_profile("/etc/passwd", {"/etc"}, loaded, reason));
+}
+
+TEST(proof_lut_nodes_match_the_direct_transform_and_sampling_hits_them) {
+  ProofSettings settings;
+  settings.proof_icc = synthetic_cmyk_profile();
+  const std::vector<std::uint8_t> &srgb = srgb_profile()->icc;
+  ProofLut lut;
+  std::string reason;
+  REQUIRE(build_proof_lut(srgb, srgb, settings, 17, lut, reason));
+  CHECK_EQ(lut.nodes.size(), std::size_t{17 * 17 * 17 * 4});
+  const std::array<float, 4> white = sample_proof_lut(lut, 1, 1, 1);
+  CHECK(white[0] > 0.99f && white[1] > 0.99f && white[2] > 0.99f && white[3] == 0.0f);
+  const std::array<float, 4> black = sample_proof_lut(lut, 0, 0, 0);
+  CHECK(black[0] < 0.05f && black[1] < 0.05f && black[2] < 0.05f);
+  const std::array<float, 4> green = sample_proof_lut(lut, 0, 1, 0);
+  CHECK(green[3] == 1.0f);
+  CHECK(lut.out_of_gamut > 0);
+  const std::uint16_t at[3] = {static_cast<std::uint16_t>(4 * 65535 / 16), static_cast<std::uint16_t>(9 * 65535 / 16 + 1),
+                               static_cast<std::uint16_t>(13 * 65535 / 16 + 1)};
+  std::uint16_t direct[4];
+  REQUIRE(proof_transform(srgb, srgb, settings, at, 1, direct, reason));
+  const std::array<float, 4> node = sample_proof_lut(lut, 4.0f / 16, 9.0f / 16, 13.0f / 16);
+  for (int c = 0; c < 4; ++c) {
+    CHECK_NEAR(node[static_cast<std::size_t>(c)] * 65535.0f, static_cast<float>(direct[c]), 40.0f);
+  }
+  ProofSettings paper = settings;
+  paper.simulate = ProofSimulate::Paper;
+  ProofLut dim;
+  REQUIRE(build_proof_lut(srgb, srgb, paper, 17, dim, reason));
+  const std::array<float, 4> paper_white = sample_proof_lut(dim, 1, 1, 1);
+  CHECK(paper_white[2] < paper_white[0] - 0.02f);
+}
+
+TEST(proof_lut_against_direct_lcms_transform_synthetic) {
+  ProofSettings settings;
+  settings.proof_icc = synthetic_cmyk_profile();
+  const std::vector<std::uint8_t> &srgb = srgb_profile()->icc;
+  const LutStats s33 = compare_lut(srgb, srgb, settings, 33);
+  report("synthetic relative+bpc 33", s33);
+  CHECK(s33.max_diff <= 5);
+  CHECK(s33.mean_diff < 0.3);
+  CHECK(s33.flagged > 0);
+  CHECK(s33.flag_mismatch * 20 < s33.samples);
+  settings.intent = ProofIntent::Perceptual;
+  settings.simulate = ProofSimulate::Paper;
+  const LutStats p3 = compare_lut(builtin_profile("adobe-rgb")->icc, builtin_profile("display-p3")->icc, settings, 33);
+  report("synthetic adobe-rgb perceptual paper to p3 33", p3);
+  CHECK(p3.max_diff <= 5);
+}
+
+TEST(proof_lut_against_direct_lcms_transform_system_cmyk) {
+  const std::vector<ProofProfileInfo> found = find_cmyk_profiles(system_profile_dirs());
+  CHECK(!found.empty());
+  for (const ProofProfileInfo &p : found) {
+    if (p.path == kSyntheticCmykPath) {
+      continue;
+    }
+    ProofSettings settings;
+    std::string reason;
+    REQUIRE(load_proof_profile(p.path, system_profile_dirs(), settings.proof_icc, reason));
+    const std::vector<std::uint8_t> &srgb = srgb_profile()->icc;
+    for (int size : {17, 33, 65}) {
+      const LutStats s = compare_lut(srgb, srgb, settings, size);
+      report((p.name + " relative+bpc " + std::to_string(size)).c_str(), s);
+      CHECK(s.max_diff <= (size == 17 ? 16 : size == 33 ? 10 : 6));
+      CHECK(s.mean_diff < (size == 17 ? 0.5 : 0.15));
+    }
+    settings.intent = ProofIntent::Perceptual;
+    report((p.name + " perceptual 33").c_str(), compare_lut(srgb, srgb, settings, 33));
+  }
+}
+
+TEST(proof_gamut_flags_saturated_but_not_neutral_colours) {
+  ProofSettings settings;
+  settings.proof_icc = synthetic_cmyk_profile();
+  const std::vector<ProofProfileInfo> found = find_cmyk_profiles(system_profile_dirs());
+  std::string reason;
+  if (found.size() > 1) {
+    REQUIRE(load_proof_profile(found.front().path, system_profile_dirs(), settings.proof_icc, reason));
+  }
+  const std::uint16_t rgb[] = {32896, 32896, 32896, 51400, 38550, 25700, 0, 65535, 0, 0, 0, 65535, 65535, 65535, 65535};
+  std::uint16_t out[20];
+  REQUIRE(proof_transform(srgb_profile()->icc, srgb_profile()->icc, settings, rgb, 5, out, reason));
+  std::printf("[proof] gamut flags grey %u skin %u green %u blue %u white %u (%s)\n", out[3], out[7], out[11], out[15],
+              out[19], icc_description(settings.proof_icc).c_str());
+  CHECK_EQ(out[3], 0);
+  CHECK_EQ(out[7], 0);
+  CHECK_EQ(out[11], 65535);
+  CHECK_EQ(out[15], 65535);
+  CHECK_EQ(out[19], 0);
+}

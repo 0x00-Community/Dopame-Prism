@@ -205,6 +205,8 @@ const MethodTable &methods() {
       {"composite.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.composite_read(p); }, kRead}},
       {"edges.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.edges_read(p); }, kRead}},
       {"image.find_photos", {[](Kernel &k, const Json &p, const InFrame &) { return k.find_photos(p); }, kRead}},
+      {"proof.profiles", {[](Kernel &k, const Json &p, const InFrame &) { return k.proof_profiles(p); }, kPlain}},
+      {"proof.lut", {[](Kernel &k, const Json &p, const InFrame &) { return k.proof_lut(p); }, kRead}},
       {"composite.histogram",
        {[](Kernel &k, const Json &p, const InFrame &) { return k.composite_histogram(p); }, kRead}},
       {"layer.thumbnail", {[](Kernel &k, const Json &p, const InFrame &) { return k.layer_thumbnail(p); }, kRead}},

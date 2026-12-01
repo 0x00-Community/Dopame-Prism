@@ -76,6 +76,8 @@ public:
   Reply composite_read(const Json &payload);
   Reply edges_read(const Json &payload);
   Reply composite_histogram(const Json &payload);
+  Reply proof_profiles(const Json &payload);
+  Reply proof_lut(const Json &payload);
   Reply find_photos(const Json &payload);
   Reply layer_thumbnail(const Json &payload);
   Reply selection_read(const Json &payload);
