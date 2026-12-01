@@ -18,6 +18,7 @@ import { SHAPE_STRIDE } from '../../paint/dabs.ts'
 import { programDepth } from '../../model/layerTree.ts'
 import { GROUP_STACK } from './shaders/composite.ts'
 import { firstChange, MIN_CUT, prefixCut } from './prefix.ts'
+import { nextRegion, type Region } from './region.ts'
 
 export { GpuEngine } from './device.ts'
 
@@ -26,7 +27,6 @@ const PREFIX_BPP = 16
 const PREFIX_MARGIN = 2
 const PREVIEW_LUT = 3 * 4096
 const MAX_LEVEL = 4
-const REGION_MARGIN = 0.25
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
 
 interface PendingStamp {
@@ -79,7 +79,7 @@ export class DocGpu implements DisplayBackend {
   readonly #slots = new Map<string, number>()
   readonly #free: number[] = []
   #composite: GPUTexture
-  #region: { level: number; x: number; y: number; w: number; h: number } | null = null
+  #region: Region | null = null
   #visible: Rect = { x: 0, y: 0, w: 1, h: 1 }
   readonly #strokes: StrokeBuffer
   #lut: GPUBuffer
@@ -456,13 +456,8 @@ export class DocGpu implements DisplayBackend {
     let y1 = clampTo(Math.ceil(seen.y1 / n), lh)
     if (x1 <= x0 || y1 <= y0) [x0, y0, x1, y1] = [0, 0, Math.min(1, lw), Math.min(1, lh)]
     this.#visible = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
-    const r = this.#region
-    if (r && r.level === level && x0 >= r.x && y0 >= r.y && x1 <= r.x + r.w && y1 <= r.y + r.h) return
-    const mx = Math.ceil((x1 - x0) * REGION_MARGIN) + 64
-    const my = Math.ceil((y1 - y0) * REGION_MARGIN) + 64
-    const x = Math.max(0, x0 - mx)
-    const y = Math.max(0, y0 - my)
-    const next = { level, x, y, w: Math.min(lw, x1 + mx) - x, h: Math.min(lh, y1 + my) - y }
+    const next = nextRegion(level, lw, lh, x0, y0, x1, y1, this.#region)
+    if (!next) return
     if (this.#composite.width !== next.w || this.#composite.height !== next.h) {
       this.#composite.destroy()
       this.#composite = this.#createComposite(next.w, next.h)

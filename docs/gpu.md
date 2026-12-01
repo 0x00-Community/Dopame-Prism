@@ -18,6 +18,7 @@
 | `uniforms.ts` | 写 uniform 用的换算：`strokeCode`、`strokeColor`、`adjustUniform`、`grayOf` |
 | `filter.ts` | 滤镜预览：`filterPlan`、`kindPlan`、`motionOffsets`、`FilterPass` |
 | `prefix.ts` | 视口前缀缓存（§7.2）的纯函数：`prefixCut`（检查点）、`ownerOf`、`firstChange` / `metaChanged`（`setLayers` 判断哪些条目变了） |
+| `region.ts` | 合成区域（合成纹理覆盖的显示级别矩形）的纯函数 `nextRegion`：可见矩形四周各加 25 % + 64 纹素，可见矩形还在旧区域里时不换 |
 | `shaders/*.ts`、`shaders.ts` | WGSL 程序，一个模块一个程序；`shaders.ts` 只做汇出 |
 
 ## 2. 页图集与页表
