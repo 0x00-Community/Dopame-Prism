@@ -792,18 +792,23 @@ export class CpuDisplay implements DisplayBackend {
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
       return
     }
-    const cell = view.checker.cell * view.dpr
+    const cell = Math.max(1, Math.round(view.checker.cell * view.dpr))
     const key = cell * 1000 + view.checker.light * 10 + view.checker.dark
     if (!this.#checkerTile || this.#checkerTile.cell !== key) {
       const tile = document.createElement('canvas')
       tile.width = cell * 2
       tile.height = cell * 2
-      const t = tile.getContext('2d')!
-      t.fillStyle = shade(view.checker.light)
-      t.fillRect(0, 0, cell * 2, cell * 2)
-      t.fillStyle = shade(view.checker.dark)
-      t.fillRect(cell, 0, cell, cell)
-      t.fillRect(0, cell, cell, cell)
+      const image = new ImageData(cell * 2, cell * 2)
+      const light = Math.round(view.checker.light * 255)
+      const dark = Math.round(view.checker.dark * 255)
+      for (let y = 0; y < cell * 2; y++) {
+        for (let x = 0; x < cell * 2; x++) {
+          const v = x < cell === y < cell ? light : dark
+          image.data.fill(v, (y * cell * 2 + x) * 4, (y * cell * 2 + x) * 4 + 3)
+          image.data[(y * cell * 2 + x) * 4 + 3] = 255
+        }
+      }
+      tile.getContext('2d')?.putImageData(image, 0, 0)
       this.#checkerTile = { cell: key, pattern: ctx.createPattern(tile, 'repeat') }
     }
     ctx.fillStyle = this.#checkerTile.pattern ?? '#ffffff'
