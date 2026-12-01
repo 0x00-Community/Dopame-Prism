@@ -323,6 +323,9 @@ StagedOpen Kernel::stage_open_asset(const Json &payload) {
     if (!read_psd(file.data(), file.size(), psd, error, pool_, PsdPixels::Streamed)) {
       fail(StatusCode::InvalidArgument, error);
     }
+    psd.fetch = [&file](std::size_t offset, std::size_t size, std::uint8_t *dst) {
+      return file.read(offset, size, dst);
+    };
     auto doc = new_document(get_string_or(payload, "name", ""), psd.width, psd.height);
     const std::string policy = profile_policy(payload);
     Json report = import_psd(psd, doc->state, next_layer_id_, doc->generation_clock, pool_);

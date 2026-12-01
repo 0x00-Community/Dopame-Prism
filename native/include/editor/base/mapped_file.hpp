@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor/base/unique_fd.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -18,12 +20,14 @@ public:
 
   const std::uint8_t *data() const { return static_cast<const std::uint8_t *>(addr_); }
   std::size_t size() const { return size_; }
+  bool read(std::size_t offset, std::size_t size, std::uint8_t *dst) const;
 
 private:
   void reset();
 
   void *addr_ = nullptr;
   std::size_t size_ = 0;
+  UniqueFd fd_;
 };
 
 }

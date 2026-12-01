@@ -8,6 +8,7 @@
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -367,11 +368,20 @@ struct Outcome {
   std::vector<std::string> layers;
 };
 
-Outcome open_with(const Bytes &file, PsdPixels pixels) {
+Outcome open_with(const Bytes &file, PsdPixels pixels, bool fetch = false) {
   Outcome out;
   PsdDocument psd;
   if (!read_psd(file.data(), file.size(), psd, out.error, spool(), pixels)) {
     return out;
+  }
+  if (fetch) {
+    psd.fetch = [&file](std::size_t offset, std::size_t size, std::uint8_t *dst) {
+      if (offset > file.size() || size > file.size() - offset) {
+        return false;
+      }
+      std::memcpy(dst, file.data() + offset, size);
+      return true;
+    };
   }
   DocState state;
   state.width = psd.width;
@@ -402,14 +412,19 @@ Outcome open_with(const Bytes &file, PsdPixels pixels) {
 int compare_both(const Bytes &file, const std::string &what) {
   const Outcome a = open_with(file, PsdPixels::Buffers);
   const Outcome b = open_with(file, PsdPixels::Streamed);
-  const bool same = a.ok == b.ok && a.error == b.error && a.report == b.report && a.layers == b.layers;
+  const Outcome c = open_with(file, PsdPixels::Streamed, true);
+  const bool same = a.ok == b.ok && a.error == b.error && a.report == b.report && a.layers == b.layers &&
+                    c.ok == b.ok && c.error == b.error && c.report == b.report && c.layers == b.layers;
   if (!same) {
-    std::string why = what + ": buffered " + (a.ok ? "ok" : a.error) + ", streamed " + (b.ok ? "ok" : b.error);
-    for (std::size_t i = 0; i < std::max(a.layers.size(), b.layers.size()); ++i) {
+    std::string why = what + ": buffered " + (a.ok ? "ok" : a.error) + ", streamed " + (b.ok ? "ok" : b.error) +
+                      ", fetched " + (c.ok ? "ok" : c.error);
+    const std::size_t rows = std::max({a.layers.size(), b.layers.size(), c.layers.size()});
+    for (std::size_t i = 0; i < rows; ++i) {
       const std::string la = i < a.layers.size() ? a.layers[i] : "(none)";
       const std::string lb = i < b.layers.size() ? b.layers[i] : "(none)";
-      if (la != lb) {
-        why += "\n  buffered " + la + "\n  streamed " + lb;
+      const std::string lc = i < c.layers.size() ? c.layers[i] : "(none)";
+      if (la != lb || lb != lc) {
+        why += "\n  buffered " + la + "\n  streamed " + lb + "\n  fetched  " + lc;
       }
     }
     testing::report(__FILE__, __LINE__, why);
@@ -532,6 +547,38 @@ TEST(psd_streamed_import_reports_damaged_rows_like_the_buffered_import) {
     const Outcome bad = open_with(file, PsdPixels::Streamed);
     failed += bad.ok ? 0 : 1;
     CHECK(bad.error.find(compression == Rle ? "RLE row" : "ZIP") != std::string::npos);
+  }
+  CHECK_EQ(failed, 2);
+}
+
+TEST(psd_streamed_import_fails_cleanly_when_the_file_cannot_be_read) {
+  int failed = 0;
+  for (int compression : {Raw, Rle}) {
+    SynFile f;
+    f.width = 300;
+    f.height = 280;
+    f.layers.push_back(syn(IRect{-10, -10, 290, 290}, compression));
+    const Bytes file = build(f);
+    PsdDocument psd;
+    std::string error;
+    REQUIRE(read_psd(file.data(), file.size(), psd, error, spool(), PsdPixels::Streamed));
+    int calls = 0;
+    psd.fetch = [&calls](std::size_t, std::size_t, std::uint8_t *) {
+      ++calls;
+      return false;
+    };
+    DocState state;
+    state.width = psd.width;
+    state.height = psd.height;
+    std::uint64_t ids = 0;
+    std::uint64_t clock = 0;
+    try {
+      import_psd(psd, state, ids, clock, spool());
+    } catch (const PsdDecodeError &e) {
+      CHECK_EQ(std::string(e.what()), std::string("PSD file could not be read"));
+      ++failed;
+    }
+    CHECK(calls >= 1);
   }
   CHECK_EQ(failed, 2);
 }

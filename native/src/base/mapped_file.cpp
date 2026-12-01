@@ -8,6 +8,8 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
 
 namespace editor {
 
@@ -35,12 +37,33 @@ MappedFile::MappedFile(const std::string &path) {
     addr_ = addr;
     size_ = size;
     ::madvise(addr_, size_, MADV_SEQUENTIAL);
+    fd_ = std::move(fd);
   }
+}
+
+bool MappedFile::read(std::size_t offset, std::size_t size, std::uint8_t *dst) const {
+  if (!fd_ || offset > size_ || size > size_ - offset) {
+    return false;
+  }
+  while (size > 0) {
+    const ssize_t n = ::pread(fd_.get(), dst, size, static_cast<off_t>(offset));
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      return false;
+    }
+    dst += n;
+    offset += static_cast<std::size_t>(n);
+    size -= static_cast<std::size_t>(n);
+  }
+  return true;
 }
 
 MappedFile::~MappedFile() { reset(); }
 
-MappedFile::MappedFile(MappedFile &&other) noexcept : addr_(other.addr_), size_(other.size_) {
+MappedFile::MappedFile(MappedFile &&other) noexcept
+    : addr_(other.addr_), size_(other.size_), fd_(std::move(other.fd_)) {
   other.addr_ = nullptr;
   other.size_ = 0;
 }
@@ -50,6 +73,7 @@ MappedFile &MappedFile::operator=(MappedFile &&other) noexcept {
     reset();
     addr_ = other.addr_;
     size_ = other.size_;
+    fd_ = std::move(other.fd_);
     other.addr_ = nullptr;
     other.size_ = 0;
   }
@@ -62,6 +86,7 @@ void MappedFile::reset() {
   }
   addr_ = nullptr;
   size_ = 0;
+  fd_.reset();
 }
 
 }

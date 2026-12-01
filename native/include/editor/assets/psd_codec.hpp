@@ -124,6 +124,7 @@ struct PsdDocument {
   PsdPixels pixels = PsdPixels::Buffers;
   const std::uint8_t *source = nullptr;
   std::size_t source_size = 0;
+  std::function<bool(std::size_t offset, std::size_t size, std::uint8_t *dst)> fetch;
   PsdComposite composite;
 };
 

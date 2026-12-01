@@ -10,6 +10,7 @@
 #include "psd_internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
@@ -137,6 +138,7 @@ struct ChannelPlan {
   std::vector<std::size_t> rows;
   std::unique_ptr<InflateReader> zip;
   int next = 0;
+  const PsdDocument *file = nullptr;
 
   bool empty() const { return row == 0 || h == 0; }
 };
@@ -209,18 +211,39 @@ void unpredict(std::uint8_t *r, std::size_t row, std::size_t bpc) {
   }
 }
 
-void decode_rows(ChannelPlan &p, int y0, int n, std::uint8_t *dst) {
+const std::uint8_t *fetched(const ChannelPlan &p, std::size_t from, std::size_t size, std::uint8_t *dst) {
+  const std::size_t at = static_cast<std::size_t>(p.data - p.file->source) + from;
+  if (!p.file->fetch(at, size, dst)) {
+    throw PsdError("PSD file could not be read");
+  }
+  return dst;
+}
+
+void decode_rows(ChannelPlan &p, int y0, int n, std::uint8_t *dst, std::vector<std::uint8_t> &packed) {
   if (p.empty() || n <= 0) {
     return;
   }
+  const bool fetch = p.file && p.file->fetch;
   if (p.compression == 0) {
-    std::memcpy(dst, p.data + static_cast<std::size_t>(y0) * p.row, static_cast<std::size_t>(n) * p.row);
+    const std::size_t from = static_cast<std::size_t>(y0) * p.row;
+    const std::size_t size = static_cast<std::size_t>(n) * p.row;
+    if (fetch) {
+      fetched(p, from, size, dst);
+    } else {
+      std::memcpy(dst, p.data + from, size);
+    }
     return;
   }
   if (p.compression == 1) {
+    const std::uint8_t *base = p.data;
+    if (fetch) {
+      const std::size_t from = p.rows[static_cast<std::size_t>(y0)];
+      packed.resize(p.rows[static_cast<std::size_t>(y0 + n)] - from);
+      base = fetched(p, from, packed.size(), packed.data()) - from;
+    }
     for (int i = 0; i < n; ++i) {
       const std::size_t y = static_cast<std::size_t>(y0 + i);
-      if (!packbits_decode(p.data + p.rows[y], p.rows[y + 1] - p.rows[y], dst + static_cast<std::size_t>(i) * p.row,
+      if (!packbits_decode(base + p.rows[y], p.rows[y + 1] - p.rows[y], dst + static_cast<std::size_t>(i) * p.row,
                            p.row)) {
         throw PsdError("PSD RLE row is shorter than the layer width");
       }
@@ -253,7 +276,7 @@ using StripFn = std::function<void(int y, int n, const Strips &strips)>;
 
 constexpr int kStripChunk = 16;
 
-void decode_band(std::vector<ChannelPlan> &plans, int y0, int n, Strips &strips, ThreadPool &pool) {
+void decode_band(std::vector<ChannelPlan> &plans, int y0, int n, Strips &strips, Strips &packed, ThreadPool &pool) {
   struct Job {
     std::size_t plan;
     int y;
@@ -274,10 +297,13 @@ void decode_band(std::vector<ChannelPlan> &plans, int y0, int n, Strips &strips,
       jobs.push_back({c, y, std::min(kStripChunk, n - y)});
     }
   }
+  if (packed.size() < jobs.size()) {
+    packed.resize(jobs.size());
+  }
   pool.parallel_for(jobs.size(), [&](std::size_t j) {
     const Job &job = jobs[j];
     ChannelPlan &p = plans[job.plan];
-    decode_rows(p, y0 + job.y, job.n, strips[job.plan].data() + static_cast<std::size_t>(job.y) * p.row);
+    decode_rows(p, y0 + job.y, job.n, strips[job.plan].data() + static_cast<std::size_t>(job.y) * p.row, packed[j]);
   });
 }
 
@@ -291,8 +317,9 @@ void drain_rows(std::vector<ChannelPlan> &plans, int y0, int y1, ThreadPool &poo
       return;
     }
     std::vector<std::uint8_t> scratch(p.row * kTileSize);
+    std::vector<std::uint8_t> packed;
     for (int y = y0; y < y1; y += kTileSize) {
-      decode_rows(p, y, std::min(kTileSize, y1 - y), scratch.data());
+      decode_rows(p, y, std::min(kTileSize, y1 - y), scratch.data(), packed);
     }
   });
 }
@@ -303,14 +330,29 @@ void stream_rows(std::vector<ChannelPlan> &plans, int first, int count, int orig
                  ThreadPool &pool) {
   drain_rows(plans, 0, first, pool);
   Strips strips(plans.size());
+  Strips packed;
   for (int y = 0; y < count;) {
     const int next = (floor_div(origin + y, kTileSize) + 1) * kTileSize - origin;
     const int n = std::min(count, next) - y;
-    decode_band(plans, first + y, n, strips, pool);
+    decode_band(plans, first + y, n, strips, packed, pool);
     emit(y, n, strips);
     y += n;
   }
   drain_rows(plans, first + count, h, pool);
+}
+
+template <std::size_t Step>
+void interleave_lanes(std::uint8_t *dst, const std::array<const std::uint8_t *, 4> &src, std::size_t at, int w) {
+  const std::uint8_t *r = src[0] + at;
+  const std::uint8_t *g = src[1] + at;
+  const std::uint8_t *b = src[2] + at;
+  const std::uint8_t *a = src[3] + at;
+  for (std::size_t x = 0; x < static_cast<std::size_t>(w); ++x) {
+    dst[x * 4] = r[x * Step];
+    dst[x * 4 + 1] = g[x * Step];
+    dst[x * 4 + 2] = b[x * Step];
+    dst[x * 4 + 3] = a[x * Step];
+  }
 }
 
 int layer_lane(int id, int color_mode) {
@@ -1136,14 +1178,13 @@ bool psd_layer_rows(const PsdDocument &psd, const PsdLayer &layer, const RowSink
     const bool wide = psd.version == 2;
     std::vector<ChannelPlan> plans;
     std::vector<int> lanes;
-    bool has_alpha = false;
     for (const PsdChannelData &ch : layer.channels) {
       if (ch.offset > psd.source_size || ch.length > psd.source_size - ch.offset) {
         throw PsdError("PSD file is truncated");
       }
       plans.push_back(plan_channel(psd.source + ch.offset, ch.length, layer.rect.w, layer.rect.h, psd.depth, wide));
+      plans.back().file = &psd;
       lanes.push_back(layer_lane(ch.id, psd.color_mode));
-      has_alpha = has_alpha || lanes.back() == 3;
     }
     const IRect px = layer.pixels;
     const int first = px.empty() ? layer.rect.h : px.y - layer.rect.y;
@@ -1152,51 +1193,43 @@ bool psd_layer_rows(const PsdDocument &psd, const PsdLayer &layer, const RowSink
     const bool gray = psd.color_mode == 1;
     const std::size_t stride = static_cast<std::size_t>(px.w) * 4;
     const std::size_t skip = static_cast<std::size_t>(px.x - layer.rect.x);
+    std::array<int, 4> pick{-1, -1, -1, -1};
+    for (std::size_t c = 0; c < plans.size(); ++c) {
+      if (lanes[c] >= 0) {
+        pick[static_cast<std::size_t>(lanes[c])] = static_cast<int>(c);
+      }
+    }
+    if (gray) {
+      pick[1] = pick[0];
+      pick[2] = pick[0];
+    }
+    const std::size_t bpc = psd.depth == 16 ? 2 : 1;
+    const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(px.w) * bpc, 0);
+    const std::vector<std::uint8_t> opaque(zeros.size(), 255);
     std::vector<std::uint8_t> out;
     std::vector<std::uint8_t> out_low;
     stream_rows(
         plans, first, count, px.y, layer.rect.h,
         [&](int y, int n, const Strips &strips) {
-          out.assign(stride * static_cast<std::size_t>(n), 0);
+          out.resize(stride * static_cast<std::size_t>(n));
           if (deep) {
-            out_low.assign(out.size(), 0);
+            out_low.resize(out.size());
           }
           pool.parallel_for(static_cast<std::size_t>(n), [&](std::size_t i) {
-            std::uint8_t *dst = out.data() + i * stride;
-            std::uint8_t *ldst = deep ? out_low.data() + i * stride : nullptr;
-            for (std::size_t c = 0; c < plans.size(); ++c) {
-              const int lane = lanes[c];
-              if (lane < 0) {
-                continue;
-              }
-              const ChannelPlan &p = plans[c];
-              const std::uint8_t *src = strips[c].data() + i * p.row + skip * p.bpc;
-              for (int x = 0; x < px.w; ++x) {
-                const std::uint8_t v = src[static_cast<std::size_t>(x) * p.bpc];
-                dst[x * 4 + lane] = v;
-                if (gray && lane == 0) {
-                  dst[x * 4 + 1] = v;
-                  dst[x * 4 + 2] = v;
-                }
-              }
-              if (deep) {
-                for (int x = 0; x < px.w; ++x) {
-                  const std::uint8_t v = src[static_cast<std::size_t>(x) * 2 + 1];
-                  ldst[x * 4 + lane] = v;
-                  if (gray && lane == 0) {
-                    ldst[x * 4 + 1] = v;
-                    ldst[x * 4 + 2] = v;
-                  }
-                }
-              }
+            std::array<const std::uint8_t *, 4> src{};
+            for (std::size_t k = 0; k < 4; ++k) {
+              const int c = pick[k];
+              src[k] = c >= 0 ? strips[static_cast<std::size_t>(c)].data() + i * plans[static_cast<std::size_t>(c)].row +
+                                    skip * bpc
+                              : (k == 3 ? opaque.data() : zeros.data());
             }
-            if (!has_alpha) {
-              for (int x = 0; x < px.w; ++x) {
-                dst[x * 4 + 3] = 255;
-                if (deep) {
-                  ldst[x * 4 + 3] = 255;
-                }
-              }
+            if (bpc == 1) {
+              interleave_lanes<1>(out.data() + i * stride, src, 0, px.w);
+              return;
+            }
+            interleave_lanes<2>(out.data() + i * stride, src, 0, px.w);
+            if (deep) {
+              interleave_lanes<2>(out_low.data() + i * stride, src, 1, px.w);
             }
           });
           rgba(y, n, out.data(), stride);
@@ -1228,6 +1261,7 @@ bool psd_composite_rows(const PsdDocument &psd, const RowSink &rgba, const RowSi
       p.row = static_cast<std::size_t>(cp.width) * p.bpc;
       p.data = psd.source + cp.starts[c];
       p.avail = cp.lengths[c];
+      p.file = &psd;
       if (cp.compression == 1) {
         p.rows = rle_rows(psd.source + cp.counts + c * static_cast<std::size_t>(h) * width, wide, h, p.row, p.avail);
       }
