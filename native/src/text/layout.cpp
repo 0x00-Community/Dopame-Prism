@@ -167,7 +167,7 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
   while (seg < n) {
     std::size_t end = seg + 1;
     const std::size_t run = run_of[p.start + seg];
-    const std::uint8_t mode = flow ? (*flow)[seg] : Sideways;
+    const std::uint8_t mode = flow ? (*flow)[seg] : static_cast<std::uint8_t>(Sideways);
     const bool up = mode == Upright;
     while (end < n && run_of[p.start + end] == run && face_of[end] == face_of[seg] && (!flow || (*flow)[end] == mode)) {
       ++end;

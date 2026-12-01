@@ -4,6 +4,13 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 385：Worker 在 GCC 下重新能编译**（O30 在 Dopame OS 客户机构建时发现）：
+
+- **问题**：M381 的 `native/src/text/layout.cpp` `shape()` 里 `flow ? (*flow)[seg] : Sideways` 一边是 `std::uint8_t`，一边是枚举 `Flow` 的枚举量。GCC 的 `-Wextra`（“enumerated and non-enumerated type in conditional expression”）在 `-Werror` 下报错，Linux 上整个 Worker 编不过；macOS 的门禁用 Clang，不报这条，所以 M381、M382、M380、M383 合并时都没发现。
+- **修改**：枚举量显式转成 `std::uint8_t`，行为不变。
+- **验证**：x86_64 Arch 容器（GCC 16.2.1，Release，`-Werror`）完整构建 `editor-worker` 与 `editor_tests`，0 个错误 / 警告，`editor_tests` 635 个全过；macOS `bun run check` 8 步通过。
+- **没做**：门禁里还没有 Linux / GCC 构建步骤（要起 podman 虚拟机，单次约 10 分钟），这类只在 GCC 下出现的错误仍要靠客户机构建或手动检查发现。
+
 **里程碑 383：画板（Artboard）——顶层裁剪组、背景、粘贴板、Artboard 工具、Artboards to Files、PSD `artb` 往返**（research photocraft README §4 C11、04 §1.5；[native.md](native.md) §6.88，[gpu.md](gpu.md) §7.4，[page.md](page.md) §19，[protocol.md](protocol.md) §4 / §6 Artboards / §3.2；数据 `docs/measurements/2026-12-02_m383-artboards.txt`）：
 
 - **模型与规则**：画板 = 顶层组 + `artboard {rect, background, color, preset}`；子图层（及其效果）裁到矩形里，Begin 处画背景（白 / 黑 / 自定，透明不画），矩形外还原背景栈；画板外的散图层照常合成。画板不能嵌套、不能进组。**画布规则**：画板 op 之后画布 = 原画布 ∪ 全部画板的外接矩形，向左 / 上长时整份文档平移，只长不缩（Trim / Crop / Canvas Size 照常）；页面在画布平移时反向移 pan，屏幕上的内容不动。
