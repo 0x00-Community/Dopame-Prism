@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { CropOverlay, PerspectiveCropOverlay } from '../overlays/crop.tsx'
 import { TextOverlay } from '../overlays/text.tsx'
 import { SelectionOverlay } from '../overlays/selection.tsx'
@@ -16,7 +17,7 @@ import { FieldBlurOverlay } from '../overlays/fieldBlur.tsx'
 import { GuideOverlay } from '../overlays/guide.tsx'
 import { SymmetryOverlay } from '../overlays/symmetry.tsx'
 
-export function CanvasOverlays() {
+export const CanvasOverlays = memo(function CanvasOverlays() {
   return (
     <>
       <TransformOverlay />
@@ -39,4 +40,4 @@ export function CanvasOverlays() {
       <TextOverlay />
     </>
   )
-}
+})
