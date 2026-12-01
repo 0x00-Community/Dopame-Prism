@@ -360,6 +360,7 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
     const cy = transform.bounds.y + transform.bounds.h / 2 + transform.ty
     const degrees = (transform.angle * 180) / Math.PI
     const setT = (part: Partial<typeof transform>) => actions.updateTransform({ ...transform, ...part })
+    const commitKeys = { onSubmit: actions.commitTransform, onCancel: actions.cancelTransform }
     return (
       <div className="options-bar">
         <span className="options-tool" title={transform.contentAware ? 'Content-Aware Scale' : 'Free Transform'}>
@@ -367,21 +368,21 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
         </span>
         <span className="options-divider" />
         <Field label="X:">
-          <NumberField value={Math.round(cx)} min={-65536} max={65536} unit="px" onChange={(x) => setT({ tx: transform.tx + x - cx })} />
+          <NumberField {...commitKeys} value={Math.round(cx)} min={-65536} max={65536} unit="px" onChange={(x) => setT({ tx: transform.tx + x - cx })} />
         </Field>
         <Field label="Y:">
-          <NumberField value={Math.round(cy)} min={-65536} max={65536} unit="px" onChange={(y) => setT({ ty: transform.ty + y - cy })} />
+          <NumberField {...commitKeys} value={Math.round(cy)} min={-65536} max={65536} unit="px" onChange={(y) => setT({ ty: transform.ty + y - cy })} />
         </Field>
         <span className="options-divider" />
         <Field label="W:">
-          <NumberField value={Math.round(transform.sx * 100)} min={-10000} max={10000} unit="%" onChange={(w) => w !== 0 && setT({ sx: w / 100 })} />
+          <NumberField {...commitKeys} value={Math.round(transform.sx * 100)} min={-10000} max={10000} unit="%" onChange={(w) => w !== 0 && setT({ sx: w / 100 })} />
         </Field>
         <Field label="H:">
-          <NumberField value={Math.round(transform.sy * 100)} min={-10000} max={10000} unit="%" onChange={(h) => h !== 0 && setT({ sy: h / 100 })} />
+          <NumberField {...commitKeys} value={Math.round(transform.sy * 100)} min={-10000} max={10000} unit="%" onChange={(h) => h !== 0 && setT({ sy: h / 100 })} />
         </Field>
         <span className="options-divider" />
         <Field label="∠">
-          <NumberField value={Math.round(degrees)} min={-360} max={360} unit="°" onChange={(a) => setT({ angle: (a * Math.PI) / 180 })} />
+          <NumberField {...commitKeys} value={Math.round(degrees)} min={-360} max={360} unit="°" onChange={(a) => setT({ angle: (a * Math.PI) / 180 })} />
         </Field>
         <Field label="Interpolation:">
           <span className="field-static">Bicubic</span>

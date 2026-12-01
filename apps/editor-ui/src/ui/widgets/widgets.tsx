@@ -8,6 +8,7 @@ import { PopupMenu, type MenuEntry } from './popupMenu.tsx'
 import { Popover } from './popover.tsx'
 import { openColorPicker } from './pickerRequest.ts'
 import { listKey, TypeAhead } from './menuKeys.ts'
+import { fieldKeyAction } from './fieldKeys.ts'
 
 const GLYPHS = {
   move: 0xe121,
@@ -211,6 +212,8 @@ export interface NumberFieldProps {
   readonly disabled?: boolean
   readonly title?: string
   readonly label?: string
+  readonly onSubmit?: () => void
+  readonly onCancel?: () => void
 }
 
 export function NumberField({
@@ -231,6 +234,8 @@ export function NumberField({
   disabled,
   title,
   label,
+  onSubmit,
+  onCancel,
 }: NumberFieldProps) {
   const register = useContext(ScrubContext)
   const fieldLabel = useContext(FieldLabel)
@@ -290,6 +295,29 @@ export function NumberField({
       }}
       onBlur={commitDraft}
       onKeyDown={(e) => {
+        const action = onSubmit || onCancel ? fieldKeyAction(e.key, draftRef.current, draftRef.current === null ? null : parse(draftRef.current), latest.current) : null
+        if (action === 'cancel' && onCancel) {
+          e.stopPropagation()
+          setDraft(null)
+          e.currentTarget.blur()
+          onCancel()
+          return
+        }
+        if (action && action !== 'cancel' && onSubmit) {
+          e.stopPropagation()
+          e.preventDefault()
+          const input = e.currentTarget
+          if (action === 'submit') {
+            setDraft(null)
+            input.blur()
+            onSubmit()
+            return
+          }
+          if (action === 'revert') setDraft(null)
+          else commitDraft()
+          requestAnimationFrame(() => input.select())
+          return
+        }
         if (e.key === 'Enter') {
           commitDraft()
           e.currentTarget.blur()
