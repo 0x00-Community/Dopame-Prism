@@ -1,0 +1,534 @@
+M373 display defects: editor main 56432dd vs branch m373, Apple M4 16 GB, Bun 1.4.5, worker 0.1.0; pages run from rsync copies (no .claude/.git) under /Volumes/dopame/offload/m373.
+Runtimes: GPU runtime build/acdev-o22 (acdev-o22-latest); CPU host = build/bin/acdev-next-o26-ad7441a-f4c8ddd with ACDE_RENDER=cpu (O26 B, CPU raster stand-in); O26 B without ACDE_RENDER for the Remove tool (GPU, in-place puts).
+
+== item 1: CPU display vs GPU display, same window (bin/grid.ts: open lighthouse-4k.jpg (3840x3840), Rotate View tool, zoom field then Rotation Angle field, shot; reload ?gpu -> ?cpu in the same window, reopen, same steps)
+== canvas area (viewport-canvas rect x dpr 2, inset 4 px); per-pixel max channel |CPU - GPU|; branch also on main's seam pixels (main CPU-GPU > 24), branch shifted to main within 4 px
+-- main 56432dd (runs/grid-main-o22, grid0-main-o22 for 0 deg)
+r0-z100.png            max   0 mean  0.000 p99.9   0.0 >16       0 >48      0
+r0-z133.33.png         max  17 mean  0.264 p99.9   7.0 >16       4 >48      0
+r0-z300.png            max   0 mean  0.000 p99.9   0.0 >16       0 >48      0
+r0-z33.33.png          max  43 mean  0.677 p99.9  12.0 >16    1102 >48      0
+r0-z66.67.png          max  22 mean  0.369 p99.9   8.0 >16      66 >48      0
+r15-z100.png           max 121 mean  0.193 p99.9  75.0 >16    9735 >48   5600
+r15-z133.33.png        max 121 mean  0.359 p99.9  57.0 >16    7329 >48   3715
+r15-z300.png           max  88 mean  0.112 p99.9  18.0 >16    3159 >48    946
+r15-z33.33.png         max 135 mean  1.236 p99.9  92.0 >16   30247 >48  19978
+r15-z66.67.png         max 121 mean  0.651 p99.9  88.0 >16   14799 >48   9135
+r30-z100.png           max 121 mean  0.177 p99.9  65.0 >16    9519 >48   4690
+r30-z133.33.png        max 121 mean  0.346 p99.9  48.0 >16    6983 >48   3025
+r30-z300.png           max  82 mean  0.104 p99.9  15.0 >16    2929 >48    645
+r30-z33.33.png         max 159 mean  1.251 p99.9  91.0 >16   31146 >48  18385
+r30-z66.67.png         max 126 mean  0.665 p99.9  85.0 >16   15232 >48   8412
+r45-z100.png           max 121 mean  0.185 p99.9  88.0 >16    8024 >48   6020
+r45-z133.33.png        max 106 mean  0.345 p99.9  48.0 >16    6179 >48   3014
+r45-z300.png           max  79 mean  0.096 p99.9   4.0 >16    2704 >48    733
+r45-z33.33.png         max 120 mean  1.290 p99.9  93.0 >16   24721 >48  20685
+r45-z66.67.png         max 121 mean  0.690 p99.9  90.0 >16   13029 >48   9191
+-- branch (anchored chunks, 252d96c code; runs/grid-branch4-o22)
+r0-z100.png            max   0 mean  0.000 p99.9   0.0 >16       0 >48      0
+r0-z133.33.png         max   2 mean  0.034 p99.9   1.0 >16       0 >48      0
+r0-z300.png            max   0 mean  0.000 p99.9   0.0 >16       0 >48      0
+r0-z33.33.png          max   9 mean  0.268 p99.9   3.0 >16       0 >48      0
+r0-z66.67.png          max   9 mean  0.151 p99.9   3.0 >16       0 >48      0
+r15-z100.png           max   1 mean  0.000 p99.9   0.0 >16       0 >48      0 | seam px   8553: mask-run mean  62.7 -> this   0.0 (max 1); rest  0.02 ->  0.00 shift 0,2
+r15-z133.33.png        max   2 mean  0.035 p99.9   1.0 >16       0 >48      0 | seam px   6294: mask-run mean  59.3 -> this   0.1 (max 2); rest  0.24 ->  0.03 shift 0,2
+r15-z300.png           max   6 mean  0.066 p99.9   2.0 >16       0 >48      0 | seam px   2571: mask-run mean  46.3 -> this   0.4 (max 3); rest  0.07 ->  0.07 shift 0,2
+r15-z33.33.png         max  11 mean  0.247 p99.9   3.0 >16       0 >48      0 | seam px  26830: mask-run mean  66.4 -> this   0.3 (max 11); rest  0.65 ->  0.25 shift 0,2
+r15-z66.67.png         max  10 mean  0.151 p99.9   3.0 >16       0 >48      0 | seam px  13080: mask-run mean  64.6 -> this   0.2 (max 8); rest  0.37 ->  0.15 shift 0,2
+r30-z100.png           max   1 mean  0.000 p99.9   0.0 >16       0 >48      0 | seam px   8023: mask-run mean  58.7 -> this   0.0 (max 1); rest  0.02 ->  0.00 shift 0,2
+r30-z133.33.png        max   2 mean  0.036 p99.9   1.0 >16       0 >48      0 | seam px   5739: mask-run mean  55.8 -> this   0.1 (max 1); rest  0.24 ->  0.04 shift 0,2
+r30-z300.png           max   7 mean  0.064 p99.9   2.0 >16       0 >48      0 | seam px   2166: mask-run mean  43.5 -> this   0.3 (max 3); rest  0.07 ->  0.06 shift 0,2
+r30-z33.33.png         max 148 mean  0.258 p99.9   3.0 >16      21 >48     14 | seam px  26890: mask-run mean  63.3 -> this   0.3 (max 139); rest  0.70 ->  0.26 shift 0,2
+r30-z66.67.png         max  10 mean  0.162 p99.9   3.0 >16       0 >48      0 | seam px  13060: mask-run mean  61.6 -> this   0.2 (max 5); rest  0.40 ->  0.16 shift 0,2
+r45-z100.png           max   1 mean  0.000 p99.9   0.0 >16       0 >48      0 | seam px   7605: mask-run mean  71.6 -> this   0.0 (max 1); rest  0.00 ->  0.00 shift 0,2
+r45-z133.33.png        max   2 mean  0.036 p99.9   1.0 >16       0 >48      0 | seam px   5655: mask-run mean  56.4 -> this   0.0 (max 1); rest  0.24 ->  0.04 shift 0,2
+r45-z300.png           max   6 mean  0.057 p99.9   2.0 >16       0 >48      0 | seam px   2170: mask-run mean  47.1 -> this   0.1 (max 2); rest  0.06 ->  0.06 shift 0,2
+r45-z33.33.png         max  14 mean  0.267 p99.9   3.0 >16       0 >48      0 | seam px  22762: mask-run mean  77.4 -> this   0.3 (max 8); rest  0.71 ->  0.27 shift 0,2
+r45-z66.67.png         max  10 mean  0.175 p99.9   3.0 >16       0 >48      0 | seam px  11177: mask-run mean  72.2 -> this   0.2 (max 8); rest  0.43 ->  0.18 shift 0,2
+-- first plane version (one canvas, no chunks; runs/grid-branch-o22): drawn plane 3840x3840 missing on acdev-o22 (vello image atlas), so chunks
+r15-z33.33.png         max 215 mean 14.831 p99.9 214.0 >16  256082 >48 256077
+r30-z33.33.png         max 215 mean 146.705 p99.9 215.0 >16 2925307 >48 2789142
+r45-z133.33.png        max 215 mean 62.833 p99.9 215.0 >16 1864119 >48 1575389
+r45-z33.33.png         max 215 mean 142.318 p99.9 215.0 >16 2918997 >48 2727137
+
+== item 1 cost: rotated pan on the CPU host (bin/meas.sh: lighthouse-4k.jpg, Cmd+1, brush hover 12 s, Rotate View 30 deg, os-workloads pan --rounds 3 twice (second with 15 s sample flame); probe = bin/probe.js wraps 2D context calls per rAF frame per canvas class, created = document.createElement('canvas'))
+-- cm1 (copy main runtime /Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd ACDE_RENDER=cpu)
+load-start 3.64 4.87 4.80
+hover 12s box 44,96,1104,694
+hover "{\"frames\":727,\"p50\":\"16.7\",\"p95\":\"19.9\",\"p99\":\"25.6\",\"viewFrames\":0,\"viewCallsPerFrame\":\"0\",\"drawn\":{\"viewport-marks\":585,\"transform-overlay\":585},\"calls\":{\"viewport-marks.stroke\":1170,\"transform-overlay.clearRect\":1170,\"transform-overlay.stroke\":585,\"viewport-marks.clearRect\":584},\"created\":0}"
+pan-rot-plain frames {"frames":1321,"p50":16.69,"p95":29.39,"p99":39.19,"max":78.43,"over33":34,"over50":3}
+pan-rot-plain "{\"frames\":1332,\"p50\":\"16.7\",\"p95\":\"29.4\",\"p99\":\"39.2\",\"viewFrames\":207,\"viewCallsPerFrame\":\"32.2\",\"drawn\":{\"transform-overlay\":207,\"ruler top\":203,\"ruler left\":203,\"viewport-canvas\":207,\"other\":49},\"calls\":{\"transform-overlay.clearRect\":414,\"transform-overlay.stroke\":207,\"ruler top.fillRect\":406,\"ruler top.stroke\":203,\"ruler left.fillRect\":406,\"ruler left.stroke\":203,\"viewport-canvas.clearRect\":204,\"viewport-canvas.fillRect\":420,\"viewport-canvas.drawImage\":6047,\"other.putImageData\":375,\"other.getImageData\":268},\"created\":375}"
+load-pan 2.79 4.43 4.64
+pan-rot-flame frames {"frames":1364,"p50":16.68,"p95":29.63,"p99":35.73,"max":63.9,"over33":20,"over50":3}
+pan-rot-flame "{\"frames\":1375,\"p50\":\"16.7\",\"p95\":\"29.6\",\"p99\":\"35.7\",\"viewFrames\":207,\"viewCallsPerFrame\":\"33.0\",\"drawn\":{\"transform-overlay\":210,\"ruler top\":207,\"ruler left\":207,\"viewport-canvas\":207,\"other\":39},\"calls\":{\"transform-overlay.clearRect\":420,\"transform-overlay.stroke\":210,\"ruler top.fillRect\":414,\"ruler top.stroke\":207,\"ruler left.fillRect\":414,\"ruler left.stroke\":207,\"viewport-canvas.clearRect\":207,\"viewport-canvas.fillRect\":414,\"other.getImageData\":303,\"other.putImageData\":303,\"viewport-canvas.drawImage\":6209},\"created\":303}"
+"none"
+load-end 3.09 4.33 4.60
+-- cm2 (copy main runtime /Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd ACDE_RENDER=cpu)
+load-start 5.34 9.65 9.10
+hover 12s box 44,96,1104,692
+hover "{\"frames\":817,\"p50\":\"16.7\",\"p95\":\"18.0\",\"p99\":\"27.7\",\"viewFrames\":0,\"viewCallsPerFrame\":\"0\",\"drawn\":{\"viewport-marks\":590,\"transform-overlay\":590},\"calls\":{\"viewport-marks.stroke\":1180,\"transform-overlay.clearRect\":1180,\"transform-overlay.stroke\":590,\"viewport-marks.clearRect\":589},\"created\":0}"
+pan-rot-plain frames {"frames":1307,"p50":16.67,"p95":44.17,"p99":61.87,"max":98.39,"over33":137,"over50":41}
+pan-rot-plain "{\"frames\":1327,\"p50\":\"16.7\",\"p95\":\"44.2\",\"p99\":\"61.9\",\"viewFrames\":153,\"viewCallsPerFrame\":\"31.0\",\"drawn\":{\"transform-overlay\":153,\"ruler top\":149,\"ruler left\":149,\"viewport-canvas\":153,\"other\":48},\"calls\":{\"transform-overlay.clearRect\":306,\"transform-overlay.stroke\":153,\"ruler top.fillRect\":298,\"ruler top.stroke\":149,\"ruler left.fillRect\":298,\"ruler left.stroke\":149,\"viewport-canvas.clearRect\":150,\"viewport-canvas.fillRect\":308,\"viewport-canvas.drawImage\":4290,\"other.putImageData\":353,\"other.getImageData\":268},\"created\":353}"
+load-pan 6.52 9.06 8.92
+pan-rot-flame frames {"frames":1319,"p50":16.68,"p95":46.93,"p99":66.99,"max":110.99,"over33":139,"over50":49}
+pan-rot-flame "{\"frames\":1336,\"p50\":\"16.7\",\"p95\":\"46.6\",\"p99\":\"67.0\",\"viewFrames\":145,\"viewCallsPerFrame\":\"31.5\",\"drawn\":{\"transform-overlay\":148,\"ruler top\":145,\"ruler left\":145,\"viewport-canvas\":145,\"other\":39},\"calls\":{\"transform-overlay.clearRect\":296,\"transform-overlay.stroke\":148,\"ruler top.fillRect\":290,\"ruler top.stroke\":145,\"ruler left.fillRect\":290,\"ruler left.stroke\":145,\"viewport-canvas.clearRect\":145,\"viewport-canvas.fillRect\":290,\"other.getImageData\":303,\"other.putImageData\":303,\"viewport-canvas.drawImage\":4139},\"created\":303}"
+"none"
+load-end 9.00 9.40 9.04
+-- cb1 (copy branch runtime /Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd ACDE_RENDER=cpu)
+load-start 6.97 5.13 4.88
+hover 12s box 44,96,1104,692
+hover "{\"frames\":756,\"p50\":\"16.7\",\"p95\":\"17.3\",\"p99\":\"21.5\",\"viewFrames\":0,\"viewCallsPerFrame\":\"0\",\"drawn\":{\"viewport-marks\":598},\"calls\":{\"viewport-marks.stroke\":1196,\"viewport-marks.clearRect\":597},\"created\":0}"
+pan-rot-plain frames {"frames":1367,"p50":16.67,"p95":30.1,"p99":42.78,"max":68.54,"over33":46,"over50":5}
+pan-rot-plain "{\"frames\":1379,\"p50\":\"16.7\",\"p95\":\"30.1\",\"p99\":\"42.8\",\"viewFrames\":194,\"viewCallsPerFrame\":\"17.2\",\"drawn\":{\"transform-overlay\":191,\"ruler top\":190,\"ruler left\":190,\"viewport-canvas\":194,\"other\":60},\"calls\":{\"transform-overlay.clearRect\":382,\"transform-overlay.stroke\":191,\"ruler top.fillRect\":380,\"ruler top.stroke\":190,\"ruler left.fillRect\":380,\"ruler left.stroke\":190,\"viewport-canvas.clearRect\":191,\"viewport-canvas.fillRect\":390,\"viewport-canvas.drawImage\":2749,\"other.putImageData\":2829},\"created\":41}"
+load-pan 4.17 4.67 4.72
+pan-rot-flame frames {"frames":1334,"p50":16.7,"p95":32.79,"p99":47.7,"max":70.21,"over33":61,"over50":10}
+pan-rot-flame "{\"frames\":1345,\"p50\":\"16.7\",\"p95\":\"32.8\",\"p99\":\"47.7\",\"viewFrames\":175,\"viewCallsPerFrame\":\"17.0\",\"drawn\":{\"transform-overlay\":175,\"ruler top\":175,\"ruler left\":175,\"other\":54,\"viewport-canvas\":175},\"calls\":{\"transform-overlay.clearRect\":350,\"transform-overlay.stroke\":175,\"ruler top.fillRect\":350,\"ruler top.stroke\":175,\"ruler left.fillRect\":350,\"ruler left.stroke\":175,\"other.putImageData\":2844,\"viewport-canvas.clearRect\":175,\"viewport-canvas.fillRect\":350,\"viewport-canvas.drawImage\":2454},\"created\":57}"
+"none"
+load-end 4.58 4.73 4.74
+-- cb2 (copy branch runtime /Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd ACDE_RENDER=cpu)
+load-start 8.93 12.11 9.80
+hover 12s box 44,96,1104,694
+hover "{\"frames\":824,\"p50\":\"16.7\",\"p95\":\"18.4\",\"p99\":\"24.6\",\"viewFrames\":0,\"viewCallsPerFrame\":\"0\",\"drawn\":{\"viewport-marks\":592},\"calls\":{\"viewport-marks.stroke\":1184,\"viewport-marks.clearRect\":591},\"created\":0}"
+pan-rot-plain frames {"frames":1321,"p50":16.67,"p95":28.61,"p99":41.69,"max":59.44,"over33":38,"over50":2}
+pan-rot-plain "{\"frames\":1332,\"p50\":\"16.7\",\"p95\":\"28.6\",\"p99\":\"41.7\",\"viewFrames\":233,\"viewCallsPerFrame\":\"12.7\",\"drawn\":{\"transform-overlay\":230,\"ruler top\":229,\"ruler left\":229,\"viewport-canvas\":233,\"other\":55},\"calls\":{\"transform-overlay.clearRect\":460,\"transform-overlay.stroke\":230,\"ruler top.fillRect\":458,\"ruler top.stroke\":229,\"ruler left.fillRect\":458,\"ruler left.stroke\":229,\"viewport-canvas.clearRect\":230,\"viewport-canvas.fillRect\":472,\"viewport-canvas.drawImage\":2251,\"other.putImageData\":2436},\"created\":27}"
+load-pan 5.54 10.60 9.39
+pan-rot-flame frames {"frames":1305,"p50":16.68,"p95":37.69,"p99":52.13,"max":84.11,"over33":79,"over50":19}
+pan-rot-flame "{\"frames\":1316,\"p50\":\"16.7\",\"p95\":\"37.7\",\"p99\":\"52.1\",\"viewFrames\":183,\"viewCallsPerFrame\":\"12.3\",\"drawn\":{\"transform-overlay\":183,\"ruler top\":183,\"ruler left\":183,\"other\":48,\"viewport-canvas\":183},\"calls\":{\"transform-overlay.clearRect\":366,\"transform-overlay.stroke\":183,\"ruler top.fillRect\":366,\"ruler top.stroke\":183,\"ruler left.fillRect\":366,\"ruler left.stroke\":183,\"other.putImageData\":2337,\"viewport-canvas.clearRect\":183,\"viewport-canvas.fillRect\":366,\"viewport-canvas.drawImage\":1694},\"created\":30}"
+"none"
+load-end 5.33 9.94 9.19
+-- busy samples (hot.py, acde process, 15 s):
+== cm1/pan.all.folded: samples 129590, busy 1427
+  page raster on CPU (Pages::draw)               437   30.6 %
+    vello_cpu render_with                        253   17.7 %
+    pixmap to_vec / image upload (stand-in)      676   47.4 %
+  V8 / JS                                        466   32.7 %
+  threads: Thread_92223148: acde-host-1 742, Thread_92223135: acde 328, Thread_92224713: CVDisplayLink 89, Thread_92222092: V8 DefaultWorke 37, Thread_92222096: V8 DefaultWorke 32
+== cm2/pan.all.folded: samples 114285, busy 1368
+  page raster on CPU (Pages::draw)               439   32.1 %
+    vello_cpu render_with                        272   19.9 %
+    pixmap to_vec / image upload (stand-in)      644   47.1 %
+  V8 / JS                                        468   34.2 %
+  threads: Thread_92404455: acde-host-1 681, Thread_92404441: acde 295, Thread_92408406: CVDisplayLink 96, Thread_92403752: V8 DefaultWorke 57, Thread_92403748: acde 49
+== cb1/pan.all.folded: samples 132443, busy 2060
+  page raster on CPU (Pages::draw)               507   24.6 %
+    vello_cpu render_with                        309   15.0 %
+    pixmap to_vec / image upload (stand-in)      781   37.9 %
+  V8 / JS                                        591   28.7 %
+  threads: Thread_92232963: acde-host-1 869, Thread_92232949: acde 413, Thread_<multiple>   DispatchQueue_237: com.apple.FramePacing 274, Thread_92234393: CVDisplayLink 116, Thread_92232176: V8 DefaultWorke 55
+== cb2/pan.all.folded: samples 121684, busy 1635
+  page raster on CPU (Pages::draw)               510   31.2 %
+    vello_cpu render_with                        323   19.8 %
+    pixmap to_vec / image upload (stand-in)      766   46.9 %
+  V8 / JS                                        386   23.6 %
+  threads: Thread_92393863: acde-host-1 797, Thread_92393821: acde 253, Thread_92395619: CVDisplayLink 203, Thread_92392341: acde 168, Thread_92392343: V8 DefaultWorke 39
+   cm1/cm2 = main, cb1 = branch with the first (range-relative) chunk layout, cb2 = branch final (anchored chunks); flame graphs 2026-12-01_m373-pan-{main,branch}.svg = cm2/cb2
+
+== item 3: Remove tool on O26 B GPU (bin/remove.sh: lighthouse-4k.jpg, Cmd+1, os-workloads remove --runs 3 (probe), again with 20 s flame)
+-- rm1
+copy main runtime /Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd (GPU)
+load-start 6.76 8.84 8.85
+remove-plain frames {"frames":2105,"p50":16.67,"p95":17.87,"p99":18.92,"max":28.45,"over33":0,"over50":0}
+remove-plain "{\"frames\":2153,\"p50\":\"16.7\",\"p95\":\"17.9\",\"p99\":\"18.9\",\"viewFrames\":0,\"viewCallsPerFrame\":\"0\",\"drawn\":{\"transform-overlay\":933,\"transform-overlay remove-overlay\":1350,\"other\":712},\"calls\":{\"transform-overlay.clearRect\":2388,\"transform-overlay.stroke\":1194,\"transform-overlay remove-overlay.clearRect\":1766,\"transform-overlay remove-overlay.fill\":3,\"other.putImageData\":1054,\"transform-overlay remove-overlay.drawImage\":1765,\"transform-overlay remove-overlay.stroke\":1410},\"created\":630}"
+load-remove 4.38 7.85 8.48
+remove-flame frames {"frames":2060,"p50":16.66,"p95":18.58,"p99":19.69,"max":29.87,"over33":0,"over50":0}
+remove-flame "{\"frames\":2110,\"p50\":\"16.7\",\"p95\":\"18.6\",\"p99\":\"19.7\",\"viewFrames\":0,\"viewCallsPerFrame\":\"0\",\"drawn\":{\"transform-overlay remove-overlay\":1136,\"transform-overlay\":918,\"other\":681},\"calls\":{\"transform-overlay remove-overlay.clearRect\":1545,\"transform-overlay remove-overlay.drawImage\":1545,\"transform-overlay remove-overlay.stroke\":5158,\"transform-overlay remove-overlay.fill\":3,\"transform-overlay.clearRect\":2376,\"transform-overlay.stroke\":1188,\"other.putImageData\":1145},\"created\":573}"
+"none"
+load-end 3.74 7.28 8.24
+-- rb1
+copy branch runtime /Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd (GPU)
+load-start 5.20 7.35 8.24
+remove-plain frames {"frames":2126,"p50":16.67,"p95":18.05,"p99":18.86,"max":20.04,"over33":0,"over50":0}
+remove-plain "{\"frames\":2173,\"p50\":\"16.7\",\"p95\":\"18.1\",\"p99\":\"18.9\",\"viewFrames\":0,\"viewCallsPerFrame\":\"0\",\"drawn\":{\"transform-overlay remove-overlay\":1111,\"other\":589},\"calls\":{\"transform-overlay remove-overlay.clearRect\":1266,\"transform-overlay remove-overlay.fill\":3,\"other.putImageData\":616,\"transform-overlay remove-overlay.drawImage\":1265,\"transform-overlay remove-overlay.stroke\":1263},\"created\":2}"
+load-remove 4.63 6.91 8.03
+remove-flame frames {"frames":2052,"p50":16.67,"p95":18.45,"p99":20.31,"max":31.85,"over33":0,"over50":0}
+remove-flame "{\"frames\":2102,\"p50\":\"16.7\",\"p95\":\"18.4\",\"p99\":\"20.3\",\"viewFrames\":0,\"viewCallsPerFrame\":\"0\",\"drawn\":{\"transform-overlay remove-overlay\":1030,\"other\":10},\"calls\":{\"transform-overlay remove-overlay.clearRect\":1247,\"transform-overlay remove-overlay.drawImage\":1247,\"transform-overlay remove-overlay.stroke\":4173,\"transform-overlay remove-overlay.fill\":3,\"other.putImageData\":10},\"created\":0}"
+"none"
+load-end 5.61 6.83 7.95
+rm1/remove.all.folded busy 2957 {'Canvas6render': (0, 0.0), 'Canvas3run': (37, 1.25)}
+rb1/remove.all.folded busy 2369 {'Canvas6render': (0, 0.0), 'Canvas3run': (12, 0.51)}
+   second branch run puts only 10 times: the workload draws the same three paths again, the hole does not change, no band differs.
+   screenshots rm1/preview.png vs rb1/preview.png (after the first 3 strokes): 9 px differ by 1 (right panels); end.png 251 px (status bar timing text).
+
+== parity (branch, acdev-o22): parity: PASS 40 runs (10 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 120 checks (54 cached) maxDiff 0; results in /Volumes/dopame/offload/m373/runs/par3/out
+== perf: perf gate: 24 of 24 baseline cases compared; run load 6.95 6.87 7.87 on 10 cores (0.70 per core) at start, load 7.06 6.92 7.87 on 10 cores (0.71 per core) at end
+   perf gate: FAIL: transform rotate 15 bicubic 4096 (slower); transform scale 50% bicubic 4096 (slower); filter gaussian_blur r8 2048x1536 (slower); filter unsharp_mask r3 2048x1536 (slower); filter median r3 2048x1536 (slower); filter surface_blur r10 t25 2048x1536 (slower); filter motion_blur 30deg d20 2048x1536 (slower); filter lens_blur r15 hex 2048x1536 (slower); adjust hue_saturation 73/40/-20 4000x3000 (slower); layer style all effects 2048 (slower); doc document.export_png 5 layers 4096 (slower); psd document.export 5 layers 2048 (slower)
+   no native code changed in M373; no digest mismatch reported; the failures are timing under 0.7 load per core (other agents' sessions).
+
+== bin/ses.sh
+#!/bin/sh
+# ses.sh COPY LABEL RT(o22|cpuhost|o26gpu) QUERY: start acdev dev on a copy, load QUERY, print session pid
+set -u
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+COPY=$1; L=$2; RT=$3; Q=$4
+M=/Volumes/dopame/offload/m373
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas
+O=$M/runs/$L; rm -rf "$O"; mkdir -p "$O"
+case $RT in
+  o22) export ACDEV_CLI=/Volumes/dopame/dopame/build/acdev-o22 ;;
+  cpuhost) export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd ACDEV_CLI=$T/bin/acdev ACDE_RENDER=cpu ;;
+  o26gpu) export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd ACDEV_CLI=$T/bin/acdev ;;
+esac
+CLI=$ACDEV_CLI
+cd "$M/$COPY" || exit 1
+RUST_LOG=${RUST_LOG:-acde=info} nohup "$CLI" dev --verbose --out "$O/out" > "$O/dev.log" 2>&1 &
+echo $! > "$O/dev.pid"
+S=""
+for i in $(seq 1 120); do
+  sleep 1
+  S=$(sed -n 's/.*listening on .*\/\([0-9]*\)\.sock.*/\1/p' "$O/dev.log" | head -1)
+  [ -n "$S" ] && break
+done
+echo "$S" > "$O/session"
+echo "$CLI" > "$O/cli"
+sleep 6
+for i in 1 2 3 4 5; do
+  sleep 4
+  "$CLI" eval --session "$S" dopame-ps "(location.search='$Q', 1)" > /dev/null
+  sleep 8
+  "$CLI" eval --session "$S" dopame-ps "location.href" | grep -q "${Q#?}" && break
+done
+echo "session $S dev $(cat $O/dev.pid)"
+
+== bin/drv.ts
+import { spawnSync } from 'node:child_process'
+
+const CLI = process.env.ACDEV_CLI!
+const S = process.env.ACDEV_SESSION!
+
+export function run(...args: string[]): string {
+  const r = spawnSync(CLI, args, { encoding: 'utf8' })
+  return (r.stdout ?? '') + (r.status ? r.stderr : '')
+}
+export function ev(js: string): string {
+  return run('eval', '--session', S, 'dopame-ps', js).trim()
+}
+export function inp(events: unknown[]): void {
+  run('input', '--session', S, 'dopame-ps', JSON.stringify(events))
+}
+export function shot(path: string): void {
+  run('shot', '--session', S, 'dopame-ps', '-o', path)
+}
+export const sleep = (ms: number) => Bun.sleep(ms)
+export function key(k: string, mods: string[] = []): void {
+  inp([...mods.map((m) => ({ type: 'keydown', key: m })), { type: 'keydown', key: k }, { type: 'keyup', key: k }, ...[...mods].reverse().map((m) => ({ type: 'keyup', key: m }))])
+}
+export function rectOf(js: string): [number, number, number, number] | null {
+  const out = ev(`(() => { const e = ${js}; if (!e) return 'null'; const r = e.getBoundingClientRect(); return JSON.stringify([r.x, r.y, r.width, r.height]) })()`)
+  try {
+    const v = JSON.parse(out.replace(/^"|"$/g, '').replace(/\\"/g, '"'))
+    return Array.isArray(v) ? (v as [number, number, number, number]) : null
+  } catch {
+    return null
+  }
+}
+export async function setField(selector: string, text: string): Promise<boolean> {
+  const r = rectOf(`document.querySelector(${JSON.stringify(selector)})`)
+  if (!r) return false
+  const x = r[0] + r[2] / 2
+  const y = r[1] + r[3] / 2
+  inp([{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }, { type: 'up', x, y, button: 'left' }])
+  await sleep(200)
+  key('a', ['Meta'])
+  const evs: unknown[] = []
+  for (const ch of text) evs.push({ type: 'keydown', key: ch }, { type: 'keyup', key: ch })
+  evs.push({ type: 'keydown', key: 'Enter' }, { type: 'keyup', key: 'Enter' })
+  inp(evs)
+  await sleep(300)
+  return true
+}
+if (import.meta.main) {
+  const [cmd, ...rest] = process.argv.slice(2)
+  if (cmd === 'eval') console.log(ev(rest.join(' ')))
+  else if (cmd === 'field') console.log(await setField(rest[0]!, rest[1]!))
+}
+
+== bin/grid.ts
+import { ev, inp, key, setField, shot, sleep, run } from './drv.ts'
+import { mkdirSync, writeFileSync } from 'node:fs'
+
+const out = process.argv[2]!
+const modes = (process.argv[3] ?? 'gpu,cpu').split(',')
+const angles = (process.argv[4] ?? '15,30,45').split(',')
+const zooms = (process.argv[5] ?? '33.33,66.67,100,133.33,300').split(',')
+const IMG = process.env.IMG ?? '/Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas/img/lighthouse-4k.jpg'
+const W = '/Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas/bin/os-workloads.ts'
+
+async function load(q: string): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    ev(`(location.search='${q}', 1)`)
+    await sleep(8000)
+    if (ev('location.href').includes(q.slice(1))) return
+  }
+}
+
+for (const mode of modes) {
+  const dir = `${out}/${mode}`
+  mkdirSync(dir, { recursive: true })
+  if (!ev('location.href').includes(`?${mode}`)) await load(`?${mode}`)
+  await sleep(3000)
+  run('eval', '--session', process.env.ACDEV_SESSION!, 'dopame-ps', '1')
+  Bun.spawnSync(['bun', W, 'open', '--file', IMG], { env: process.env })
+  await sleep(10000)
+  writeFileSync(`${dir}/geometry.json`, ev(`(() => { const r = document.querySelector('.viewport-canvas').getBoundingClientRect(); return JSON.stringify({ dpr: devicePixelRatio, rect: [r.x, r.y, r.width, r.height], href: location.href }) })()`))
+  key('r')
+  await sleep(500)
+  for (const a of angles) {
+    for (const z of zooms) {
+      await setField('input.zoom-field', z)
+      await setField('input[aria-label="Rotation Angle"]', a)
+      ev('(document.activeElement?.blur(), 1)')
+      inp([{ type: 'move', x: 1300, y: 1100 }])
+      await sleep(mode === 'cpu' ? 4000 : 2500)
+      const got = ev(`document.querySelector('input.zoom-field')?.value + ' ' + document.querySelector('input[aria-label="Rotation Angle"]')?.value`)
+      shot(`${dir}/r${a}-z${z}.png`)
+      console.log(mode, a, z, got)
+    }
+  }
+  await setField('input[aria-label="Rotation Angle"]', '0')
+  key('w', ['Meta'])
+  await sleep(2000)
+  const dont = ev(`(() => { const b = [...document.querySelectorAll('button')].find((n) => /Don.t Save/.test(n.textContent)); if (b) { b.click(); return 'clicked' } return 'none' })()`)
+  console.log('close', dont)
+  await sleep(1500)
+}
+
+== bin/cmp.py
+"""cmp.py RUN [MASKRUN]: CPU vs GPU display screenshots of one session (RUN/cpu vs RUN/gpu), canvas area only.
+Prints per shot: max, mean, p99.9 channel diff, px > 16 and > 48. With MASKRUN, also the mean / max diff of RUN on
+the pixels where MASKRUN's CPU-GPU diff > 24 (its seam pixels; RUN shifted to best match MASKRUN's CPU shot within 4 px)
+versus the rest. Writes RUN/diff/<shot>.png (diff x4)."""
+import json, os, sys
+import numpy as np
+from PIL import Image
+
+run = sys.argv[1]
+mask_run = sys.argv[2] if len(sys.argv) > 2 else None
+g = json.load(open(os.path.join(run, 'cpu', 'geometry.json')))
+if isinstance(g, str):
+    g = json.loads(g)
+d = g['dpr']
+x, y, w, h = [int(round(v * d)) for v in g['rect']]
+os.makedirs(os.path.join(run, 'diff'), exist_ok=True)
+
+def load(p):
+    a = np.asarray(Image.open(p).convert('RGB')).astype(np.int16)
+    return a[y + 4:y + h - 4, x + 4:x + w - 4]
+
+def shift_best(a, ref, r=4):
+    best = None
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            s = np.roll(np.roll(a, dy, 0), dx, 1)[r:-r, r:-r]
+            v = np.abs(s - ref[r:-r, r:-r]).mean()
+            if best is None or v < best[0]:
+                best = (v, dx, dy)
+    return best
+
+for name in sorted(os.listdir(os.path.join(run, 'cpu'))):
+    if not name.endswith('.png'):
+        continue
+    c = load(os.path.join(run, 'cpu', name))
+    gp = load(os.path.join(run, 'gpu', name))
+    diff = np.abs(c - gp).max(axis=2)
+    line = f'{name:22s} max {diff.max():3d} mean {diff.mean():6.3f} p99.9 {np.percentile(diff, 99.9):5.1f} >16 {int((diff > 16).sum()):7d} >48 {int((diff > 48).sum()):6d}'
+    Image.fromarray(np.clip(diff * 4, 0, 255).astype(np.uint8)).save(os.path.join(run, 'diff', name))
+    if mask_run and os.path.exists(os.path.join(mask_run, 'cpu', name)):
+        mc = load(os.path.join(mask_run, 'cpu', name))
+        mg = load(os.path.join(mask_run, 'gpu', name))
+        seam = np.abs(mc - mg).max(axis=2) > 24
+        _, dx, dy = shift_best(c, mc)
+        sd = np.roll(np.roll(diff, dy, 0), dx, 1)
+        md = np.abs(mc - mg).max(axis=2)
+        inner = ~seam
+        r = 4
+        sl = (slice(r, -r), slice(r, -r))
+        s_, i_ = seam[sl], inner[sl]
+        line += f' | seam px {int(s_.sum()):6d}: mask-run mean {md[sl][s_].mean() if s_.any() else 0:5.1f} -> this {sd[sl][s_].mean() if s_.any() else 0:5.1f} (max {sd[sl][s_].max() if s_.any() else 0}); rest {md[sl][i_].mean():5.2f} -> {sd[sl][i_].mean():5.2f} shift {dx},{dy}'
+    print(line)
+
+== bin/meas.sh
+#!/bin/sh
+# meas.sh COPY LABEL: CPU display on the CPU-render runtime (o26 B, ACDE_RENDER=cpu): hover (brush), rotated 30 deg pan with probe, then pan with flame graph.
+set -u
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+COPY=$1; L=$2
+M=/Volumes/dopame/offload/m373
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas
+FLAME=/Volumes/dopame/dopame/editor/.claude/worktrees/m373/tools/flame-native.sh
+O=$M/runs/$L
+out=$($M/bin/ses.sh "$COPY" "$L" cpuhost '?cpu&perf')
+S=$(echo "$out" | awk '{print $2}')
+export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd ACDEV_CLI=$T/bin/acdev ACDE_RENDER=cpu ACDEV_SESSION=$S
+CLI=$ACDEV_CLI
+PID=$(pgrep -P "$S" -f "app dopame-ps" | head -1)
+ev() { "$CLI" eval --session "$S" dopame-ps "$1"; }
+probe() { ev "$(cat $M/bin/probe.js)" > /dev/null; }
+stats() { echo "$1 $(ev "$(cat $M/bin/stats.js)")" >> "$O/summary.txt"; }
+key() { "$CLI" input --session "$S" dopame-ps "[{\"type\":\"keydown\",\"key\":\"Meta\"},{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"Meta\"}]" > /dev/null; }
+tool() { "$CLI" input --session "$S" dopame-ps "[{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"}]" > /dev/null; }
+{ echo "copy $COPY runtime $ACDEV_RUNTIME ACDE_RENDER=cpu"; echo "session $S pid $PID"; echo "load-start $(uptime | sed 's/.*averages: //')"; } > "$O/summary.txt"
+bun $T/bin/os-workloads.ts open --file "$T/img/lighthouse-4k.jpg" >> "$O/summary.txt" 2>&1
+sleep 10
+key 1; sleep 3
+tool b; sleep 2
+probe; probe
+bun $M/bin/hover.ts 12 >> "$O/summary.txt" 2>&1
+stats hover
+tool r; sleep 1
+bun $M/bin/drv.ts field 'input[aria-label="Rotation Angle"]' 30 > /dev/null
+ev '(document.activeElement?.blur(), 1)' > /dev/null
+sleep 3
+"$CLI" shot --session "$S" dopame-ps -o "$O/rotated.png" > /dev/null 2>&1
+probe
+bun $T/bin/os-workloads.ts pan --rounds 3 2>&1 | grep -v '^\[o21\]' | sed 's/^/pan-rot-plain /' >> "$O/summary.txt"
+stats pan-rot-plain
+echo "load-pan $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"
+sleep 2
+probe
+(sleep 1; "$FLAME" "$PID" 15 "$O/pan" > /dev/null 2>&1) &
+FL=$!
+bun $T/bin/os-workloads.ts pan --rounds 3 2>&1 | grep -v '^\[o21\]' | sed 's/^/pan-rot-flame /' >> "$O/summary.txt"
+wait $FL
+stats pan-rot-flame
+"$CLI" shot --session "$S" dopame-ps -o "$O/end.png" > /dev/null 2>&1
+bun $M/bin/drv.ts field 'input[aria-label="Rotation Angle"]' 0 > /dev/null
+key w; sleep 2
+ev "(() => { const b = [...document.querySelectorAll('button')].find((n) => /Don.t Save/.test(n.textContent)); if (b) { b.click(); return 'clicked' } return 'none' })()" >> "$O/summary.txt"
+sleep 2
+echo "load-end $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"
+kill "$S" 2>/dev/null; kill "$(cat "$O/dev.pid")" 2>/dev/null
+sleep 3
+cat "$O/summary.txt"
+
+== bin/remove.sh
+#!/bin/sh
+# remove.sh COPY LABEL: GPU display on the O26 B runtime (in-place GPU puts): Remove tool 3 strokes with probe, then 3 more with flame graph.
+set -u
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+COPY=$1; L=$2
+M=/Volumes/dopame/offload/m373
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas
+FLAME=/Volumes/dopame/dopame/editor/.claude/worktrees/m373/tools/flame-native.sh
+O=$M/runs/$L
+out=$($M/bin/ses.sh "$COPY" "$L" o26gpu '?perf')
+S=$(echo "$out" | awk '{print $2}')
+export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o26-ad7441a-f4c8ddd ACDEV_CLI=$T/bin/acdev ACDEV_SESSION=$S
+unset ACDE_RENDER
+CLI=$ACDEV_CLI
+PID=$(pgrep -P "$S" -f "app dopame-ps" | head -1)
+ev() { "$CLI" eval --session "$S" dopame-ps "$1"; }
+probe() { ev "$(cat $M/bin/probe.js)" > /dev/null; }
+stats() { echo "$1 $(ev "$(cat $M/bin/stats.js)")" >> "$O/summary.txt"; }
+key() { "$CLI" input --session "$S" dopame-ps "[{\"type\":\"keydown\",\"key\":\"Meta\"},{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"Meta\"}]" > /dev/null; }
+{ echo "copy $COPY runtime $ACDEV_RUNTIME (GPU)"; echo "session $S pid $PID"; echo "load-start $(uptime | sed 's/.*averages: //')"; } > "$O/summary.txt"
+bun $T/bin/os-workloads.ts open --file "$T/img/lighthouse-4k.jpg" >> "$O/summary.txt" 2>&1
+sleep 10
+key 1; sleep 3
+probe; probe
+bun $T/bin/os-workloads.ts remove --runs 3 2>&1 | grep -v '^\[o21\]' | tail -1 | sed 's/^/remove-plain /' >> "$O/summary.txt"
+stats remove-plain
+"$CLI" shot --session "$S" dopame-ps -o "$O/preview.png" > /dev/null 2>&1
+echo "load-remove $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"
+probe
+(sleep 1; "$FLAME" "$PID" 20 "$O/remove" > /dev/null 2>&1) &
+FL=$!
+bun $T/bin/os-workloads.ts remove --runs 3 2>&1 | grep -v '^\[o21\]' | tail -1 | sed 's/^/remove-flame /' >> "$O/summary.txt"
+wait $FL
+stats remove-flame
+"$CLI" shot --session "$S" dopame-ps -o "$O/end.png" > /dev/null 2>&1
+"$CLI" input --session "$S" dopame-ps '[{"type":"keydown","key":"Escape"},{"type":"keyup","key":"Escape"}]' > /dev/null
+key w; sleep 2
+ev "(() => { const b = [...document.querySelectorAll('button')].find((n) => /Don.t Save/.test(n.textContent)); if (b) { b.click(); return 'clicked' } return 'none' })()" >> "$O/summary.txt"
+sleep 2
+echo "load-end $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"
+kill "$S" 2>/dev/null; kill "$(cat "$O/dev.pid")" 2>/dev/null
+sleep 3
+cat "$O/summary.txt"
+
+== bin/hover.ts
+import { spawnSync } from 'node:child_process'
+
+const CLI = process.env.ACDEV_CLI!
+const S = process.env.ACDEV_SESSION!
+const seconds = Number(process.argv[2] ?? '10')
+const run = (...a: string[]): string => {
+  const r = spawnSync(CLI, a, { encoding: 'utf8', maxBuffer: 64 << 20 })
+  if (r.status !== 0) throw new Error(r.stderr)
+  return r.stdout
+}
+const box = JSON.parse(run('eval', '--session', S, 'dopame-ps', `(() => { const r = document.querySelector('.viewport-canvas').getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)) as number[]
+const [x, y, w, h] = box as [number, number, number, number]
+const end = Date.now() + seconds * 1000
+let phase = 0
+while (Date.now() < end) {
+  const ev: unknown[] = []
+  for (let i = 0; i < 200; i++) {
+    const t = i / 200
+    ev.push({ type: 'move', x: Math.round(x + w * (0.3 + 0.4 * t)), y: Math.round(y + h * (0.5 + 0.3 * Math.sin(t * Math.PI * 2 + phase))) })
+    ev.push({ type: 'wait', ms: 16 })
+  }
+  run('input', '--session', S, 'dopame-ps', JSON.stringify(ev))
+  phase += 0.9
+}
+console.log(`hover ${seconds}s box ${box.join(',')}`)
+
+== bin/probe.js
+(() => {
+  const w = window
+  if (w.__m373) { w.__m373.reset(); return 'reset' }
+  const st = { frames: [], calls: {}, drawn: {}, per: [], area: [], reset: null }
+  let cur = {}
+  let area = 0
+  let armed = false
+  const P = CanvasRenderingContext2D.prototype
+  st.created = 0
+  const ce = Document.prototype.createElement
+  Document.prototype.createElement = function (n, ...a) { if (String(n).toLowerCase() === 'canvas') st.created++; return ce.call(this, n, ...a) }
+  const isView = (c) => c.canvas.className === 'viewport-canvas'
+  const clip = P.clip
+  P.clip = function (...a) { if (isView(this)) armed = true; return clip.apply(this, a) }
+  const clear = P.clearRect
+  P.clearRect = function (...a) { if (isView(this) && a[2] >= this.canvas.width && a[3] >= this.canvas.height) armed = true; return clear.apply(this, a) }
+  const fillRect = P.fillRect
+  P.fillRect = function (...a) { if (isView(this) && armed) { area += Math.max(0, a[2]) * Math.max(0, a[3]) / (this.canvas.width * this.canvas.height); armed = false } return fillRect.apply(this, a) }
+  for (const m of ['drawImage', 'fillRect', 'clearRect', 'fill', 'stroke', 'putImageData', 'getImageData']) {
+    const orig = P[m]
+    P[m] = function (...a) {
+      const k = (this.canvas.className || 'other') + '.' + m
+      cur[k] = (cur[k] || 0) + 1
+      return orig.apply(this, a)
+    }
+  }
+  const tick = (t) => {
+    st.frames.push(+t.toFixed(2))
+    let n = 0
+    for (const k in cur) {
+      st.calls[k] = (st.calls[k] || 0) + cur[k]
+      if (k.startsWith('viewport-canvas.')) n += cur[k]
+    }
+    for (const c of new Set(Object.keys(cur).map((k) => k.split('.')[0]))) st.drawn[c] = (st.drawn[c] || 0) + 1
+    st.per.push(n)
+    st.area.push(area)
+    area = 0
+    cur = {}
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+  st.reset = () => { st.created = 0; st.frames = []; st.calls = {}; st.drawn = {}; st.per = []; st.area = [] }
+  w.__m373 = st
+  return 'installed'
+})()
+
+== bin/stats.js
+(() => {
+  const st = window.__m373
+  if (!st) return 'no probe'
+  const f = st.frames
+  const iv = []
+  for (let i = 1; i < f.length; i++) iv.push(f[i] - f[i - 1])
+  iv.sort((a, b) => a - b)
+  const q = (p) => (iv.length ? iv[Math.min(iv.length - 1, Math.floor(p * iv.length))].toFixed(1) : '-')
+  const painted = st.per.filter((n) => n > 0)
+  const mean = painted.length ? (painted.reduce((a, b) => a + b, 0) / painted.length).toFixed(1) : '0'
+  return JSON.stringify({ frames: f.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), viewFrames: painted.length, viewCallsPerFrame: mean, drawn: st.drawn, calls: st.calls, created: st.created })
+})()

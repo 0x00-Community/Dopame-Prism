@@ -227,8 +227,11 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
   - **不画**：没有损坏、视图没变。以前有选区时渲染循环每 100 ms 唤醒一次（给 GPU 的蚂蚁线动画），CPU 显示每次都整张重画，现在这种帧什么都不画。
   - 每帧仍然遍历可见瓦片：标记使用（LRU 淘汰只看可见范围，与画没画无关）、请求缺的和过期的瓦片。
   - **光标、蚂蚁线、直线参考线**画在 `viewport.tsx` 里叠在主画布上的第二张画布 `viewport-marks`（`pointer-events: none`，GPU 显示时宽高为 0，不用）。`#marksOf` 把视图键、选区版本与偏移 / 变换、光标位置与半径、参考线拼成一个键，键变了才重画这张画布。画布只有标记的外接框那么大（`#marksBox`：蚂蚁线图经选区变换和视图旋转后的四角、光标圆、参考线两端，加 2·dpr + 2 px，裁到主画布），用行内样式 `left` / `top` / `width` / `height` 放到位置上，绘制时平移 −框原点：运行时把每张 canvas 当作一个自己的图层合成（blitz `draw_canvas_picture`），整个视口大的透明画布每帧也要合成一层；只有光标时这张画布约 (2r + 8·dpr)²。什么标记都没有时宽高为 0。`DisplayBackend.attach(canvas, overlay?)` 多了这个参数；没给第二张画布时退回画在主画布上，标记一变就整张重画。
-  - **锐利取样的预放大画布**（gpu.md §7.1）以前在小画布上 `drawImage` 最近邻放大，是矢量画布，画到主画布时运行时当作图片来源并为它开裁剪层；现在用 `getImageData` 取瓦片像素、`upscale.ts` 按 k 倍复制像素后 `putImageData`，是位图来源，整张画时没有裁剪层（O25，工作区 `docs/os/o25-cpu-canvas-path.md` §9）。
+  - **锐利取样的预放大画布**（gpu.md §7.1）以前在小画布上 `drawImage` 最近邻放大，是矢量画布，画到主画布时运行时当作图片来源并为它开裁剪层；里程碑 371 改成 `upscale.ts` 按 k 倍复制像素后 `putImageData`，是位图来源（O25，工作区 `docs/os/o25-cpu-canvas-path.md` §9）。
+  - **瓦片平面**（里程碑 373，gpu.md §7.1）：瓦片像素留在 JS 的 `ImageData` 里，不再每块一张画布；可见瓦片用 `putImageData` 拼进几张 1024 像素、固定在网格上的块画布（只写变了的格，平移时只写新露出的块），主画布每帧把这几块按视图变换各 `drawImage` 一次。块画布只被 `putImageData` 写过，是纯位图（O26 的运行时上原地写）；每帧都被画到主画布（借出），所以瓦片到达后的第一次写入在 GPU 运行时上要先复制那一块（1024² 约 4 MB）。旋转视图不再有 256 像素一格的细缝；局部重画也画整块（被裁剪框限住）。
   - `?perf`：`cpu:frame` 是每帧 `frame()` 的时间，`cpu:painted` 是画了的帧里重画面积占画布的比例。
+- **画布叠加层只在输入变化时重画**（里程碑 373）：`ui/overlays/*` 的 `transform-overlay` 画布在 `useEffect`（不带依赖）里清空重画，`Viewport` 每次重新渲染都会跑一遍；指针移动时 `Viewport` 为状态栏坐标 `setDocPoint`，于是悬停的每一帧参考线、路径两张视口大小的画布各被清空一次、参考线画布再 `stroke` 一次（空路径），运行时每帧要重新合成这两层。现在这些叠加层由 `ui/viewport/canvasOverlays.tsx` 的 `CanvasOverlays`（`memo`，没有属性）挂载，只有它们自己订阅的东西变了才重新渲染：`useDoc()`（文档版本；视图的缩放、平移、旋转和视口尺寸变化都经 `doc.changed()`）和各自的 `useApp` 选择器。叠加层不读未订阅的 `store.state`（`ui/overlays/` 里只有事件处理函数读它），所以不靠父组件顺带重画。
+- **移除工具的洞图复用一张画布**（里程碑 373，O26 编辑器建议 1）：`ui/overlays/removeStrokes.tsx` 以前每次预览 `document.createElement('canvas')` 新建一张、按行带 `putImageData`。现在每个叠加层实例一张（`surface` ref），像素先在 JS 里按行带算完（仍每带让出一次），算完时与这张画布上次的像素逐带比较，只 `putImageData` 变了的行带；尺寸变了才改宽高（清空，全部非空的带重写）。写入都在算完的同一个任务里，叠加层不会画到写了一半的图。这张画布只被 `putImageData` 写，不叠矢量；每次预览后被 `drawImage` 到叠加层一次（借出），下一次写入时 O26 的运行时复制一次（洞图很小）。
 - **运行时不画原生复选框的勾**：`ui/dialogs/layerStyle.tsx` 用应用自己画的复选框。
 
 ## 9. 协议说明
