@@ -79,6 +79,7 @@ function levelSize(size: number, level: number): number {
 }
 
 const owners = new WeakMap<HTMLCanvasElement, CpuDisplay>()
+let checkerTile: { key: string; canvas: HTMLCanvasElement } | null = null
 
 export class CpuDisplay implements DisplayBackend {
   readonly kind = 'cpu' as const
@@ -300,8 +301,6 @@ export class CpuDisplay implements DisplayBackend {
     }
   }
 
-  #checkerTile: { cell: number; pattern: CanvasPattern | null } | null = null
-
   frame(view: ViewState): void {
     const ctx = this.#ctx
     const canvas = this.#canvas
@@ -439,7 +438,7 @@ export class CpuDisplay implements DisplayBackend {
       const [dy0, dy1] = centres(view.panY, view.panY + this.height * s)
       const doc = intersectBox(bounds, { x0: dx0, y0: dy0, x1: dx1, y1: dy1 })
       if (doc && area && range) {
-        for (const b of this.#checkerBoxes(view, range, doc)) this.#checker(ctx, b.x0, b.y0, b.x1, b.y1, view)
+        for (const b of this.#checkerBoxes(view, range, doc)) this.#checker(ctx, b, view)
         ctx.imageSmoothingEnabled = this.#smooth
         this.#drawChunks(ctx, view, area, doc)
         this.#drawStrokes(ctx, view, within)
@@ -451,11 +450,13 @@ export class CpuDisplay implements DisplayBackend {
       ctx.fillRect(bounds.x0, bounds.y0, bounds.x1 - bounds.x0, bounds.y1 - bounds.y0)
       applyViewRotation(ctx, view, w, h)
       if (area && range) {
-        this.#checker(ctx, area.x0, area.y0, area.x1, area.y1, view)
         ctx.save()
         ctx.beginPath()
         ctx.rect(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0)
         ctx.clip()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        this.#checker(ctx, bounds, view)
+        applyViewRotation(ctx, view, w, h)
         ctx.imageSmoothingEnabled = this.#smooth
         this.#drawChunks(ctx, view, area, null)
         this.#drawStrokes(ctx, view, within)
@@ -871,34 +872,39 @@ export class CpuDisplay implements DisplayBackend {
     }
   }
 
-  #checker(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, view: ViewState): void {
-    const shade = (v: number) => `rgb(${Math.round(v * 255)},${Math.round(v * 255)},${Math.round(v * 255)})`
+  #checker(ctx: CanvasRenderingContext2D, box: Box, view: ViewState): void {
+    const bw = box.x1 - box.x0
+    const bh = box.y1 - box.y0
     if (view.checker.cell <= 0) {
-      ctx.fillStyle = shade(view.checker.light)
-      ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+      const v = Math.round(view.checker.light * 255)
+      ctx.fillStyle = `rgb(${v},${v},${v})`
+      ctx.fillRect(box.x0, box.y0, bw, bh)
       return
     }
+    const source = this.#checkerSource(view)
+    if (source) ctx.drawImage(source, box.x0, box.y0, bw, bh, box.x0, box.y0, bw, bh)
+  }
+
+  #checkerSource(view: ViewState): HTMLCanvasElement | null {
+    const w = this.#canvas?.width ?? 0
+    const h = this.#canvas?.height ?? 0
+    if (w <= 0 || h <= 0) return null
     const cell = Math.max(1, Math.round(view.checker.cell * view.dpr))
-    const key = cell * 1000 + view.checker.light * 10 + view.checker.dark
-    if (!this.#checkerTile || this.#checkerTile.cell !== key) {
-      const tile = document.createElement('canvas')
-      tile.width = cell * 2
-      tile.height = cell * 2
-      const image = new ImageData(cell * 2, cell * 2)
-      const light = Math.round(view.checker.light * 255)
-      const dark = Math.round(view.checker.dark * 255)
-      for (let y = 0; y < cell * 2; y++) {
-        for (let x = 0; x < cell * 2; x++) {
-          const v = x < cell === y < cell ? light : dark
-          image.data.fill(v, (y * cell * 2 + x) * 4, (y * cell * 2 + x) * 4 + 3)
-          image.data[(y * cell * 2 + x) * 4 + 3] = 255
-        }
-      }
-      tile.getContext('2d')?.putImageData(image, 0, 0)
-      this.#checkerTile = { cell: key, pattern: ctx.createPattern(tile, 'repeat') }
-    }
-    ctx.fillStyle = this.#checkerTile.pattern ?? '#ffffff'
-    ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+    const light = Math.round(view.checker.light * 255)
+    const dark = Math.round(view.checker.dark * 255)
+    const key = [w, h, cell, light, dark].join()
+    if (checkerTile?.key === key) return checkerTile.canvas
+    const canvas = checkerTile?.canvas ?? document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    const image = new ImageData(w, h)
+    const px = new Uint32Array(image.data.buffer)
+    const grey = (v: number) => (0xff000000 | (v << 16) | (v << 8) | v) >>> 0
+    const rows = [0, 1].map((phase) => Uint32Array.from({ length: w }, (_, x) => grey(((Math.floor(x / cell) + phase) & 1) === 0 ? light : dark)))
+    for (let y = 0; y < h; y++) px.set(rows[Math.floor(y / cell) & 1]!, y * w)
+    canvas.getContext('2d')?.putImageData(image, 0, 0)
+    checkerTile = { key, canvas }
+    return canvas
   }
 
   #ants(rect: Rect, bytes: Uint8Array): { canvas: HTMLCanvasElement; scale: number } {
