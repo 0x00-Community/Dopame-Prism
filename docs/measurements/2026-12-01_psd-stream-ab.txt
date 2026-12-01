@@ -1,0 +1,109 @@
+# tools/measure-open.py --export "" --vmmap, interleaved; Apple M4 16 GB, another profiling job on the machine; big8 = 8192^2 x 8 layers 8-bit RLE, deep16 = 8192^2 x 3 layers 16-bit RLE (tools/make-layered-psd.py)
+== main-0391c2c big8 round 1 load 8.19 5.52 4.01
+Physical footprint:         2.7G
+Physical footprint (peak):  5.3G
+editor-worker big8.psd 1554.8 MiB open wall 11381 ms
+  asset.chunk x195 (sum)                    1476.7 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             6219.8 ms   footprint 4514 MB
+  document.close                               0.0 ms   footprint 2719 MB
+  peak RSS 4140 MiB
+== m369 big8 round 1 load 7.20 5.43 4.00
+Physical footprint:         61.9M
+Physical footprint (peak):  1.8G
+m369 big8.psd 1554.8 MiB open wall 10153 ms
+  asset.chunk x195 (sum)                    1507.3 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             4898.0 ms   footprint 1856 MB
+  document.close                               0.0 ms   footprint 62 MB
+  peak RSS 1851 MiB
+== main-0391c2c deep16 round 1 load 6.63 5.37 3.99
+Physical footprint:         2.5G
+Physical footprint (peak):  4.5G
+editor-worker deep16.psd 1146.8 MiB open wall 7910 ms
+  asset.chunk x144 (sum)                    1109.0 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             4050.0 ms   footprint 3634 MB
+  document.close                               0.0 ms   footprint 2586 MB
+  peak RSS 3508 MiB
+== m369 deep16 round 1 load 6.49 5.37 4.01
+Physical footprint:         74.2M
+Physical footprint (peak):  1.6G
+m369 deep16.psd 1146.8 MiB open wall 4877 ms
+  asset.chunk x144 (sum)                    1149.0 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             1323.8 ms   footprint 1122 MB
+  document.close                               0.0 ms   footprint 74 MB
+  peak RSS 2378 MiB
+== main-0391c2c big8 round 2 load 6.21 5.33 4.01
+Physical footprint:         27.7M
+Physical footprint (peak):  5.3G
+editor-worker big8.psd 1554.8 MiB open wall 11920 ms
+  asset.chunk x195 (sum)                    1820.0 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             6400.2 ms   footprint 1822 MB
+  document.close                               0.0 ms   footprint 28 MB
+  peak RSS 4486 MiB
+== m369 big8 round 2 load 5.96 5.32 4.02
+Physical footprint:         61.8M
+Physical footprint (peak):  1.8G
+m369 big8.psd 1554.8 MiB open wall 7773 ms
+  asset.chunk x195 (sum)                    1618.0 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             2583.6 ms   footprint 1856 MB
+  document.close                               0.0 ms   footprint 62 MB
+  peak RSS 2155 MiB
+== main-0391c2c deep16 round 2 load 5.98 5.34 4.04
+Physical footprint:         3.0G
+Physical footprint (peak):  4.5G
+editor-worker deep16.psd 1146.8 MiB open wall 6262 ms
+  asset.chunk x144 (sum)                    1074.9 ms   footprint 13 MB
+  asset.commit                                 0.8 ms   footprint 13 MB
+  document.open                             2626.1 ms   footprint 4157 MB
+  document.close                               0.0 ms   footprint 3109 MB
+  peak RSS 4076 MiB
+== m369 deep16 round 2 load 5.90 5.33 4.05
+Physical footprint:         74.2M
+Physical footprint (peak):  1.6G
+m369 deep16.psd 1146.8 MiB open wall 3390 ms
+  asset.chunk x144 (sum)                    1071.0 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                              747.1 ms   footprint 1122 MB
+  document.close                               0.0 ms   footprint 74 MB
+  peak RSS 2378 MiB
+== main-0391c2c big8 round 3 load 5.51 5.26 4.03
+Physical footprint:         3.5G
+Physical footprint (peak):  5.3G
+editor-worker big8.psd 1554.8 MiB open wall 10094 ms
+  asset.chunk x195 (sum)                    1471.4 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             5016.0 ms   footprint 5421 MB
+  document.close                               0.0 ms   footprint 3626 MB
+  peak RSS 4678 MiB
+== m369 big8 round 3 load 5.21 5.20 4.02
+Physical footprint:         61.8M
+Physical footprint (peak):  1.8G
+m369 big8.psd 1554.8 MiB open wall 10167 ms
+  asset.chunk x195 (sum)                    1563.9 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             4805.3 ms   footprint 1856 MB
+  document.close                               0.0 ms   footprint 62 MB
+  peak RSS 1934 MiB
+== main-0391c2c deep16 round 3 load 4.87 5.13 4.01
+Physical footprint:         2.5G
+Physical footprint (peak):  4.5G
+editor-worker deep16.psd 1146.8 MiB open wall 7335 ms
+  asset.chunk x144 (sum)                    1079.8 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             3763.9 ms   footprint 4157 MB
+  document.close                               0.0 ms   footprint 2586 MB
+  peak RSS 3735 MiB
+== m369 deep16 round 3 load 4.99 5.14 4.03
+Physical footprint:         74.3M
+Physical footprint (peak):  1.6G
+m369 deep16.psd 1146.8 MiB open wall 4024 ms
+  asset.chunk x144 (sum)                    1076.3 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                              794.8 ms   footprint 1122 MB
+  document.close                               0.0 ms   footprint 74 MB
+  peak RSS 2378 MiB

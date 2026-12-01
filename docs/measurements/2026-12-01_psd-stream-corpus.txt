@@ -1,0 +1,5 @@
+# psd-tools corpus 96eb134 opened one after another in one worker (document.open worker_ms summed, vmmap peak footprint), two interleaved rounds, load ~5
+before (main 0391c2c): 309 files, 269 opened, 40 refused, document.open worker_ms sum 700 ms, Physical footprint (peak):  168.2M
+after (m369): 309 files, 269 opened, 40 refused, document.open worker_ms sum 695 ms, Physical footprint (peak):  137.5M
+before (main 0391c2c): 309 files, 269 opened, 40 refused, document.open worker_ms sum 659 ms, Physical footprint (peak):  167.5M
+after (m369): 309 files, 269 opened, 40 refused, document.open worker_ms sum 674 ms, Physical footprint (peak):  137.7M

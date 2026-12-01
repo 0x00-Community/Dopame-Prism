@@ -1,0 +1,27 @@
+# big8.psd (8192^2 x 8 layers), then deep16.psd (16-bit, high bytes only): sha256 of layer.read level 0 over the whole canvas in 512-row bands, per layer; the outside probe column is not meaningful
+== main 0391c2c worker
+L1 Background None 82c204a01ea119e6  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L2 Layer 2 {'h': 8192, 'w': 8192, 'x': 2807, 'y': -1651} 6c318f21533afaa9  outside n/a
+L3 Layer 3 {'h': 8192, 'w': 8192, 'x': -6139, 'y': 4099} 39728ad7d7ded331  outside n/a
+L4 Layer 4 None 0320455379edaa62  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L5 Layer 5 None 25113fe89d325af0  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L6 Layer 6 None 21f7ac083a7c9e73  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L7 Layer 7 None ade41bd11d3035a7  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L8 Layer 8 None a6d72ac7690f53be  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+== m369 worker
+L1 Background None 82c204a01ea119e6  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L2 Layer 2 {'h': 8192, 'w': 8192, 'x': 2807, 'y': -1651} 6c318f21533afaa9  outside n/a
+L3 Layer 3 {'h': 8192, 'w': 8192, 'x': -6139, 'y': 4099} 39728ad7d7ded331  outside n/a
+L4 Layer 4 None 0320455379edaa62  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L5 Layer 5 None 25113fe89d325af0  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L6 Layer 6 None 21f7ac083a7c9e73  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L7 Layer 7 None ade41bd11d3035a7  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L8 Layer 8 None a6d72ac7690f53be  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+== main 0391c2c worker
+L1 Background None ccccb2c31a02df88  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L2 Layer 2 {'h': 8192, 'w': 8192, 'x': 2807, 'y': -1651} 5347646f376d9b98  outside n/a
+L3 Layer 3 None a6d72ac7690f53be  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+== m369 worker
+L1 Background None ccccb2c31a02df88  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}
+L2 Layer 2 {'h': 8192, 'w': 8192, 'x': 2807, 'y': -1651} 5347646f376d9b98  outside n/a
+L3 Layer 3 None a6d72ac7690f53be  outside 4fe7b59af6de {'h': 64, 'w': 64, 'x': 0, 'y': 0}

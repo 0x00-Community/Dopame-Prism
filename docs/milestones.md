@@ -4,6 +4,29 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 369：PSD 按条带流式解码进瓦片，大文件打开的峰值内存约降到三分之一**（research photocraft README §4 D11，05 §5.1；[native.md](native.md) §6.82、§6.70）：
+
+- **起因**：`read_psd` 先把所有图层的所有通道解成整块平面、组装成整块 RGBA（16 位再加一块低字节 RGBA），`import_psd` 再写进瓦片，解码缓冲和瓦片同时存在；打开前的内存估算因此给 PSD 多加了 `w·h·4`（16 位 ×2）。8192² × 8 层的文件峰值 footprint 5.3 GB，打开后的文档只有 1.8 GB。
+- **改法**：`read_psd` 多一个参数 `PsdPixels`。打开文件（`Kernel::stage_open_asset`）和智能对象里嵌入的 PSD（`decode_nested`）用 `Streamed`：只解析记录、校验每个通道的结构（raw 长度、RLE 行长度表、ZIP 比例、合并图越界，消息与以前相同），记下通道偏移；`import_psd` 再对每个像素图层调 `psd_layer_rows`、没有图层时调 `psd_composite_rows`，按对齐画布瓦片行的 256 行条带解码（RLE 行可单独解，条带内 16 行一组并行；ZIP 每通道一个跨条带的 `InflateReader`），组装成 RGBA 行（16 位另给低字节行），经 `RowSink` 直接 `write_pixels` / `write_plane`。合并图的 RGB / 灰度 / 透明度除白底 / 16 位低平面、Bitmap、Indexed 都走同一个组装函数。只有解码时才看得出的坏数据（PackBits 行太短、zlib 数据坏）改在 `import_psd` 里抛 `PsdDecodeError`，错误码和消息不变。`Buffers`（以前的做法）保留给测试和对照。`estimate_psd` 不再计解码缓冲（`test_history_memory.cpp` 的两个期望值跟着改，protocol §Memory refusal 的估算描述同步）。
+- **逐字节相同**（`tests/document/test_psd_stream.cpp`，3 个测试）：同一文件两种方式读入后比较每个图层的瓦片（逐块 SHA-256、`bounds`、空指针）、低平面、画布外像素与框、蒙版、alpha 通道和导入报告。30 个合成文件（8 / 16 位 × raw / RLE / ZIP / ZIP 预测 × PSD / PSB，517 × 301，含出画布、空图层、超出 32768 px、1 × 1 带多余通道；灰度；无图层的 RGB / RGBA / 灰度 + alpha 合并图；Bitmap；带透明索引的 Indexed）全部相同；坏 RLE 行、坏 ZIP 流两种文件两条路径失败消息相同；`tests/fixtures` 的 4 个文件和 psd-tools 语料 309 个（能导入的 273 个）全部相同。变异检验：流式路径的 16 位低字节改一个像素、合并图透明度不四舍五入，30 个合成文件里 12 个报不同。8192² × 8 层与 16 位文件经 Worker 逐层 `layer.read`（0 级整幅）的 SHA-256 main 与本分支相同（`docs/measurements/2026-12-01_psd-stream-layer-reads.txt`）。
+- **测量**（Apple M4 16 GB，同机另有一个 Dopame OS 剖析任务，负载 4.9–8.2；`tools/measure-open.py --vmmap`，main 0391c2c 与本分支交替三轮，`docs/measurements/2026-12-01_psd-stream-ab.txt`；文件由新的 `tools/make-layered-psd.py` 生成）：
+
+| 文件 | 峰值 footprint | `document.open` |
+|---|---|---|
+| 8192² × 8 层 8 位 RLE（1.55 GB） | 5.3 → 1.8 GB | 5016–6400 → 2584–4898 ms |
+| 8192² × 3 层 16 位 RLE（1.15 GB） | 4.5 → 1.6 GB | 2626–4050 → 747–1324 ms |
+| psd-tools 语料 309 个依次打开 | 168 → 138 MB | 合计 659–700 → 674–695 ms（`…-corpus.txt`） |
+
+  打开后的 footprint 以前 1.8–5.4 GB 不定（整块缓冲释放后堆何时还给系统不定），现在就是瓦片（1.86 / 1.12 GB）。时间在这台有负载的机器上波动大，大文件交替测都是本分支快，语料（小文件）没有差别。
+- **火焰图**（`sample` 14 s，全部线程去掉空闲栈，`docs/measurements/2026-12-01_psd-stream-flame-{before,after}.svg`）：以前 `packbits_decode` 47 %、`write_pixels` 拷整块缓冲 27 %、`bzero` 清整块缓冲 6 %、journal 的 `hash_tiles` 10 %；现在 `packbits_decode` 70 %（其中 55 % 是每个 ≤ 128 字节字面段的 `memmove`，含映射文件第一次读的缺页），`write_pixels` 4 %，`hash_tiles` 10 %。**之后的热点是 PackBits 解码本身**。
+- **应用里**（`acdev-o22`，Bun 1.4.5，从工作树 rsync 出的副本运行，先放 main 的 Worker、再换本分支的 Worker 重启会话；两个独立的文件副本 `ui-before-big8.psd` / `ui-after-big8.psd`）：打开 8192² × 8 层文件，标签出现 13 s → 9 s（含经页面上传 1.55 GB），Worker 峰值 footprint 5.0 → 1.8 GB。截图 `docs/measurements/2026-12-01_psd-stream-app-{before,after}.jpg`：同一画面（8 % 缩放、8 个图层、Layer 2 / 3 的缩略图里看得到移出画布的部分），画布区域 1289² 设备像素只有画笔光标处 152 个像素不同（after 时选的是画笔工具），图层缩略图差 ≤ 1。
+- **测试与门**：`editor_tests` 596 → 599 个，全部通过；`bun run check` 8 步通过（PSD 对照地板不变：opened 247、within3 93）。`bun run perf` 24 / 24 通过（负载 0.8–0.9 / 核），`psd document.open 5 layers 2048` 35.7 → 21.9 ms（基线的 0.61，报“faster”）；基线没有更新（机器有负载，留给安静时 `bun run perf --update`）。
+- **没做 / 未验证**：
+  - 图层蒙版（-2 / -3）和 alpha 通道仍解成整块字节（1 字节 / 像素）再建蒙版瓦片；部分在画布外的图层先写进图层大小的临时 `Raster` 再 `scatter_content`，这一层短时间有两份瓦片。
+  - PackBits 解码没有优化（之后的热点）；条带内 RLE 按 16 行一组并行，没有调过组大小。
+  - ZIP 压缩的合并图仍不支持（以前就报错）；ZIP 图层通道的正确性由合成文件和语料覆盖，时间只测了 RLE 大文件。
+  - 16 位大文件只比较了高字节的 `layer.read`；低字节由单元测试的合成文件覆盖。
+
 **里程碑 368：锐利双线性显示、整数缩放时平移对齐设备像素、View ▸ Flip Horizontal**（research photocraft README §4 D10，05 §2.2–2.3；[gpu.md](gpu.md) §7.1，[page.md](page.md) §3.1）：
 
 - **起因**：非整数缩放（133 %、Retina 上的 66.7 %）时 GPU 显示是纯最近邻，1 px 的列在屏幕上交替宽 1、2 或 2、3 个设备像素，平移时这个交替跟着变（闪烁）；旋转视图有锯齿。平移值是浮点，没有任何对齐。没有 Photoshop 的“查看 ▸ 水平翻转”。
