@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { store } from '../../state/store.ts'
 import { commitDialog, hasDialogValues, loadPlace, resetDialog, savePlace, type Place } from '../../state/dialogMemory.ts'
 import { dragSession } from '../widgets/drag.ts'
@@ -64,7 +64,13 @@ export function close(): void {
 }
 
 const frames: object[] = []
-const FIELDS = 'input:not([disabled]):not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea:not([disabled]), select:not([disabled])'
+const FIELDS = [
+  'input:not([disabled]):not([type=hidden]):not([type=checkbox]):not([type=radio])',
+  'textarea:not([disabled])',
+  'select:not([disabled])',
+  '[role=checkbox][tabindex="0"]',
+  '[role=radio][tabindex="0"]',
+].join(', ')
 
 function inText(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
@@ -251,10 +257,35 @@ export function DialogFrame({ id, title, label, buttons, className, body = 'dial
 }
 
 export function Radios<T extends string>({ value, options, onChange }: { value: T; options: readonly { id: T; label: string; disabled?: boolean }[]; onChange: (v: T) => void }) {
+  const enabled = options.filter((o) => !o.disabled)
+  const step = (e: ReactKeyboardEvent<HTMLSpanElement>, dir: -1 | 1) => {
+    const at = enabled.findIndex((o) => o.id === value)
+    const next = enabled[(at + dir + enabled.length) % enabled.length]
+    if (!next) return
+    onChange(next.id)
+    const group = e.currentTarget.parentElement
+    requestAnimationFrame(() => group?.querySelector<HTMLElement>('[role=radio][tabindex="0"]')?.focus())
+  }
   return (
-    <div className="radios">
+    <div className="radios" role="radiogroup">
       {options.map((o) => (
-        <span key={o.id} className={['radio', o.id === value ? 'on' : '', o.disabled ? 'disabled' : ''].join(' ')} onPointerUp={() => !o.disabled && onChange(o.id)}>
+        <span
+          key={o.id}
+          role="radio"
+          aria-checked={o.id === value}
+          aria-disabled={o.disabled || undefined}
+          tabIndex={o.id === value ? 0 : -1}
+          className={['radio', o.id === value ? 'on' : '', o.disabled ? 'disabled' : ''].join(' ')}
+          onPointerUp={() => !o.disabled && onChange(o.id)}
+          onKeyDown={(e) => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return
+            const dir = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0
+            if (dir === 0) return
+            e.preventDefault()
+            e.stopPropagation()
+            step(e, dir)
+          }}
+        >
           <span className="radio-dot" />
           {o.label}
         </span>

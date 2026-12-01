@@ -13,6 +13,7 @@
 
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
+| Edit ▸ Preferences…（⌘K）▸ Interface | Color Theme 四个色块（立即生效）、UI Font Size（Tiny / Small / Medium / Large，重启后生效）、Standard Screen Mode 的画布底色跟随主题 | Interface 是第一页，打开时就在这一页。四个主题色块点下立即换主题（Cancel 换回打开时的主题）；UI Font Size 只做 Small / Medium / Large，立即生效，不用重启，不影响画布缩放。主题和字号写进 `dopame.prefs`；画布周围的 Default 底色和标尺颜色在 OK 后跟随主题（对话框开着时预览的只有界面颜色）。色块、复选框、单选可用 Tab 聚焦（见 page.md §11） | `ui/dialogs/preferences.tsx`；`platform/prefs.ts` `applyAppearance` |
 | Edit ▸ Copy（⌘C）/ Copy Merged（⇧⌘C）/ Cut（⌘X） | 复制选区内容（Copy Merged 取合成） | 页面内的剪贴板，所有打开的文档共用，存直通 RGBA。有选区时取选区边界内的像素，alpha 乘以选区覆盖率；没有选区时取整个图层（Copy Merged 取整个画布的合成）。protocol §5.18 | `actions/clipboard.ts`：`copySelection`、`cutSelection`、`selectedPixels` |
 | Edit ▸ Paste（⌘V） | 贴到新图层 | 在当前图层上面新建图层，放回复制时的位置 | `paste` |
 | Edit ▸ Paste Special ▸ Paste in Place（⇧⌘V）/ Paste Into（⌥⇧⌘V）/ Paste Outside | 原位粘贴；贴入：以选区为图层蒙版、内容居中在选区里；外部粘贴：以反选为蒙版 | 同；贴入 / 外部粘贴把剪贴板矩形移到选区外接矩形的中心，`pixels.paste` 的 `mask`，选区随后取消（可 Reselect）。⌘V 本身仍是原位粘贴（Photoshop 是贴到视图中心） | `paste(kind)` |
@@ -232,6 +233,8 @@
 | 工具栏按钮：按住 / 按下后拖出 | 按住约半秒或按下后拖出按钮，立即弹出这一组的工具列表，在某一行上松开就选中它 | 同（`HOLD_MS` 450 ms；拖出按钮矩形即弹出）；松开时按指针下的行（`data-tool-id`）选工具，所以不依赖指针捕获。右键按钮也弹出列表 | `ui/app/toolbar.tsx` `pressTool` |
 | 工具栏按钮：⌥ 单击 | 在这一组里轮换到下一个工具 | 同，包括没有字母快捷键的工具（单行 / 单列选框等），不弹列表 | `nextInGroup` |
 | 工具记忆 | 每组记住上次用的工具，当前工具、前景 / 背景色、画笔大小、污点修复与移除工具的选项在重新启动后恢复；临时切换（按住空格的抓手）不算 | 同；`groupTool`、`tool`、`fg`、`bg` 以及工具选项 `options`（画笔大小、污点修复的类型与对所有图层取样、移除工具的两项）变化时写进 localStorage `dopame.toolbar.memory`，启动时逐项校验后恢复（`restoreToolMemory`），坏的一项丢掉、其余照用。空格抓手不改 `tool`，所以不会被记住。其余工具选项（硬度、不透明度等）还不跨重载保存 | `platform/toolbarPrefs.ts` `loadToolMemory` / `saveToolMemory`；`ui/app/toolDefs.ts` |
+| 临时工具（按住工具字母） | 按住工具快捷键不放就临时换到那个工具，松开回到原来的工具；轻按一下是永久切换 | 按下时立即换工具；按住 ≥ 300 ms（`SPRING_MS`）或按住期间在画布上按下过鼠标，松开就回到按下前的工具；松开时还在拖动则等拖动结束再回去。按住一个字母时再按另一个，松开后回到最初的工具。窗口失焦（丢了 keyup）时忘掉按住的键，不回退。⇧ 轮换也一样。输入框里的按键、⌘ / ⌃ 组合、对话框开着时不触发。空格抓手仍是原来的做法（不改 `tool`） | `ui/viewport/gestures/spring.ts` `SpringTools`；`ui/app/app.tsx` `shortcut` |
+| ⇧F1 / ⇧F2 | 界面颜色主题变暗 / 变亮一档 | 同，四档 Pro Dark → Medium Gray → Light Gray → Light，两端不再循环；写进首选项，状态栏显示新主题名 | `actions/appearance.ts` `stepInterfaceTheme` |
 | 画笔类笔尖 | Brush Preset 选择器：Size、Hardness、Angle、Roundness；Spacing 在 Brush Settings 面板 | 选择器里一起给出 Spacing；预览按 Worker 画一个印点的方式生成（`tipPixels`）。Spacing 是笔尖短轴的比例，扁笔尖也能画出连续笔画 | `ui/options/brushPicker.tsx`；`ui/viewport/viewport.tsx` |
 | Dodge / Burn / Sponge | Range + Exposure；Sponge 的 Mode + Flow | 用画笔的大小和硬度；Exposure（Sponge 为 Flow）作为笔画强度 | `store.tone`；`Viewport` |
 | Blur / Sharpen / Smudge | Strength 每个工具单独记 | 同（`store.focus`）；Blur 组在 Photoshop 没有默认快捷键（`ui/app/toolDefs.ts`） | — |

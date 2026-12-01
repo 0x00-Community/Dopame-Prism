@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import * as actions from '../../actions/index.ts'
-import { checkerOf, MAX_HISTORY_MIB, savePrefs, type GridColors, type GridSize, type OtherCursor, type PaintingCursor, type Preferences } from '../../platform/prefs.ts'
+import { applyAppearance, checkerOf, MAX_HISTORY_MIB, savePrefs, THEMES, UI_FONTS } from '../../platform/prefs.ts'
+import type { GridColors, GridSize, OtherCursor, PaintingCursor, Preferences, UiFont } from '../../platform/prefs.ts'
 import { store, useApp } from '../../state/store.ts'
 import { Check, Dropdown, NumberField } from '../widgets/widgets.tsx'
 import { DialogFrame, Radios } from './frame.tsx'
@@ -9,9 +10,10 @@ import { formatBytes } from '../../model/memory.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { applyGpuBudget, gpuBudgetFor } from '../app/gpuDevice.ts'
 
-type Page = 'tools' | 'performance' | 'cursors' | 'transparency'
+type Page = 'interface' | 'tools' | 'performance' | 'cursors' | 'transparency'
 
 const PAGES: readonly { id: Page; label: string }[] = [
+  { id: 'interface', label: 'Interface' },
   { id: 'tools', label: 'Tools' },
   { id: 'performance', label: 'Performance' },
   { id: 'cursors', label: 'Cursors' },
@@ -39,18 +41,27 @@ export function PreferencesDialog() {
   const ram = useApp((s) => s.backend?.ram ?? 0)
   const keep = useDialogValues()
   const [draft, setDraft] = keep<Preferences>(saved)
-  const [page, setPage] = useState<Page>('cursors')
-  const set = (patch: Partial<Preferences>) => setDraft({ ...draft, ...patch })
+  const [page, setPage] = useState<Page>('interface')
+  const set = (patch: Partial<Preferences>) => {
+    const next = { ...draft, ...patch }
+    setDraft(next)
+    if (patch.theme !== undefined || patch.uiFont !== undefined) applyAppearance(next)
+  }
+  const cancel = () => {
+    applyAppearance(saved)
+    store.set({ dialog: null })
+  }
   const autoBudget = DocumentSession.automaticHistoryBudget
   const ok = () => {
     savePrefs(draft)
+    applyAppearance(draft)
     store.set({ prefs: draft, dialog: null })
     if (draft.historyStates !== saved.historyStates || draft.historyMemoryMiB !== saved.historyMemoryMiB) void actions.configureHistory(draft.historyStates, draft.historyMemoryMiB)
     if (draft.gpuMemory !== saved.gpuMemory) applyGpuBudget()
     actions.viewport.invalidate()
   }
   return (
-    <DialogFrame title="Preferences" className="prefs-dialog" body="dialog-body prefs-body" buttons={{ ok }}>
+    <DialogFrame title="Preferences" className="prefs-dialog" body="dialog-body prefs-body" buttons={{ ok, cancel }}>
       <div className="prefs-nav" role="tablist" aria-label="Preference pages">
         {PAGES.map((p) => (
           <span key={p.id} role="tab" aria-selected={page === p.id} className={page === p.id ? 'prefs-tab active' : 'prefs-tab'} onPointerDown={() => setPage(p.id)}>
@@ -59,6 +70,44 @@ export function PreferencesDialog() {
         ))}
       </div>
       <div className="prefs-page" role="tabpanel">
+        {page === 'interface' ? (
+          <>
+            <span className="dialog-section">Appearance</span>
+            <div className="prefs-row">
+              <span className="muted">Color Theme:</span>
+              <div className="theme-swatches" role="radiogroup" aria-label="Color Theme">
+                {THEMES.map((t) => (
+                  <span
+                    key={t.id}
+                    role="radio"
+                    tabIndex={0}
+                    aria-checked={draft.theme === t.id}
+                    aria-label={t.label}
+                    title={t.label}
+                    className={draft.theme === t.id ? 'theme-swatch active' : 'theme-swatch'}
+                    style={{ background: t.panel }}
+                    onPointerDown={() => set({ theme: t.id })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') set({ theme: t.id })
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+            <span className="muted prefs-hint">⇧F1 darker, ⇧F2 lighter. The Default pasteboard follows the theme.</span>
+            <span className="dialog-section">Text</span>
+            <div className="prefs-row">
+              <span className="muted">UI Font Size:</span>
+              <Dropdown<UiFont>
+                value={draft.uiFont}
+                options={UI_FONTS.map(([id, label]) => ({ id, label }))}
+                width={120}
+                onChange={(uiFont) => set({ uiFont })}
+              />
+            </div>
+            <span className="muted prefs-hint">Panels, menus and dialogs; the canvas zoom is not affected.</span>
+          </>
+        ) : null}
         {page === 'tools' ? (
           <>
             <span className="dialog-section">Options</span>

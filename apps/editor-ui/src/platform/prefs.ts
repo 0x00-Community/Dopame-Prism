@@ -4,6 +4,8 @@ export type OtherCursor = 'standard' | 'precise'
 export type GridSize = 'none' | 'small' | 'medium' | 'large'
 export type GridColors = 'light' | 'medium' | 'dark'
 export type Pasteboard = 'default' | 'black' | 'darkGray' | 'mediumGray' | 'lightGray' | 'custom'
+export type Theme = 'proDark' | 'medium' | 'lightGray' | 'light'
+export type UiFont = 'small' | 'medium' | 'large'
 
 export interface Preferences {
   readonly paintingCursor: PaintingCursor
@@ -19,6 +21,8 @@ export interface Preferences {
   readonly askMismatch: boolean
   readonly pasteboard: Pasteboard
   readonly pasteboardCustom: readonly [number, number, number]
+  readonly theme: Theme
+  readonly uiFont: UiFont
 }
 
 export const DEFAULT_PREFS: Preferences = {
@@ -35,6 +39,8 @@ export const DEFAULT_PREFS: Preferences = {
   askMismatch: true,
   pasteboard: 'default',
   pasteboardCustom: [40, 40, 40],
+  theme: 'proDark',
+  uiFont: 'small',
 }
 
 const KEY = 'dopame.prefs'
@@ -49,8 +55,70 @@ export const PASTEBOARDS: ReadonlyArray<readonly [Exclude<Pasteboard, 'custom'>,
   ['lightGray', 'Light Gray', [192, 192, 192]],
 ]
 
+export interface RulerColors {
+  readonly ground: string
+  readonly label: string
+  readonly tick: string
+  readonly edge: string
+}
+
+export interface ThemeDef {
+  readonly id: Theme
+  readonly label: string
+  readonly panel: string
+  readonly pasteboard: readonly [number, number, number]
+  readonly ruler: RulerColors
+}
+
+export const THEMES: readonly ThemeDef[] = [
+  {
+    id: 'proDark',
+    label: 'Pro Dark',
+    panel: '#323232',
+    pasteboard: [40, 40, 40],
+    ruler: { ground: '#323232', label: '#9b9b9b', tick: '#7a7a7a', edge: '#1d1d1d' },
+  },
+  {
+    id: 'medium',
+    label: 'Medium Gray',
+    panel: '#535353',
+    pasteboard: [40, 40, 40],
+    ruler: { ground: '#535353', label: '#c0c0c0', tick: '#8c8c8c', edge: '#383838' },
+  },
+  {
+    id: 'lightGray',
+    label: 'Light Gray',
+    panel: '#b8b8b8',
+    pasteboard: [154, 154, 154],
+    ruler: { ground: '#b8b8b8', label: '#3e3e3e', tick: '#6e6e6e', edge: '#8a8a8a' },
+  },
+  {
+    id: 'light',
+    label: 'Light',
+    panel: '#f0f0f0',
+    pasteboard: [214, 214, 214],
+    ruler: { ground: '#f0f0f0', label: '#555555', tick: '#8a8a8a', edge: '#bdbdbd' },
+  },
+]
+
+export function rulerColors(theme: Theme): RulerColors {
+  return (THEMES.find((t) => t.id === theme) ?? THEMES[0]!).ruler
+}
+
+export const UI_FONTS: ReadonlyArray<readonly [UiFont, string]> = [
+  ['small', 'Small'],
+  ['medium', 'Medium'],
+  ['large', 'Large'],
+]
+
+export function stepTheme(theme: Theme, step: -1 | 1): Theme {
+  const i = THEMES.findIndex((t) => t.id === theme)
+  return THEMES[Math.min(THEMES.length - 1, Math.max(0, i + step))]!.id
+}
+
 export function pasteboardOf(p: Preferences): readonly [number, number, number] {
   if (p.pasteboard === 'custom') return p.pasteboardCustom
+  if (p.pasteboard === 'default') return THEMES.find((t) => t.id === p.theme)?.pasteboard ?? PASTEBOARDS[0]![2]
   return PASTEBOARDS.find(([id]) => id === p.pasteboard)?.[2] ?? PASTEBOARDS[0]![2]
 }
 
@@ -85,6 +153,8 @@ export function loadPrefs(): Preferences {
       askMismatch: typeof o.askMismatch === 'boolean' ? o.askMismatch : DEFAULT_PREFS.askMismatch,
       pasteboard: pick(o.pasteboard, ['default', 'black', 'darkGray', 'mediumGray', 'lightGray', 'custom'], DEFAULT_PREFS.pasteboard),
       pasteboardCustom: isRgb(o.pasteboardCustom) ? o.pasteboardCustom : DEFAULT_PREFS.pasteboardCustom,
+      theme: pick(o.theme, ['proDark', 'medium', 'lightGray', 'light'], DEFAULT_PREFS.theme),
+      uiFont: pick(o.uiFont, ['small', 'medium', 'large'], DEFAULT_PREFS.uiFont),
     }
   } catch {
     return DEFAULT_PREFS
@@ -96,6 +166,25 @@ export function savePrefs(p: Preferences): void {
     globalThis.localStorage?.setItem(KEY, JSON.stringify(p))
   } catch {
     return
+  }
+}
+
+export interface AppearanceAttributes {
+  readonly 'data-theme': string | null
+  readonly 'data-ui-font': string | null
+}
+
+export function appearanceAttributes(p: Pick<Preferences, 'theme' | 'uiFont'>): AppearanceAttributes {
+  return { 'data-theme': p.theme === 'proDark' ? null : p.theme, 'data-ui-font': p.uiFont === 'small' ? null : p.uiFont }
+}
+
+export function applyAppearance(p: Pick<Preferences, 'theme' | 'uiFont'>): void {
+  const root = globalThis.document?.documentElement
+  if (!root) return
+  for (const [name, value] of Object.entries(appearanceAttributes(p))) {
+    if (root.getAttribute(name) === value) continue
+    if (value === null) root.removeAttribute(name)
+    else root.setAttribute(name, value)
   }
 }
 

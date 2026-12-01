@@ -1,6 +1,7 @@
 export { viewport, backgroundFill, topLevel } from './internal.ts'
 export { guardLayer, commitStroke, commitPatternStroke } from './guard.ts'
 export type { LayerGuard, StrokeCommit } from './guard.ts'
+export { setPreferences, stepInterfaceTheme } from './appearance.ts'
 export { fit, fillScreen, zoomAt, actualPixels, panBy, zoomTo, setRotation, resetRotation, matchViews, flipView, setPan } from './view.ts'
 export { displayFactory, setDisplayFactory } from '../session/displayFactory.ts'
 export { newDocument, duplicateDocument, nextUntitled, closeDocument, closeAll, closeOthers, editSmartContents, saveDocument, answerSaveChanges, setFileInfo } from './documents.ts'

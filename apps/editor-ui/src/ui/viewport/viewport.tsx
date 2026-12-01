@@ -30,6 +30,7 @@ import { StartScreen } from './startScreen.tsx'
 import { ZoomField } from './zoomField.tsx'
 import { DocTabs } from './docTabs.tsx'
 import { useRenderLoop } from './renderLoop.ts'
+import { springTools } from './gestures/spring.ts'
 import { begin } from './gestures/index.ts'
 import { guideAt } from '../../actions/guides.ts'
 import type { DocumentSession } from '../../session/session.ts'
@@ -121,6 +122,7 @@ export function Viewport() {
       try {
         canvas.setPointerCapture(e.pointerId)
       } catch {}
+      springTools.gestureStart()
       gesture.current = begin({ e, d, canvas, spaceDown, guide, lastDown, meter })
     }
     const move = (e: PointerEvent) => {
@@ -143,6 +145,7 @@ export function Viewport() {
       gesture.current = null
       g?.up(e)
       clearHud()
+      springTools.gestureEnd()
     }
     const leave = () => {
       cursor.current = null

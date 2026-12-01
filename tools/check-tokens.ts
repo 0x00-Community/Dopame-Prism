@@ -14,13 +14,25 @@ const TEXT_MINIMUMS: readonly { readonly token: string; readonly min: number; re
   { token: 'text-on-accent', min: 4.0, on: ['accent'] },
 ]
 
-function rootTokens(css: string): { readonly tokens: Map<string, string>; readonly start: number; readonly end: number } {
-  const start = css.indexOf(':root {')
-  const end = css.indexOf('}', start)
-  if (start < 0 || end < 0) throw new Error(`${CSS}: no :root block`)
-  const tokens = new Map<string, string>()
-  for (const m of css.slice(start, end).matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) tokens.set(m[1]!, m[2]!.trim())
-  return { tokens, start, end }
+interface Block {
+  readonly name: string
+  readonly tokens: Map<string, string>
+  readonly first: number
+  readonly last: number
+}
+
+function tokenBlocks(css: string): readonly Block[] {
+  const blocks: Block[] = []
+  for (const m of css.matchAll(/^:root(?:\[data-(theme|ui-font)='([a-zA-Z]+)'\])? \{$/gm)) {
+    const start = m.index
+    const end = css.indexOf('}', start)
+    const tokens = new Map<string, string>()
+    for (const t of css.slice(start, end).matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) tokens.set(t[1]!, t[2]!.trim())
+    const name = m[1] ? `${m[1]} ${m[2]}` : 'root'
+    blocks.push({ name, tokens, first: css.slice(0, start).split('\n').length, last: css.slice(0, end).split('\n').length })
+  }
+  if (blocks[0]?.name !== 'root') throw new Error(`${CSS}: the first token block must be :root`)
+  return blocks
 }
 
 function hexRgb(value: string): readonly [number, number, number] {
@@ -46,33 +58,40 @@ export function contrast(a: string, b: string): number {
 }
 
 const css = readFileSync(CSS, 'utf8')
-const { tokens, start, end } = rootTokens(css)
+const blocks = tokenBlocks(css)
+const root = blocks[0]!
 const failures: string[] = []
 const lines: string[] = []
+const themes = [root, ...blocks.filter((b) => b.name.startsWith('theme '))]
 
-for (const rule of TEXT_MINIMUMS) {
-  const fg = tokens.get(rule.token)
-  if (!fg) {
-    failures.push(`--${rule.token} is not defined in :root`)
-    continue
-  }
-  for (const bgName of rule.on) {
-    const bg = tokens.get(bgName)
-    if (!bg) {
-      failures.push(`--${bgName} is not defined in :root`)
+for (const block of blocks.slice(1)) {
+  for (const name of block.tokens.keys()) if (!root.tokens.has(name)) failures.push(`${block.name}: --${name} is not defined in :root`)
+}
+
+for (const theme of themes) {
+  const tokens = new Map([...root.tokens, ...theme.tokens])
+  for (const rule of TEXT_MINIMUMS) {
+    const fg = tokens.get(rule.token)
+    if (!fg) {
+      failures.push(`--${rule.token} is not defined in :root`)
       continue
     }
-    const ratio = contrast(fg, bg)
-    lines.push(`  --${rule.token} on --${bgName}: ${ratio.toFixed(2)} (min ${rule.min.toFixed(1)})`)
-    if (ratio < rule.min) failures.push(`--${rule.token} ${fg} on --${bgName} ${bg}: contrast ${ratio.toFixed(2)} < ${rule.min.toFixed(1)}`)
+    for (const bgName of rule.on) {
+      const bg = tokens.get(bgName)
+      if (!bg) {
+        failures.push(`--${bgName} is not defined in :root`)
+        continue
+      }
+      const ratio = contrast(fg, bg)
+      lines.push(`  ${theme.name}: --${rule.token} on --${bgName}: ${ratio.toFixed(2)} (min ${rule.min.toFixed(1)})`)
+      if (ratio < rule.min) failures.push(`${theme.name}: --${rule.token} ${fg} on --${bgName} ${bg}: contrast ${ratio.toFixed(2)} < ${rule.min.toFixed(1)}`)
+    }
   }
 }
 
-const firstRootLine = css.slice(0, start).split('\n').length
-const lastRootLine = css.slice(0, end).split('\n').length
 css.split('\n').forEach((row, i) => {
-  if (i + 1 >= firstRootLine && i + 1 <= lastRootLine) return
-  if (/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|:\s*(white|black)\s*;/i.test(row)) failures.push(`app.css:${i + 1}: raw colour outside :root: ${row.trim()}`)
+  if (blocks.some((b) => i + 1 >= b.first && i + 1 <= b.last)) return
+  if (/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|:\s*(white|black)\s*;/i.test(row)) failures.push(`app.css:${i + 1}: raw colour outside the token blocks: ${row.trim()}`)
 })
 
 if (process.argv.includes('--verbose')) console.log(lines.join('\n'))
@@ -80,4 +99,7 @@ if (failures.length) {
   console.error(`token check: ${failures.length} problem(s)\n${failures.map((f) => `  ${f}`).join('\n')}`)
   process.exit(1)
 }
-console.log(`token check: ok, ${tokens.size} tokens, ${lines.length} text/background pairs meet their contrast minimum, no raw colours outside :root`)
+console.log(
+  `token check: ok, ${root.tokens.size} tokens, ${themes.length} themes, ${lines.length} text/background pairs meet their contrast minimum, ` +
+    'no raw colours outside the token blocks',
+)

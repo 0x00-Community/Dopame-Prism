@@ -14,7 +14,7 @@ import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.t
 import { restoreToolMemory } from './toolDefs.ts'
 import { menuShortcut } from './menus.ts'
 import { loadShortcutOverrides } from './shortcuts.ts'
-import { loadPrefs } from '../../platform/prefs.ts'
+import { applyAppearance, loadPrefs } from '../../platform/prefs.ts'
 import { deleteSelectedGuide } from '../../actions/guides.ts'
 import { cancelDialog } from '../dialogs/index.tsx'
 import { loadGradientPresets } from '../../state/presets/gradientPresets.ts'
@@ -23,6 +23,7 @@ import { loadBrushTips } from '../../state/presets/brushTips.ts'
 import { loadMacros } from '../../actions/macros.ts'
 import { ColorPanel, LayersPanel, PropertiesPanel } from '../panels/index.tsx'
 import { Viewport } from '../viewport/viewport.tsx'
+import { springTools } from '../viewport/gestures/spring.ts'
 import { DIALOGS } from '../dialogs/registry.tsx'
 import { ColorPickerDialog } from '../dialogs/colorPicker.tsx'
 import { CanvasMenu } from './canvasMenu.tsx'
@@ -35,6 +36,7 @@ async function boot(): Promise<void> {
   loadBrushTips()
   loadBrushPresets()
   store.set({ userShapes: loadUserShapes(), shortcuts: loadShortcutOverrides(), prefs: loadPrefs() })
+  applyAppearance(store.state.prefs)
   restoreWorkspace()
   restoreToolMemory()
   DocumentSession.historyLimit = store.state.prefs.historyStates
@@ -169,6 +171,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyL') return simulateDeviceLoss(), true
   if (e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyP' && store.doc) return void store.doc.display.checkPrefix?.().then((r) => console.log(`[prefix] ${JSON.stringify(r)}`)), true
   if (e.metaKey && e.altKey && !e.shiftKey && e.code === 'KeyE') return actions.stampSelected(), true
+  if (e.shiftKey && !mod && !e.altKey && (e.code === 'F1' || e.code === 'F2')) return actions.stepInterfaceTheme(e.code === 'F1' ? -1 : 1), true
   const command = menuShortcut(e)
   if (command) {
     if (!command.disabled) command.run?.()
@@ -186,7 +189,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (key === 'tab' && !mod && onCanvas()) return store.set((s) => ({ panelsHidden: !s.panelsHidden })), true
   if (key === 'escape' && store.state.screenMode === 'full' && !store.state.dialog) return store.set({ screenMode: 'standard' }), true
   const picked = /^[a-z]$/.test(key) ? toolForKey(key, e.shiftKey) : null
-  if (picked) return chooseTool(picked), true
+  if (picked) return springTools.press(e.code, store.state.tool, picked), chooseTool(picked), true
   if (key === 'x') return actions.swapColors(), true
   if (key === 'q' && store.doc) return actions.toggleQuickMask(), true
   if (key === 'd') return actions.resetColors(), true
@@ -238,8 +241,16 @@ export function App() {
       if (store.state.dialog && e.key !== 'Escape') return
       if (shortcut(e)) e.preventDefault()
     }
+    const release = (e: KeyboardEvent) => springTools.release(e.code)
+    const blur = () => springTools.reset()
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    window.addEventListener('keyup', release)
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('keyup', release)
+      window.removeEventListener('blur', blur)
+    }
   }, [])
   return (
     <div

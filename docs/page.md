@@ -237,7 +237,9 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 
 ## 10. 界面样式：设计令牌（`styles/app.css` `:root`）
 
-**规则：控件只用令牌，不写原始颜色或像素常量。** 颜色、间距、控件高度和圆角都来自 `:root`；`tools/check-tokens.ts`（`bun run check:tokens`）拒绝 `:root` 之外的十六进制、`rgb()` / `hsl()` 和 `white` / `black`，并检查文字令牌对各背景的 WCAG 对比度（`--text` / `--text-strong` / `--icon` ≥ 4.0，`--text-soft` / `--text-dim` ≥ 2.5，`--text-faint` ≥ 2.0，`--text-on-accent` 对 `--accent` ≥ 4.0）。画布叠加层（`ui/overlays/`）和画在 `<canvas>` 上的图（直方图、曲线、导航器）的颜色仍是 TSX 里的具名常量。
+**规则：控件只用令牌，不写原始颜色或像素常量。** 颜色、间距、控件高度和圆角都来自 `:root`；`tools/check-tokens.ts`（`bun run check:tokens`）拒绝令牌块（`:root` 和 §11 的主题、字号块）之外的十六进制、`rgb()` / `hsl()` 和 `white` / `black`，并对每套主题（`:root` 叠上该主题块）检查文字令牌对各背景的 WCAG 对比度（`--text` / `--text-strong` / `--icon` ≥ 4.0，`--text-soft` / `--text-dim` ≥ 2.5，`--text-faint` ≥ 2.0，`--text-on-accent` 对 `--accent` ≥ 4.0）。画布叠加层（`ui/overlays/`）和画在 `<canvas>` 上的图（直方图、曲线、导航器）的颜色仍是 TSX 里的具名常量。
+
+下表的值是默认主题 Pro Dark（`:root`）；另外三套主题的值见 §11.1。
 
 | 令牌 | 值 | 用途 |
 |---|---|---|
@@ -268,9 +270,64 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | `--s1`…`--s7` | 2 / 4 / 6 / 8 / 12 / 16 / 24 px | 间距（`gap`、`padding`、`margin`）；面板内边距 `--s4`，对话框内边距 `--s6` |
 | `--control-h` / `--row-h` | 22 / 24 px | 控件高度 / 文字列表行高度 |
 | `--r-sm` / `--r` / `--r-lg` | 2 / 4 / 8 px | 圆角：小标记 / 控件、菜单、弹出层 / 卡片 |
+| `--font-xs` … `--font-2xl` | 10 / 11 / 12 / 13 / 14 / 15 / 16 px | 字号（Small 档；`--font` 是正文）。8、9 px 的小标记和 18 px 以上的标题不随界面字号变 |
 
 例外：1 px 的细线和间隙、`50%` 圆形、图标与色块的固有尺寸、按其他控件宽度算出的对齐缩进（如 `126px`）和居中用的负外边距是几何量，不算间距。新增颜色先找语义相同的令牌；确实没有时在 `:root` 加一个有语义名的令牌并补进上表，不要加只表示某个灰度的名字。
 
 **标签列：** `.rows` 和 `.dialog-body.adjust` 是两列网格，标签列 `minmax(min-content, var(--label-cap))`：按本组最长标签定宽，最多 `--label-cap`（160 px），留出控件的位置。所有 `.field-label`（对话框、面板、选项栏）单行、不收缩、最宽 `--label-cap`，放不下时以省略号结尾；`Field` 和 `PopSlider` 用 `useTruncated`（`ui/widgets/widgets.tsx`）检测截断，截断时加 `.clipped`（只有它带 `text-overflow: ellipsis`）并把完整标签放进 `title`（可擦洗的标签在下一行接着擦洗提示）。省略号不直接写在 `.field-label` 上：运行时把宽度取整，带小数宽度的短标签（“Fill:”、“∠”）会被误画成 “F…”；`.clipped` 切换时标签文字换一个带 key 的 `<span>`，因为运行时不会因 `text-overflow` 变化重排已有的文字。
 
 **菜单不出窗口：** 菜单栏的菜单和子菜单、右键菜单（`PopupMenu`）和下拉列表都用 `ui/widgets/popover.tsx` 的 `placePopup` 定位（`position: fixed`，放不下就翻转并贴边，留 4 px 边距）。菜单栏的菜单留在菜单栏下方（`keepAnchor`），最高为标题下方到窗口底的空间；子菜单向右展开，放不下翻到左边，向上平移到窗口内；其余弹出层最高为窗口高减边距。超出时在内部滚动，`useScrollCues` 在还能向上 / 向下滚动的一端显示 `.scroll-cue`：一条从 `--surface` 渐隐的带和一个小箭头（运行时的 `position: sticky` 不生效，所以箭头是按 `scrollTop` 摆放的绝对定位元素）。
+
+## 11. 界面主题、字号、临时工具、选项栏溢出、键盘（M372）
+
+### 11.1 四档界面亮度
+
+Photoshop 的 Interface ▸ Color Theme 四档（photocraft 研究 01 §P2-2）。`platform/prefs.ts` 的 `THEMES` 列出 `proDark`（默认，即原来的一套深灰）、`medium`、`lightGray`、`light`；首选项 `theme` 存在 `dopame.prefs`。`applyAppearance` 给 `<html>` 设 `data-theme`（默认主题不设属性），`styles/app.css` 里每套非默认主题一个 `:root[data-theme='…']` 块，只覆盖颜色令牌（浅色两套另外把 `--tint*` 换成黑色叠加、阴影变淡、`color-scheme: light`）。控件只用令牌，所以换主题只是改一个属性；所有主题都要过 `check-tokens` 的对比度（4 套 × 44 对，全部通过）。
+
+| 令牌 | Pro Dark | Medium Gray | Light Gray | Light |
+|---|---|---|---|---|
+| `--panel` | `#323232` | `#535353` | `#b8b8b8` | `#f0f0f0` |
+| `--chrome` / `--tab-strip` | `#2b2b2b` / `#2a2a2a` | `#464646` / `#424242` | `#a9a9a9` / `#a4a4a4` | `#e3e3e3` / `#e0e0e0` |
+| `--field` | `#222222` | `#454545` | `#d4d4d4` | `#ffffff` |
+| `--row-selected` | `#4b4b4b` | `#696969` | `#9e9e9e` | `#cfcfcf` |
+| `--text` / `--text-dim` / `--text-faint` | `#d6d6d6` / `#9b9b9b` / `#707070` | `#ebebeb` / `#c0c0c0` / `#9c9c9c` | `#141414` / `#3e3e3e` / `#5a5a5a` | `#1e1e1e` / `#555555` / `#767676` |
+| `--canvas`（画布周围的 Default 底色） | `#282828` | `#282828` | `#9a9a9a` | `#d6d6d6` |
+
+来源：四个面板色和 Medium Gray 的画布底色 `#282828` 取自研究 01（PhotoCraft 对 PS 2026 的实测）；其余令牌（字段、选中行、文字层级、浅色主题的画布底色）是按同样的明暗关系推出来的，没有对照 PS 实测，只保证对比度。
+
+- **画布底色**：首选项里的 pasteboard 为 Default 时 `pasteboardOf` 取当前主题的底色（PS 同样），选了 Black / Dark Gray / Custom 等则不随主题变。
+- **标尺**：标尺是 `<canvas>`，颜色来自 `THEMES[].ruler`（`rulerColors`），主题变了按新颜色重画一次。
+- **快捷键**：⇧F1 变暗、⇧F2 变亮（`actions/appearance.ts` `stepInterfaceTheme`），两端不循环。
+- **首选项**：Edit ▸ Preferences ▸ Interface 的四个色块点下立即换主题（不等 OK），Cancel 换回；画布底色和标尺在 OK 后才跟上，因为它们读的是 store 里的首选项。
+
+### 11.2 界面字号
+
+`uiFont`：`small`（默认）/ `medium` / `large`，`data-ui-font` 属性上的 `:root[data-ui-font='…']` 块把 `--font-xs` … `--font-2xl` 各加 1 / 2 px（正文 12 → 13 → 14 px）。CSS 里 10–16 px 的字号都改成了这些令牌，`body` 的字号是 `var(--font)`。控件高度（`--control-h` 22 px）不变，Large 的 14 px 正文仍放得下；随字号变宽的只有文字，定宽的控件（下拉框、数字框）不变，`PopSlider` 的数值框宽度改为 `3.2em`，跟着字号变。画布、画布上的叠加层和标尺不受影响。PS 的 UI Font Size 要重启才生效，这里立即生效。
+
+### 11.3 临时工具（spring-loaded tools）
+
+`ui/viewport/gestures/spring.ts` 的 `SpringTools`（单元测试 `spring.test.ts`）：
+
+- `press(code, current, next)`：`shortcut` 里按工具字母选中工具之前调用，记下按下前的工具和时刻；按住同一个键的重复 keydown 被 `shortcut` 过滤掉。按住一个键时再按另一个工具键，仍记最初的工具。
+- `release(code)`：`App` 的 `keyup`。按住 ≥ `SPRING_MS`（300 ms）或按住期间画布上开始过手势（`gestureStart`），就回到原来的工具；否则什么也不做（轻按是永久切换）。
+- `gestureStart` / `gestureEnd`：视口的 pointerdown / pointerup。松键时如果还在拖，回退推迟到 `gestureEnd`，拖动中途不换工具。
+- `reset`：窗口 `blur`，丢掉按住的键（不回退），免得漏掉的 keyup 让下一次按键回到很早以前的工具。
+
+回退用 `actions.setTool`，不改工具组记忆以外的东西（临时工具所在组记住临时工具，同 PS）。空格抓手仍是 `viewport.tsx` 的 `spaceDown`（只覆盖手势，不改 `tool`），⌘ / ⌃ 组合、输入框和对话框里的按键都不经过这里。
+
+### 11.4 选项栏溢出
+
+选项栏仍是一行横向滚动（滚动条隐藏），外面包一层 `OverflowStrip`（`ui/options/overflow.tsx`）：右边还有内容时在右端显示 »，左边被滚走时在左端显示 «；点一下滚动 3/4 个宽度；竖向滚轮在选项栏上变成横向滚动；Tab 聚焦到看不见的控件时把它滚进来。检测用 `scrollLeft + clientWidth < scrollWidth`，在 `OptionsBody` 每次渲染后（`onLayout`）、下一帧、滚动时和 `ResizeObserver` 回调时各算一次——运行时在 layout effect 里给出的还是旧的 `scrollWidth`，所以要补一帧再算。这是可见的滚动提示，不是把放不下的控件收进 » 菜单（研究 01 §P2-7 的做法）：那需要把同一组控件渲染两份。
+
+### 11.5 键盘可达
+
+- `Check`：`role="checkbox"`、`aria-checked`、`tabIndex`（禁用时 -1），空格切换。
+- `Radios`：`role="radiogroup"` / `role="radio"`，选中项 `tabIndex=0`、其余 -1（roving），↑↓←→ 换选中项并把焦点跟过去。
+- `DialogFrame` 的 Tab 循环（`FIELDS`）包括这两种控件；`:focus-visible` 画 1 px `--accent` 焦点环（运行时支持 `:focus-visible`，鼠标点击不出环）。
+- 首选项里的主题色块是 `role="radio"`，Enter / 空格选中。
+- 没做：`Dropdown` / `PopupMenu` 的键盘、菜单栏 F10、对话框开着时画布可导航（研究 01 §P2-4 其余部分、§P2-5）。
+
+### 11.6 代价
+
+换主题或字号只改 `<html>` 的一个属性，运行时重算全部样式和布局。在 `acdev-o22`（`acdev-o22-latest`）、Apple M4、Bun 1.4.5、1440 × 900 窗口、一个 1920 × 1080 文档、页面 265 个元素时，改属性后强制读布局（`getBoundingClientRect` + `offsetWidth`）的同步耗时：换主题 4.8–9.7 ms（12 次，中位约 6.9 ms），换字号 5.4–6.6 ms（8 次）；改完后两帧的总时间 31–35.5 ms，与不改时（32–34 ms，即两个 60 Hz 帧）相同，没有掉帧。每帧没有新的工作：渲染循环里只多了 `pasteboardOf` 在 4 项里查主题；标尺只在主题变化时重画；临时工具只在按键和指针按下 / 抬起时动。
+

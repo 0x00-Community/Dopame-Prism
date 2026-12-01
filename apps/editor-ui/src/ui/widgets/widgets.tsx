@@ -804,7 +804,20 @@ export function ImageCanvas({ width, height, data, className }: { width: number;
 
 export function Check({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange?: (v: boolean) => void; disabled?: boolean }) {
   return (
-    <span className={disabled ? 'check disabled' : 'check'} onPointerUp={() => !disabled && onChange?.(!checked)}>
+    <span
+      className={disabled ? 'check disabled' : 'check'}
+      role="checkbox"
+      aria-checked={checked}
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? -1 : 0}
+      onPointerUp={() => !disabled && onChange?.(!checked)}
+      onKeyDown={(e) => {
+        if (e.key !== ' ' || e.metaKey || e.ctrlKey || e.altKey) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (!disabled) onChange?.(!checked)
+      }}
+    >
       <span className={checked ? 'check-box on' : 'check-box'}>{checked ? '✓' : ''}</span>
       <span>{label}</span>
     </span>

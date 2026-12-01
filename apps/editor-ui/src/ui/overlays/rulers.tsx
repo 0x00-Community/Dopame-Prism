@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { viewport } from '../../actions/index.ts'
 import { rulerSteps } from '../../actions/guides.ts'
-import { useDoc } from '../../state/store.ts'
+import { useApp, useDoc } from '../../state/store.ts'
+import { rulerColors, type RulerColors } from '../../platform/prefs.ts'
 import { dragSession } from '../widgets/drag.ts'
 import { trackGuide } from '../viewport/gestures/guide.ts'
 
@@ -19,7 +20,15 @@ function labelWidth(ctx: CanvasRenderingContext2D, label: string): number {
   return w
 }
 
-function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: number, zoom: number, pan: number, mirror: number | null): void {
+function draw(
+  canvas: HTMLCanvasElement | null,
+  horizontal: boolean,
+  length: number,
+  zoom: number,
+  pan: number,
+  mirror: number | null,
+  colors: RulerColors,
+): void {
   if (!canvas) return
   const dpr = viewport.dpr
   const w = Math.max(1, Math.round((horizontal ? length : RULER) * dpr))
@@ -29,10 +38,10 @@ function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: num
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  ctx.fillStyle = '#323232'
+  ctx.fillStyle = colors.ground
   ctx.fillRect(0, 0, horizontal ? length : RULER, horizontal ? RULER : length)
-  ctx.fillStyle = '#9b9b9b'
-  ctx.strokeStyle = '#7a7a7a'
+  ctx.fillStyle = colors.label
+  ctx.strokeStyle = colors.tick
   ctx.lineWidth = 1
   ctx.font = '9px -apple-system, system-ui, sans-serif'
   const { major: step, minor } = rulerSteps(zoom)
@@ -66,13 +75,14 @@ function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: num
     }
   }
   ctx.stroke()
-  ctx.fillStyle = '#1d1d1d'
+  ctx.fillStyle = colors.edge
   if (horizontal) ctx.fillRect(0, RULER - 1, length, 1)
   else ctx.fillRect(RULER - 1, 0, 1, length)
 }
 
 export function Rulers({ point }: { point: { x: number; y: number } | null }) {
   const doc = useDoc()
+  const theme = useApp((s) => s.prefs.theme)
   const top = useRef<HTMLCanvasElement>(null)
   const left = useRef<HTMLCanvasElement>(null)
   const drawn = useRef({ top: '', left: '' })
@@ -81,14 +91,14 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
     const { zoom, panX, panY } = doc.view
     const dpr = viewport.dpr
     const mirror = doc.view.flip ? Math.round(viewport.width * dpr) / dpr : null
-    const keyTop = `${viewport.width}|${zoom}|${panX}|${dpr}|${mirror}`
-    const keyLeft = `${viewport.height}|${zoom}|${panY}|${dpr}`
+    const keyTop = `${viewport.width}|${zoom}|${panX}|${dpr}|${mirror}|${theme}`
+    const keyLeft = `${viewport.height}|${zoom}|${panY}|${dpr}|${theme}`
     if (drawn.current.top !== keyTop || top.current?.width === 0) {
-      draw(top.current, true, viewport.width, zoom, panX, mirror)
+      draw(top.current, true, viewport.width, zoom, panX, mirror, rulerColors(theme))
       drawn.current.top = keyTop
     }
     if (drawn.current.left !== keyLeft || left.current?.width === 0) {
-      draw(left.current, false, viewport.height, zoom, panY, null)
+      draw(left.current, false, viewport.height, zoom, panY, null, rulerColors(theme))
       drawn.current.left = keyLeft
     }
   })

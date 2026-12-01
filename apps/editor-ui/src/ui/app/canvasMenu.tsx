@@ -1,6 +1,6 @@
 import * as actions from '../../actions/index.ts'
 import { placeGuide, selectGuide } from '../../actions/guides.ts'
-import { PASTEBOARDS, pasteboardOf, savePrefs, type Preferences } from '../../platform/prefs.ts'
+import { PASTEBOARDS, pasteboardOf, type Preferences } from '../../platform/prefs.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store, useApp, useDoc, type AppState, type CanvasMenuTarget, type ToolId } from '../../state/store.ts'
 import { BrushPickerPopover } from '../options/brushPicker.tsx'
@@ -22,10 +22,7 @@ function fromMenu(path: string, patch: Partial<PopupItem> = {}): PopupItem {
 }
 
 function setPrefs(patch: Partial<Preferences>): void {
-  const next = { ...store.state.prefs, ...patch }
-  store.set({ prefs: next })
-  savePrefs(next)
-  actions.viewport.invalidate()
+  actions.setPreferences(patch)
 }
 
 function transformRows(s: AppState): MenuEntry[] {

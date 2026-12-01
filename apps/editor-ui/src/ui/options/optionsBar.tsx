@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { GRADIENT_KINDS, gradientSwatch, twoStop } from '../../model/gradient.ts'
 import { resetToolSettings, store, useApp, useDoc, type ColorReplaceSettings } from '../../state/store.ts'
@@ -32,6 +32,7 @@ import { WARP_STYLES, type WarpStyle } from '../../model/geometry/warp.ts'
 import { isBrushTool } from '../viewport/gestures/paint.ts'
 import { floatingPanels } from '../../state/panels.ts'
 import { ShapeStyleControls, useShapeTarget } from '../widgets/shapeStyle.tsx'
+import { OverflowStrip } from './overflow.tsx'
 
 const STYLE_SIZES = { normal: {}, ratio: { styleW: 1, styleH: 1 }, size: { styleW: 64, styleH: 64 } } as const
 
@@ -76,6 +77,13 @@ function PressureToggle({ icon, on, label, onChange }: { icon: 'pressureOpacity'
 }
 
 export function OptionsBar() {
+  return (
+    <OverflowStrip>{(measure) => <OptionsBody onLayout={measure} />}</OverflowStrip>
+  )
+}
+
+function OptionsBody({ onLayout }: { onLayout: () => void }) {
+  useLayoutEffect(onLayout)
   const tool = useApp((s) => s.tool)
   const brush = useApp((s) => (s.tool === 'eraser' || s.tool === 'backgroundEraser' ? s.eraser : s.brush))
   const bge = useApp((s) => s.bgEraser)
