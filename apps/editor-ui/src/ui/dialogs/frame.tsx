@@ -70,6 +70,7 @@ const FIELDS = [
   'select:not([disabled])',
   '[role=checkbox][tabindex="0"]',
   '[role=radio][tabindex="0"]',
+  '[role=combobox][tabindex="0"]',
 ].join(', ')
 
 function inText(target: EventTarget | null): boolean {

@@ -2745,6 +2745,37 @@ button.small {
   outline-offset: 1px;
 }
 
+.dropdown-button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.menu-title:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.menu-list:focus,
+.menu-item:focus,
+.popup-rows:focus,
+.menu-title:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.menu-item.active:not(.disabled),
+.dropdown-item.active {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.menu-item.active:not(.disabled) .menu-keys {
+  color: var(--text-on-accent);
+}
+
+.menu-item.disabled.active {
+  background: var(--row-hover);
+}
+
 .theme-swatch.active {
   outline: 2px solid var(--accent);
   outline-offset: 1px;

@@ -13,6 +13,8 @@ import { applyGpuBudget, installGpu, simulateDeviceLoss } from './gpuDevice.ts'
 import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
 import { restoreToolMemory } from './toolDefs.ts'
 import { menuShortcut } from './menus.ts'
+import { focusMenuBar } from './menuBar.tsx'
+import { isMenuBarKey } from '../widgets/menuKeys.ts'
 import { loadShortcutOverrides } from './shortcuts.ts'
 import { applyAppearance, loadPrefs } from '../../platform/prefs.ts'
 import { deleteSelectedGuide } from '../../actions/guides.ts'
@@ -172,6 +174,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyP' && store.doc) return void store.doc.display.checkPrefix?.().then((r) => console.log(`[prefix] ${JSON.stringify(r)}`)), true
   if (e.metaKey && e.altKey && !e.shiftKey && e.code === 'KeyE') return actions.stampSelected(), true
   if (e.shiftKey && !mod && !e.altKey && (e.code === 'F1' || e.code === 'F2')) return actions.stepInterfaceTheme(e.code === 'F1' ? -1 : 1), true
+  if (isMenuBarKey(e)) return focusMenuBar(), true
   const command = menuShortcut(e)
   if (command) {
     if (!command.disabled) command.run?.()
