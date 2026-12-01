@@ -34,6 +34,7 @@ if(EDITOR_SANITIZE)
 endif()
 
 file(GLOB EDITOR_LCMS2_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lcms2/src/*.c)
+list(FILTER EDITOR_LCMS2_SOURCES EXCLUDE REGEX "/\\._[^/]*$")
 add_library(editor_lcms2 STATIC ${EDITOR_LCMS2_SOURCES})
 target_include_directories(editor_lcms2 SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lcms2/include)
 target_include_directories(editor_lcms2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lcms2/src)
