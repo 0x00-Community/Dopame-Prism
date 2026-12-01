@@ -1,10 +1,10 @@
-import { applyViewRotation, docToScreen, isRotated, sharpSampling, unrotateScreen } from '../../model/viewXf.ts'
+import { applyViewRotation, docToScreen, isRotated, isTransformed, sharpSampling, unrotateScreen, viewRotationMatrix } from '../../model/viewXf.ts'
 import { type ColorProfileInfo, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
 import { perf } from '../../platform/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../../model/display.ts'
 import type { Rect, StrokeStyle } from '../../model/types.ts'
 import { pageBytes } from '../../model/tileReply.ts'
-import { invert, type Affine } from '../../model/geometry/affine.ts'
+import { apply, invert, type Affine } from '../../model/geometry/affine.ts'
 import { boxesArea, boxOf, mergeBoxes, rectCorners, type Box } from './damage.ts'
 import { upscale } from './upscale.ts'
 
@@ -18,7 +18,8 @@ const BACKGROUND = '#282828'
 const SHARP_MAX = 4
 const MAX_BOXES = 8
 const FULL_SHARE = 0.5
-const MAX_PARTIAL = 48
+const MAX_PARTIAL = 120
+const PARTIAL_SHARE = 0.25
 
 interface Tile {
   readonly canvas: HTMLCanvasElement
@@ -78,6 +79,7 @@ export class CpuDisplay implements DisplayBackend {
   #marksKey = ''
   #full = true
   #partials = 0
+  #partialArea = 0
   #damage: Rect[] = []
   #strokeShown = 0
   #settle: Array<() => void> = []
@@ -275,7 +277,8 @@ export class CpuDisplay implements DisplayBackend {
     if (!own || this.#full || key !== this.#key || (!octx && (marks !== this.#marksKey || boxes.length > 0))) {
       painted = w * h
     } else if (boxes.length > 0) {
-      painted = boxesArea(boxes) > FULL_SHARE * w * h || this.#partials >= MAX_PARTIAL ? w * h : boxesArea(boxes)
+      const area = boxesArea(boxes)
+      painted = area > FULL_SHARE * w * h || this.#partials >= MAX_PARTIAL || this.#partialArea + area > PARTIAL_SHARE * w * h ? w * h : area
     }
     if (painted === w * h) {
       this.#paint(ctx, view, null)
@@ -284,11 +287,13 @@ export class CpuDisplay implements DisplayBackend {
       this.#key = key
       this.#full = false
       this.#partials = 0
+      this.#partialArea = 0
       if (!octx) this.#marksKey = marks
       else if (!own) this.#marksKey = ''
     } else if (painted > 0) {
       for (const box of boxes) this.#paint(ctx, view, box)
       this.#partials++
+      this.#partialArea += painted
     }
     if (octx && marks !== this.#marksKey) {
       this.#drawOverlay(octx, view, w, h, marks)
@@ -394,31 +399,69 @@ export class CpuDisplay implements DisplayBackend {
     return sel || cursor || line ? [viewKey, sel, cursor, line].join('/') : ''
   }
 
-  #drawMarks(ctx: CanvasRenderingContext2D, view: ViewState, w: number, h: number): void {
+  #drawMarks(ctx: CanvasRenderingContext2D, view: ViewState, w: number, h: number, ox = 0, oy = 0): void {
     ctx.save()
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    applyViewRotation(ctx, view, w, h)
+    ctx.setTransform(1, 0, 0, 1, -ox, -oy)
+    if (isTransformed(view)) {
+      const [a, b, c, d, e, f] = viewRotationMatrix(view, w, h)
+      ctx.transform(a, b, c, d, e, f)
+    }
     this.#drawSelection(ctx, view)
-    this.#drawCursor(ctx, view)
+    this.#drawCursor(ctx, view, ox, oy)
     ctx.restore()
+  }
+
+  #marksBox(view: ViewState, w: number, h: number): Box | null {
+    const points: Array<[number, number]> = []
+    const sel = this.#selection
+    if (sel && !view.hideSelection) {
+      const m = 1 / sel.scale
+      const fwd = view.selectionInverse ? invert(view.selectionInverse as Affine) : null
+      const [ox, oy] = fwd ? [0, 0] : view.selectionOffset
+      const area = { x: sel.rect.x + ox - m, y: sel.rect.y + oy - m, w: sel.canvas.width * m, h: sel.canvas.height * m }
+      for (const [x, y] of rectCorners(area)) {
+        const [dx, dy] = fwd ? apply(fwd, x, y) : [x, y]
+        points.push(docToScreen(view, view.dpr, w, h, dx, dy))
+      }
+    }
+    const c = view.cursor
+    if (c) {
+      const r = Math.max(c.radius * view.zoom * view.dpr, 2 * view.dpr) + 2 * view.dpr
+      points.push([c.x - r, c.y - r], [c.x + r, c.y + r])
+    }
+    const l = view.line
+    if (l) points.push([l.x0, l.y0], [l.x1, l.y1])
+    return points.length ? boxOf(points, 2 * view.dpr + 2, w, h) : null
   }
 
   #drawOverlay(octx: CanvasRenderingContext2D, view: ViewState, w: number, h: number, marks: string): void {
     const overlay = octx.canvas
-    if (marks && (overlay.width !== w || overlay.height !== h)) {
-      overlay.width = w
-      overlay.height = h
-    } else {
+    const box = marks ? this.#marksBox(view, w, h) : null
+    const bw = box ? box.x1 - box.x0 : 0
+    const bh = box ? box.y1 - box.y0 : 0
+    if (overlay.width !== bw || overlay.height !== bh) {
+      overlay.width = bw
+      overlay.height = bh
+    } else if (bw > 0 && bh > 0) {
       octx.setTransform(1, 0, 0, 1, 0, 0)
-      octx.clearRect(0, 0, overlay.width, overlay.height)
+      octx.clearRect(0, 0, bw, bh)
     }
-    if (marks) this.#drawMarks(octx, view, w, h)
+    if (!box) return
+    const dpr = view.dpr
+    overlay.style.left = `${box.x0 / dpr}px`
+    overlay.style.top = `${box.y0 / dpr}px`
+    overlay.style.width = `${bw / dpr}px`
+    overlay.style.height = `${bh / dpr}px`
+    this.#drawMarks(octx, view, w, h, box.x0, box.y0)
   }
 
   destroy(): void {
     if (this.#canvas && owners.get(this.#canvas) === this) {
       owners.delete(this.#canvas)
-      if (this.#overlay) this.#overlay.width = 0
+      if (this.#overlay) {
+        this.#overlay.width = 0
+        this.#overlay.height = 0
+      }
     }
     if (this.#retry) clearTimeout(this.#retry)
     this.#retry = null
@@ -702,8 +745,8 @@ export class CpuDisplay implements DisplayBackend {
     ctx.drawImage(sel.canvas, x, y, (sel.canvas.width / sel.scale) * s, (sel.canvas.height / sel.scale) * s)
   }
 
-  #drawCursor(ctx: CanvasRenderingContext2D, view: ViewState): void {
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
+  #drawCursor(ctx: CanvasRenderingContext2D, view: ViewState, ox: number, oy: number): void {
+    ctx.setTransform(1, 0, 0, 1, -ox, -oy)
     ctx.lineWidth = view.dpr
     if (view.cursor) {
       const r = Math.max(view.cursor.radius * view.zoom * view.dpr, 2 * view.dpr)
