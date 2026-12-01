@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU">
-  <img src="https://img.shields.io/badge/tests-615%20native%20%2B%20224%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 615 native + 224 page passing">
+  <img src="https://img.shields.io/badge/tests-627%20native%20%2B%20251%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 627 native + 251 page passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -32,7 +32,7 @@
   <a href="#made-with-dopame-ps">timelapse</a>
 </sub></p>
 
-> Status: in development, private. Milestones are recorded up to M377 in [docs/milestones.md](docs/milestones.md). Every commit passes the 8-step `bun run check` gate.
+> Status: in development, private. Milestones are recorded up to M382 in [docs/milestones.md](docs/milestones.md). Every commit passes the 8-step `bun run check` gate.
 
 ## Highlights
 
@@ -110,11 +110,12 @@ When the editor hits a platform limit, the fix goes into the runtime repositorie
 | Selection | Marquee, lasso, magnetic lasso with a sub-pixel live wire, Quick Selection (graph cut), Object Selection and Select Subject (GrabCut), Select and Mask (refine edge, smart radius, decontaminate colours) |
 | Layers | Groups, masks, clipping, adjustment layers (per-channel curves and levels, hue / saturation with 6 ranges…), Blend If, layer styles (contours, noise, gradient and pattern strokes, 5 gradient styles, up to 10 instances of 5 effects), smart objects |
 | Shapes and paths | Rectangle, rounded rectangle, ellipse, triangle (corner radius), polygon, line, custom shape; Pen and Curvature Pen |
-| Type | Shaped in the worker with HarfBuzz + FreeType; per-character styles; CJK line breaking; PSD type layers round-trip |
-| Files | PSD / PSB read and write (unknown blocks written back unchanged; smart objects, type and layer styles round-trip), streamed strip decoding; PNG, JPEG (EXIF orientation); PDF export |
-| Display | WebGPU viewport with 256² pages streamed by view, a viewport prefix cache and sharp bilinear sampling; the CPU display repaints only what changed |
+| Type | Shaped in the worker with HarfBuzz + FreeType; per-character styles; CJK line breaking; Vertical Type and Vertical Type Mask (HarfBuzz vertical shaping, tate-chū-yoko, upright roman); PSD type layers round-trip, vertical included |
+| Files | PSD / PSB read and write (unknown blocks written back unchanged; smart objects, type and layer styles round-trip), streamed strip decoding; ⌘S writes back to the file the document came from; PNG, JPEG (EXIF orientation); PDF export |
+| Colour | CMYK soft proofing: View ▸ Proof Setup with the system's CMYK profiles, Proof Colors (⌘Y) through a 33³ LUT built by Little CMS in the worker, Gamut Warning (⇧⌘Y); the same LUT on the GPU and CPU displays |
+| Display | WebGPU viewport with 256² pages streamed by view, a viewport prefix cache and sharp bilinear sampling; the CPU display repaints only what changed and draws without clip layers |
 
-Not yet: CMYK / Lab / 32-bit document modes, artboards, vertical type, knockout, an agent interface (MCP / CLI).
+Not yet: CMYK / Lab / 32-bit document modes (soft proofing exists, the modes do not), artboards (in progress), knockout, an agent interface (MCP / CLI).
 
 ## Quick start
 
@@ -154,8 +155,8 @@ From the PhotoCraft comparison matrix (`docs/research/photocraft/README.md` §4 
 | Next | Item |
 |---|---|
 | Agent interface | Headless `apps/editor-cli` with an MCP shell mapped 1:1 to validate / preview / commit / undo; `capabilities.list` with JSON Schema; declared read and write roots; principal and approval recorded in the journal |
-| Colour | CMYK soft proof and gamut warning (lcms2-generated 3D LUT), LUT-based ICC profiles |
-| Features | Artboards, vertical type, Knockout, Photomerge with feature matching and multi-band blending, WebP |
+| Colour | LUT-based ICC profiles (CMYK soft proofing shipped in M378) |
+| Features | Artboards (in progress), Knockout, Photomerge with feature matching and multi-band blending, WebP |
 | Engine | One command registry for menus, macros, search and agents; prefix cache inside groups; parser fuzzing and journal replay tests |
 | Extensions | wasm plugin ABI v1 in a page-side worker, with cancellation |
 

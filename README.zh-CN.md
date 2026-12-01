@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU">
-  <img src="https://img.shields.io/badge/tests-615%20native%20%2B%20224%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 615 native + 224 page passing">
+  <img src="https://img.shields.io/badge/tests-627%20native%20%2B%20251%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 627 native + 251 page passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -32,7 +32,7 @@
   <a href="#用-dopame-ps-做的">制作过程</a>
 </sub></p>
 
-> 状态：开发中，私有仓库。里程碑记到 M377（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 8 步全过。
+> 状态：开发中，私有仓库。里程碑记到 M382（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 8 步全过。
 
 ## 亮点
 
@@ -110,11 +110,12 @@
 | 选区 | 选框、套索、磁性套索（亚像素活线）、快速选择（图割）、对象选择与选择主体（GrabCut）、选择并遮住（调整边缘、智能半径、净化颜色） |
 | 图层 | 组、蒙版、剪贴、调整图层（分通道曲线 / 色阶、色相 / 饱和度六色域……）、Blend If、图层样式（等高线、杂色、渐变 / 图案描边、5 种渐变样式、5 种效果各最多 10 个实例）、智能对象 |
 | 形状与路径 | 矩形、圆角矩形、椭圆、三角形（圆角）、多边形、直线、自定形状；钢笔与曲率钢笔 |
-| 文字 | Worker 里用 HarfBuzz + FreeType 排版；逐字符样式；中日韩断行；PSD 文字图层往返 |
-| 文件 | PSD / PSB 读写（未知块原样写回；智能对象、文字、图层样式往返），按条带流式解码；PNG、JPEG（EXIF 方向）；导出 PDF |
-| 显示 | WebGPU 视口，256² 页按视口流式加载，视口前缀缓存，锐利双线性；CPU 显示只重画变了的部分 |
+| 文字 | Worker 里用 HarfBuzz + FreeType 排版；逐字符样式；中日韩断行；竖排文字工具和竖排文字蒙版（HarfBuzz 竖排整形、直排内横排、标准竖排罗马字对齐）；PSD 文字图层往返，竖排也一样 |
+| 文件 | PSD / PSB 读写（未知块原样写回；智能对象、文字、图层样式往返），按条带流式解码；⌘S 写回文档原来的文件；PNG、JPEG（EXIF 方向）；导出 PDF |
+| 色彩 | CMYK 软校样：视图 ▸ 校样设置，用系统里的 CMYK 配置文件；校样颜色（⌘Y）走 Worker 里 Little CMS 生成的 33³ LUT；色域警告（⇧⌘Y）；GPU 和 CPU 显示用同一张 LUT |
+| 显示 | WebGPU 视口，256² 页按视口流式加载，视口前缀缓存，锐利双线性；CPU 显示只重画变了的部分，不开裁剪层 |
 
-还没有：CMYK / Lab / 32 位文档模式、画板、竖排文字、挖空（Knockout）、Agent 接口（MCP / CLI）。
+还没有：CMYK / Lab / 32 位文档模式（软校样有了，文档模式还没有）、画板（在做）、挖空（Knockout）、Agent 接口（MCP / CLI）。
 
 ## 构建与运行
 
@@ -154,8 +155,8 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 | 方向 | 内容 |
 |---|---|
 | Agent 接口 | 无头 `apps/editor-cli` 加 MCP 外壳，工具一一对应 validate / preview / commit / undo；`capabilities.list` 带 JSON Schema；只能访问声明过的读写根；日志记下 principal 和审批来源 |
-| 色彩 | CMYK 软校样和色域警告（lcms2 生成 3D LUT），LUT 型 ICC |
-| 功能 | 画板、竖排文字、挖空、Photomerge（特征点匹配、多频段融合）、WebP |
+| 色彩 | LUT 型 ICC（CMYK 软校样已在 M378 完成） |
+| 功能 | 画板（在做）、挖空、Photomerge（特征点匹配、多频段融合）、WebP |
 | 引擎 | 菜单、动作、搜索、Agent 共用一张命令表；组内的前缀缓存；解析器 fuzz 和日志回放测试 |
 | 扩展 | wasm 插件 ABI v1，跑在页面的 Web Worker 里，可取消 |
 
