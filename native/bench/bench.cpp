@@ -627,6 +627,22 @@ int style_bench(Bench &b, int size, int iterations, const std::string &loop, dou
          s.stroke.fill = StrokeFill::Gradient;
          return s;
        }()},
+      {"all + 2 shadows, inner shadow, stroke more", [] {
+         LayerStyle s = all_effects_style();
+         DropShadow d = s.shadow;
+         d.enabled = true;
+         d.distance = 15;
+         s.more_shadows = {d, d};
+         s.more_shadows[1].angle = 30;
+         InnerShadow in = s.inner;
+         in.enabled = true;
+         s.more_inner = {in};
+         StrokeEffect st = s.stroke;
+         st.enabled = true;
+         st.size = 12;
+         s.more_strokes = {st};
+         return s;
+       }()},
       {"all of them", all_effects_style()},
   };
   auto render = [&](const LayerStyle &style) {
@@ -682,7 +698,7 @@ int style_bench(Bench &b, int size, int iterations, const std::string &loop, dou
     });
     std::printf("  %d changed tiles, window %d x %d, %s\n", info.changed_tiles, info.window.w, info.window.h,
                 info.kind == EffectsUpdate::Kind::Partial ? "partial" : "full");
-    const LayerStyle &shaped = cases[cases.size() - 2].second;
+    const LayerStyle &shaped = cases[cases.size() - 3].second;
     const std::shared_ptr<const LayerEffects> shaped_base =
         render_effects(pixels, nullptr, shaped, effects_source(pixels, nullptr, 1), b.pool);
     time_op("all + contours + noise, incremental after the dab", iterations, [&] {

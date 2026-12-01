@@ -248,10 +248,11 @@ LayerEffects::Source effects_source(const Raster &pixels, const LayerMask *mask,
   return s;
 }
 
-std::shared_ptr<const LayerEffects> update_effects(const std::shared_ptr<const LayerEffects> &old, const Raster &pixels,
-                                                   const LayerMask *mask, const LayerStyle &style,
-                                                   LayerEffects::Source source, ThreadPool &pool,
-                                                   EffectsUpdate *info) {
+namespace {
+
+std::shared_ptr<const LayerEffects> update_one(const std::shared_ptr<const LayerEffects> &old, const Raster &pixels,
+                                               const LayerMask *mask, const LayerStyle &style,
+                                               LayerEffects::Source source, ThreadPool &pool, EffectsUpdate *info) {
   EffectsUpdate scratch;
   EffectsUpdate &out = info ? *info : scratch;
   out = EffectsUpdate{};
@@ -262,7 +263,7 @@ std::shared_ptr<const LayerEffects> update_effects(const std::shared_ptr<const L
   auto full = [&]() {
     out.kind = EffectsUpdate::Kind::Full;
     out.rebuilt = now;
-    return render_effects(pixels, mask, style, std::move(source), pool);
+    return std::shared_ptr<const LayerEffects>(render_one(pixels, mask, style, std::move(source), pool));
   };
   const int tw = pixels.tiles_x();
   const int th = pixels.tiles_y();
@@ -380,6 +381,26 @@ std::shared_ptr<const LayerEffects> update_effects(const std::shared_ptr<const L
     }
   }
   return fx;
+}
+
+}
+
+std::shared_ptr<const LayerEffects> update_effects(const std::shared_ptr<const LayerEffects> &old, const Raster &pixels,
+                                                   const LayerMask *mask, const LayerStyle &style,
+                                                   LayerEffects::Source source, ThreadPool &pool,
+                                                   EffectsUpdate *info) {
+  if (!style.has_instances() && (!old || old->more.empty())) {
+    return update_one(old, pixels, mask, style, std::move(source), pool, info);
+  }
+  const std::vector<LayerStyle> subs = instance_styles(style);
+  std::shared_ptr<const LayerEffects> primary = update_one(old, pixels, mask, style, source, pool, info);
+  auto out = std::make_shared<LayerEffects>(*primary);
+  out->more.clear();
+  for (std::size_t i = 0; i < subs.size(); ++i) {
+    const std::shared_ptr<const LayerEffects> prev = old && i < old->more.size() ? old->more[i] : nullptr;
+    out->more.push_back(update_one(prev, pixels, mask, subs[i], source, pool, nullptr));
+  }
+  return out;
 }
 
 }

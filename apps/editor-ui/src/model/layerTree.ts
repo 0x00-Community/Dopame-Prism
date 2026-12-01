@@ -1,5 +1,6 @@
 import { adjustmentOf } from './adjustments.ts'
 import { packBlendIf } from './blendIf.ts'
+import { hasEffects, styleInstances, type MultiKind } from './styles.ts'
 import type { LayerDisplayMeta } from './display.ts'
 import { GRADIENT_TABLE, sampleGradient } from './gradient.ts'
 import { BLEND_INDEX, FILL_SPECIAL, type Adjustment, type GradientStops, type GradientStyleName, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
@@ -52,7 +53,8 @@ export function positionLocked(nodes: readonly LayerNode[], id: string): boolean
   return nodes.some((n) => isInside(nodes, n.id, id) && effectiveLocks(nodes, n.id).position)
 }
 
-export type EffectChannel = 'shadow' | 'stroke' | 'glow' | 'inner' | 'inner_glow' | 'satin' | 'pattern_overlay' | 'bevel_highlight' | 'bevel_shadow'
+type BaseChannel = 'shadow' | 'stroke' | 'glow' | 'inner' | 'inner_glow' | 'satin' | 'pattern_overlay' | 'bevel_highlight' | 'bevel_shadow' | 'color_overlay' | 'gradient_overlay'
+export type EffectChannel = BaseChannel | `${BaseChannel}~${number}`
 const maskFlag = (n: LayerNode): 0 | 1 | 2 | 3 => {
   if (!n.display_mask) return 0
   if (!n.display_mask.enabled) return 2
@@ -61,9 +63,13 @@ const maskFlag = (n: LayerNode): 0 | 1 | 2 | 3 => {
   return pixel !== true && vector !== true ? 3 : 1
 }
 
-const EFFECT_CHANNELS: readonly string[] = ['shadow', 'stroke', 'glow', 'inner', 'inner_glow', 'satin', 'pattern_overlay', 'bevel_highlight', 'bevel_shadow']
+const EFFECT_CHANNELS: readonly string[] = ['shadow', 'stroke', 'glow', 'inner', 'inner_glow', 'satin', 'pattern_overlay', 'bevel_highlight', 'bevel_shadow', 'color_overlay', 'gradient_overlay']
 
-export const isEffectChannel = (c: string | undefined): c is EffectChannel => c !== undefined && EFFECT_CHANNELS.includes(c)
+const channelBase = (c: string): string => (/^[a-z_]+~\d{1,2}$/.test(c) ? c.slice(0, c.indexOf('~')) : c)
+
+const MULTI_CHANNEL: Readonly<Record<MultiKind, BaseChannel>> = { drop_shadow: 'shadow', inner_shadow: 'inner', stroke: 'stroke', color_overlay: 'color_overlay', gradient_overlay: 'gradient_overlay' }
+
+export const isEffectChannel = (c: string | undefined): c is EffectChannel => c !== undefined && EFFECT_CHANNELS.includes(channelBase(c))
 
 export const effectId = (id: string, channel: EffectChannel): string => `${id}::${channel}`
 
@@ -71,7 +77,7 @@ export function parseEffectId(id: string): { layer: string; channel: EffectChann
   const at = id.indexOf('::')
   if (at < 0) return null
   const channel = id.slice(at + 2)
-  return EFFECT_CHANNELS.includes(channel) ? { layer: id.slice(0, at), channel: channel as EffectChannel } : null
+  return isEffectChannel(channel) ? { layer: id.slice(0, at), channel } : null
 }
 
 export const GRADIENT_STYLES: readonly GradientStyleName[] = ['linear', 'radial', 'angle', 'reflected', 'diamond']
@@ -124,8 +130,7 @@ export function stopsTable(g: GradientStops): readonly number[] {
 
 export function activeStyle(n: LayerNode): LayerStyleSpec | null {
   if (!ownsPixels(n) || !n.style) return null
-  const s = n.style
-  return Object.values(s).some((e: { enabled?: boolean } | undefined) => !!e?.enabled) ? s : null
+  return hasEffects(n.style) ? n.style : null
 }
 
 export function carriedIds(nodes: readonly LayerNode[], ids: readonly string[]): string[] {
@@ -157,6 +162,12 @@ export function effectLayers(nodes: readonly LayerNode[], width: number, height:
       out.push({ id: effectId(n.id, 'bevel_highlight'), bounds: grow(n.bounds, reach) })
     }
     if (s.stroke.enabled) out.push({ id: effectId(n.id, 'stroke'), bounds: grow(n.bounds, s.stroke.size + 2) })
+    for (const i of styleInstances(s)) {
+      if (!i.effect.enabled) continue
+      const e = i.effect as { size?: number; distance?: number }
+      const reach = i.kind === 'drop_shadow' ? (e.size ?? 0) + (e.distance ?? 0) + 2 : i.kind === 'stroke' ? (e.size ?? 0) + 2 : 0
+      out.push({ id: effectId(n.id, `${MULTI_CHANNEL[i.kind]}~${i.channel}`), bounds: grow(n.bounds, reach) })
+    }
   }
   return out
 }
@@ -343,7 +354,12 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       mask: 0,
       maskValue: 255,
     })
+    const extras = style ? styleInstances(style).filter((i) => i.effect.enabled) : []
+    const more = (kind: MultiKind) => {
+      for (const i of extras) if (i.kind === kind) out.push(effect(`${MULTI_CHANNEL[kind]}~${i.channel}`, i.effect))
+    }
     if (style?.drop_shadow.enabled) out.push(effect('shadow', style.drop_shadow))
+    more('drop_shadow')
     if (style?.outer_glow?.enabled) out.push(effect('glow', style.outer_glow))
     const overlay = style?.color_overlay.enabled ? style.color_overlay : null
     const grad = style?.gradient_overlay?.enabled ? gradientMeta(style.gradient_overlay, n.bounds) : null
@@ -361,15 +377,18 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       ...(gradient ? { gradient } : {}),
     })
     if (style?.pattern_overlay?.enabled) out.push(effect('pattern_overlay', style.pattern_overlay))
+    if (!adjust) for (const i of extras) if (i.kind === 'color_overlay' || i.kind === 'gradient_overlay') out.push(effect(`${MULTI_CHANNEL[i.kind]}~${i.channel}`, i.effect))
     if (style?.satin?.enabled) out.push(effect('satin', style.satin))
     if (style?.inner_glow?.enabled) out.push(effect('inner_glow', style.inner_glow))
     if (style?.inner_shadow?.enabled) out.push(effect('inner', style.inner_shadow))
+    more('inner_shadow')
     if (style?.bevel_emboss?.enabled) {
       const b = style.bevel_emboss
       out.push(effect('bevel_shadow', { opacity: b.shadow_opacity, mode: b.shadow_mode }))
       out.push(effect('bevel_highlight', { opacity: b.highlight_opacity, mode: b.highlight_mode }))
     }
     if (style?.stroke.enabled) out.push(effect('stroke', style.stroke))
+    more('stroke')
     if (clippedTo !== undefined) for (let k = from; k < out.length; k++) out[k] = { ...out[k]!, atop: true }
     closeClip()
   })

@@ -278,13 +278,17 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
     }
     const double lo = base ? 1.0 : l.opacity;
     const LayerEffects *fx = l.effects.get();
-    for (const EffectPass &pass : kEffectsBelow) {
-      if (fx && fx->*pass.has && l.style) {
-        CompositeLayer s{&(fx->*pass.raster), static_cast<float>(lo * pass.opacity(*l.style)), pass.mode(*l.style)};
+    auto draw = [&](EffectStage stage) {
+      if (!fx || !l.style) {
+        return;
+      }
+      for (const EffectDraw &d : effect_draws(*fx, *l.style, stage)) {
+        CompositeLayer s{d.raster, static_cast<float>(lo * d.opacity), d.mode};
         s.index = i;
         out.push_back(s);
       }
-    }
+    };
+    draw(EffectStage::Below);
     const BlendMode own = base ? BlendMode::Normal : l.blend;
     const bool special = fill_special(own) && l.fill < 1.0;
     CompositeLayer c{&l.raster, static_cast<float>(special ? lo : lo * l.fill), own};
@@ -304,20 +308,10 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       c.mask_value = m->value;
     }
     out.push_back(c);
-    for (const EffectPass &pass : kEffectsOverlay) {
-      if (fx && fx->*pass.has && l.style && !l.adjust) {
-        CompositeLayer s{&(fx->*pass.raster), static_cast<float>(lo * pass.opacity(*l.style)), pass.mode(*l.style)};
-        s.index = i;
-        out.push_back(s);
-      }
+    if (!l.adjust) {
+      draw(EffectStage::Overlay);
     }
-    for (const EffectPass &pass : kEffectsAbove) {
-      if (fx && fx->*pass.has && l.style) {
-        CompositeLayer s{&(fx->*pass.raster), static_cast<float>(lo * pass.opacity(*l.style)), pass.mode(*l.style)};
-        s.index = i;
-        out.push_back(s);
-      }
-    }
+    draw(EffectStage::Above);
     if (clipped) {
       for (std::size_t k = entries_from; k < out.size(); ++k) {
         out[k].atop = true;

@@ -518,6 +518,11 @@ const CASES: readonly Case[] = [
           gradient_overlay: { style: 'radial', scale: 120, from: [255, 0, 0], to: [0, 0, 255] },
           stroke: { size: 5, fill_type: 'gradient', gradient: { from: [0, 0, 0], to: [255, 255, 255], style: 'angle', angle: 77 } },
           drop_shadow: { size: 12, contour: saw, anti_aliased: true },
+          drop_shadow_more: [{ size: 6, distance: 20, angle: 45, color: [200, 0, 0], mode: 'normal', opacity: 0.9 }],
+          stroke_more: [{ size: 12, color: [255, 220, 0], opacity: 0.8 }],
+          inner_shadow_more: [{ size: 10, distance: 8, angle: -60, color: [0, 0, 120] }],
+          color_overlay_more: [{ color: [0, 160, 255], opacity: 0.35, mode: 'multiply' }],
+          gradient_overlay_more: [{ style: 'reflected', angle: 0, from: [255, 255, 255], to: [0, 0, 0], opacity: 0.4, mode: 'overlay' }],
         },
       ]
       for (const [i, style] of styles.entries()) {

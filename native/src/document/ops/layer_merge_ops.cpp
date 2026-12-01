@@ -181,32 +181,23 @@ void op_layer_merge_down(OpContext &c, const Json &op, const Json &args) {
     const LayerMask *mask = upper.mask && upper.mask->enabled ? &*upper.mask : nullptr;
     const LayerEffects *fx = upper.effects.get();
     const float o = static_cast<float>(upper.opacity);
-    for (const EffectPass &pass : kEffectsBelow) {
-      if (fx && fx->*pass.has) {
-        rect =
-            unite(rect, merge_onto(lower.raster, fx->*pass.raster, o * static_cast<float>(pass.opacity(*upper.style)),
-                                   pass.mode(*upper.style), c.pool, nullptr, 255));
+    auto draw = [&](EffectStage stage) {
+      if (!fx || !upper.style) {
+        return;
       }
-    }
+      for (const EffectDraw &d : effect_draws(*fx, *upper.style, stage)) {
+        rect = unite(rect, merge_onto(lower.raster, *d.raster, o * static_cast<float>(d.opacity), d.mode, c.pool,
+                                      nullptr, 255));
+      }
+    };
+    draw(EffectStage::Below);
     const bool special = fill_special(upper.blend) && upper.fill < 1.0;
     rect = unite(rect, merge_onto(lower.raster, upper.raster, special ? o : o * static_cast<float>(upper.fill),
                                   upper.blend, c.pool, mask ? display_grid(*mask) : nullptr,
                                   mask ? display_value(*mask) : 255, special ? static_cast<float>(upper.fill) : 1.0f,
                                   upper.blend_if.is_default() ? nullptr : &upper.blend_if));
-    for (const EffectPass &pass : kEffectsOverlay) {
-      if (fx && fx->*pass.has) {
-        rect =
-            unite(rect, merge_onto(lower.raster, fx->*pass.raster, o * static_cast<float>(pass.opacity(*upper.style)),
-                                   pass.mode(*upper.style), c.pool, nullptr, 255));
-      }
-    }
-    for (const EffectPass &pass : kEffectsAbove) {
-      if (fx && fx->*pass.has) {
-        rect =
-            unite(rect, merge_onto(lower.raster, fx->*pass.raster, o * static_cast<float>(pass.opacity(*upper.style)),
-                                   pass.mode(*upper.style), c.pool, nullptr, 255));
-      }
-    }
+    draw(EffectStage::Overlay);
+    draw(EffectStage::Above);
   }
   if (atop) {
     const IRect all = unite(rect, base_rect);

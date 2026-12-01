@@ -369,6 +369,32 @@ LayerStyle parse_style(const Json &style) {
   out.overlay.color = color_of(overlay, "color", out.overlay.color);
   out.overlay.opacity = get_unit(overlay, "opacity", out.overlay.opacity, false);
   out.overlay.mode = mode_of(overlay, out.overlay.mode);
+  auto more = [&](const char *key, const char *single, auto &list, auto pick) {
+    if (!has_field(style, key)) {
+      return;
+    }
+    const Json &items = style[key];
+    if (!items.is_array() || items.size() >= kMaxEffectInstances) {
+      fail(StatusCode::InvalidArgument,
+           std::string(key) + ": must be an array of at most " + std::to_string(kMaxEffectInstances - 1) + " effects");
+    }
+    for (const Json &item : items) {
+      if (!item.is_object()) {
+        fail(StatusCode::InvalidArgument, std::string(key) + ": each instance must be an object");
+      }
+      list.push_back(pick(parse_style(Json{{single, item}})));
+    }
+  };
+  more("drop_shadow_more", "drop_shadow", out.more_shadows, [](const LayerStyle &s) { return s.shadow; });
+  more("inner_shadow_more", "inner_shadow", out.more_inner, [](const LayerStyle &s) { return s.inner; });
+  more("stroke_more", "stroke", out.more_strokes, [](const LayerStyle &s) { return s.stroke; });
+  more("color_overlay_more", "color_overlay", out.more_overlays, [](const LayerStyle &s) { return s.overlay; });
+  more("gradient_overlay_more", "gradient_overlay", out.more_gradients, [](const LayerStyle &s) { return s.gradient; });
+  for (const StrokeEffect &s : out.more_strokes) {
+    if (s.fill == StrokeFill::Pattern) {
+      fail(StatusCode::InvalidArgument, "stroke_more: pattern strokes are only supported on the first stroke");
+    }
+  }
   return out;
 }
 
@@ -485,6 +511,24 @@ Json style_json(const LayerStyle &s) {
              {"contour_enabled", s.bevel.contour_enabled},
              {"contour", contour_json(s.bevel.contour)},
              {"contour_anti_aliased", s.bevel.contour_anti_aliased}}}};
+  auto more = [&](const char *key, const char *single, const auto &list, auto put) {
+    if (list.empty()) {
+      return;
+    }
+    Json items = Json::array();
+    for (const auto &e : list) {
+      LayerStyle one;
+      put(one, e);
+      items.push_back(style_json(one)[single]);
+    }
+    out[key] = items;
+  };
+  more("drop_shadow_more", "drop_shadow", s.more_shadows, [](LayerStyle &o, const DropShadow &e) { o.shadow = e; });
+  more("inner_shadow_more", "inner_shadow", s.more_inner, [](LayerStyle &o, const InnerShadow &e) { o.inner = e; });
+  more("stroke_more", "stroke", s.more_strokes, [](LayerStyle &o, const StrokeEffect &e) { o.stroke = e; });
+  more("color_overlay_more", "color_overlay", s.more_overlays, [](LayerStyle &o, const ColorOverlay &e) { o.overlay = e; });
+  more("gradient_overlay_more", "gradient_overlay", s.more_gradients,
+       [](LayerStyle &o, const GradientOverlay &e) { o.gradient = e; });
   out["gradient_overlay"]["enabled"] = s.gradient.enabled;
   out["gradient_overlay"]["opacity"] = s.gradient.opacity;
   out["gradient_overlay"]["mode"] = blend_mode_name(s.gradient.mode);

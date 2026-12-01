@@ -333,6 +333,11 @@ export interface LayerStyleSpec {
     readonly mode: BlendMode
     readonly binary_index?: number
   }
+  readonly drop_shadow_more?: readonly LayerStyleSpec['drop_shadow'][]
+  readonly inner_shadow_more?: readonly LayerStyleSpec['inner_shadow'][]
+  readonly stroke_more?: readonly LayerStyleSpec['stroke'][]
+  readonly color_overlay_more?: readonly LayerStyleSpec['color_overlay'][]
+  readonly gradient_overlay_more?: readonly LayerStyleSpec['gradient_overlay'][]
   readonly gradient_overlay: GradientStops & {
     readonly enabled: boolean
     readonly opacity: number

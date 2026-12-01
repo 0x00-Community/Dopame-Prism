@@ -25,6 +25,8 @@ bool has_plane_effects(const LayerStyle &style);
 int blur_reach(double sigma);
 void render_overlays(const Raster &pixels, const LayerMask *mask, const LayerStyle &style, unsigned want,
                      const IRect &tiles, LayerEffects &fx, ThreadPool &pool);
+std::shared_ptr<LayerEffects> render_one(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
+                                         LayerEffects::Source source, ThreadPool &pool);
 void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle &style, const IRect &r, unsigned want,
                    LayerEffects &fx, ThreadPool &pool);
 

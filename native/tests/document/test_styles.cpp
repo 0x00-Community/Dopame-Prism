@@ -629,6 +629,13 @@ int effect_mismatches(const LayerEffects &a, const LayerEffects &b, ThreadPool &
       ++bad;
     }
   }
+  if (a.more.size() != b.more.size()) {
+    std::fprintf(stderr, "instances %zu vs %zu\n", a.more.size(), b.more.size());
+    return bad + 1;
+  }
+  for (std::size_t k = 0; k < a.more.size(); ++k) {
+    bad += effect_mismatches(*a.more[k], *b.more[k], pool);
+  }
   return bad;
 }
 
@@ -638,7 +645,7 @@ std::array<std::uint8_t, 3> random_rgb(std::mt19937 &rng) {
 
 void tweak_style(LayerStyle &s, std::mt19937 &rng, bool big) {
   const int scale = big ? 4 : 1;
-  switch (pick(rng, 0, 13)) {
+  switch (pick(rng, 0, 14)) {
   case 0:
     s.shadow.enabled = true;
     s.shadow.size = pick(rng, 0, 30 * scale);
@@ -751,6 +758,65 @@ void tweak_style(LayerStyle &s, std::mt19937 &rng, bool big) {
     s.stroke.gradient.from = random_rgb(rng);
     s.gradient.style = static_cast<GradientStyle>(pick(rng, 0, 4));
     break;
+  case 13: {
+    const int kind = pick(rng, 0, 4);
+    const bool drop = pick(rng, 0, 3) == 0;
+    auto edit = [&](auto &list, auto make) {
+      if (drop && !list.empty()) {
+        list.erase(list.begin() + pick(rng, 0, static_cast<int>(list.size()) - 1));
+      } else if (list.size() < 3) {
+        list.push_back(make());
+      } else {
+        list[static_cast<std::size_t>(pick(rng, 0, 2))] = make();
+      }
+    };
+    if (kind == 0) {
+      edit(s.more_shadows, [&] {
+        DropShadow e;
+        e.enabled = true;
+        e.size = pick(rng, 0, 20 * scale);
+        e.distance = pick(rng, 0, 30);
+        e.angle = pick(rng, -180, 180);
+        e.color = random_rgb(rng);
+        e.noise = pick(rng, 0, 1) * 0.3;
+        return e;
+      });
+    } else if (kind == 1) {
+      edit(s.more_inner, [&] {
+        InnerShadow e;
+        e.enabled = true;
+        e.size = pick(rng, 0, 15 * scale);
+        e.distance = pick(rng, 0, 20);
+        e.color = random_rgb(rng);
+        return e;
+      });
+    } else if (kind == 2) {
+      edit(s.more_strokes, [&] {
+        StrokeEffect e;
+        e.enabled = true;
+        e.size = pick(rng, 1, 10 * scale);
+        e.position = static_cast<StrokePosition>(pick(rng, 0, 2));
+        e.color = random_rgb(rng);
+        return e;
+      });
+    } else if (kind == 3) {
+      edit(s.more_overlays, [&] {
+        ColorOverlay e;
+        e.enabled = true;
+        e.color = random_rgb(rng);
+        return e;
+      });
+    } else {
+      edit(s.more_gradients, [&] {
+        GradientOverlay e;
+        e.enabled = true;
+        e.style = static_cast<GradientStyle>(pick(rng, 0, 4));
+        e.angle = pick(rng, -180, 180);
+        return e;
+      });
+    }
+    break;
+  }
   case 10:
     s.shadow.opacity = pick(rng, 0, 100) / 100.0;
     s.bevel.highlight_opacity = pick(rng, 0, 100) / 100.0;
@@ -1316,4 +1382,133 @@ TEST(styles_contours_noise_and_gradients_round_trip_through_psd) {
   Doc reopened{env, opened.result()["document_id"]};
   reopened.rev = opened.result()["revision"];
   CHECK(max_diff(composite, reopened.composite()) <= 1);
+}
+
+TEST(styles_multiple_instances_render_like_single_effects) {
+  Env env;
+  Json snap = env.create(96, 80);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d);
+  REQUIRE(d.commit({{{"op", "layer.duplicate"}, {"target_id", sq}}}).ok());
+  const std::string copy = d.nodes()[2]["id"];
+  const Json second{{"size", 4}, {"distance", 9}, {"angle", 90}, {"color", {255, 0, 0}}, {"opacity", 1.0}, {"mode", "normal"}};
+  const Json third{{"size", 0}, {"distance", 14}, {"angle", 0}, {"color", {0, 255, 0}}, {"noise", 0.4}};
+  const Json stroke2{{"size", 6}, {"color", {0, 0, 255}}, {"fill_type", "gradient"}, {"gradient", {{"style", "diamond"}}}};
+  REQUIRE(d.commit(style_op(sq, {{"drop_shadow", {{"size", 3}}},
+                                 {"drop_shadow_more", {second, third}},
+                                 {"stroke", {{"size", 2}}},
+                                 {"stroke_more", {stroke2}},
+                                 {"color_overlay_more", {{{"color", {10, 200, 30}}, {"opacity", 0.5}}}},
+                                 {"gradient_overlay_more", {{{"style", "angle"}, {"opacity", 0.7}}}}}))
+              .ok());
+  auto read = [&](const std::string &layer, const std::string &channel) {
+    Call c = env.call("layer.read", {{"document_id", d.id}, {"layer_id", layer}, {"channel", channel}});
+    CHECK(c.ok());
+    return Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  const Bytes s1 = read(sq, "shadow~1");
+  const Bytes s2 = read(sq, "shadow~2");
+  const Bytes k1 = read(sq, "stroke~3");
+  const Bytes c1 = read(sq, "color_overlay~4");
+  const Bytes g1 = read(sq, "gradient_overlay~5");
+  CHECK(read(sq, "shadow~3") == Bytes(s1.size(), 0));
+  CHECK_EQ(env.call("layer.read", {{"document_id", d.id}, {"layer_id", sq}, {"channel", "shadow~x"}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  REQUIRE(d.commit(style_op(copy, {{"drop_shadow", second}})).ok());
+  CHECK(read(copy, "shadow") == s1);
+  REQUIRE(d.commit(style_op(copy, {{"drop_shadow", third}})).ok());
+  CHECK(read(copy, "shadow") == s2);
+  REQUIRE(d.commit(style_op(copy, {{"stroke", stroke2}})).ok());
+  CHECK(read(copy, "stroke") == k1);
+  REQUIRE(d.commit(style_op(copy, {{"color_overlay", {{"color", {10, 200, 30}}, {"opacity", 0.5}}}})).ok());
+  CHECK(read(copy, "color_overlay") == c1);
+  REQUIRE(d.commit(style_op(copy, {{"gradient_overlay", {{"style", "angle"}, {"opacity", 0.7}}}})).ok());
+  CHECK(read(copy, "gradient_overlay") == g1);
+  REQUIRE(d.commit({{{"op", "layer.delete"}, {"target_id", copy}}}).ok());
+  Json st = d.nodes()[1]["style"];
+  CHECK_EQ(st["drop_shadow_more"].size(), 2u);
+  CHECK_EQ(st["drop_shadow_more"][0]["color"], Json::array({255, 0, 0}));
+  CHECK_EQ(st["stroke_more"][0]["fill_type"].get<std::string>(), std::string("gradient"));
+  const auto red = d.at(30, 48);
+  CHECK(red[0] > 200 && red[1] < 200 && red[2] < 200);
+  CHECK(d.at(30, 44)[0] == d.at(30, 44)[1]);
+  CHECK(d.at(12, 30)[1] > 100 && d.at(12, 30)[0] < 120);
+
+  const Bytes before = d.composite();
+  Call exported = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  std::vector<std::uint8_t> file;
+  const std::size_t size = exported.result()["size"];
+  for (std::size_t at = 0; at < size; at += 300000) {
+    Call r = env.call("asset.read", {{"asset_id", exported.result()["asset_id"]}, {"offset", at}, {"length", 300000}});
+    file.insert(file.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+  }
+  Call begun = env.call("asset.begin", {{"name", "f.psd"}, {"size", file.size()}});
+  const std::string asset = begun.result()["asset_id"];
+  env.call("asset.chunk", {{"asset_id", asset}, {"offset", 0}}, file);
+  env.call("asset.commit", {{"asset_id", asset}});
+  Call opened = env.call("document.open", {{"asset_id", asset}});
+  REQUIRE(opened.ok());
+  const Json after = opened.result()["nodes"][1]["style"];
+  for (const char *key : {"drop_shadow_more", "stroke_more", "color_overlay_more", "gradient_overlay_more"}) {
+    if (after[key] != st[key]) {
+      std::fprintf(stderr, "%s: %s -> %s\n", key, st[key].dump().c_str(), after[key].dump().c_str());
+    }
+    CHECK(after[key] == st[key]);
+  }
+  CHECK(after["drop_shadow"] == st["drop_shadow"]);
+  Doc reopened{env, opened.result()["document_id"]};
+  CHECK(max_diff(before, reopened.composite()) <= 1);
+
+  REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}, {"args", Json::object()}}}).ok());
+  CHECK(max_diff(before, d.composite()) <= 1);
+  Json many = Json::array();
+  for (int i = 0; i < 10; ++i) {
+    many.push_back(second);
+  }
+  CHECK_EQ(d.commit(style_op(d.nodes()[0]["id"], {{"drop_shadow_more", many}})).code(), std::string("INVALID_ARGUMENT"));
+}
+
+TEST(styles_instances_draw_in_order) {
+  ThreadPool pool(2);
+  ShapeSpec shape;
+  shape.kind = ShapeLayerKind::Ellipse;
+  shape.x = 20;
+  shape.y = 20;
+  shape.w = 60;
+  shape.h = 40;
+  shape.fill = {40, 90, 200};
+  const Raster pixels = render_shape(shape, 128, 96, pool);
+  LayerStyle s;
+  s.shadow.enabled = true;
+  s.shadow.opacity = 0.1;
+  DropShadow e;
+  e.enabled = true;
+  e.opacity = 0.2;
+  s.more_shadows = {e, e};
+  s.more_shadows[1].opacity = 0.3;
+  s.overlay.enabled = true;
+  s.overlay.opacity = 0.4;
+  s.gradient.enabled = true;
+  s.gradient.opacity = 0.5;
+  ColorOverlay o;
+  o.enabled = true;
+  o.opacity = 0.6;
+  s.more_overlays = {o};
+  GradientOverlay g;
+  g.enabled = true;
+  g.opacity = 0.7;
+  s.more_gradients = {g};
+  const auto fx = render_effects(pixels, nullptr, s, effects_source(pixels, nullptr, 1), pool);
+  REQUIRE(fx->more.size() == 4u);
+  std::vector<double> below;
+  for (const EffectDraw &dr : effect_draws(*fx, s, EffectStage::Below)) {
+    below.push_back(dr.opacity);
+  }
+  CHECK(below == (std::vector<double>{0.1, 0.2, 0.3}));
+  std::vector<double> over;
+  for (const EffectDraw &dr : effect_draws(*fx, s, EffectStage::Overlay)) {
+    over.push_back(dr.opacity);
+  }
+  CHECK(over == (std::vector<double>{0.5, 0.4, 0.6, 0.7}));
 }

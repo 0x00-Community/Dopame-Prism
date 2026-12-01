@@ -215,8 +215,8 @@ Reply Kernel::layer_read(const Json &payload) {
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   check_output_size(rect);
   Raster ghost;
-  if (const EffectChannel *effect = find_effect_channel(channel)) {
-    source = fx && fx->*effect->has ? &(fx->*effect->raster) : nullptr;
+  if (is_effect_channel(channel)) {
+    source = effect_channel_raster(fx, channel);
   } else if (channel == "mask_gray") {
     source = layer.mask ? read_cache_.mask_gray(*layer.mask, doc.state.width, doc.state.height, pool_) : nullptr;
   } else if (channel == "outside" && has_field(payload, "fit")) {

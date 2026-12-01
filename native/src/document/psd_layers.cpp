@@ -1033,25 +1033,46 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     return r;
   }
   LayerStyle &st = r.style;
-  auto effect = [&](const char *single, const char *multi, const char *label) -> const Descriptor * {
-    const Descriptor *one = d.contains(single) && d[single].is_object() ? &d[single] : nullptr;
+  auto effects = [&](const char *single, const char *multi, const char *label) {
+    std::vector<const Descriptor *> out;
     if (multi && d.contains(multi) && d[multi].is_array()) {
-      const Descriptor *first = nullptr;
-      int present = 0;
       for (const Descriptor &e : d[multi]) {
         if (e.is_object() && desc_bool(e, "present", true)) {
-          ++present;
-          first = first ? first : &e;
+          out.push_back(&e);
         }
       }
-      if (present > 1) {
-        r.notes.push_back(std::to_string(present) + " " + label + " effects kept as the first one");
+      if (out.size() > kMaxEffectInstances) {
+        r.notes.push_back(std::to_string(out.size()) + " " + label + " effects: the bottom " +
+                          std::to_string(kMaxEffectInstances) + " kept");
+        out.erase(out.begin(), out.end() - static_cast<std::ptrdiff_t>(kMaxEffectInstances));
       }
-      if (first) {
-        return first;
+      if (!out.empty()) {
+        return out;
       }
     }
-    return one && desc_bool(*one, "present", true) ? one : nullptr;
+    const Descriptor *one = d.contains(single) && d[single].is_object() ? &d[single] : nullptr;
+    if (one && desc_bool(*one, "present", true)) {
+      out.push_back(one);
+    }
+    return out;
+  };
+  auto effect = [&](const char *single, const char *multi, const char *label) -> const Descriptor * {
+    const std::vector<const Descriptor *> all = effects(single, multi, label);
+    if (all.size() > 1) {
+      r.notes.push_back(std::to_string(all.size()) + " " + label + " effects kept as the first one");
+    }
+    return all.empty() ? nullptr : all.front();
+  };
+  auto each = [&](const char *single, const char *multi, const char *label, auto &first, auto &more, auto read) {
+    const std::vector<const Descriptor *> all = effects(single, multi, label);
+    for (std::size_t i = all.size(); i-- > 0;) {
+      if (i + 1 == all.size()) {
+        read(*all[i], first);
+      } else {
+        more.emplace_back();
+        read(*all[i], more.back());
+      }
+    }
   };
   auto blend = [&](const Descriptor &e, const char *key, BlendMode fallback, const char *label) {
     const std::string v = desc_enum_value(e, key);
@@ -1085,8 +1106,8 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
                         "% drawn as 50%");
     }
   };
-  if (const Descriptor *e = effect("DrSh", "dropShadowMulti", "drop shadow")) {
-    DropShadow &x = st.shadow;
+  each("DrSh", "dropShadowMulti", "drop shadow", st.shadow, st.more_shadows, [&](const Descriptor &ed, DropShadow &x) {
+    const Descriptor *e = &ed;
     x.enabled = desc_bool(*e, "enab", true);
     x.mode = blend(*e, "Md  ", x.mode, "drop shadow");
     x.color = color(*e, "Clr ", x.color);
@@ -1096,9 +1117,9 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.spread = px(*e, "Ckmt", x.spread, 100);
     x.size = px(*e, "blur", x.size, 250);
     shape(*e, x);
-  }
-  if (const Descriptor *e = effect("IrSh", "innerShadowMulti", "inner shadow")) {
-    InnerShadow &x = st.inner;
+  });
+  each("IrSh", "innerShadowMulti", "inner shadow", st.inner, st.more_inner, [&](const Descriptor &ed, InnerShadow &x) {
+    const Descriptor *e = &ed;
     x.enabled = desc_bool(*e, "enab", true);
     x.mode = blend(*e, "Md  ", x.mode, "inner shadow");
     x.color = color(*e, "Clr ", x.color);
@@ -1108,7 +1129,7 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.choke = px(*e, "Ckmt", x.choke, 100);
     x.size = px(*e, "blur", x.size, 250);
     shape(*e, x);
-  }
+  });
   if (const Descriptor *e = effect("OrGl", nullptr, "outer glow")) {
     OuterGlow &x = st.glow;
     x.enabled = desc_bool(*e, "enab", true);
@@ -1187,8 +1208,8 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.contour = contour_from(*e, "MpgS");
     x.anti_aliased = desc_bool(*e, "AntA", false);
   }
-  if (const Descriptor *e = effect("FrFX", "frameFXMulti", "stroke")) {
-    StrokeEffect &x = st.stroke;
+  each("FrFX", "frameFXMulti", "stroke", st.stroke, st.more_strokes, [&](const Descriptor &ed, StrokeEffect &x) {
+    const Descriptor *e = &ed;
     x.enabled = desc_bool(*e, "enab", true);
     x.mode = blend(*e, "Md  ", x.mode, "stroke");
     x.color = color(*e, "Clr ", x.color);
@@ -1205,21 +1226,20 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     } else if (!paint.empty() && paint != "SClr") {
       r.notes.push_back("pattern stroke drawn with its colour");
     }
-  }
-  if (const Descriptor *e = effect("SoFi", "solidFillMulti", "colour overlay")) {
-    ColorOverlay &x = st.overlay;
-    x.enabled = desc_bool(*e, "enab", true);
-    x.mode = blend(*e, "Md  ", x.mode, "colour overlay");
-    x.color = color(*e, "Clr ", x.color);
-    x.opacity = pct(*e, "Opct", x.opacity);
-  }
-  if (const Descriptor *e = effect("GrFl", "gradientFillMulti", "gradient overlay")) {
-    GradientOverlay &x = st.gradient;
-    x.enabled = desc_bool(*e, "enab", true);
-    x.mode = blend(*e, "Md  ", x.mode, "gradient overlay");
-    x.opacity = pct(*e, "Opct", x.opacity);
-    read_gradient(*e, x, r.notes);
-  }
+  });
+  each("SoFi", "solidFillMulti", "colour overlay", st.overlay, st.more_overlays, [&](const Descriptor &e, ColorOverlay &x) {
+    x.enabled = desc_bool(e, "enab", true);
+    x.mode = blend(e, "Md  ", x.mode, "colour overlay");
+    x.color = color(e, "Clr ", x.color);
+    x.opacity = pct(e, "Opct", x.opacity);
+  });
+  each("GrFl", "gradientFillMulti", "gradient overlay", st.gradient, st.more_gradients,
+       [&](const Descriptor &e, GradientOverlay &x) {
+         x.enabled = desc_bool(e, "enab", true);
+         x.mode = blend(e, "Md  ", x.mode, "gradient overlay");
+         x.opacity = pct(e, "Opct", x.opacity);
+         read_gradient(e, x, r.notes);
+       });
   for (const char *key : {"patternFill", "patternFillMulti"}) {
     if (d.contains(key)) {
       r.notes.push_back("pattern overlay not supported");
@@ -1248,8 +1268,7 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
   auto mode = [](BlendMode m) { return desc_enum("BlnM", blend_enum(m)); };
   auto pct = [](double v) { return desc_unit("#Prc", v * 100.0); };
   auto pxu = [](int v) { return desc_unit("#Pxl", static_cast<double>(v)); };
-  {
-    const DropShadow &x = st.shadow;
+  auto drop = [&](const DropShadow &x) {
     Descriptor e = head("DrSh", x.enabled);
     e["Md  "] = mode(x.mode);
     e["Clr "] = rgb_object(x.color);
@@ -1263,10 +1282,9 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["AntA"] = x.anti_aliased;
     e["TrnS"] = contour_descriptor(x.contour);
     e["layerConceals"] = true;
-    d["DrSh"] = e;
-  }
-  {
-    const InnerShadow &x = st.inner;
+    return e;
+  };
+  auto inner = [&](const InnerShadow &x) {
     Descriptor e = head("IrSh", x.enabled);
     e["Md  "] = mode(x.mode);
     e["Clr "] = rgb_object(x.color);
@@ -1279,8 +1297,54 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["Nose"] = desc_unit("#Prc", x.noise * 100.0);
     e["AntA"] = x.anti_aliased;
     e["TrnS"] = contour_descriptor(x.contour);
-    d["IrSh"] = e;
-  }
+    return e;
+  };
+  auto frame = [&](const StrokeEffect &x) {
+    Descriptor e = head("FrFX", x.enabled);
+    e["Styl"] = desc_enum("FStl", x.position == StrokePosition::Inside   ? "InsF"
+                                  : x.position == StrokePosition::Center ? "CtrF"
+                                                                         : "OutF");
+    e["PntT"] = desc_enum("FrFl", x.fill == StrokeFill::Gradient ? "GrFl" : "SClr");
+    e["Md  "] = mode(x.mode);
+    e["Opct"] = pct(x.opacity);
+    e["Sz  "] = pxu(x.size);
+    e["Clr "] = rgb_object(x.color);
+    if (x.fill == StrokeFill::Gradient) {
+      put_gradient(e, x.gradient);
+    }
+    e["overprint"] = false;
+    return e;
+  };
+  auto solid = [&](const ColorOverlay &x) {
+    Descriptor e = head("SoFi", x.enabled);
+    e["Md  "] = mode(x.mode);
+    e["Clr "] = rgb_object(x.color);
+    e["Opct"] = pct(x.opacity);
+    return e;
+  };
+  auto grad = [&](const GradientOverlay &x) {
+    Descriptor e = head("GrFl", x.enabled);
+    e["Md  "] = mode(x.mode);
+    e["Opct"] = pct(x.opacity);
+    put_gradient(e, x);
+    return e;
+  };
+  auto put = [&](const char *single, const char *multi, const auto &first, const auto &more, auto make) {
+    if (more.empty()) {
+      d[single] = make(first);
+      return;
+    }
+    Descriptor list = Descriptor::array();
+    for (auto it = more.rbegin(); it != more.rend(); ++it) {
+      list.push_back(make(*it));
+      list.back()["present"] = true;
+    }
+    list.push_back(make(first));
+    list.back()["present"] = true;
+    d[multi] = list;
+  };
+  put("DrSh", "dropShadowMulti", st.shadow, st.more_shadows, drop);
+  put("IrSh", "innerShadowMulti", st.inner, st.more_inner, inner);
   {
     const OuterGlow &x = st.glow;
     Descriptor e = head("OrGl", x.enabled);
@@ -1358,39 +1422,9 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["blur"] = pxu(x.size);
     d["ChFX"] = e;
   }
-  {
-    const StrokeEffect &x = st.stroke;
-    Descriptor e = head("FrFX", x.enabled);
-    e["Styl"] = desc_enum("FStl", x.position == StrokePosition::Inside   ? "InsF"
-                                  : x.position == StrokePosition::Center ? "CtrF"
-                                                                         : "OutF");
-    e["PntT"] = desc_enum("FrFl", x.fill == StrokeFill::Gradient ? "GrFl" : "SClr");
-    e["Md  "] = mode(x.mode);
-    e["Opct"] = pct(x.opacity);
-    e["Sz  "] = pxu(x.size);
-    e["Clr "] = rgb_object(x.color);
-    if (x.fill == StrokeFill::Gradient) {
-      put_gradient(e, x.gradient);
-    }
-    e["overprint"] = false;
-    d["FrFX"] = e;
-  }
-  {
-    const ColorOverlay &x = st.overlay;
-    Descriptor e = head("SoFi", x.enabled);
-    e["Md  "] = mode(x.mode);
-    e["Clr "] = rgb_object(x.color);
-    e["Opct"] = pct(x.opacity);
-    d["SoFi"] = e;
-  }
-  {
-    const GradientOverlay &x = st.gradient;
-    Descriptor e = head("GrFl", x.enabled);
-    e["Md  "] = mode(x.mode);
-    e["Opct"] = pct(x.opacity);
-    put_gradient(e, x);
-    d["GrFl"] = e;
-  }
+  put("FrFX", "frameFXMulti", st.stroke, st.more_strokes, frame);
+  put("SoFi", "solidFillMulti", st.overlay, st.more_overlays, solid);
+  put("GrFl", "gradientFillMulti", st.gradient, st.more_gradients, grad);
   return {{"lfx2", versioned_descriptor(d, 4)}};
 }
 

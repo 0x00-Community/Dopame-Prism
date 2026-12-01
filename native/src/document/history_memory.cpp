@@ -94,6 +94,9 @@ private:
                             &fx->inner, &fx->inner_glow, &fx->satin, &fx->bevel_highlight, &fx->bevel_shadow}) {
       raster(*r, nullptr);
     }
+    for (const auto &m : fx->more) {
+      effects(m.get());
+    }
   }
 
   void layer(const Layer &l, const Layer *prev) {

@@ -424,34 +424,28 @@ void op_layer_effects_create_layers(OpContext &c, const Json &op, const Json &) 
   if (!src.style || !fx || src.fx_hidden) {
     fail(StatusCode::InvalidArgument, "the layer has no visible layer effects to turn into layers");
   }
-  auto make = [&](const EffectPass &pass) {
+  auto make = [&](const EffectDraw &d) {
     Layer l;
     l.id = new_layer_id(c);
-    l.name = src.name + "'s " + effect_layer_name(pass.raster);
+    l.name = src.name + "'s " + effect_layer_name(d.member);
     l.parent = src.parent;
-    l.raster = fx->*pass.raster;
-    l.opacity = std::clamp(src.opacity * pass.opacity(*src.style), 0.0, 1.0);
-    l.blend = pass.mode(*src.style);
+    l.raster = *d.raster;
+    l.opacity = std::clamp(src.opacity * d.opacity, 0.0, 1.0);
+    l.blend = d.mode;
     l.clipped = src.clipped;
     c.touched.insert(l.id);
     return l;
   };
   std::vector<Layer> below;
   std::vector<Layer> above;
-  for (const EffectPass &pass : kEffectsBelow) {
-    if (fx->*pass.has) {
-      below.push_back(make(pass));
-    }
+  for (const EffectDraw &d : effect_draws(*fx, *src.style, EffectStage::Below)) {
+    below.push_back(make(d));
   }
-  for (const EffectPass &pass : kEffectsOverlay) {
-    if (fx->*pass.has) {
-      above.push_back(make(pass));
-    }
+  for (const EffectDraw &d : effect_draws(*fx, *src.style, EffectStage::Overlay)) {
+    above.push_back(make(d));
   }
-  for (const EffectPass &pass : kEffectsAbove) {
-    if (fx->*pass.has) {
-      above.push_back(make(pass));
-    }
+  for (const EffectDraw &d : effect_draws(*fx, *src.style, EffectStage::Above)) {
+    above.push_back(make(d));
   }
   if (below.empty() && above.empty()) {
     fail(StatusCode::InvalidArgument, "the layer has no layer effects to turn into layers");

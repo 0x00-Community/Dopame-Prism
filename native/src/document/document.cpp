@@ -66,7 +66,11 @@ void add_effect_rects(Affected &out, const std::string &id, const LayerEffects *
     b.y += ty * kTileSize;
     return b;
   };
-  auto channel = [&](const char *name, bool LayerEffects::*has, Raster LayerEffects::*raster) {
+  auto channel = [&](const std::string &name, const LayerEffects *before, const LayerEffects *after,
+                     bool LayerEffects::*has, Raster LayerEffects::*raster) {
+    if (before == after) {
+      return;
+    }
     IRect r;
     const Raster *was = before && before->*has ? &(before->*raster) : nullptr;
     const Raster *now = after && after->*has ? &(after->*raster) : nullptr;
@@ -90,8 +94,14 @@ void add_effect_rects(Affected &out, const std::string &id, const LayerEffects *
       out.effect_rects.emplace_back(id, name, r);
     }
   };
+  const std::size_t more = std::max(before ? before->more.size() : 0, after ? after->more.size() : 0);
   for (const EffectChannel &c : kEffectChannels) {
-    channel(c.name, c.has, c.raster);
+    channel(c.name, before, after, c.has, c.raster);
+    for (std::size_t k = 0; k < more; ++k) {
+      const LayerEffects *was = before && k < before->more.size() ? before->more[k].get() : nullptr;
+      const LayerEffects *now = after && k < after->more.size() ? after->more[k].get() : nullptr;
+      channel(std::string(c.name) + "~" + std::to_string(k + 1), was, now, c.has, c.raster);
+    }
   }
 }
 

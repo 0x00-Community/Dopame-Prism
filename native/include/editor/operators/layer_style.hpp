@@ -219,12 +219,34 @@ struct LayerStyle {
   BevelEmboss bevel;
   Satin satin;
   PatternOverlay pattern_overlay;
+  std::vector<DropShadow> more_shadows;
+  std::vector<InnerShadow> more_inner;
+  std::vector<StrokeEffect> more_strokes;
+  std::vector<ColorOverlay> more_overlays;
+  std::vector<GradientOverlay> more_gradients;
 
   bool any_enabled() const {
+    auto on = [](const auto &v) {
+      for (const auto &e : v) {
+        if (e.enabled) {
+          return true;
+        }
+      }
+      return false;
+    };
     return shadow.enabled || stroke.enabled || overlay.enabled || glow.enabled || inner.enabled || inner_glow.enabled ||
-           gradient.enabled || bevel.enabled || satin.enabled || pattern_overlay.enabled;
+           gradient.enabled || bevel.enabled || satin.enabled || pattern_overlay.enabled || on(more_shadows) ||
+           on(more_inner) || on(more_strokes) || on(more_overlays) || on(more_gradients);
+  }
+  bool has_instances() const {
+    return !more_shadows.empty() || !more_inner.empty() || !more_strokes.empty() || !more_overlays.empty() ||
+           !more_gradients.empty();
   }
 };
+
+constexpr std::size_t kMaxEffectInstances = 10;
+
+std::vector<LayerStyle> instance_styles(const LayerStyle &style);
 
 struct LayerEffects {
   struct Source {
@@ -265,6 +287,7 @@ struct LayerEffects {
   bool has_inner_glow = false;
   bool has_satin = false;
   bool has_bevel = false;
+  std::vector<std::shared_ptr<const LayerEffects>> more;
 };
 
 struct EffectPass {
@@ -287,6 +310,20 @@ struct EffectChannel {
 extern const EffectChannel kEffectChannels[11];
 
 const EffectChannel *find_effect_channel(const std::string &name);
+
+bool is_effect_channel(const std::string &name);
+const Raster *effect_channel_raster(const LayerEffects *fx, const std::string &name);
+
+enum class EffectStage : std::uint8_t { Below, Overlay, Above };
+
+struct EffectDraw {
+  const Raster *raster;
+  Raster LayerEffects::*member;
+  double opacity;
+  BlendMode mode;
+};
+
+std::vector<EffectDraw> effect_draws(const LayerEffects &fx, const LayerStyle &style, EffectStage stage);
 
 std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
                                                    LayerEffects::Source source, ThreadPool &pool);

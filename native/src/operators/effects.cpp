@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace editor {
 
@@ -916,8 +917,44 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
 
 }
 
+std::vector<LayerStyle> instance_styles(const LayerStyle &style) {
+  std::vector<LayerStyle> out;
+  for (const DropShadow &e : style.more_shadows) {
+    out.emplace_back();
+    out.back().shadow = e;
+  }
+  for (const InnerShadow &e : style.more_inner) {
+    out.emplace_back();
+    out.back().inner = e;
+  }
+  for (const StrokeEffect &e : style.more_strokes) {
+    out.emplace_back();
+    out.back().stroke = e;
+  }
+  for (const ColorOverlay &e : style.more_overlays) {
+    out.emplace_back();
+    out.back().overlay = e;
+  }
+  for (const GradientOverlay &e : style.more_gradients) {
+    out.emplace_back();
+    out.back().gradient = e;
+  }
+  return out;
+}
+
 std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
                                                    LayerEffects::Source source, ThreadPool &pool) {
+  using namespace effects_detail;
+  std::shared_ptr<LayerEffects> fx = render_one(pixels, mask, style, source, pool);
+  for (const LayerStyle &sub : instance_styles(style)) {
+    fx->more.push_back(render_one(pixels, mask, sub, source, pool));
+  }
+  return fx;
+}
+
+std::shared_ptr<LayerEffects> effects_detail::render_one(const Raster &pixels, const LayerMask *mask,
+                                                         const LayerStyle &style, LayerEffects::Source source,
+                                                         ThreadPool &pool) {
   using namespace effects_detail;
   auto fx = std::make_shared<LayerEffects>();
   fx->source = std::move(source);
@@ -986,6 +1023,91 @@ const EffectChannel *find_effect_channel(const std::string &name) {
     }
   }
   return nullptr;
+}
+
+namespace {
+
+bool split_channel(const std::string &name, std::string &base, std::size_t &k) {
+  const std::size_t at = name.find('~');
+  if (at == std::string::npos) {
+    base = name;
+    k = 0;
+    return true;
+  }
+  base = name.substr(0, at);
+  const std::string digits = name.substr(at + 1);
+  if (digits.empty() || digits.size() > 2 || digits.find_first_not_of("0123456789") != std::string::npos) {
+    return false;
+  }
+  k = static_cast<std::size_t>(std::stoi(digits));
+  return k >= 1 && k < kMaxEffectInstances * 5;
+}
+
+}
+
+bool is_effect_channel(const std::string &name) {
+  std::string base;
+  std::size_t k = 0;
+  return split_channel(name, base, k) && find_effect_channel(base) != nullptr;
+}
+
+const Raster *effect_channel_raster(const LayerEffects *fx, const std::string &name) {
+  std::string base;
+  std::size_t k = 0;
+  if (!fx || !split_channel(name, base, k)) {
+    return nullptr;
+  }
+  const EffectChannel *c = find_effect_channel(base);
+  if (!c) {
+    return nullptr;
+  }
+  if (k > 0) {
+    if (k > fx->more.size() || !fx->more[k - 1]) {
+      return nullptr;
+    }
+    fx = fx->more[k - 1].get();
+  }
+  return fx->*c->has ? &(fx->*c->raster) : nullptr;
+}
+
+std::vector<EffectDraw> effect_draws(const LayerEffects &fx, const LayerStyle &style, EffectStage stage) {
+  std::vector<EffectDraw> out;
+  auto add = [&](const LayerEffects &e, const LayerStyle &s, const EffectPass &pass) {
+    if (e.*pass.has) {
+      out.push_back({&(e.*pass.raster), pass.raster, pass.opacity(s), pass.mode(s)});
+    }
+  };
+  auto table = [&](const EffectPass *passes, std::size_t n, bool grouped) {
+    if (grouped) {
+      for (std::size_t p = 0; p < n; ++p) {
+        add(fx, style, passes[p]);
+      }
+      for (const auto &m : fx.more) {
+        for (std::size_t p = 0; p < n; ++p) {
+          add(*m, m->style, passes[p]);
+        }
+      }
+      return;
+    }
+    for (std::size_t p = 0; p < n; ++p) {
+      add(fx, style, passes[p]);
+      for (const auto &m : fx.more) {
+        add(*m, m->style, passes[p]);
+      }
+    }
+  };
+  switch (stage) {
+  case EffectStage::Below:
+    table(kEffectsBelow, std::size(kEffectsBelow), false);
+    break;
+  case EffectStage::Overlay:
+    table(kEffectsOverlay, std::size(kEffectsOverlay), true);
+    break;
+  case EffectStage::Above:
+    table(kEffectsAbove, std::size(kEffectsAbove), false);
+    break;
+  }
+  return out;
 }
 
 }

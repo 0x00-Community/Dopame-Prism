@@ -44,9 +44,43 @@ export const DEFAULT_STYLE: LayerStyleSpec = {
   gradient_overlay: { enabled: false, from: [0, 0, 0], to: [255, 255, 255], from_opacity: 1, to_opacity: 1, opacity: 1, mode: 'normal', style: 'linear', angle: 90, scale: 100, reverse: false },
 }
 
-export type StylePage = 'blending' | keyof LayerStyleSpec | 'bevel_contour'
+export type MultiKind = 'drop_shadow' | 'inner_shadow' | 'stroke' | 'color_overlay' | 'gradient_overlay'
+export const MULTI_KINDS: readonly MultiKind[] = ['drop_shadow', 'inner_shadow', 'stroke', 'color_overlay', 'gradient_overlay']
+export const MAX_INSTANCES = 10
+export type EffectKey = Exclude<keyof LayerStyleSpec, `${MultiKind}_more`>
+export type StylePage = 'blending' | EffectKey | 'bevel_contour' | `${MultiKind}~${number}`
 
-export const effectOfPage = (p: StylePage): keyof LayerStyleSpec | null => (p === 'blending' ? null : p === 'bevel_contour' ? 'bevel_emboss' : p)
+export const moreKey = <K extends MultiKind>(k: K): `${K}_more` => `${k}_more`
+export const isMultiKind = (k: string): k is MultiKind => (MULTI_KINDS as readonly string[]).includes(k)
+
+export function instancePage(p: StylePage): { readonly kind: MultiKind; readonly index: number } | null {
+  const at = p.indexOf('~')
+  if (at < 0) return null
+  const kind = p.slice(0, at)
+  return isMultiKind(kind) ? { kind, index: Number(p.slice(at + 1)) } : null
+}
+
+export const effectOfPage = (p: StylePage): EffectKey | null => {
+  if (p === 'blending') return null
+  if (p === 'bevel_contour') return 'bevel_emboss'
+  return instancePage(p)?.kind ?? (p as EffectKey)
+}
+
+export interface StyleInstance {
+  readonly kind: MultiKind
+  readonly index: number
+  readonly channel: number
+  readonly effect: { readonly enabled: boolean; readonly opacity: number; readonly mode: string }
+}
+
+export function styleInstances(s: LayerStyleSpec): StyleInstance[] {
+  const out: StyleInstance[] = []
+  for (const kind of MULTI_KINDS) {
+    const list = (s[moreKey(kind)] ?? []) as readonly StyleInstance['effect'][]
+    list.forEach((effect, index) => out.push({ kind, index, channel: out.length + 1, effect }))
+  }
+  return out
+}
 
 export const STYLE_PAGES: ReadonlyArray<{ readonly id: StylePage; readonly label: string }> = [
   { id: 'blending', label: 'Blending Options' },
@@ -66,6 +100,11 @@ export function styleOf(node: LayerNode | undefined): LayerStyleSpec {
   const s = node?.style
   if (!s) return DEFAULT_STYLE
   return {
+    ...(s.drop_shadow_more?.length ? { drop_shadow_more: s.drop_shadow_more.map((e) => ({ ...DEFAULT_STYLE.drop_shadow, ...e })) } : {}),
+    ...(s.inner_shadow_more?.length ? { inner_shadow_more: s.inner_shadow_more.map((e) => ({ ...DEFAULT_STYLE.inner_shadow, ...e })) } : {}),
+    ...(s.stroke_more?.length ? { stroke_more: s.stroke_more.map((e) => ({ ...DEFAULT_STYLE.stroke, ...e })) } : {}),
+    ...(s.color_overlay_more?.length ? { color_overlay_more: s.color_overlay_more.map((e) => ({ ...DEFAULT_STYLE.color_overlay, ...e })) } : {}),
+    ...(s.gradient_overlay_more?.length ? { gradient_overlay_more: s.gradient_overlay_more.map((e) => ({ ...DEFAULT_STYLE.gradient_overlay, ...e })) } : {}),
     drop_shadow: { ...DEFAULT_STYLE.drop_shadow, ...s.drop_shadow },
     stroke: { ...DEFAULT_STYLE.stroke, ...s.stroke, pattern: s.stroke?.pattern?.w ? s.stroke.pattern : DEFAULT_STYLE.stroke.pattern },
     color_overlay: { ...DEFAULT_STYLE.color_overlay, ...s.color_overlay },
@@ -84,4 +123,5 @@ export function styleOf(node: LayerNode | undefined): LayerStyleSpec {
 }
 
 export const hasEffects = (s: LayerStyleSpec | undefined): boolean =>
-  !!s && Object.values(s).some((e: { enabled?: boolean } | undefined) => !!e?.enabled)
+  !!s &&
+  Object.values(s).some((e: { enabled?: boolean } | readonly { enabled?: boolean }[] | undefined) => (Array.isArray(e) ? e.some((x) => !!x.enabled) : !!(e as { enabled?: boolean } | undefined)?.enabled))

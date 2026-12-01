@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
-import { DEFAULT_STYLE, STYLE_PAGES, effectOfPage, styleOf, type StylePage } from '../../model/styles.ts'
+import { DEFAULT_STYLE, MAX_INSTANCES, STYLE_PAGES, effectOfPage, instancePage, isMultiKind, moreKey, styleOf, type EffectKey, type MultiKind, type StylePage } from '../../model/styles.ts'
 import { BLEND_MODES, type BlendIfChannel, type BlendIfWire, type BlendMode, type BlendRangeWire, type ContourWire, type GradientStyleName, type LayerStyleSpec, type StyleGradient } from '../../model/types.ts'
 import { BLEND_IF_CHANNELS, dragHandle, formatRange, rangeOf, withRange, type BlendHandle } from '../../model/blendIf.ts'
 import { ownsPixels } from '../../model/layerTree.ts'
@@ -81,7 +81,7 @@ function Quality({ label = 'Contour:', contour, antiAliased, onChange }: { label
   )
 }
 
-function EffectCheck({ id, checked, onChange }: { id: keyof LayerStyleSpec; checked: boolean; onChange: (id: keyof LayerStyleSpec, enabled: boolean) => void }) {
+function EffectCheck({ id, checked, onChange }: { id: EffectKey; checked: boolean; onChange: (id: EffectKey, enabled: boolean) => void }) {
   return (
     <span
       className={checked ? 'check-box on' : 'check-box'}
@@ -193,11 +193,13 @@ function BlendIfSection({ value, onChange }: { value: BlendIfWire | null; onChan
 export function LayerStyleDialog() {
   const doc = useDoc()
   const layer = doc?.activeLayer
-  const page = useApp((s) => s.stylePage)
+  const rawPage = useApp((s) => s.stylePage)
+  const inst = instancePage(rawPage)
+  const page: StylePage = inst ? inst.kind : rawPage
   const keep = useDialogValues()
   const [style, setStyle] = keep<LayerStyleSpec>(() => {
     const s = styleOf(layer)
-    const key = effectOfPage(page)
+    const key = inst ? null : effectOfPage(page)
     if (key && !s[key].enabled) return { ...s, [key]: { ...s[key], enabled: true } }
     return s
   })
@@ -227,7 +229,7 @@ export function LayerStyleDialog() {
     schedule(s, f, o, bi)
   }
   useEffect(() => {
-    const key = effectOfPage(page)
+    const key = inst ? null : effectOfPage(page)
     if (key && !styleOf(layer)[key].enabled) schedule(style, fill, opacity, blendIf)
   }, [])
 
@@ -253,11 +255,44 @@ export function LayerStyleDialog() {
     if (committed.current > 0) void actions.cancelLayerStyle()
   }
   if (!layer) return null
-  const set = <K extends keyof LayerStyleSpec>(key: K, patch: Partial<LayerStyleSpec[K]>) => update({ ...style, [key]: { ...style[key], ...patch } })
+  const set = <K extends EffectKey>(key: K, patch: Partial<LayerStyleSpec[K]>) => {
+    if (inst && key === inst.kind) {
+      const list = [...(style[moreKey(inst.kind)] ?? [])] as Record<string, unknown>[]
+      list[inst.index] = { ...list[inst.index], ...patch }
+      update({ ...style, [moreKey(inst.kind)]: list })
+      return
+    }
+    update({ ...style, [key]: { ...style[key], ...patch } })
+  }
+  const stack = (k: MultiKind): Record<string, unknown>[] => [style[k], ...(style[moreKey(k)] ?? [])] as Record<string, unknown>[]
+  const restack = (k: MultiKind, list: Record<string, unknown>[], at: number) => {
+    update({ ...style, [k]: list[0], [moreKey(k)]: list.slice(1) } as LayerStyleSpec)
+    store.set({ stylePage: at === 0 ? k : (`${k}~${at - 1}` as StylePage) })
+  }
+  const position = (p: StylePage): number => (instancePage(p)?.index ?? -1) + 1
+  const addInstance = (k: MultiKind, at: number) => {
+    const list = stack(k)
+    if (list.length >= MAX_INSTANCES) return
+    list.splice(at + 1, 0, { ...DEFAULT_STYLE[k], enabled: true })
+    restack(k, list, at + 1)
+  }
+  const moveInstance = (k: MultiKind, at: number, by: number) => {
+    const list = stack(k)
+    const to = at + by
+    if (to < 0 || to >= list.length) return
+    ;[list[at], list[to]] = [list[to]!, list[at]!]
+    restack(k, list, to)
+  }
+  const removeInstance = (k: MultiKind, at: number) => {
+    const list = stack(k)
+    if (list.length <= 1) return
+    list.splice(at, 1)
+    restack(k, list, Math.max(0, at - 1))
+  }
   const light = doc?.snapshot.global_light ?? { angle: 120, altitude: 30 }
   const usesGlobal = (k: 'drop_shadow' | 'inner_shadow' | 'bevel_emboss') => style[k].use_global_light !== false
   const setAngle = (k: 'drop_shadow' | 'inner_shadow' | 'bevel_emboss', angle: number) => {
-    if (!usesGlobal(k)) return set(k, { angle })
+    if (!usesGlobal(k) || inst) return set(k, { angle })
     const next = { ...style }
     for (const g of ['drop_shadow', 'inner_shadow', 'bevel_emboss'] as const) if (usesGlobal(g) || g === k) next[g] = { ...next[g], angle } as never
     update(next)
@@ -273,19 +308,57 @@ export function LayerStyleDialog() {
     store.set({ stylePage: p })
     const key = effectOfPage(p)
     if (p === 'bevel_contour') update({ ...style, bevel_emboss: { ...style.bevel_emboss, enabled: true, contour_enabled: true } })
-    else if (key && !style[key].enabled) set(key, { enabled: true })
+    else if (key && !instancePage(p) && !style[key].enabled) update({ ...style, [key]: { ...style[key], enabled: true } })
   }
-  const s = style
+  const s: LayerStyleSpec = inst ? ({ ...style, [inst.kind]: style[moreKey(inst.kind)]?.[inst.index] ?? DEFAULT_STYLE[inst.kind] } as LayerStyleSpec) : style
+  const multi = isMultiKind(page) ? page : null
+  const instanceRow = (k: MultiKind, at: number, label: string) => {
+    const id = (at === 0 ? k : `${k}~${at - 1}`) as StylePage
+    const effect = stack(k)[at] as { enabled: boolean }
+    const toggle = (enabled: boolean) => {
+      const list = stack(k)
+      list[at] = { ...list[at], enabled }
+      update({ ...style, [k]: list[0], [moreKey(k)]: list.slice(1) } as LayerStyleSpec)
+    }
+    return (
+      <div key={id} className={id === rawPage ? 'layer-style-item active' : 'layer-style-item'} data-instance={id} onPointerDown={() => select(id)}>
+        <span
+          className={effect.enabled ? 'check-box on' : 'check-box'}
+          role="checkbox"
+          aria-checked={effect.enabled}
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={() => toggle(!effect.enabled)}
+        >
+          {effect.enabled ? '✓' : ''}
+        </span>
+        <span className="layer-style-label">{label}</span>
+        <span
+          className="layer-style-add"
+          role="button"
+          title={`Add another ${label} (up to ${MAX_INSTANCES})`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={() => addInstance(k, at)}
+        >
+          +
+        </span>
+      </div>
+    )
+  }
   return (
     <DialogFrame title="Layer Style" className="wide layer-style" body="layer-style-body" buttons={{ ok, cancel }}>
       <div className="layer-style-list">
         {STYLE_PAGES.filter((p) => effects || p.id === 'blending').flatMap((p) => {
+          if (isMultiKind(p.id)) {
+            const k = p.id
+            const count = stack(k).length
+            return Array.from({ length: count }, (_, i) => instanceRow(k, count - 1 - i, p.label))
+          }
           const row = (
             <div key={p.id} className={p.id === page ? 'layer-style-item active' : 'layer-style-item'} onPointerDown={() => select(p.id)}>
               {p.id === 'blending' ? (
                 <span className="layer-style-check" />
               ) : (
-                <EffectCheck id={p.id as keyof LayerStyleSpec} checked={s[p.id as keyof LayerStyleSpec].enabled} onChange={(key, enabled) => set(key, { enabled })} />
+                <EffectCheck id={p.id as EffectKey} checked={style[p.id as EffectKey].enabled} onChange={(key, enabled) => update({ ...style, [key]: { ...style[key], enabled } })} />
               )}
               <span>{p.label}</span>
             </div>
@@ -308,6 +381,19 @@ export function LayerStyleDialog() {
             </div>,
           ]
         })}
+        {multi ? (
+          <div className="layer-style-arrange">
+            <span role="button" title="Move effect up" onPointerUp={() => moveInstance(multi, position(rawPage), 1)}>
+              ▲
+            </span>
+            <span role="button" title="Move effect down" onPointerUp={() => moveInstance(multi, position(rawPage), -1)}>
+              ▼
+            </span>
+            <span role="button" title="Delete effect" onPointerUp={() => removeInstance(multi, position(rawPage))}>
+              🗑
+            </span>
+          </div>
+        ) : null}
       </div>
       <div className="dialog-body column adjust layer-style-page">
         {page === 'blending' ? (
@@ -561,7 +647,7 @@ export function LayerStyleDialog() {
         ) : null}
         {page !== 'blending' && page !== 'bevel_contour' ? (
           <div className="dialog-form">
-            <button onPointerUp={() => set(page, { ...DEFAULT_STYLE[page], enabled: true })}>Reset to Default</button>
+            <button onPointerUp={() => set(page as EffectKey, { ...DEFAULT_STYLE[page as EffectKey], enabled: true })}>Reset to Default</button>
           </div>
         ) : null}
       </div>

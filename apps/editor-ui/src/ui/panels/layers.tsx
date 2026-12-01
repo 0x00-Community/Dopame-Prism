@@ -5,7 +5,7 @@ import { store, useApp, useDoc } from '../../state/store.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../../model/adjustments.ts'
 import { effectiveLocks, filterActive, filterRows, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeRow } from '../../model/layerTree.ts'
 import { LayerFilterBar } from './layerFilter.tsx'
-import { hasEffects, STYLE_PAGES } from '../../model/styles.ts'
+import { hasEffects, STYLE_PAGES, type EffectKey } from '../../model/styles.ts'
 import { BLEND_MODES, type BlendMode, type LayerNode, type LayerStyleSpec, type LockName } from '../../model/types.ts'
 import { chooseTool } from '../app/toolDefs.ts'
 import { Dropdown, Icon, Panel, PopSlider } from '../widgets/widgets.tsx'
@@ -618,7 +618,7 @@ export function LayersPanel() {
 function EffectRows({ node, depth }: { node: LayerNode; depth: number }) {
   const style = node.style
   const indent = <span className="layer-indent" style={{ width: depth * 18 + 30 }} />
-  const pages = STYLE_PAGES.filter((p) => p.id !== 'blending' && style?.[p.id as keyof LayerStyleSpec]?.enabled)
+  const pages = STYLE_PAGES.filter((p) => p.id !== 'blending' && style?.[p.id as EffectKey]?.enabled)
   const shown = !node.effects_hidden
   return (
     <>
