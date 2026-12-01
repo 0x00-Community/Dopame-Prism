@@ -6,8 +6,16 @@
 
 #include <chrono>
 #include <cstring>
+#include <deque>
+#include <mutex>
 
 namespace editor {
+
+namespace {
+
+constexpr std::size_t kGamutCacheEntries = 8;
+
+}
 
 Reply Kernel::proof_profiles(const Json &) {
   Json list = Json::array();
@@ -54,9 +62,30 @@ Reply Kernel::proof_lut(const Json &payload) {
   }
   const ProfilePtr &source = doc.state.profile ? doc.state.profile : srgb_profile();
   const ProfilePtr target = display == 1 ? builtin_profile("display-p3") : srgb_profile();
+  const std::string gamut_key = source->hash + "|" + path + "|" + std::to_string(static_cast<int>(settings.intent)) + "|" +
+                                (settings.bpc ? "1" : "0") + "|" + std::to_string(size);
+  static std::mutex cache_mutex;
+  static std::deque<std::pair<std::string, std::vector<std::uint8_t>>> cache;
+  std::vector<std::uint8_t> alarm;
+  {
+    std::lock_guard<std::mutex> lock(cache_mutex);
+    for (const auto &entry : cache) {
+      if (entry.first == gamut_key) {
+        alarm = entry.second;
+      }
+    }
+  }
+  const bool reused = !alarm.empty();
   ProofLut lut;
-  if (!build_proof_lut(source->icc, target->icc, settings, size, lut, reason)) {
+  if (!build_proof_lut(source->icc, target->icc, settings, size, lut, reason, &alarm)) {
     fail(StatusCode::Unsupported, reason);
+  }
+  if (!reused) {
+    std::lock_guard<std::mutex> lock(cache_mutex);
+    cache.emplace_back(gamut_key, alarm);
+    if (cache.size() > kGamutCacheEntries) {
+      cache.pop_front();
+    }
   }
   Blob blob = make_blob(lut.nodes.size() * 2);
   std::memcpy(blob.bytes(), lut.nodes.data(), blob.size);
@@ -65,7 +94,8 @@ Reply Kernel::proof_lut(const Json &payload) {
                {"format", "rgba16"},
                {"name", icc_description(settings.proof_icc)},
                {"out_of_gamut", lut.out_of_gamut},
-               {"build_ms", ms}},
+               {"build_ms", ms},
+               {"gamut_cached", reused}},
           std::move(blob)};
 }
 

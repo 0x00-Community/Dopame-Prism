@@ -32,7 +32,8 @@ struct ProofProfileInfo {
 constexpr const char *kSyntheticCmykPath = "builtin:synthetic-cmyk";
 
 bool build_proof_lut(const std::vector<std::uint8_t> &source_icc, const std::vector<std::uint8_t> &display_icc,
-                     const ProofSettings &settings, int size, ProofLut &out, std::string &reason);
+                     const ProofSettings &settings, int size, ProofLut &out, std::string &reason,
+                     std::vector<std::uint8_t> *gamut_alarm = nullptr);
 bool proof_transform(const std::vector<std::uint8_t> &source_icc, const std::vector<std::uint8_t> &display_icc,
                      const ProofSettings &settings, const std::uint16_t *rgb, std::size_t pixels, std::uint16_t *out,
                      std::string &reason);

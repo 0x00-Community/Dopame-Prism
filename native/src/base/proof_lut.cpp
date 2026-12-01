@@ -59,7 +59,7 @@ struct Chain {
 };
 
 bool make_chain(Lcms &lcms, const std::vector<std::uint8_t> &source_icc, const std::vector<std::uint8_t> &display_icc,
-                const ProofSettings &settings, Chain &chain, std::string &reason) {
+                const ProofSettings &settings, bool with_gamut, Chain &chain, std::string &reason) {
   cmsHPROFILE src = lcms.open(source_icc);
   cmsHPROFILE proof = lcms.open(settings.proof_icc);
   cmsHPROFILE dst = lcms.open(display_icc);
@@ -88,9 +88,11 @@ bool make_chain(Lcms &lcms, const std::vector<std::uint8_t> &source_icc, const s
   const cmsUInt32Number flags = cmsFLAGS_NOCACHE | cmsFLAGS_NOOPTIMIZE;
   chain.plain = lcms.keep(cmsCreateExtendedTransform(lcms.ctx, 4, chain_profiles, chain_bpc, intents, adaptation,
                                                      nullptr, 0, TYPE_RGB_16, TYPE_RGB_16, flags));
-  chain.gamut = lcms.keep(cmsCreateExtendedTransform(lcms.ctx, 4, chain_profiles, chain_bpc, intents, adaptation, proof,
-                                                     1, TYPE_RGB_16, TYPE_RGB_16, flags | cmsFLAGS_GAMUTCHECK));
-  if (!chain.plain || !chain.gamut) {
+  if (with_gamut) {
+    chain.gamut = lcms.keep(cmsCreateExtendedTransform(lcms.ctx, 4, chain_profiles, chain_bpc, intents, adaptation,
+                                                       proof, 1, TYPE_RGB_16, TYPE_RGB_16, flags | cmsFLAGS_GAMUTCHECK));
+  }
+  if (!chain.plain || (with_gamut && !chain.gamut)) {
     reason = "lcms2 could not build the proof transform for this profile and intent";
     return false;
   }
@@ -99,17 +101,24 @@ bool make_chain(Lcms &lcms, const std::vector<std::uint8_t> &source_icc, const s
 
 bool is_alarm(const std::uint16_t *v) { return v[0] == kAlarm[0] && v[1] == kAlarm[1] && v[2] == kAlarm[2]; }
 
-void run_chain(const Chain &chain, const std::uint16_t *rgb, std::size_t pixels, std::uint16_t *out) {
+void run_chain(const Chain &chain, const std::uint16_t *rgb, std::size_t pixels, std::uint16_t *out,
+               std::vector<std::uint8_t> &alarm) {
   std::vector<std::uint16_t> plain(pixels * 3);
-  std::vector<std::uint16_t> gamut(pixels * 3);
   cmsDoTransform(chain.plain, rgb, plain.data(), static_cast<cmsUInt32Number>(pixels));
-  cmsDoTransform(chain.gamut, rgb, gamut.data(), static_cast<cmsUInt32Number>(pixels));
+  if (chain.gamut) {
+    std::vector<std::uint16_t> gamut(pixels * 3);
+    cmsDoTransform(chain.gamut, rgb, gamut.data(), static_cast<cmsUInt32Number>(pixels));
+    alarm.assign(pixels, 0);
+    for (std::size_t i = 0; i < pixels; ++i) {
+      alarm[i] = is_alarm(gamut.data() + i * 3) ? 1 : 0;
+    }
+  }
   for (std::size_t i = 0; i < pixels; ++i) {
     const std::uint16_t *p = plain.data() + i * 3;
     out[i * 4] = p[0];
     out[i * 4 + 1] = p[1];
     out[i * 4 + 2] = p[2];
-    out[i * 4 + 3] = is_alarm(gamut.data() + i * 3) && !is_alarm(p) ? 65535 : 0;
+    out[i * 4 + 3] = alarm[i] != 0 && !is_alarm(p) ? 65535 : 0;
   }
 }
 
@@ -256,18 +265,20 @@ std::vector<std::uint8_t> read_file(const std::filesystem::path &path, std::size
 }
 
 bool build_proof_lut(const std::vector<std::uint8_t> &source_icc, const std::vector<std::uint8_t> &display_icc,
-                     const ProofSettings &settings, int size, ProofLut &out, std::string &reason) {
+                     const ProofSettings &settings, int size, ProofLut &out, std::string &reason,
+                     std::vector<std::uint8_t> *gamut_alarm) {
   if (size < 2 || size > 65) {
     reason = "lut size must be between 2 and 65";
     return false;
   }
-  Lcms lcms;
-  Chain chain;
-  if (!make_chain(lcms, source_icc, display_icc, settings, chain, reason)) {
-    return false;
-  }
   const std::size_t n = static_cast<std::size_t>(size);
   const std::size_t count = n * n * n;
+  const bool cached = gamut_alarm && gamut_alarm->size() == count;
+  Lcms lcms;
+  Chain chain;
+  if (!make_chain(lcms, source_icc, display_icc, settings, !cached, chain, reason)) {
+    return false;
+  }
   std::vector<std::uint16_t> grid(count * 3);
   for (std::size_t b = 0; b < n; ++b) {
     for (std::size_t g = 0; g < n; ++g) {
@@ -281,7 +292,11 @@ bool build_proof_lut(const std::vector<std::uint8_t> &source_icc, const std::vec
   }
   out.size = size;
   out.nodes.assign(count * 4, 0);
-  run_chain(chain, grid.data(), count, out.nodes.data());
+  std::vector<std::uint8_t> alarm = cached ? *gamut_alarm : std::vector<std::uint8_t>();
+  run_chain(chain, grid.data(), count, out.nodes.data(), alarm);
+  if (gamut_alarm && !cached) {
+    *gamut_alarm = alarm;
+  }
   out.out_of_gamut = 0;
   for (std::size_t i = 0; i < count; ++i) {
     out.out_of_gamut += out.nodes[i * 4 + 3] != 0 ? 1 : 0;
@@ -294,10 +309,11 @@ bool proof_transform(const std::vector<std::uint8_t> &source_icc, const std::vec
                      std::string &reason) {
   Lcms lcms;
   Chain chain;
-  if (!make_chain(lcms, source_icc, display_icc, settings, chain, reason)) {
+  if (!make_chain(lcms, source_icc, display_icc, settings, true, chain, reason)) {
     return false;
   }
-  run_chain(chain, rgb, pixels, out);
+  std::vector<std::uint8_t> alarm;
+  run_chain(chain, rgb, pixels, out, alarm);
   return true;
 }
 

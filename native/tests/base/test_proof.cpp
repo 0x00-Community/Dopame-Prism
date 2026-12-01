@@ -179,3 +179,21 @@ TEST(proof_gamut_flags_saturated_but_not_neutral_colours) {
   CHECK_EQ(out[15], 65535);
   CHECK_EQ(out[19], 0);
 }
+
+TEST(proof_lut_reuses_gamut_alarms_across_display_options) {
+  ProofSettings settings;
+  settings.proof_icc = synthetic_cmyk_profile();
+  const std::vector<std::uint8_t> &srgb = srgb_profile()->icc;
+  std::vector<std::uint8_t> alarm;
+  ProofLut first;
+  std::string reason;
+  REQUIRE(build_proof_lut(srgb, srgb, settings, 17, first, reason, &alarm));
+  CHECK_EQ(alarm.size(), std::size_t{17 * 17 * 17});
+  settings.simulate = ProofSimulate::Paper;
+  ProofLut fresh;
+  ProofLut reused;
+  REQUIRE(build_proof_lut(srgb, srgb, settings, 17, fresh, reason));
+  REQUIRE(build_proof_lut(srgb, srgb, settings, 17, reused, reason, &alarm));
+  CHECK(fresh.nodes == reused.nodes);
+  CHECK_EQ(fresh.out_of_gamut, first.out_of_gamut);
+}
