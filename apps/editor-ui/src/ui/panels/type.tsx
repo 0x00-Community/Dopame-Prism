@@ -1,9 +1,9 @@
 import * as actions from '../../actions/index.ts'
-import { store, useApp, useDoc } from '../../state/store.ts'
+import { isVerticalTypeTool, store, useApp, useDoc } from '../../state/store.ts'
 import type { Rgb3, TextAlign, TextSpec, TextStyle } from '../../model/types.ts'
 import { FONTS, fontString, parseFont } from '../../paint/text.ts'
-import { styleAt } from '../../model/textRuns.ts'
-import { ColorField, Dropdown, Icon, NumberField, Panel } from '../widgets/widgets.tsx'
+import { styleAt, type RunStyle } from '../../model/textRuns.ts'
+import { Check, ColorField, Dropdown, Icon, NumberField, Panel, type IconName } from '../widgets/widgets.tsx'
 
 const STYLES: readonly TextStyle[] = ['Regular', 'Bold', 'Italic', 'Bold Italic']
 
@@ -26,6 +26,9 @@ interface TypeState {
   readonly align: TextAlign
   readonly justify: boolean
   readonly paragraph: boolean
+  readonly vertical: boolean
+  readonly uprightRoman: boolean
+  readonly tcy: boolean
   readonly target: 'edit' | 'layer' | 'defaults'
 }
 
@@ -33,6 +36,7 @@ function useTypeState(): TypeState {
   const t = useApp((s) => s.typeSettings)
   const edit = useApp((s) => s.textEdit)
   const fg = useApp((s) => s.fg)
+  const tool = useApp((s) => s.tool)
   const doc = useDoc()
   const layer = doc?.activeLayer?.kind === 'text' ? doc.activeLayer.text : undefined
   const spec: TextSpec | undefined = edit?.spec ?? layer
@@ -49,6 +53,9 @@ function useTypeState(): TypeState {
       align: spec.align,
       justify: !!spec.justify,
       paragraph: !!spec.box,
+      vertical: !!spec.vertical,
+      uprightRoman: !!at.upright_roman,
+      tcy: !!at.tcy,
       target: edit ? 'edit' : 'layer',
     }
   }
@@ -62,11 +69,14 @@ function useTypeState(): TypeState {
     align: t.align,
     justify: !!t.justify,
     paragraph: true,
+    vertical: isVerticalTypeTool(tool),
+    uprightRoman: false,
+    tcy: false,
     target: 'defaults',
   }
 }
 
-function apply(state: TypeState, patch: Partial<TextSpec>, label: string): void {
+function apply(state: TypeState, patch: Partial<TextSpec> & RunStyle, label: string): void {
   const t = store.state.typeSettings
   const font = patch.font ? parseFont(patch.font) : null
   store.set({
@@ -87,7 +97,7 @@ function apply(state: TypeState, patch: Partial<TextSpec>, label: string): void 
 
 export function CharacterPage({ embedded = false }: { embedded?: boolean }) {
   const s = useTypeState()
-  const set = (patch: Partial<TextSpec>) => apply(s, patch, 'Character')
+  const set = (patch: Partial<TextSpec> & RunStyle) => apply(s, patch, 'Character')
   return (
     <div className="type-panel">
       <div className="type-row">
@@ -122,19 +132,39 @@ export function CharacterPage({ embedded = false }: { embedded?: boolean }) {
         <span className="type-label">Color</span>
         <ColorField value={s.color} live={false} onChange={(color) => set({ color: [color[0], color[1], color[2]] })} />
       </div>
+      {s.vertical && s.target !== 'defaults' ? (
+        <>
+          <div className="type-row">
+            <Check label="Standard Vertical Roman Alignment" checked={s.uprightRoman} onChange={(upright_roman) => set({ upright_roman, ...(upright_roman ? { tcy: false } : {}) })} />
+          </div>
+          <div className="type-row">
+            <Check label="Tate-Chu-Yoko" checked={s.tcy} onChange={(tcy) => set({ tcy, ...(tcy ? { upright_roman: false } : {}) })} />
+          </div>
+        </>
+      ) : null}
       {embedded ? null : <div className="props-sub">{TARGET_NOTES[s.target]}</div>}
     </div>
   )
 }
 
+export function alignButtons(vertical: boolean): ReadonlyArray<readonly [TextAlign, IconName, string]> {
+  return vertical
+    ? [
+        ['left', 'alignTop', 'Top align text'],
+        ['center', 'alignMiddle', 'Center text'],
+        ['right', 'alignBottom', 'Bottom align text'],
+      ]
+    : [
+        ['left', 'alignLeft', 'Left align text'],
+        ['center', 'alignCenter', 'Center text'],
+        ['right', 'alignRight', 'Right align text'],
+      ]
+}
+
 export function ParagraphPage({ embedded = false }: { embedded?: boolean }) {
   const s = useTypeState()
   const set = (patch: Partial<TextSpec>) => apply(s, patch, 'Paragraph')
-  const aligns: ReadonlyArray<[TextAlign, 'alignLeft' | 'alignCenter' | 'alignRight', string]> = [
-    ['left', 'alignLeft', 'Left align text'],
-    ['center', 'alignCenter', 'Center text'],
-    ['right', 'alignRight', 'Right align text'],
-  ]
+  const aligns = alignButtons(s.vertical)
   return (
     <div className="type-panel">
       <span className="segmented">
@@ -148,7 +178,7 @@ export function ParagraphPage({ embedded = false }: { embedded?: boolean }) {
           title="Justify last left (paragraph text)"
           onPointerUp={() => s.paragraph && set({ align: 'left', justify: true })}
         >
-          <Icon name="alignJustify" size={14} />
+          <Icon name={s.vertical ? 'alignJustifyColumns' : 'alignJustify'} size={14} />
         </span>
       </span>
       {embedded ? null : <div className="props-sub">{s.paragraph ? JUSTIFY_NOTE : POINT_NOTE}</div>}

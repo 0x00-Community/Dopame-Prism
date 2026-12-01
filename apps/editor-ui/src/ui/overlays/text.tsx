@@ -2,7 +2,7 @@ import { applyViewRotation, docToScreen } from '../../model/viewXf.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
-import { bounds, caretAt, layoutText, rememberLayout, selectionRects, type TextLayout } from '../../paint/text.ts'
+import { bounds, caretAt, imeAnchor, layoutText, rememberLayout, selectionRects, verticalCaretMove, type CaretKey, type TextLayout } from '../../paint/text.ts'
 import { perf } from '../../platform/perf.ts'
 import type { Rect, TextSpec } from '../../model/types.ts'
 
@@ -16,6 +16,8 @@ interface Shown {
 }
 
 let typedAt = 0
+
+const ARROWS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 
 function picture(layout: TextLayout, rgba: Uint8Array): HTMLCanvasElement | null {
   const r = layout.rect
@@ -146,7 +148,8 @@ export function TextOverlay() {
     }
   })
   if (!doc || !edit) return null
-  const [anchorX, anchorY] = docToScreen(doc.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, edit.spec.x, edit.spec.y)
+  const anchor = imeAnchor(shown?.layout, edit.spec, sel[1])
+  const [anchorX, anchorY] = docToScreen(doc.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, anchor.x, anchor.y)
   const track = (el: HTMLTextAreaElement) => actions.setTextSelection(Math.min(el.selectionStart, el.selectionEnd), Math.max(el.selectionStart, el.selectionEnd))
   return (
     <>
@@ -172,7 +175,19 @@ export function TextOverlay() {
         }}
         onKeyDown={(e) => {
           e.stopPropagation()
-          if (e.key === 'Escape') {
+          const layout = shown?.layout
+          if (edit.spec.vertical && layout && ARROWS.has(e.key) && !e.metaKey && !e.altKey && !e.ctrlKey) {
+            e.preventDefault()
+            const el = e.currentTarget
+            const backward = el.selectionDirection === 'backward'
+            const anchorAt = backward ? el.selectionEnd : el.selectionStart
+            const focusAt = backward ? el.selectionStart : el.selectionEnd
+            const moved = verticalCaretMove(layout, el.value, e.shiftKey ? focusAt : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? el.selectionStart : el.selectionEnd, e.key as CaretKey)
+            if (e.shiftKey) el.setSelectionRange(Math.min(anchorAt, moved), Math.max(anchorAt, moved), moved < anchorAt ? 'backward' : 'forward')
+            else el.setSelectionRange(moved, moved)
+            track(el)
+            setBlink(true)
+          } else if (e.key === 'Escape') {
             e.preventDefault()
             actions.cancelText()
           } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {

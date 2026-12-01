@@ -43,4 +43,14 @@ describe('text runs', () => {
     assert.equal(styleAt(all, 0).size, 20)
     assert.equal(styleAt(all, 7).size, 40)
   })
+
+  test('a whole-layer character flag on text without runs goes into a run, so it can be turned off again', () => {
+    const on = applyToAll(base, { tcy: true })
+    assert.equal((on as { tcy?: boolean }).tcy, undefined)
+    assert.deepEqual(on.runs, [{ tcy: true, length: base.content.length }])
+    assert.equal(styleAt(on, 3).tcy, true)
+    const off = applyToRange(on, 0, base.content.length, { tcy: false })
+    assert.equal(off.runs, undefined)
+    assert.deepEqual(applyToAll(base, { color: [1, 2, 3] }).runs, undefined)
+  })
 })

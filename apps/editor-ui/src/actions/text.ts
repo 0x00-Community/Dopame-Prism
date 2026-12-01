@@ -2,7 +2,7 @@ import { antialiasPatch, fontString, needsPagePixels, render, type TextSpec } fr
 import { applyToAll, applyToRange, editContent, type RunStyle } from '../model/textRuns.ts'
 import type { TextWarp } from '../model/geometry/warpStyles.ts'
 
-import { store, type ToolId } from '../state/store.ts'
+import { isTypeMaskTool, isTypeTool, store, type ToolId } from '../state/store.ts'
 import { op, type EditOp } from '../model/ops.ts'
 import { viewport, guarded } from './internal.ts'
 import { call } from '../platform/rpc.ts'
@@ -12,12 +12,12 @@ import { notify } from '../state/notify.ts'
 export function setTool(tool: ToolId): void {
   const doc = store.doc
   const edit = store.state.textEdit
-  if (edit && tool !== (edit.mask ? 'typeMask' : 'type')) commitText()
+  if (edit && (!isTypeTool(tool) || isTypeMaskTool(tool) !== !!edit.mask)) commitText()
   store.set({ tool, menu: null, draft: null, crop: tool === 'crop' && doc ? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height } : null })
   viewport.invalidate()
 }
 
-export function beginText(x: number, y: number, box?: { w: number; h: number }, mask = false): void {
+export function beginText(x: number, y: number, box?: { w: number; h: number }, mask = false, vertical = false): void {
   const doc = store.doc
   if (!doc) return
   const t = store.state.typeSettings
@@ -34,7 +34,7 @@ export function beginText(x: number, y: number, box?: { w: number; h: number }, 
     ...(box ? { box } : {}),
     ...(t.tracking ? { tracking: t.tracking } : {}),
     ...(box && t.justify ? { justify: true } : {}),
-    ...(!box && t.vertical ? { vertical: true } : {}),
+    ...(vertical ? { vertical: true } : {}),
   }
   store.set({ textEdit: { layerId: null, spec, ...(mask ? { mask: true } : {}) } })
   viewport.invalidate()
@@ -58,7 +58,7 @@ export function updateText(patch: Partial<TextSpec>): void {
   store.set({ textEdit: { ...edit, spec: { ...typed, ...rest } } })
 }
 
-const CHARACTER_KEYS = ['font', 'size', 'color', 'tracking', 'baseline_shift', 'faux_bold', 'faux_italic', 'underline', 'strike'] as const
+const CHARACTER_KEYS = ['font', 'size', 'color', 'tracking', 'baseline_shift', 'faux_bold', 'faux_italic', 'underline', 'strike', 'upright_roman', 'tcy'] as const
 
 export function splitCharacterPatch(patch: Partial<TextSpec> & RunStyle): { character: RunStyle; paragraph: Partial<TextSpec> } {
   const character: Record<string, unknown> = {}
@@ -124,7 +124,7 @@ export function commitText(): void {
   })
 }
 
-export function restyleTextLayer(id: string, patch: Partial<TextSpec>, label = 'Character'): void {
+export function restyleTextLayer(id: string, patch: Partial<TextSpec> & RunStyle, label = 'Character'): void {
   const doc = store.doc
   const node = doc?.layers.find((n) => n.id === id)
   if (!doc || !node?.text) return
@@ -209,16 +209,24 @@ export function pasteLoremIpsum(): void {
   updateText({ content: edit.spec.content + LOREM })
 }
 
+const ORIENTATION_PAIR: Partial<Record<ToolId, ToolId>> = { type: 'verticalType', verticalType: 'type', typeMask: 'verticalTypeMask', verticalTypeMask: 'typeMask' }
+
 export function toggleTextOrientation(): void {
-  const vertical = !store.state.typeSettings.vertical
-  store.set((s) => ({ typeSettings: { ...s.typeSettings, vertical } }))
   const edit = store.state.textEdit
-  if (edit && !edit.spec.box) {
-    updateText({ vertical })
+  if (edit) {
+    updateText({ vertical: !edit.spec.vertical })
     return
   }
   const layer = store.doc?.activeLayer
-  if (layer?.kind === 'text' && layer.text && !layer.text.box) restyleTextLayer(layer.id, { vertical }, vertical ? 'Vertical Orientation' : 'Horizontal Orientation')
+  if (layer?.kind === 'text' && layer.text) {
+    const vertical = !layer.text.vertical
+    restyleTextLayer(layer.id, { vertical }, vertical ? 'Vertical Orientation' : 'Horizontal Orientation')
+    return
+  }
+  const next = ORIENTATION_PAIR[store.state.tool]
+  if (!next) return
+  store.set((s) => ({ groupTool: { ...s.groupTool, type: next } }))
+  setTool(next)
 }
 
 async function traceText(id: string): Promise<{ subpaths: Subpath[]; color: readonly [number, number, number] } | null> {

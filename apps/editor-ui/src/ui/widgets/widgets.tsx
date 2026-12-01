@@ -84,6 +84,10 @@ const GLYPHS = {
   alignCenter: 0xe182,
   alignRight: 0xe183,
   alignJustify: 0xe184,
+  alignTop: 0xe185,
+  alignMiddle: 0xe182,
+  alignBottom: 0xe183,
+  alignJustifyColumns: 0xe184,
   ellipse: 0xe4b0,
   rectShape: 0xe376,
   roundRectShape: 0xe648,
@@ -96,6 +100,8 @@ const GLYPHS = {
   selIntersect: 0xe658,
   type: 0xe198,
   typeMask: 0xe6ea,
+  verticalType: 0xe198,
+  verticalTypeMask: 0xe6ea,
   note: 0xe303,
   count: 0xe0ef,
   pen: 0xe131,
@@ -123,9 +129,12 @@ const GLYPHS = {
 
 export type IconName = keyof typeof GLYPHS
 
+const QUARTER_TURN: ReadonlySet<IconName> = new Set(['verticalType', 'verticalTypeMask', 'alignTop', 'alignMiddle', 'alignBottom', 'alignJustifyColumns'])
+
 export function Icon({ name, size }: { name: IconName; size?: number }) {
+  const turn = QUARTER_TURN.has(name) ? { transform: 'rotate(90deg)' } : undefined
   return (
-    <i className="icon" aria-hidden="true" style={size ? { fontSize: size } : undefined}>
+    <i className="icon" aria-hidden="true" style={size || turn ? { ...(size ? { fontSize: size } : {}), ...turn } : undefined}>
       {String.fromCodePoint(GLYPHS[name])}
     </i>
   )

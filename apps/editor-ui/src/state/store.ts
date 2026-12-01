@@ -70,7 +70,19 @@ export interface CloneSlotState {
   readonly xf: CloneXf
 }
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'objectSelection' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'curvaturePen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'triangleShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'objectSelection' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'curvaturePen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'verticalType' | 'verticalTypeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'triangleShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+
+export function isTypeTool(tool: ToolId): boolean {
+  return tool === 'type' || tool === 'typeMask' || tool === 'verticalType' || tool === 'verticalTypeMask'
+}
+
+export function isVerticalTypeTool(tool: ToolId): boolean {
+  return tool === 'verticalType' || tool === 'verticalTypeMask'
+}
+
+export function isTypeMaskTool(tool: ToolId): boolean {
+  return tool === 'typeMask' || tool === 'verticalTypeMask'
+}
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -603,7 +615,6 @@ export interface AppState {
     readonly leading?: number
     readonly tracking?: number
     readonly justify?: boolean
-    readonly vertical?: boolean
     readonly aa?: import('../paint/text.ts').AntialiasMode
   }
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec; readonly mask?: boolean; readonly sel?: readonly [number, number] } | null

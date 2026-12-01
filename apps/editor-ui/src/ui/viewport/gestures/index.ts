@@ -1,6 +1,6 @@
 import * as actions from '../../../actions/index.ts'
 import { guideAt, selectGuide } from '../../../actions/guides.ts'
-import { store } from '../../../state/store.ts'
+import { isTypeMaskTool, isTypeTool, isVerticalTypeTool, store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
 import { crop, perspectiveCrop } from './crop.ts'
@@ -72,7 +72,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'contentAwareMove') return patchTool(ctx, actions.contentAwareMove)
   if (active === 'redEye') return actions.fixRedEye(start.x, start.y), null
   if (active === 'remove') return removeGesture(ctx)
-  if (active === 'type' || active === 'typeMask') return typeTool(ctx, active === 'typeMask')
+  if (isTypeTool(active)) return typeTool(ctx, isTypeMaskTool(active), isVerticalTypeTool(active))
   if (active === 'crop') return crop(ctx)
   if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
   if (active === 'wand') return wand(ctx)

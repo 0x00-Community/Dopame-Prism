@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { GRADIENT_INTERPOLATIONS, GRADIENT_KINDS, gradientSwatch, twoStop, type GradientInterpolation } from '../../model/gradient.ts'
-import { resetToolSettings, store, useApp, useDoc, type ColorReplaceSettings } from '../../state/store.ts'
+import { isTypeTool, isVerticalTypeTool, resetToolSettings, store, useApp, useDoc, type ColorReplaceSettings } from '../../state/store.ts'
 import type { ReplaceMode } from '../../model/ops.ts'
 import { PopupMenu } from '../widgets/popupMenu.tsx'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberField, Slider } from '../widgets/widgets.tsx'
@@ -54,7 +54,7 @@ const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18
 function TextOrientationToggle() {
   const vertical = useApp((s) => {
     const layer = s.textEdit ? null : store.doc?.activeLayer
-    return s.textEdit ? !!s.textEdit.spec.vertical : layer?.kind === 'text' ? !!layer.text?.vertical : !!s.typeSettings.vertical
+    return s.textEdit ? !!s.textEdit.spec.vertical : layer?.kind === 'text' ? !!layer.text?.vertical : isVerticalTypeTool(s.tool)
   })
   return (
     <button
@@ -813,7 +813,7 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
       ) : null}
       {tool === 'note' ? <NoteOptions /> : null}
       {tool === 'count' ? <CountOptions /> : null}
-      {tool === 'type' || tool === 'typeMask' ? (
+      {isTypeTool(tool) ? (
         <>
           <TextOrientationToggle />
           <TypeOptions />

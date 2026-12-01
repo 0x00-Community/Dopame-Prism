@@ -1,5 +1,6 @@
 import * as actions from '../../actions/index.ts'
-import { store, useApp } from '../../state/store.ts'
+import { isVerticalTypeTool, store, useApp } from '../../state/store.ts'
+import { alignButtons } from '../panels/type.tsx'
 import { rgbToHex } from '../../model/color.ts'
 import { Dropdown, Field, Icon, NumberField } from '../widgets/widgets.tsx'
 import { ANTIALIAS_MODES, FONTS, antialiasOf, antialiasPatch, fontString, parseFont, type AntialiasMode } from '../../paint/text.ts'
@@ -19,6 +20,10 @@ export function TypeOptions() {
   const tracking = at ? at.tracking : (t.tracking ?? 0)
   const justify = edit ? !!edit.spec.justify : !!t.justify
   const paragraph = !edit || !!edit.spec.box
+  const vertical = useApp((s) => {
+    const layer = s.textEdit ? null : store.doc?.activeLayer
+    return s.textEdit ? !!s.textEdit.spec.vertical : layer?.kind === 'text' ? !!layer.text?.vertical : isVerticalTypeTool(s.tool)
+  })
   const aa: AntialiasMode = edit ? antialiasOf(edit.spec) : (t.aa ?? 'sharp')
   const setAa = (mode: AntialiasMode) => {
     store.set({ typeSettings: { ...store.state.typeSettings, aa: mode } })
@@ -49,9 +54,9 @@ export function TypeOptions() {
         <Dropdown<AntialiasMode> value={aa} options={ANTIALIAS_MODES} width={90} onChange={setAa} />
       </Field>
       <span className="segmented compact">
-        {(['left', 'center', 'right'] as const).map((a) => (
-          <span key={a} className={align === a && !justify ? 'active' : ''} title={`${a[0]!.toUpperCase()}${a.slice(1)} align text`} onPointerUp={() => set({ align: a, justify: false })}>
-            <Icon name={a === 'left' ? 'alignLeft' : a === 'center' ? 'alignCenter' : 'alignRight'} size={13} />
+        {alignButtons(vertical).map(([a, icon, title]) => (
+          <span key={a} className={align === a && !justify ? 'active' : ''} title={title} onPointerUp={() => set({ align: a, justify: false })}>
+            <Icon name={icon} size={13} />
           </span>
         ))}
         <span
@@ -59,7 +64,7 @@ export function TypeOptions() {
           title="Justify last left (paragraph text)"
           onPointerUp={() => paragraph && set({ align: 'left', justify: true })}
         >
-          <Icon name="alignJustify" size={13} />
+          <Icon name={vertical ? 'alignJustifyColumns' : 'alignJustify'} size={13} />
         </span>
       </span>
       <Field label="Leading:">

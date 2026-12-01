@@ -2,7 +2,7 @@ import type { TextRun, TextSpec } from './types.ts'
 
 export type RunStyle = Omit<TextRun, 'length'>
 
-export const RUN_KEYS = ['font', 'size', 'color', 'tracking', 'baseline_shift', 'faux_bold', 'faux_italic', 'underline', 'strike'] as const
+export const RUN_KEYS = ['font', 'size', 'color', 'tracking', 'baseline_shift', 'faux_bold', 'faux_italic', 'underline', 'strike', 'upright_roman', 'tcy'] as const
 
 type RunKey = (typeof RUN_KEYS)[number]
 
@@ -101,7 +101,7 @@ export function applyToRange(spec: TextSpec, start: number, end: number, patch: 
 }
 
 export function applyToAll(spec: TextSpec, patch: RunStyle): TextSpec {
-  if (!spec.runs) return { ...spec, ...patch } as TextSpec
+  if (!spec.runs && Object.keys(patch).every((k) => BASE_KEYS.has(k as RunKey))) return { ...spec, ...patch } as TextSpec
   const runs = runsOf(spec).map((r) => ({ ...effective(spec, r), ...patch, length: r.length }))
   const base: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(patch)) if (BASE_KEYS.has(k as RunKey)) base[k] = v

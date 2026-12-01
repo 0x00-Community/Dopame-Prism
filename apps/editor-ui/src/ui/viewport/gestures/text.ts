@@ -4,11 +4,11 @@ import { bounds as textBounds } from '../../../paint/text.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
-export function typeTool(ctx: GestureContext, mask = false): Gesture | null {
+export function typeTool(ctx: GestureContext, mask = false, vertical = false): Gesture | null {
   const { d, start, canvas } = ctx
   const edit = store.state.textEdit
   if (edit) {
-    const b = edit.spec.box ? { x: edit.spec.x, y: edit.spec.y, w: edit.spec.box.w, h: edit.spec.box.h } : textBounds(edit.spec)
+    const b = textBounds(edit.spec)
     if (start.x >= b.x && start.x <= b.x + b.w && start.y >= b.y && start.y <= b.y + b.h) return null
     actions.commitText()
     return null
@@ -31,8 +31,8 @@ export function typeTool(ctx: GestureContext, mask = false): Gesture | null {
     },
     up: () => {
       store.set({ draft: null })
-      if (box && box.w >= 2 && box.h >= 2) actions.beginText(box.x, box.y, { w: box.w, h: box.h }, mask)
-      else actions.beginText(start.x, start.y, undefined, mask)
+      if (box && box.w >= 2 && box.h >= 2) actions.beginText(box.x, box.y, { w: box.w, h: box.h }, mask, vertical)
+      else actions.beginText(start.x, start.y, undefined, mask, vertical)
     },
   }
 }

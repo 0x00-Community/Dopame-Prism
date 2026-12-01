@@ -81,7 +81,7 @@ export function rememberLayout(spec: TextSpec, layout: TextLayout): void {
 }
 
 export function bounds(spec: TextSpec): Rect {
-  if (spec.box && !spec.vertical) return { x: spec.x, y: spec.y, w: spec.box.w, h: spec.box.h }
+  if (spec.box) return { x: spec.x, y: spec.y, w: spec.box.w, h: spec.box.h }
   const known = knownLayout(spec)
   if (known) {
     const b = known.bounds
@@ -112,12 +112,57 @@ export function selectionRects(l: TextLayout, start: number, end: number): Rect[
     const s = Math.max(a, line.start)
     const e = Math.min(b, line.end)
     if (e <= s && !(a <= line.end && b > line.end)) continue
+    const wrapped = e === line.end && l.lines.some((other) => other !== line && other.start === line.end)
     const p0 = l.carets[s] ?? 0
-    const p1 = l.carets[Math.max(s, e)] ?? p0
+    const p1 = wrapped ? (l.vertical ? line.baseline : line.x) + line.width : (l.carets[Math.max(s, e)] ?? p0)
     if (l.vertical) out.push({ x: line.x - line.ascent, y: Math.min(p0, p1), w: line.ascent + line.descent, h: Math.abs(p1 - p0) })
     else out.push({ x: Math.min(p0, p1), y: line.baseline - line.ascent, w: Math.max(Math.abs(p1 - p0), b > line.end && e >= line.end ? 4 : 0), h: line.ascent + line.descent })
   }
   return out
+}
+
+export type CaretKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
+
+function lineIndexOf(l: TextLayout, index: number): number {
+  let at = 0
+  l.lines.forEach((line, i) => {
+    if (line.start <= index) at = i
+  })
+  return at
+}
+
+export function verticalCaretMove(l: TextLayout, content: string, index: number, key: CaretKey): number {
+  const n = content.length
+  const step = (d: number) => {
+    let j = Math.max(0, Math.min(n, index + d))
+    const code = content.charCodeAt(j)
+    if (j > 0 && j < n && code >= 0xdc00 && code <= 0xdfff) j += d
+    return j
+  }
+  if (key === 'ArrowUp') return step(-1)
+  if (key === 'ArrowDown') return step(1)
+  const from = lineIndexOf(l, index)
+  const to = key === 'ArrowLeft' ? from + 1 : from - 1
+  const line = l.lines[from]
+  const target = l.lines[to]
+  if (!line || !target) return key === 'ArrowLeft' ? n : 0
+  const offset = (l.carets[index] ?? line.baseline) - line.baseline
+  let best = target.start
+  let gap = Infinity
+  for (let i = target.start; i <= target.end; i++) {
+    const d = Math.abs((l.carets[i] ?? target.baseline) - target.baseline - offset)
+    if (d < gap) {
+      gap = d
+      best = i
+    }
+  }
+  return best
+}
+
+export function imeAnchor(l: TextLayout | undefined, spec: TextSpec, index: number): { x: number; y: number } {
+  if (!l || !spec.vertical || l.lines.length === 0) return { x: spec.x, y: spec.y }
+  const at = caretAt(l, index)
+  return { x: (at.x + (at.across ?? 0)) / l.scale, y: at.top / l.scale }
 }
 
 export async function render(spec: TextSpec): Promise<{ rect: Rect; rgba: Uint8Array }> {

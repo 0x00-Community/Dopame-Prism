@@ -838,6 +838,8 @@ export interface TextRun {
   readonly faux_italic?: boolean
   readonly underline?: boolean
   readonly strike?: boolean
+  readonly upright_roman?: boolean
+  readonly tcy?: boolean
 }
 
 export interface TextSpec {
