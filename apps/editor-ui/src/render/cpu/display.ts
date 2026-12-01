@@ -7,6 +7,7 @@ import { pageBytes } from '../../model/tileReply.ts'
 import { apply, invert, type Affine } from '../../model/geometry/affine.ts'
 import { boxesArea, boxOf, mergeBoxes, rectCorners, type Box } from './damage.ts'
 import { upscale } from './upscale.ts'
+import { chunkLayout, type ChunkRect } from './plane.ts'
 
 const TILE = 256
 const MAX_LEVEL = 4
@@ -20,14 +21,39 @@ const MAX_BOXES = 8
 const FULL_SHARE = 0.5
 const MAX_PARTIAL = 120
 const PARTIAL_SHARE = 0.25
+const PLANE_SIDE = 8192
+const CHUNK = 1024
+const APRON = 4
 
 interface Tile {
-  readonly canvas: HTMLCanvasElement
+  readonly image: ImageData
   readonly w: number
   readonly h: number
   epoch: number
   stale: boolean
   used: number
+}
+
+interface Chunk extends ChunkRect {
+  readonly canvas: HTMLCanvasElement
+}
+
+interface Plane {
+  readonly level: number
+  readonly k: number
+  readonly tx0: number
+  readonly ty0: number
+  readonly tx1: number
+  readonly ty1: number
+  readonly chunks: readonly Chunk[]
+  readonly slots: Map<string, Tile | null>
+}
+
+interface TileRange {
+  readonly tx0: number
+  readonly ty0: number
+  readonly tx1: number
+  readonly ty1: number
 }
 
 interface PendingStroke {
@@ -67,7 +93,9 @@ export class CpuDisplay implements DisplayBackend {
   #level = 0
   #stroke: { style: StrokeStyle; dabs: number[] } | null = null
   #pending: PendingStroke[] = []
-  #sharp = new Map<string, { tile: Tile; k: number; canvas: HTMLCanvasElement; used: number }>()
+  #sharp = new Map<string, { tile: Tile; k: number; image: ImageData; used: number }>()
+  #plane: Plane | null = null
+  #blank: ImageData | null = null
   #prescale = 1
   #retry: ReturnType<typeof setTimeout> | null = null
   #selection: { rect: Rect; canvas: HTMLCanvasElement; scale: number } | null = null
@@ -100,7 +128,8 @@ export class CpuDisplay implements DisplayBackend {
   }
 
   get memoryBytes(): number {
-    return this.#tiles.size * TILE * TILE * 4
+    const plane = this.#plane?.chunks.reduce((sum, c) => sum + c.canvas.width * c.canvas.height * 4, 0) ?? 0
+    return this.#tiles.size * TILE * TILE * 4 + plane
   }
 
   setLoader(loader: PageLoader, onLoaded: () => void): void {
@@ -252,15 +281,22 @@ export class CpuDisplay implements DisplayBackend {
     const t0 = performance.now()
     this.#frame++
     const s = view.zoom * view.dpr
-    const level = displayLevel(view.zoom, view.dpr, MAX_LEVEL)
-    this.#level = level
+    const w = canvas.width
+    const h = canvas.height
+    let level = displayLevel(view.zoom, view.dpr, MAX_LEVEL)
     const sharp = sharpSampling(view, view.dpr) && level === 0
     const k = sharp ? Math.min(SHARP_MAX, Math.ceil(s)) : 1
     this.#smooth = s * 2 ** level < 1 || (sharp && (k >= s || isRotated(view)))
     this.#prescale = this.#smooth && k >= 2 ? k : 1
-    const w = canvas.width
-    const h = canvas.height
+    const visible = this.#area(view, w, h, null)
+    while (level < MAX_LEVEL && !this.#fits(this.#tileRange(view, level, visible), this.#prescale)) {
+      level++
+      this.#prescale = 1
+      this.#smooth = true
+    }
+    this.#level = level
     this.#touch(view, level, w, h)
+    this.#sync(this.#tileRange(view, level, visible), level)
     this.#pruneStrokes()
     if (this.#stroke && this.#stroke.dabs.length > this.#strokeShown) {
       this.#damageDabs(this.#stroke.style, this.#stroke.dabs, this.#strokeShown)
@@ -333,7 +369,7 @@ export class CpuDisplay implements DisplayBackend {
     return x1 > x0 && y1 > y0 ? { x0, y0, x1, y1 } : null
   }
 
-  #tileRange(view: ViewState, level: number, area: Box | null): { tx0: number; ty0: number; tx1: number; ty1: number } | null {
+  #tileRange(view: ViewState, level: number, area: Box | null): TileRange | null {
     if (!area) return null
     const step = view.zoom * view.dpr * 2 ** level * TILE
     return {
@@ -380,10 +416,15 @@ export class CpuDisplay implements DisplayBackend {
       ctx.rect(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0)
       ctx.clip()
       ctx.imageSmoothingEnabled = this.#smooth
-      for (let ty = range.ty0; ty < range.ty1; ty++) {
-        for (let tx = range.tx0; tx < range.tx1; tx++) this.#drawTile(ctx, view, this.#level, tx, ty)
-      }
       const s = view.zoom * view.dpr
+      const plane = this.#plane
+      if (plane && plane.level === this.#level) {
+        const n = 2 ** plane.level
+        const u = (n * s) / plane.k
+        const x = view.panX + plane.tx0 * TILE * n * s
+        const y = view.panY + plane.ty0 * TILE * n * s
+        for (const c of plane.chunks) ctx.drawImage(c.canvas, c.x0 - c.cx, c.y0 - c.cy, c.dw, c.dh, x + c.x0 * u, y + c.y0 * u, c.dw * u, c.dh * u)
+      }
       this.#drawStrokes(ctx, view, box ? { x0: (area.x0 - view.panX) / s, y0: (area.y0 - view.panY) / s, x1: (area.x1 - view.panX) / s, y1: (area.y1 - view.panY) / s } : null)
       ctx.restore()
     }
@@ -467,6 +508,11 @@ export class CpuDisplay implements DisplayBackend {
     this.#retry = null
     this.#tiles.clear()
     this.#sharp.clear()
+    for (const c of this.#plane?.chunks ?? []) {
+      c.canvas.width = 0
+      c.canvas.height = 0
+    }
+    this.#plane = null
     this.#queue = []
     this.#pending = []
   }
@@ -491,66 +537,93 @@ export class CpuDisplay implements DisplayBackend {
     this.#onLoaded()
   }
 
-  #drawTile(ctx: CanvasRenderingContext2D, view: ViewState, level: number, tx: number, ty: number): void {
-    const key = `${level}:${tx}:${ty}`
-    const tile = this.#tiles.get(key)
-    const s = view.zoom * view.dpr
-    const n = 2 ** level
-    if (tile) {
-      const k = this.#prescale
-      if (k >= 2) {
-        const source = this.#prescaled(key, tile, k)
-        this.#blit(ctx, source, 0, 0, tile.w * k, tile.h * k, view.panX + tx * TILE * n * s, view.panY + ty * TILE * n * s, tile.w * n * s, tile.h * n * s)
-        return
-      }
-      this.#blit(ctx, tile.canvas, 0, 0, tile.w, tile.h, view.panX + tx * TILE * n * s, view.panY + ty * TILE * n * s, tile.w * n * s, tile.h * n * s)
-      return
+  #fits(range: TileRange | null, k: number): boolean {
+    return !range || ((range.tx1 - range.tx0) * TILE * k <= PLANE_SIDE && (range.ty1 - range.ty0) * TILE * k <= PLANE_SIDE)
+  }
+
+  #sync(range: TileRange | null, level: number): void {
+    if (!range || range.tx1 <= range.tx0 || range.ty1 <= range.ty0) return
+    const k = this.#prescale
+    let plane = this.#plane
+    if (!plane || plane.level !== level || plane.k !== k || range.tx0 < plane.tx0 || range.ty0 < plane.ty0 || range.tx1 > plane.tx1 || range.ty1 > plane.ty1) {
+      const cols = Math.ceil(levelSize(this.width, level) / TILE)
+      const rows = Math.ceil(levelSize(this.height, level) / TILE)
+      const wide = { tx0: Math.max(0, range.tx0 - 1), ty0: Math.max(0, range.ty0 - 1), tx1: Math.min(cols, range.tx1 + 1), ty1: Math.min(rows, range.ty1 + 1) }
+      const r = this.#fits(wide, k) ? wide : range
+      plane = { level, k, ...r, chunks: this.#chunks(r, level, k, plane?.chunks ?? []), slots: new Map() }
+      this.#plane = plane
     }
-    for (let k = level + 1; k <= MAX_LEVEL; k++) {
-      const f = 2 ** (k - level)
-      const parent = this.#tiles.get(`${k}:${Math.floor(tx / f)}:${Math.floor(ty / f)}`)
+    for (let ty = range.ty0; ty < range.ty1; ty++) {
+      for (let tx = range.tx0; tx < range.tx1; tx++) {
+        const slot = `${tx}:${ty}`
+        const tile = this.#tiles.get(`${level}:${tx}:${ty}`)
+        const parent = tile ? null : this.#parent(level, tx, ty)
+        const token = tile ?? parent?.tile ?? null
+        if (plane.slots.has(slot) && plane.slots.get(slot) === token) continue
+        const image = tile ? this.#scaled(`${level}:${tx}:${ty}`, tile, k) : parent ? parent.image(k) : plane.slots.get(slot) ? this.#empty(k) : null
+        if (image) this.#put(plane, image, (tx - plane.tx0) * TILE * k, (ty - plane.ty0) * TILE * k)
+        plane.slots.set(slot, token)
+      }
+    }
+  }
+
+  #chunks(r: TileRange, level: number, k: number, old: readonly Chunk[]): Chunk[] {
+    const width = (Math.min(r.tx1 * TILE, levelSize(this.width, level)) - r.tx0 * TILE) * k
+    const height = (Math.min(r.ty1 * TILE, levelSize(this.height, level)) - r.ty0 * TILE) * k
+    const step = Math.max(1, Math.floor(CHUNK / (TILE * k))) * TILE * k
+    const pool = old.map((c) => c.canvas)
+    const chunks = chunkLayout(width, height, step, APRON).map((rect) => {
+      const canvas = pool.shift() ?? document.createElement('canvas')
+      canvas.width = rect.cw
+      canvas.height = rect.ch
+      return { ...rect, canvas }
+    })
+    for (const canvas of pool) {
+      canvas.width = 0
+      canvas.height = 0
+    }
+    return chunks
+  }
+
+  #put(plane: Plane, image: ImageData, x: number, y: number): void {
+    for (const c of plane.chunks) {
+      if (x >= c.cx + c.canvas.width || y >= c.cy + c.canvas.height || x + image.width <= c.cx || y + image.height <= c.cy) continue
+      c.canvas.getContext('2d')?.putImageData(image, x - c.cx, y - c.cy)
+    }
+  }
+
+  #parent(level: number, tx: number, ty: number): { tile: Tile; image: (k: number) => ImageData } | null {
+    for (let p = level + 1; p <= MAX_LEVEL; p++) {
+      const f = 2 ** (p - level)
+      const parent = this.#tiles.get(`${p}:${Math.floor(tx / f)}:${Math.floor(ty / f)}`)
       if (!parent) continue
       const sx = ((tx % f) * TILE) / f
       const sy = ((ty % f) * TILE) / f
       const sw = Math.min(TILE / f, parent.w - sx)
       const sh = Math.min(TILE / f, parent.h - sy)
-      if (sw <= 0 || sh <= 0) return
-      const m = 2 ** k
-      this.#blit(ctx, parent.canvas, sx, sy, sw, sh, view.panX + tx * TILE * n * s, view.panY + ty * TILE * n * s, sw * m * s, sh * m * s)
-      return
+      if (sw <= 0 || sh <= 0) return null
+      const image = (k: number) => new ImageData(upscale(parent.image.data, parent.w, parent.h, f * k, sx, sy, sw, sh), sw * f * k, sh * f * k)
+      return { tile: parent, image }
     }
+    return null
   }
 
-  #prescaled(key: string, tile: Tile, k: number): HTMLCanvasElement {
+  #scaled(key: string, tile: Tile, k: number): ImageData {
+    if (k < 2) return tile.image
     const hit = this.#sharp.get(key)
     if (hit && hit.tile === tile && hit.k === k) {
       hit.used = this.#frame
-      return hit.canvas
+      return hit.image
     }
-    const canvas = hit?.canvas ?? document.createElement('canvas')
-    canvas.width = tile.w * k
-    canvas.height = tile.h * k
-    const src = tile.canvas.getContext('2d')?.getImageData(0, 0, tile.w, tile.h)
-    if (src) canvas.getContext('2d')?.putImageData(new ImageData(upscale(src.data, tile.w, tile.h, k), tile.w * k, tile.h * k), 0, 0)
-    this.#sharp.set(key, { tile, k, canvas, used: this.#frame })
-    return canvas
+    const image = new ImageData(upscale(tile.image.data, tile.w, tile.h, k), tile.w * k, tile.h * k)
+    this.#sharp.set(key, { tile, k, image, used: this.#frame })
+    return image
   }
 
-  #blit(
-    ctx: CanvasRenderingContext2D,
-    image: HTMLCanvasElement,
-    sx: number,
-    sy: number,
-    sw: number,
-    sh: number,
-    dx: number,
-    dy: number,
-    dw: number,
-    dh: number,
-  ): void {
-    const x0 = Math.round(dx)
-    const y0 = Math.round(dy)
-    ctx.drawImage(image, sx, sy, sw, sh, x0, y0, Math.round(dx + dw) - x0, Math.round(dy + dh) - y0)
+  #empty(k: number): ImageData {
+    const side = TILE * k
+    if (this.#blank?.width !== side) this.#blank = new ImageData(side, side)
+    return this.#blank
   }
 
   #request(key: string, level: number, tx: number, ty: number): void {
@@ -581,16 +654,11 @@ export class CpuDisplay implements DisplayBackend {
     const epoch = this.#epoch
     const bytes = await this.#composite(rect, job.level)
     if (!bytes) return
-    const existing = this.#tiles.get(job.key)
-    const canvas = existing?.canvas ?? document.createElement('canvas')
-    canvas.width = rect.w
-    canvas.height = rect.h
     const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)
     pixels.set(bytes.subarray(0, pixels.length))
     const image = new ImageData(pixels, rect.w, rect.h)
-    canvas.getContext('2d')?.putImageData(image, 0, 0)
     const stale = (this.#dirtyAt.get(job.key) ?? 0) > epoch
-    this.#tiles.set(job.key, { canvas, w: rect.w, h: rect.h, epoch, stale, used: this.#frame })
+    this.#tiles.set(job.key, { image, w: rect.w, h: rect.h, epoch, stale, used: this.#frame })
     this.#damage.push(this.#tileRect(job.key))
     this.#onLoaded()
   }

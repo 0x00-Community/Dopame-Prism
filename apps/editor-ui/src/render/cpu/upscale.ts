@@ -1,12 +1,13 @@
-export function upscale(src: Uint8ClampedArray, w: number, h: number, k: number): Uint8ClampedArray<ArrayBuffer> {
-  const out = new Uint8ClampedArray(w * k * h * k * 4)
+export function upscale(src: Uint8ClampedArray, w: number, h: number, k: number, x0 = 0, y0 = 0, cw = w - x0, ch = h - y0): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(cw * k * ch * k * 4)
   const from = new Uint32Array(src.buffer, src.byteOffset, w * h)
   const to = new Uint32Array(out.buffer)
-  const stride = w * k
-  for (let y = 0; y < h; y++) {
+  const stride = cw * k
+  for (let y = 0; y < ch; y++) {
     const row = y * k * stride
-    for (let x = 0; x < w; x++) {
-      const v = from[y * w + x]!
+    const at0 = (y0 + y) * w + x0
+    for (let x = 0; x < cw; x++) {
+      const v = from[at0 + x]!
       const at = row + x * k
       for (let i = 0; i < k; i++) to[at + i] = v
     }
