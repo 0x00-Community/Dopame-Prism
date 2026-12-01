@@ -15,7 +15,7 @@
 </style>
 </defs>
 <rect width="1200" height="860" rx="16" fill="url(#bg)"/><rect width="1200" height="860" rx="16" fill="url(#grid)"/>
-<text x="32" y="46" class="t">Dopame PS 架构：三个进程，一条能逐像素核对的路径</text>
+<text x="32" y="46" class="t">Dopame PS 架构</text>
 <text x="32" y="70" class="s">页面在 GPU 上画预览，C++ Worker 算出结果，两边逐像素比较（最大差 1）</text>
 <rect x="24" y="92" width="860" height="300" rx="12" fill="#0c1428" fill-opacity="0.85" stroke="#38e4ff" stroke-opacity="0.55" stroke-width="1.5"/>
 <text x="44" y="120" class="h">1  页面（Dopame 运行时里的 V8 isolate）  React 19 + TypeScript</text>
