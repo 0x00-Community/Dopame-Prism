@@ -2,7 +2,7 @@
 
 > 给人看的整体架构（进程、分层、一次编辑怎么走、谁释放什么）在工作区 `docs/architecture/编辑器架构.md`；本文是开发者用的模块表与平台关系。里程碑流水账（历史）移到 [milestones.md](milestones.md)。页面细节见 [page.md](page.md)、[gpu.md](gpu.md)、[commands.md](commands.md)；Worker 见 [native.md](native.md)；协议见 [protocol.md](protocol.md)。
 
-对应 ARCH-EDIT-001 的模式 A（页面 + App Backend + C++17 原生 Worker）。规格在 `../Dopame-PS/SPEC`，平台事实只引用 PLATFORM-BASELINE；平台本身的修改在 `../os/`，说明在 `../docs/os/`。
+对应 ARCH-EDIT-001 的模式 A（页面 + App Backend + C++17 原生 Worker）。规格在本仓库的 `SPEC/`，平台事实只引用 PLATFORM-BASELINE；平台本身的修改在 `../os/`，说明在 `../docs/os/`。
 
 ## 1. 进程与数据流
 

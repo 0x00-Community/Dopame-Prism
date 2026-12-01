@@ -1,9 +1,37 @@
-node_modules/
-.acde/
+# Dependencies
+node_modules
+
+# Build output (rebuilt by tools/build-native.sh and acdev)
 build/
 native/build/
-native/build-asan/
-*.log
-.DS_Store
-.claude/
+native/build-*/
 public/bin/
+.acde/
+dist/
+out/
+coverage/
+
+# Local scratch, measurement and profiling leftovers
+# (evidence that docs refer to is committed under docs/measurements/)
+.scratch/
+*.folded
+*.sample.txt
+*.trace
+*.log
+!docs/measurements/**
+
+# Agent and editor state
+.claude/
+.vscode/
+.idea/
+*.swp
+*~
+
+# Secrets and machine-local settings
+.env
+.env.*
+
+# OS files
+.DS_Store
+._*
+Thumbs.db

@@ -1,6 +1,6 @@
 # Dopame PS editor
 
-The Photoshop-class image editor specified by `../Dopame-PS/SPEC` (ARCH-EDIT-001 v1.2.2, SPEC-01–13, PLATFORM-BASELINE). Third-party (3P) Dopame app: page + App Backend + C++17 native worker (ARCH §2.1 mode A). Platform facts come only from PLATFORM-BASELINE; if this repo needs a platform change, the change is made in `../os/` (see `../docs/os/README.md`), never worked around silently.
+The Photoshop-class image editor specified in `SPEC/` (ARCH-EDIT-001 v1.2.2, SPEC-01–13, PLATFORM-BASELINE). Third-party (3P) Dopame app: page + App Backend + C++17 native worker (ARCH §2.1 mode A). Platform facts come only from PLATFORM-BASELINE; if this repo needs a platform change, the change is made in `../os/` (see `../docs/os/README.md`), never worked around silently.
 
 ## Layout (ARCH §6.2)
 
