@@ -290,7 +290,7 @@ TEST(import_admission_refuses_files_whose_decoded_size_exceeds_the_free_budget) 
   REQUIRE(estimate_psd(psd.data(), psd.size(), estimate));
   CHECK_EQ(estimate.layers, 3);
   CHECK(!estimate.partial);
-  CHECK_EQ(estimate.bytes, 3 * (4 * kTile + 512 * 512 * 4));
+  CHECK_EQ(estimate.bytes, 3 * 4 * kTile);
   Call layered = env.call("document.open", {{"asset_id", put_asset(env, "layers.psd", psd)}});
   CHECK_EQ(layered.code(), std::string("OUT_OF_BUDGET"));
   CHECK_EQ(layered.response["error"]["details"]["estimate_bytes"].get<std::uint64_t>(), estimate.bytes);
@@ -298,7 +298,7 @@ TEST(import_admission_refuses_files_whose_decoded_size_exceeds_the_free_budget) 
   ImportEstimate partial;
   REQUIRE(estimate_psd(cut.data(), cut.size(), partial));
   CHECK(partial.partial);
-  CHECK_EQ(partial.bytes, 4 * kTile + 512 * 512 * 4);
+  CHECK_EQ(partial.bytes, 4 * kTile);
 
   env.kernel.set_memory(std::uint64_t{1} << 30, footprint_zero);
   CHECK(env.call("document.open", {{"asset_id", put_asset(env, "again.psd", psd)}}).ok());

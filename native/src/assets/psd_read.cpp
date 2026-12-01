@@ -871,7 +871,6 @@ namespace {
 
 struct LayerArea {
   int count = 0;
-  std::uint64_t pixels = 0;
   std::uint64_t grid = 0;
 };
 
@@ -885,7 +884,6 @@ LayerArea walk_layer_records(ByteReader &r, bool wide) {
     const std::int64_t right = r.i32();
     const std::int64_t w = std::max<std::int64_t>(0, right - left);
     const std::int64_t h = std::max<std::int64_t>(0, bottom - top);
-    area.pixels += static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h);
     area.grid += tile_grid_bytes(w, h);
     r.skip(static_cast<std::uint64_t>(r.u16()) * (wide ? 10 : 6));
     r.skip(12);
@@ -936,8 +934,7 @@ bool estimate_psd(const std::uint8_t *data, std::size_t size, ImportEstimate &ou
   }
   const bool wide = load_be16(data + 4) == 2;
   const std::uint64_t depth = std::max<std::uint64_t>(1, load_be16(data + 22) / 8);
-  const auto pixels = static_cast<std::uint64_t>(out.width) * static_cast<std::uint64_t>(out.height);
-  const std::uint64_t canvas = tile_grid_bytes(out.width, out.height) * depth + pixels * 4 * depth;
+  const std::uint64_t canvas = tile_grid_bytes(out.width, out.height) * depth;
   LayerArea area;
   bool walked = false;
   try {
@@ -951,7 +948,7 @@ bool estimate_psd(const std::uint8_t *data, std::size_t size, ImportEstimate &ou
   }
   out.partial = !walked;
   out.layers = std::max(1, area.count);
-  out.bytes = (area.count == 0 ? canvas : 0) + area.grid * depth + area.pixels * 4 * depth;
+  out.bytes = (area.count == 0 ? canvas : 0) + area.grid * depth;
   return true;
 }
 
