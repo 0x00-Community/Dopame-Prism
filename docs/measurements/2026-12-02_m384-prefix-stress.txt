@@ -1,0 +1,92 @@
+M384 prefix cache stress, 2026-12-02. Apple M4 16 GB, runtime acdev-o22 (acdev-o22-latest), Bun 1.4.5, worker 0.1.0 (built from b997cf64).
+Page from rsync copies of branch m384 (app ids dopame-ps-m384 / dopame-ps-m384b, two acdev dev sessions running at the same time);
+O30 (podman + QEMU guest build) and O31 (cargo) ran on the same machine. Cases: e2e/parity-cases.ts (12 PSDs).
+'before' = b997cf64 checkPrefix (pending read, await composite readback, then encode the reference) plus only the ?pagedelay hook.
+'after'  = ea99d4a8 (atomic check: wait for pending composites, encode composite copy + reference + prefix rebuild in one encoder).
+
+== summary (results.json per run) ==
+before1 16 runs 13 failed 128 checks 128 cached 0 frames verified 0 mismatched 0 checks with missing pages (max 0 ) 2 pending levels [0]
+after1 16 runs 0 failed 128 checks 128 cached 2132 frames verified 0 mismatched 45 checks with missing pages (max 125 ) 0 pending levels [0]
+full-1 48 runs 0 failed 144 checks 66 cached 0 frames verified 0 mismatched 0 checks with missing pages (max 0 ) 0 pending levels [0]
+full-2 48 runs 0 failed 144 checks 66 cached 0 frames verified 0 mismatched 0 checks with missing pages (max 0 ) 0 pending levels [0]
+full-3 48 runs 0 failed 144 checks 66 cached 0 frames verified 0 mismatched 0 checks with missing pages (max 0 ) 0 pending levels [0]
+full-4 48 runs 0 failed 144 checks 66 cached 0 frames verified 0 mismatched 0 checks with missing pages (max 0 ) 0 pending levels [0]
+full-5 48 runs 0 failed 144 checks 66 cached 0 frames verified 0 mismatched 0 checks with missing pages (max 0 ) 0 pending levels [0]
+throttled-1 72 runs 0 failed 720 checks 243 cached 3867 frames verified 0 mismatched 323 checks with missing pages (max 439 ) 0 pending levels [0, 1, 2]
+throttled-2 72 runs 0 failed 720 checks 245 cached 2631 frames verified 0 mismatched 341 checks with missing pages (max 439 ) 0 pending levels [0, 1, 2]
+slow-1 48 runs 0 failed 480 checks 260 cached 4026 frames verified 0 mismatched 260 checks with missing pages (max 445 ) 0 pending levels [0, 1, 2]
+
+== before: --early --query pagedelay=100-1500, budgets default,64, 4 cases ==
+parity: budget default = 4096 MiB
+parity: default open    blend-modes          maxDiff 1, over1 0, 1064960 px, 167 pages streamed, 0 evicted elsewhere, ... 40.2 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 1, 16101 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: default open    special-eight-fill   maxDiff 1, over1 0, 819200 px, 69 pages streamed, 0 evicted elsewhere, ... 28.0 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 2, 96416 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: default open    masks                maxDiff 1, over1 0, 786432 px, 104 pages streamed, 0 evicted elsewhere, ... 32.2 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 2, 309818 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: default open    layer-styles         maxDiff 1, over1 0, 786432 px, 89 pages streamed, 0 evicted elsewhere, ... 29.7 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 5, 21522 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: default revisit blend-modes          maxDiff 1, over1 0, 1064960 px, 0 pages streamed, 0 evicted elsewhere, ... 25.8 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 1, 6849 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: default revisit special-eight-fill   maxDiff 1, over1 0, 819200 px, 0 pages streamed, 0 evicted elsewhere, ... 25.8 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 1, 80837 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: default revisit masks                maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, ... 25.7 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 6, 478642 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: default revisit layer-styles         maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, ... 26.1 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 7, 32429 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: budget 64 = 64 MiB
+parity: 64      open    blend-modes          maxDiff 1, over1 0, 1064960 px, 167 pages streamed, 0 evicted elsewhere, ... 39.9 s
+parity: 64      open    special-eight-fill   maxDiff 1, over1 0, 819200 px, 69 pages streamed, 140 evicted elsewhere, ... 28.0 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 1, 81034 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: 64      open    masks                maxDiff 1, over1 0, 786432 px, 104 pages streamed, 96 evicted elsewhere, ... 32.9 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 3, 340907 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: 64      open    layer-styles         maxDiff 1, over1 0, 786432 px, 89 pages streamed, 96 evicted elsewhere, ... 28.2 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 16, 69483 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: 64      revisit blend-modes          maxDiff 1, over1 0, 1064960 px, 140 pages streamed, 87 evicted elsewhere, ... 34.9 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 1, 1106 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: 64      revisit special-eight-fill   maxDiff 1, over1 0, 819200 px, 60 pages streamed, 76 evicted elsewhere, ... 25.9 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 1, 79778 px differ, box undefined, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box undefined, evicted undefined, missing undefined
+parity: 64      revisit masks                maxDiff 1, over1 0, 786432 px, 53 pages streamed, 0 evicted elsewhere, ... 25.4 s
+parity: 64      revisit layer-styles         maxDiff 1, over1 0, 786432 px, 76 pages streamed, 124 evicted elsewhere, ... 26.6 s
+parity: FAIL 13 of 16
+
+== before with the diff box added to the old check order: --early, default budget ==
+parity: budget default = 4096 MiB
+parity: default open    special-eight-fill   maxDiff 1, over1 0, 819200 px, 91 pages streamed, 0 evicted elsewhere, ... 30.7 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 2, 96416 px differ, box {"x":0,"y":700,"w":1024,"h":100}, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box null, evicted undefined, missing undefined
+parity: default open    masks                maxDiff 1, over1 0, 786432 px, 136 pages streamed, 0 evicted elsewhere, ... 30.2 s  FAIL: prefix cache early: check halfway through a drag: maxDiff 4, 536813 px differ, box {"x":0,"y":0,"w":1024,"h":768}, evicted undefined, missing undefined; again after 3 s: maxDiff 0, 0 px differ, box null, evicted undefined, missing undefined
+parity: default revisit special-eight-fill   maxDiff 1, over1 0, 819200 px, 0 pages streamed, 0 evicted elsewhere, ... 26.9 s
+parity: default revisit masks                maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, ... 26.9 s
+parity: FAIL 2 of 4
+
+== after: same as the first before run, plus prefixverify ==
+parity: budget default = 4096 MiB
+parity: default open    blend-modes          maxDiff 1, over1 0, 1064960 px, 167 pages streamed, 0 evicted elsewhere, prefix cached cut 26 m
+parity: default open    special-eight-fill   maxDiff 1, over1 0, 819200 px, 69 pages streamed, 0 evicted elsewhere, prefix cached cut 8 maxD
+parity: default open    masks                maxDiff 1, over1 0, 786432 px, 104 pages streamed, 0 evicted elsewhere, prefix cached cut 9 max
+parity: default open    layer-styles         maxDiff 1, over1 0, 786432 px, 89 pages streamed, 0 evicted elsewhere, prefix cached cut 18 max
+parity: default revisit blend-modes          maxDiff 1, over1 0, 1064960 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 26 max
+parity: default revisit special-eight-fill   maxDiff 1, over1 0, 819200 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 8 maxDi
+parity: default revisit masks                maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 9 maxDi
+parity: default revisit layer-styles         maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 18 maxD
+parity: budget 64 = 64 MiB
+parity: 64      open    blend-modes          maxDiff 1, over1 0, 1064960 px, 167 pages streamed, 0 evicted elsewhere, prefix cached cut 26 m
+parity: 64      open    special-eight-fill   maxDiff 1, over1 0, 819200 px, 69 pages streamed, 140 evicted elsewhere, prefix cached cut 8 ma
+parity: 64      open    masks                maxDiff 1, over1 0, 786432 px, 104 pages streamed, 96 evicted elsewhere, prefix cached cut 9 ma
+parity: 64      open    layer-styles         maxDiff 1, over1 0, 786432 px, 89 pages streamed, 96 evicted elsewhere, prefix cached cut 18 ma
+parity: 64      revisit blend-modes          maxDiff 1, over1 0, 1064960 px, 140 pages streamed, 87 evicted elsewhere, prefix cached cut 26 
+parity: 64      revisit special-eight-fill   maxDiff 1, over1 0, 819200 px, 60 pages streamed, 76 evicted elsewhere, prefix cached cut 8 max
+parity: 64      revisit masks                maxDiff 1, over1 0, 786432 px, 53 pages streamed, 0 evicted elsewhere, prefix cached cut 9 maxD
+parity: 64      revisit layer-styles         maxDiff 1, over1 0, 786432 px, 76 pages streamed, 124 evicted elsewhere, prefix cached cut 18 m
+parity: PASS 16 runs (4 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 128 checks (128 cached) maxDiff 0; results in /Volumes
+
+== full-loop.log ==
+full-1 exit 0 04:04 parity: PASS 48 runs (12 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 144 checks (66 cached) maxDiff 0; results in /Volumes/dopame/offload/m384/full-1
+full-2 exit 0 04:21 parity: PASS 48 runs (12 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 144 checks (66 cached) maxDiff 0; results in /Volumes/dopame/offload/m384/full-2
+full-3 exit 0 04:35 parity: PASS 48 runs (12 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 144 checks (66 cached) maxDiff 0; results in /Volumes/dopame/offload/m384/full-3
+full-4 exit 0 04:49 parity: PASS 48 runs (12 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 144 checks (66 cached) maxDiff 0; results in /Volumes/dopame/offload/m384/full-4
+full-5 exit 0 05:03 parity: PASS 48 runs (12 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 144 checks (66 cached) maxDiff 0; results in /Volumes/dopame/offload/m384/full-5
+
+== throttled-loop.log ==
+throttled-1 exit 0 04:36 parity: PASS 72 runs (12 cases x 3 budgets x open/revisit), maxDiff <= 1; prefix cache 720 checks (243 cached) maxDiff 0; results in /Volumes/dopame/offload/m384/throttled-1
+throttled-2 exit 0 05:20 parity: PASS 72 runs (12 cases x 3 budgets x open/revisit), maxDiff <= 1; prefix cache 720 checks (245 cached) maxDiff 0; results in /Volumes/dopame/offload/m384/throttled-2
+
+== slow-loop.log ==
+slow-1 exit 0 05:53 parity: PASS 48 runs (12 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 480 checks (260 cached) maxDiff 0; results in /Volumes/dopame/offload/m384/slow-1
+
+full-2 ran with 8 'yes' CPU burners (04:04-04:21); 1-min load average during it:
+  min max: 13.16 37.59
+
+== drag cost: 2880x2880 x 30 layers (tools/make-layered-psd.py), fit, Opacity scrub 3 x 120 moves, [perf] gpu composite hit frames, clock=timestamp, interleaved ==
+{"label":"before-1","n":184,"p50":"1.84","p95":"3.06","modes":{"build":1,"hit":210},"load":"6.51 6.82 6.67"}
+{"label":"after-1","n":199,"p50":"1.99","p95":"3.96","modes":{"build":1,"hit":215},"load":"5.46 6.30 6.48"}
+{"label":"before","n":186,"p50":"2.84","p95":"4.81","modes":{"build":1,"hit":196},"load":"2.94 2.83 3.61"}
+{"label":"after","n":190,"p50":"2.67","p95":"4.76","modes":{"build":1,"hit":197},"load":"2.54 2.73 3.52"}
+{"label":"before","n":194,"p50":"2.63","p95":"4.74","modes":{"build":1,"hit":203},"load":"2.96 2.80 3.49"}
+{"label":"after","n":186,"p50":"2.67","p95":"4.72","modes":{"build":1,"hit":193},"load":"2.83 2.78 3.44"}
