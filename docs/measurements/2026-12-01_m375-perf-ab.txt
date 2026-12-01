@@ -1,0 +1,28 @@
+M375 perf A/B: editor-bench --gate --iterations 5, main 730ac59 vs m375 86b8ae5 (same code as 3ceb350), alternated main/branch twice; Apple M4, 10 threads; O28 QEMU VM running on the same machine.
+Rounds: main1 load 21.9, branch1 22.3, main2 25.2, branch2 22.4 (1-min load at start). Columns: b = branch, m = main, median ms, (L = 1-min load at the case's start).
+bun run perf on the branch just before (load 15.5-20.4) reported 20 cases slower, every one also in code this milestone does not touch; digests matched.
+
+stroke 2000 dabs empty layer 4096              b1 20.9 (L22)  b2 15.8 (L22)  m1 17.6 (L22)  m2 19.8 (L25)  digest same
+stroke 2000 dabs + dual brush empty layer 4096 b1 19.4 (L22)  b2 20.3 (L22)  m1 21.5 (L22)  m2 16.2 (L25)  digest same
+stroke 2000 dabs opaque layer 4096             b1 18.5 (L22)  b2 18.3 (L22)  m1 19.6 (L22)  m2 15.9 (L25)  digest same
+smudge 146 dabs photo layer 4096               b1 46.7 (L22)  b2 59.7 (L22)  m1 68.9 (L22)  m2 54.2 (L25)  digest same
+transform rotate 15 bicubic 4096               b1 87.8 (L22)  b2 113.6 (L22)  m1 113.7 (L22)  m2 76.7 (L25)  digest same
+transform scale 50% bicubic 4096               b1 27.9 (L22)  b2 24.9 (L22)  m1 23.5 (L22)  m2 29.6 (L25)  digest same
+filter gaussian_blur r8 2048x1536              b1 47.3 (L22)  b2 57.0 (L22)  m1 55.5 (L22)  m2 56.2 (L25)  digest same
+filter unsharp_mask r3 2048x1536               b1 55.9 (L22)  b2 50.7 (L22)  m1 50.1 (L25)  m2 57.4 (L25)  digest same
+filter median r3 2048x1536                     b1 53.5 (L22)  b2 54.3 (L22)  m1 75.7 (L25)  m2 44.1 (L25)  digest same
+filter surface_blur r10 t25 2048x1536          b1 360.0 (L22)  b2 364.5 (L23)  m1 404.7 (L25)  m2 355.8 (L25)  digest same
+filter motion_blur 30deg d20 2048x1536         b1 44.6 (L25)  b2 49.1 (L23)  m1 49.1 (L25)  m2 43.7 (L25)  digest same
+filter lens_blur r15 hex 2048x1536             b1 91.0 (L25)  b2 86.2 (L23)  m1 82.8 (L25)  m2 98.9 (L25)  digest same
+adjust levels 30/220 gamma 1.7 out 10/240 4000 b1 7.9 (L25)  b2 7.7 (L23)  m1 6.4 (L25)  m2 9.6 (L25)  digest same
+adjust hue_saturation 73/40/-20 4000x3000      b1 51.5 (L25)  b2 49.1 (L23)  m1 51.3 (L25)  m2 47.1 (L25)  digest same
+adjust curves (v*v/255) 4000x3000              b1 4.9 (L25)  b2 6.4 (L23)  m1 5.9 (L25)  m2 9.3 (L24)  digest same
+layer style all effects 2048                   b1 122.0 (L25)  b2 136.9 (L23)  m1 151.9 (L25)  m2 139.4 (L24)  digest same
+doc edit.commit stroke.apply 2000 dabs 4096    b1 27.0 (L25)  b2 34.5 (L23)  m1 25.1 (L24)  m2 23.3 (L24)  digest same
+doc edit.undo stroke 4096                      b1 0.4 (L25)  b2 0.4 (L23)  m1 0.5 (L24)  m2 0.5 (L24)  digest same
+doc composite.read 5 layers 4096               b1 59.5 (L25)  b2 77.3 (L23)  m1 71.3 (L24)  m2 57.3 (L24)  digest same
+doc document.export_png 5 layers 4096          b1 525.7 (L27)  b2 673.9 (L23)  m1 618.2 (L24)  m2 547.2 (L24)  digest same
+psd document.export 5 layers 2048              b1 857.6 (L27)  b2 769.5 (L23)  m1 789.1 (L24)  m2 754.9 (L24)  digest same
+psd document.open 5 layers 2048                b1 46.9 (L27)  b2 50.6 (L23)  m1 48.1 (L23)  m2 42.2 (L23)  digest same
+journal edit.commit 60-dab stroke, 1000 edits  b1 3.3 (L25)  b2 3.3 (L23)  m1 3.5 (L23)  m2 3.4 (L23)  digest same
+journal history.list after 1000 edits          b1 0.2 (L25)  b2 0.2 (L22)  m1 0.2 (L22)  m2 0.2 (L22)  digest same
