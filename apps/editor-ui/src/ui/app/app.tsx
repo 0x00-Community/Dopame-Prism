@@ -1,7 +1,7 @@
 import { DocumentSession } from '../../session/session.ts'
 import { restoreWorkspace } from '../../state/presets/workspaces.ts'
 import { loadUserShapes } from '../../state/presets/customShapes.ts'
-import { useEffect, type ComponentType } from 'react'
+import { useEffect, useSyncExternalStore, type ComponentType } from 'react'
 import * as actions from '../../actions/index.ts'
 import { perf } from '../../platform/perf.ts'
 import { checkProtocol } from '../../session/protocol.ts'
@@ -223,6 +223,16 @@ function DialogHost({ dialog: Dialog }: { dialog: ComponentType }) {
   )
 }
 
+function useActiveProfileHash(): string {
+  const docs = useApp((s) => s.docs)
+  const active = useApp((s) => s.activeDoc)
+  const doc = docs.find((d) => d.id === active) ?? null
+  return useSyncExternalStore(
+    (listener) => (doc ? doc.subscribe(listener) : () => undefined),
+    () => doc?.snapshot.color?.profile?.hash ?? '',
+  )
+}
+
 export function App() {
   const dialog = useApp((s) => s.dialog)
   const Dialog = dialog ? DIALOGS[dialog] : undefined
@@ -234,9 +244,10 @@ export function App() {
   const cmykProof = useApp((s) => s.cmykProof)
   const gamutWarning = useApp((s) => s.gamutWarning)
   const docs = useApp((s) => s.docs)
+  const activeProfile = useActiveProfileHash()
   useEffect(() => {
     actions.syncProof()
-  }, [proof, cmykProof, gamutWarning, docs])
+  }, [proof, cmykProof, gamutWarning, docs, activeProfile])
   useEffect(() => {
     void boot()
     const key = (e: KeyboardEvent) => {
