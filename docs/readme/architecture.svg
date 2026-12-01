@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 860" width="1200" height="860" font-family="-apple-system, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3b4252"/>
+    </marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2f7d4f"/>
+    </marker>
+    <style>
+      .t { font-size: 20px; font-weight: 700; fill: #1f2430; }
+      .h { font-size: 16px; font-weight: 700; fill: #1f2430; }
+      .s { font-size: 13px; fill: #3b4252; }
+      .m { font-size: 12px; fill: #5b6475; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+      .l { font-size: 12.5px; fill: #3b4252; }
+      .lg { font-size: 12.5px; fill: #2f7d4f; font-weight: 600; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1200" height="860" rx="16" fill="#f7f8fa"/>
+  <text x="32" y="44" class="t">Dopame-PS 架构：三个进程，一条可验证的像素路径</text>
+  <text x="32" y="68" class="s">页面负责交互与实时预览（GPU），Worker 负责权威结果（CPU）；两者逐像素对拍，差 ≤ 1</text>
+
+  <rect x="24" y="92" width="860" height="300" rx="12" fill="#e8f0fb" stroke="#7aa2d6" stroke-width="1.5"/>
+  <text x="44" y="120" class="h">① 页面（Dopame 运行时里的 V8 isolate）  React 19 + TypeScript</text>
+  <text x="44" y="140" class="m">apps/editor-ui/src</text>
+
+  <rect x="44" y="156" width="250" height="218" rx="10" fill="#ffffff" stroke="#9bb8e0"/>
+  <text x="58" y="180" class="h">界面（PS 布局）</text>
+  <text x="58" y="202" class="s">菜单 · 工具栏 · 选项栏 · 面板</text>
+  <text x="58" y="222" class="s">对话框（DialogFrame）· 快捷键</text>
+  <text x="58" y="242" class="s">四档亮度 · 临时工具 · 键盘导航</text>
+  <text x="58" y="270" class="m">ui/ → actions/ → state/</text>
+  <text x="58" y="290" class="m">→ session/ → render/ paint/</text>
+  <text x="58" y="310" class="m">→ platform/ → model/</text>
+  <text x="58" y="340" class="l">8 层，只许向下依赖；</text>
+  <text x="58" y="358" class="l">check-layers 逐文件检查、无环</text>
+
+  <rect x="312" y="156" width="270" height="218" rx="10" fill="#ffffff" stroke="#9bb8e0"/>
+  <text x="326" y="180" class="h">文档会话 DocumentSession</text>
+  <text x="326" y="202" class="s">串行提交队列，自动带</text>
+  <text x="326" y="222" class="m">expected_revision</text>
+  <text x="326" y="244" class="s">回执 → 受影响区域一次性上传</text>
+  <text x="326" y="264" class="s">（不会出现半应用的帧）</text>
+  <text x="326" y="292" class="s">分块资产通道：8 MiB 切片、</text>
+  <text x="326" y="312" class="s">SHA-256 校验、断点重发</text>
+  <text x="326" y="340" class="l">像素从不进 JSON：</text>
+  <text x="326" y="358" class="m">u32 json_len · json · bin</text>
+
+  <rect x="600" y="156" width="266" height="218" rx="10" fill="#ffffff" stroke="#9bb8e0"/>
+  <text x="614" y="180" class="h">显示：WebGPU / CPU</text>
+  <text x="614" y="202" class="s">WGSL：笔迹 · 合成 · 烘焙 · 显示</text>
+  <text x="614" y="222" class="s">256² 页图集，按视口流式加载</text>
+  <text x="614" y="242" class="s">视口前缀缓存（拖动与层数无关）</text>
+  <text x="614" y="262" class="s">跨文档 GPU 预算（内存 25 %）</text>
+  <text x="614" y="290" class="s">没有 GPU 时 CpuDisplay：</text>
+  <text x="614" y="310" class="s">只重画变了的矩形</text>
+  <text x="614" y="340" class="l">每帧反馈（笔刷、拖动预览）</text>
+  <text x="614" y="358" class="l">全在 GPU，不出进程</text>
+
+  <rect x="24" y="438" width="860" height="104" rx="12" fill="#fdf3e2" stroke="#d9a548" stroke-width="1.5"/>
+  <text x="44" y="466" class="h">② App Backend（Bun，Node 也可）</text>
+  <text x="44" y="486" class="m">apps/editor-backend</text>
+  <text x="44" y="512" class="s">/rpc 帧代理 · WorkerSupervisor（定位、拉起、握手、崩溃后重启 ≤ 3 次 / 分钟） · DPF1 帧编解码</text>
+  <text x="44" y="532" class="s">/agent/* 入口已保留，当前返回 501（Dopame OS 的 Agent 接口开放后接入）</text>
+
+  <rect x="24" y="588" width="860" height="250" rx="12" fill="#e6f4ea" stroke="#5fae7d" stroke-width="1.5"/>
+  <text x="44" y="616" class="h">③ editor-worker（C++17，权威结果）</text>
+  <text x="44" y="636" class="m">native/</text>
+
+  <rect x="44" y="652" width="262" height="168" rx="10" fill="#ffffff" stroke="#9fd0b0"/>
+  <text x="58" y="676" class="h">文档内核</text>
+  <text x="58" y="698" class="s">DocumentGraph · 稳定 ID</text>
+  <text x="58" y="718" class="s">原子、幂等事务 + revision 守卫</text>
+  <text x="58" y="738" class="s">撤销 / 重做，历史按字节预算</text>
+  <text x="58" y="758" class="s">日志（WAL）每步 fsync，</text>
+  <text x="58" y="778" class="s">崩溃后从最后一步恢复</text>
+  <text x="58" y="804" class="m">document/ assets/</text>
+
+  <rect x="322" y="652" width="262" height="168" rx="10" fill="#ffffff" stroke="#9fd0b0"/>
+  <text x="336" y="676" class="h">算子与瓦片</text>
+  <text x="336" y="698" class="s">134 个 op · 27 种混合模式</text>
+  <text x="336" y="718" class="s">256² 稀疏瓦片，写时复制</text>
+  <text x="336" y="738" class="s">线程池按瓦片并行</text>
+  <text x="336" y="758" class="s">长操作在作业线程，可取消</text>
+  <text x="336" y="778" class="s">每个 WGSL 算子都有 CPU 参考</text>
+  <text x="336" y="804" class="m">operators/ scheduler/</text>
+
+  <rect x="600" y="652" width="266" height="168" rx="10" fill="#ffffff" stroke="#9fd0b0"/>
+  <text x="614" y="676" class="h">格式与文字</text>
+  <text x="614" y="698" class="s">PSD / PSB 读写，按条带流式解码</text>
+  <text x="614" y="718" class="s">智能对象、文字图层、图层样式往返</text>
+  <text x="614" y="738" class="s">PNG（流式）· JPEG · EXIF 方向</text>
+  <text x="614" y="758" class="s">HarfBuzz + FreeType 排版</text>
+  <text x="614" y="778" class="s">macOS 与 Linux 都能构建</text>
+  <text x="614" y="804" class="m">assets/ text/</text>
+
+  <line x1="446" y1="392" x2="446" y2="436" stroke="#3b4252" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="458" y="410" class="l">fetch('/rpc') → 运行时转发到应用的 unix socket</text>
+  <text x="458" y="428" class="l">帧体：JSON 控制 + 二进制数据</text>
+  <line x1="446" y1="542" x2="446" y2="586" stroke="#3b4252" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="458" y="568" class="l">stdin / stdout 私有管道，DPF1 帧</text>
+
+  <path d="M 868 300 H 896 V 735 H 868" fill="none" stroke="#2f7d4f" stroke-width="2" stroke-dasharray="6 5" marker-start="url(#g)" marker-end="url(#g)"/>
+  <text x="906" y="330" class="lg" transform="rotate(90 906 330)">golden 对拍：GPU 预览 = Worker 结果（差 ≤ 1）</text>
+
+  <rect x="928" y="92" width="248" height="746" rx="12" fill="#eef0f4" stroke="#a3aab8" stroke-width="1.5"/>
+  <text x="946" y="120" class="h">Dopame 运行时</text>
+  <text x="946" y="140" class="m">libacde-next</text>
+  <text x="946" y="172" class="s">自研渲染器（Blitz fork）</text>
+  <text x="946" y="192" class="s">V8 · WebGPU（wgpu）</text>
+  <text x="946" y="212" class="s">2D canvas（vello / vello_cpu）</text>
+  <text x="946" y="232" class="s">acde: 系统模块（fs、picker…）</text>
+  <rect x="946" y="258" width="212" height="112" rx="10" fill="#ffffff" stroke="#c3c8d2"/>
+  <text x="960" y="282" class="h">acdev（开发）</text>
+  <text x="960" y="304" class="s">macOS / Windows 宿主窗口</text>
+  <text x="960" y="324" class="s">dev 热重载、input / shot / eval</text>
+  <text x="960" y="344" class="s">e2e 与对拍都经它驱动</text>
+  <rect x="946" y="388" width="212" height="112" rx="10" fill="#ffffff" stroke="#c3c8d2"/>
+  <text x="960" y="412" class="h">acdes（Dopame OS）</text>
+  <text x="960" y="434" class="s">Wayland 合成器、会话、沙箱</text>
+  <text x="960" y="454" class="s">有 GPU 走 WebGPU，</text>
+  <text x="960" y="474" class="s">没有 GPU 走 CPU 光栅</text>
+  <text x="946" y="532" class="h">运行时上的修复</text>
+  <text x="946" y="554" class="s">编辑器遇到平台瓶颈时，</text>
+  <text x="946" y="574" class="s">在运行时仓库里修，不在</text>
+  <text x="946" y="594" class="s">编辑器里绕：</text>
+  <text x="946" y="618" class="s">· CPU 画布 putImageData</text>
+  <text x="946" y="638" class="s">· GPU 成批写入不丢</text>
+  <text x="946" y="658" class="s">· 像素拷贝 4 次 → 1 次</text>
+  <text x="946" y="678" class="s">· 一个设备一个 vello</text>
+  <text x="946" y="698" class="s">· 输入延迟、字体回退缓存…</text>
+  <text x="946" y="730" class="l">每次修复都有文档、火焰图</text>
+  <text x="946" y="748" class="l">与代码结构图（工作区</text>
+  <text x="946" y="766" class="m">docs/os/</text>
+  <text x="1012" y="766" class="l">）</text>
+  <line x1="928" y1="232" x2="886" y2="232" stroke="#3b4252" stroke-width="2" marker-end="url(#a)"/>
+</svg>
