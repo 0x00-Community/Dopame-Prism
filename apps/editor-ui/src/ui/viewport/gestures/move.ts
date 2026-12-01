@@ -82,8 +82,9 @@ export function moveLayers(ctx: GestureContext): Gesture {
       store.set({ layerOffset: x === 0 && y === 0 || part === 'mask' ? null : { ids: [node!.id], dx: x, dy: y } })
       return
     }
-    for (const id of carried) d.display.setOffset(id, x, y)
-    store.set({ layerOffset: x === 0 && y === 0 ? null : { ids: carried, dx: x, dy: y } })
+    const boards = moving.filter((id) => !!d.layers.find((n) => n.id === id)?.artboard)
+    for (const id of [...carried, ...boards]) d.display.setOffset(id, x, y)
+    store.set({ layerOffset: x === 0 && y === 0 ? null : { ids: [...carried, ...boards], dx: x, dy: y } })
     if (x === 0 && y === 0) d.clearGhosts()
     else for (const id of hidden) d.setGhost(id, x, y)
   }
