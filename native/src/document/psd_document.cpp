@@ -536,16 +536,24 @@ std::optional<VectorMask> vector_mask_from_psd(const PsdLayer &l, int width, int
 void import_extras(const PsdDocument &psd, DocState &state, Report &report, ThreadPool &pool) {
   const int w = state.width;
   const int h = state.height;
-  for (std::size_t i = 0; i < psd.alpha_planes.size() && i < psd.alpha_names.size(); ++i) {
-    if (psd.alpha_planes[i].size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h)) {
+  const std::size_t alphas = std::max(psd.alpha_planes.size(), psd.alpha_sources.size());
+  for (std::size_t i = 0; i < alphas && i < psd.alpha_names.size(); ++i) {
+    std::vector<std::uint8_t> decoded;
+    if (i < psd.alpha_sources.size()) {
+      std::string error;
+      if (!psd_alpha_bytes(psd, i, decoded, error)) {
+        throw PsdDecodeError(StatusCode::InvalidArgument, error);
+      }
+    }
+    const std::vector<std::uint8_t> &plane = i < psd.alpha_sources.size() ? decoded : psd.alpha_planes[i];
+    if (plane.size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h)) {
       continue;
     }
     AlphaChannel ch;
     ch.id = "C" + std::to_string(state.channels.size() + 1);
     ch.name = psd.alpha_names[i];
     ch.mask.value = 0;
-    ch.mask.grid =
-        mask_from_bytes(w, h, 0, IRect{0, 0, w, h}, psd.alpha_planes[i].data(), static_cast<std::size_t>(w), pool);
+    ch.mask.grid = mask_from_bytes(w, h, 0, IRect{0, 0, w, h}, plane.data(), static_cast<std::size_t>(w), pool);
     state.channels.push_back(std::move(ch));
   }
   if (!state.channels.empty()) {

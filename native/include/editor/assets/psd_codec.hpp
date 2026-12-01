@@ -103,6 +103,13 @@ struct PsdResource {
   std::vector<std::uint8_t> data;
 };
 
+struct PsdAlphaSource {
+  int compression = 0;
+  std::size_t start = 0;
+  std::size_t length = 0;
+  std::size_t counts = 0;
+};
+
 struct PsdDocument {
   int version = 1;
   int width = 0;
@@ -115,6 +122,7 @@ struct PsdDocument {
   std::vector<std::uint8_t> merged_low;
   std::vector<std::string> alpha_names;
   std::vector<std::vector<std::uint8_t>> alpha_planes;
+  std::vector<PsdAlphaSource> alpha_sources;
   std::vector<PsdResource> paths;
   std::vector<std::uint8_t> icc;
   std::vector<std::uint8_t> guides;
@@ -137,6 +145,7 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
 bool psd_layer_rows(const PsdDocument &psd, const PsdLayer &layer, const RowSink &rgba, const RowSink *low,
                     std::string &error, ThreadPool &pool);
 bool psd_mask_bytes(const PsdDocument &psd, const PsdMask &mask, std::vector<std::uint8_t> &out, std::string &error);
+bool psd_alpha_bytes(const PsdDocument &psd, std::size_t index, std::vector<std::uint8_t> &out, std::string &error);
 bool psd_composite_rows(const PsdDocument &psd, const RowSink &rgba, const RowSink *low, std::string &error,
                         ThreadPool &pool);
 

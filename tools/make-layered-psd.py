@@ -1,9 +1,10 @@
 #!/usr/bin/env python3 -I
 # Writes a large layered PSD for open-path measurements, using the worker itself:
-#   tools/make-layered-psd.py <editor-worker> <size> <layers> <out.psd> [--deep] [--masks]
+#   tools/make-layered-psd.py <editor-worker> <size> <layers> <out.psd> [--deep] [--masks] [--alphas]
 # Each layer is a gradient with monochrome noise (so RLE barely shrinks it); layer 2 is moved partly off the canvas,
 # layer 3 mostly off the other corner, the last layer is left empty. --deep converts the document to 16 bits.
-# --masks gives every layer a pixel mask from an antialiased ellipse that covers most of the canvas.
+# --masks gives every layer a pixel mask from an antialiased ellipse that covers most of the canvas; --alphas saves
+# the same ellipses as alpha channels (one per layer).
 import importlib.util
 import os
 import sys
@@ -17,8 +18,9 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     deep = '--deep' in sys.argv
     masks = '--masks' in sys.argv
+    alphas = '--alphas' in sys.argv
     if len(args) != 4:
-        raise SystemExit('usage: make-layered-psd.py <editor-worker> <size> <layers> <out.psd> [--deep] [--masks]')
+        raise SystemExit('usage: make-layered-psd.py <editor-worker> <size> <layers> <out.psd> [--deep] [--masks] [--alphas]')
     worker, size, count, out = args[0], int(args[1]), int(args[2]), args[3]
     w = measure_open.Worker(worker)
     w.call('session.handshake', {'client': 'make-layered-psd', 'protocol_versions': ['1.0']})
@@ -50,12 +52,15 @@ def main():
             commit([{'op': 'layer.translate', 'target_id': layer, 'args': {'dx': size // 3 + 77, 'dy': -(size // 5) - 13}}])
         if i == 2:
             commit([{'op': 'layer.translate', 'target_id': layer, 'args': {'dx': -(size * 3 // 4) + 5, 'dy': size // 2 + 3}}])
-    if masks:
+    if masks or alphas:
         for i, layer in enumerate(ids):
             inset = size // 40 * (i + 1)
             commit([{'op': 'selection.set', 'target_id': '', 'args': {'mode': 'replace', 'antialias': True, 'feather': 0,
                      'shape': {'kind': 'ellipse', 'x': inset, 'y': inset // 2, 'w': size - 2 * inset, 'h': size - inset}}}])
-            commit([{'op': 'mask.add', 'target_id': layer, 'args': {'from': 'selection'}}])
+            if masks:
+                commit([{'op': 'mask.add', 'target_id': layer, 'args': {'from': 'selection'}}])
+            if alphas:
+                commit([{'op': 'channel.save', 'target_id': '', 'args': {'name': f'Alpha {i + 1}'}}])
         commit([{'op': 'selection.clear', 'target_id': '', 'args': {}}])
     if deep:
         commit([{'op': 'image.mode', 'target_id': '', 'args': {'depth': 16}}])

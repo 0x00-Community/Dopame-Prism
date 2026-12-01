@@ -191,6 +191,7 @@ struct SynFile {
   int composite = Rle;
   int composite_channels = 3;
   int transparent_index = -1;
+  std::vector<std::string> alpha_names;
 };
 
 Bytes build(const SynFile &f) {
@@ -292,6 +293,21 @@ Bytes build(const SynFile &f) {
     res.u16(0);
     res.u32(2);
     res.u16(200);
+  }
+  if (!f.alpha_names.empty()) {
+    Out names;
+    for (const std::string &n : f.alpha_names) {
+      names.u8(static_cast<std::uint32_t>(n.size()));
+      names.bytes(Bytes(n.begin(), n.end()));
+    }
+    res.key("8BIM");
+    res.u16(1006);
+    res.u16(0);
+    res.u32(static_cast<std::uint32_t>(names.out.size()));
+    res.bytes(names.out);
+    if (names.out.size() % 2 != 0) {
+      res.u8(0);
+    }
   }
   o.u32(static_cast<std::uint32_t>(res.out.size()));
   o.bytes(res.out);
@@ -578,6 +594,50 @@ TEST(psd_streamed_import_decodes_masks_one_layer_at_a_time) {
   const Outcome bad = open_with(file, PsdPixels::Streamed);
   CHECK(!bad.ok);
   CHECK(bad.error.find("RLE row") != std::string::npos);
+}
+
+TEST(psd_streamed_import_decodes_alpha_channels_one_at_a_time) {
+  int cases = 0;
+  for (bool layers : {false, true}) {
+    for (int compression : {Raw, Rle}) {
+      SynFile f;
+      f.width = 517;
+      f.height = 301;
+      f.layer_section = layers;
+      if (layers) {
+        f.layers.push_back(syn(IRect{0, 0, 517, 301}, Rle));
+      }
+      f.composite = compression;
+      f.composite_channels = 3 + (layers ? 1 : 0) + 2;
+      f.alpha_names = {"Alpha 1", "Spot"};
+      const Bytes file = build(f);
+      PsdDocument psd;
+      std::string error;
+      REQUIRE(read_psd(file.data(), file.size(), psd, error, spool(), PsdPixels::Streamed));
+      CHECK_EQ(psd.alpha_sources.size(), static_cast<std::size_t>(2));
+      CHECK(psd.alpha_planes.empty());
+      const std::string what = std::string("alpha channels, ") + (layers ? "layers, " : "flat, ") +
+                               (compression == Rle ? "RLE" : "raw");
+      CHECK_EQ(compare_both(file, what), 1);
+      const Outcome o = open_with(file, PsdPixels::Streamed);
+      CHECK_EQ(std::count_if(o.layers.begin(), o.layers.end(),
+                             [](const std::string &l) { return l.rfind("channel ", 0) == 0; }),
+               2);
+      if (compression == Rle) {
+        Bytes bad = file;
+        const PsdAlphaSource &a = psd.alpha_sources[1];
+        const std::size_t count = a.counts + static_cast<std::size_t>(f.height - 1) * 2;
+        const std::size_t last = (static_cast<std::size_t>(bad[count]) << 8) | bad[count + 1];
+        const std::size_t end = a.start + a.length;
+        std::fill(bad.begin() + static_cast<std::ptrdiff_t>(end - last), bad.begin() + static_cast<std::ptrdiff_t>(end),
+                  0x80);
+        CHECK_EQ(compare_both(bad, what + ", damaged"), 0);
+        CHECK(open_with(bad, PsdPixels::Streamed).error.find("RLE row") != std::string::npos);
+      }
+      ++cases;
+    }
+  }
+  CHECK_EQ(cases, 4);
 }
 
 TEST(psd_streamed_import_fails_cleanly_when_the_file_cannot_be_read) {

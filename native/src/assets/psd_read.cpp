@@ -720,12 +720,13 @@ void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &poo
     ++first;
   }
   const int alphas = named;
-  const bool streamed = composite && doc.pixels == PsdPixels::Streamed;
+  const bool defer = doc.pixels == PsdPixels::Streamed;
+  const bool streamed = composite && defer;
   std::vector<int> want;
   for (int c = 0; c < (composite && !streamed ? used : 0); ++c) {
     want.push_back(c);
   }
-  for (int c = first; c < first + alphas; ++c) {
+  for (int c = first; c < first + alphas && !defer; ++c) {
     if (std::find(want.begin(), want.end(), c) == want.end()) {
       want.push_back(c);
     }
@@ -783,6 +784,20 @@ void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &poo
       out.starts.assign(starts.begin(), starts.begin() + used);
       out.lengths.assign(lengths.begin(), lengths.begin() + used);
     }
+    doc.alpha_sources.clear();
+    for (int c = first; c < first + alphas && defer; ++c) {
+      const std::size_t k = static_cast<std::size_t>(c);
+      if (starts[k] + lengths[k] > r.size()) {
+        throw PsdError("PSD image data is truncated");
+      }
+      std::size_t at = 0;
+      if (compression == 1) {
+        const std::size_t table = static_cast<std::size_t>(h) * (wide ? 4 : 2);
+        at = starts[0] - static_cast<std::size_t>(channels) * table + k * table;
+        rle_rows(r.at(at), wide, h, static_cast<std::size_t>(w) * bpc, lengths[k]);
+      }
+      doc.alpha_sources.push_back({compression, starts[k], lengths[k], at});
+    }
     pool.parallel_for(want.size(), [&](std::size_t k) {
       const std::size_t c = static_cast<std::size_t>(want[k]);
       const std::size_t start = starts[c];
@@ -805,7 +820,7 @@ void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &poo
     throw PsdError("PSD composite image uses ZIP compression, which is not supported");
   }
   doc.alpha_planes.clear();
-  for (int c = first; c < first + alphas; ++c) {
+  for (int c = first; c < first + alphas && !defer; ++c) {
     doc.alpha_planes.push_back(std::move(planes[static_cast<std::size_t>(c)]));
   }
   doc.alpha_names.resize(static_cast<std::size_t>(alphas));
@@ -858,6 +873,7 @@ void parse_flat(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &pool)
   doc.width = w;
   doc.depth = mode == 0 ? 1 : 8;
   doc.alpha_planes.clear();
+  doc.alpha_sources.clear();
   doc.alpha_names.clear();
   if (doc.pixels == PsdPixels::Streamed) {
     doc.composite.mode = mode;
@@ -1176,6 +1192,23 @@ bool stream_failed(std::string &error, const std::function<void()> &body) {
   return false;
 }
 
+}
+
+bool psd_alpha_bytes(const PsdDocument &psd, std::size_t index, std::vector<std::uint8_t> &out, std::string &error) {
+  return stream_failed(error, [&] {
+    const PsdAlphaSource &a = psd.alpha_sources.at(index);
+    const bool wide = psd.version == 2;
+    const std::size_t table = a.compression == 1 ? static_cast<std::size_t>(psd.height) * (wide ? 4 : 2) : 0;
+    if (a.start > psd.source_size || a.length > psd.source_size - a.start || a.counts > psd.source_size ||
+        table > psd.source_size - a.counts) {
+      throw PsdError("PSD file is truncated");
+    }
+    std::vector<std::uint8_t> packed(2 + table);
+    packed[1] = static_cast<std::uint8_t>(a.compression);
+    std::memcpy(packed.data() + 2, psd.source + a.counts, table);
+    packed.insert(packed.end(), psd.source + a.start, psd.source + a.start + a.length);
+    out = decode_channel(packed.data(), packed.size(), psd.width, psd.height, psd.depth, wide);
+  });
 }
 
 bool psd_mask_bytes(const PsdDocument &psd, const PsdMask &mask, std::vector<std::uint8_t> &out, std::string &error) {
