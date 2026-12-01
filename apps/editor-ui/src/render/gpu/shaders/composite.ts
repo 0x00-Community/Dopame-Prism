@@ -31,11 +31,12 @@ struct LayerMeta {
   grFrom: vec4<f32>,
   grTo: vec4<f32>,
   grLine: vec4<f32>,
-  grRadial: u32,
+  grStyle: u32,
   grReverse: u32,
   pw: vec2<f32>,
   fill: f32,
   biOn: u32,
+  grDir: vec2<f32>,
   biThis: vec4<u32>,
   biUnder: vec4<u32>,
 }
@@ -361,8 +362,17 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
     var ga = 0.0;
     if (m.grOn != 0u) {
       let p = (vec2<f32>(q) + vec2<f32>(0.5)) * nf;
+      let v = p - m.grLine.xy;
+      let along = dot(v, m.grDir);
+      let side = v.x * m.grDir.y - v.y * m.grDir.x;
       var t = dot(p, m.grLine.xy) + m.grLine.z;
-      if (m.grRadial != 0u) { t = length(p - m.grLine.xy) * m.grLine.z; }
+      if (m.grStyle == 1u) { t = length(v) * m.grLine.z; }
+      if (m.grStyle == 2u) {
+        t = atan2(side, along) / 6.283185307179586;
+        if (t < 0.0) { t = t + 1.0; }
+      }
+      if (m.grStyle == 3u) { t = abs(along) * m.grLine.z; }
+      if (m.grStyle == 4u) { t = (abs(along) + abs(side)) * m.grLine.z; }
       t = clamp(t, 0.0, 1.0);
       if (m.grReverse != 0u) { t = 1.0 - t; }
       if (m.grOn >= 2u) {

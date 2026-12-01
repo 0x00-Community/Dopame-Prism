@@ -88,7 +88,7 @@ describe('firstChange', () => {
   test('adjustment parameters and gradient tables count', () => {
     const adj = (v: number): LayerDisplayMeta => layer('adj', { op: 'adjust', adjust: { kind: 'brightness_contrast', params: { brightness: v } } as LayerDisplayMeta['adjust'] })
     assert.equal(firstChange([layer('a'), adj(10)], [layer('a'), adj(20)]), 1)
-    const g = { from: [0, 0, 0], to: [1, 1, 1], opacity: 1, fromAlpha: 1, toAlpha: 1, mode: 0, radial: false, reverse: false, line: [1, 0, 0] } as const
+    const g = { from: [0, 0, 0], to: [1, 1, 1], opacity: 1, fromAlpha: 1, toAlpha: 1, mode: 0, style: 0, reverse: false, line: [1, 0, 0], dir: [1, 0] } as const
     const t1 = [1, 2, 3]
     assert.equal(firstChange([layer('a', { gradient: { ...g, table: t1 } })], [layer('a', { gradient: { ...g, table: t1 } })]), -1)
     assert.equal(firstChange([layer('a', { gradient: { ...g, table: t1 } })], [layer('a', { gradient: { ...g, table: [1, 2, 3] } })]), 0)

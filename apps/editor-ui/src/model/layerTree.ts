@@ -2,7 +2,7 @@ import { adjustmentOf } from './adjustments.ts'
 import { packBlendIf } from './blendIf.ts'
 import type { LayerDisplayMeta } from './display.ts'
 import { GRADIENT_TABLE, sampleGradient } from './gradient.ts'
-import { BLEND_INDEX, FILL_SPECIAL, type Adjustment, type GradientStops, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
+import { BLEND_INDEX, FILL_SPECIAL, type Adjustment, type GradientStops, type GradientStyleName, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
 
 export const isGroup = (n: LayerNode): boolean => n.kind === 'group'
 export const isAdjustment = (n: LayerNode): boolean => n.kind === 'adjustment'
@@ -74,21 +74,22 @@ export function parseEffectId(id: string): { layer: string; channel: EffectChann
   return EFFECT_CHANNELS.includes(channel) ? { layer: id.slice(0, at), channel: channel as EffectChannel } : null
 }
 
+export const GRADIENT_STYLES: readonly GradientStyleName[] = ['linear', 'radial', 'angle', 'reflected', 'diamond']
+
 export function gradientMeta(g: LayerStyleSpec['gradient_overlay'], b: Rect): NonNullable<LayerDisplayMeta['gradient']> {
   const cx = b.x + b.w / 2
   const cy = b.y + b.h / 2
   const scale = Math.max(g.scale, 1) / 100
+  const a = (g.angle * Math.PI) / 180
+  const dx = Math.cos(a)
+  const dy = -Math.sin(a)
+  const half = ((Math.abs(b.w * dx) + Math.abs(b.h * dy)) / 2) * scale
+  const radius = (Math.max(b.w, b.h) / 2) * scale
+  const style = GRADIENT_STYLES.indexOf(g.style)
   let line: [number, number, number]
-  if (g.style === 'radial') {
-    const radius = (Math.max(b.w, b.h) / 2) * scale
-    line = [cx, cy, radius > 0 ? 1 / radius : 0]
-  } else {
-    const a = (g.angle * Math.PI) / 180
-    const dx = Math.cos(a)
-    const dy = -Math.sin(a)
-    const half = ((Math.abs(b.w * dx) + Math.abs(b.h * dy)) / 2) * scale
-    line = half > 0 ? [dx / (2 * half), dy / (2 * half), 0.5 - (cx * dx + cy * dy) / (2 * half)] : [0, 0, 0.5]
-  }
+  if (style <= 0) line = half > 0 ? [dx / (2 * half), dy / (2 * half), 0.5 - (cx * dx + cy * dy) / (2 * half)] : [0, 0, 0.5]
+  else if (g.style === 'reflected') line = [cx, cy, half > 0 ? 1 / half : 0]
+  else line = [cx, cy, radius > 0 ? 1 / radius : 0]
   return {
     from: g.from,
     to: g.to,
@@ -96,9 +97,10 @@ export function gradientMeta(g: LayerStyleSpec['gradient_overlay'], b: Rect): No
     fromAlpha: g.from_opacity ?? 1,
     toAlpha: g.to_opacity ?? 1,
     mode: BLEND_INDEX[g.mode] ?? 0,
-    radial: g.style === 'radial',
+    style: Math.max(style, 0),
     reverse: g.reverse,
     line,
+    dir: [dx, dy],
     ...(g.stops ? { table: stopsTable(g) } : {}),
   }
 }

@@ -498,13 +498,60 @@ const char *blend_enum(BlendMode m) {
   return "Nrml";
 }
 
+Contour contour_from(const Descriptor &e, const char *key) {
+  Contour c;
+  if (!e.contains(key) || !e[key].is_object()) {
+    return c;
+  }
+  const Descriptor &d = e[key];
+  std::vector<ContourPoint> pts;
+  if (d.contains("Crv ") && d["Crv "].is_array()) {
+    for (const Descriptor &p : d["Crv "]) {
+      if (!p.is_object()) {
+        continue;
+      }
+      const ContourPoint q{std::clamp(desc_number(p, "Hrzn", 0.0), 0.0, 255.0),
+                           std::clamp(desc_number(p, "Vrtc", 0.0), 0.0, 255.0), !desc_bool(p, "Cnty", true)};
+      if (pts.empty() || q.x > pts.back().x) {
+        pts.push_back(q);
+      }
+    }
+  }
+  if (pts.size() >= 2 && pts.size() <= 32) {
+    c.points = std::move(pts);
+    c.name = d.contains("Nm  ") && d["Nm  "].is_string() ? d["Nm  "].get<std::string>() : "Custom";
+  }
+  return c;
+}
+
+Descriptor contour_descriptor(const Contour &c) {
+  Descriptor d = desc_object("ShpC");
+  d["Nm  "] = c.name;
+  Descriptor pts = Descriptor::array();
+  for (const ContourPoint &p : c.points) {
+    Descriptor q = desc_object("CrPt");
+    q["Hrzn"] = static_cast<double>(p.x);
+    q["Vrtc"] = static_cast<double>(p.y);
+    if (p.corner) {
+      q["Cnty"] = false;
+    }
+    pts.push_back(q);
+  }
+  d["Crv "] = pts;
+  return d;
+}
+
 void read_gradient(const Descriptor &d, GradientOverlay &g, std::vector<std::string> &notes) {
   g.angle = desc_number(d, "Angl", 90.0);
   g.scale = clampi(desc_number(d, "Scl ", 100.0), 10, 150);
   g.reverse = desc_bool(d, "Rvrs", false);
   const std::string type = desc_enum_value(d, "Type");
-  g.style = type == "Rdl " ? GradientStyle::Radial : GradientStyle::Linear;
-  if (!type.empty() && type != "Lnr " && type != "Rdl ") {
+  g.style = type == "Rdl "   ? GradientStyle::Radial
+            : type == "Angl" ? GradientStyle::Angle
+            : type == "Rflc" ? GradientStyle::Reflected
+            : type == "Dmnd" ? GradientStyle::Diamond
+                             : GradientStyle::Linear;
+  if (!type.empty() && type != "Lnr " && g.style == GradientStyle::Linear) {
     notes.push_back("gradient style '" + type + "' drawn as Linear");
   }
   const Descriptor grd = d.contains("Grad") ? d["Grad"] : Descriptor::object();
@@ -552,7 +599,11 @@ void read_gradient(const Descriptor &d, GradientOverlay &g, std::vector<std::str
 
 void put_gradient(Descriptor &d, const GradientOverlay &g) {
   d["Angl"] = desc_unit("#Ang", g.angle);
-  d["Type"] = desc_enum("GrdT", g.style == GradientStyle::Radial ? "Rdl " : "Lnr ");
+  d["Type"] = desc_enum("GrdT", g.style == GradientStyle::Radial      ? "Rdl "
+                                : g.style == GradientStyle::Angle     ? "Angl"
+                                : g.style == GradientStyle::Reflected ? "Rflc"
+                                : g.style == GradientStyle::Diamond   ? "Dmnd"
+                                                                      : "Lnr ");
   d["Grad"] = gradient_descriptor(g);
   d["Rvrs"] = g.reverse;
   d["Scl "] = desc_unit("#Prc", static_cast<double>(g.scale));
@@ -1022,6 +1073,18 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
   auto px = [&](const Descriptor &e, const char *key, int fallback, int hi) {
     return clampi(desc_number(e, key, fallback), 0, hi);
   };
+  auto shape = [&](const Descriptor &e, auto &x) {
+    x.contour = contour_from(e, "TrnS");
+    x.anti_aliased = desc_bool(e, "AntA", false);
+    x.noise = std::clamp(desc_number(e, "Nose", 0.0) / 100.0, 0.0, 1.0);
+  };
+  auto range = [&](const Descriptor &e, const char *label) {
+    const double v = desc_number(e, "Inpr", 50.0);
+    if (std::fabs(v - 50.0) > 0.01) {
+      r.notes.push_back(std::string(label) + " contour range " + std::to_string(static_cast<int>(v)) +
+                        "% drawn as 50%");
+    }
+  };
   if (const Descriptor *e = effect("DrSh", "dropShadowMulti", "drop shadow")) {
     DropShadow &x = st.shadow;
     x.enabled = desc_bool(*e, "enab", true);
@@ -1032,6 +1095,7 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.distance = px(*e, "Dstn", x.distance, 30000);
     x.spread = px(*e, "Ckmt", x.spread, 100);
     x.size = px(*e, "blur", x.size, 250);
+    shape(*e, x);
   }
   if (const Descriptor *e = effect("IrSh", "innerShadowMulti", "inner shadow")) {
     InnerShadow &x = st.inner;
@@ -1043,6 +1107,7 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.distance = px(*e, "Dstn", x.distance, 30000);
     x.choke = px(*e, "Ckmt", x.choke, 100);
     x.size = px(*e, "blur", x.size, 250);
+    shape(*e, x);
   }
   if (const Descriptor *e = effect("OrGl", nullptr, "outer glow")) {
     OuterGlow &x = st.glow;
@@ -1055,6 +1120,8 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     if (e->contains("Grad")) {
       r.notes.push_back("outer glow gradient drawn with its colour");
     }
+    shape(*e, x);
+    range(*e, "outer glow");
   }
   if (const Descriptor *e = effect("IrGl", nullptr, "inner glow")) {
     InnerGlow &x = st.inner_glow;
@@ -1065,6 +1132,8 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.choke = px(*e, "Ckmt", x.choke, 100);
     x.size = px(*e, "blur", x.size, 250);
     x.source = desc_enum_value(*e, "glwS") == "SrcC" ? GlowSource::Center : GlowSource::Edge;
+    shape(*e, x);
+    range(*e, "inner glow");
   }
   if (const Descriptor *e = effect("ebbl", nullptr, "bevel")) {
     BevelEmboss &x = st.bevel;
@@ -1089,6 +1158,17 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.shadow_mode = blend(*e, "sdwM", x.shadow_mode, "bevel shadow");
     x.shadow_color = color(*e, "sdwC", x.shadow_color);
     x.shadow_opacity = pct(*e, "sdwO", x.shadow_opacity);
+    x.gloss = contour_from(*e, "TrnS");
+    x.gloss_anti_aliased = desc_bool(*e, "antialiasGloss", false);
+    x.contour_enabled = desc_bool(*e, "useShape", false);
+    x.contour = contour_from(*e, "MpgS");
+    x.contour_anti_aliased = desc_bool(*e, "AntA", false);
+    if (x.contour_enabled) {
+      range(*e, "bevel contour");
+    }
+    if (desc_bool(*e, "useTexture", false)) {
+      r.notes.push_back("bevel texture not applied");
+    }
     const std::string technique = desc_enum_value(*e, "bvlT");
     if (!technique.empty() && technique != "SfBL") {
       r.notes.push_back("bevel technique '" + technique + "' drawn as Smooth");
@@ -1104,6 +1184,8 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.distance = px(*e, "Dstn", x.distance, 250);
     x.size = px(*e, "blur", x.size, 250);
     x.invert = desc_bool(*e, "Invr", x.invert);
+    x.contour = contour_from(*e, "MpgS");
+    x.anti_aliased = desc_bool(*e, "AntA", false);
   }
   if (const Descriptor *e = effect("FrFX", "frameFXMulti", "stroke")) {
     StrokeEffect &x = st.stroke;
@@ -1117,8 +1199,11 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
                  : pos == "CtrF" ? StrokePosition::Center
                                  : StrokePosition::Outside;
     const std::string paint = desc_enum_value(*e, "PntT");
-    if (!paint.empty() && paint != "SClr") {
-      r.notes.push_back("gradient or pattern stroke drawn with its colour");
+    if (paint == "GrFl") {
+      x.fill = StrokeFill::Gradient;
+      read_gradient(*e, x.gradient, r.notes);
+    } else if (!paint.empty() && paint != "SClr") {
+      r.notes.push_back("pattern stroke drawn with its colour");
     }
   }
   if (const Descriptor *e = effect("SoFi", "solidFillMulti", "colour overlay")) {
@@ -1174,8 +1259,9 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["Dstn"] = pxu(x.distance);
     e["Ckmt"] = pxu(x.spread);
     e["blur"] = pxu(x.size);
-    e["Nose"] = desc_unit("#Prc", 0.0);
-    e["AntA"] = false;
+    e["Nose"] = desc_unit("#Prc", x.noise * 100.0);
+    e["AntA"] = x.anti_aliased;
+    e["TrnS"] = contour_descriptor(x.contour);
     e["layerConceals"] = true;
     d["DrSh"] = e;
   }
@@ -1190,8 +1276,9 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["Dstn"] = pxu(x.distance);
     e["Ckmt"] = pxu(x.choke);
     e["blur"] = pxu(x.size);
-    e["Nose"] = desc_unit("#Prc", 0.0);
-    e["AntA"] = false;
+    e["Nose"] = desc_unit("#Prc", x.noise * 100.0);
+    e["AntA"] = x.anti_aliased;
+    e["TrnS"] = contour_descriptor(x.contour);
     d["IrSh"] = e;
   }
   {
@@ -1203,9 +1290,10 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["GlwT"] = desc_enum("BETE", "SfBL");
     e["Ckmt"] = pxu(x.spread);
     e["blur"] = pxu(x.size);
-    e["Nose"] = desc_unit("#Prc", 0.0);
+    e["Nose"] = desc_unit("#Prc", x.noise * 100.0);
     e["ShdN"] = desc_unit("#Prc", 0.0);
-    e["AntA"] = false;
+    e["AntA"] = x.anti_aliased;
+    e["TrnS"] = contour_descriptor(x.contour);
     e["Inpr"] = desc_unit("#Prc", 50.0);
     d["OrGl"] = e;
   }
@@ -1218,9 +1306,10 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["GlwT"] = desc_enum("BETE", "SfBL");
     e["Ckmt"] = pxu(x.choke);
     e["blur"] = pxu(x.size);
-    e["Nose"] = desc_unit("#Prc", 0.0);
+    e["Nose"] = desc_unit("#Prc", x.noise * 100.0);
     e["ShdN"] = desc_unit("#Prc", 0.0);
-    e["AntA"] = false;
+    e["AntA"] = x.anti_aliased;
+    e["TrnS"] = contour_descriptor(x.contour);
     e["Inpr"] = desc_unit("#Prc", 50.0);
     e["glwS"] = desc_enum("IGSr", x.source == GlowSource::Center ? "SrcC" : "SrcE");
     d["IrGl"] = e;
@@ -1245,9 +1334,13 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["srgR"] = desc_unit("#Prc", static_cast<double>(x.depth));
     e["blur"] = pxu(x.size);
     e["bvlD"] = desc_enum("BESs", x.up ? "In  " : "Out ");
-    e["antialiasGloss"] = false;
+    e["TrnS"] = contour_descriptor(x.gloss);
+    e["antialiasGloss"] = x.gloss_anti_aliased;
     e["Sftn"] = pxu(x.soften);
-    e["useShape"] = false;
+    e["useShape"] = x.contour_enabled;
+    e["MpgS"] = contour_descriptor(x.contour);
+    e["AntA"] = x.contour_anti_aliased;
+    e["Inpr"] = desc_unit("#Prc", 50.0);
     e["useTexture"] = false;
     d["ebbl"] = e;
   }
@@ -1256,7 +1349,8 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     Descriptor e = head("ChFX", x.enabled);
     e["Md  "] = mode(x.mode);
     e["Clr "] = rgb_object(x.color);
-    e["AntA"] = true;
+    e["AntA"] = x.anti_aliased;
+    e["MpgS"] = contour_descriptor(x.contour);
     e["Invr"] = x.invert;
     e["Opct"] = pct(x.opacity);
     e["lagl"] = desc_unit("#Ang", x.angle);
@@ -1270,11 +1364,14 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["Styl"] = desc_enum("FStl", x.position == StrokePosition::Inside   ? "InsF"
                                   : x.position == StrokePosition::Center ? "CtrF"
                                                                          : "OutF");
-    e["PntT"] = desc_enum("FrFl", "SClr");
+    e["PntT"] = desc_enum("FrFl", x.fill == StrokeFill::Gradient ? "GrFl" : "SClr");
     e["Md  "] = mode(x.mode);
     e["Opct"] = pct(x.opacity);
     e["Sz  "] = pxu(x.size);
     e["Clr "] = rgb_object(x.color);
+    if (x.fill == StrokeFill::Gradient) {
+      put_gradient(e, x.gradient);
+    }
     e["overprint"] = false;
     d["FrFX"] = e;
   }

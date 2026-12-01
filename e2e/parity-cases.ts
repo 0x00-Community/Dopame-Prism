@@ -3,8 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CONTOUR_PRESETS } from '../apps/editor-ui/src/model/contours.ts'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+function contour(name: string): Json {
+  const c = CONTOUR_PRESETS.find((p) => p.name === name)
+  if (!c) throw new Error(`no contour preset ${name}`)
+  return { name: c.name, points: c.points }
+}
 const MAGIC = 0x31465044
 
 type Json = Record<string, unknown>
@@ -480,6 +487,47 @@ const CASES: readonly Case[] = [
         await d.op('selection.clear', null, {})
         await d.op('layer.style.set', id, { style })
         if (i === 9) await d.op('layer.fill.set', id, { fill: 0.4 })
+      }
+    },
+    expect: (s) => {
+      const n = count(s, (x) => x.style !== undefined && x.style !== null)
+      return n === 10 ? [] : [`expected 10 styled layers, found ${n}`]
+    },
+  },
+  {
+    name: 'layer-style-depth',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const cone = contour('Cone')
+      const ring = contour('Ring - Double')
+      const half = contour('Half Round')
+      const saw = contour('Sawtooth 1')
+      const styles: Json[] = [
+        { drop_shadow: { size: 22, distance: 12, opacity: 0.9, contour: cone, noise: 0.35 } },
+        { outer_glow: { size: 26, color: [255, 210, 90], contour: ring, anti_aliased: true, noise: 0.2 } },
+        { inner_shadow: { size: 18, distance: 6, contour: half, noise: 0.5 }, inner_glow: { size: 14, contour: saw } },
+        { satin: { size: 16, distance: 14, contour: ring }, bevel_emboss: { size: 14, gloss_contour: ring, gloss_anti_aliased: true } },
+        { bevel_emboss: { size: 18, contour_enabled: true, contour: cone, contour_anti_aliased: true } },
+        { stroke: { size: 9, fill_type: 'gradient', gradient: { from: [255, 40, 0], to: [0, 120, 255], style: 'diamond', angle: 30 } } },
+        { gradient_overlay: { style: 'angle', angle: 33, from: [255, 255, 0], to: [120, 0, 200], opacity: 0.85 } },
+        { gradient_overlay: { style: 'reflected', angle: 60, from: [0, 0, 0], to: [255, 255, 255] } },
+        { gradient_overlay: { style: 'diamond', angle: 15, scale: 80, from: [20, 200, 120], to: [250, 20, 80], reverse: true } },
+        {
+          gradient_overlay: { style: 'radial', scale: 120, from: [255, 0, 0], to: [0, 0, 255] },
+          stroke: { size: 5, fill_type: 'gradient', gradient: { from: [0, 0, 0], to: [255, 255, 255], style: 'angle', angle: 77 } },
+          drop_shadow: { size: 12, contour: saw, anti_aliased: true },
+        },
+      ]
+      for (const [i, style] of styles.entries()) {
+        const id = await d.layer(`depth ${i}`)
+        const x = 40 + (i % 5) * 195
+        const y = 60 + Math.floor(i / 5) * 360
+        await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'ellipse', x, y, w: 150, h: 260 }, antialias: true, feather: 0 })
+        await d.op('fill.apply', id, { color: [60 + i * 18, 120, 220 - i * 15, 255] })
+        await d.op('selection.clear', null, {})
+        await d.op('layer.style.set', id, { style })
       }
     },
     expect: (s) => {

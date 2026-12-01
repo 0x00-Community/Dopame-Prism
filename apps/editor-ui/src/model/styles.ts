@@ -1,13 +1,23 @@
+import { LINEAR_CONTOUR } from './contours.ts'
 import type { LayerNode, LayerStyleSpec } from './types.ts'
 
 export const DEFAULT_STYLE: LayerStyleSpec = {
-  drop_shadow: { enabled: false, color: [0, 0, 0], opacity: 0.75, mode: 'multiply', angle: 120, distance: 5, spread: 0, size: 5 },
-  stroke: { enabled: false, size: 3, position: 'outside', color: [0, 0, 0], opacity: 1, mode: 'normal' },
+  drop_shadow: { enabled: false, color: [0, 0, 0], opacity: 0.75, mode: 'multiply', angle: 120, distance: 5, spread: 0, size: 5, contour: LINEAR_CONTOUR, anti_aliased: false, noise: 0 },
+  stroke: {
+    enabled: false,
+    size: 3,
+    position: 'outside',
+    color: [0, 0, 0],
+    opacity: 1,
+    mode: 'normal',
+    fill_type: 'color',
+    gradient: { from: [0, 0, 0], to: [255, 255, 255], style: 'linear', angle: 90, scale: 100, reverse: false },
+  },
   color_overlay: { enabled: false, color: [255, 0, 0], opacity: 1, mode: 'normal' },
-  outer_glow: { enabled: false, color: [255, 255, 190], opacity: 0.75, mode: 'screen', spread: 0, size: 5 },
-  inner_shadow: { enabled: false, color: [0, 0, 0], opacity: 0.75, mode: 'multiply', angle: 120, distance: 5, choke: 0, size: 5 },
-  inner_glow: { enabled: false, color: [255, 255, 190], opacity: 0.75, mode: 'screen', source: 'edge', choke: 0, size: 5 },
-  satin: { enabled: false, color: [0, 0, 0], opacity: 0.5, mode: 'multiply', angle: 19, distance: 11, size: 14, invert: true },
+  outer_glow: { enabled: false, color: [255, 255, 190], opacity: 0.75, mode: 'screen', spread: 0, size: 5, contour: LINEAR_CONTOUR, anti_aliased: false, noise: 0 },
+  inner_shadow: { enabled: false, color: [0, 0, 0], opacity: 0.75, mode: 'multiply', angle: 120, distance: 5, choke: 0, size: 5, contour: LINEAR_CONTOUR, anti_aliased: false, noise: 0 },
+  inner_glow: { enabled: false, color: [255, 255, 190], opacity: 0.75, mode: 'screen', source: 'edge', choke: 0, size: 5, contour: LINEAR_CONTOUR, anti_aliased: false, noise: 0 },
+  satin: { enabled: false, color: [0, 0, 0], opacity: 0.5, mode: 'multiply', angle: 19, distance: 11, size: 14, invert: true, contour: LINEAR_CONTOUR, anti_aliased: true },
   bevel_emboss: {
     enabled: false,
     style: 'inner_bevel',
@@ -23,12 +33,19 @@ export const DEFAULT_STYLE: LayerStyleSpec = {
     shadow_color: [0, 0, 0],
     shadow_mode: 'multiply',
     shadow_opacity: 0.75,
+    gloss_contour: LINEAR_CONTOUR,
+    gloss_anti_aliased: false,
+    contour_enabled: false,
+    contour: LINEAR_CONTOUR,
+    contour_anti_aliased: false,
   },
   pattern_overlay: { enabled: false, pattern_id: 'checker', w: 16, h: 16, scale: 100, opacity: 1, mode: 'normal' },
   gradient_overlay: { enabled: false, from: [0, 0, 0], to: [255, 255, 255], from_opacity: 1, to_opacity: 1, opacity: 1, mode: 'normal', style: 'linear', angle: 90, scale: 100, reverse: false },
 }
 
-export type StylePage = 'blending' | keyof LayerStyleSpec
+export type StylePage = 'blending' | keyof LayerStyleSpec | 'bevel_contour'
+
+export const effectOfPage = (p: StylePage): keyof LayerStyleSpec | null => (p === 'blending' ? null : p === 'bevel_contour' ? 'bevel_emboss' : p)
 
 export const STYLE_PAGES: ReadonlyArray<{ readonly id: StylePage; readonly label: string }> = [
   { id: 'blending', label: 'Blending Options' },

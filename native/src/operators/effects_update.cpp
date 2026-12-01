@@ -82,42 +82,53 @@ bool same_stops(const GradientOverlay &a, const GradientOverlay &b) {
   return true;
 }
 
+bool same_gradient(const GradientOverlay &a, const GradientOverlay &b) {
+  return a.from == b.from && a.to == b.to && a.from_alpha == b.from_alpha && a.to_alpha == b.to_alpha &&
+         a.style == b.style && a.angle == b.angle && a.scale == b.scale && a.reverse == b.reverse && same_stops(a, b);
+}
+
+template <class E> bool same_shape(const E &a, const E &b) {
+  return a.contour == b.contour && a.anti_aliased == b.anti_aliased && a.noise == b.noise;
+}
+
 bool same_pixels(unsigned bit, const LayerStyle &a, const LayerStyle &b) {
   switch (bit) {
   case kShadow:
     return same_cast(a.stroke, b.stroke) && a.shadow.color == b.shadow.color && a.shadow.angle == b.shadow.angle &&
            a.shadow.distance == b.shadow.distance && a.shadow.spread == b.shadow.spread &&
-           a.shadow.size == b.shadow.size;
+           a.shadow.size == b.shadow.size && same_shape(a.shadow, b.shadow);
   case kStroke:
     return a.stroke.size == b.stroke.size && a.stroke.position == b.stroke.position &&
-           a.stroke.color == b.stroke.color;
+           a.stroke.color == b.stroke.color && a.stroke.fill == b.stroke.fill &&
+           (a.stroke.fill != StrokeFill::Gradient || same_gradient(a.stroke.gradient, b.stroke.gradient));
   case kGradient:
-    return a.gradient.from == b.gradient.from && a.gradient.to == b.gradient.to &&
-           a.gradient.from_alpha == b.gradient.from_alpha && a.gradient.to_alpha == b.gradient.to_alpha &&
-           a.gradient.style == b.gradient.style && a.gradient.angle == b.gradient.angle &&
-           a.gradient.scale == b.gradient.scale && a.gradient.reverse == b.gradient.reverse &&
-           same_stops(a.gradient, b.gradient);
+    return same_gradient(a.gradient, b.gradient);
   case kColor:
     return a.overlay.color == b.overlay.color;
   case kPattern:
     return a.pattern_overlay.pattern == b.pattern_overlay.pattern && a.pattern_overlay.scale == b.pattern_overlay.scale;
   case kGlow:
     return same_cast(a.stroke, b.stroke) && a.glow.color == b.glow.color && a.glow.spread == b.glow.spread &&
-           a.glow.size == b.glow.size;
+           a.glow.size == b.glow.size && same_shape(a.glow, b.glow);
   case kInner:
     return a.inner.color == b.inner.color && a.inner.angle == b.inner.angle && a.inner.distance == b.inner.distance &&
-           a.inner.choke == b.inner.choke && a.inner.size == b.inner.size;
+           a.inner.choke == b.inner.choke && a.inner.size == b.inner.size && same_shape(a.inner, b.inner);
   case kInnerGlow:
     return a.inner_glow.color == b.inner_glow.color && a.inner_glow.source == b.inner_glow.source &&
-           a.inner_glow.choke == b.inner_glow.choke && a.inner_glow.size == b.inner_glow.size;
+           a.inner_glow.choke == b.inner_glow.choke && a.inner_glow.size == b.inner_glow.size &&
+           same_shape(a.inner_glow, b.inner_glow);
   case kSatin:
     return a.satin.color == b.satin.color && a.satin.angle == b.satin.angle && a.satin.distance == b.satin.distance &&
-           a.satin.size == b.satin.size && a.satin.invert == b.satin.invert;
+           a.satin.size == b.satin.size && a.satin.invert == b.satin.invert && a.satin.contour == b.satin.contour &&
+           a.satin.anti_aliased == b.satin.anti_aliased;
   case kBevel:
     return a.bevel.style == b.bevel.style && a.bevel.depth == b.bevel.depth && a.bevel.up == b.bevel.up &&
            a.bevel.size == b.bevel.size && a.bevel.soften == b.bevel.soften && a.bevel.angle == b.bevel.angle &&
            a.bevel.altitude == b.bevel.altitude && a.bevel.highlight_color == b.bevel.highlight_color &&
-           a.bevel.shadow_color == b.bevel.shadow_color;
+           a.bevel.shadow_color == b.bevel.shadow_color && a.bevel.gloss == b.bevel.gloss &&
+           a.bevel.gloss_anti_aliased == b.bevel.gloss_anti_aliased &&
+           a.bevel.contour_enabled == b.bevel.contour_enabled && a.bevel.contour == b.bevel.contour &&
+           a.bevel.contour_anti_aliased == b.bevel.contour_anti_aliased;
   default:
     return false;
   }

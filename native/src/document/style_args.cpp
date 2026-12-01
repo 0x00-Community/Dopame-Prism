@@ -46,6 +46,128 @@ const Json &effect(const Json &style, const char *key) {
 
 Json color_json(const std::array<std::uint8_t, 3> &c) { return Json::array({c[0], c[1], c[2]}); }
 
+Contour contour_of(const Json &obj, const char *key, const char *label) {
+  if (!has_field(obj, key)) {
+    return Contour{};
+  }
+  const Json &c = obj[key];
+  const std::string where = std::string(label) + "." + key;
+  if (!c.is_object()) {
+    fail(StatusCode::InvalidArgument, where + ": must be an object");
+  }
+  Contour out;
+  out.name = get_string_or(c, "name", "Custom");
+  if (!has_field(c, "points")) {
+    if (out.name != "Linear") {
+      fail(StatusCode::InvalidArgument, where + ".points: required");
+    }
+    return out;
+  }
+  const Json &pts = c["points"];
+  if (!pts.is_array() || pts.size() < 2 || pts.size() > 32) {
+    fail(StatusCode::InvalidArgument, where + ".points: must be 2 to 32 points");
+  }
+  out.points.clear();
+  for (const Json &p : pts) {
+    if (!p.is_array() || p.size() < 2 || p.size() > 3 || !p[0].is_number() || !p[1].is_number() ||
+        (p.size() == 3 && !p[2].is_boolean())) {
+      fail(StatusCode::InvalidArgument, where + ".points: each point is [x, y] or [x, y, corner]");
+    }
+    ContourPoint q{p[0].get<double>(), p[1].get<double>(), p.size() == 3 && p[2].get<bool>()};
+    if (q.x < 0.0 || q.x > 255.0 || q.y < 0.0 || q.y > 255.0) {
+      fail(StatusCode::InvalidArgument, where + ".points: coordinates must be in [0, 255]");
+    }
+    if (!out.points.empty() && q.x <= out.points.back().x) {
+      fail(StatusCode::InvalidArgument, where + ".points: x must increase");
+    }
+    out.points.push_back(q);
+  }
+  return out;
+}
+
+Json contour_json(const Contour &c) {
+  Json pts = Json::array();
+  for (const ContourPoint &p : c.points) {
+    pts.push_back(p.corner ? Json::array({p.x, p.y, true}) : Json::array({p.x, p.y}));
+  }
+  return Json{{"name", c.name}, {"points", pts}};
+}
+
+template <class E> void read_contour(const Json &obj, E &e, const char *label) {
+  e.contour = contour_of(obj, "contour", label);
+  e.anti_aliased = get_bool_or(obj, "anti_aliased", e.anti_aliased);
+}
+
+template <class E> void read_shape(const Json &obj, E &e, const char *label) {
+  read_contour(obj, e, label);
+  e.noise = get_unit(obj, "noise", 0.0, false);
+}
+
+GradientStyle gradient_style_of(const Json &obj, const char *label) {
+  const std::string name = get_string_or(obj, "style", "linear");
+  if (name == "linear") {
+    return GradientStyle::Linear;
+  }
+  if (name == "radial") {
+    return GradientStyle::Radial;
+  }
+  if (name == "angle") {
+    return GradientStyle::Angle;
+  }
+  if (name == "reflected") {
+    return GradientStyle::Reflected;
+  }
+  if (name == "diamond") {
+    return GradientStyle::Diamond;
+  }
+  fail(StatusCode::InvalidArgument, std::string(label) + ".style: must be linear, radial, angle, reflected or diamond");
+  return GradientStyle::Linear;
+}
+
+const char *gradient_style_name(GradientStyle s) {
+  switch (s) {
+  case GradientStyle::Radial:
+    return "radial";
+  case GradientStyle::Angle:
+    return "angle";
+  case GradientStyle::Reflected:
+    return "reflected";
+  case GradientStyle::Diamond:
+    return "diamond";
+  default:
+    return "linear";
+  }
+}
+
+void read_gradient_fields(const Json &grad, GradientOverlay &g, const char *label) {
+  g.from = color_of(grad, "from", g.from);
+  g.to = color_of(grad, "to", g.to);
+  g.from_alpha = get_unit(grad, "from_opacity", g.from_alpha, false);
+  g.to_alpha = get_unit(grad, "to_opacity", g.to_alpha, false);
+  g.style = gradient_style_of(grad, label);
+  g.angle = has_field(grad, "angle") ? get_number(grad, "angle") : g.angle;
+  if (g.angle < -180.0 || g.angle > 360.0) {
+    fail(StatusCode::InvalidArgument, std::string(label) + ".angle: must be in [-180, 360]");
+  }
+  g.scale = int_in(grad, "scale", 10, 150, g.scale);
+  g.reverse = get_bool_or(grad, "reverse", false);
+  read_stop_fields(grad, g.stops, g.alpha_stops);
+  sync_gradient_ends(g);
+}
+
+Json gradient_fields(const GradientOverlay &g) {
+  Json out{{"from", color_json(g.from)},
+           {"to", color_json(g.to)},
+           {"from_opacity", g.from_alpha},
+           {"to_opacity", g.to_alpha},
+           {"style", gradient_style_name(g.style)},
+           {"angle", g.angle},
+           {"scale", g.scale},
+           {"reverse", g.reverse}};
+  write_stop_fields(out, g.stops, g.alpha_stops);
+  return out;
+}
+
 const char *position_name(StrokePosition p) {
   return p == StrokePosition::Inside ? "inside" : p == StrokePosition::Center ? "center" : "outside";
 }
@@ -70,6 +192,7 @@ LayerStyle parse_style(const Json &style) {
   out.shadow.distance = int_in(shadow, "distance", 0, 1000, out.shadow.distance);
   out.shadow.spread = int_in(shadow, "spread", 0, 100, out.shadow.spread);
   out.shadow.size = int_in(shadow, "size", 0, 250, out.shadow.size);
+  read_shape(shadow, out.shadow, "drop_shadow");
 
   const Json &stroke = effect(style, "stroke");
   out.stroke.enabled = get_bool_or(stroke, "enabled", has_field(style, "stroke"));
@@ -87,6 +210,17 @@ LayerStyle parse_style(const Json &style) {
   out.stroke.color = color_of(stroke, "color", out.stroke.color);
   out.stroke.opacity = get_unit(stroke, "opacity", out.stroke.opacity, false);
   out.stroke.mode = mode_of(stroke, out.stroke.mode);
+  const std::string fill_type = get_string_or(stroke, "fill_type", "color");
+  if (fill_type != "color" && fill_type != "gradient") {
+    fail(StatusCode::InvalidArgument, "stroke.fill_type: must be color or gradient");
+  }
+  out.stroke.fill = fill_type == "gradient" ? StrokeFill::Gradient : StrokeFill::Color;
+  if (has_field(stroke, "gradient")) {
+    if (!stroke["gradient"].is_object()) {
+      fail(StatusCode::InvalidArgument, "stroke.gradient: must be an object");
+    }
+    read_gradient_fields(stroke["gradient"], out.stroke.gradient, "stroke.gradient");
+  }
 
   const Json &glow = effect(style, "outer_glow");
   out.glow.enabled = get_bool_or(glow, "enabled", has_field(style, "outer_glow"));
@@ -95,6 +229,7 @@ LayerStyle parse_style(const Json &style) {
   out.glow.mode = mode_of(glow, out.glow.mode);
   out.glow.spread = int_in(glow, "spread", 0, 100, out.glow.spread);
   out.glow.size = int_in(glow, "size", 0, 250, out.glow.size);
+  read_shape(glow, out.glow, "outer_glow");
 
   const Json &inner = effect(style, "inner_shadow");
   out.inner.enabled = get_bool_or(inner, "enabled", has_field(style, "inner_shadow"));
@@ -109,6 +244,7 @@ LayerStyle parse_style(const Json &style) {
   out.inner.distance = int_in(inner, "distance", 0, 1000, out.inner.distance);
   out.inner.choke = int_in(inner, "choke", 0, 100, out.inner.choke);
   out.inner.size = int_in(inner, "size", 0, 250, out.inner.size);
+  read_shape(inner, out.inner, "inner_shadow");
 
   const Json &iglow = effect(style, "inner_glow");
   out.inner_glow.enabled = get_bool_or(iglow, "enabled", has_field(style, "inner_glow"));
@@ -123,6 +259,7 @@ LayerStyle parse_style(const Json &style) {
   }
   out.inner_glow.choke = int_in(iglow, "choke", 0, 100, out.inner_glow.choke);
   out.inner_glow.size = int_in(iglow, "size", 0, 250, out.inner_glow.size);
+  read_shape(iglow, out.inner_glow, "inner_glow");
 
   const Json &satin = effect(style, "satin");
   out.satin.enabled = get_bool_or(satin, "enabled", has_field(style, "satin"));
@@ -136,6 +273,7 @@ LayerStyle parse_style(const Json &style) {
   out.satin.distance = int_in(satin, "distance", 1, 250, out.satin.distance);
   out.satin.size = int_in(satin, "size", 0, 250, out.satin.size);
   out.satin.invert = get_bool_or(satin, "invert", out.satin.invert);
+  read_contour(satin, out.satin, "satin");
 
   const Json &pat = effect(style, "pattern_overlay");
   PatternOverlay &po = out.pattern_overlay;
@@ -181,6 +319,11 @@ LayerStyle parse_style(const Json &style) {
   if (out.bevel.altitude < 0.0 || out.bevel.altitude > 90.0) {
     fail(StatusCode::InvalidArgument, "bevel_emboss.altitude: must be in [0, 90]");
   }
+  out.bevel.gloss = contour_of(bevel, "gloss_contour", "bevel_emboss");
+  out.bevel.gloss_anti_aliased = get_bool_or(bevel, "gloss_anti_aliased", false);
+  out.bevel.contour_enabled = get_bool_or(bevel, "contour_enabled", false);
+  out.bevel.contour = contour_of(bevel, "contour", "bevel_emboss");
+  out.bevel.contour_anti_aliased = get_bool_or(bevel, "contour_anti_aliased", false);
   out.bevel.highlight_color = color_of(bevel, "highlight_color", out.bevel.highlight_color);
   out.bevel.highlight_opacity = get_unit(bevel, "highlight_opacity", out.bevel.highlight_opacity, false);
   if (has_field(bevel, "highlight_mode")) {
@@ -200,26 +343,9 @@ LayerStyle parse_style(const Json &style) {
 
   const Json &grad = effect(style, "gradient_overlay");
   out.gradient.enabled = get_bool_or(grad, "enabled", has_field(style, "gradient_overlay"));
-  out.gradient.from = color_of(grad, "from", out.gradient.from);
-  out.gradient.to = color_of(grad, "to", out.gradient.to);
-  out.gradient.from_alpha = get_unit(grad, "from_opacity", out.gradient.from_alpha, false);
-  out.gradient.to_alpha = get_unit(grad, "to_opacity", out.gradient.to_alpha, false);
   out.gradient.opacity = get_unit(grad, "opacity", out.gradient.opacity, false);
   out.gradient.mode = mode_of(grad, out.gradient.mode);
-  const std::string gstyle = get_string_or(grad, "style", "linear");
-  if (gstyle == "linear" || gstyle == "radial") {
-    out.gradient.style = gstyle == "linear" ? GradientStyle::Linear : GradientStyle::Radial;
-  } else {
-    fail(StatusCode::InvalidArgument, "gradient_overlay.style: must be linear or radial");
-  }
-  out.gradient.angle = has_field(grad, "angle") ? get_number(grad, "angle") : out.gradient.angle;
-  if (out.gradient.angle < -180.0 || out.gradient.angle > 360.0) {
-    fail(StatusCode::InvalidArgument, "gradient_overlay.angle: must be in [-180, 360]");
-  }
-  out.gradient.scale = int_in(grad, "scale", 10, 150, out.gradient.scale);
-  out.gradient.reverse = get_bool_or(grad, "reverse", false);
-  read_stop_fields(grad, out.gradient.stops, out.gradient.alpha_stops);
-  sync_gradient_ends(out.gradient);
+  read_gradient_fields(grad, out.gradient, "gradient_overlay");
 
   const Json &overlay = effect(style, "color_overlay");
   out.overlay.enabled = get_bool_or(overlay, "enabled", has_field(style, "color_overlay"));
@@ -239,14 +365,19 @@ Json style_json(const LayerStyle &s) {
              {"use_global_light", s.shadow.global},
              {"distance", s.shadow.distance},
              {"spread", s.shadow.spread},
-             {"size", s.shadow.size}}},
+             {"size", s.shadow.size},
+             {"contour", contour_json(s.shadow.contour)},
+             {"anti_aliased", s.shadow.anti_aliased},
+             {"noise", s.shadow.noise}}},
            {"stroke",
             {{"enabled", s.stroke.enabled},
              {"size", s.stroke.size},
              {"position", position_name(s.stroke.position)},
              {"color", color_json(s.stroke.color)},
              {"opacity", s.stroke.opacity},
-             {"mode", blend_mode_name(s.stroke.mode)}}},
+             {"mode", blend_mode_name(s.stroke.mode)},
+             {"fill_type", s.stroke.fill == StrokeFill::Gradient ? "gradient" : "color"},
+             {"gradient", gradient_fields(s.stroke.gradient)}}},
            {"color_overlay",
             {{"enabled", s.overlay.enabled},
              {"color", color_json(s.overlay.color)},
@@ -258,7 +389,10 @@ Json style_json(const LayerStyle &s) {
              {"opacity", s.glow.opacity},
              {"mode", blend_mode_name(s.glow.mode)},
              {"spread", s.glow.spread},
-             {"size", s.glow.size}}},
+             {"size", s.glow.size},
+             {"contour", contour_json(s.glow.contour)},
+             {"anti_aliased", s.glow.anti_aliased},
+             {"noise", s.glow.noise}}},
            {"inner_shadow",
             {{"enabled", s.inner.enabled},
              {"color", color_json(s.inner.color)},
@@ -268,7 +402,10 @@ Json style_json(const LayerStyle &s) {
              {"use_global_light", s.inner.global},
              {"distance", s.inner.distance},
              {"choke", s.inner.choke},
-             {"size", s.inner.size}}},
+             {"size", s.inner.size},
+             {"contour", contour_json(s.inner.contour)},
+             {"anti_aliased", s.inner.anti_aliased},
+             {"noise", s.inner.noise}}},
            {"satin",
             {{"enabled", s.satin.enabled},
              {"color", color_json(s.satin.color)},
@@ -277,7 +414,9 @@ Json style_json(const LayerStyle &s) {
              {"angle", s.satin.angle},
              {"distance", s.satin.distance},
              {"size", s.satin.size},
-             {"invert", s.satin.invert}}},
+             {"invert", s.satin.invert},
+             {"contour", contour_json(s.satin.contour)},
+             {"anti_aliased", s.satin.anti_aliased}}},
            {"pattern_overlay",
             {{"enabled", s.pattern_overlay.enabled},
              {"pattern_id", s.pattern_overlay.pattern_id},
@@ -293,19 +432,11 @@ Json style_json(const LayerStyle &s) {
              {"mode", blend_mode_name(s.inner_glow.mode)},
              {"source", s.inner_glow.source == GlowSource::Edge ? "edge" : "center"},
              {"choke", s.inner_glow.choke},
-             {"size", s.inner_glow.size}}},
-           {"gradient_overlay",
-            {{"enabled", s.gradient.enabled},
-             {"from", color_json(s.gradient.from)},
-             {"to", color_json(s.gradient.to)},
-             {"from_opacity", s.gradient.from_alpha},
-             {"to_opacity", s.gradient.to_alpha},
-             {"opacity", s.gradient.opacity},
-             {"mode", blend_mode_name(s.gradient.mode)},
-             {"style", s.gradient.style == GradientStyle::Linear ? "linear" : "radial"},
-             {"angle", s.gradient.angle},
-             {"scale", s.gradient.scale},
-             {"reverse", s.gradient.reverse}}},
+             {"size", s.inner_glow.size},
+             {"contour", contour_json(s.inner_glow.contour)},
+             {"anti_aliased", s.inner_glow.anti_aliased},
+             {"noise", s.inner_glow.noise}}},
+           {"gradient_overlay", gradient_fields(s.gradient)},
            {"bevel_emboss",
             {{"enabled", s.bevel.enabled},
              {"style", s.bevel.style == BevelStyle::Inner    ? "inner_bevel"
@@ -324,8 +455,15 @@ Json style_json(const LayerStyle &s) {
              {"highlight_opacity", s.bevel.highlight_opacity},
              {"shadow_color", color_json(s.bevel.shadow_color)},
              {"shadow_mode", blend_mode_name(s.bevel.shadow_mode)},
-             {"shadow_opacity", s.bevel.shadow_opacity}}}};
-  write_stop_fields(out["gradient_overlay"], s.gradient.stops, s.gradient.alpha_stops);
+             {"shadow_opacity", s.bevel.shadow_opacity},
+             {"gloss_contour", contour_json(s.bevel.gloss)},
+             {"gloss_anti_aliased", s.bevel.gloss_anti_aliased},
+             {"contour_enabled", s.bevel.contour_enabled},
+             {"contour", contour_json(s.bevel.contour)},
+             {"contour_anti_aliased", s.bevel.contour_anti_aliased}}}};
+  out["gradient_overlay"]["enabled"] = s.gradient.enabled;
+  out["gradient_overlay"]["opacity"] = s.gradient.opacity;
+  out["gradient_overlay"]["mode"] = blend_mode_name(s.gradient.mode);
   return out;
 }
 

@@ -269,14 +269,37 @@ export type FillLayerWire =
     } & GradientStops
 
 export type Rgb3 = readonly [number, number, number]
+export type ContourPointWire = readonly [number, number] | readonly [number, number, boolean]
+export interface ContourWire {
+  readonly name: string
+  readonly points: readonly ContourPointWire[]
+}
+export interface ContourFields {
+  readonly contour?: ContourWire
+  readonly anti_aliased?: boolean
+}
+export interface NoiseFields extends ContourFields {
+  readonly noise?: number
+}
+export type GradientStyleName = 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond'
+export type StyleGradient = GradientStops & { readonly style: GradientStyleName; readonly angle: number; readonly scale: number; readonly reverse: boolean }
 export interface LayerStyleSpec {
-  readonly drop_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly spread: number; readonly size: number; readonly use_global_light?: boolean }
-  readonly stroke: { readonly enabled: boolean; readonly size: number; readonly position: 'outside' | 'inside' | 'center'; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
+  readonly drop_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly spread: number; readonly size: number; readonly use_global_light?: boolean } & NoiseFields
+  readonly stroke: {
+    readonly enabled: boolean
+    readonly size: number
+    readonly position: 'outside' | 'inside' | 'center'
+    readonly color: Rgb3
+    readonly opacity: number
+    readonly mode: BlendMode
+    readonly fill_type?: 'color' | 'gradient'
+    readonly gradient?: StyleGradient
+  }
   readonly color_overlay: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
-  readonly outer_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly spread: number; readonly size: number }
-  readonly inner_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly choke: number; readonly size: number; readonly use_global_light?: boolean }
-  readonly inner_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly source: 'edge' | 'center'; readonly choke: number; readonly size: number }
-  readonly satin: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly size: number; readonly invert: boolean }
+  readonly outer_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly spread: number; readonly size: number } & NoiseFields
+  readonly inner_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly choke: number; readonly size: number; readonly use_global_light?: boolean } & NoiseFields
+  readonly inner_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly source: 'edge' | 'center'; readonly choke: number; readonly size: number } & NoiseFields
+  readonly satin: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly size: number; readonly invert: boolean } & ContourFields
   readonly bevel_emboss: {
     readonly enabled: boolean
     readonly style: 'inner_bevel' | 'outer_bevel' | 'emboss' | 'pillow_emboss'
@@ -293,6 +316,11 @@ export interface LayerStyleSpec {
     readonly shadow_color: Rgb3
     readonly shadow_mode: BlendMode
     readonly shadow_opacity: number
+    readonly gloss_contour?: ContourWire
+    readonly gloss_anti_aliased?: boolean
+    readonly contour_enabled?: boolean
+    readonly contour?: ContourWire
+    readonly contour_anti_aliased?: boolean
   }
   readonly pattern_overlay: {
     readonly enabled: boolean
@@ -308,7 +336,7 @@ export interface LayerStyleSpec {
     readonly enabled: boolean
     readonly opacity: number
     readonly mode: BlendMode
-    readonly style: 'linear' | 'radial'
+    readonly style: GradientStyleName
     readonly angle: number
     readonly scale: number
     readonly reverse: boolean

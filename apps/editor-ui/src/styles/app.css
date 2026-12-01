@@ -3198,6 +3198,94 @@ input:disabled {
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+/* Photoshop's contour well: a small paper square with the curve's lower side filled, a preset arrow, then Anti-aliased. */
+.contour-picker {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.contour-well,
+.contour-preset {
+  display: flex;
+  padding: 1px;
+  border: 1px solid var(--field-border);
+  background: var(--paper);
+}
+
+.contour-preset.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.contour-arrow {
+  padding: 0 var(--s2);
+  color: var(--icon);
+}
+
+.contour-thumb .contour-fill {
+  fill: var(--ink-soft);
+}
+
+.contour-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.2;
+}
+
+.contour-presets {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: var(--s2);
+  flex-basis: 100%;
+  padding: var(--s3);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+
+.contour-editor {
+  display: flex;
+  gap: var(--s5);
+  flex-basis: 100%;
+  padding: var(--s4);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+
+.contour-editor-bg {
+  fill: var(--paper);
+  stroke: var(--edge);
+}
+
+.contour-grid {
+  stroke: var(--paper-shade);
+  stroke-width: 1;
+}
+
+.contour-point {
+  fill: var(--paper);
+  stroke: var(--ink);
+}
+
+.contour-point.selected {
+  fill: var(--ink);
+}
+
+.contour-editor-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  max-width: 150px;
+}
+
+.layer-style-item.sub {
+  padding-left: calc(var(--s5) + var(--s7));
+}
+
 /* Navigator panel */
 .navigator {
   display: flex;

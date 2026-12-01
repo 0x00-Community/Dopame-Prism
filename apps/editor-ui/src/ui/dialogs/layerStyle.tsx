@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
-import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../../model/styles.ts'
-import { BLEND_MODES, type BlendIfChannel, type BlendIfWire, type BlendMode, type BlendRangeWire, type LayerStyleSpec } from '../../model/types.ts'
+import { DEFAULT_STYLE, STYLE_PAGES, effectOfPage, styleOf, type StylePage } from '../../model/styles.ts'
+import { BLEND_MODES, type BlendIfChannel, type BlendIfWire, type BlendMode, type BlendRangeWire, type ContourWire, type GradientStyleName, type LayerStyleSpec, type StyleGradient } from '../../model/types.ts'
 import { BLEND_IF_CHANNELS, dragHandle, formatRange, rangeOf, withRange, type BlendHandle } from '../../model/blendIf.ts'
 import { ownsPixels } from '../../model/layerTree.ts'
 import { GradientField } from '../widgets/gradientField.tsx'
+import { ContourPicker } from '../widgets/contourPicker.tsx'
 import { patternThumb } from '../../model/patterns.ts'
 import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../widgets/widgets.tsx'
 import { DialogFrame } from './frame.tsx'
@@ -31,6 +32,38 @@ function Mode({ value, onChange }: { value: BlendMode; onChange: (m: BlendMode) 
   return (
     <Field label="Blend Mode:">
       <Dropdown<BlendMode> value={value} options={BLEND_MODES} width={150} onChange={onChange} />
+    </Field>
+  )
+}
+
+const GRADIENT_STYLE_OPTIONS: ReadonlyArray<{ id: GradientStyleName; label: string }> = [
+  { id: 'linear', label: 'Linear' },
+  { id: 'radial', label: 'Radial' },
+  { id: 'angle', label: 'Angle' },
+  { id: 'reflected', label: 'Reflected' },
+  { id: 'diamond', label: 'Diamond' },
+]
+
+function GradientFields({ value, onChange }: { value: StyleGradient; onChange: (patch: Partial<StyleGradient>) => void }) {
+  return (
+    <>
+      <Field label="Gradient:">
+        <GradientField value={value} onChange={(g) => onChange(g)} />
+        <Check label="Reverse" checked={value.reverse} onChange={(reverse) => onChange({ reverse })} />
+      </Field>
+      <Field label="Style:">
+        <Dropdown<GradientStyleName> value={value.style} options={GRADIENT_STYLE_OPTIONS} width={150} onChange={(style) => onChange({ style })} />
+      </Field>
+      <Pixels label="Angle:" value={value.angle} min={-180} max={180} unit="°" onChange={(angle) => onChange({ angle })} />
+      <Pixels label="Scale:" value={value.scale} min={10} max={150} unit="%" onChange={(scale) => onChange({ scale })} />
+    </>
+  )
+}
+
+function Quality({ label = 'Contour:', contour, antiAliased, onChange }: { label?: string; contour: ContourWire | undefined; antiAliased: boolean; onChange: (patch: { contour?: ContourWire; anti_aliased?: boolean }) => void }) {
+  return (
+    <Field label={label}>
+      <ContourPicker value={contour} antiAliased={antiAliased} onChange={(c) => onChange({ contour: c })} onAntiAliased={(on) => onChange({ anti_aliased: on })} />
     </Field>
   )
 }
@@ -152,7 +185,8 @@ export function LayerStyleDialog() {
   const keep = useDialogValues()
   const [style, setStyle] = keep<LayerStyleSpec>(() => {
     const s = styleOf(layer)
-    if (page !== 'blending' && !s[page].enabled) return { ...s, [page]: { ...s[page], enabled: true } }
+    const key = effectOfPage(page)
+    if (key && !s[key].enabled) return { ...s, [key]: { ...s[key], enabled: true } }
     return s
   })
   const [fill, setFill] = keep(layer?.fill ?? 1)
@@ -181,7 +215,8 @@ export function LayerStyleDialog() {
     schedule(s, f, o, bi)
   }
   useEffect(() => {
-    if (page !== 'blending' && !styleOf(layer)[page].enabled) schedule(style, fill, opacity, blendIf)
+    const key = effectOfPage(page)
+    if (key && !styleOf(layer)[key].enabled) schedule(style, fill, opacity, blendIf)
   }, [])
 
   const close = () => store.set({ dialog: null })
@@ -224,22 +259,43 @@ export function LayerStyleDialog() {
   )
   const select = (p: StylePage) => {
     store.set({ stylePage: p })
-    if (p !== 'blending' && !style[p].enabled) set(p, { enabled: true })
+    const key = effectOfPage(p)
+    if (p === 'bevel_contour') update({ ...style, bevel_emboss: { ...style.bevel_emboss, enabled: true, contour_enabled: true } })
+    else if (key && !style[key].enabled) set(key, { enabled: true })
   }
   const s = style
   return (
     <DialogFrame title="Layer Style" className="wide layer-style" body="layer-style-body" buttons={{ ok, cancel }}>
       <div className="layer-style-list">
-        {STYLE_PAGES.filter((p) => effects || p.id === 'blending').map((p) => (
-          <div key={p.id} className={p.id === page ? 'layer-style-item active' : 'layer-style-item'} onPointerDown={() => select(p.id)}>
-            {p.id === 'blending' ? (
-              <span className="layer-style-check" />
-            ) : (
-              <EffectCheck id={p.id} checked={s[p.id].enabled} onChange={(key, enabled) => set(key, { enabled })} />
-            )}
-            <span>{p.label}</span>
-          </div>
-        ))}
+        {STYLE_PAGES.filter((p) => effects || p.id === 'blending').flatMap((p) => {
+          const row = (
+            <div key={p.id} className={p.id === page ? 'layer-style-item active' : 'layer-style-item'} onPointerDown={() => select(p.id)}>
+              {p.id === 'blending' ? (
+                <span className="layer-style-check" />
+              ) : (
+                <EffectCheck id={p.id as keyof LayerStyleSpec} checked={s[p.id as keyof LayerStyleSpec].enabled} onChange={(key, enabled) => set(key, { enabled })} />
+              )}
+              <span>{p.label}</span>
+            </div>
+          )
+          if (p.id !== 'bevel_emboss') return [row]
+          const on = !!s.bevel_emboss.contour_enabled
+          return [
+            row,
+            <div key="bevel_contour" className={page === 'bevel_contour' ? 'layer-style-item sub active' : 'layer-style-item sub'} onPointerDown={() => select('bevel_contour')}>
+              <span
+                className={on ? 'check-box on' : 'check-box'}
+                role="checkbox"
+                aria-checked={on}
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={() => set('bevel_emboss', on ? { contour_enabled: false } : { enabled: true, contour_enabled: true })}
+              >
+                {on ? '✓' : ''}
+              </span>
+              <span>Contour</span>
+            </div>,
+          ]
+        })}
       </div>
       <div className="dialog-body column adjust layer-style-page">
         {page === 'blending' ? (
@@ -263,6 +319,9 @@ export function LayerStyleDialog() {
             <Pixels label="Distance:" value={s.drop_shadow.distance} min={0} max={100} onChange={(distance) => set('drop_shadow', { distance })} />
             <Pixels label="Spread:" value={s.drop_shadow.spread} min={0} max={100} unit="%" onChange={(spread) => set('drop_shadow', { spread })} />
             <Pixels label="Size:" value={s.drop_shadow.size} min={0} max={250} onChange={(size) => set('drop_shadow', { size })} />
+            <span className="muted">Quality</span>
+            <Quality contour={s.drop_shadow.contour} antiAliased={!!s.drop_shadow.anti_aliased} onChange={(patch) => set('drop_shadow', patch)} />
+            <Percent label="Noise:" value={s.drop_shadow.noise ?? 0} onChange={(noise) => set('drop_shadow', { noise })} />
           </>
         ) : null}
         {page === 'stroke' ? (
@@ -282,20 +341,42 @@ export function LayerStyleDialog() {
             </Field>
             <Mode value={s.stroke.mode} onChange={(mode) => set('stroke', { mode })} />
             <Percent label="Opacity:" value={s.stroke.opacity} onChange={(opacity) => set('stroke', { opacity })} />
-            <Field label="Color:">
-              <ColorField value={s.stroke.color} onChange={(color) => set('stroke', { color })} />
+            <Field label="Fill Type:">
+              <Dropdown<'color' | 'gradient'>
+                value={s.stroke.fill_type ?? 'color'}
+                options={[
+                  { id: 'color', label: 'Color' },
+                  { id: 'gradient', label: 'Gradient' },
+                ]}
+                width={150}
+                onChange={(fill_type) => set('stroke', { fill_type })}
+              />
             </Field>
+            {(s.stroke.fill_type ?? 'color') === 'color' ? (
+              <Field label="Color:">
+                <ColorField value={s.stroke.color} onChange={(color) => set('stroke', { color })} />
+              </Field>
+            ) : (
+              <GradientFields
+                value={s.stroke.gradient ?? DEFAULT_STYLE.stroke.gradient!}
+                onChange={(patch) => set('stroke', { gradient: { ...(s.stroke.gradient ?? DEFAULT_STYLE.stroke.gradient!), ...patch } })}
+              />
+            )}
           </>
         ) : null}
         {page === 'outer_glow' ? (
           <>
             <Mode value={s.outer_glow.mode} onChange={(mode) => set('outer_glow', { mode })} />
             <Percent label="Opacity:" value={s.outer_glow.opacity} onChange={(opacity) => set('outer_glow', { opacity })} />
+            <Percent label="Noise:" value={s.outer_glow.noise ?? 0} onChange={(noise) => set('outer_glow', { noise })} />
             <Field label="Color:">
               <ColorField value={s.outer_glow.color} onChange={(color) => set('outer_glow', { color })} />
             </Field>
+            <span className="muted">Elements</span>
             <Pixels label="Spread:" value={s.outer_glow.spread} min={0} max={100} unit="%" onChange={(spread) => set('outer_glow', { spread })} />
             <Pixels label="Size:" value={s.outer_glow.size} min={0} max={250} onChange={(size) => set('outer_glow', { size })} />
+            <span className="muted">Quality</span>
+            <Quality contour={s.outer_glow.contour} antiAliased={!!s.outer_glow.anti_aliased} onChange={(patch) => set('outer_glow', patch)} />
           </>
         ) : null}
         {page === 'inner_shadow' ? (
@@ -310,6 +391,9 @@ export function LayerStyleDialog() {
             <Pixels label="Distance:" value={s.inner_shadow.distance} min={0} max={100} onChange={(distance) => set('inner_shadow', { distance })} />
             <Pixels label="Choke:" value={s.inner_shadow.choke} min={0} max={100} unit="%" onChange={(choke) => set('inner_shadow', { choke })} />
             <Pixels label="Size:" value={s.inner_shadow.size} min={0} max={250} onChange={(size) => set('inner_shadow', { size })} />
+            <span className="muted">Quality</span>
+            <Quality contour={s.inner_shadow.contour} antiAliased={!!s.inner_shadow.anti_aliased} onChange={(patch) => set('inner_shadow', patch)} />
+            <Percent label="Noise:" value={s.inner_shadow.noise ?? 0} onChange={(noise) => set('inner_shadow', { noise })} />
           </>
         ) : null}
         {page === 'satin' ? (
@@ -322,6 +406,7 @@ export function LayerStyleDialog() {
             <Pixels label="Angle:" value={s.satin.angle} min={-180} max={180} unit="°" onChange={(angle) => set('satin', { angle })} />
             <Pixels label="Distance:" value={s.satin.distance} min={1} max={250} onChange={(distance) => set('satin', { distance })} />
             <Pixels label="Size:" value={s.satin.size} min={0} max={250} onChange={(size) => set('satin', { size })} />
+            <Quality contour={s.satin.contour} antiAliased={s.satin.anti_aliased !== false} onChange={(patch) => set('satin', patch)} />
             <Check label="Invert" checked={s.satin.invert} onChange={(invert) => set('satin', { invert })} />
           </>
         ) : null}
@@ -364,6 +449,12 @@ export function LayerStyleDialog() {
             <Pixels label="Angle:" value={s.bevel_emboss.angle} min={-180} max={180} unit="°" onChange={(angle) => setAngle('bevel_emboss', angle)} />
             {globalToggle('bevel_emboss')}
             <Pixels label="Altitude:" value={s.bevel_emboss.altitude} min={0} max={90} unit="°" onChange={(altitude) => set('bevel_emboss', { altitude })} />
+            <Quality
+              label="Gloss Contour:"
+              contour={s.bevel_emboss.gloss_contour}
+              antiAliased={!!s.bevel_emboss.gloss_anti_aliased}
+              onChange={(patch) => set('bevel_emboss', { ...(patch.contour ? { gloss_contour: patch.contour } : {}), ...(patch.anti_aliased !== undefined ? { gloss_anti_aliased: patch.anti_aliased } : {}) })}
+            />
             <Field label="Highlight:">
               <Dropdown<BlendMode> value={s.bevel_emboss.highlight_mode} options={BLEND_MODES} width={120} onChange={(highlight_mode) => set('bevel_emboss', { highlight_mode })} />
               <ColorField value={s.bevel_emboss.highlight_color} onChange={(highlight_color) => set('bevel_emboss', { highlight_color })} />
@@ -396,31 +487,16 @@ export function LayerStyleDialog() {
             </Field>
             <Pixels label="Choke:" value={s.inner_glow.choke} min={0} max={100} unit="%" onChange={(choke) => set('inner_glow', { choke })} />
             <Pixels label="Size:" value={s.inner_glow.size} min={0} max={250} onChange={(size) => set('inner_glow', { size })} />
+            <span className="muted">Quality</span>
+            <Quality contour={s.inner_glow.contour} antiAliased={!!s.inner_glow.anti_aliased} onChange={(patch) => set('inner_glow', patch)} />
+            <Percent label="Noise:" value={s.inner_glow.noise ?? 0} onChange={(noise) => set('inner_glow', { noise })} />
           </>
         ) : null}
         {page === 'gradient_overlay' ? (
           <>
             <Mode value={s.gradient_overlay.mode} onChange={(mode) => set('gradient_overlay', { mode })} />
             <Percent label="Opacity:" value={s.gradient_overlay.opacity} onChange={(opacity) => set('gradient_overlay', { opacity })} />
-            <Field label="Gradient:">
-              <GradientField value={s.gradient_overlay} onChange={(g) => set('gradient_overlay', g)} />
-            </Field>
-            <Field label="Reverse:">
-              <Check label="" checked={s.gradient_overlay.reverse} onChange={(reverse) => set('gradient_overlay', { reverse })} />
-            </Field>
-            <Field label="Style:">
-              <Dropdown<'linear' | 'radial'>
-                value={s.gradient_overlay.style}
-                options={[
-                  { id: 'linear', label: 'Linear' },
-                  { id: 'radial', label: 'Radial' },
-                ]}
-                width={150}
-                onChange={(style) => set('gradient_overlay', { style })}
-              />
-            </Field>
-            <Pixels label="Angle:" value={s.gradient_overlay.angle} min={-180} max={180} unit="°" onChange={(angle) => set('gradient_overlay', { angle })} />
-            <Pixels label="Scale:" value={s.gradient_overlay.scale} min={10} max={150} unit="%" onChange={(scale) => set('gradient_overlay', { scale })} />
+            <GradientFields value={s.gradient_overlay} onChange={(patch) => set('gradient_overlay', patch)} />
           </>
         ) : null}
         {page === 'pattern_overlay' ? (
@@ -453,7 +529,17 @@ export function LayerStyleDialog() {
             <Percent label="Opacity:" value={s.color_overlay.opacity} onChange={(opacity) => set('color_overlay', { opacity })} />
           </>
         ) : null}
-        {page !== 'blending' ? (
+        {page === 'bevel_contour' ? (
+          <>
+            <span className="muted">Elements</span>
+            <Quality
+              contour={s.bevel_emboss.contour}
+              antiAliased={!!s.bevel_emboss.contour_anti_aliased}
+              onChange={(patch) => set('bevel_emboss', { ...(patch.contour ? { contour: patch.contour } : {}), ...(patch.anti_aliased !== undefined ? { contour_anti_aliased: patch.anti_aliased } : {}) })}
+            />
+          </>
+        ) : null}
+        {page !== 'blending' && page !== 'bevel_contour' ? (
           <div className="dialog-form">
             <button onPointerUp={() => set(page, { ...DEFAULT_STYLE[page], enabled: true })}>Reset to Default</button>
           </div>

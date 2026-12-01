@@ -208,6 +208,57 @@ Raster coverage_raster(const std::vector<float> &cov, const IRect &at, int width
   return out;
 }
 
+Raster gradient_raster(const std::vector<float> &cov, const IRect &at, int width, int height,
+                       const GradientOverlay &g, const IRect &bounds, ThreadPool &pool) {
+  const GradientLine line = gradient_line(g, bounds);
+  const std::vector<float> table = overlay_table(g);
+  std::vector<std::uint8_t> rgba(cov.size() * 4, 0);
+  each(pool, cov.size(), 65536, [&](std::size_t i) {
+    if (quantize8(cov[i]) == 0) {
+      return;
+    }
+    const int x = at.x + static_cast<int>(i % static_cast<std::size_t>(at.w));
+    const int y = at.y + static_cast<int>(i / static_cast<std::size_t>(at.w));
+    const float t = static_cast<float>(gradient_at(line, x + 0.5, y + 0.5));
+    std::uint8_t *o = rgba.data() + i * 4;
+    if (!table.empty()) {
+      const float *e = table.data() + static_cast<std::size_t>(t * (kGradientLut - 1) + 0.5f) * 4;
+      for (int c = 0; c < 3; ++c) {
+        o[c] = quantize8(e[c]);
+      }
+      o[3] = quantize8(cov[i] * e[3]);
+    } else {
+      for (int c = 0; c < 3; ++c) {
+        const float a = unorm8(g.from[static_cast<std::size_t>(c)]);
+        const float b = unorm8(g.to[static_cast<std::size_t>(c)]);
+        o[c] = quantize8(a + (b - a) * t);
+      }
+      o[3] = quantize8(cov[i] * static_cast<float>(g.from_alpha + (g.to_alpha - g.from_alpha) * t));
+    }
+  });
+  Raster out(width, height);
+  write_pixels(out, at.x, at.y, rgba.data(), at.w, at.h, static_cast<std::size_t>(at.w) * 4, pool);
+  return out;
+}
+
+void shape_coverage(std::vector<float> &cov, const IRect &at, const Contour &contour, bool anti_aliased, double noise,
+                    unsigned salt, ThreadPool &pool) {
+  const ContourTable table = contour_table(contour, anti_aliased);
+  const float amount = static_cast<float>(noise);
+  if (table.identity && amount <= 0.0f) {
+    return;
+  }
+  each(pool, cov.size(), 65536, [&](std::size_t i) {
+    float v = table.identity ? cov[i] : table(cov[i]);
+    if (amount > 0.0f && v > 0.0f) {
+      const int x = at.x + static_cast<int>(i % static_cast<std::size_t>(at.w));
+      const int y = at.y + static_cast<int>(i / static_cast<std::size_t>(at.w));
+      v = std::clamp(v * (1.0f + amount * (2.0f * style_noise(x, y, salt) - 1.0f)), 0.0f, 1.0f);
+    }
+    cov[i] = v;
+  });
+}
+
 }
 
 namespace effects_detail {
@@ -380,31 +431,148 @@ void squared_distance_transform(std::vector<float> &g, int w, int h, ThreadPool 
   });
 }
 
+bool Contour::identity() const {
+  return points.size() == 2 && points[0].x == 0.0 && points[0].y == 0.0 && points[1].x == 255.0 &&
+         points[1].y == 255.0;
+}
+
+double contour_eval(const Contour &c, double x) {
+  const std::vector<ContourPoint> &p = c.points;
+  const std::size_t n = p.size();
+  if (n == 0) {
+    return x;
+  }
+  if (n == 1 || x <= p.front().x) {
+    return std::clamp(p.front().y, 0.0, 255.0);
+  }
+  if (x >= p.back().x) {
+    return std::clamp(p.back().y, 0.0, 255.0);
+  }
+  std::size_t k = 0;
+  while (k + 2 < n && x > p[k + 1].x) {
+    ++k;
+  }
+  const ContourPoint &a = p[k];
+  const ContourPoint &b = p[k + 1];
+  const double h = b.x - a.x;
+  if (h <= 0.0) {
+    return std::clamp(b.y, 0.0, 255.0);
+  }
+  const double secant = (b.y - a.y) / h;
+  auto tangent = [&](std::size_t i, bool outgoing) {
+    const ContourPoint &q = p[i];
+    if (q.corner || i == 0 || i + 1 == n) {
+      return outgoing ? (i + 1 < n ? (p[i + 1].y - q.y) / std::max(p[i + 1].x - q.x, 1e-9) : secant)
+                      : (i > 0 ? (q.y - p[i - 1].y) / std::max(q.x - p[i - 1].x, 1e-9) : secant);
+    }
+    return (p[i + 1].y - p[i - 1].y) / std::max(p[i + 1].x - p[i - 1].x, 1e-9);
+  };
+  const double m0 = tangent(k, true) * h;
+  const double m1 = tangent(k + 1, false) * h;
+  const double t = (x - a.x) / h;
+  const double t2 = t * t;
+  const double t3 = t2 * t;
+  const double y = (2 * t3 - 3 * t2 + 1) * a.y + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * b.y + (t3 - t2) * m1;
+  return std::clamp(y, 0.0, 255.0);
+}
+
+ContourTable contour_table(const Contour &c, bool anti_aliased) {
+  ContourTable t;
+  t.identity = c.identity();
+  t.smooth = anti_aliased;
+  if (t.identity) {
+    return t;
+  }
+  constexpr int kSub = 8;
+  for (int i = 0; i <= kContourLut; ++i) {
+    double y = 0.0;
+    if (anti_aliased) {
+      for (int k = 0; k < kSub; ++k) {
+        const double x = (i + (k + 0.5) / kSub - 0.5) * 255.0 / kContourLut;
+        y += contour_eval(c, std::clamp(x, 0.0, 255.0));
+      }
+      y /= kSub;
+    } else {
+      y = contour_eval(c, i * 255.0 / kContourLut);
+    }
+    t.v[static_cast<std::size_t>(i)] = static_cast<float>(y / 255.0);
+  }
+  return t;
+}
+
+float ContourTable::operator()(float x) const {
+  const float f = std::clamp(x, 0.0f, 1.0f) * static_cast<float>(kContourLut);
+  if (!smooth) {
+    return v[static_cast<std::size_t>(f + 0.5f)];
+  }
+  const int i = std::min(static_cast<int>(f), kContourLut - 1);
+  const float w = f - static_cast<float>(i);
+  return v[static_cast<std::size_t>(i)] + (v[static_cast<std::size_t>(i) + 1] - v[static_cast<std::size_t>(i)]) * w;
+}
+
+float style_noise(int x, int y, unsigned salt) {
+  std::uint32_t h = static_cast<std::uint32_t>(x) * 0x8da6b343u ^ static_cast<std::uint32_t>(y) * 0xd8163841u ^
+                    salt * 0xcb1ab31fu;
+  h ^= h >> 16;
+  h *= 0x7feb352du;
+  h ^= h >> 15;
+  h *= 0x846ca68bu;
+  h ^= h >> 16;
+  return static_cast<float>(h >> 8) * (1.0f / 16777216.0f);
+}
+
 GradientLine gradient_line(const GradientOverlay &g, const IRect &b) {
   GradientLine l;
-  l.radial = g.style == GradientStyle::Radial;
+  l.style = g.style;
   l.reverse = g.reverse;
   l.cx = b.x + b.w / 2.0;
   l.cy = b.y + b.h / 2.0;
   const double scale = std::max(g.scale, 1) / 100.0;
-  if (l.radial) {
+  const double a = g.angle * kPi / 180.0;
+  l.ux = std::cos(a);
+  l.uy = -std::sin(a);
+  const double half = (std::fabs(b.w * l.ux) + std::fabs(b.h * l.uy)) / 2.0 * scale;
+  if (g.style == GradientStyle::Linear) {
+    if (half > 0.0) {
+      l.dx = l.ux / (2.0 * half);
+      l.dy = l.uy / (2.0 * half);
+    }
+  } else if (g.style == GradientStyle::Reflected) {
+    l.inv_radius = half > 0.0 ? 1.0 / half : 0.0;
+  } else {
     const double radius = std::max(b.w, b.h) / 2.0 * scale;
     l.inv_radius = radius > 0.0 ? 1.0 / radius : 0.0;
-  } else {
-    const double a = g.angle * kPi / 180.0;
-    const double dx = std::cos(a);
-    const double dy = -std::sin(a);
-    const double half = (std::fabs(b.w * dx) + std::fabs(b.h * dy)) / 2.0 * scale;
-    if (half > 0.0) {
-      l.dx = dx / (2.0 * half);
-      l.dy = dy / (2.0 * half);
-    }
   }
   return l;
 }
 
 double gradient_at(const GradientLine &l, double px, double py) {
-  double t = l.radial ? std::hypot(px - l.cx, py - l.cy) * l.inv_radius : 0.5 + (px - l.cx) * l.dx + (py - l.cy) * l.dy;
+  const double vx = px - l.cx;
+  const double vy = py - l.cy;
+  double t = 0.0;
+  switch (l.style) {
+  case GradientStyle::Linear:
+    t = 0.5 + vx * l.dx + vy * l.dy;
+    break;
+  case GradientStyle::Radial:
+    t = std::hypot(vx, vy) * l.inv_radius;
+    break;
+  case GradientStyle::Angle: {
+    const double along = vx * l.ux + vy * l.uy;
+    const double side = vx * l.uy - vy * l.ux;
+    t = std::atan2(side, along) / (2.0 * kPi);
+    if (t < 0.0) {
+      t += 1.0;
+    }
+    break;
+  }
+  case GradientStyle::Reflected:
+    t = std::fabs(vx * l.ux + vy * l.uy) * l.inv_radius;
+    break;
+  case GradientStyle::Diamond:
+    t = (std::fabs(vx * l.ux + vy * l.uy) + std::fabs(vx * l.uy - vy * l.ux)) * l.inv_radius;
+    break;
+  }
   t = std::clamp(t, 0.0, 1.0);
   return l.reverse ? 1.0 - t : t;
 }
@@ -518,7 +686,9 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
       cov[i] = c;
     });
     if (want & kStroke) {
-      fx->stroke = coverage_raster(cov, r, width, height, s.color, pool);
+      fx->stroke = s.fill == StrokeFill::Gradient
+                       ? gradient_raster(cov, r, width, height, s.gradient, pixels.bounds(), pool)
+                       : coverage_raster(cov, r, width, height, s.color, pool);
       fx->has_stroke = true;
     }
     each(pool, n, 65536, [&](std::size_t i) { cast[i] = alpha[i] + cov[i] * (1.0f - alpha[i]); });
@@ -536,6 +706,7 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     if (s.size - choke >= 1) {
       gaussian_like_blur(d, r.w, r.h, (s.size - choke) / 3.0, pool);
     }
+    shape_coverage(d, r, s.contour, s.anti_aliased, 0.0, 0, pool);
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
     const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
@@ -550,6 +721,7 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
         }
       }
     });
+    shape_coverage(d, IRect{r.x + dx, r.y + dy, r.w, r.h}, Contour{}, false, s.noise, 1, pool);
     fx->shadow = coverage_raster(d, IRect{r.x + dx, r.y + dy, r.w, r.h}, width, height, s.color, pool);
     fx->has_shadow = true;
   }
@@ -566,6 +738,7 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     if (g.size - choke >= 1) {
       gaussian_like_blur(d, r.w, r.h, (g.size - choke) / 3.0, pool);
     }
+    shape_coverage(d, r, g.contour, g.anti_aliased, g.noise, 3, pool);
     fx->glow = coverage_raster(d, r, width, height, g.color, pool);
     fx->has_glow = true;
   }
@@ -607,6 +780,7 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
     const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
     std::vector<float> cov = edge_light(s.size, static_cast<int>(std::lround(s.size * s.choke / 100.0)), dx, dy);
+    shape_coverage(cov, r, s.contour, s.anti_aliased, s.noise, 2, pool);
     each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
     fx->inner = coverage_raster(cov, r, width, height, s.color, pool);
     fx->has_inner = true;
@@ -618,8 +792,9 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     const int dy = static_cast<int>(std::lround(-std::sin(a) * s.distance));
     std::vector<float> c1 = edge_light(s.size, 0, dx, dy);
     const std::vector<float> c2 = edge_light(s.size, 0, -dx, -dy);
+    const ContourTable table = contour_table(s.contour, s.anti_aliased);
     each(pool, n, 65536, [&](std::size_t i) {
-      const float d = std::fabs(c1[i] - c2[i]);
+      const float d = table.identity ? std::fabs(c1[i] - c2[i]) : table(std::fabs(c1[i] - c2[i]));
       const float v = s.invert ? 1.0f - d : d;
       c1[i] = alpha[i] > 0.0f ? v * alpha[i] : 0.0f;
     });
@@ -629,10 +804,11 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
   if (style.inner_glow.enabled && (want & kInnerGlow)) {
     const InnerGlow &g = style.inner_glow;
     std::vector<float> cov = edge_light(g.size, static_cast<int>(std::lround(g.size * g.choke / 100.0)), 0, 0);
-    each(pool, n, 65536, [&](std::size_t i) {
-      const float v = g.source == GlowSource::Center ? 1.0f - cov[i] : cov[i];
-      cov[i] = alpha[i] > 0.0f ? v * alpha[i] : 0.0f;
-    });
+    if (g.source == GlowSource::Center) {
+      each(pool, n, 65536, [&](std::size_t i) { cov[i] = 1.0f - cov[i]; });
+    }
+    shape_coverage(cov, r, g.contour, g.anti_aliased, g.noise, 4, pool);
+    each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
     fx->inner_glow = coverage_raster(cov, r, width, height, g.color, pool);
     fx->has_inner_glow = true;
   }
@@ -642,6 +818,9 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     const std::vector<float> &din = dist_in();
     const std::vector<float> &dout = dist_out();
     std::vector<float> h(n);
+    const ContourTable profile =
+        b.contour_enabled ? contour_table(b.contour, b.contour_anti_aliased) : contour_table(Contour{}, false);
+    const ContourTable gloss = contour_table(b.gloss, b.gloss_anti_aliased);
     pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
       const std::size_t end = (row + 1) * static_cast<std::size_t>(r.w);
       for (std::size_t i = row * static_cast<std::size_t>(r.w); i < end; ++i) {
@@ -660,6 +839,9 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
         case BevelStyle::Pillow:
           v = std::min(std::fabs(s), size / 2.0f) / (size / 2.0f) - 1.0f;
           break;
+        }
+        if (!profile.identity) {
+          v = b.style == BevelStyle::Pillow ? profile(v + 1.0f) - 1.0f : profile(v);
         }
         h[i] = v * size * static_cast<float>(b.depth) / 100.0f * (b.up ? 1.0f : -1.0f);
       }
@@ -694,10 +876,15 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
         const float gy = (at(x, y + 1) - at(x, y - 1)) * 0.5f;
         const float len = std::sqrt(gx * gx + gy * gy + 1.0f);
         const float shade = (-gx * lx - gy * ly + lz) / len;
-        if (shade > lz) {
-          hi[i] = std::clamp((shade - lz) / std::max(1.0f - lz, 1e-3f), 0.0f, 1.0f) * region;
+        float light = shade > lz ? std::clamp((shade - lz) / std::max(1.0f - lz, 1e-3f), 0.0f, 1.0f)
+                                 : -std::clamp((lz - shade) / std::max(lz, 1e-3f), 0.0f, 1.0f);
+        if (!gloss.identity) {
+          light = gloss((light + 1.0f) * 0.5f) * 2.0f - 1.0f;
+        }
+        if (light > 0.0f) {
+          hi[i] = light * region;
         } else {
-          lo[i] = std::clamp((lz - shade) / std::max(lz, 1e-3f), 0.0f, 1.0f) * region;
+          lo[i] = -light * region;
         }
       }
     });

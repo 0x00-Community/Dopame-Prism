@@ -17,6 +17,36 @@ class Mask;
 class ThreadPool;
 struct LayerMask;
 
+struct ContourPoint {
+  double x = 0.0;
+  double y = 0.0;
+  bool corner = false;
+  bool operator==(const ContourPoint &o) const { return x == o.x && y == o.y && corner == o.corner; }
+  bool operator!=(const ContourPoint &o) const { return !(*this == o); }
+};
+
+struct Contour {
+  std::string name = "Linear";
+  std::vector<ContourPoint> points{{0.0, 0.0, false}, {255.0, 255.0, false}};
+  bool operator==(const Contour &o) const { return name == o.name && points == o.points; }
+  bool operator!=(const Contour &o) const { return !(*this == o); }
+  bool identity() const;
+};
+
+constexpr int kContourLut = 256;
+
+struct ContourTable {
+  bool identity = true;
+  bool smooth = false;
+  std::array<float, kContourLut + 1> v{};
+  float operator()(float t) const;
+};
+
+ContourTable contour_table(const Contour &c, bool anti_aliased);
+double contour_eval(const Contour &c, double x);
+
+float style_noise(int x, int y, unsigned salt);
+
 struct DropShadow {
   bool enabled = false;
   bool global = true;
@@ -27,18 +57,11 @@ struct DropShadow {
   int distance = 5;
   int spread = 0;
   int size = 5;
+  Contour contour;
+  bool anti_aliased = false;
+  double noise = 0.0;
 };
 
-enum class StrokePosition : std::uint8_t { Outside, Inside, Center };
-
-struct StrokeEffect {
-  bool enabled = false;
-  int size = 3;
-  StrokePosition position = StrokePosition::Outside;
-  std::array<std::uint8_t, 3> color{0, 0, 0};
-  double opacity = 1.0;
-  BlendMode mode = BlendMode::Normal;
-};
 
 struct OuterGlow {
   bool enabled = false;
@@ -47,6 +70,9 @@ struct OuterGlow {
   BlendMode mode = BlendMode::Screen;
   int spread = 0;
   int size = 5;
+  Contour contour;
+  bool anti_aliased = false;
+  double noise = 0.0;
 };
 
 struct InnerShadow {
@@ -59,6 +85,9 @@ struct InnerShadow {
   int distance = 5;
   int choke = 0;
   int size = 5;
+  Contour contour;
+  bool anti_aliased = false;
+  double noise = 0.0;
 };
 
 enum class GlowSource : std::uint8_t { Edge, Center };
@@ -71,6 +100,9 @@ struct InnerGlow {
   GlowSource source = GlowSource::Edge;
   int choke = 0;
   int size = 5;
+  Contour contour;
+  bool anti_aliased = false;
+  double noise = 0.0;
 };
 
 struct Satin {
@@ -82,6 +114,8 @@ struct Satin {
   int distance = 11;
   int size = 14;
   bool invert = true;
+  Contour contour;
+  bool anti_aliased = true;
 };
 
 enum class BevelStyle : std::uint8_t { Inner, Outer, Emboss, Pillow };
@@ -102,9 +136,14 @@ struct BevelEmboss {
   std::array<std::uint8_t, 3> shadow_color{0, 0, 0};
   BlendMode shadow_mode = BlendMode::Multiply;
   double shadow_opacity = 0.75;
+  Contour gloss;
+  bool gloss_anti_aliased = false;
+  bool contour_enabled = false;
+  Contour contour;
+  bool contour_anti_aliased = false;
 };
 
-enum class GradientStyle : std::uint8_t { Linear, Radial };
+enum class GradientStyle : std::uint8_t { Linear, Radial, Angle, Reflected, Diamond };
 
 struct GradientOverlay {
   bool enabled = false;
@@ -123,10 +162,11 @@ struct GradientOverlay {
 };
 
 struct GradientLine {
-  bool radial = false;
+  GradientStyle style = GradientStyle::Linear;
   bool reverse = false;
   double cx = 0.0, cy = 0.0;
   double dx = 0.0, dy = 0.0;
+  double ux = 1.0, uy = 0.0;
   double inv_radius = 0.0;
 };
 GradientLine gradient_line(const GradientOverlay &g, const IRect &b);
@@ -134,6 +174,20 @@ double gradient_at(const GradientLine &line, double px, double py);
 double gradient_position(const GradientOverlay &g, const IRect &b, double px, double py);
 std::vector<float> overlay_table(const GradientOverlay &g);
 void sync_gradient_ends(GradientOverlay &g);
+
+enum class StrokePosition : std::uint8_t { Outside, Inside, Center };
+enum class StrokeFill : std::uint8_t { Color, Gradient };
+
+struct StrokeEffect {
+  bool enabled = false;
+  int size = 3;
+  StrokePosition position = StrokePosition::Outside;
+  std::array<std::uint8_t, 3> color{0, 0, 0};
+  double opacity = 1.0;
+  BlendMode mode = BlendMode::Normal;
+  StrokeFill fill = StrokeFill::Color;
+  GradientOverlay gradient;
+};
 
 struct ColorOverlay {
   bool enabled = false;

@@ -36,9 +36,10 @@ export interface LayerDisplayMeta {
     readonly fromAlpha: number
     readonly toAlpha: number
     readonly mode: number
-    readonly radial: boolean
+    readonly style: number
     readonly reverse: boolean
     readonly line: readonly [number, number, number]
+    readonly dir: readonly [number, number]
     readonly table?: readonly number[]
   }
 }

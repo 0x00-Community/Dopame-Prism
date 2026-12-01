@@ -87,6 +87,28 @@ std::string square_doc(Doc &d) {
   return sq;
 }
 
+Contour cone_contour() {
+  Contour c;
+  c.name = "Cone";
+  c.points = {{0, 0, true}, {127.5, 255, true}, {255, 0, true}};
+  return c;
+}
+
+Contour ring_contour() {
+  Contour c;
+  c.name = "Ring";
+  c.points = {{0, 0, false}, {80, 20, false}, {150, 230, false}, {200, 150, false}, {255, 40, false}};
+  return c;
+}
+
+Json contour_wire(const Contour &c) {
+  Json pts = Json::array();
+  for (const ContourPoint &p : c.points) {
+    pts.push_back(p.corner ? Json::array({p.x, p.y, true}) : Json::array({p.x, p.y}));
+  }
+  return {{"name", c.name}, {"points", pts}};
+}
+
 Json style_op(const std::string &id, Json style) {
   return {{{"op", "layer.style.set"}, {"target_id", id}, {"args", {{"style", std::move(style)}}}}};
 }
@@ -474,7 +496,7 @@ TEST(styles_inner_glow_and_gradient_overlay) {
                                  {"color_overlay", {{"color", {0, 255, 0}}, {"opacity", 0.5}}}}))
               .ok());
   CHECK(near(d.at(20, 30), {3, 131, 3, 255}, 2));
-  CHECK_EQ(d.commit(style_op(sq, {{"gradient_overlay", {{"style", "angle"}}}})).code(),
+  CHECK_EQ(d.commit(style_op(sq, {{"gradient_overlay", {{"style", "conic"}}}})).code(),
            std::string("INVALID_ARGUMENT"));
 
   REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 45}}}, {"inner_glow", {{"size", 5}}}})).ok());
@@ -616,7 +638,7 @@ std::array<std::uint8_t, 3> random_rgb(std::mt19937 &rng) {
 
 void tweak_style(LayerStyle &s, std::mt19937 &rng, bool big) {
   const int scale = big ? 4 : 1;
-  switch (pick(rng, 0, 11)) {
+  switch (pick(rng, 0, 13)) {
   case 0:
     s.shadow.enabled = true;
     s.shadow.size = pick(rng, 0, 30 * scale);
@@ -685,6 +707,49 @@ void tweak_style(LayerStyle &s, std::mt19937 &rng, bool big) {
     break;
   case 9:
     s.pattern_overlay.scale = pick(rng, 25, 200);
+    break;
+  case 11: {
+    const Contour shapes[] = {Contour{}, cone_contour(), ring_contour()};
+    const Contour &c = shapes[pick(rng, 0, 2)];
+    const bool aa = pick(rng, 0, 1) == 1;
+    const double noise = pick(rng, 0, 2) == 0 ? pick(rng, 1, 100) / 100.0 : 0.0;
+    switch (pick(rng, 0, 5)) {
+    case 0:
+      s.shadow.contour = c;
+      s.shadow.anti_aliased = aa;
+      s.shadow.noise = noise;
+      break;
+    case 1:
+      s.glow.contour = c;
+      s.glow.anti_aliased = aa;
+      s.glow.noise = noise;
+      break;
+    case 2:
+      s.inner.contour = c;
+      s.inner.noise = noise;
+      break;
+    case 3:
+      s.inner_glow.contour = c;
+      s.inner_glow.noise = noise;
+      break;
+    case 4:
+      s.satin.contour = c;
+      s.satin.anti_aliased = aa;
+      break;
+    default:
+      s.bevel.gloss = c;
+      s.bevel.contour_enabled = pick(rng, 0, 1) == 1;
+      s.bevel.contour = ring_contour();
+      break;
+    }
+    break;
+  }
+  case 12:
+    s.stroke.fill = pick(rng, 0, 1) ? StrokeFill::Gradient : StrokeFill::Color;
+    s.stroke.gradient.style = static_cast<GradientStyle>(pick(rng, 0, 4));
+    s.stroke.gradient.angle = pick(rng, -180, 180);
+    s.stroke.gradient.from = random_rgb(rng);
+    s.gradient.style = static_cast<GradientStyle>(pick(rng, 0, 4));
     break;
   case 10:
     s.shadow.opacity = pick(rng, 0, 100) / 100.0;
@@ -993,4 +1058,262 @@ TEST(styles_paint_on_a_styled_layer_reports_only_the_window) {
     CHECK(x == y);
   }
   CHECK(a.composite() == b.composite());
+}
+
+TEST(styles_contour_curves_and_noise) {
+  CHECK(Contour{}.identity());
+  const Contour cone = cone_contour();
+  CHECK(!cone.identity());
+  CHECK(std::abs(contour_eval(cone, 0.0)) < 1e-9);
+  CHECK(std::abs(contour_eval(cone, 127.5) - 255.0) < 1e-9);
+  CHECK(std::abs(contour_eval(cone, 63.75) - 127.5) < 1e-9);
+  CHECK(std::abs(contour_eval(cone, 255.0)) < 1e-9);
+  const Contour ring = ring_contour();
+  for (const ContourPoint &p : ring.points) {
+    CHECK(std::abs(contour_eval(ring, p.x) - p.y) < 1e-9);
+  }
+  double prev = contour_eval(ring, 80.0);
+  for (int x = 81; x <= 150; ++x) {
+    const double y = contour_eval(ring, x);
+    CHECK(y >= prev - 1e-9);
+    prev = y;
+  }
+  const ContourTable hard = contour_table(cone, false);
+  const ContourTable soft = contour_table(cone, true);
+  CHECK(!hard.identity);
+  CHECK(std::abs(hard(0.5f) - 1.0f) < 0.01f);
+  CHECK(soft(0.5f) < hard(0.5f));
+  CHECK(std::abs(soft(0.25f) - 0.5f) < 0.01f);
+  CHECK(contour_table(Contour{}, true).identity);
+  double sum = 0.0;
+  int lo = 0;
+  for (int y = 0; y < 200; ++y) {
+    for (int x = 0; x < 200; ++x) {
+      const float v = style_noise(x, y, 1);
+      CHECK(v >= 0.0f && v < 1.0f);
+      CHECK_EQ(v, style_noise(x, y, 1));
+      sum += v;
+      lo += v < 0.5f ? 1 : 0;
+    }
+  }
+  CHECK(std::abs(sum / 40000.0 - 0.5) < 0.01);
+  CHECK(std::abs(lo / 40000.0 - 0.5) < 0.01);
+  CHECK(style_noise(5, 7, 1) != style_noise(5, 7, 2));
+}
+
+TEST(styles_contour_and_noise_follow_the_cpu_reference) {
+  ThreadPool pool(4);
+  ShapeSpec shape;
+  shape.kind = ShapeLayerKind::Ellipse;
+  shape.x = 60;
+  shape.y = 50;
+  shape.w = 180;
+  shape.h = 140;
+  shape.fill = {40, 90, 200};
+  const Raster pixels = render_shape(shape, 320, 260, pool);
+  LayerStyle plain;
+  plain.shadow.enabled = plain.glow.enabled = plain.inner.enabled = plain.inner_glow.enabled = true;
+  plain.satin.enabled = true;
+  plain.shadow.size = plain.glow.size = 24;
+  plain.inner.size = plain.inner_glow.size = 18;
+  plain.shadow.distance = 9;
+  const auto base = render_effects(pixels, nullptr, plain, effects_source(pixels, nullptr, 1), pool);
+  const Contour cone = cone_contour();
+  for (const bool aa : {false, true}) {
+    LayerStyle shaped = plain;
+    shaped.glow.contour = shaped.inner_glow.contour = shaped.satin.contour = cone;
+    shaped.glow.anti_aliased = shaped.inner_glow.anti_aliased = shaped.satin.anti_aliased = aa;
+    const auto fx = render_effects(pixels, nullptr, shaped, effects_source(pixels, nullptr, 2), pool);
+    const ContourTable table = contour_table(cone, aa);
+    auto compare = [&](const Raster &a, const Raster &b, bool inside) {
+      const IRect r{0, 0, 320, 260};
+      std::vector<std::uint8_t> pa(320 * 260 * 4), pb(320 * 260 * 4), src(320 * 260 * 4);
+      read_pixels(a, r, pa.data(), 320 * 4, pool);
+      read_pixels(b, r, pb.data(), 320 * 4, pool);
+      read_pixels(pixels, r, src.data(), 320 * 4, pool);
+      int worst = 0;
+      int lit = 0;
+      for (std::size_t i = 0; i < pa.size(); i += 4) {
+        const float alpha = src[i + 3] / 255.0f;
+        if (inside && alpha < 1.0f) {
+          continue;
+        }
+        if (!inside && alpha > 0.0f) {
+          continue;
+        }
+        const int want = static_cast<int>(std::lround(table(pa[i + 3] / 255.0f) * 255.0f));
+        worst = std::max(worst, std::abs(want - static_cast<int>(pb[i + 3])));
+        lit += pb[i + 3] > 128 ? 1 : 0;
+      }
+      CHECK(lit > 200);
+      return worst;
+    };
+    CHECK(compare(base->glow, fx->glow, false) <= 2);
+    CHECK(compare(base->inner_glow, fx->inner_glow, true) <= 2);
+  }
+  LayerStyle noisy = plain;
+  noisy.shadow.noise = noisy.glow.noise = 0.6;
+  const auto n1 = render_effects(pixels, nullptr, noisy, effects_source(pixels, nullptr, 3), pool);
+  const auto n2 = render_effects(pixels, nullptr, noisy, effects_source(pixels, nullptr, 4), pool);
+  CHECK(raster_bytes(n1->shadow, pool) == raster_bytes(n2->shadow, pool));
+  const Bytes a = raster_bytes(base->glow, pool);
+  const Bytes b = raster_bytes(n1->glow, pool);
+  double sa = 0.0, sb = 0.0;
+  int bounded = 0, changed = 0, total = 0;
+  for (std::size_t i = 3; i < a.size(); i += 4) {
+    if (a[i] == 0 || a[i] > 160) {
+      continue;
+    }
+    ++total;
+    sa += a[i];
+    sb += b[i];
+    changed += a[i] != b[i] ? 1 : 0;
+    bounded += b[i] >= std::floor(a[i] * 0.4) - 1 && b[i] <= std::ceil(a[i] * 1.6) + 1 ? 1 : 0;
+  }
+  CHECK(total > 1000);
+  CHECK_EQ(bounded, total);
+  CHECK(changed > total / 2);
+  CHECK(std::abs(sb / sa - 1.0) < 0.03);
+}
+
+TEST(styles_five_gradient_styles) {
+  GradientOverlay g;
+  const IRect b{0, 0, 200, 100};
+  g.angle = 0;
+  g.style = GradientStyle::Linear;
+  CHECK(std::abs(gradient_position(g, b, 0, 50) - 0.0) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 200, 50) - 1.0) < 1e-9);
+  g.style = GradientStyle::Radial;
+  CHECK(std::abs(gradient_position(g, b, 100, 50)) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 150, 50) - 0.5) < 1e-9);
+  g.style = GradientStyle::Reflected;
+  CHECK(std::abs(gradient_position(g, b, 100, 20)) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 50, 50) - 0.5) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 150, 50) - 0.5) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 0, 50) - 1.0) < 1e-9);
+  g.style = GradientStyle::Angle;
+  CHECK(std::abs(gradient_position(g, b, 150, 50)) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 100, 0) - 0.25) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 50, 50) - 0.5) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 100, 100) - 0.75) < 1e-9);
+  g.angle = 90;
+  CHECK(std::abs(gradient_position(g, b, 100, 0)) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 50, 50) - 0.25) < 1e-9);
+  g.angle = 0;
+  g.style = GradientStyle::Diamond;
+  CHECK(std::abs(gradient_position(g, b, 100, 50)) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 150, 50) - 0.5) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 125, 75) - 0.5) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 150, 100) - 1.0) < 1e-9);
+  g.angle = 45;
+  CHECK(std::abs(gradient_position(g, b, 100 + 50 / std::sqrt(2.0), 50 - 50 / std::sqrt(2.0)) - 0.5) < 1e-9);
+  CHECK(std::abs(gradient_position(g, b, 150, 50) - 1.0 / std::sqrt(2.0)) < 1e-9);
+  g.reverse = true;
+  CHECK(std::abs(gradient_position(g, b, 100, 50) - 1.0) < 1e-9);
+}
+
+TEST(styles_stroke_gradient_and_gradient_styles_through_ops) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d);
+  auto channel = [&](const char *name, int x, int y) {
+    Call c = env.call("layer.read", {{"document_id", d.id},
+                                     {"layer_id", sq},
+                                     {"channel", name},
+                                     {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    const std::uint8_t *p = c.binary.bytes();
+    return std::array<int, 4>{p[0], p[1], p[2], p[3]};
+  };
+  REQUIRE(d.commit(style_op(sq, {{"stroke",
+                                  {{"size", 4},
+                                   {"fill_type", "gradient"},
+                                   {"gradient", {{"from", {255, 0, 0}}, {"to", {0, 0, 255}}, {"angle", 0}}}}}}))
+              .ok());
+  const auto left = channel("stroke", 17, 30);
+  const auto right = channel("stroke", 42, 30);
+  CHECK_EQ(left[3], 255);
+  CHECK(left[0] > 200 && left[2] < 60);
+  CHECK(right[2] > 200 && right[0] < 60);
+  Json st = d.nodes()[1]["style"];
+  CHECK_EQ(st["stroke"]["fill_type"].get<std::string>(), std::string("gradient"));
+  REQUIRE(d.commit(style_op(sq, {{"stroke",
+                                  {{"size", 4},
+                                   {"fill_type", "gradient"},
+                                   {"gradient", {{"from", {255, 0, 0}}, {"to", {0, 0, 255}}, {"style", "reflected"}}}}}}))
+              .ok());
+  CHECK(channel("stroke", 30, 17)[2] > 200);
+  CHECK(channel("stroke", 30, 42)[2] > 200);
+  CHECK_EQ(d.commit(style_op(sq, {{"stroke", {{"fill_type", "pattern"}}}})).code(), std::string("INVALID_ARGUMENT"));
+  for (const char *name : {"angle", "reflected", "diamond"}) {
+    REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"style", name}}}})).ok());
+    CHECK_EQ(d.nodes()[1]["style"]["gradient_overlay"]["style"].get<std::string>(), std::string(name));
+  }
+  REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"style", "diamond"}, {"from", {0, 0, 0}}, {"to", {255, 255, 255}}}}}))
+              .ok());
+  CHECK(d.at(30, 30)[0] < 40);
+  CHECK(d.at(21, 21)[0] > 200);
+  CHECK_EQ(d.commit(style_op(sq, {{"outer_glow", {{"contour", {{"points", {{0, 0}, {0, 255}}}}}}}})).code(),
+           std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit(style_op(sq, {{"outer_glow", {{"noise", 1.5}}}})).code(), std::string("INVALID_ARGUMENT"));
+}
+
+TEST(styles_contours_noise_and_gradients_round_trip_through_psd) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d);
+  const Json cone = contour_wire(cone_contour());
+  const Json ring = contour_wire(ring_contour());
+  const Json style = {
+      {"drop_shadow", {{"size", 6}, {"contour", cone}, {"anti_aliased", true}, {"noise", 0.25}}},
+      {"inner_shadow", {{"size", 5}, {"contour", ring}, {"noise", 0.5}}},
+      {"outer_glow", {{"size", 7}, {"contour", ring}, {"anti_aliased", true}, {"noise", 0.1}}},
+      {"inner_glow", {{"size", 4}, {"contour", cone}, {"noise", 0.75}}},
+      {"satin", {{"contour", ring}, {"anti_aliased", false}}},
+      {"bevel_emboss",
+       {{"gloss_contour", ring},
+        {"gloss_anti_aliased", true},
+        {"contour_enabled", true},
+        {"contour", cone},
+        {"contour_anti_aliased", true}}},
+      {"stroke",
+       {{"size", 3},
+        {"fill_type", "gradient"},
+        {"gradient", {{"from", {255, 0, 0}}, {"to", {0, 255, 0}}, {"style", "diamond"}, {"angle", 30}, {"scale", 80}}}}},
+      {"gradient_overlay", {{"style", "angle"}, {"angle", 45}, {"opacity", 0.5}}}};
+  REQUIRE(d.commit(style_op(sq, style)).ok());
+  const Json before = d.nodes()[1]["style"];
+  const Bytes composite = d.composite();
+  Call exported = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  std::vector<std::uint8_t> file;
+  const std::size_t size = exported.result()["size"];
+  for (std::size_t at = 0; at < size; at += 300000) {
+    Call r = env.call("asset.read", {{"asset_id", exported.result()["asset_id"]}, {"offset", at}, {"length", 300000}});
+    file.insert(file.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+  }
+  Call begun = env.call("asset.begin", {{"name", "f.psd"}, {"size", file.size()}});
+  const std::string asset = begun.result()["asset_id"];
+  env.call("asset.chunk", {{"asset_id", asset}, {"offset", 0}}, file);
+  env.call("asset.commit", {{"asset_id", asset}});
+  Call opened = env.call("document.open", {{"asset_id", asset}});
+  REQUIRE(opened.ok());
+  const Json after = opened.result()["nodes"][1]["style"];
+  for (const char *effect : {"drop_shadow", "inner_shadow", "outer_glow", "inner_glow", "satin", "bevel_emboss", "stroke",
+                             "gradient_overlay"}) {
+    for (auto it = before[effect].begin(); it != before[effect].end(); ++it) {
+      if (it.key() == "use_global_light") {
+        continue;
+      }
+      if (after[effect][it.key()] != it.value()) {
+        std::fprintf(stderr, "%s.%s: %s -> %s\n", effect, it.key().c_str(), it.value().dump().c_str(),
+                     after[effect][it.key()].dump().c_str());
+      }
+      CHECK(after[effect][it.key()] == it.value());
+    }
+  }
+  Doc reopened{env, opened.result()["document_id"]};
+  reopened.rev = opened.result()["revision"];
+  CHECK(max_diff(composite, reopened.composite()) <= 1);
 }
