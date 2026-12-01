@@ -287,7 +287,14 @@ def check_layers(w):
 def effective_runs(spec):
     base = {'font': spec['font'], 'size': spec['size'], 'color': list(spec['color']), 'tracking': spec.get('tracking', 0)}
     runs = spec.get('runs') or [{'length': len(spec['content'].encode('utf-16-le')) // 2}]
-    return [dict(base, **{k: v for k, v in r.items() if k in ('length', 'font', 'size', 'color', 'tracking')}) for r in runs]
+    out = []
+    for r in runs:
+        run = dict(base, **{k: v for k, v in r.items() if k in ('length', 'font', 'size', 'color', 'tracking')})
+        if out and all(out[-1][k] == run[k] for k in ('font', 'size', 'color')):
+            out[-1]['length'] += run['length']
+        else:
+            out.append(run)
+    return out
 
 
 def psd_tools_runs(layer):
