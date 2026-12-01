@@ -4,23 +4,25 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
-**里程碑 375：图层样式深度——等高线、杂色、渐变描边、五种渐变样式**（PhotoCraft 调研 C10，`docs/research/photocraft/04-功能与工具.md` §4.4；[native.md](native.md) §6.24、§6.29、§6.31，[protocol.md](protocol.md) §5.12，[gpu.md](gpu.md) §5、§8.1）：
+**里程碑 375：图层样式深度——等高线、杂色、渐变 / 图案描边、五种渐变样式、多实例**（PhotoCraft 调研 C10，`docs/research/photocraft/04-功能与工具.md` §4.4；[native.md](native.md) §6.24、§6.29、§6.31，[protocol.md](protocol.md) §5.12，[gpu.md](gpu.md) §5、§8.1）：
 
 - **做了**：
   - 等高线：投影、内阴影、外发光、内发光、光泽的“等高线 + 消除锯齿”，斜面浮雕的“光泽等高线”和左侧列表里的“等高线”子项。Worker 把控制点变成 257 项表（Hermite，角点为直线），在派生栅格的覆盖率上查表；Linear 不建表，已有文档逐字节不变。页面有 Photoshop 那样的等高线井（白底黑填充的缩略图）、10 个预设的下拉网格（Linear、Cone、Cone - Inverted、Gaussian、Half Round、Ring、Ring - Double、Rolling Slope - Descending、Rounded Steps、Sawtooth 1）和曲线编辑器（单击加点、拖动、Alt 单击删除、角点开关、输入 / 输出百分比）。
   - 杂色：投影、内阴影、两种发光；文档像素坐标 + 效果编号的整数哈希（lowbias32，公式在 protocol §5.12），增量重算与整块重算相同。
   - 描边填充类型“渐变”（与渐变叠加同一套字段和公式，对齐图层）和“图案”（描边自己的图案，像素随 op 带来、journal `~sspat`、恢复；一个 op 带两张图案时用 §4 的二进制容器）。
   - 渐变叠加与渐变描边的五种样式：线性、径向、角度（逆时针）、反射、菱形；C++ 与 WGSL 同一公式（`LayerMeta.grStyle` / `grDir`，结构体大小不变）。
+  - 多实例：投影、内阴影、描边、颜色叠加、渐变叠加各最多 10 个（`*_more` 数组），每个实例按单效果渲染、按原来的增量路径更新，合成 / 向下合并 / 创建图层 / 页面伪图层同一顺序；对话框每个实例一行，行尾 “+” 在其上方加一个，列表下方上移 / 下移 / 删除；PSD 读写 `dropShadowMulti` 等列表（上面的在前）。
   - PSD `lfx2`：读写 `TrnS` / `MpgS` 曲线、`AntA`、`antialiasGloss`、`useShape`、`Nose`、描边 `PntT GrFl` 与其渐变、`GrdT` 五种类型；Range ≠ 50 %、斜面纹理导入时报告。
 - **验证**：
-  - `bun run check` 8 步通过，native 测试 603 → 609（新增 6 个，见 native §6.24 测试条）；PSD 往返测试的两个变异（光泽等高线写成 Linear、一个点输出 +1）都被抓到；`model/contours.test.ts` 3 个页面单元测试（预设过控制点、编辑时端点固定、x 递增）。
+  - `bun run check` 8 步通过，native 测试 603 → 611（新增 8 个，见 native §6.24 测试条）；PSD 往返测试的两个变异（光泽等高线写成 Linear、一个点输出 +1）都被抓到；`model/contours.test.ts` 3 个页面单元测试（预设过控制点、编辑时端点固定、x 递增）。
   - `e2e/parity-cases.ts` 新用例 `layer-style-depth`（10 个图层，见 gpu §8.1）：Worker 内 PSD 往返 maxDiff 0、样式字段不变；psd-tools 1.11 读回每个效果的等高线名字与点数、`noise`、`anti_aliased`、描边 `fill_type = GrFl`、渐变类型 `Angl` / `Rflc` / `Dmnd` / `Rdl `。
   - GPU 对拍（`acdev-o22` → `acdev-o22-latest`，Bun 1.4.5，Apple M4，从 rsync 副本跑 `acdev dev`）：`layer-styles` 与 `layer-style-depth` × 默认 / 16 MiB × 打开 / 切回 8 次全部 maxDiff 1、over1 0，前缀缓存 24 次 maxDiff 0。
   - 图案描边：界面里把描边换成“图案”选 Bricks、再开图案叠加选 Dots，一次提交两张图，画布上砖纹描边 + 圆点叠加，Ctrl+Alt+G 整幅金样 maxDiff 1、over1 0（786432 像素）；PSD 导出写成颜色描边并报告。修了一个旧问题：从 PSD 导入的图层的图案叠加 `w = 0`，在对话框里勾上图案叠加时预览被拒（`w and h are required`），现在 `styleOf` 补上缺省图案。
   - 界面截图（自己逐张看过）：外发光页（杂色、Elements / Quality 分组、等高线井 + 消除锯齿），预设网格（第一版网格单元被拉宽、弹出层把“Contour:”标签挤到中间，改成浮在井下面的固定格），曲线编辑器拖出一个自定义点后名字变为 Custom、提交后画布上发光跟着变；描边页填充类型“渐变”与五种样式下拉，换成角度后描边的接缝在 30° 处、红色逆时针过渡到蓝；斜面页的光泽等高线与左侧“等高线”子项及其页。画布上 Ring - Double 外发光是两圈光环、光泽 + 光泽等高线呈金属感、Cone 斜面等高线成一圈凸棱、带杂色的投影和内阴影有颗粒。
   - **没能和 Photoshop 对照**：本机没有 Photoshop，调研文档 04 §4.4 也没有像素参考；对照只到 Photoshop 帮助里的行为描述（角度渐变逆时针、反射渐变两侧对称、等高线预设的名字与大致形状）。预设的点是按形状取的近似，不是 `Contours.shc` 的数值。外发光 / 投影的覆盖率在形状边上约 0.5（M31 的模型），所以同一条等高线在这里比 Photoshop“更贴近形状”（native §6.31 “等高线的已知差别”）。
-- **性能**（`editor-bench --styles`，4096²，10 线程，负载 3–5）：全部效果 208.7 ms → 加上等高线 + 杂色 + 渐变描边 236.4 ms（另一轮 199.5 ms 对约 200 ms）；300 px 擦除点后的增量重算 13.3 → 14.8 ms，窗口同为 678 × 1096，M336 的按损坏区域重算保持。`bun run perf` 通过（24 / 24，摘要不变，负载 0.48–0.58 / 核）。没有需要火焰图的慢项。
-- **没做**：多实例（Photoshop 每种最多 10 个投影 / 内阴影 / 颜色叠加 / 渐变叠加 / 描边，带 + 与排列按钮；PSD 的 `*Multi` 列表仍只取第一个并报告）——派生栅格的通道是固定表（`kEffectChannels`、页面的 `EFFECT_CHANNELS`、合成程序、向下合并、增量重算的通道表都按一种效果一个栅格写），要改成按实例编号的通道，留给下一个里程碑；发光的渐变填充、Range、Jitter；斜面的“技术”（雕刻清晰 / 柔和）和纹理；描边的“形状爆炸”渐变样式；渐变的仿色。
+  - 多实例：`styles_multiple_instances_render_like_single_effects`（每个额外栅格与“同一效果作为图层唯一效果”逐字节相同、画布上第二个投影与描边的位置、PSD 往返全部实例字段相同且合成差 ≤ 1、向下合并差 ≤ 1、超过 9 个被拒）、`styles_instances_draw_in_order`；随机增量测试加了实例的增删改。对拍用例 `layer-style-depth` 最后一层加了第二个投影 / 内阴影 / 描边 / 颜色叠加 / 渐变叠加：Worker 往返 0，psd-tools 读出 2 个投影、2 个描边、2 个渐变叠加（上面的在前），GPU 对拍 8 次 maxDiff 1（101 页，比没有实例时多 10 页伪图层）。界面里在两个投影上方再加一个、下移、确定，整幅金样 maxDiff 1；截图里列表与 Photoshop 一样每个实例一行带 “+”，画布上红色第二投影在左下、黄色第二描边压在角度渐变描边之上。
+- **性能**（`editor-bench --styles`，4096²，10 线程，负载 3–5）：全部效果 208.7 ms → 加上等高线 + 杂色 + 渐变描边 236.4 ms（另一轮 199.5 ms 对约 200 ms）；300 px 擦除点后的增量重算 13.3 → 14.8 ms，窗口同为 678 × 1096，M336 的按损坏区域重算保持。`bun run perf` 通过（24 / 24，摘要不变，负载 0.48–0.58 / 核）。没有需要火焰图的慢项。多实例（17:36 之后同机 O28 在跑 QEMU，负载 6–17，两轮）：“all + 2 shadows, inner shadow, stroke more”610 / 577 ms，同轮“all of them”378 / 386 ms，即每个实例一整次单效果渲染；这是新功能，main 上没有可对照的项，所以没做 A/B，也没有为它取火焰图（耗时随实例数线性增加，没有新的热点函数）。
+- **没做**：额外投影由描边投射、额外描边投影（见 native §6.31）；实例之间共用 alpha / 距离图（每个实例一整次单效果渲染，4 个实例约 1.5 倍耗时）；“缩放效果”和图层面板的效果行只管第一个实例；Photoshop `*Multi` 列表的先后顺序没有在 Photoshop 里核对；发光的渐变填充、Range、Jitter；斜面的“技术”（雕刻清晰 / 柔和）和纹理；描边的“形状爆炸”渐变样式；渐变的仿色。
 
 **里程碑 374：PSD 打开的 PackBits 热点——原来是映射文件的缺页；pread 读条带、块拷贝解码、一遍交错，蒙版与 alpha 通道逐个解码**（里程碑 369 的后续；[native.md](native.md) §6.83）：
 

@@ -134,7 +134,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 
 另外几个约定：Photo Filter 的 `a.w` 是 Density，`b.y` 是 Preserve Luminosity（恢复 HSL 亮度）；Hue/Saturation 的色相以度为单位，饱和度、明度是 −1..1；Replace Color 的 `a.xyz` 是取样色、`a.w` 是 Fuzziness，`b.xyz` 是 H/S/L 的改变量。
 
-渐变叠加（`model/layerTree.ts` `gradientMeta`，对应 Worker 的 `gradient_position`）：`grStyle` 0 线性 `t = dot(p, line.xy) + line.z`；其余样式 `line.xy` 是包围盒中心 `c`、`line.z` 是倒数半径（反射用半长 `h`，径向 / 角度 / 菱形用 `R`），`grDir` 是角度方向 `u = (cos θ, −sin θ)`，`v = p − c`、`along = v·u`、`side = v.x·u.y − v.y·u.x`：1 径向 `|v| · line.z`，2 角度 `atan2(side, along) / 2π`（负值加 1），3 反射 `|along| · line.z`，4 菱形 `(|along| + |side|) · line.z`（里程碑 375，公式见 protocol §5.12）。投影、发光、光泽、斜面、描边的等高线、杂色和渐变描边都在 Worker 的派生栅格里算好，页面照常按 `channel` 读页显示，所以没有对应的 WGSL。
+渐变叠加（`model/layerTree.ts` `gradientMeta`，对应 Worker 的 `gradient_position`）：`grStyle` 0 线性 `t = dot(p, line.xy) + line.z`；其余样式 `line.xy` 是包围盒中心 `c`、`line.z` 是倒数半径（反射用半长 `h`，径向 / 角度 / 菱形用 `R`），`grDir` 是角度方向 `u = (cos θ, −sin θ)`，`v = p − c`、`along = v·u`、`side = v.x·u.y − v.y·u.x`：1 径向 `|v| · line.z`，2 角度 `atan2(side, along) / 2π`（负值加 1），3 反射 `|along| · line.z`，4 菱形 `(|along| + |side|) · line.z`（里程碑 375，公式见 protocol §5.12）。投影、发光、光泽、斜面、描边的等高线、杂色和渐变描边都在 Worker 的派生栅格里算好，页面照常按 `channel` 读页显示，所以没有对应的 WGSL。多实例（里程碑 375）的额外投影、内阴影、描边、颜色叠加、渐变叠加是 `displayProgram` 里的伪图层 `<id>::<channel>~k`（`model/styles.ts` 的 `styleInstances` 编号），放在对应主效果之后；额外的颜色 / 渐变叠加读 Worker 的 `color_overlay~k` / `gradient_overlay~k` 栅格（alpha 已是内容 × 蒙版），排在图案叠加之后，与 Worker 的 `effect_draws` 同序。
 
 ## 6. 滤镜预览
 
