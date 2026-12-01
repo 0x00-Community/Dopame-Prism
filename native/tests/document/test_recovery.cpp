@@ -1169,3 +1169,42 @@ TEST(pattern_stroke_reads_its_own_pattern_and_survives_recovery) {
   CHECK(read(second, rec.result()["document_id"], "stroke") == px);
   CHECK(read(second, rec.result()["document_id"], "pattern_overlay") == overlay);
 }
+
+TEST(recovery_keeps_artboards) {
+  Env env;
+  Json snap = env.create(120, 80, "transparent");
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "Kid"}}}}}));
+  std::string kid = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][1]["id"];
+  REQUIRE(commit({{{"op", "fill.apply"}, {"target_id", kid}, {"args", {{"color", {30, 120, 220, 200}}}}}}));
+  Json board{{"layers", {kid}},
+             {"rect", {{"x", 10}, {"y", 10}, {"w", 50}, {"h", 40}}},
+             {"background", "custom"},
+             {"color", {200, 40, 10}},
+             {"preset", "Web"}};
+  REQUIRE(commit({{{"op", "artboard.create"}, {"args", board}}}));
+  REQUIRE(commit({{{"op", "artboard.create"},
+                   {"args", {{"rect", {{"x", -20}, {"y", 0}, {"w", 20}, {"h", 20}}}, {"background", "black"}}}}}));
+  Expected before = capture(env, doc);
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  const std::string doc2 = rec.result()["document_id"];
+  Expected after = capture(second, doc2);
+  CHECK(same_state(before, after));
+  int boards = 0;
+  for (std::size_t i = 0; i < before.nodes.size(); ++i) {
+    CHECK_EQ(before.nodes[i].value("artboard", Json()).dump(), after.nodes[i].value("artboard", Json()).dump());
+    boards += before.nodes[i].contains("artboard") ? 1 : 0;
+  }
+  CHECK_EQ(boards, 2);
+  CHECK(second.call("document.close", {{"document_id", doc2}}).ok());
+}
