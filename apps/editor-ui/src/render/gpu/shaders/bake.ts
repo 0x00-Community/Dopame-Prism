@@ -17,6 +17,7 @@ struct Bake {
   tipColors: u32,
   strokeMode: u32,
   selRect: vec4<i32>,
+  wet: u32,
 }
 
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -49,6 +50,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let stroke = strokeTable[tileIndex(p, B.canvas.x)];
   var m = 0.0;
   if (stroke != 0u) { m = mask[strokeIndex(stroke - 1u, p)]; }
+  if (B.wet != 0u) { m = wetEdge(m); }
   let s = m * B.opacity * selAt(p);
   if (B.tool >= 9u) {
     let off = vec2<i32>(B.color.xy);

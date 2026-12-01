@@ -369,3 +369,8 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - 圆角半径存在 `triangleRadius`（与矩形的 `shapeRadius` 分开，PS 的两个工具也各记各的）；`useShapeTarget` 按当前工具读写，选中三角形图层时改图层的 `shape.radius`。选项栏与属性面板都用 `ShapeStyleControls` 的 Radius 行。
 - 预览轮廓：`ui/overlays/selection.tsx` 用 `shapeOutline`（含 radius）。
 
+## 14. 湿边（M377）
+
+- `BrushSettings.wetEdges`（画笔设置左栏 Noise 下面的勾选），`ui/viewport/gestures/paint.ts` 在画笔类工具、目标不是蒙版时给 `StrokeStyle.wet`（GPU）与 `stroke.apply` 的 `wet_edges`（Worker）。
+- GPU：`COMPOSITE_PARAMS.strokeWet` 与烘焙 uniform 的第 20 个字（`Bake.wet`，uniform 从 80 扩到 96 字节）；`wetEdge` 在 `render/gpu/shaders/common.ts` 的 `BLEND` 里，合成和烘焙共用。
+

@@ -293,6 +293,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     params.tip.assign(bytes.data + offset, bytes.data + offset + need);
   }
   params.noise = get_bool_or(args, "noise", false);
+  params.wet_edges = get_bool_or(args, "wet_edges", false);
   if (has_field(args, "dual")) {
     const Json &dual = args.at("dual");
     if (!dual.is_object()) {

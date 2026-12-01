@@ -109,7 +109,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
   const dualStyle = dualOn
     ? { dual: { size: base.dualSize, hardness: 1, mode: dualModeIndex(base.dualMode), ...(dualTip ? { tip: { w: dualTip.w, h: dualTip.h, data: dualTip.data } } : {}) } }
     : {}
-  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(tipTools && base.noise ? { noise: true } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...(cloneTransform ? { cloneTransform } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}), ...dualStyle, ...(perTip ? { tipColors: true } : {}), ...(mixer ? { mixerLoad: mixer.load } : {}), ...(paintMode ? { paintMode } : {}), ...(active === 'sharpen' && store.state.focus.protect ? { protectDetail: true } : {}), ...(sampleAll ? { sampleAll: true } : {}) } as const
+  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(tipTools && base.noise ? { noise: true } : {}), ...(tipTools && !onMask && base.wetEdges ? { wet: true } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...(cloneTransform ? { cloneTransform } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}), ...dualStyle, ...(perTip ? { tipColors: true } : {}), ...(mixer ? { mixerLoad: mixer.load } : {}), ...(paintMode ? { paintMode } : {}), ...(active === 'sharpen' && store.state.focus.protect ? { protectDetail: true } : {}), ...(sampleAll ? { sampleAll: true } : {}) } as const
   const shaper = active !== 'smudge' && hasDynamics(base) ? new DabShaper(base, Math.random, settings.size) : null
   const sizeAt = shaper && !base.scattering ? shaper.sizeScale.bind(shaper) : null
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing, sizeAt)
@@ -305,7 +305,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
             }
           : {}
       const bin = sampled || texture || dualTip ? concatBytes([sampled?.data, texture?.data, dualTip?.data]) : undefined
-      const extras = { ...(tipTools && base.noise ? { noise: true } : {}) }
+      const extras = { ...(tipTools && base.noise ? { noise: true } : {}), ...(tipTools && !onMask && base.wetEdges ? { wet_edges: true } : {}) }
       actions.commitStroke(d, layerId, { ...stroke, ...tipArg, ...texArg, ...extras, ...dualArg, ...(finger ? { finger } : {}) }, onMask, bin, toHistory ? 'Eraser' : mixer ? 'Mixer Brush Tool' : undefined)
     },
   }

@@ -125,7 +125,9 @@ fn maskAt(slot: u32, l: u32, q: vec2<i32>, fallback: f32) -> f32 {
 fn strokeAt(q: vec2<i32>) -> f32 {
   let page = strokeTable[tileIndex(q, P.canvas.x)];
   if (page == 0u) { return 0.0; }
-  return mask[strokeIndex(page - 1u, q)];
+  let m = mask[strokeIndex(page - 1u, q)];
+  if (P.strokeWet != 0u) { return wetEdge(m); }
+  return m;
 }
 
 fn strokeBlock(q: vec2<i32>) -> f32 {

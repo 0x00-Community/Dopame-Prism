@@ -406,6 +406,14 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
       }
     }
   }
+  if (params.wet_edges) {
+    for (int y = cover.y; y < cover.bottom(); ++y) {
+      float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+      for (int x = 0; x < cover.w; ++x) {
+        row[x] = 1.0f - wet_edge(1.0f - row[x]);
+      }
+    }
+  }
   bool any = false;
   for (int y = cover.y; y < cover.bottom() && !any; ++y) {
     const float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
@@ -539,6 +547,11 @@ IRect run_stroke(StrokeJob &job, const StrokeParams &params, std::size_t tile_co
   return affected;
 }
 
+}
+
+float wet_edge(float coverage) {
+  const float m = std::clamp(coverage, 0.0f, 1.0f);
+  return m * (2.0f - 1.5f * m);
 }
 
 float brush_radius(float size) {

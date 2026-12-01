@@ -228,6 +228,9 @@ function BrushSettingsPage() {
           <Check label="Noise" checked={b.noise} onChange={(noise) => actions.adjustBrush({ noise })} />
         </span>
         <span className="brush-section brush-option">
+          <Check label="Wet Edges" checked={b.wetEdges ?? false} onChange={(wetEdges) => actions.adjustBrush({ wetEdges })} />
+        </span>
+        <span className="brush-section brush-option">
           <Check label="Build-up" checked={b.airbrush} onChange={(airbrush) => actions.adjustBrush({ airbrush })} />
         </span>
 

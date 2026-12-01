@@ -81,6 +81,7 @@ struct StrokeParams {
   bool tex_subtract = false;
   bool tex_each = true;
   bool noise = false;
+  bool wet_edges = false;
   bool has_dual = false;
   DualBrush dual;
   std::vector<float> dab_colors;
@@ -90,6 +91,7 @@ struct StrokeParams {
   bool protect_detail = false;
 };
 
+float wet_edge(float coverage);
 float brush_radius(float size);
 float brush_inner(float radius, float hardness);
 float brush_falloff(float d, float inner);

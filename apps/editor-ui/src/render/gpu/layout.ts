@@ -119,6 +119,7 @@ export const COMPOSITE_PARAMS = new UniformLayout('Params', [
   ['cloneXf', 'u32'],
   ['tipColors', 'u32'],
   ['strokeMode', 'u32'],
+  ['strokeWet', 'u32'],
   ['sampleAll', 'u32'],
   ['start', 'u32'],
   ['prefixO', 'vec2<i32>'],

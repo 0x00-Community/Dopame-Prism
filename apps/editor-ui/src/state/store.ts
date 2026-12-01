@@ -179,6 +179,7 @@ export interface BrushSettings {
   textureMode: 'multiply' | 'subtract'
   textureEachTip: boolean
   noise: boolean
+  wetEdges?: boolean
   smoothing: number
   smoothPulled: boolean
   smoothCatchUp: boolean

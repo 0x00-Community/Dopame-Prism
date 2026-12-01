@@ -652,6 +652,34 @@ TEST(brush_smudge_and_blur_sample_another_raster) {
   CHECK(px(layer, 32, 16)[0] > 200);
 }
 
+TEST(brush_wet_edges_lighten_the_middle_and_keep_a_rim) {
+  CHECK_EQ(wet_edge(0.0f), 0.0f);
+  CHECK(std::fabs(wet_edge(1.0f) - 0.5f) < 1e-6f);
+  CHECK(std::fabs(wet_edge(0.5f) - 0.625f) < 1e-6f);
+  CHECK(std::fabs(wet_edge(2.0f / 3.0f) - 2.0f / 3.0f) < 1e-6f);
+  CHECK(std::fabs(wet_edge(0.25f) - 0.40625f) < 1e-6f);
+  auto paint = [](bool wet, float hardness) {
+    Raster r(64, 64);
+    StrokeParams p = dab(32.0f, 32.0f, 40.0f, hardness);
+    p.wet_edges = wet;
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster hard = paint(true, 1.0f);
+  CHECK(std::abs(px(hard, 32, 32)[3] - 128) <= 1);
+  CHECK_EQ(px(hard, 0, 0)[3], 0);
+  const Raster plain = paint(false, 0.0f);
+  const Raster soft = paint(true, 0.0f);
+  CHECK(std::abs(px(soft, 32, 32)[3] - 128) <= 1);
+  int rim = 0;
+  for (int x = 32; x < 64; ++x) {
+    rim = std::max(rim, static_cast<int>(px(soft, x, 32)[3]));
+    const float m = static_cast<float>(px(plain, x, 32)[3]) / 255.0f;
+    CHECK(std::abs(px(soft, x, 32)[3] - static_cast<int>(std::lround(wet_edge(m) * 255.0f))) <= 2);
+  }
+  CHECK(rim >= 168 && rim > px(soft, 32, 32)[3] + 30);
+}
+
 TEST(brush_noise_roughens_soft_edges_only) {
   auto soft = [](bool noise) {
     Raster r(64, 64);

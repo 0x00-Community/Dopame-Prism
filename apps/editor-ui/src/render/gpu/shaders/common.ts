@@ -3,6 +3,11 @@ import { ADJUST_CONSTS } from '../layout.ts'
 export const BLEND = `
 const BLEND_EDGE: f32 = 1e-4;
 
+fn wetEdge(c: f32) -> f32 {
+  let m = clamp(c, 0.0, 1.0);
+  return m * (2.0 - 1.5 * m);
+}
+
 fn dodge1(cb: f32, cs: f32) -> f32 {
   if (cb <= BLEND_EDGE) { return 0.0; }
   if (cs >= 1.0) { return 1.0; }

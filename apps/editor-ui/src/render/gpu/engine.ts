@@ -186,7 +186,7 @@ export class DocGpu implements DisplayBackend {
     this.#prefixUniform = uniform('composite prefix', COMPOSITE_PARAMS.size)
     this.#timer = new PassTimer(device)
     this.#prefixPlaceholder = device.createTexture({ label: 'prefix placeholder', size: { width: 1, height: 1 }, format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING })
-    this.#bakeUniform = uniform('bake', 80)
+    this.#bakeUniform = uniform('bake', 96)
     this.#viewUniform = uniform('view', 256)
     this.#colorUniform = uniform('display color', DISPLAY_XF_BYTES + PROOF_BYTES)
     device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(null))
@@ -1208,7 +1208,7 @@ export class DocGpu implements DisplayBackend {
         const from = stroke.cloneId ? this.slotOf(stroke.cloneId) : slot
         this.#copyRegion(encoder, this.#layers, from, { x: rect.x - dx, y: rect.y - dy, w: rect.w, h: rect.h }, clone)
       }
-      const data = new ArrayBuffer(80)
+      const data = new ArrayBuffer(96)
       const u = new Uint32Array(data)
       const f = new Float32Array(data)
       const i32 = new Int32Array(data)
@@ -1217,6 +1217,7 @@ export class DocGpu implements DisplayBackend {
       f.set(color, 8)
       u.set([this.#selBounds ? 1 : 0, slot, stroke.tipColors ? 1 : 0, stroke.paintMode ?? 0], 12)
       i32.set(this.#selRect(), 16)
+      u[20] = stroke.wet ? 1 : 0
       device.queue.writeBuffer(this.#bakeUniform, 0, data)
       const pass = encoder.beginComputePass({ label: 'bake' })
       pass.setPipeline(this.engine.bakePipeline)
@@ -1660,6 +1661,7 @@ export class DocGpu implements DisplayBackend {
     if (stroke) p.set('color', strokeColor(stroke))
     if (stroke?.tipColors && this.#strokes.color) p.set('tipColors', 1)
     if (stroke?.paintMode) p.set('strokeMode', stroke.paintMode)
+    if (stroke?.wet) p.set('strokeWet', 1)
     if (stroke?.sampleAll && this.#merged) p.set('sampleAll', 1)
     if (stroke && onMask) p.set('gray', grayOf(stroke.color))
     if (stroke?.cloneOffset) p.set('cloneD', [stroke.cloneOffset[0], stroke.cloneOffset[1]])

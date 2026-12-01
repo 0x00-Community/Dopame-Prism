@@ -488,6 +488,7 @@ export interface StrokeStyle {
   readonly tip?: { readonly w: number; readonly h: number; readonly data: Uint8Array }
   readonly texture?: BrushTextureData
   readonly noise?: boolean
+  readonly wet?: boolean
   readonly tipColors?: boolean
   readonly mixerLoad?: number
   readonly paintMode?: number
