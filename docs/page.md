@@ -401,3 +401,32 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - 字符面板（`ui/panels/type.tsx`）在竖排文字上多两个勾选：Standard Vertical Roman Alignment（`upright_roman`）和 Tate-Chu-Yoko（`tcy`），作用于选中的字或整层，两者互斥（PS 把它们放在字符面板菜单里）。它们是 run 字段（`model/textRuns.ts` `RUN_KEYS`、`actions/text.ts` `CHARACTER_KEYS`）。`applyToAll` 在没有 run 的文字上改非基础字段（这两个、下划线、仿粗体等）时也写进 run，不写到层上：以前写到层上的下划线不能再按选区关掉，PSD 导出也不带它。
 - 段落按钮（选项栏、段落面板）在竖排时换成顶 / 中 / 底对齐的图标与提示（`alignButtons`，图标是左 / 中 / 右的字形转 90°），值仍是 `left` / `center` / `right`。
 - 测试 `paint/text.test.ts`（6 个）：竖排插入点、跨两列的选区、换列处的选区终点（竖排与横排）、方向键移动（含代理对）、输入法锚点（含 scale 2）；`model/textRuns.test.ts` 加 1 个（整层的字符标志进 run、可以再关掉）。
+
+## 18. 存储：⌘S 写到哪里（M382）
+
+**规则**（纯函数 `model/saveTarget.ts` `saveTarget`，单元测试 `model/saveTarget.test.ts`；动作 `actions/files.ts` `savePsd`）：
+
+| 文档的来源 | ⌘S | Save As…（⇧⌘S） |
+|---|---|---|
+| 智能对象的内容（`smartLink`） | 更新父文档里的智能对象（不变） | 存储选择器 |
+| 未命名（新建、复制、恢复、批处理） | 存储选择器，建议 `<文档名>.psd` | 同左 |
+| 打开的 .psd，句柄可写 | **原地写回，不弹窗** | 存储选择器，建议原文件名 |
+| 打开的 .psd，句柄只读 | 存储选择器，建议原文件名；状态栏：“… was opened read-only, so Save can’t write to it. Choose where to save; pick … to replace it.” | 同左（不带说明） |
+| 打开的 .psb | 存储选择器，建议 `<名字>.psd`（Worker 只写 PSD 版本 1，不能把 PSD 字节写进 .psb） | 同左 |
+| 打开的 PNG / JPEG / GIF / BMP / TIFF / SVG | 存储选择器，建议 `<名字>.psd`，说明这种格式存不下图层；原文件不动 | 同左 |
+| 上次 Save / Save As 写过的文件 | 原地写回，不弹窗 | 存储选择器，建议这个文件名 |
+| 原地写回失败（权限、磁盘满、句柄失效） | 状态栏 “Couldn’t write … (原因). Choose where to save it.”，然后出存储选择器 | — |
+
+- 平面格式一律走 Save As，不像 PS 那样在“没有会丢的东西”时原地存 PNG / JPEG：⌘S 是分层存储，在平面格式上原地写会悄悄丢掉图层、调整、蒙版；导出平面格式走 Export / Save a Copy。另外当前运行时打开的文件本来就只读（见下），原地写平面格式也做不到。
+- “可写”在按下 ⌘S 时判断（`platform/fileAccess.ts` `mayWrite`）：`queryPermission({mode: 'readwrite'})` 为 `granted` 就写；为 `prompt` 时 `requestPermission`（Chromium 会在这里问用户，⌘S 的按键算用户激活）；其他情况或抛错算只读。
+- 来源记在 `DocumentSession.source`（`{name, format, handle}`）：File ▸ Open（`openImage`，`pickFileHandle` 同时拿到 `File` 和句柄）设成打开的文件；每次成功的 PSD 存储（`writePsd`）设成刚写的文件（`format: 'psd'`）。
+- 脏标记：`writePsd` 在导出前取 `savePoint()`，写完 `markSaved(at)`，所以存储进行中又改的步骤保持 `*`。取消选择器或写失败时标记不变（关闭时 Save Changes ▸ Save 取消选择器 = 不关闭）。
+- 每次决定在控制台打一行 `[save] in place <名字>` 或 `[save] ask <建议名>[: 原因]`，`e2e/save-target.ts` 靠它判断走了哪条路。
+
+**运行时（`acdev-o22`；libacde-next 的 js/dom/src/dom/picker.ts、src/host/picker.rs、src/runtime/fs/ranged.rs 与 access/lent.rs）带来的限制**，编辑器侧只能如上绕开：
+
+1. `showOpenFilePicker` 的文件一律借成只读（picker.rs 的 `pickFiles` → `opened(paths, false)`；`docs/agents/web/fs.md`“选择器：showOpenFilePicker 的文件一律只读”）。句柄 `queryPermission({mode: 'readwrite'})` 是 `prompt`，`requestPermission` 不问用户、直接 `denied`，`createWritable` 是 `NotAllowedError`。所以打开的 PSD 第一次 ⌘S 必然出选择器；选回原文件后，存储句柄可写，以后的 ⌘S 原地写。期望：打开选择器能借可写（或 `requestPermission` 真的询问），PS 式的 ⌘S 才能第一次就不弹窗。
+2. `showSaveFilePicker` 只认 `suggestedName` 和 `types`，没有 `startIn`；macOS 的 `NSSavePanel`（acdev-next 的 crates/hostwin/src/system/chooser.rs `save_panel`）不设 `directoryURL`，从系统记住的文件夹开始（这台机器上是 `~/Documents`）。页面拿不到路径，无法让选择器从文档所在文件夹开始。编辑器照标准传 `startIn: <文档句柄>`，运行时支持后自动生效。
+3. 写借出的单个文件（选择器给的句柄）不是“临时文件 + 改名”：`createWritable` 先写进系统临时目录的 `.acde-lent-*.part`，`close()` 时 `LentFile::pour` 把它按偏移写回原文件描述符、`set_len`、`sync_data`（实测同一 inode 2375804 三次存储不变）。写到一半崩溃或断电会留下截断 / 混合的文件；目录句柄下的文件才走原子替换（`.acde-part` + rename + fsync 目录）。另外描述符跟着 inode 走：文件存储期间被删除或改名，写入成功地落进已删除 / 改名后的文件，页面看不出来。
+4. 存储面板是原生的 sheet，在页面之外：`acdev shot` 拍不到，`acdev input` 的按键也到不了它（回车不会确认）；没有预先 `acdev choose save` 时它一直开着，只能由人点。M382 之前 ⌘S 永远等于 Save As，所以驱动脚本按 ⌘S 后看到的是“没反应”，面板若被确认（在面板上点存储），文件就落在它起始的 `~/Documents`。README 代理看到的 `~/Documents/poster.psd` 应是这样来的；是谁确认的没有查到（复现时注入的回车没有到达面板）。
+

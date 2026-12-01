@@ -20,6 +20,8 @@
 | Edit ▸ Toggle Last State（⌥⌘Z） | 在当前状态与上一状态之间来回切换 | 第一次撤销一步并记住光标，紧接着再按就重做回来 | `toggleLastState` |
 | File ▸ Revert（F12） | 回到上次存储的版本 | 没有“上次存储”的概念：一路撤销回打开时的状态（仍可重做） | `revert` |
 | File ▸ Close All（⌥⌘W） | 关闭全部文档 | 同（逐个关闭，不提示保存） | `closeAll` |
+| File ▸ Save（⌘S） | 写回文档自己的文件；未命名或格式存不下图层时出 Save As | 写回只在文档有可写的 PSD 目标时发生（打开时可写的 .psd，或上次 Save / Save As 写的文件），不弹窗；其余（未命名、打开自 PNG / JPEG / GIF / BMP / TIFF / SVG / PSB、源文件只读、写回失败）一律出存储选择器，建议名为原名换成 .psd，状态栏说明原因。当前运行时从 File ▸ Open 选来的文件只读，所以打开的 PSD 第一次 ⌘S 也会问（[page.md](page.md) §18） | `saveDocument` → `savePsd('save')`；规则在 `model/saveTarget.ts` |
+| File ▸ Save As…（⇧⌘S） | 总是询问，默认文档所在文件夹与文档名 | 总是出存储选择器，建议名为文档文件名（.psd）；`startIn` 传文档的句柄，当前运行时忽略它（选择器从系统记住的文件夹开始）。写成功后该文件成为以后 ⌘S 的目标 | `saveDocumentAs` → `savePsd('saveAs')` |
 | Select ▸ All Layers（⌥⌘A）/ Similar Layers | 选中所有图层（背景层除外）/ 与当前图层同类的图层 | 同；底层名为 “Background” 时不选；同类按图层 `kind` | `selectAllLayers` / `selectSimilarLayers` |
 | Layer ▸ Hide Layers（⌘,） | 隐藏所选图层 | 同；所选里有隐藏的就全部显示（历史 “Show Layers”） | `hideLayers` |
 | Edit ▸ Fill…（⇧F5） | Contents（前景 / 背景 / 黑 / 50% 灰 / 白 / 图案 / 内容识别）、Blending | Contents 全部支持，Opacity 可调（内容识别忽略 Opacity）；其他混合模式 v1 不做。走 `fill.apply`；内容识别走 `fill.content_aware`（protocol §5.0），需要选区，每次随机种子 | `ui/dialogs/edit.tsx` `FillDialog`；`actions/fill.ts` `fillWith` |

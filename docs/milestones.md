@@ -4,6 +4,23 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 382：⌘S 写回打开的文件，不再悄悄另存到 ~/Documents**（[page.md](page.md) §18，[commands.md](commands.md)）：
+
+- **现象**（2026-12-02 README 代理做海报时发现）：File ▸ Open 打开 PSD、改动后按 ⌘S，文件写到了 `~/Documents/poster.psd`，而不是打开的那个文件。
+- **原因**：
+  - 编辑器：`actions/documents.ts` `saveDocument`（main `9434c064` 第 103 行）对非智能对象文档一律调用 `exportImage('psd')`，即 Save As：`actions/files.ts` 第 139 行 `pickSaveHandle(\`${name}.psd\`, …)` 每次都打开存储选择器，只给建议名。打开时 `openImage`（第 80 行 `pickImage` → `platform/fileAccess.ts` `pickFiles` 里 `handles.map((h) => h.getFile())`）把 `FileSystemFileHandle` 丢掉了，文档不记得自己来自哪个文件，也不记得上次存到了哪里；菜单的 Save As 也是同一个调用。
+  - 运行时：存储选择器没有 `startIn`，macOS `NSSavePanel` 不设起始文件夹，从系统记住的 `~/Documents` 开始；面板是原生 sheet，`acdev shot` 拍不到、`acdev input` 的按键到不了。复现：在副本会话里打开 PSD、⌘J、⌘S（不预设回答）后，`com.apple.appkit.xpc.openAndSavePanelService` 在按键的同一秒启动（面板已开），页面停在 `*`；注入回车不能确认面板，`~/Documents` 没有出现文件。面板被确认时文件就落进 `~/Documents`。
+  - 运行时还让“第一次就原地写回”做不到：`showOpenFilePicker` 的文件一律借成只读，`requestPermission({mode: 'readwrite'})` 直接 `denied`（详见 page.md §18 的运行时限制，没有改运行时）。
+- **修法**：`DocumentSession.source` 记住打开的文件（`pickFileHandle` 同时拿 `File` 和句柄）和每次 PSD 存储写到的文件；`model/saveTarget.ts` 决定 ⌘S / Save As 的目标（规则表见 page.md §18）；`savePsd` 按决定原地写回、或说明原因后打开选择器（建议名 = 原名换 .psd，`startIn` = 文档句柄），原地写失败时说明原因再打开选择器；Save As… 改为 `saveDocumentAs`，总是询问。脏标记按导出前的 `savePoint()` 清除。
+- **测试**：`model/saveTarget.test.ts` 9 个（可写 PSD 原地、Save As 总问、未命名、只读 PSD、PSB、四种平面格式、智能对象、写失败、扩展名判断）。`e2e/save-target.ts`（新）在运行中的会话里用 `acdev choose` 驱动：打开 PSD → ⌘J → ⌘S（只读，选回原文件）→ ⌘J → ⌘S（原地，不弹窗）→ 关闭重开有两次改动 → 打开 PNG → ⌘S 问 `flat.psd`、PNG 不动 → 再 ⌘S 原地写 `flat.psd` → 新建 → ⌘S 问 `Untitled-1.psd` → ⇧⌘S 问 `untitled.psd` → `~/Documents` 没有新文件：**8 / 8 通过**。
+- **应用里**（`acdev-o22`（`acdev-o22-latest` → `acdev-next-o22-6377afb-e7a8d08`），Bun 1.4.5，Apple M4，副本 `dopame-ps-m382`，Worker 是本分支 `native/build` 的产物），测试文件都在 `/Volumes/dopame/offload/m382`：1920 × 1080 的 `poster.psd`，重新打开 → 画黑块 → ⌘S（预设取消）看到只读说明 → ⌘S 选回原文件：285662 → 290894 字节、md5 变化 → 再画一块 → ⌘S 不弹窗：296126 字节、mtime 01:20:00 → 01:20:05，inode 三次都是 2375804（运行时原地写，不是改名）；关闭后重开两块都在。`~/Documents` 前后都只有用户原有的一个文件夹。截图 `docs/measurements/2026-12-02_m382-*.jpg`，每张都看过：
+  - `readonly-notice`：打开的 PSD 改过（标签带 `*`），⌘S 时的提示 “poster.psd was opened read-only, so Save can’t write to it. Choose where to save; pick poster.psd to replace it.”（状态栏同样一行）。
+  - `second-save-in-place`：第二次 ⌘S 后 “Saved poster.psd (0.3 MiB)”，标签没有 `*`。
+  - `reopened`：关闭再打开，左下、右下两块都在。
+  - `png-save-asks`：打开的 PNG 复制图层后 ⌘S：“photo.png is a PNG file, which can’t keep layers. Choose where to save it as a Photoshop document.”，PNG 的 mtime 没变。
+  - 原生存储面板本身拍不到（`acdev shot` 只拍页面，`screencapture` 在这台机器上是黑屏）。
+- **没做 / 未验证**：打开的 PSD 第一次 ⌘S 仍要选一次文件（运行时只读借出）；选择器不能从文档所在文件夹开始；原地写不是原子替换；Save As 后标签名不随新文件名改（没有改文档名的 op）；File ▸ Revert 仍是撤销到打开时，不读磁盘；“写失败后改问”只在单元测试里覆盖，应用里没有造出写失败（借出的描述符在文件被删后仍能写）。
+
 **里程碑 381：竖排文字工具与竖排文字蒙版（C11 第二阶段）**（[native.md](native.md) §6.87，[page.md](page.md) §17，[protocol.md](protocol.md) §5.10，[commands.md](commands.md)）：
 
 - **Worker 排版**（`41086f57`、`ae798420`）：竖排改成 HarfBuzz `HB_DIRECTION_TTB` 整形，`vert` / `vrt2` 由字体换字形，竖排度量取 `vmtx` / `VORG`，没有竖排度量的字体回退到一 em 居中；拉丁、数字按 PS 缺省转 90°（横排整形后轮廓乘 `[0 1; −1 0]`）；括号、长音等 UAX #50 的 Tr 类先看字体 `vert`，再看 Unicode 竖排兼容形式，最后旋转。竖排框文字：第一列贴框右边、按框高换列、避头尾同横排、顶 / 中 / 底对齐、裁到框内（以前竖排时框被去掉，PSD 导入的竖排框文字按点文字重排）。字符属性 `upright_roman`（Standard Vertical Roman Alignment）与 `tcy`（直排内横排，一个 run 横排成一个 em 单位、居中）。
