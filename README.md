@@ -41,24 +41,24 @@ Every clip below is a recording of the real editor running in the Dopame runtime
 <table>
   <tr>
     <td width="50%" valign="top">
-      <b>60 layers, one drag</b><br>
+      <b>Opacity drag on 60 layers</b><br>
       A 3840 × 2160 document with 60 layers. Dragging the top layer's opacity costs 8.5 ms of GPU time per frame (p50, this recording) because everything below the active layer is cached for the current view. With the cache off (<code>?prefix=0</code>) the same drag costs 155 ms per frame. The machine was shared with other jobs; M370 measured 5.6 ms on a quieter run.<br><br>
       <img src="docs/readme/layers-60.gif" alt="Dragging the opacity of the top layer in a 60-layer 4K document">
     </td>
     <td width="50%" valign="top">
-      <b>Kill the worker, keep the work</b><br>
+      <b>Worker crash and recovery</b><br>
       Three strokes, then <code>kill -9</code> on the C++ worker from a terminal. The backend restarts it, the worker rebuilds the document from its journal, and the page shows it at its last step 2.4 s after the kill. Painting continues on the recovered document.<br><br>
       <img src="docs/readme/crash-recovery.gif" alt="Killing the editor worker mid-edit and recovering the document">
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <b>Big PSD, bounded memory</b><br>
+      <b>Opening a large PSD</b><br>
       An 8192 × 8192 PSD with 8 layers (1.55 GB file). Channels are decoded in 256-row strips straight into tiles; the worker's footprint peaks at 1.86 GB in this recording. Before strip decoding (M369), a file of the same size and layer count peaked at 5.3 GB.<br><br>
       <img src="docs/readme/big-psd.gif" alt="Opening an 8192 by 8192, 8-layer PSD with the worker memory shown">
     </td>
     <td width="50%" valign="top">
-      <b>Checked to the pixel, in the app</b><br>
+      <b>In-app pixel checks</b><br>
       Two strokes on the poster document; each GPU stroke preview is compared with the worker's result (max diff 0, then 1 of 255). Ctrl+Alt+G then compares the whole GPU composite with the worker's: 2,880,000 pixels, max diff 1, none above 1. Ctrl+Alt+Shift+P checks the prefix cache against a full recomposite: max diff 0.<br><br>
       <img src="docs/readme/pixel-check.gif" alt="Painting on the poster, then running the in-app GPU versus worker pixel checks">
     </td>

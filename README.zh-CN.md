@@ -41,24 +41,24 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <b>60 层，拖一下</b><br>
+      <b>60 层文档里拖动不透明度</b><br>
       3840 × 2160、60 层的文档，拖顶层的不透明度。当前视口里活动图层以下的部分已经缓存，这段录像里 GPU 每帧 8.5 ms（p50）；关掉缓存（<code>?prefix=0</code>）同样的拖动每帧 155 ms。录的时候机器上还跑着别的任务；M370 在较空闲时测得 5.6 ms。<br><br>
       <img src="docs/readme/layers-60.gif" alt="在 60 层 4K 文档里拖动顶层不透明度">
     </td>
     <td width="50%" valign="top">
-      <b>杀掉 Worker，作品还在</b><br>
+      <b>Worker 崩溃与恢复</b><br>
       画三笔，然后在终端里对 C++ Worker 执行 <code>kill -9</code>。Backend 重新拉起它，Worker 按日志重建文档，2.4 s 后页面回到最后一步，接着就能继续画。<br><br>
       <img src="docs/readme/crash-recovery.gif" alt="编辑中途杀掉 editor-worker，文档恢复">
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <b>大 PSD，内存有上限</b><br>
+      <b>打开大 PSD</b><br>
       8192 × 8192、8 层的 PSD（文件 1.55 GB）。通道按 256 行的条带直接解码进瓦片，这段录像里 Worker 的 footprint 峰值 1.86 GB。改成条带解码（M369）之前，同样尺寸和层数的文件峰值 5.3 GB。<br><br>
       <img src="docs/readme/big-psd.gif" alt="打开 8192 × 8192、8 层 PSD，同时显示 Worker 内存">
     </td>
     <td width="50%" valign="top">
-      <b>在应用里逐像素核对</b><br>
+      <b>应用内的像素核对</b><br>
       在海报文档上画两笔，每一笔的 GPU 预览都和 Worker 的结果比较（最大差 0 和 1）。再按 Ctrl+Alt+G 比较整幅 GPU 合成和 Worker 合成：2,880,000 个像素，最大差 1，没有超过 1 的。Ctrl+Alt+Shift+P 比较前缀缓存和整栈重算：最大差 0。<br><br>
       <img src="docs/readme/pixel-check.gif" alt="在海报上画笔，然后运行应用内的 GPU / Worker 像素核对">
     </td>
