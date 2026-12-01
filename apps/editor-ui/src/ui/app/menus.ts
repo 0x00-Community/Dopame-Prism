@@ -8,6 +8,7 @@ import { PROOF_LABELS, type ProofSetup } from '../../model/colorProfile.ts'
 import { ANTIALIAS_MODES, antialiasOf, antialiasPatch } from '../../paint/text.ts'
 import { comboMatches, needsModifier, parseKeys } from './shortcuts.ts'
 import { pathOf } from '../../model/paths.ts'
+import { VIEW_COMMANDS } from '../hooks/dialogNav.ts'
 import * as actions from '../../actions/index.ts'
 import { bitDepth } from '../../model/colorProfile.ts'
 import { guidesFromShape, clearGuides } from '../../actions/guides.ts'
@@ -88,6 +89,15 @@ export function menuShortcut(e: KeyboardEvent): MenuItem | null {
     if (!c.keys) continue
     const combo = parseKeys(c.keys)
     if (combo && !needsModifier(combo) && comboMatches(combo, e)) return c.item
+  }
+  return null
+}
+
+export function viewShortcut(e: KeyboardEvent): MenuItem | null {
+  for (const c of commands()) {
+    if (!c.keys || !VIEW_COMMANDS.includes(c.path)) continue
+    const combo = parseKeys(c.keys)
+    if (combo && comboMatches(combo, e)) return c.item
   }
   return null
 }

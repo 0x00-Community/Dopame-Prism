@@ -12,7 +12,8 @@ import { GpuEngine } from '../../render/gpu/device.ts'
 import { applyGpuBudget, installGpu, simulateDeviceLoss } from './gpuDevice.ts'
 import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
 import { restoreToolMemory } from './toolDefs.ts'
-import { menuShortcut } from './menus.ts'
+import { menuShortcut, viewShortcut } from './menus.ts'
+import { dialogNavigable } from '../hooks/dialogNav.ts'
 import { focusMenuBar } from './menuBar.tsx'
 import { isMenuBarKey } from '../widgets/menuKeys.ts'
 import { loadShortcutOverrides } from './shortcuts.ts'
@@ -244,13 +245,23 @@ export function App() {
       if (store.state.dialog && e.key !== 'Escape') return
       if (shortcut(e)) e.preventDefault()
     }
+    const view = (e: KeyboardEvent) => {
+      if (!store.state.dialog || store.state.picker || !dialogNavigable() || !(e.metaKey || e.ctrlKey)) return
+      const command = viewShortcut(e)
+      if (!command) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!command.disabled) command.run?.()
+    }
     const release = (e: KeyboardEvent) => springTools.release(e.code)
     const blur = () => springTools.reset()
     window.addEventListener('keydown', key)
+    window.addEventListener('keydown', view, true)
     window.addEventListener('keyup', release)
     window.addEventListener('blur', blur)
     return () => {
       window.removeEventListener('keydown', key)
+      window.removeEventListener('keydown', view, true)
       window.removeEventListener('keyup', release)
       window.removeEventListener('blur', blur)
     }

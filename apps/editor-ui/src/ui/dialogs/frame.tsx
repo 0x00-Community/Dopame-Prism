@@ -3,6 +3,8 @@ import { store } from '../../state/store.ts'
 import { commitDialog, hasDialogValues, loadPlace, resetDialog, savePlace, type Place } from '../../state/dialogMemory.ts'
 import { dragSession } from '../widgets/drag.ts'
 import { Check } from '../widgets/widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { holdNavigable, navGesture, spaceHeld, wheelView } from '../hooks/dialogNav.ts'
 
 export interface FrameButton {
   readonly label?: string
@@ -140,6 +142,71 @@ function usePlacement(key: string, box: React.RefObject<HTMLDivElement | null>, 
   return { at, drag }
 }
 
+function canvasUnder(e: { clientX: number; clientY: number }): DOMRect | null {
+  const box = document.querySelector<HTMLCanvasElement>('.viewport-canvas')?.getBoundingClientRect()
+  if (!box || !store.doc) return null
+  return e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom ? box : null
+}
+
+function useCanvasNavigation(back: React.RefObject<HTMLDivElement | null>, keys: boolean, forward: boolean): void {
+  useEffect(() => (keys ? holdNavigable() : undefined), [keys])
+  useEffect(() => {
+    const el = back.current
+    if (!forward || !el) return
+    const release = holdNavigable()
+    let stop: (() => void) | null = null
+    const wheel = (e: WheelEvent) => {
+      if (e.target !== el) return
+      const box = canvasUnder(e)
+      if (!box) return
+      e.preventDefault()
+      wheelView(e, box, store.state.prefs.wheelZoom)
+    }
+    const down = (e: PointerEvent) => {
+      if (e.target !== el) return
+      const box = canvasUnder(e)
+      const kind = box ? navGesture(e, spaceHeld()) : null
+      if (!box || !kind) return
+      e.preventDefault()
+      if (kind !== 'pan') return actions.zoomAt(kind === 'zoomIn' ? 2 : 0.5, e.clientX - box.left, e.clientY - box.top)
+      let x = e.clientX
+      let y = e.clientY
+      el.style.cursor = 'grabbing'
+      stop = dragSession(
+        (ev) => {
+          actions.panBy(ev.clientX - x, ev.clientY - y)
+          x = ev.clientX
+          y = ev.clientY
+        },
+        () => {
+          stop = null
+          el.style.cursor = ''
+        },
+      )
+    }
+    const hover = (e: PointerEvent | KeyboardEvent) => {
+      if (stop) return
+      const over = 'clientX' in e ? (e.target === el && !!canvasUnder(e)) : el.dataset.over === '1'
+      if ('clientX' in e) el.dataset.over = over ? '1' : ''
+      el.style.cursor = over && spaceHeld() ? 'grab' : ''
+    }
+    el.addEventListener('wheel', wheel, { passive: false })
+    el.addEventListener('pointerdown', down)
+    el.addEventListener('pointermove', hover)
+    window.addEventListener('keydown', hover)
+    window.addEventListener('keyup', hover)
+    return () => {
+      stop?.()
+      release()
+      el.removeEventListener('wheel', wheel)
+      el.removeEventListener('pointerdown', down)
+      el.removeEventListener('pointermove', hover)
+      window.removeEventListener('keydown', hover)
+      window.removeEventListener('keyup', hover)
+    }
+  }, [forward])
+}
+
 function useAlt(): boolean {
   const [alt, setAlt] = useState(false)
   useEffect(() => {
@@ -160,7 +227,9 @@ function useAlt(): boolean {
 export function DialogFrame({ id, title, label, buttons, className, body = 'dialog-body column', layout = 'side', passthrough, alert, children }: DialogFrameProps) {
   const [key] = useState(() => id ?? store.state.dialog ?? title)
   const box = useRef<HTMLDivElement>(null)
+  const back = useRef<HTMLDivElement>(null)
   const { at, drag } = usePlacement(key, box, !!passthrough)
+  useCanvasNavigation(back, !!passthrough || !!buttons?.preview, !passthrough && !!buttons?.preview)
   const alt = useAlt()
   const [me] = useState(() => ({}))
   const ok = button(buttons?.ok, 'OK')
@@ -224,7 +293,7 @@ export function DialogFrame({ id, title, label, buttons, className, body = 'dial
   ))
   const classes = ['dialog', 'dialog-frame', alert ? 'alert' : '', className ?? ''].filter(Boolean).join(' ')
   return (
-    <div className={passthrough ? 'dialog-backdrop dialog-frame-backdrop passthrough' : 'dialog-backdrop dialog-frame-backdrop'}>
+    <div ref={back} className={passthrough ? 'dialog-backdrop dialog-frame-backdrop passthrough' : 'dialog-backdrop dialog-frame-backdrop'}>
       <div
         ref={box}
         className={classes}
