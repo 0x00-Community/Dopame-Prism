@@ -285,8 +285,8 @@ export function LayersPanel() {
                     <span className="layer-disclosure" title={collapsed.has(node.id) ? 'Expand group' : 'Collapse group'} onPointerDown={() => toggle(node.id)}>
                       <Icon name={collapsed.has(node.id) ? 'chevronRight' : 'chevronDown'} size={12} />
                     </span>
-                    <span className="layer-folder">
-                      <Icon name="folder" size={18} />
+                    <span className="layer-folder" title={node.artboard ? 'Artboard' : undefined}>
+                      <Icon name={node.artboard ? 'artboard' : 'folder'} size={18} />
                     </span>
                   </>
                 ) : null}

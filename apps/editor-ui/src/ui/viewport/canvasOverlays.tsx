@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { CropOverlay, PerspectiveCropOverlay } from '../overlays/crop.tsx'
+import { ArtboardOverlay } from '../overlays/artboard.tsx'
 import { TextOverlay } from '../overlays/text.tsx'
 import { SelectionOverlay } from '../overlays/selection.tsx'
 import { PathOverlay } from '../overlays/path.tsx'
@@ -33,6 +34,7 @@ export const CanvasOverlays = memo(function CanvasOverlays() {
       <FieldBlurOverlay />
       <SelectionOverlay />
       <PathOverlay />
+      <ArtboardOverlay />
       <GuideOverlay />
       <SymmetryOverlay />
       <CropOverlay />

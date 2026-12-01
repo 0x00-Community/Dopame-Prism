@@ -4,6 +4,7 @@ import { isTypeMaskTool, isTypeTool, isVerticalTypeTool, store } from '../../../
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
 import { crop, perspectiveCrop } from './crop.ts'
+import { artboardTool } from './artboard.ts'
 import { bucket, gradient, magicEraser } from './fill.ts'
 import { dragGuide, moveLayers, movePixels } from './move.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
@@ -74,6 +75,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'remove') return removeGesture(ctx)
   if (isTypeTool(active)) return typeTool(ctx, isTypeMaskTool(active), isVerticalTypeTool(active))
   if (active === 'crop') return crop(ctx)
+  if (active === 'artboard') return artboardTool(ctx)
   if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
   if (active === 'wand') return wand(ctx)
   if (active === 'backgroundEraser') return backgroundEraser(ctx)

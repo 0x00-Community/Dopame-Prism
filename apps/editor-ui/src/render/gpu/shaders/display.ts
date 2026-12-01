@@ -1,3 +1,5 @@
+export const MAX_BOARDS = 16
+
 export const DISPLAY = `
 struct View {
   viewport: vec2<f32>,
@@ -34,6 +36,7 @@ struct View {
   ovOpacity: f32,
   ovFlags: u32,
   ovClip: vec4<f32>,
+  boards: array<vec4<f32>, ${MAX_BOARDS}>,
 }
 
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -144,6 +147,16 @@ fn vs(@builtin(vertex_index) i: u32) -> Out {
   return o;
 }
 
+fn under(doc: vec2<f32>, screen: vec2<f32>) -> vec3<f32> {
+  let n = u32(V.checker.w);
+  if (n == 0u || n > ${MAX_BOARDS}u) { return checker(screen); }
+  for (var i = 0u; i < n; i++) {
+    let r = V.boards[i];
+    if (all(doc >= r.xy) && all(doc < r.xy + r.zw)) { return checker(screen); }
+  }
+  return V.background.rgb;
+}
+
 fn checker(screen: vec2<f32>) -> vec3<f32> {
   if (V.checker.x <= 0.0) { return vec3<f32>(V.checker.y); }
   let cell = floor(screen / (V.checker.x * V.dpr));
@@ -203,7 +216,7 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   var color = V.background.rgb;
   if (all(doc >= vec2<f32>(0.0)) && all(doc < V.canvas)) {
     let src = sampleDoc(doc);
-    color = mix(checker(screen), toDisplay(src.rgb), src.a);
+    color = mix(under(doc, screen), toDisplay(src.rgb), src.a);
     if (V.selView != 0u) {
       var s = 0.0;
       let q = vec2<i32>(floor(doc - V.selOffset));

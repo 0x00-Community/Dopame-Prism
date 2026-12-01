@@ -212,6 +212,13 @@ fn place(acc: vec4<f32>, src: vec4<f32>, k: f32, fill: f32, mode: u32, atop: boo
   return vec4<f32>(overAt(vec4<f32>(acc.rgb, 1.0), src, k, fill, mode, p).rgb, acc.a);
 }
 
+const BOARD = 9u;
+
+fn insideBoard(m: LayerMeta, p: vec2<i32>) -> bool {
+  let r = vec4<i32>(m.adjA);
+  return all(p >= r.xy) && all(p < r.xy + r.zw);
+}
+
 fn compositeAt(o: vec2<i32>) -> vec4<f32> {
   let n = scaleN();
   let nf = f32(n);
@@ -220,18 +227,34 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
   if (P.start > 0u) { acc = textureLoad(prefix, o - P.prefixO, 0); }
   var stack: array<vec4<f32>, ${GROUP_STACK}>;
   var depth = 0u;
+  var skipping = 0u;
+  let centre = o * n + vec2<i32>(n / 2);
   for (var i = P.start; i < P.count; i++) {
     let m = metas[i];
+    if (skipping > 0u) {
+      if (m.op == 1u) { skipping++; }
+      if (m.op == 2u) { skipping--; }
+      continue;
+    }
     if (m.op == 1u) {
+      if (m.adjKind == BOARD && !insideBoard(m, centre)) {
+        skipping = 1u;
+        continue;
+      }
       if (depth < ${GROUP_STACK}u) { stack[depth] = acc; }
       depth++;
       if (m.isolated != 0u) { acc = vec4<f32>(0.0); }
+      if (m.adjKind == BOARD && m.adjB.a > 0.0) { acc = vec4<f32>(m.adjB.rgb, 1.0); }
       continue;
     }
     if (m.op == 2u) {
       if (depth == 0u) { continue; }
       depth--;
       let back = stack[min(depth, ${GROUP_STACK - 1}u)];
+      if (m.adjKind == BOARD && !insideBoard(m, centre)) {
+        acc = back;
+        continue;
+      }
       var k = m.opacity;
       if (m.pad != 0u) {
         let qa = vec2<i32>(floor(vec2<f32>(o * n) / nf));

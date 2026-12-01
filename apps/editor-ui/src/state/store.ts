@@ -23,7 +23,7 @@ import { loadExtras } from '../platform/toolbarPrefs.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../paint/text.ts'
 import type { Rgb3, ShapeStrokeWire } from '../model/types.ts'
 import type { CurvePoint } from '../model/paths.ts'
-import type { CompatReport, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from '../model/types.ts'
+import type { ArtboardBackground, CompatReport, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from '../model/types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientInterpolation, type GradientKind } from '../model/gradient.ts'
 
 export interface SnapTargets {
@@ -70,7 +70,7 @@ export interface CloneSlotState {
   readonly xf: CloneXf
 }
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'objectSelection' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'curvaturePen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'verticalType' | 'verticalTypeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'triangleShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'artboard' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'objectSelection' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'curvaturePen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'verticalType' | 'verticalTypeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'triangleShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export function isTypeTool(tool: ToolId): boolean {
   return tool === 'type' || tool === 'typeMask' || tool === 'verticalType' || tool === 'verticalTypeMask'
@@ -425,6 +425,8 @@ export interface AppState {
     | 'search'
     | 'fileInfo'
     | 'exportLayers'
+    | 'newArtboard'
+    | 'exportArtboards'
     | 'imageProcessor'
     | 'compsToFiles'
     | 'batch'
@@ -620,6 +622,8 @@ export interface AppState {
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec; readonly mask?: boolean; readonly sel?: readonly [number, number] } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly perspCrop: Quad | null
+  readonly artboardDraft: { readonly id: string | null; readonly rect: Rect } | null
+  readonly artboardOptions: { readonly background: ArtboardBackground; readonly color: readonly [number, number, number] }
   readonly perspSize: { readonly w: number; readonly h: number } | null
   readonly cropDelete: boolean
   readonly eyedropper: { readonly size: number; readonly source: 'all' | 'layer' }
@@ -800,6 +804,8 @@ class Store {
     lastFilter: null,
     crop: null,
     perspCrop: null,
+    artboardDraft: null,
+    artboardOptions: { background: 'white', color: [255, 255, 255] },
     perspSize: null,
     cropDelete: true,
     eyedropper: { size: 1, source: 'all' },

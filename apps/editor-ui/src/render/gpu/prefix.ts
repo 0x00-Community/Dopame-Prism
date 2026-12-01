@@ -14,7 +14,8 @@ export function metaChanged(o: LayerDisplayMeta, m: LayerDisplayMeta): boolean {
     o.solo !== m.solo ||
     JSON.stringify(o.adjust) !== JSON.stringify(m.adjust) ||
     JSON.stringify(o.overlay) !== JSON.stringify(m.overlay) ||
-    o.gradient?.table !== m.gradient?.table
+    o.gradient?.table !== m.gradient?.table ||
+    JSON.stringify(o.board) !== JSON.stringify(m.board)
   )
 }
 

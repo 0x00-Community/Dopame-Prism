@@ -226,3 +226,4 @@ export { deleteMeasurements, exportMeasurements, measurementColumns, recordMeasu
 export { askPurge, configureHistory, purge } from './purge.ts'
 export { clipboardFull } from './clipboard.ts'
 export { autoAlignLayers, autoBlendLayers, stackStatistics } from './stacks.ts'
+export { createArtboard, newArtboard, setArtboard, moveArtboard, addArtboardBeside, artboardFromGroup, artboardFromLayers, artboardCount, exportArtboardsToFiles, selectedArtboard, type ArtboardSpec } from './artboards.ts'

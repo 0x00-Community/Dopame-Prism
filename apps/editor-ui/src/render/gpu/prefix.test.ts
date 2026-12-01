@@ -21,6 +21,13 @@ describe('prefixCut', () => {
     assert.equal(prefixCut(flat, 'zz'), 0)
   })
 
+  test('a layer on an artboard cuts below the artboard, which is a top-level unit', () => {
+    const order = [layer('loose'), begin('A', false), layer('a1'), layer('a2'), end('A'), begin('B', false), layer('b1'), end('B')]
+    assert.equal(prefixCut(order, 'a2'), 1)
+    assert.equal(prefixCut(order, 'b1'), 5)
+    assert.equal(prefixCut(order, 'B'), 5)
+  })
+
   test('a layer inside a group cuts below the top-level group', () => {
     const order = [layer('a'), layer('b'), begin('g'), layer('c'), begin('h', false), layer('d'), end('h'), end('g'), layer('e')]
     assert.equal(prefixCut(order, 'd'), 2)
@@ -77,6 +84,9 @@ describe('firstChange', () => {
     assert.equal(firstChange(order, [layer('a', { fill: 0.4 }), layer('b'), layer('c')]), 0)
     assert.equal(firstChange(order, [layer('a'), layer('b', { blendIf: [1, 2, 3, 4, 5, 6, 7, 8] }), layer('c')]), 1)
     assert.equal(firstChange(order, [layer('a'), layer('b', { visible: false }), layer('c')]), 1)
+    const board = (x: number) => ({ rect: { x, y: 0, w: 10, h: 10 }, fill: [255, 255, 255, 255] as const })
+    assert.equal(firstChange([layer('a'), layer('b', { board: board(0) })], [layer('a'), layer('b', { board: board(1) })]), 1)
+    assert.equal(firstChange([layer('a'), layer('b', { board: board(0) })], [layer('a'), layer('b', { board: board(0) })]), -1)
   })
 
   test('a removed or added entry counts from where the lists part', () => {

@@ -11,6 +11,7 @@ import { listKey, TypeAhead } from './menuKeys.ts'
 
 const GLYPHS = {
   move: 0xe121,
+  artboard: 0xe291,
   marquee: 0xe1cb,
   eyedropper: 0xe13b,
   brush: 0xe1d3,

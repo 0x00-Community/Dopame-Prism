@@ -11,6 +11,7 @@ export interface Gesture {
 
 export const CURSORS: Record<ToolId, string> = {
   move: 'move',
+  artboard: 'default',
   marquee: 'crosshair',
   ellipse: 'crosshair',
   lasso: 'crosshair',

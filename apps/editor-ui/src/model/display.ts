@@ -29,6 +29,7 @@ export interface LayerDisplayMeta {
   readonly atop?: boolean
   readonly adjust?: Adjustment
   readonly solo?: boolean
+  readonly board?: { readonly rect: Rect; readonly fill: readonly [number, number, number, number] }
   readonly overlay?: { readonly color: readonly [number, number, number]; readonly opacity: number; readonly mode: number }
   readonly gradient?: {
     readonly from: readonly [number, number, number]
@@ -79,6 +80,7 @@ export interface ViewState {
   readonly selectionInverse?: readonly number[] | null
   readonly cursor: { x: number; y: number; radius: number; angle?: number; roundness?: number } | null
   readonly line: { x0: number; y0: number; x1: number; y1: number } | null
+  readonly artboards?: readonly Rect[]
   readonly cloneOverlay?: { readonly m: readonly number[]; readonly opacity: number; readonly invert: boolean; readonly clip: readonly [number, number, number] | null } | null
   readonly time: number
 }

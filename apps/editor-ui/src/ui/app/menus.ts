@@ -152,6 +152,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Export as SVG…', run: () => void exportSvg(), disabled: !hasDoc },
         { label: 'Color Lookup Tables…', run: () => void exportColorLookup(), disabled: !hasDoc },
         { label: 'Export Layers to Files…', run: () => store.set({ dialog: 'exportLayers' }), disabled: !hasDoc },
+        { label: 'Artboards to Files…', run: () => store.set({ dialog: 'exportArtboards' }), disabled: !hasDoc || actions.artboardCount(store.doc) === 0 },
         'separator',
         {
           label: 'Automate',
@@ -386,6 +387,10 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             { label: 'Layer…', keys: '⇧⌘N', run: actions.newLayer },
             { label: 'Layer via Copy', keys: '⌘J', run: () => actions.layerViaCopy(false) },
             { label: 'Layer via Cut', keys: '⇧⌘J', run: () => actions.layerViaCopy(true), disabled: !hasSelection },
+            'separator',
+            { label: 'Artboard…', run: () => store.set({ dialog: 'newArtboard' }) },
+            { label: 'Artboard from Group', run: actions.artboardFromGroup, disabled: store.doc?.activeLayer?.kind !== 'group' || !!store.doc?.activeLayer?.parent_id || !!store.doc?.activeLayer?.artboard },
+            { label: 'Artboard from Layers', run: actions.artboardFromLayers, disabled: !store.doc?.selectedTop.length },
           ],
         },
         {

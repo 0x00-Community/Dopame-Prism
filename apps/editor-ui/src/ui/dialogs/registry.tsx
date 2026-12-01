@@ -27,6 +27,7 @@ import { ColorSettingsDialog } from './colorSettings.tsx'
 import { SearchDialog } from './search.tsx'
 import { FileInfoDialog } from './fileInfo.tsx'
 import { ExportLayersDialog } from './exportLayers.tsx'
+import { ExportArtboardsDialog, NewArtboardDialog } from './artboards.tsx'
 import { ImageProcessorDialog } from './imageProcessor.tsx'
 import { CompsToFilesDialog } from './compsToFiles.tsx'
 import { BatchDialog } from './batch.tsx'
@@ -227,6 +228,8 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   search: SearchDialog,
   fileInfo: FileInfoDialog,
   exportLayers: ExportLayersDialog,
+  newArtboard: NewArtboardDialog,
+  exportArtboards: ExportArtboardsDialog,
   imageProcessor: ImageProcessorDialog,
   compsToFiles: CompsToFilesDialog,
   batch: BatchDialog,

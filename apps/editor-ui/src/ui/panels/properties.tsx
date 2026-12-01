@@ -232,7 +232,7 @@ export function PropertiesPanel() {
     const page = <AdjustmentProperties key={layer.id} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }
-  const box = layer ? contentBounds(layer) : { x: 0, y: 0, w: 0, h: 0 }
+  const box = layer?.artboard ? layer.artboard.rect : layer ? contentBounds(layer) : { x: 0, y: 0, w: 0, h: 0 }
   const editable = !!layer && doc ? ownsPixels(layer) && box.w > 0 && box.h > 0 && !effectiveLocks(doc.layers, layer.id).position : false
   const page = (
     <>
@@ -241,8 +241,8 @@ export function PropertiesPanel() {
       ) : (
         <div className="props">
           <div className="props-title">
-            <Icon name={layer?.kind === 'text' ? 'type' : layer?.kind === 'group' ? 'folder' : 'image'} size={14} />{' '}
-            {layer ? (layer.kind === 'text' ? 'Type Layer' : layer.kind === 'group' ? 'Group' : 'Pixel Layer') : 'Document'}
+            <Icon name={layer?.artboard ? 'artboard' : layer?.kind === 'text' ? 'type' : layer?.kind === 'group' ? 'folder' : 'image'} size={14} />{' '}
+            {layer ? (layer.artboard ? 'Artboard' : layer.kind === 'text' ? 'Type Layer' : layer.kind === 'group' ? 'Group' : 'Pixel Layer') : 'Document'}
           </div>
           {layer && editable ? (
             <>

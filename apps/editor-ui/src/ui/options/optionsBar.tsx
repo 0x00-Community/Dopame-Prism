@@ -28,6 +28,7 @@ import { RulerOptions } from './rulerOptions.tsx'
 import { GradientPicker } from './gradientPicker.tsx'
 import { SelectionModes, SelectSubjectButton } from './selectionModes.tsx'
 import { TypeOptions } from './typeOptions.tsx'
+import { ArtboardOptions } from './artboardOptions.tsx'
 import { WARP_STYLES, type WarpStyle } from '../../model/geometry/warp.ts'
 import { isBrushTool } from '../viewport/gestures/paint.ts'
 import { floatingPanels } from '../../state/panels.ts'
@@ -848,6 +849,7 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
           <span className="options-note muted">{PATH_HINTS[tool] ?? ''}</span>
         </>
       ) : null}
+      {tool === 'artboard' ? <ArtboardOptions /> : null}
       {tool === 'crop' ? (
         <>
           <Field label="Ratio:">

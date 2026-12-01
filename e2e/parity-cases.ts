@@ -31,6 +31,7 @@ interface Node {
   readonly vector_mask?: Json
   readonly style?: Json
   readonly adjustment?: { readonly kind: string }
+  readonly artboard?: { readonly background: string }
 }
 
 interface Snapshot {
@@ -566,6 +567,45 @@ const CASES: readonly Case[] = [
     ],
   },
   {
+    name: 'artboards',
+    width: 1400,
+    height: 800,
+    build: async (d) => {
+      await backdrop(d)
+      const boards: Array<[string, Json]> = [
+        ['white board', { rect: { x: 40, y: 60, w: 380, h: 300 }, background: 'white' }],
+        ['black board', { rect: { x: 480, y: 60, w: 380, h: 300 }, background: 'black' }],
+        ['custom board', { rect: { x: 920, y: 60, w: 380, h: 300 }, background: 'custom', color: [18, 108, 200] }],
+        ['clear board', { rect: { x: 300, y: 420, w: 600, h: 300 }, background: 'transparent' }],
+      ]
+      const modes = ['multiply', 'screen', 'overlay', 'difference']
+      for (const [i, [name, args]] of boards.entries()) {
+        const board = await d.added('artboard.create', null, { ...(args as object), name })
+        const r = (args as { rect: { x: number; y: number; w: number; h: number } }).rect
+        const big = await d.layer(`${name} overflow`)
+        await d.gradient(big, r.x - 80, r.y - 60, r.x + r.w + 80, r.y + r.h + 60, [240, 60 + i * 40, 30, 255], [30, 90, 250 - i * 30, 120])
+        await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'ellipse', x: r.x - 60, y: r.y - 50, w: r.w + 120, h: r.h + 100 }, antialias: true, feather: 0 })
+        await d.op('selection.invert', null, {})
+        await d.op('pixels.clear', big, {})
+        await d.op('selection.clear', null, {})
+        await d.op('layer.move', big, { parent: board, index: 0 })
+        const blend = await d.layer(`${name} ${modes[i]}`)
+        await d.rect(blend, r.x + r.w / 2 - 40, r.y - 40, r.w / 2 + 120, r.h / 2 + 40, [250, 200, 40, 200])
+        await d.commit([
+          { op: 'layer.move', target_id: blend, args: { parent: board, index: 1 } },
+          { op: 'layer.blend.set', target_id: blend, args: { mode: modes[i] } },
+          { op: 'layer.opacity.set', target_id: blend, args: { opacity: 0.8 } },
+        ])
+      }
+      const loose = await d.layer('loose on top')
+      await d.rect(loose, 0, 740, 1400, 40, [255, 255, 255, 180])
+    },
+    expect: (s) => {
+      const kinds = s.nodes.filter((n) => n.artboard).map((n) => n.artboard!.background).sort().join(',')
+      return kinds === 'black,custom,transparent,white' ? [] : [`expected 4 artboards (white, black, custom, transparent), found ${kinds || 'none'}`]
+    },
+  },
+  {
     name: 'large-2048',
     width: 2048,
     height: 2048,
@@ -586,7 +626,7 @@ const CASES: readonly Case[] = [
   },
 ]
 
-const KEPT = ['blend_if', 'kind', 'blend_mode', 'opacity', 'fill', 'clipped', 'visible', 'mask', 'vector_mask', 'style', 'adjustment'] as const
+const KEPT = ['blend_if', 'kind', 'blend_mode', 'opacity', 'fill', 'clipped', 'visible', 'mask', 'vector_mask', 'style', 'adjustment', 'artboard'] as const
 
 function roundTripChanges(a: Snapshot, b: Snapshot): string[] {
   const out: string[] = []

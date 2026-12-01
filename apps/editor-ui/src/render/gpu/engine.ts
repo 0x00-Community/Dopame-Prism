@@ -18,12 +18,14 @@ import { type Smudge, StrokeBuffer } from './strokeBuffer.ts'
 import { SHAPE_STRIDE } from '../../paint/dabs.ts'
 import { programDepth } from '../../model/layerTree.ts'
 import { GROUP_STACK } from './shaders/composite.ts'
+import { MAX_BOARDS } from './shaders/display.ts'
 import { firstChange, MIN_CUT, prefixCut } from './prefix.ts'
 import { nextRegion, type Region } from './region.ts'
 
 export { GpuEngine } from './device.ts'
 
 const META_STRIDE = 240
+const BOARD_CODE = 9
 const PREFIX_BPP = 16
 const PREFIX_MARGIN = 2
 const PREVIEW_LUT = 3 * 4096
@@ -190,7 +192,7 @@ export class DocGpu implements DisplayBackend {
     this.#displayTimer = new DisplayTimer(device)
     this.#prefixPlaceholder = device.createTexture({ label: 'prefix placeholder', size: { width: 1, height: 1 }, format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING })
     this.#bakeUniform = uniform('bake', 96)
-    this.#viewUniform = uniform('view', 256)
+    this.#viewUniform = uniform('view', 512)
     this.#colorUniform = uniform('display color', DISPLAY_XF_BYTES + PROOF_BYTES)
     device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(null))
     this.#pages = new PageStreamer({
@@ -1633,6 +1635,15 @@ export class DocGpu implements DisplayBackend {
       mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : meta.op === 'adjust' ? 3 : meta.op === 'quickmask' ? 4 : 0
       mu[base + 14] = meta.isolated ? 1 : meta.atop ? 2 : 0
       if (meta.op === 'quickmask') mu[base + 15] = meta.solo ? 1 : 0
+      if (meta.board && (meta.op === 'begin' || meta.op === 'end')) {
+        const owner = meta.op === 'begin' ? meta.id.slice(0, -'#begin'.length) : meta.id
+        const moved = this.#transforms.get(owner)?.inverse
+        const r = meta.board.rect
+        const f = meta.board.fill
+        mu[base + 15] = BOARD_CODE
+        mf.set([r.x - (moved ? moved[4]! : 0), r.y - (moved ? moved[5]! : 0), r.w, r.h], base + 16)
+        mf.set([f[0] / 255, f[1] / 255, f[2] / 255, f[3] / 255], base + 20)
+      }
       if (meta.op === 'adjust' && meta.adjust) {
         const au = adjustUniform(meta.adjust, this.#layerLuts.get(meta.id) ?? 0)
         mu[base + 15] = au.code
@@ -1759,10 +1770,12 @@ export class DocGpu implements DisplayBackend {
     this.#residency()
     const timing = perf.logging ? this.#timer.begin() : null
     const stat = this.#encodeComposite(encoder)
-    const data = new ArrayBuffer(256)
+    const data = new ArrayBuffer(512)
     const f = new Float32Array(data)
     const u = new Uint32Array(data)
     const sel = this.#selBounds
+    const boards = view.artboards ?? []
+    boards.slice(0, MAX_BOARDS).forEach((r, i) => f.set([r.x, r.y, r.w, r.h], 64 + i * 4))
     const ov = view.cloneOverlay
     if (ov) {
       f.set(ov.m.slice(0, 6), 52)
@@ -1770,7 +1783,7 @@ export class DocGpu implements DisplayBackend {
       u[59] = 1 | (ov.clip ? 2 : 0) | (ov.invert ? 4 : 0)
       if (ov.clip) f.set(ov.clip, 60)
     }
-    f.set([view.checker.cell, view.checker.light, view.checker.dark, 1], 48)
+    f.set([view.checker.cell, view.checker.light, view.checker.dark, boards.length], 48)
     f.set([canvas.width, canvas.height, this.width, this.height, view.panX, view.panY, view.zoom, view.dpr], 0)
     if (sel) f.set([sel.x, sel.y, sel.x + sel.w, sel.y + sel.h], 8)
     if (view.cursor) f.set([view.cursor.x, view.cursor.y, view.cursor.radius], 12)

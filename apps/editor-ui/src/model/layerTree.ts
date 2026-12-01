@@ -1,4 +1,5 @@
 import { adjustmentOf } from './adjustments.ts'
+import { artboardFill } from './artboard.ts'
 import { packBlendIf } from './blendIf.ts'
 import { hasEffects, styleInstances, type MultiKind } from './styles.ts'
 import type { LayerDisplayMeta } from './display.ts'
@@ -263,6 +264,11 @@ function fillOf(n: LayerNode, layerOpacity: number, isBase: boolean): { opacity:
   return { opacity: layerOpacity, fill }
 }
 
+function boardOf(n: LayerNode): { board?: NonNullable<LayerDisplayMeta['board']> } {
+  const a = n.artboard
+  return a ? { board: { rect: a.rect, fill: artboardFill(a.background, a.color) } } : {}
+}
+
 export function displayProgram(nodes: readonly LayerNode[], adjusting?: ReadonlyMap<string, Adjustment>): LayerDisplayMeta[] {
   const index = lookup(nodes)
   const inside = (i: number, group: string): boolean => {
@@ -329,7 +335,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     for (const g of (begins.get(i) ?? []).sort((a, b) => b - a)) {
       if (clipBase !== undefined && g <= clipBase) beginClip()
       const group = nodes[g]!
-      if (shown(g)) out.push({ id: `${group.id}#begin`, visible: true, opacity: group.opacity, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: group.blend_mode !== 'pass-through' || runEnd.has(g) })
+      if (shown(g)) out.push({ id: `${group.id}#begin`, visible: true, opacity: group.opacity, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: group.blend_mode !== 'pass-through' || runEnd.has(g), ...boardOf(group) })
     }
     beginClip()
     const from = out.length
@@ -341,7 +347,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     const isBase = runEnd.has(i)
     const blendIf = isBase ? undefined : packBlendIf(n.blend_if)
     if (isGroup(n)) {
-      out.push({ id: n.id, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase, ...(blendIf ? { blendIf } : {}) })
+      out.push({ id: n.id, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase, ...(blendIf ? { blendIf } : {}), ...boardOf(n) })
       return
     }
     const layerOpacity = isBase ? 1 : n.opacity

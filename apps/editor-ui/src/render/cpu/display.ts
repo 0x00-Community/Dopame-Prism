@@ -330,7 +330,7 @@ export class CpuDisplay implements DisplayBackend {
       this.#strokeShown = this.#stroke.dabs.length
     }
     const viewKey = [w, h, view.zoom, view.panX, view.panY, view.rotation, view.flip ? 1 : 0, view.dpr].join(',')
-    const key = [viewKey, view.checker.cell, view.checker.light, view.checker.dark, view.background?.join(',') ?? ''].join('|')
+    const key = [viewKey, view.checker.cell, view.checker.light, view.checker.dark, view.background?.join(',') ?? '', view.artboards?.map((r) => `${r.x},${r.y},${r.w},${r.h}`).join(';') ?? ''].join('|')
     const own = owners.get(canvas) === this
     const octx = this.#octx
     const marks = this.#marksOf(view, viewKey)
@@ -438,7 +438,7 @@ export class CpuDisplay implements DisplayBackend {
       const [dy0, dy1] = centres(view.panY, view.panY + this.height * s)
       const doc = intersectBox(bounds, { x0: dx0, y0: dy0, x1: dx1, y1: dy1 })
       if (doc && area && range) {
-        for (const b of this.#checkerBoxes(view, range, doc)) this.#checker(ctx, b, view)
+        for (const b of this.#checkerBoxes(view, range, doc)) this.#under(ctx, b, view, background)
         ctx.imageSmoothingEnabled = this.#smooth
         this.#drawChunks(ctx, view, area, doc)
         this.#drawStrokes(ctx, view, within)
@@ -455,7 +455,7 @@ export class CpuDisplay implements DisplayBackend {
         ctx.rect(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0)
         ctx.clip()
         ctx.setTransform(1, 0, 0, 1, 0, 0)
-        this.#checker(ctx, bounds, view)
+        this.#under(ctx, bounds, view, background, w, h)
         applyViewRotation(ctx, view, w, h)
         ctx.imageSmoothingEnabled = this.#smooth
         this.#drawChunks(ctx, view, area, null)
@@ -869,6 +869,34 @@ export class CpuDisplay implements DisplayBackend {
       }
       ctx.fill()
       ctx.globalAlpha = 1
+    }
+  }
+
+  #under(ctx: CanvasRenderingContext2D, box: Box, view: ViewState, background: string, w = 0, h = 0): void {
+    const boards = view.artboards
+    if (!boards?.length) {
+      this.#checker(ctx, box, view)
+      return
+    }
+    ctx.fillStyle = background
+    ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0)
+    const s = view.zoom * view.dpr
+    for (const r of boards) {
+      if (isTransformed(view)) {
+        ctx.save()
+        applyViewRotation(ctx, view, w, h)
+        ctx.beginPath()
+        ctx.rect(view.panX + r.x * s, view.panY + r.y * s, r.w * s, r.h * s)
+        ctx.clip()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        this.#checker(ctx, box, view)
+        ctx.restore()
+        continue
+      }
+      const [x0, x1] = centres(view.panX + r.x * s, view.panX + (r.x + r.w) * s)
+      const [y0, y1] = centres(view.panY + r.y * s, view.panY + (r.y + r.h) * s)
+      const inside = intersectBox(box, { x0, y0, x1, y1 })
+      if (inside) this.#checker(ctx, inside, view)
     }
   }
 

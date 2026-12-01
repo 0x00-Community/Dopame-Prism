@@ -1,4 +1,5 @@
 import { checkerOf, pasteboardOf } from '../../platform/prefs.ts'
+import { pasteboardRects } from '../../model/artboard.ts'
 import { useEffect, type RefObject } from 'react'
 import * as actions from '../../actions/index.ts'
 import { perf } from '../../platform/perf.ts'
@@ -77,6 +78,7 @@ export function useRenderLoop(
         flip: !!d.view.flip,
         checker: checkerOf(store.state.prefs),
         background: pasteboardOf(store.state.prefs),
+        artboards: pasteboardRects(d.snapshot.nodes, store.state.layerOffset, store.state.artboardDraft),
         dpr: actions.viewport.dpr,
         selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
         hideSelection: !!store.state.transform?.selection || (store.state.selectionView === 0 && !extraShown(store.state, 'selectionEdges')),

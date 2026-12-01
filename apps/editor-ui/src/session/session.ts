@@ -83,6 +83,7 @@ export class DocumentSession {
   mask: SelectionMask | null = null
   history: HistoryEntry[] = []
   snapshots: Array<{ readonly index: number; readonly name: string }> = []
+  reshapeShift: readonly [number, number] | null = null
   historyCursor = 0
   historyView: { entries: HistoryEntry[]; cursor: number } = { entries: [], cursor: 0 }
   historySource = 0
@@ -905,12 +906,18 @@ export class DocumentSession {
     const t0 = performance.now()
     const old = this.display
     const scale = this.view.zoom * (globalThis.devicePixelRatio || 1)
-    const [px, py] = alignPan(this.view, this.view.panX + ((this.snapshot.width - receipt.snapshot.width) * scale) / 2, this.view.panY + ((this.snapshot.height - receipt.snapshot.height) * scale) / 2)
+    const shift = this.reshapeShift
+    this.reshapeShift = null
+    const [px, py] = shift
+      ? alignPan(this.view, this.view.panX - shift[0] * scale, this.view.panY - shift[1] * scale)
+      : alignPan(this.view, this.view.panX + ((this.snapshot.width - receipt.snapshot.width) * scale) / 2, this.view.panY + ((this.snapshot.height - receipt.snapshot.height) * scale) / 2)
     this.view.panX = px
     this.view.panY = py
     this.snapshot = receipt.snapshot
     this.display = this.#createDisplay()
     this.#attachLoader()
+    const created = receipt.affected.created.filter((id) => this.snapshot.nodes.some((n) => n.id === id))
+    if (created.length > 0) this.activeLayerId = created[created.length - 1]!
     if (!this.snapshot.nodes.some((n) => n.id === this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
     try {
       await this.#loadAll()

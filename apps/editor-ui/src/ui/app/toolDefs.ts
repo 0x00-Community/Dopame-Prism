@@ -12,6 +12,7 @@ interface ToolDef {
 
 const T = {
   move: { id: 'move', icon: 'move', label: 'Move Tool', key: 'V' },
+  artboard: { id: 'artboard', icon: 'artboard', label: 'Artboard Tool', key: 'V' },
   marquee: { id: 'marquee', icon: 'marquee', label: 'Rectangular Marquee Tool', key: 'M' },
   ellipse: { id: 'ellipse', icon: 'ellipse', label: 'Elliptical Marquee Tool', key: 'M' },
   rowMarquee: { id: 'rowMarquee', icon: 'rowMarquee', label: 'Single Row Marquee Tool', key: '' },
@@ -78,7 +79,7 @@ const T = {
 } as const satisfies Record<string, ToolDef>
 
 export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: readonly ToolDef[] } | 'separator'> = [
-  { key: 'move', tools: [T.move] },
+  { key: 'move', tools: [T.move, T.artboard] },
   { key: 'marquee', tools: [T.marquee, T.ellipse, T.rowMarquee, T.columnMarquee] },
   { key: 'lasso', tools: [T.lasso, T.polygon, T.magneticLasso] },
   { key: 'wand', tools: [T.objectSelection, T.quickSelection, T.wand] },
