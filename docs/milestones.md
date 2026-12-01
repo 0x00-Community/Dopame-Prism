@@ -4,6 +4,23 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 372：四档界面亮度、界面字号、临时工具、选项栏溢出提示、复选 / 单选的键盘操作**（research photocraft README §4 E5，01 §P2-2 / P2-3 / P2-4 / P2-7；[page.md](page.md) §11）：
+
+- **主题**：PS 的四档 Pro Dark（默认，原来那套）/ Medium Gray（面板 `#535353`、画布 `#282828`）/ Light Gray（`#b8b8b8`）/ Light（`#f0f0f0`），是 `styles/app.css` 里叠在 `:root` 上的 `:root[data-theme]` 令牌块；Edit ▸ Preferences ▸ Interface 的色块（点下立即生效，Cancel 换回）和 ⇧F1 / ⇧F2 切换，存进 `dopame.prefs`。Default 画布底色和标尺颜色跟随主题。`check-tokens` 改为对每套主题检查对比度：4 套 176 对全部过最低值。面板色与 Medium Gray 画布色来自研究 01 的 PS 实测，其余令牌（字段、选中行、文字层级、浅色主题的画布底色）是推出来的，没有对照 PS 实测。默认仍是 Pro Dark，PS 的默认是 Medium Gray（要改只需换 `DEFAULT_PREFS.theme`）。
+- **字号**：Small / Medium / Large，`--font-xs` … `--font-2xl` 七个字号令牌（CSS 里 47 处 10–16 px 字号和 `body` 的字号改用令牌），`data-ui-font` 块各加 1 / 2 px；立即生效，不影响画布。Large 下图层面板 Opacity / Fill 的数值框原来是 38 px 定宽，“100%” 被切掉，改为 `3.2em`。
+- **临时工具**：按住工具字母 ≥ 300 ms 或按住期间在画布上按下过鼠标，松开回到原来的工具；轻按仍是永久切换；松开时正在拖动则等拖完。`SpringTools`（`ui/viewport/gestures/spring.ts`），空格抓手不变。
+- **选项栏溢出**：右边还有控件时显示 »、左边滚走时显示 «，点一下滚 3/4 宽；竖向滚轮横滚；Tab 到看不见的控件时滚进来。仍是滚动，不是把放不下的控件收进 » 菜单。
+- **键盘**：`Check` / `Radios` 有 role、可 Tab 聚焦（对话框的 Tab 循环也包括它们），空格切换复选、方向键换单选，`:focus-visible` 焦点环。
+- **验证**（`acdev-o22`（`acdev-o22-latest`），Apple M4 16 GB，Bun 1.4.5，worker 0.1.0；页面从工作树 rsync 出的副本运行；只用 `acdev input` / `shot` / `eval` 操作）：
+  - 四套主题 × Small / Large，各一张 Edit 菜单和一张 Preferences ▸ Interface（`measurements/2026-12-01_ui-theme-{pro-dark,medium-gray,light-gray,light}-{small,large}-{menu,prefs}.png`）。⇧F1 / ⇧F2 经真实按键切换，`data-theme` 依次为无 / `medium` / `lightGray` / `light`。第一次截图时浅色主题下标尺仍是深色（标尺是 `<canvas>`，颜色写死），改成跟随主题后重截；Large 下的 Opacity 框问题见上（`…-medium-gray-large-after-fieldfix.png`）。缩小显示的截图里左侧标尺看起来仍是深色，是缩放预览的错觉，原尺寸裁剪确认是浅色。
+  - 临时工具（`…-ui-spring-*.png`）：当前 Brush，按住 E 0.5 s → Eraser，松开 → Brush；轻按 E（80 ms）→ 保持 Eraser；按住 B 同时在画布上画一笔 → 画出黑色笔画，松开回到 Eraser。空格拖动平移后工具仍是 Eraser、没有擦除。
+  - 选项栏（窗口 1290 宽，`…-ui-overflow-*.png`）：Brush 选项 1332 px 宽，显示 »；点 « 回到开头、点 » 到末尾；换成 Elliptical Marquee（放得下）两个按钮都消失，换 Eraser（1439 px）出现 »。第一版只在外层组件渲染时检测，换工具后不更新（运行时在 layout effect 里给出旧的 `scrollWidth`），改为每次选项栏内容渲染后和下一帧都检测。
+  - 键盘（`…-ui-keyboard-radios.png`）：Preferences ▸ Cursors 里 Tab 聚焦到选中的单选，↓ 改为 Full Size Brush Tip，Tab 到复选框，⇧Tab 回来、空格勾上，焦点环可见；Esc 取消后首选项未变。
+  - 代价：换主题时强制布局的同步耗时 4.8–9.7 ms（12 次，中位约 6.9 ms），换字号 5.4–6.6 ms（8 次），页面 265 个元素；改完后两帧总时间 31–35.5 ms，与不改时（32–34 ms）相同。每帧没有新增工作（page.md §11.6）。
+- **测试与门**：页面单元测试 +12（`spring.test.ts` 7 个、`prefs.test.ts` 5 个，全部 173 个通过）；`bun run check` 8 步通过。
+- **没做**：`Dropdown` / `PopupMenu` 的键盘、菜单栏 F10、对话框开着时画布可导航（01 §P2-5）、把放不下的选项收进 » 菜单；Preferences 里换主题时画布底色和标尺要 OK 后才跟上；浅色主题下左上角 “Dp” 图标对比度偏低（图标颜色不是令牌）；画布叠加层（选区、变换框等）的颜色不随主题（PS 同样不随）。
+- **测试时注意**：dev 会话的 localStorage 与其他会话共用 `dopame-ps` 应用目录，测完把主题和字号恢复成了 Pro Dark / Small；恢复文档对话框里是其他会话的文档，只用 Esc 关掉，没有点 Discard。
+
 **里程碑 371：显示只做变了的部分——CPU 显示局部重画、光标单独一张小画布；GPU 放大时合成区域跟着缩小**（工作区 `docs/os/o25-cpu-canvas-path.md` §9；[page.md](page.md) §8，[gpu.md](gpu.md) §7.3）：
 
 - **起因**：
