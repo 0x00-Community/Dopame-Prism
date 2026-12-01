@@ -3,6 +3,8 @@ import { coverageFrom, saveBrushTips, type BrushTip } from '../state/presets/bru
 import { intersect } from '../model/rect.ts'
 import { store, type BrushSettings } from '../state/store.ts'
 import { viewport } from './internal.ts'
+import { parseAbr } from '../formats/abr.ts'
+import { pickFile } from '../platform/fileAccess.ts'
 import { notify } from '../state/notify.ts'
 
 export function brushKey(): 'brush' | 'eraser' {
@@ -83,3 +85,47 @@ export function defineBrushPreset(name: string, sampled: { w: number; h: number;
   saveBrushPreset(name, true)
   viewport.invalidate()
 }
+
+export async function importBrushes(): Promise<void> {
+  const file = await pickFile([{ description: 'Photoshop brushes', accept: { 'application/octet-stream': ['.abr'] } }])
+  if (!file) return
+  let parsed
+  try {
+    parsed = parseAbr(new Uint8Array(await file.arrayBuffer()))
+  } catch (e) {
+    notify('refusal', `Could not import ${file.name}: ${(e as Error).message}.`)
+    return
+  }
+  const group = file.name.replace(/\.abr$/i, '')
+  const stamp = Date.now().toString(36)
+  const tips: BrushTip[] = []
+  const presets: BrushPreset[] = []
+  const base = store.state.brush
+  parsed.tips.forEach((t, i) => {
+    const rgba = new Uint8Array(t.w * t.h * 4)
+    for (let k = 0; k < t.w * t.h; k++) {
+      const v = 255 - t.data[k]!
+      rgba.set([v, v, v, 255], k * 4)
+    }
+    const cov = coverageFrom(rgba, t.w, t.h)
+    if (!cov) return
+    const tip: BrushTip = { id: `abr-${stamp}-${i}`, name: t.name, ...cov }
+    tips.push(tip)
+    const size = Math.round(Math.min(2500, Math.max(1, t.diameter ?? Math.max(t.w, t.h))))
+    const settings: BrushSettings = { ...base, tip: tip.id, size, spacing: t.spacing ?? 0.25, angle: 0, roundness: 1 }
+    presets.push({ id: '', name: t.name, group, settings, user: true, keepsSize: true })
+  })
+  if (tips.length === 0) {
+    notify('refusal', `${file.name} has no brush tips that could be read.${parsed.notes.length ? ` ${parsed.notes.join('; ')}.` : ''}`)
+    return
+  }
+  const allTips = [...store.state.brushTips, ...tips]
+  const kept = saveBrushTips(allTips)
+  const users = [...store.state.userBrushes, ...presets].map((p, i) => ({ ...p, id: `user/${i}/${p.name}` }))
+  store.set({ brushTips: allTips, userBrushes: users })
+  saveUserPresets(users)
+  const partial = parsed.notes.length ? ` Partly imported: ${parsed.notes.join('; ')}.` : ''
+  const lost = kept ? '' : ' The tips are too large to keep after a reload; they work in this session.'
+  notify(partial ? 'refusal' : 'info', `Imported ${tips.length} brush${tips.length === 1 ? '' : 'es'} from ${file.name} (ABR ${parsed.version}) into “${group}”.${partial}${lost}`)
+}
+

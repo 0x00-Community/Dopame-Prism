@@ -213,7 +213,7 @@ export {
   transformActiveLayer,
   beginContentAwareScale,
 } from './transform.ts'
-export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset, sampleBrushTip, defineBrushPreset } from './brush.ts'
+export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset, sampleBrushTip, defineBrushPreset, importBrushes } from './brush.ts'
 export { benchmarkReload } from './debug.ts'
 export { addPerspectivePlane, beginPerspectiveWarp, cancelPerspectiveWarp, commitPerspectiveWarp, movePerspectiveVertex, perspectiveVertexAt, setPerspectiveWarpMode } from './perspectiveWarp.ts'
 export { linkLayers, reverseLayers, selectLinkedLayers } from './layers.ts'

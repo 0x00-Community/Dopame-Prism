@@ -82,6 +82,9 @@ export function BrushesPage() {
     <div className="brushes-page">
       <BrushPresetList height={300} />
       <div className="brushes-footer">
+        <button className="icon-button" title="Import brushes (.abr)" aria-label="Import brushes" onClick={() => void actions.importBrushes()}>
+          <Icon name="importFile" size={14} />
+        </button>
         <button className="icon-button" title="Create a new brush preset" aria-label="New brush preset" onClick={() => store.set({ dialog: 'newBrushPreset' })}>
           <Icon name="plus" size={14} />
         </button>

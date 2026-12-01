@@ -380,3 +380,9 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - 每次加点 / 切换角点 / 拖完点：`model/paths.ts` `curvatureAnchors` 从点列算出全部锚点，`actions/paths.ts` `curvatureCommit` 把子路径换掉后发 `path.set`。提交串成一条 Promise 链：快速连点时第二次点击不会在第一个 Work Path 建好之前另建一条。拖动中用 `pathPreview` 显示重算的子路径，不提交。
 - 双击判定：同一个点两次抬起相隔 < 400 ms。
 
+## 16. 导入 .abr（M377）
+
+- `formats/abr.ts` `parseAbr(bytes)`：只依赖字节，返回 `{version, tips: {key, name, w, h, data(8 位覆盖率，255 = 着色), diameter, spacing}[], notes}`。段结构：`u16 版本 u16 子版本`，然后一串 `8BIM tag u32 长度 …`（长度补齐到 4）。`samp` 里每条记录 `u32 长度`，先是 Pascal 串键（`$` 开头的 UUID），子版本 1 从记录头跳 47 字节、子版本 2 跳 301 字节后是 `top left bottom right`（i32）、`depth`（u16）、`compression`（u8：0 原样，1 = 每行 u16 长度表 + PackBits）。`desc` 是 `u32 16` + 动作描述符（`Objc VlLs TEXT UntF doub long bool enum type tdta UnFl comp`），预设列表在 `Brsh`；遇到别的类型就放弃名称 / 间距并写进 notes。
+- `actions/brush.ts` `importBrushes`：`pickFile(.abr)` → 解析 → 每个笔尖经 `coverageFrom` 裁边、超过 `MAX_TIP` 缩小 → 加进 `brushTips`（`localStorage`）与用户预设（组名 = 文件名，`size` = 直径或笔尖长边，`spacing` = 间距或 25 %）→ 通知（有 notes 时是“部分导入”的拒绝样式，列出未导入的动态）。
+- 测试 `formats/abr.test.ts` 用测试里写出的 6.1 / 6.2 文件（原样与 PackBits 笔尖、描述符、动态开关、旧版本、截断）。应用里用同样方式生成的 .abr（`showOpenFilePicker` 在会话里替换成返回该文件）导入并画了两笔。
+

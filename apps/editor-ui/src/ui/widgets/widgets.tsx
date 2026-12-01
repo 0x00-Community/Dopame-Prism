@@ -78,6 +78,7 @@ const GLYPHS = {
   columnMarquee: 0xe1c9,
   freeformPen: 0xe130,
   curvaturePen: 0xe38b,
+  importFile: 0xe22f,
   magnet: 0xe2b5,
   alignLeft: 0xe185,
   alignCenter: 0xe182,
