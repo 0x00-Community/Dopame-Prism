@@ -1,5 +1,7 @@
 #include "editor/assets/journal.hpp"
 #include "editor/assets/png_codec.hpp"
+#include "editor/assets/psd_codec.hpp"
+#include "editor/base/mapped_file.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/kernel.hpp"
 #include "editor/document/style_args.hpp"
@@ -27,6 +29,7 @@
 #include "editor/worker/service.hpp"
 
 #include "worker_process.hpp"
+#include "../src/assets/compression.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -38,6 +41,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <random>
@@ -2696,6 +2700,198 @@ int gate_bench(Bench &b, int iterations) {
   return 0;
 }
 
+struct PackRow {
+  std::size_t offset = 0;
+  std::size_t length = 0;
+  std::size_t want = 0;
+};
+
+std::uint32_t be_count(const std::uint8_t *p, bool wide) {
+  return wide ? (static_cast<std::uint32_t>(p[0]) << 24 | static_cast<std::uint32_t>(p[1]) << 16 |
+                 static_cast<std::uint32_t>(p[2]) << 8 | p[3])
+              : (static_cast<std::uint32_t>(p[0]) << 8 | p[1]);
+}
+
+void packbits_rows_of(const std::string &path, std::vector<PackRow> &rows,
+                      ThreadPool &pool) {
+  MappedFile map(path);
+  PsdDocument psd;
+  std::string error;
+  rows.clear();
+  if (!read_psd(map.data(), map.size(), psd, error, pool, PsdPixels::Streamed) || psd.depth < 8) {
+    return;
+  }
+  const std::uint8_t *data = map.data();
+  const bool wide = psd.version == 2;
+  const std::size_t bpc = static_cast<std::size_t>(psd.depth / 8);
+  for (const PsdLayer &l : psd.layers) {
+    for (const PsdChannelData &c : l.channels) {
+      if (c.id < -1 || c.length < 2 || l.rect.w <= 0 || l.rect.h <= 0) {
+        continue;
+      }
+      const std::uint8_t *p = data + c.offset;
+      if ((p[0] << 8 | p[1]) != 1) {
+        continue;
+      }
+      const std::size_t h = static_cast<std::size_t>(l.rect.h);
+      std::size_t at = c.offset + 2 + h * (wide ? 4 : 2);
+      for (std::size_t y = 0; y < h; ++y) {
+        const std::size_t n = be_count(p + 2 + y * (wide ? 4 : 2), wide);
+        if (at + n > c.offset + c.length) {
+          break;
+        }
+        rows.push_back({at, n, static_cast<std::size_t>(l.rect.w) * bpc});
+        at += n;
+      }
+    }
+  }
+  if (psd.composite.present && psd.composite.compression == 1) {
+    for (std::size_t i = 0; i < psd.composite.starts.size(); ++i) {
+      rows.push_back({psd.composite.starts[i], psd.composite.lengths[i],
+                      static_cast<std::size_t>(psd.composite.width) * bpc});
+    }
+  }
+}
+
+int packbits_bench(Bench &b, const std::vector<std::string> &files, int iterations) {
+  struct Set {
+    std::string path;
+    std::vector<std::uint8_t> file;
+    std::vector<PackRow> rows;
+    std::size_t out = 0;
+    std::size_t in = 0;
+  };
+  std::vector<Set> sets;
+  std::size_t out = 0;
+  std::size_t in = 0;
+  std::size_t widest = 0;
+  for (const std::string &f : files) {
+    Set s;
+    s.path = f;
+    if (f == "mixed") {
+      std::mt19937 rng(7);
+      const std::size_t w = 8192;
+      std::vector<std::uint8_t> line(w);
+      for (int y = 0; y < 4096; ++y) {
+        for (std::size_t x = 0; x < w;) {
+          const std::size_t n = std::min<std::size_t>(w - x, 1 + rng() % 10);
+          const bool flat = rng() % 2 == 0;
+          const std::uint8_t v = static_cast<std::uint8_t>(rng());
+          for (std::size_t k = 0; k < n; ++k) {
+            line[x + k] = flat ? v : static_cast<std::uint8_t>(rng());
+          }
+          x += n;
+        }
+        ByteBuffer packed;
+        packbits_encode(line.data(), w, packed);
+        s.rows.push_back({s.file.size(), packed.size(), w});
+        s.file.insert(s.file.end(), packed.data(), packed.data() + packed.size());
+      }
+    } else {
+      packbits_rows_of(f, s.rows, b.pool);
+    }
+    for (const PackRow &r : s.rows) {
+      s.out += r.want;
+      s.in += r.length;
+      widest = std::max(widest, r.want);
+    }
+    if (s.rows.empty()) {
+      continue;
+    }
+    out += s.out;
+    in += s.in;
+    sets.push_back(std::move(s));
+  }
+  std::printf("packbits: %zu files with RLE rows, %.1f MiB packed -> %.1f MiB, %u threads\n", sets.size(),
+              static_cast<double>(in) / 1048576.0, static_cast<double>(out) / 1048576.0, b.pool.threads());
+  if (sets.empty()) {
+    return 1;
+  }
+  const std::size_t chunk = 16;
+  std::uint64_t checksum = 0;
+  {
+    Sha256 all;
+    std::size_t failed = 0;
+    std::vector<std::uint8_t> line(widest);
+    for (const Set &s : sets) {
+      MappedFile map;
+      const std::uint8_t *base = s.file.data();
+      if (s.path != "mixed") {
+        map = MappedFile(s.path);
+        base = map.data();
+      }
+      for (const PackRow &r : s.rows) {
+        if (!packbits_decode(base + r.offset, r.length, line.data(), r.want)) {
+          ++failed;
+          continue;
+        }
+        all.update(line.data(), r.want);
+      }
+    }
+    std::printf("  decoded rows sha256 %s, %zu rows refused\n", to_hex(all.finish()).c_str(), failed);
+  }
+  auto decode = [&](const std::uint8_t *base, const std::vector<PackRow> &rows, std::size_t r0, std::size_t r1,
+                    std::vector<std::uint8_t> &scratch) {
+    std::uint64_t sum = 0;
+    for (std::size_t r = r0; r < r1; ++r) {
+      const PackRow &row = rows[r];
+      std::uint8_t *dst = scratch.data() + (r - r0) * widest;
+      if (!packbits_decode(base + row.offset, row.length, dst, row.want)) {
+        sum += 1;
+      }
+      sum += dst[0] + dst[row.want - 1];
+    }
+    return sum;
+  };
+  auto run_mode = [&](const char *label, bool threaded, bool mapped) {
+    double best = 1e30;
+    for (int it = 0; it < iterations; ++it) {
+      std::vector<MappedFile> maps;
+      const auto t0 = std::chrono::steady_clock::now();
+      for (Set &s : sets) {
+        const std::uint8_t *base = s.file.data();
+        if (mapped && s.path != "mixed") {
+          maps.emplace_back(s.path);
+          base = maps.back().data();
+        }
+        if (!threaded) {
+          std::vector<std::uint8_t> scratch(widest * chunk);
+          for (std::size_t r = 0; r < s.rows.size(); r += chunk) {
+            checksum += decode(base, s.rows, r, std::min(s.rows.size(), r + chunk), scratch);
+          }
+          continue;
+        }
+        std::vector<std::uint64_t> sums((s.rows.size() + chunk - 1) / chunk);
+        b.pool.parallel_for(sums.size(), [&](std::size_t j) {
+          thread_local std::vector<std::uint8_t> scratch;
+          scratch.resize(widest * chunk);
+          sums[j] = decode(base, s.rows, j * chunk, std::min(s.rows.size(), (j + 1) * chunk), scratch);
+        });
+        for (std::uint64_t v : sums) {
+          checksum += v;
+        }
+      }
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      best = std::min(best, ms);
+    }
+    std::printf("  %-28s best %8.1f ms  %8.0f MB/s out  %8.0f MB/s in\n", label, best,
+                static_cast<double>(out) / 1e3 / best, static_cast<double>(in) / 1e3 / best);
+  };
+  run_mode("fresh mapping pool", true, true);
+  run_mode("fresh mapping 1 thread", false, true);
+  for (Set &s : sets) {
+    if (s.path == "mixed") {
+      continue;
+    }
+    std::ifstream in(s.path, std::ios::binary);
+    s.file.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }
+  run_mode("heap 1 thread", false, false);
+  run_mode("heap pool", true, false);
+  std::printf("  checksum %llu\n", static_cast<unsigned long long>(checksum));
+  return 0;
+}
+
 int run(int argc, char **argv) {
   std::string loop;
   int iterations = 9;
@@ -2719,6 +2915,7 @@ int run(int argc, char **argv) {
   bool quick_only = false;
   bool object_only = false;
   std::string object_image;
+  std::vector<std::string> packbits_files;
   std::vector<int> object_box;
   std::vector<std::string> worker_args;
   std::string commit_sync;
@@ -2773,6 +2970,10 @@ int run(int argc, char **argv) {
       for (int k = 0; k < 4; ++k) {
         object_box.push_back(std::atoi(argv[++i]));
       }
+    } else if (a == "--packbits" && i + 1 < argc) {
+      while (i + 1 < argc && std::string(argv[i + 1]).rfind("--", 0) != 0) {
+        packbits_files.push_back(argv[++i]);
+      }
     } else if (a == "--jobs") {
       jobs_only = true;
     } else if (a == "--gate") {
@@ -2792,7 +2993,7 @@ int run(int argc, char **argv) {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
                    "[--selection] [--quick] [--object [--image in.png] [--box x y w h]] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
-                   "[--gate] [--json out.json] "
+                   "[--gate] [--json out.json] [--packbits file.psd...] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
@@ -2835,6 +3036,9 @@ int run(int argc, char **argv) {
   if (quick_only || loop == "quick-disc" || loop == "quick-sky") {
     std::printf("editor-bench quick selection: %u threads\n", b.pool.threads());
     return quick_bench(b, iterations, loop, seconds);
+  }
+  if (!packbits_files.empty()) {
+    return packbits_bench(b, packbits_files, iterations);
   }
   if (object_only || loop == "object-box" || loop == "subject") {
     std::printf("editor-bench object selection: %u threads\n", b.pool.threads());
