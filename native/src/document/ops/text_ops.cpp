@@ -64,8 +64,10 @@ Json parse_text(const Json &args) {
   if (has_field(text, "justify")) {
     get_bool(text, "justify");
   }
-  if (has_field(text, "vertical")) {
-    get_bool(text, "vertical");
+  for (const char *key : {"vertical", "upright_roman", "tcy"}) {
+    if (has_field(text, key)) {
+      get_bool(text, key);
+    }
   }
   if (has_field(text, "warp")) {
     const Json &warp = text["warp"];
@@ -96,7 +98,8 @@ Json parse_text(const Json &args) {
       fail(StatusCode::InvalidArgument, "text.runs must be a non-empty array");
     }
     static const char *const keys[] = {"length",      "font",        "size",      "color",  "tracking",
-                                       "baseline_shift", "faux_bold", "faux_italic", "underline", "strike"};
+                                       "baseline_shift", "faux_bold", "faux_italic", "underline", "strike",
+                                       "upright_roman",  "tcy"};
     std::int64_t total = 0;
     for (const Json &run : runs) {
       if (!run.is_object()) {
@@ -127,7 +130,7 @@ Json parse_text(const Json &args) {
       if (has_field(run, "baseline_shift")) {
         get_number_in(run, "baseline_shift", -1.0e6, 1.0e6);
       }
-      for (const char *key : {"faux_bold", "faux_italic", "underline", "strike"}) {
+      for (const char *key : {"faux_bold", "faux_italic", "underline", "strike", "upright_roman", "tcy"}) {
         if (has_field(run, key)) {
           get_bool(run, key);
         }

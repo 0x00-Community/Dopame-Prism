@@ -265,7 +265,7 @@ TEST(text_vertical_upright_roman_in_a_font_without_vertical_metrics_takes_one_em
   REQUIRE(rotated.glyphs.size() == 2);
   CHECK(rotated.glyphs[0].rotated);
   CHECK_NEAR(rotated.carets[1] - rotated.carets[0], hb40(639), 1e-9);
-  s["upright_roman"] = true;
+  s["runs"] = Json::array({Json{{"length", 2}, {"upright_roman", true}}});
   TextLayout up = layout_text(s, 1.0);
   REQUIRE(up.glyphs.size() == 2);
   CHECK(!up.glyphs[0].rotated);
@@ -313,4 +313,25 @@ TEST(text_vertical_rotated_latin_ink_lies_across_and_underline_runs_down_the_rig
   TextRaster r = rasterize_text(lined, l);
   show("vertical raster", hash(r));
   CHECK_EQ(hash(r), std::string("181,100,40,80:a899116e7ae75320"));
+}
+
+TEST(text_vertical_tate_chu_yoko_sets_a_run_across_one_em_centred_on_the_column) {
+  use_test_fonts();
+  Json s = vertical_spec(u8"中AB文");
+  s["runs"] = Json::array({Json{{"length", 1}}, Json{{"length", 2}, {"tcy", true}}, Json{{"length", 1}}});
+  TextLayout l = layout_text(s, 1.0);
+  REQUIRE(l.glyphs.size() == 4);
+  CHECK_NEAR(l.carets[1], 140.0, 1e-9);
+  CHECK_NEAR(l.carets[2], 160.0, 1e-9);
+  CHECK_NEAR(l.carets[3], 180.0, 1e-9);
+  CHECK_NEAR(l.carets[4], 220.0, 1e-9);
+  const double width = hb40(608) + hb40(657);
+  CHECK(!l.glyphs[1].rotated);
+  CHECK(!l.glyphs[2].rotated);
+  CHECK_NEAR(l.glyphs[1].x, 200.0 - width / 2.0, 1e-9);
+  CHECK_NEAR(l.glyphs[2].x, 200.0 - width / 2.0 + hb40(608), 1e-9);
+  const double em_ascent = 1160.0 / (1160.0 + 288.0) * 40.0;
+  CHECK_NEAR(l.glyphs[1].y, 140.0 + em_ascent, 1e-9);
+  CHECK_NEAR(l.glyphs[2].y, l.glyphs[1].y, 1e-9);
+  CHECK_NEAR(l.glyphs[3].y, 180.0 - hb40(-880), 1e-9);
 }

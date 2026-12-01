@@ -350,11 +350,13 @@ TEST(psd_vertical_type_layers_save_vertical_orientation_and_reopen_as_vertical_p
   Env env;
   Json snap = env.create(300, 300, "white");
   const std::string doc = snap["document_id"];
-  Json point = Json{{"content", u8"中文，测试。\nAbc"}, {"font", "\"Noto Sans SC\""}, {"size", 30},
+  Json point = Json{{"content", u8"中文，测试。\nAbc12"}, {"font", "\"Noto Sans SC\""}, {"size", 30},
                     {"color", {0, 0, 0}},           {"x", 250},               {"y", 20},
                     {"align", "left"},              {"leading", 36},          {"antialias", true},
                     {"aa", "smooth"},               {"vertical", true}};
+  point["runs"] = Json::array({Json{{"length", 7}}, Json{{"length", 3}, {"upright_roman", true}}, Json{{"length", 2}, {"tcy", true}}});
   Json boxed = point;
+  boxed.erase("runs");
   boxed["content"] = u8"中文测试。中文";
   boxed["x"] = 40;
   boxed["box"] = Json{{"w", 80}, {"h", 120}};
@@ -382,6 +384,12 @@ TEST(psd_vertical_type_layers_save_vertical_orientation_and_reopen_as_vertical_p
     REQUIRE(parse_engine_data(engine.data(), engine.size(), e, error));
     CHECK(e["EngineDict"]["Rendered"]["Shapes"]["WritingDirection"] == 2);
     CHECK(e["EngineDict"]["Rendered"]["Shapes"]["Children"][0]["Lines"]["WritingDirection"] == 2);
+    std::vector<std::int64_t> directions;
+    for (const Descriptor &run : e["EngineDict"]["StyleRun"]["RunArray"]) {
+      const Descriptor &data = run["StyleSheet"]["StyleSheetData"];
+      directions.push_back(data.contains("BaselineDirection") ? data["BaselineDirection"].get<std::int64_t>() : 0);
+    }
+    CHECK(directions == (l.name == "P" ? std::vector<std::int64_t>{0, 1, 3} : std::vector<std::int64_t>{0}));
     ++vertical;
   }
   CHECK_EQ(vertical, 2);
@@ -395,6 +403,7 @@ TEST(psd_vertical_type_layers_save_vertical_orientation_and_reopen_as_vertical_p
   REQUIRE(p != nullptr);
   REQUIRE(q != nullptr);
   CHECK((*p)["text"]["vertical"] == true);
+  CHECK(text_effective_runs((*p)["text"]) == text_effective_runs(point));
   CHECK(!(*p)["text"].contains("box"));
   CHECK(near((*p)["text"]["x"], 250, 1e-9));
   CHECK(near((*p)["text"]["y"], 20, 1e-9));

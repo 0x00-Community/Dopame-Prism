@@ -361,12 +361,15 @@ struct RunStyle {
   bool underline = false;
   bool strike = false;
   double leading = -1.0;
+  bool upright_roman = false;
+  bool tcy = false;
 };
 
 bool same_style(const RunStyle &a, const RunStyle &b) {
   return a.font == b.font && a.size == b.size && a.color[0] == b.color[0] && a.color[1] == b.color[1] &&
          a.color[2] == b.color[2] && a.tracking == b.tracking && a.shift == b.shift && a.faux_bold == b.faux_bold &&
-         a.faux_italic == b.faux_italic && a.underline == b.underline && a.strike == b.strike;
+         a.faux_italic == b.faux_italic && a.underline == b.underline && a.strike == b.strike &&
+         a.upright_roman == b.upright_roman && a.tcy == b.tcy;
 }
 
 double rounded(double v, double step) { return std::round(v / step) * step; }
@@ -375,6 +378,7 @@ struct Importer {
   PsdTextImport &out;
   std::map<std::string, std::string> fonts;
   std::set<std::string> noted;
+  bool vertical = false;
 
   void note(const std::string &text) {
     if (noted.insert(text).second) {
@@ -421,6 +425,11 @@ struct Importer {
     s.faux_italic = truth(at(data, "FauxItalic"), false);
     s.underline = truth(at(data, "Underline"), false);
     s.strike = truth(at(data, "Strikethrough"), false);
+    if (vertical) {
+      const int direction = static_cast<int>(number(at(data, "BaselineDirection"), 2));
+      s.upright_roman = direction == 1;
+      s.tcy = direction == 3;
+    }
     s.leading = truth(at(data, "AutoLeading"), true) ? -1.0 : rounded(number(at(data, "Leading"), 0.0) * scale, 1e-4);
     if (number(at(data, "HorizontalScale"), 1.0) != 1.0 || number(at(data, "VerticalScale"), 1.0) != 1.0) {
       note("horizontal or vertical character scale is kept only in the pixels");
@@ -445,15 +454,22 @@ struct Importer {
 };
 
 Json run_json(const RunStyle &s) {
-  return Json{{"font", s.font},
-              {"size", s.size},
-              {"color", Json::array({s.color[0], s.color[1], s.color[2]})},
-              {"tracking", s.tracking},
-              {"baseline_shift", s.shift},
-              {"faux_bold", s.faux_bold},
-              {"faux_italic", s.faux_italic},
-              {"underline", s.underline},
-              {"strike", s.strike}};
+  Json out{{"font", s.font},
+           {"size", s.size},
+           {"color", Json::array({s.color[0], s.color[1], s.color[2]})},
+           {"tracking", s.tracking},
+           {"baseline_shift", s.shift},
+           {"faux_bold", s.faux_bold},
+           {"faux_italic", s.faux_italic},
+           {"underline", s.underline},
+           {"strike", s.strike}};
+  if (s.upright_roman) {
+    out["upright_roman"] = true;
+  }
+  if (s.tcy) {
+    out["tcy"] = true;
+  }
+  return out;
 }
 
 const char *const kAntialias[][2] = {{"Anno", "none"},
@@ -591,7 +607,7 @@ PsdTextImport text_from_psd(const PsdLayer &l) {
     return out;
   }
 
-  Importer im{out, {}, {}};
+  Importer im{out, {}, {}, desc_enum_value(ty.text, "Ornt") == "Vrtc"};
   std::vector<std::uint16_t> units = utf8_to_utf16(text->get<std::string>());
   while (!units.empty() && units.back() == '\r') {
     units.pop_back();
@@ -751,7 +767,8 @@ PsdTextImport text_from_psd(const PsdLayer &l) {
   if (orient == "Vrtc") {
     spec["vertical"] = true;
   }
-  const bool extra = base.shift != 0.0 || base.faux_bold || base.faux_italic || base.underline || base.strike;
+  const bool extra =
+      base.shift != 0.0 || base.faux_bold || base.faux_italic || base.underline || base.strike || base.upright_roman || base.tcy;
   if (styles.size() > 1 || extra) {
     const Json layer = run_json(RunStyle{base.font, base.size, {base.color[0], base.color[1], base.color[2]},
                                          base.tracking, 0.0, false, false, false, false, -1.0});
@@ -760,7 +777,7 @@ PsdTextImport text_from_psd(const PsdLayer &l) {
       const Json full = run_json(styles[k]);
       Json r = Json{{"length", lengths[k]}};
       for (auto it = full.begin(); it != full.end(); ++it) {
-        if (layer[it.key()] != it.value()) {
+        if (!layer.contains(it.key()) || layer[it.key()] != it.value()) {
           r[it.key()] = it.value();
         }
       }
@@ -798,6 +815,8 @@ Json text_effective_runs(const Json &spec) {
     s.faux_italic = o.value("faux_italic", s.faux_italic);
     s.underline = o.value("underline", s.underline);
     s.strike = o.value("strike", s.strike);
+    s.upright_roman = o.value("upright_roman", s.upright_roman);
+    s.tcy = o.value("tcy", s.tcy);
   };
   base.font = "\"Helvetica\"";
   apply(spec, base);
@@ -893,6 +912,11 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels) {
     data["FontBaseline"] = std::int64_t{0};
     data["Underline"] = r["underline"].get<bool>();
     data["Strikethrough"] = r["strike"].get<bool>();
+    if (r.value("tcy", false)) {
+      data["BaselineDirection"] = std::int64_t{3};
+    } else if (r.value("upright_roman", false)) {
+      data["BaselineDirection"] = std::int64_t{1};
+    }
     data["Ligatures"] = true;
     data["FillColor"] = Descriptor{{"Type", std::int64_t{1}},
                                    {"Values", Descriptor::array({1.0, c[0].get<double>() / 255.0, c[1].get<double>() / 255.0,

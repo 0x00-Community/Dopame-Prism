@@ -22,6 +22,8 @@ struct Style {
   bool faux_italic = false;
   bool underline = false;
   bool strike = false;
+  bool upright_roman = false;
+  bool tcy = false;
   std::size_t face = 0;
 };
 
@@ -70,6 +72,8 @@ void apply(const Json &o, Style &s) {
   s.faux_italic = flag(o, "faux_italic", s.faux_italic);
   s.underline = flag(o, "underline", s.underline);
   s.strike = flag(o, "strike", s.strike);
+  s.upright_roman = flag(o, "upright_roman", s.upright_roman);
+  s.tcy = flag(o, "tcy", s.tcy);
 }
 
 void decode(const std::string &s, std::u32string &cps, std::vector<std::size_t> &u16) {
@@ -149,8 +153,10 @@ double em_ascent(const Face &face, double em) {
   return total > 0 ? face.ascender / total * em : em * 0.8;
 }
 
+enum Flow : std::uint8_t { Sideways = 0, Upright = 1, Across = 2 };
+
 void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_t> &run_of, std::vector<Style> &styles,
-           double scale, const std::vector<std::size_t> &face_of, const std::vector<bool> *upright) {
+           double scale, const std::vector<std::size_t> &face_of, const std::vector<std::uint8_t> *flow) {
   FaceRegistry &reg = registry();
   const std::size_t n = p.end - p.start;
   if (n == 0) {
@@ -161,8 +167,9 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
   while (seg < n) {
     std::size_t end = seg + 1;
     const std::size_t run = run_of[p.start + seg];
-    const bool up = upright && (*upright)[seg];
-    while (end < n && run_of[p.start + end] == run && face_of[end] == face_of[seg] && (!upright || (*upright)[end] == up)) {
+    const std::uint8_t mode = flow ? (*flow)[seg] : Sideways;
+    const bool up = mode == Upright;
+    while (end < n && run_of[p.start + end] == run && face_of[end] == face_of[seg] && (!flow || (*flow)[end] == mode)) {
       ++end;
     }
     const Style &st = styles[run];
@@ -218,6 +225,23 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
         cluster_of.push_back(static_cast<std::uint32_t>(i));
       }
     }
+    if (mode == Across && !local.empty()) {
+      double width = 0.0;
+      for (const Glyph &gl : local) {
+        width += gl.advance;
+      }
+      double pen = 0.0;
+      for (Glyph &gl : local) {
+        const double advance = gl.advance;
+        gl.dx += pen - width / 2.0;
+        gl.dy -= em_ascent(face, px);
+        gl.advance = 0.0;
+        gl.upright = true;
+        pen += advance;
+      }
+      local.back().advance = px;
+      std::fill(cluster_of.begin(), cluster_of.end(), static_cast<std::uint32_t>(seg));
+    }
     std::size_t g = 0;
     while (g < local.size()) {
       std::size_t h = g + 1;
@@ -267,37 +291,41 @@ bool vert_substitutes(Face &face, char32_t cp, double px) {
   return changed;
 }
 
-std::vector<bool> vertical_orientations(const Paragraph &p, std::u32string &cps, const std::vector<std::size_t> &run_of,
-                                        const std::vector<Style> &styles, double scale, const std::vector<std::size_t> &face_of,
-                                        bool upright_roman) {
+std::vector<std::uint8_t> vertical_flow(const Paragraph &p, std::u32string &cps, const std::vector<std::size_t> &run_of,
+                                        const std::vector<Style> &styles, double scale, const std::vector<std::size_t> &face_of) {
   FaceRegistry &reg = registry();
   const std::size_t n = p.end - p.start;
-  std::vector<bool> up(n, false);
+  std::vector<std::uint8_t> flow(n, Sideways);
   for (std::size_t i = 0; i < n; ++i) {
     const char32_t cp = cps[p.start + i];
+    const Style &st = styles[run_of[p.start + i]];
+    if (st.tcy) {
+      flow[i] = Across;
+      continue;
+    }
     const VerticalOrientation o = vertical_orientation(cp);
     if (o == VerticalOrientation::Upright) {
-      up[i] = true;
+      flow[i] = Upright;
       continue;
     }
     if (o == VerticalOrientation::Rotated) {
-      up[i] = upright_roman && !is_space(cp) && cp >= 0x20;
+      flow[i] = st.upright_roman && !is_space(cp) && cp >= 0x20 ? Upright : Sideways;
       continue;
     }
     Face &face = reg.face(face_of[i]);
-    if (vert_substitutes(face, cp, styles[run_of[p.start + i]].size * scale)) {
-      up[i] = true;
+    if (vert_substitutes(face, cp, st.size * scale)) {
+      flow[i] = Upright;
       continue;
     }
     const char32_t form = vertical_presentation_form(cp);
     if (form != 0 && reg.has_glyph(face_of[i], form)) {
       cps[p.start + i] = form;
-      up[i] = true;
+      flow[i] = Upright;
       continue;
     }
-    up[i] = o == VerticalOrientation::UprightUnlessVert;
+    flow[i] = o == VerticalOrientation::UprightUnlessVert ? Upright : Sideways;
   }
-  return up;
+  return flow;
 }
 
 struct LineSpan {
@@ -364,7 +392,6 @@ void layout_vertical(const Json &spec, double scale, const std::u32string &cps, 
   const double box_w = boxed ? num(spec["box"], "w", 0.0) * scale : 0.0;
   const double box_h = boxed ? num(spec["box"], "h", 0.0) * scale : 0.0;
   const bool justify = boxed && flag(spec, "justify", false);
-  const bool upright_roman = flag(spec, "upright_roman", false);
   const std::string align = spec.value("align", std::string("left"));
   auto style_at = [&](std::size_t cp) -> const Style & {
     return styles[cp < run_of.size() ? run_of[cp] : (run_of.empty() ? 0 : run_of.back())];
@@ -374,8 +401,8 @@ void layout_vertical(const Json &spec, double scale, const std::u32string &cps, 
   std::size_t column = 0;
   for (Paragraph &p : paras) {
     const std::vector<std::size_t> face_of = faces_for(p, cps, run_of, styles, out.missing);
-    const std::vector<bool> up = vertical_orientations(p, shaped, run_of, styles, scale, face_of, upright_roman);
-    shape(p, shaped, run_of, styles, scale, face_of, &up);
+    const std::vector<std::uint8_t> flow = vertical_flow(p, shaped, run_of, styles, scale, face_of);
+    shape(p, shaped, run_of, styles, scale, face_of, &flow);
     for (const LineSpan &ls : wrap(p, cps, box_h, boxed)) {
       TextLine line;
       line.start = u16[ls.start];
