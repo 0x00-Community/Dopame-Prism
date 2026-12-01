@@ -10,8 +10,10 @@ export interface SaveRequest {
   readonly docName: string
   readonly smartChild: boolean
   readonly source: DocSource | null
-  readonly writable: boolean
+  readonly access: WriteAccess
 }
+
+export type WriteAccess = 'granted' | 'denied' | 'readOnly'
 
 export type SaveTarget =
   | { readonly kind: 'smart' }
@@ -40,7 +42,8 @@ export function saveTarget(r: SaveRequest): SaveTarget {
   const suggestedName = r.source ? psdName(r.source.name) : psdName(`${r.docName}.psd`)
   if (r.command === 'saveAs' || !r.source) return { kind: 'ask', suggestedName, reason: null }
   const { name, format } = r.source
-  if (format === 'psd' && r.writable) return { kind: 'inPlace', name }
+  if (format === 'psd' && r.access === 'granted') return { kind: 'inPlace', name }
+  if (format === 'psd' && r.access === 'denied') return { kind: 'ask', suggestedName, reason: `Writing to ${name} wasn’t allowed, so Save asks where to save instead; pick ${name} to replace it.` }
   if (format === 'psd') return { kind: 'ask', suggestedName, reason: `${name} was opened read-only, so Save can’t write to it. Choose where to save; pick ${name} to replace it.` }
   if (format === 'psb') return { kind: 'ask', suggestedName, reason: `${name} is a Large Document (PSB) and Dopame PS saves PSD only. Choose where to save the PSD.` }
   return { kind: 'ask', suggestedName, reason: `${name} is a ${extensionOf(name)} file, which can’t keep layers. Choose where to save it as a Photoshop document.` }

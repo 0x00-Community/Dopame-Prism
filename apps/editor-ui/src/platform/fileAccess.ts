@@ -62,15 +62,15 @@ interface Permissions {
   requestPermission?(d: { mode: 'readwrite' }): Promise<PermissionState>
 }
 
-export async function mayWrite(handle: FileSystemFileHandle): Promise<boolean> {
+export async function writeAccess(handle: FileSystemFileHandle): Promise<'granted' | 'denied' | 'readOnly'> {
   const h = handle as unknown as Permissions
   try {
     const state = (await h.queryPermission?.({ mode: 'readwrite' })) ?? 'granted'
-    if (state === 'granted') return true
-    if (state === 'prompt' && h.requestPermission) return (await h.requestPermission({ mode: 'readwrite' })) === 'granted'
-    return false
+    if (state === 'granted') return 'granted'
+    if (state === 'prompt' && h.requestPermission) return (await h.requestPermission({ mode: 'readwrite' })) === 'granted' ? 'granted' : 'denied'
+    return state === 'denied' ? 'denied' : 'readOnly'
   } catch {
-    return false
+    return 'readOnly'
   }
 }
 

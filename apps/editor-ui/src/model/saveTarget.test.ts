@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 import { psdName, retryAfterFailure, saveTarget, sourceFormat, type DocSource, type SaveRequest } from './saveTarget.ts'
 
 const psd: DocSource = { name: 'poster.psd', format: 'psd' }
-const base: SaveRequest = { command: 'save', docName: 'poster', smartChild: false, source: psd, writable: true }
+const base: SaveRequest = { command: 'save', docName: 'poster', smartChild: false, source: psd, access: 'granted' }
 
 describe('save target', () => {
   test('Save writes a PSD it can write back in place, without asking', () => {
@@ -15,14 +15,21 @@ describe('save target', () => {
   })
 
   test('an untitled document asks, named after the document', () => {
-    assert.deepEqual(saveTarget({ ...base, source: null, docName: 'Untitled-3', writable: false }), { kind: 'ask', suggestedName: 'Untitled-3.psd', reason: null })
+    assert.deepEqual(saveTarget({ ...base, source: null, docName: 'Untitled-3', access: 'readOnly' }), { kind: 'ask', suggestedName: 'Untitled-3.psd', reason: null })
     assert.deepEqual(saveTarget({ ...base, source: null, docName: 'v1.2 final' }), { kind: 'ask', suggestedName: 'v1.2 final.psd', reason: null })
   })
 
   test('a read-only PSD asks and says why', () => {
-    const t = saveTarget({ ...base, writable: false })
+    const t = saveTarget({ ...base, access: 'readOnly' })
     assert.equal(t.kind, 'ask')
     assert.ok(t.kind === 'ask' && t.suggestedName === 'poster.psd' && t.reason?.includes('read-only'))
+  })
+
+  test('a PSD whose write permission was denied asks and says writing wasn’t allowed', () => {
+    const t = saveTarget({ ...base, access: 'denied' })
+    assert.ok(t.kind === 'ask' && t.suggestedName === 'poster.psd')
+    assert.equal(t.kind === 'ask' && t.reason, 'Writing to poster.psd wasn’t allowed, so Save asks where to save instead; pick poster.psd to replace it.')
+    assert.ok(t.kind === 'ask' && !t.reason?.includes('read-only'))
   })
 
   test('a PSB never gets PSD bytes in place', () => {

@@ -11,7 +11,7 @@ import { guarded } from './internal.ts'
 import { adopt } from './view.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { EXTENSION, fileSafe, stripImageExtension } from '../formats/fileNames.ts'
-import { mayWrite, pickFile, pickFileHandle, pickFolder, pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
+import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 import { retryAfterFailure, saveTarget, sourceFormat, type SaveTarget } from '../model/saveTarget.ts'
 import { notify } from '../state/notify.ts'
 
@@ -183,8 +183,8 @@ export function savePsd(command: 'save' | 'saveAs'): Promise<void> {
     const doc = store.doc
     if (!doc) return
     const source = doc.source
-    const writable = command === 'save' && source?.format === 'psd' ? await mayWrite(source.handle) : false
-    let target: SaveTarget = saveTarget({ command, docName: doc.snapshot.name, smartChild: false, source, writable })
+    const access = command === 'save' && source?.format === 'psd' ? await writeAccess(source.handle) : 'readOnly'
+    let target: SaveTarget = saveTarget({ command, docName: doc.snapshot.name, smartChild: false, source, access })
     if (target.kind === 'inPlace' && source) {
       console.info(`[save] in place ${source.name}`)
       try {
