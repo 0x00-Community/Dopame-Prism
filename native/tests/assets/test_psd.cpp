@@ -26,6 +26,29 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 
+Bytes header_only_psd(int channels, int w, int h) {
+  Bytes b = {'8', 'B', 'P', 'S', 0, 1, 0, 0, 0, 0, 0, 0};
+  auto u16 = [&b](int v) {
+    b.push_back(static_cast<std::uint8_t>(v >> 8));
+    b.push_back(static_cast<std::uint8_t>(v));
+  };
+  auto u32 = [&](int v) {
+    u16(v >> 16);
+    u16(v & 0xffff);
+  };
+  u16(channels);
+  u32(h);
+  u32(w);
+  u16(8);
+  u16(3);
+  u32(0);
+  u32(0);
+  u32(0);
+  u16(0);
+  b.resize(b.size() + static_cast<std::size_t>(channels) * static_cast<std::size_t>(w * h), 90);
+  return b;
+}
+
 ThreadPool &ppool() {
   static ThreadPool p(4);
   return p;
@@ -1168,4 +1191,28 @@ TEST(psd_round_trips_every_blend_mode_key) {
   }
   CHECK_EQ(matched, static_cast<int>(names.size()));
   CHECK(!mentions(after["import_report"]["degraded"], "blend mode"));
+}
+
+TEST(psd_with_fewer_channels_than_its_color_mode_is_refused) {
+  ThreadPool pool(2);
+  for (PsdPixels pixels : {PsdPixels::Buffers, PsdPixels::Streamed}) {
+    for (int channels : {0, 1, 2, 57}) {
+      const Bytes b = header_only_psd(channels, 5, 4);
+      PsdDocument psd;
+      std::string error;
+      CHECK(!read_psd(b.data(), b.size(), psd, error, pool, pixels));
+      CHECK(error.find("channels") != std::string::npos);
+    }
+    const Bytes ok = header_only_psd(3, 5, 4);
+    PsdDocument psd;
+    std::string error;
+    REQUIRE(read_psd(ok.data(), ok.size(), psd, error, pool, pixels));
+    CHECK_EQ(psd.width, 5);
+  }
+  PsdDocument psd;
+  std::string error;
+  const Bytes merged = header_only_psd(3, 5, 4);
+  REQUIRE(read_psd(merged.data(), merged.size(), psd, error, pool));
+  CHECK_EQ(psd.merged.size(), std::size_t{5 * 4 * 4});
+  CHECK_EQ(static_cast<int>(psd.merged[0]), 90);
 }

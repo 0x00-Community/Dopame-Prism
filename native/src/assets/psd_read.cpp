@@ -712,6 +712,9 @@ void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &poo
   const std::size_t plane = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * bpc;
   const int lanes = doc.color_mode == 1 ? 1 : 3;
   const int used = std::min(channels, lanes + (doc.has_layer_section ? 1 : 0));
+  if (composite && used < lanes) {
+    throw PsdError("PSD composite image has fewer channels than its color mode needs");
+  }
   int named = std::min(static_cast<int>(doc.alpha_names.size()), std::max(0, channels - lanes));
   int first = channels - named;
   if (named > 0 && doc.alpha_names.front() == "Transparency") {
@@ -756,9 +759,6 @@ void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &poo
       }
     }
     if (streamed) {
-      if (used < lanes) {
-        throw PsdError("PSD composite image has fewer channels than its color mode needs");
-      }
       const std::size_t counts =
           starts[0] - static_cast<std::size_t>(channels) * static_cast<std::size_t>(h) * (wide ? 4 : 2);
       for (int c = 0; c < used; ++c) {
@@ -1080,6 +1080,9 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
     const bool wide = out.version == 2;
     r.skip(6);
     const int channels = r.u16();
+    if (channels < 1 || channels > 56) {
+      throw PsdError("PSD has " + std::to_string(channels) + " channels (1 to 56 are valid)");
+    }
     out.height = static_cast<int>(r.u32());
     out.width = static_cast<int>(r.u32());
     out.depth = r.u16();
