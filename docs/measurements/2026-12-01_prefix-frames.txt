@@ -1,0 +1,135 @@
+M370 viewport prefix cache: per-frame GPU composite time ([perf] gpu composite, clock=timestamp, sum of composite passes), Apple M4 16 GB,
+runtime acdev-o22 (acdev-o22-latest), Bun 1.4.5, worker 0.1.0; page from an rsync copy of branch m370; another agent (O25) ran an acdev-next dopame-ps
+profiling session on the same machine the whole time. Documents: 3840x2160, 30 / 60 full-canvas gradient+noise layers (alpha 160-255), fit view = level 0,
+visible = whole document (8,294,400 px). Each run: reload page (?perf or ?perf&prefix=0), open the PSD, drag Layers-panel Opacity scrub 120 moves,
+Fill scrub 120 moves, then 12 blend-mode picks on the top layer; rounds 1 and 2 interleaved on30, off30, on60, off60. 'build' frames (first frame
+of a drag, prefix recomputed) are listed separately; n = timestamped frames (the other frames used the queue clock while a readback was pending).
+
+== pooled over both rounds
+off-30-fill      n=  9 p50= 116.47 p95= 171.42 max= 171.42 build=[] load=['{ 3.74 3.74 3.97 }', '{ 4.50 4.07 4.05 }']
+off-30-mode      n= 24 p50= 139.68 p95= 142.60 max= 189.72 build=[] load=['{ 3.84 3.76 3.97 }', '{ 4.17 4.03 4.04 }']
+off-30-opacity   n= 10 p50= 117.52 p95= 150.32 max= 150.32 build=[] load=['{ 4.06 3.80 3.99 }', '{ 4.78 4.10 4.06 }']
+off-60-fill      n=  7 p50= 222.05 p95= 229.49 max= 229.49 build=[] load=['{ 4.38 3.92 4.01 }', '{ 5.27 4.46 4.20 }']
+off-60-mode      n= 24 p50= 243.95 p95= 261.36 max= 288.69 build=[] load=['{ 3.99 3.85 3.98 }', '{ 5.97 4.67 4.28 }']
+off-60-opacity   n=  7 p50= 223.10 p95= 259.95 max= 259.95 build=[] load=['{ 4.58 3.96 4.02 }', '{ 5.65 4.52 4.22 }']
+on-30-fill       n= 82 p50=   5.54 p95=   7.43 max=  17.68 build=[] load=['{ 2.92 3.64 3.95 }', '{ 4.49 3.98 4.02 }']
+on-30-mode       n= 24 p50=   8.51 p95=  22.92 max=  22.92 build=[] load=['{ 3.29 3.66 3.95 }', '{ 4.62 4.04 4.04 }']
+on-30-opacity    n= 69 p50=   5.61 p95=   6.59 max= 160.41 build=[139.9, 160.4] load=['{ 2.92 3.65 3.96 }', '{ 4.22 3.91 4.00 }']
+on-60-fill       n= 76 p50=   5.56 p95=   6.30 max=  21.47 build=[] load=['{ 3.83 3.75 3.96 }', '{ 5.39 4.34 4.15 }']
+on-60-mode       n= 24 p50=   9.79 p95=  23.53 max=  24.34 build=[] load=['{ 4.09 3.83 3.98 }', '{ 4.61 4.23 4.12 }']
+on-60-opacity    n= 58 p50=   5.64 p95=   7.35 max=   8.15 build=[239.8, 268.1] load=['{ 3.82 3.74 3.96 }', '{ 5.77 4.40 4.17 }']
+
+== per run
+{"tag":"b1-on-30-opacity","frames":34,"p50":5.66,"p95":8.07,"max":139.92,"modes":{"build":1,"hit":33},"metas":30,"cut":29,"level":0,"px":["8294400/8294400","8294400/0"],"load":"{ 2.92 3.65 3.96 }"}
+{"tag":"b1-on-30-fill","frames":49,"p50":5.53,"p95":7.34,"max":10.22,"modes":{"hit":49},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 2.92 3.64 3.95 }"}
+{"tag":"b1-on-30-mode","frames":12,"p50":8.57,"p95":9.3,"max":9.3,"modes":{"hit":12},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 3.29 3.66 3.95 }"}
+{"tag":"b1-off-30-opacity","frames":5,"p50":117.52,"p95":118.39,"max":118.39,"modes":{"off":5},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 4.06 3.80 3.99 }"}
+{"tag":"b1-off-30-fill","frames":5,"p50":116.52,"p95":171.42,"max":171.42,"modes":{"off":5},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 3.74 3.74 3.97 }"}
+{"tag":"b1-off-30-mode","frames":12,"p50":139.7,"p95":189.72,"max":189.72,"modes":{"off":12},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 3.84 3.76 3.97 }"}
+{"tag":"b1-on-60-opacity","frames":31,"p50":5.73,"p95":7.7,"max":239.85,"modes":{"build":1,"hit":30},"metas":60,"cut":59,"level":0,"px":["8294400/8294400","8294400/0"],"load":"{ 3.82 3.74 3.96 }"}
+{"tag":"b1-on-60-fill","frames":28,"p50":5.57,"p95":6.07,"max":18.21,"modes":{"hit":28},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 3.83 3.75 3.96 }"}
+{"tag":"b1-on-60-mode","frames":12,"p50":14.22,"p95":24.34,"max":24.34,"modes":{"hit":12},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 4.09 3.83 3.98 }"}
+{"tag":"b1-off-60-opacity","frames":3,"p50":223.1,"p95":259.95,"max":259.95,"modes":{"off":3},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 4.58 3.96 4.02 }"}
+{"tag":"b1-off-60-fill","frames":3,"p50":227.98,"p95":229.49,"max":229.49,"modes":{"off":3},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 4.38 3.92 4.01 }"}
+{"tag":"b1-off-60-mode","frames":12,"p50":246.77,"p95":259.06,"max":259.06,"modes":{"off":12},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 3.99 3.85 3.98 }"}
+{"tag":"b2-on-30-opacity","frames":37,"p50":5.59,"p95":160.41,"max":160.41,"modes":{"build":1,"hit":36},"metas":30,"cut":29,"level":0,"px":["8294400/8294400","8294400/0"],"load":"{ 4.22 3.91 4.00 }"}
+{"tag":"b2-on-30-fill","frames":33,"p50":5.59,"p95":7.69,"max":17.68,"modes":{"hit":33},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 4.49 3.98 4.02 }"}
+{"tag":"b2-on-30-mode","frames":12,"p50":8.45,"p95":22.92,"max":22.92,"modes":{"hit":12},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 4.62 4.04 4.04 }"}
+{"tag":"b2-off-30-opacity","frames":5,"p50":116.55,"p95":150.32,"max":150.32,"modes":{"off":5},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 4.78 4.10 4.06 }"}
+{"tag":"b2-off-30-fill","frames":4,"p50":116.47,"p95":116.57,"max":116.57,"modes":{"off":4},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 4.50 4.07 4.05 }"}
+{"tag":"b2-off-30-mode","frames":12,"p50":138.98,"p95":142.6,"max":142.6,"modes":{"off":12},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 4.17 4.03 4.04 }"}
+{"tag":"b2-on-60-opacity","frames":29,"p50":5.61,"p95":8.15,"max":268.13,"modes":{"build":1,"hit":28},"metas":60,"cut":59,"level":0,"px":["8294400/8294400","8294400/0"],"load":"{ 5.77 4.40 4.17 }"}
+{"tag":"b2-on-60-fill","frames":48,"p50":5.56,"p95":6.3,"max":21.47,"modes":{"hit":48},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 5.39 4.34 4.15 }"}
+{"tag":"b2-on-60-mode","frames":12,"p50":9.79,"p95":21.33,"max":21.33,"modes":{"hit":12},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 4.61 4.23 4.12 }"}
+{"tag":"b2-off-60-opacity","frames":4,"p50":233.64,"p95":248.91,"max":248.91,"modes":{"off":4},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 5.65 4.52 4.22 }"}
+{"tag":"b2-off-60-fill","frames":4,"p50":222.05,"p95":222.88,"max":222.88,"modes":{"off":4},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 5.27 4.46 4.20 }"}
+{"tag":"b2-off-60-mode","frames":12,"p50":243.95,"p95":288.69,"max":288.69,"modes":{"off":12},"metas":60,"cut":59,"level":0,"px":["8294400/0"],"load":"{ 5.97 4.67 4.28 }"}
+
+== in-app self-check (Ctrl+Alt+Shift+P: composite texture vs uncached recomposite of the same rect), all runs incl. invalidation scenarios
+smoke-30-after-opacity [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+smoke-30-after-opacity [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+smoke-30-after-mode [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-2-hide-lower [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-4-paint-lower [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-5-after-paint [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-6-after-undo [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-1-top [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-2-hidelower [prefix] {"cut":28,"metas":29,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-4-paintlower [prefix] {"cut":4,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-5-top-after-paint [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-6-top-after-undo [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+on-7-zoomed [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":1667,"y":920,"w":506,"h":320},"cached":true,"pending":false,"pixels":161920,"maxDiff":0,"differing":0}
+on-7-panned [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":1667,"y":1465,"w":506,"h":321},"cached":true,"pending":false,"pixels":162426,"maxDiff":0,"differing":0}
+on-7-panned2 [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":985,"y":1283,"w":507,"h":321},"cached":true,"pending":false,"pixels":162747,"maxDiff":0,"differing":0}
+on-8-fill [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":985,"y":1283,"w":507,"h":321},"cached":true,"pending":false,"pixels":162747,"maxDiff":0,"differing":0}
+on-8-modes [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":985,"y":1283,"w":507,"h":321},"cached":true,"pending":false,"pixels":162747,"maxDiff":0,"differing":0}
+off-1-top [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+off-2-hidelower [prefix] {"cut":0,"metas":29,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+off-4-paintlower [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+off-5-top-after-paint [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+off-6-top-after-undo [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+off-7-zoomed [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":1667,"y":920,"w":506,"h":320},"cached":false,"pending":false,"pixels":161920,"maxDiff":0,"differing":0}
+off-7-panned [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":1667,"y":1465,"w":506,"h":321},"cached":false,"pending":false,"pixels":162426,"maxDiff":0,"differing":0}
+off-7-panned2 [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":985,"y":1283,"w":507,"h":321},"cached":false,"pending":false,"pixels":162747,"maxDiff":0,"differing":0}
+off-8-fill [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":985,"y":1283,"w":507,"h":321},"cached":false,"pending":false,"pixels":162747,"maxDiff":0,"differing":0}
+off-8-modes [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":985,"y":1283,"w":507,"h":321},"cached":false,"pending":false,"pixels":162747,"maxDiff":0,"differing":0}
+von-2 [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+von-3 [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+von-4 [prefix] {"cut":28,"metas":29,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+voff-2 [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+voff-3 [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+voff-4 [prefix] {"cut":0,"metas":29,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+von-2 [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+von-3 [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+von-4 [prefix] {"cut":28,"metas":29,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+voff-2 [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+voff-3 [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+voff-4 [prefix] {"cut":0,"metas":29,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+b1-on-30 [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+b1-off-30 [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+b1-on-60 [prefix] {"cut":59,"metas":60,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+b1-off-60 [prefix] {"cut":0,"metas":60,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+b2-on-30 [prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+b2-off-30 [prefix] {"cut":0,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+b2-on-60 [prefix] {"cut":59,"metas":60,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+b2-off-60 [prefix] {"cut":0,"metas":60,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":false,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+
+== invalidation scenario summaries (on/off, 30 layers: drag top, hide lower, paint lower, drag top, undo x2, drag top, zoom x3, pan, Fill, modes)
+{"tag":"on-1-top","frames":2,"p50":172.51,"p95":172.51,"max":172.51,"modes":{"build":1,"hit":1},"metas":30,"cut":29,"level":0,"px":["8294400/8294400","8294400/0"],"load":"{ 5.11 4.70 4.38 }"}
+{"tag":"on-2-hidelower","frames":3,"p50":5.63,"p95":180.6,"max":180.6,"modes":{"build":1,"hit":2},"metas":29,"cut":28,"level":0,"px":["8294400/8294400","8294400/0"],"load":"{ 5.42 4.77 4.41 }"}
+{"tag":"on-5-top-after-paint","frames":2,"p50":175.34,"p95":175.34,"max":175.34,"modes":{"build":1,"hit":1},"metas":30,"cut":29,"level":0,"px":["8294400/8294400","8294400/0"],"load":"{ 4.89 4.68 4.38 }"}
+{"tag":"on-6-top-after-undo","frames":7,"p50":5.82,"p95":54.19,"max":54.19,"modes":{"build":1,"hit":6},"metas":30,"cut":29,"level":0,"px":["8294400/2359296","8294400/0"],"load":"{ 4.98 4.70 4.39 }"}
+{"tag":"on-7-zoomed","frames":12,"p50":0.15,"p95":10.87,"max":10.87,"modes":{"build":1,"hit":11},"metas":30,"cut":29,"level":0,"px":["161920/161920","161920/0"],"load":"{ 4.54 4.61 4.36 }"}
+{"tag":"on-7-panned","frames":9,"p50":0.21,"p95":9.72,"max":9.72,"modes":{"hit":9},"metas":30,"cut":29,"level":0,"px":["162426/0"],"load":"{ 4.41 4.59 4.36 }"}
+{"tag":"on-8-fill","frames":14,"p50":0.26,"p95":9.74,"max":9.74,"modes":{"hit":14},"metas":30,"cut":29,"level":0,"px":["162747/0"],"load":"{ 4.30 4.56 4.35 }"}
+{"tag":"on-8-modes","frames":12,"p50":0.21,"p95":0.47,"max":0.47,"modes":{"hit":12},"metas":30,"cut":29,"level":0,"px":["162747/0"],"load":"{ 3.75 4.42 4.30 }"}
+{"tag":"off-1-top","frames":2,"p50":170.77,"p95":170.77,"max":170.77,"modes":{"off":2},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 4.07 4.43 4.31 }"}
+{"tag":"off-2-hidelower","frames":3,"p50":112.78,"p95":122.37,"max":122.37,"modes":{"off":3},"metas":29,"cut":28,"level":0,"px":["8294400/0"],"load":"{ 3.74 4.36 4.28 }"}
+{"tag":"off-5-top-after-paint","frames":3,"p50":87.36,"p95":130.01,"max":130.01,"modes":{"off":3},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 3.56 4.29 4.26 }"}
+{"tag":"off-6-top-after-undo","frames":3,"p50":61.49,"p95":117.08,"max":117.08,"modes":{"off":3},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 3.35 4.23 4.24 }"}
+{"tag":"off-7-zoomed","frames":3,"p50":117.32,"p95":138.9,"max":138.9,"modes":{"off":3},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 3.21 4.18 4.22 }"}
+{"tag":"off-7-panned","frames":2,"p50":116.93,"p95":116.93,"max":116.93,"modes":{"off":2},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 3.20 4.16 4.21 }"}
+{"tag":"off-8-fill","frames":3,"p50":123,"p95":137,"max":137,"modes":{"off":3},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 2.94 4.09 4.19 }"}
+{"tag":"off-8-modes","frames":12,"p50":114.05,"p95":161.03,"max":161.03,"modes":{"off":12},"metas":30,"cut":29,"level":0,"px":["8294400/0"],"load":"{ 2.94 4.02 4.16 }"}
+
+== footprint of the runtime process (acdev-o22-latest app dopame-ps), 60-layer doc, before / after a 400-move opacity drag
+-- prefix on
+acdev-o22-latest [40179]: 64-bit    Footprint: 3581 MB (16384 bytes per page)
+2505 MB        0 B        58 MB        133    Owned physical footprint (unmapped) (graphics)
+ 130 MB        0 B       252 MB      29199    IOAccelerator (graphics)
+4432 KB        0 B          0 B         93    IOAccelerator
+    phys_footprint: 3581 MB
+acdev-o22-latest [40179]: 64-bit    Footprint: 3721 MB (16384 bytes per page)
+2632 MB        0 B        58 MB        134    Owned physical footprint (unmapped) (graphics)
+ 130 MB        0 B        51 MB      29200    IOAccelerator (graphics)
+4432 KB        0 B          0 B         93    IOAccelerator
+-- prefix off
+acdev-o22-latest [40179]: 64-bit    Footprint: 3587 MB (16384 bytes per page)
+2505 MB        0 B        46 MB        127    Owned physical footprint (unmapped) (graphics)
+ 130 MB        0 B       248 MB      29200    IOAccelerator (graphics)
+4432 KB        0 B          0 B         93    IOAccelerator
+    phys_footprint: 3587 MB
+acdev-o22-latest [40179]: 64-bit    Footprint: 3598 MB (16384 bytes per page)
+2505 MB        0 B        58 MB        133    Owned physical footprint (unmapped) (graphics)
+ 130 MB        0 B       807 MB      29200    IOAccelerator (graphics)
+4432 KB        0 B          0 B         93    IOAccelerator
