@@ -1,0 +1,255 @@
+M371 CPU display A/B: editor main b33683f (copy 'main') vs branch m371 (copy 'branch'), page ?cpu&perf, runtime build/bin/acdev-next-o25-2cd151a-8bc7a3b
+(O25 CPU-render host stand-in, ACDE_RENDER=cpu, CLI os/topics/o25-cpu-canvas/bin/acdev), Bun 1.4.5, worker 0.1.0, Apple M4 16 GB. Pages run from rsync copies
+under /Volumes/dopame/offload/m371 (deleted afterwards). Another agent (O26) ran its own editor sessions on the same runtime the whole time; loads below.
+Session (bin/ses.sh, kept below): open photo-8k-1.jpg (8192^2), Cmd+1 (100 %), brush tool; hover = pointer moves without button every 16 ms (12 s frames only, then 17 s with a 15 s flame);
+pan = O25 os-workloads pan --rounds 3 (twice, second with flame); brush = os-workloads pointer 6 strokes x 120 points (twice, second with flame).
+Probe (bin/probe.js): wraps CanvasRenderingContext2D drawImage/fillRect/clearRect/fill/stroke/putImageData/getImageData and clip, counts calls per rAF frame per canvas class;
+'repainted area' = area of the first fillRect after a full-canvas clearRect or a clip on .viewport-canvas, as a share of the canvas (the background fill of a full or partial repaint).
+busy = 1 ms 'sample' stacks of the runtime process whose leaf is not an idle wait (all threads); raster = Pages::draw (page raster), push_buf = vello_cpu layer buffers,
+stand_in_upload = Vello::render_cpu (the stand-in's whole-frame upload), js = V8. Runs b2/b3 are the first branch commit (d5623fa, viewport-sized marks canvas, 48 partials);
+b4/b5 the final code (9c9d06a). m2 has frame stats only from os-workloads (probe script changed during the run).
+
+## m1: load-start 5.44 5.37 5.10 | load-hover 5.07 5.28 5.07 | load-pan 5.46 5.32 5.10 | load-brush 4.29 5.04 5.00 | load-end 4.13 4.93 4.96
+  hover-plain: frames 760 p50 16.67 p95 17.52 p99 23.62; viewport-canvas drawn in 592 frames, 17168 calls (14208 drawImage), calls/drawn frame 29, p95/frame 29; marks drawn 0
+  hover-flame: frames 1210 p50 16.67 p95 17.34 p99 17.68; viewport-canvas drawn in 991 frames, 28739 calls (23784 drawImage), calls/drawn frame 29, p95/frame 29; marks drawn 0; busy 4429 raster 1111 push_buf 322 canvas_run 8 stand_in_upload 1835 js 491
+  pan-plain: frames 1438 p50 16.68 p95 21.31 p99 29.04; viewport-canvas drawn in 280 frames, 6631 calls (5689 drawImage), calls/drawn frame 23.7, p95/frame 27; marks drawn 0
+  pan-flame: frames 1389 p50 16.69 p95 23.58 p99 32.73; viewport-canvas drawn in 241 frames, 5657 calls (4844 drawImage), calls/drawn frame 23.5, p95/frame 27; marks drawn 0; busy 1684 raster 505 push_buf 75 canvas_run 36 stand_in_upload 820 js 402
+  brush-plain: frames 970 p50 16.67 p95 22.1 p99 28.13; viewport-canvas drawn in 432 frames, 12941 calls (10368 drawImage), calls/drawn frame 30, p95/frame 30; marks drawn 0
+  brush-flame: frames 1029 p50 16.67 p95 22.6 p99 33.32; viewport-canvas drawn in 419 frames, 12552 calls (10056 drawImage), calls/drawn frame 30, p95/frame 30; marks drawn 0; busy 2506 raster 622 push_buf 204 canvas_run 17 stand_in_upload 1161 js 471
+## m2: load-start 2.63 3.67 4.40 | load-hover 2.49 3.51 4.31 | load-pan 2.66 3.46 4.26 | load-brush 4.00 3.66 4.28 | load-end 4.60 3.83 4.33
+## m3: load-start 3.75 3.99 4.29 | load-hover 3.56 3.92 4.25 | load-pan 2.75 3.67 4.14 | load-brush 3.01 3.60 4.08 | load-end 3.18 3.59 4.07
+  hover-plain: frames 836 p50 16.66 p95 18.22 p99 18.88; viewport-canvas drawn in 596 frames, 17282 calls (14304 drawImage), calls/drawn frame 29, p95/frame 29; marks drawn 0; repainted area/frame 0.7121 (per drawn frame 1, sum 596 canvases)
+  hover-flame: frames 1177 p50 16.67 p95 18.57 p99 35.81; viewport-canvas drawn in 751 frames, 21777 calls (18024 drawImage), calls/drawn frame 29, p95/frame 29; marks drawn 0; repainted area/frame 0.6375 (per drawn frame 1, sum 751 canvases); busy 5374 raster 1021 push_buf 255 canvas_run 18 stand_in_upload 1815 js 848
+  pan-plain: frames 1472 p50 16.69 p95 20.65 p99 31.18; viewport-canvas drawn in 296 frames, 7009 calls (6039 drawImage), calls/drawn frame 23.7, p95/frame 27; marks drawn 0; repainted area/frame 0.201 (per drawn frame 1, sum 296 canvases)
+  pan-flame: frames 1425 p50 16.7 p95 22.94 p99 34.88; viewport-canvas drawn in 261 frames, 6061 calls (5190 drawImage), calls/drawn frame 23.2, p95/frame 27; marks drawn 0; repainted area/frame 0.183 (per drawn frame 1, sum 261 canvases); busy 2473 raster 1175 push_buf 71 canvas_run 35 stand_in_upload 1490 js 458
+  brush-plain: frames 976 p50 16.67 p95 21.15 p99 31.12; viewport-canvas drawn in 436 frames, 13059 calls (10464 drawImage), calls/drawn frame 30, p95/frame 30; marks drawn 0; repainted area/frame 0.4463 (per drawn frame 1, sum 436 canvases)
+  brush-flame: frames 1011 p50 16.69 p95 29.6 p99 40.82; viewport-canvas drawn in 379 frames, 11298 calls (9096 drawImage), calls/drawn frame 29.8, p95/frame 30; marks drawn 0; repainted area/frame 0.3745 (per drawn frame 1, sum 379 canvases); busy 3737 raster 1320 push_buf 216 canvas_run 18 stand_in_upload 2048 js 657
+## m4: load-start 3.02 3.45 3.91 | load-hover 3.22 3.45 3.89 | load-pan 4.01 3.63 3.93 | load-brush 3.45 3.56 3.89 | load-end 3.20 3.49 3.86
+  hover-plain: frames 959 p50 16.66 p95 17.43 p99 17.96; viewport-canvas drawn in 778 frames, 22562 calls (18672 drawImage), calls/drawn frame 29, p95/frame 29; marks drawn 0; repainted area/frame 0.8104 (per drawn frame 1, sum 778 canvases)
+  hover-flame: frames 1183 p50 16.66 p95 17.47 p99 20.05; viewport-canvas drawn in 985 frames, 28565 calls (23640 drawImage), calls/drawn frame 29, p95/frame 29; marks drawn 0; repainted area/frame 0.8319 (per drawn frame 1, sum 985 canvases); busy 4040 raster 1148 push_buf 309 canvas_run 7 stand_in_upload 2047 js 617
+  pan-plain: frames 1474 p50 16.69 p95 20.44 p99 27.03; viewport-canvas drawn in 285 frames, 6719 calls (5762 drawImage), calls/drawn frame 23.6, p95/frame 27; marks drawn 0; repainted area/frame 0.1932 (per drawn frame 1, sum 285 canvases)
+  pan-flame: frames 1419 p50 16.68 p95 21.94 p99 30.79; viewport-canvas drawn in 265 frames, 6189 calls (5304 drawImage), calls/drawn frame 23.4, p95/frame 27; marks drawn 0; repainted area/frame 0.1866 (per drawn frame 1, sum 265 canvases); busy 2059 raster 800 push_buf 82 canvas_run 36 stand_in_upload 1168 js 441
+  brush-plain: frames 973 p50 16.66 p95 23.38 p99 30.79; viewport-canvas drawn in 422 frames, 12641 calls (10128 drawImage), calls/drawn frame 30, p95/frame 30; marks drawn 0; repainted area/frame 0.4333 (per drawn frame 1, sum 422 canvases)
+  brush-flame: frames 1054 p50 16.67 p95 23.99 p99 29.59; viewport-canvas drawn in 415 frames, 12432 calls (9960 drawImage), calls/drawn frame 30, p95/frame 30; marks drawn 0; repainted area/frame 0.3934 (per drawn frame 1, sum 415 canvases); busy 2746 raster 926 push_buf 174 canvas_run 19 stand_in_upload 1488 js 518
+## b2: load-start 3.22 4.65 4.86 | load-hover 2.74 4.39 4.76 | load-pan 1.97 3.97 4.58 | load-brush 2.36 3.78 4.48 | load-end 3.17 3.85 4.49
+  hover-plain: frames 741 p50 16.66 p95 17.31 p99 20.46; viewport-canvas drawn in 0 frames, 0 calls (0 drawImage), calls/drawn frame 0, p95/frame 0; marks drawn 589
+  hover-flame: frames 1180 p50 16.67 p95 17.46 p99 19.19; viewport-canvas drawn in 0 frames, 0 calls (0 drawImage), calls/drawn frame 0, p95/frame 0; marks drawn 979; busy 3775 raster 1034 push_buf 318 canvas_run 11 stand_in_upload 1816 js 563
+  pan-plain: frames 1406 p50 16.68 p95 21.82 p99 27.37; viewport-canvas drawn in 259 frames, 5942 calls (5168 drawImage), calls/drawn frame 22.9, p95/frame 27; marks drawn 47
+  pan-flame: frames 1395 p50 16.69 p95 21.68 p99 29.97; viewport-canvas drawn in 256 frames, 5866 calls (5098 drawImage), calls/drawn frame 22.9, p95/frame 27; marks drawn 45; busy 3935 raster 666 push_buf 88 canvas_run 41 stand_in_upload 1044 js 417
+  brush-plain: frames 1004 p50 16.67 p95 19.71 p99 23.01; viewport-canvas drawn in 433 frames, 2165 calls (859 drawImage), calls/drawn frame 5, p95/frame 5; marks drawn 431
+  brush-flame: frames 1038 p50 16.68 p95 24.46 p99 29.31; viewport-canvas drawn in 430 frames, 2135 calls (839 drawImage), calls/drawn frame 5, p95/frame 5; marks drawn 432; busy 3003 raster 1051 push_buf 173 canvas_run 5 stand_in_upload 1694 js 504
+## b3: load-start 3.44 3.62 4.23 | load-hover 3.93 3.73 4.25 | load-pan 4.76 3.97 4.31 | load-brush 5.41 4.25 4.39 | load-end 4.76 4.19 4.36
+  hover-plain: frames 830 p50 16.66 p95 18.06 p99 24.11; viewport-canvas drawn in 0 frames, 0 calls (0 drawImage), calls/drawn frame 0, p95/frame 0; marks drawn 596; repainted area/frame 0 (per drawn frame 0, sum 0 canvases)
+  hover-flame: frames 1164 p50 16.66 p95 18.38 p99 20.34; viewport-canvas drawn in 0 frames, 0 calls (0 drawImage), calls/drawn frame 0, p95/frame 0; marks drawn 789; repainted area/frame 0 (per drawn frame 0, sum 0 canvases); busy 3747 raster 958 push_buf 300 canvas_run 5 stand_in_upload 1798 js 572
+  pan-plain: frames 1404 p50 16.76 p95 27.36 p99 35.07; viewport-canvas drawn in 235 frames, 5404 calls (4703 drawImage), calls/drawn frame 23, p95/frame 27; marks drawn 47; repainted area/frame 0.1639 (per drawn frame 0.9797, sum 230.23 canvases)
+  pan-flame: frames 1377 p50 16.68 p95 30.73 p99 37.26; viewport-canvas drawn in 211 frames, 4850 calls (4217 drawImage), calls/drawn frame 23, p95/frame 23; marks drawn 48; repainted area/frame 0.1531 (per drawn frame 1, sum 211 canvases); busy 2086 raster 673 push_buf 85 canvas_run 43 stand_in_upload 1038 js 477
+  brush-plain: frames 970 p50 16.67 p95 29.84 p99 34.35; viewport-canvas drawn in 389 frames, 1958 calls (785 drawImage), calls/drawn frame 5, p95/frame 5; marks drawn 388; repainted area/frame 0.0134 (per drawn frame 0.0335, sum 13.04 canvases)
+  brush-flame: frames 1003 p50 16.67 p95 32.6 p99 39.77; viewport-canvas drawn in 396 frames, 1987 calls (793 drawImage), calls/drawn frame 5, p95/frame 5; marks drawn 394; repainted area/frame 0.013 (per drawn frame 0.033, sum 13.05 canvases); busy 3751 raster 982 push_buf 186 canvas_run 17 stand_in_upload 1566 js 505
+## b4: load-start 3.21 3.56 4.04 | load-hover 2.87 3.44 3.98 | load-pan 3.71 3.60 4.01 | load-brush 3.46 3.60 3.99 | load-end 3.21 3.53 3.95
+  hover-plain: frames 735 p50 16.66 p95 17.4 p99 19.81; viewport-canvas drawn in 0 frames, 0 calls (0 drawImage), calls/drawn frame 0, p95/frame 0; marks drawn 597; repainted area/frame 0 (per drawn frame 0, sum 0 canvases)
+  hover-flame: frames 1194 p50 16.67 p95 17.5 p99 20.8; viewport-canvas drawn in 0 frames, 0 calls (0 drawImage), calls/drawn frame 0, p95/frame 0; marks drawn 981; repainted area/frame 0 (per drawn frame 0, sum 0 canvases); busy 5791 raster 1184 push_buf 365 canvas_run 7 stand_in_upload 2141 js 701
+  pan-plain: frames 1450 p50 16.68 p95 21.7 p99 26.54; viewport-canvas drawn in 269 frames, 6157 calls (5354 drawImage), calls/drawn frame 22.9, p95/frame 27; marks drawn 44; repainted area/frame 0.1815 (per drawn frame 0.9792, sum 263.4 canvases)
+  pan-flame: frames 1430 p50 16.69 p95 22.52 p99 30.5; viewport-canvas drawn in 250 frames, 5733 calls (4983 drawImage), calls/drawn frame 22.9, p95/frame 27; marks drawn 45; repainted area/frame 0.1747 (per drawn frame 1, sum 250 canvases); busy 1808 raster 604 push_buf 79 canvas_run 31 stand_in_upload 967 js 476
+  brush-plain: frames 983 p50 16.67 p95 22.34 p99 28.15; viewport-canvas drawn in 420 frames, 1948 calls (688 drawImage), calls/drawn frame 4.6, p95/frame 5; marks drawn 420; repainted area/frame 0.0072 (per drawn frame 0.0169, sum 7.08 canvases)
+  brush-flame: frames 1039 p50 16.67 p95 23.96 p99 27.15; viewport-canvas drawn in 407 frames, 1887 calls (666 drawImage), calls/drawn frame 4.6, p95/frame 5; marks drawn 406; repainted area/frame 0.0068 (per drawn frame 0.0174, sum 7.07 canvases); busy 2786 raster 935 push_buf 162 canvas_run 5 stand_in_upload 1468 js 568
+## b5: load-start 2.99 3.42 3.82 | load-hover 2.24 3.18 3.71 | load-pan 2.75 3.20 3.69 | load-brush 2.70 3.16 3.65 | load-end 3.25 3.24 3.67
+  hover-plain: frames 749 p50 16.66 p95 17.26 p99 19.33; viewport-canvas drawn in 0 frames, 0 calls (0 drawImage), calls/drawn frame 0, p95/frame 0; marks drawn 593; repainted area/frame 0 (per drawn frame 0, sum 0 canvases)
+  hover-flame: frames 1204 p50 16.67 p95 17.34 p99 17.7; viewport-canvas drawn in 0 frames, 0 calls (0 drawImage), calls/drawn frame 0, p95/frame 0; marks drawn 973; repainted area/frame 0 (per drawn frame 0, sum 0 canvases); busy 3791 raster 1061 push_buf 323 canvas_run 8 stand_in_upload 1912 js 598
+  pan-plain: frames 1447 p50 16.7 p95 20.65 p99 26.76; viewport-canvas drawn in 273 frames, 6265 calls (5447 drawImage), calls/drawn frame 22.9, p95/frame 27; marks drawn 44; repainted area/frame 0.1866 (per drawn frame 0.9898, sum 270.23 canvases)
+  pan-flame: frames 1408 p50 16.68 p95 22.33 p99 32.66; viewport-canvas drawn in 240 frames, 5504 calls (4784 drawImage), calls/drawn frame 22.9, p95/frame 27; marks drawn 45; repainted area/frame 0.1703 (per drawn frame 1, sum 240 canvases); busy 1915 raster 646 push_buf 62 canvas_run 41 stand_in_upload 1014 js 446
+  brush-plain: frames 990 p50 16.67 p95 21.42 p99 26.22; viewport-canvas drawn in 425 frames, 1968 calls (693 drawImage), calls/drawn frame 4.6, p95/frame 5; marks drawn 423; repainted area/frame 0.0071 (per drawn frame 0.0167, sum 7.08 canvases)
+  brush-flame: frames 1037 p50 16.66 p95 24.76 p99 32.45; viewport-canvas drawn in 395 frames, 1861 calls (675 drawImage), calls/drawn frame 4.7, p95/frame 5; marks drawn 392; repainted area/frame 0.0078 (per drawn frame 0.0204, sum 8.06 canvases); busy 2937 raster 903 push_buf 190 canvas_run 5 stand_in_upload 1439 js 600
+
+os-workloads frame lines:
+m1 pan-plain frames {"frames":1427,"p50":16.68,"p95":21.31,"p99":29.04,"max":56.71,"over33":8,"over50":1}
+m1 pan-flame frames {"frames":1379,"p50":16.69,"p95":23.59,"p99":32.73,"max":49.85,"over33":10,"over50":0}
+m1 brush-plain total foreign samples 0 in 6 gestures; frames {"frames":926,"p50":16.68,"p95":22.1,"p99":28.13,"max":39.31,"over33":5,"over50":0}
+m1 brush-flame total foreign samples 0 in 6 gestures; frames {"frames":912,"p50":16.67,"p95":23.07,"p99":34.32,"max":51.66,"over33":10,"over50":1}
+m2 pan-plain frames {"frames":1504,"p50":16.67,"p95":19.2,"p99":23.61,"max":38.67,"over33":2,"over50":0}
+m2 pan-flame frames {"frames":1395,"p50":16.71,"p95":24.6,"p99":33.5,"max":49.13,"over33":14,"over50":0}
+m2 brush-plain total foreign samples 0 in 6 gestures; frames {"frames":941,"p50":16.67,"p95":28.74,"p99":38.53,"max":49.97,"over33":19,"over50":0}
+m2 brush-flame total foreign samples 0 in 6 gestures; frames {"frames":917,"p50":16.66,"p95":31.92,"p99":46.91,"max":59.78,"over33":34,"over50":9}
+m3 pan-plain frames {"frames":1461,"p50":16.69,"p95":20.65,"p99":31.18,"max":51.85,"over33":5,"over50":1}
+m3 pan-flame frames {"frames":1410,"p50":16.7,"p95":22.99,"p99":34.88,"max":111.22,"over33":18,"over50":6}
+m3 brush-plain total foreign samples 0 in 6 gestures; frames {"frames":932,"p50":16.67,"p95":21.23,"p99":31.12,"max":45.22,"over33":6,"over50":0}
+m3 brush-flame total foreign samples 592 in 6 gestures; frames {"frames":874,"p50":16.69,"p95":30.31,"p99":42.46,"max":65.79,"over33":26,"over50":3}
+m4 pan-plain frames {"frames":1465,"p50":16.69,"p95":20.42,"p99":27.03,"max":38.68,"over33":5,"over50":0}
+m4 pan-flame frames {"frames":1408,"p50":16.68,"p95":21.94,"p99":30.79,"max":41.14,"over33":7,"over50":0}
+m4 brush-plain total foreign samples 0 in 6 gestures; frames {"frames":928,"p50":16.66,"p95":23.57,"p99":30.79,"max":42.58,"over33":6,"over50":0}
+m4 brush-flame total foreign samples 0 in 6 gestures; frames {"frames":914,"p50":16.67,"p95":24.18,"p99":30.16,"max":41.27,"over33":6,"over50":0}
+b2 pan-plain frames {"frames":1396,"p50":16.68,"p95":21.84,"p99":28.17,"max":45.19,"over33":4,"over50":0}
+b2 pan-flame frames {"frames":1386,"p50":16.69,"p95":21.68,"p99":29.97,"max":41.04,"over33":8,"over50":0}
+b2 brush-plain total foreign samples 0 in 6 gestures; frames {"frames":959,"p50":16.67,"p95":19.75,"p99":23.04,"max":33.02,"over33":0,"over50":0}
+b2 brush-flame total foreign samples 0 in 6 gestures; frames {"frames":953,"p50":16.69,"p95":24.59,"p99":29.31,"max":37.53,"over33":2,"over50":0}
+b3 pan-plain frames {"frames":1387,"p50":16.76,"p95":27.36,"p99":35.1,"max":52.71,"over33":19,"over50":2}
+b3 pan-flame frames {"frames":1361,"p50":16.68,"p95":30.73,"p99":37.26,"max":63.83,"over33":32,"over50":3}
+b3 brush-plain total foreign samples 0 in 6 gestures; frames {"frames":919,"p50":16.67,"p95":29.95,"p99":34.35,"max":42.51,"over33":14,"over50":0}
+b3 brush-flame total foreign samples 0 in 6 gestures; frames {"frames":920,"p50":16.67,"p95":32.82,"p99":40.01,"max":56.01,"over33":38,"over50":2}
+b4 pan-plain frames {"frames":1438,"p50":16.68,"p95":21.72,"p99":26.54,"max":50.01,"over33":6,"over50":1}
+b4 pan-flame frames {"frames":1418,"p50":16.69,"p95":22.58,"p99":30.5,"max":60.46,"over33":10,"over50":1}
+b4 brush-plain total foreign samples 0 in 6 gestures; frames {"frames":937,"p50":16.67,"p95":22.37,"p99":28.15,"max":33.62,"over33":1,"over50":0}
+b4 brush-flame total foreign samples 0 in 6 gestures; frames {"frames":920,"p50":16.67,"p95":24.19,"p99":27.31,"max":45.99,"over33":2,"over50":0}
+b5 pan-plain frames {"frames":1436,"p50":16.7,"p95":20.67,"p99":26.76,"max":39.84,"over33":2,"over50":0}
+b5 pan-flame frames {"frames":1398,"p50":16.68,"p95":22.44,"p99":32.82,"max":129.02,"over33":11,"over50":2}
+b5 brush-plain total foreign samples 0 in 6 gestures; frames {"frames":946,"p50":16.67,"p95":21.43,"p99":26.22,"max":40.75,"over33":1,"over50":0}
+b5 brush-flame total foreign samples 0 in 6 gestures; frames {"frames":918,"p50":16.66,"p95":25.2,"p99":32.5,"max":46.04,"over33":7,"over50":0}
+
+== bin/ses.sh
+#!/bin/sh
+# ses.sh COPY LABEL: one CPU-display editor session (?cpu&perf) on the O25 CPU-render stand-in, copy main|branch.
+set -u
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+COPY=$1; L=$2
+M=/Volumes/dopame/offload/m371
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas
+RT=/Volumes/dopame/dopame/build/bin/acdev-next-o25-2cd151a-8bc7a3b
+O=$M/runs/$L; rm -rf "$O"; mkdir -p "$O"
+FLAME=/Users/guzhengcheng/work_space/dopame/editor/tools/flame-native.sh
+export ACDEV_RUNTIME=$RT ACDEV_CLI=$T/bin/acdev ACDE_RENDER=cpu
+CLI=$T/bin/acdev
+cd "$M/$COPY" || exit 1
+RUST_LOG=${RUST_LOG:-acde=info} nohup "$CLI" dev --verbose --out "$O/out" > "$O/dev.log" 2>&1 &
+echo $! > "$O/dev.pid"
+S=""
+for i in $(seq 1 120); do
+  sleep 1
+  S=$(sed -n 's/.*listening on .*\/\([0-9]*\)\.sock.*/\1/p' "$O/dev.log" | head -1)
+  [ -n "$S" ] && break
+done
+echo "$S" > "$O/session"
+sleep 6
+PID=$(pgrep -P "$S" -f "app dopame-ps" | head -1)
+for i in 1 2 3 4 5; do
+  sleep 4
+  "$CLI" eval --session "$S" dopame-ps "(location.search='?cpu&perf', 1)" > /dev/null
+  sleep 8
+  "$CLI" eval --session "$S" dopame-ps "location.href" | grep -q "cpu" && break
+done
+sleep 4
+export ACDEV_SESSION=$S
+W="bun $T/bin/os-workloads.ts"
+ev() { "$CLI" eval --session "$S" dopame-ps "$1"; }
+probe() { ev "$(cat $M/bin/probe.js)" > /dev/null; }
+stats() { echo "$1 $(ev "$(cat $M/bin/stats.js)")" >> "$O/summary.txt"; }
+key() { "$CLI" input --session "$S" dopame-ps "[{\"type\":\"keydown\",\"key\":\"Meta\"},{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"Meta\"}]" > /dev/null; }
+{
+echo "copy $COPY runtime $RT ACDE_RENDER=cpu"
+echo "session $S pid $PID $(ps -o command= -p "$PID" | cut -c1-100)"
+echo "load-start $(uptime | sed 's/.*averages: //')"
+} > "$O/summary.txt"
+$W open --file "$T/img/photo-8k-1.jpg" >> "$O/summary.txt" 2>&1
+sleep 10
+"$CLI" shot --session "$S" dopame-ps -o "$O/opened.png" > /dev/null 2>&1
+key 1
+sleep 3
+"$CLI" input --session "$S" dopame-ps '[{"type":"keydown","key":"b"},{"type":"keyup","key":"b"}]' > /dev/null
+sleep 3
+probe; probe
+bun $M/bin/hover.ts 12 >> "$O/summary.txt" 2>&1
+stats hover-plain
+echo "load-hover $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"
+probe
+(sleep 1; "$FLAME" "$PID" 15 "$O/hover" > /dev/null 2>&1) &
+FL=$!
+bun $M/bin/hover.ts 17 >> "$O/summary.txt" 2>&1
+wait $FL
+stats hover-flame
+probe
+$W pan --rounds 3 2>&1 | grep -v '^\[o21\]' | sed 's/^/pan-plain /' >> "$O/summary.txt"
+stats pan-plain
+echo "load-pan $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"
+sleep 2
+probe
+(sleep 1; "$FLAME" "$PID" 15 "$O/pan" > /dev/null 2>&1) &
+FL=$!
+$W pan --rounds 3 2>&1 | grep -v '^\[o21\]' | sed 's/^/pan-flame /' >> "$O/summary.txt"
+wait $FL
+stats pan-flame
+key 1
+sleep 4
+probe
+$W pointer --tool b --runs 6 --points 120 --wait 8 --gap 800 2>&1 | grep -v '^\[o21\]' | tail -1 | sed 's/^/brush-plain /' >> "$O/summary.txt"
+stats brush-plain
+echo "load-brush $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"
+sleep 2
+probe
+(sleep 1; "$FLAME" "$PID" 15 "$O/brush" > /dev/null 2>&1) &
+FL=$!
+$W pointer --runs 6 --points 120 --wait 8 --gap 800 2>&1 | grep -v '^\[o21\]' | tail -1 | sed 's/^/brush-flame /' >> "$O/summary.txt"
+wait $FL
+stats brush-flame
+sleep 2
+"$CLI" shot --session "$S" dopame-ps -o "$O/end.png" > /dev/null 2>&1
+echo "load-end $(uptime | sed 's/.*averages: //')" >> "$O/summary.txt"
+kill "$S" 2>/dev/null; kill "$(cat "$O/dev.pid")" 2>/dev/null
+sleep 3
+cat "$O/summary.txt"
+== bin/hover.ts
+import { spawnSync } from 'node:child_process'
+
+const CLI = process.env.ACDEV_CLI!
+const S = process.env.ACDEV_SESSION!
+const seconds = Number(process.argv[2] ?? '10')
+const run = (...a: string[]): string => {
+  const r = spawnSync(CLI, a, { encoding: 'utf8', maxBuffer: 64 << 20 })
+  if (r.status !== 0) throw new Error(r.stderr)
+  return r.stdout
+}
+const box = JSON.parse(run('eval', '--session', S, 'dopame-ps', `(() => { const r = document.querySelector('.viewport-canvas').getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)) as number[]
+const [x, y, w, h] = box as [number, number, number, number]
+const end = Date.now() + seconds * 1000
+let phase = 0
+while (Date.now() < end) {
+  const ev: unknown[] = []
+  for (let i = 0; i < 200; i++) {
+    const t = i / 200
+    ev.push({ type: 'move', x: Math.round(x + w * (0.3 + 0.4 * t)), y: Math.round(y + h * (0.5 + 0.3 * Math.sin(t * Math.PI * 2 + phase))) })
+    ev.push({ type: 'wait', ms: 16 })
+  }
+  run('input', '--session', S, 'dopame-ps', JSON.stringify(ev))
+  phase += 0.9
+}
+console.log(`hover ${seconds}s box ${box.join(',')}`)
+== bin/probe.js
+(() => {
+  const w = window
+  if (w.__m371) { w.__m371.reset(); return 'reset' }
+  const st = { frames: [], calls: {}, drawn: {}, per: [], area: [], reset: null }
+  let cur = {}
+  let area = 0
+  let armed = false
+  const P = CanvasRenderingContext2D.prototype
+  const isView = (c) => c.canvas.className === 'viewport-canvas'
+  const clip = P.clip
+  P.clip = function (...a) { if (isView(this)) armed = true; return clip.apply(this, a) }
+  const clear = P.clearRect
+  P.clearRect = function (...a) { if (isView(this) && a[2] >= this.canvas.width && a[3] >= this.canvas.height) armed = true; return clear.apply(this, a) }
+  const fillRect = P.fillRect
+  P.fillRect = function (...a) { if (isView(this) && armed) { area += Math.max(0, a[2]) * Math.max(0, a[3]) / (this.canvas.width * this.canvas.height); armed = false } return fillRect.apply(this, a) }
+  for (const m of ['drawImage', 'fillRect', 'clearRect', 'fill', 'stroke', 'putImageData', 'getImageData']) {
+    const orig = P[m]
+    P[m] = function (...a) {
+      const k = (this.canvas.className || 'other') + '.' + m
+      cur[k] = (cur[k] || 0) + 1
+      return orig.apply(this, a)
+    }
+  }
+  const tick = (t) => {
+    st.frames.push(+t.toFixed(2))
+    let n = 0
+    for (const k in cur) {
+      st.calls[k] = (st.calls[k] || 0) + cur[k]
+      if (k.startsWith('viewport-canvas.')) n += cur[k]
+    }
+    for (const c of new Set(Object.keys(cur).map((k) => k.split('.')[0]))) st.drawn[c] = (st.drawn[c] || 0) + 1
+    st.per.push(n)
+    st.area.push(area)
+    area = 0
+    cur = {}
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+  st.reset = () => { st.frames = []; st.calls = {}; st.drawn = {}; st.per = []; st.area = [] }
+  w.__m371 = st
+  return 'installed'
+})()

@@ -18,7 +18,7 @@
 | `uniforms.ts` | 写 uniform 用的换算：`strokeCode`、`strokeColor`、`adjustUniform`、`grayOf` |
 | `filter.ts` | 滤镜预览：`filterPlan`、`kindPlan`、`motionOffsets`、`FilterPass` |
 | `prefix.ts` | 视口前缀缓存（§7.2）的纯函数：`prefixCut`（检查点）、`ownerOf`、`firstChange` / `metaChanged`（`setLayers` 判断哪些条目变了） |
-| `region.ts` | 合成区域（合成纹理覆盖的显示级别矩形）的纯函数 `nextRegion`：可见矩形四周各加 25 % + 64 纹素，可见矩形还在旧区域里时不换 |
+| `region.ts` | 合成区域（合成纹理覆盖的显示级别矩形）的纯函数 `nextRegion`：可见矩形四周各加 25 % + 64 纹素，可见矩形还在旧区域里、且旧区域不超过需要的 3 倍时不换（§7.3） |
 | `shaders/*.ts`、`shaders.ts` | WGSL 程序，一个模块一个程序；`shaders.ts` 只做汇出 |
 
 ## 2. 页图集与页表
@@ -265,6 +265,14 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 **自检**：Ctrl+Alt+Shift+P（`DisplayBackend.checkPrefix`）把合成纹理在前缀矩形里的部分读回，和同一矩形、同一级别不用缓存重新合成的结果逐字节比较，打 `[prefix] {"cut","metas","level","rect","cached","pending","pixels","maxDiff","differing"}`（`pending` 为 true 表示还有没合成的脏矩形，结果不算数；滤镜预览开着时合成纹理含滤镜而对照不含，也不算数）。里程碑 370 的结果见 milestones.md。
 
 **CPU 显示**（`render/cpu`）没有改：它显示 Worker 合成好的瓦片（`CompositeLoader`），页面上没有逐层合成。
+
+### 7.3 合成区域（`#region`，里程碑 371）
+
+合成纹理 `#composite` 只覆盖显示级别上的一个矩形 `#region`：可见矩形 `#visible` 四周各加 25 % + 64 纹素（`region.ts` 的 `nextRegion`），裁到该级别的大小。余量让小的平移不必换区域；换区域时合成纹理按新尺寸重建，`#stale` 清空，整个区域标脏。
+
+以前只有可见矩形移出区域（或级别变了）才换。从适合窗口放大时级别仍是 0、可见矩形一直在旧区域里，区域就一直是整幅文档：不用前缀缓存的每一帧（`?prefix=0`、检查点以下有变化的帧、滤镜预览开着时 `rect = region`）都把整幅文档重新合成（里程碑 370 的 3840 × 2160、30 层文档放大到只看见 506 × 320 时一帧仍是 8.3 M 像素、117 ms）。现在旧区域面积超过“按当前视图算出的区域”的 `REGION_SHRINK`（3）倍时也换：放大一两步就缩到视图附近，同一缩放下的平移面积比约为 1，不会来回换。
+
+新区域四周至少还有 64 纹素，锐利双线性多取的 1 个纹素和前缀矩形（可见矩形四周 2 纹素，裁到区域，§7.2）都在里面；换区域时前缀矩形随视图变化本来就要重建，与以前平移出区域时相同。
 
 ## 8. 与 Worker 的一致性（golden）
 

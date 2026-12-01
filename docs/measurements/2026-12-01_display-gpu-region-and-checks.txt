@@ -1,0 +1,280 @@
+M371 GPU composite region: editor main b33683f vs branch m371 (b995f36), runtime build/acdev-o22 (acdev-o22-latest), Bun 1.4.5, worker 0.1.0, Apple M4 16 GB,
+pages from rsync copies; O26 ran editor sessions on the same machine. Document: 3840x2160, 30 layers (gradient + noise, last layer empty), generated with a 16:9 variant of
+tools/make-layered-psd.py (height = width * 9 / 16). Per session (bin/gpu.sh): ?perf&prefix=0 (off) or ?perf (on), open the PSD, fit view: Opacity scrub on the Layers
+panel label (120 moves, 16 ms apart); Cmd+1, Cmd+= twice (400 %, device scale 8 at DPR 2): same scrub; two wheel pans, 60-move scrub.
+Columns: [perf] gpu composite, clock=timestamp frames n / all composite frames, p50 / p95 / max ms (GPU time of the composite passes), modes, px = pixels composited.
+Phase 'fit' also contains the zoom keys (the region changes logged there).
+
+## gm-off
+  fit: n=9/18 p50=114.838 p95=115.849 max=115.849 modes={'off': 18} level=[0] px=['8294400']
+  zoom: n=9/19 p50=78.627 p95=144.883 max=144.883 modes={'off': 19} level=[0] px=['8294400']
+  pan: n=5/10 p50=72.623 p95=115.962 max=115.962 modes={'off': 10} level=[0] px=['8294400']
+  regions []
+## gm-off2
+  fit: n=8/15 p50=117.58 p95=145.487 max=145.487 modes={'off': 15} level=[0] px=['8294400']
+  zoom: n=9/16 p50=93.787 p95=146.659 max=146.659 modes={'off': 16} level=[0] px=['8294400']
+  pan: n=5/9 p50=116.42 p95=120.808 max=120.808 modes={'off': 9} level=[0] px=['8294400']
+  regions []
+## gb-off
+  fit: n=11/19 p50=114.717 p95=169.385 max=169.385 modes={'off': 19} level=[0] px=['2076576', '619488', '8294400']
+  zoom: n=89/91 p50=8.702 p95=13.231 max=29.875 modes={'off': 91} level=[0] px=['619488']
+  pan: n=43/52 p50=8.725 p95=9.531 max=13.271 modes={'off': 52} level=[0] px=['619488']
+  regions [('fit', 0, 1784, 1164), ('fit', 0, 956, 648)]
+## gb-off2
+  fit: n=10/20 p50=42.551 p95=136.309 max=136.309 modes={'off': 20} level=[0] px=['2076576', '619488', '8294400']
+  zoom: n=84/88 p50=9.244 p95=10.193 max=31.169 modes={'off': 88} level=[0] px=['619488']
+  pan: n=48/53 p50=9.065 p95=10.67 max=16 modes={'off': 53} level=[0] px=['619488']
+  regions [('fit', 0, 1784, 1164), ('fit', 0, 956, 648)]
+## gm-on
+  fit: n=80/83 p50=4.118 p95=7.234 max=145.321 modes={'build': 1, 'hit': 82} level=[0] px=['8294400']
+  zoom: n=90/92 p50=0.079 p95=0.14 max=1.799 modes={'build': 1, 'hit': 91} level=[0] px=['49840']
+  pan: n=56/56 p50=0.076 p95=0.197 max=3.505 modes={'build': 2, 'hit': 54} level=[0] px=['49840']
+  regions []
+## gb-on
+  fit: n=83/85 p50=4.386 p95=10.566 max=156.915 modes={'build': 4, 'hit': 81} level=[0] px=['194600', '49840', '768952', '8294400']
+  zoom: n=91/92 p50=0.083 p95=0.139 max=0.158 modes={'hit': 92} level=[0] px=['49840']
+  pan: n=55/55 p50=0.08 p95=0.27 max=3.815 modes={'build': 2, 'hit': 53} level=[0] px=['49840']
+  regions [('fit', 0, 1784, 1164), ('fit', 0, 956, 648)]
+
+gm-off done 14:52:51 3.36 3.51 3.71
+gb-off done 14:54:06 3.36 3.54 3.71
+gm-on done 14:55:20 2.40 3.23 3.57
+gb-on done 14:56:34 2.57 3.07 3.48
+gb-off2 done 14:57:49 2.90 3.10 3.46
+gm-off2 done 14:59:04 3.88 3.31 3.50
+
+== bin/gpu.sh
+#!/bin/sh
+# gpu.sh COPY LABEL QUERY: GPU display session (acdev-o22), open the 30-layer 3840x2160 PSD, Opacity scrub at fit and after zooming in.
+set -u
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+COPY=$1; L=$2; Q=$3
+M=/Volumes/dopame/offload/m371
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas
+O=$M/runs/$L; rm -rf "$O"; mkdir -p "$O"
+export ACDEV_CLI=/Volumes/dopame/dopame/build/acdev-o22
+CLI=$ACDEV_CLI
+cd "$M/$COPY" || exit 1
+RUST_LOG=${RUST_LOG:-acde=info} nohup "$CLI" dev --verbose --out "$O/out" > "$O/dev.log" 2>&1 &
+echo $! > "$O/dev.pid"
+S=""
+for i in $(seq 1 120); do
+  sleep 1
+  S=$(sed -n 's/.*listening on .*\/\([0-9]*\)\.sock.*/\1/p' "$O/dev.log" | head -1)
+  [ -n "$S" ] && break
+done
+echo "$S" > "$O/session"
+sleep 6
+for i in 1 2 3 4 5; do
+  sleep 4
+  "$CLI" eval --session "$S" dopame-ps "(location.search='$Q', 1)" > /dev/null
+  sleep 8
+  "$CLI" eval --session "$S" dopame-ps "location.href" | grep -q "perf" && break
+done
+sleep 4
+export ACDEV_SESSION=$S
+W="bun $T/bin/os-workloads.ts"
+key() { "$CLI" input --session "$S" dopame-ps "[{\"type\":\"keydown\",\"key\":\"Meta\"},{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"Meta\"}]" > /dev/null; }
+mark() { echo "=== $1 $(date +%T) load $(uptime | sed 's/.*averages: //')" >> "$O/marks.txt"; echo "$1 $(wc -c < "$O/dev.log")" >> "$O/offsets.txt"; }
+$W open --file "$M/psd/l30.psd" > "$O/open.txt" 2>&1
+sleep 15
+mark fit
+bun $M/bin/scrub.ts 120 >> "$O/marks.txt"
+sleep 3
+"$CLI" shot --session "$S" dopame-ps -o "$O/fit.png" > /dev/null 2>&1
+key 1; sleep 2; key =; sleep 2; key =; sleep 4
+"$CLI" eval --session "$S" dopame-ps "document.title + ' ' + [...document.querySelectorAll('*')].filter((n) => n.children.length === 0 && /^[0-9.]+ ?%$/.test(n.textContent.trim())).map((n) => n.textContent.trim()).join(',')" >> "$O/marks.txt"
+mark zoom
+bun $M/bin/scrub.ts 120 >> "$O/marks.txt"
+sleep 3
+"$CLI" shot --session "$S" dopame-ps -o "$O/zoom.png" > /dev/null 2>&1
+mark pan
+"$CLI" input --session "$S" dopame-ps '[{"type":"move","x":700,"y":500},{"type":"wheel","x":700,"y":500,"dx":0,"dy":300},{"type":"wait","ms":500},{"type":"wheel","x":700,"y":500,"dx":300,"dy":0}]' > /dev/null
+sleep 3
+bun $M/bin/scrub.ts 60 >> "$O/marks.txt"
+sleep 3
+mark end
+kill "$S" 2>/dev/null; kill "$(cat "$O/dev.pid")" 2>/dev/null
+sleep 3
+== bin/scrub.ts
+import { spawnSync } from 'node:child_process'
+
+const CLI = process.env.ACDEV_CLI!
+const S = process.env.ACDEV_SESSION!
+const steps = Number(process.argv[2] ?? '120')
+const run = (...a: string[]): string => {
+  const r = spawnSync(CLI, a, { encoding: 'utf8', maxBuffer: 64 << 20 })
+  if (r.status !== 0) throw new Error(r.stderr)
+  return r.stdout
+}
+const box = JSON.parse(
+  run('eval', '--session', S, 'dopame-ps', `(() => { const all = [...document.querySelectorAll('span,label,div')].filter((n) => n.children.length === 0 && n.textContent.trim() === 'Opacity:'); const e = all.sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0]; const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`),
+) as number[]
+const [x, y, w, h] = box as [number, number, number, number]
+const cx = Math.round(x + w / 2)
+const cy = Math.round(y + h / 2)
+const ev: unknown[] = [{ type: 'move', x: cx, y: cy }, { type: 'down', x: cx, y: cy, button: 'left' }]
+for (let i = 1; i <= steps; i++) {
+  const dx = Math.round(-60 * Math.sin((i / steps) * Math.PI))
+  ev.push({ type: 'move', x: cx + dx, y: cy }, { type: 'wait', ms: 16 })
+}
+ev.push({ type: 'up', x: cx, y: cy, button: 'left' })
+run('input', '--session', S, 'dopame-ps', JSON.stringify(ev))
+console.log(`scrub ${steps} at ${cx},${cy}`)
+
+== screenshots (bin/shots.sh below; lighthouse-4k.jpg; CPU display on the O25 stand-in, GPU display on acdev-o22), canvas-area diff after the best shift within 6 px
+sm-cpu/01-fit-cursor.png vs sb-cpu/01-fit-cursor.png shift -1,1 area 108,212,2276,1552 (2880x1616): 1453371 of 2905120 px differ, max 221, bbox 108,212-2275,1551
+sm-cpu/02-fit-selection.png vs sb-cpu/02-fit-selection.png shift -1,1 area 108,212,2276,1552 (2880x1616): 1453524 of 2905120 px differ, max 255, bbox 108,212-2275,1551
+sm-cpu/03-100.png vs sb-cpu/03-100.png shift 0,2 area 108,212,2276,1552 (2880x1616): 15014 of 2905120 px differ, max 254, bbox 108,212-2275,1551
+sm-cpu/04-66.png vs sb-cpu/04-66.png shift 0,2 area 108,212,2276,1552 (2880x1616): 17607 of 2905120 px differ, max 255, bbox 108,212-2275,1354
+sm-cpu/05-200.png vs sb-cpu/05-200.png shift 0,2 area 108,212,2276,1552 (2880x1616): 11372 of 2905120 px differ, max 228, bbox 108,212-2275,896
+sm-cpu/06-200-pan.png vs sb-cpu/06-200-pan.png shift 0,2 area 108,212,2276,1552 (2880x1616): 11408 of 2905120 px differ, max 233, bbox 108,212-2275,896
+sm-cpu/07-300.png vs sb-cpu/07-300.png shift 0,2 area 108,212,2276,1552 (2880x1616): 13171 of 2905120 px differ, max 232, bbox 108,212-2275,950
+sm-cpu/08-fit-rotated.png vs sb-cpu/08-fit-rotated.png shift -1,3 area 108,212,2276,1552 (2880x1616): 1501433 of 2905120 px differ, max 255, bbox 108,212-2275,1551
+sm-cpu/09-rotated-zoom.png vs sb-cpu/09-rotated-zoom.png shift 1,1 area 108,212,2276,1552 (2880x1616): 2344025 of 2905120 px differ, max 255, bbox 108,212-2275,1551
+sm-cpu/10-rotated-stroke.png vs sb-cpu/10-rotated-stroke.png shift 1,1 area 108,212,2276,1552 (2880x1616): 2337385 of 2905120 px differ, max 255, bbox 108,212-2275,1551
+sm-gpu/01-fit-cursor.png vs sb-gpu/01-fit-cursor.png shift -1,2 area 108,212,2276,1552 (2880x1620): 1561373 of 2905120 px differ, max 209, bbox 108,212-2275,1551
+sm-gpu/02-fit-selection.png vs sb-gpu/02-fit-selection.png shift -1,2 area 108,212,2276,1552 (2880x1620): 1561411 of 2905120 px differ, max 255, bbox 108,212-2275,1551
+sm-gpu/03-100.png vs sb-gpu/03-100.png shift 0,2 area 108,212,2276,1552 (2880x1620): 12470 of 2905120 px differ, max 255, bbox 108,212-2275,1551
+sm-gpu/04-66.png vs sb-gpu/04-66.png shift 0,2 area 108,212,2276,1552 (2880x1620): 17497 of 2905120 px differ, max 255, bbox 108,212-2275,1348
+sm-gpu/05-200.png vs sb-gpu/05-200.png shift 0,2 area 108,212,2276,1552 (2880x1620): 10900 of 2905120 px differ, max 226, bbox 108,212-2275,896
+sm-gpu/06-200-pan.png vs sb-gpu/06-200-pan.png shift 0,2 area 108,212,2276,1552 (2880x1620): 10860 of 2905120 px differ, max 226, bbox 108,212-2275,896
+sm-gpu/07-300.png vs sb-gpu/07-300.png shift 0,2 area 108,212,2276,1552 (2880x1620): 12256 of 2905120 px differ, max 214, bbox 108,212-2275,950
+sm-gpu/08-fit-rotated.png vs sb-gpu/08-fit-rotated.png shift -1,2 area 108,212,2276,1552 (2880x1620): 1518906 of 2905120 px differ, max 255, bbox 108,212-2275,1551
+sm-gpu/09-rotated-zoom.png vs sb-gpu/09-rotated-zoom.png shift -1,2 area 108,212,2276,1552 (2880x1620): 2389163 of 2905120 px differ, max 255, bbox 108,212-2275,1551
+sm-gpu/10-rotated-stroke.png vs sb-gpu/10-rotated-stroke.png shift -1,2 area 108,212,2276,1552 (2880x1620): 2382454 of 2905120 px differ, max 255, bbox 108,212-2275,1551
+geometry main/branch cpu: "{\"dpr\":2,\"rect\":[44,96,1104,690],\"cls\":[\"viewport-canvas:2208x1380\",\"transform-overlay:2208x1380\",\"transform-overlay:2208x1380\",\"ruler top:2208x32\",\"ruler left:32x1380\",\":216x96\",\":16x96\",\":64x64\"]}" / "{\"dpr\":2,\"rect\":[44,96,1104,692],\"cls\":[\":22x22\",\"viewport-canvas:2208x1384\",\"viewport-marks:0x0\",\"transform-overlay:2208x1384\",\"transform-overlay:2208x1384\",\"ruler top:2208x32\",\"ruler left:32x1384\",\":216x96\",\":16x96\",\":64x64\"]}"
+geometry main/branch gpu: "{\"dpr\":2,\"rect\":[44,96,1104,692],\"cls\":[\":22x22\",\"viewport-canvas:2208x1384\",\"transform-overlay:2208x1384\",\"transform-overlay:2208x1384\",\"ruler top:2208x32\",\"ruler left:32x1384\",\":216x96\",\":16x96\",\":64x64\"]}" / "{\"dpr\":2,\"rect\":[44,96,1104,694],\"cls\":[\":22x22\",\"viewport-canvas:2208x1388\",\"viewport-marks:0x0\",\"transform-overlay:2208x1388\",\"transform-overlay:2208x1388\",\"ruler top:2208x32\",\"ruler left:32x1388\",\":216x96\",\":16x96\",\":64x64\"]}"
+rerun of the branch CPU set (sb-dbg) with the marks canvas state after 09 / 09b (moved to 652,431) / 10:
+"[[1992,1384,\"left: 108px; top: 0px; width: 996px; height: 692px;\"]]"
+"[[1992,1384,\"left: 108px; top: 0px; width: 996px; height: 692px;\"]]"
+"[[1992,1384,\"left: 108px; top: 0px; width: 996px; height: 692px;\"]]"
+
+== parity (branch, acdev-o22, default budget)
+parity: budget default = 4096 MiB
+parity: default open    blend-modes          maxDiff 1, over1 0, 1064960 px, 167 pages streamed, 0 evicted elsewhere, prefix cached cut 26 maxDiff 0 / cached cut 25 maxDiff 0 / cached cut 26 maxDiff 0, 15.7 s
+parity: default open    special-eight-fill   maxDiff 1, over1 0, 819200 px, 69 pages streamed, 0 evicted elsewhere, prefix cached cut 8 maxDiff 0 / cached cut 7 maxDiff 0 / cached cut 8 maxDiff 0, 15.7 s
+parity: default open    blend-if             maxDiff 0, over1 0, 786432 px, 117 pages streamed, 0 evicted elsewhere, prefix cached cut 15 maxDiff 0 / cached cut 14 maxDiff 0 / cached cut 15 maxDiff 0, 15.8 s
+parity: default open    clipping             maxDiff 1, over1 0, 786432 px, 83 pages streamed, 0 evicted elsewhere, prefix cached cut 8 maxDiff 0 / cached cut 7 maxDiff 0 / cached cut 8 maxDiff 0, 15.8 s
+parity: default open    groups-nested-12     maxDiff 1, over1 0, 786432 px, 82 pages streamed, 0 evicted elsewhere, prefix uncached cut 0 maxDiff 0 / uncached cut 0 maxDiff 0 / uncached cut 0 maxDiff 0, 14.9 s
+parity: default open    masks                maxDiff 1, over1 0, 786432 px, 104 pages streamed, 0 evicted elsewhere, prefix cached cut 9 maxDiff 0 / cached cut 8 maxDiff 0 / cached cut 9 maxDiff 0, 15.6 s
+parity: default open    adjustment-layers    maxDiff 1, over1 0, 786432 px, 26 pages streamed, 0 evicted elsewhere, prefix cached cut 12 maxDiff 0 / cached cut 11 maxDiff 0 / cached cut 12 maxDiff 0, 15.4 s
+parity: default open    layer-styles         maxDiff 1, over1 0, 786432 px, 89 pages streamed, 0 evicted elsewhere, prefix cached cut 18 maxDiff 0 / cached cut 17 maxDiff 0 / cached cut 18 maxDiff 0, 14.9 s
+parity: default open    deep-16bit           maxDiff 1, over1 0, 786432 px, 39 pages streamed, 0 evicted elsewhere, prefix cached cut 3 maxDiff 0 / cached cut 2 maxDiff 0 / cached cut 3 maxDiff 0, 15.0 s
+parity: default open    large-2048           maxDiff 1, over1 0, 4194304 px, 455 pages streamed, 0 evicted elsewhere, prefix cached cut 6 maxDiff 0 / cached cut 5 maxDiff 0 / cached cut 6 maxDiff 0, 15.4 s
+parity: default revisit blend-modes          maxDiff 1, over1 0, 1064960 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 26 maxDiff 0 / cached cut 25 maxDiff 0 / cached cut 26 maxDiff 0, 15.3 s
+parity: default revisit special-eight-fill   maxDiff 1, over1 0, 819200 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 8 maxDiff 0 / cached cut 7 maxDiff 0 / cached cut 8 maxDiff 0, 14.9 s
+parity: default revisit blend-if             maxDiff 0, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 15 maxDiff 0 / cached cut 14 maxDiff 0 / cached cut 15 maxDiff 0, 14.9 s
+parity: default revisit clipping             maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 8 maxDiff 0 / cached cut 7 maxDiff 0 / cached cut 8 maxDiff 0, 15.1 s
+parity: default revisit groups-nested-12     maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, prefix uncached cut 0 maxDiff 0 / uncached cut 0 maxDiff 0 / uncached cut 0 maxDiff 0, 14.6 s
+parity: default revisit masks                maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 9 maxDiff 0 / cached cut 8 maxDiff 0 / cached cut 9 maxDiff 0, 14.7 s
+parity: default revisit adjustment-layers    maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 12 maxDiff 0 / cached cut 11 maxDiff 0 / cached cut 12 maxDiff 0, 15.1 s
+parity: default revisit layer-styles         maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 18 maxDiff 0 / cached cut 17 maxDiff 0 / cached cut 18 maxDiff 0, 15.5 s
+parity: default revisit deep-16bit           maxDiff 1, over1 0, 786432 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 3 maxDiff 0 / cached cut 2 maxDiff 0 / cached cut 3 maxDiff 0, 15.6 s
+parity: default revisit large-2048           maxDiff 1, over1 0, 4194304 px, 0 pages streamed, 0 evicted elsewhere, prefix cached cut 6 maxDiff 0 / cached cut 5 maxDiff 0 / cached cut 6 maxDiff 0, 15.3 s
+parity: PASS 20 runs (10 cases x 1 budgets x open/revisit), maxDiff <= 1; prefix cache 60 checks (54 cached) maxDiff 0; results in /Volumes/dopame/offload/m371/runs/parity/res
+
+== prefix self-checks on the 30-layer document at fit, 400 %, 400 % panned, 800 %, 100 % (bin/zoomcheck.sh)
+[prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":0,"y":0,"w":3840,"h":2160},"cached":true,"pending":false,"pixels":8294400,"maxDiff":0,"differing":0}
+[prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":1780,"y":991,"w":280,"h":178},"cached":true,"pending":false,"pixels":49840,"maxDiff":0,"differing":0}
+[prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":2005,"y":1141,"w":280,"h":178},"cached":true,"pending":false,"pixels":49840,"maxDiff":0,"differing":0}
+[prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":2074,"y":1184,"w":142,"h":92},"cached":true,"pending":false,"pixels":13064,"maxDiff":0,"differing":0}
+[prefix] {"cut":29,"metas":30,"level":0,"rect":{"x":1591,"y":882,"w":1108,"h":696},"cached":true,"pending":false,"pixels":771168,"maxDiff":0,"differing":0}
+
+== bin/shots.sh
+#!/bin/sh
+# shots.sh COPY LABEL MODE(cpu|gpu): screenshots of the 4K photo at several zooms / pans / rotations with brush cursor and selection.
+set -u
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+COPY=$1; L=$2; MODE=$3
+M=/Volumes/dopame/offload/m371
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas
+O=$M/runs/$L; rm -rf "$O"; mkdir -p "$O"
+if [ "$MODE" = cpu ]; then
+  export ACDEV_RUNTIME=/Volumes/dopame/dopame/build/bin/acdev-next-o25-2cd151a-8bc7a3b ACDEV_CLI=$T/bin/acdev ACDE_RENDER=cpu
+  Q='?cpu'
+else
+  export ACDEV_CLI=/Volumes/dopame/dopame/build/acdev-o22
+  Q='?gpu'
+fi
+CLI=$ACDEV_CLI
+cd "$M/$COPY" || exit 1
+RUST_LOG=${RUST_LOG:-acde=info} nohup "$CLI" dev --verbose --out "$O/out" > "$O/dev.log" 2>&1 &
+echo $! > "$O/dev.pid"
+S=""
+for i in $(seq 1 120); do
+  sleep 1
+  S=$(sed -n 's/.*listening on .*\/\([0-9]*\)\.sock.*/\1/p' "$O/dev.log" | head -1)
+  [ -n "$S" ] && break
+done
+echo "$S" > "$O/session"
+sleep 6
+for i in 1 2 3 4 5; do
+  sleep 4
+  "$CLI" eval --session "$S" dopame-ps "(location.search='$Q', 1)" > /dev/null
+  sleep 8
+  "$CLI" eval --session "$S" dopame-ps "location.href" | grep -q "$MODE" && break
+done
+sleep 4
+export ACDEV_SESSION=$S
+W="bun $T/bin/os-workloads.ts"
+inp() { "$CLI" input --session "$S" dopame-ps "$1" > /dev/null; }
+key() { inp "[{\"type\":\"keydown\",\"key\":\"Meta\"},{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"Meta\"}]"; }
+tool() { inp "[{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"}]"; }
+shot() { sleep 5; inp '[{"type":"move","x":640,"y":420}]'; sleep 3; "$CLI" shot --session "$S" dopame-ps -o "$O/$1.png" > /dev/null 2>&1; echo "$1" >> "$O/shots.txt"; }
+$W open --file "$T/img/lighthouse-4k.jpg" > "$O/open.txt" 2>&1
+sleep 12
+"$CLI" eval --session "$S" dopame-ps "(() => { const r = document.querySelector('.viewport-canvas').getBoundingClientRect(); return JSON.stringify({ dpr: devicePixelRatio, rect: [r.x, r.y, r.width, r.height], cls: [...document.querySelectorAll('canvas')].map((c) => c.className + ':' + c.width + 'x' + c.height) }) })()" > "$O/geometry.json"
+tool b
+shot 01-fit-cursor
+tool m
+inp '[{"type":"move","x":500,"y":300},{"type":"down","x":500,"y":300,"button":"left"},{"type":"move","x":600,"y":360},{"type":"move","x":760,"y":520},{"type":"up","x":760,"y":520,"button":"left"}]'
+tool b
+shot 02-fit-selection
+key 1
+shot 03-100
+key -
+shot 04-66
+key =; key =
+shot 05-200
+inp '[{"type":"move","x":640,"y":420},{"type":"wheel","x":640,"y":420,"dx":0,"dy":173},{"type":"wait","ms":300},{"type":"wheel","x":640,"y":420,"dx":-91,"dy":0}]'
+shot 06-200-pan
+key =
+shot 07-300
+key 0
+tool r
+inp '[{"type":"move","x":900,"y":300},{"type":"down","x":900,"y":300,"button":"left"},{"type":"move","x":880,"y":340},{"type":"move","x":860,"y":380},{"type":"up","x":860,"y":380,"button":"left"}]'
+tool b
+shot 08-fit-rotated
+key =; key =
+shot 09-rotated-zoom
+tool b
+inp '[{"type":"move","x":550,"y":400},{"type":"down","x":550,"y":400,"button":"left"},{"type":"move","x":600,"y":430},{"type":"move","x":650,"y":420},{"type":"move","x":700,"y":470},{"type":"up","x":700,"y":470,"button":"left"}]'
+sleep 4
+shot 10-rotated-stroke
+kill "$S" 2>/dev/null; kill "$(cat "$O/dev.pid")" 2>/dev/null
+sleep 3
+cat "$O/shots.txt" | wc -l
+== bin/zoomcheck.sh
+#!/bin/sh
+# zoomcheck.sh SESSION OUT: prefix self-checks on the 30-layer doc at zoomed-in views (GPU display).
+. /Users/guzhengcheng/work_space/dopame/build/tools/env.sh
+S=$1; O=$2
+export ACDEV_CLI=/Volumes/dopame/dopame/build/acdev-o22 ACDEV_SESSION=$S
+CLI=$ACDEV_CLI
+T=/Users/guzhengcheng/work_space/dopame/os/topics/o25-cpu-canvas
+M=/Volumes/dopame/offload/m371
+inp() { "$CLI" input --session "$S" dopame-ps "$1" > /dev/null; }
+key() { inp "[{\"type\":\"keydown\",\"key\":\"Meta\"},{\"type\":\"keydown\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"$1\"},{\"type\":\"keyup\",\"key\":\"Meta\"}]"; }
+check() { sleep 3; inp '[{"type":"keydown","key":"Control"},{"type":"keydown","key":"Alt"},{"type":"keydown","key":"Shift"},{"type":"keydown","key":"p"},{"type":"keyup","key":"p"},{"type":"keyup","key":"Shift"},{"type":"keyup","key":"Alt"},{"type":"keyup","key":"Control"}]'; sleep 4; echo "step $1 $(wc -c < $M/runs/parity/dev.log)" >> $O; }
+bun $T/bin/os-workloads.ts open --file $M/psd/l30.psd > /dev/null 2>&1
+sleep 15
+bun $M/bin/scrub.ts 30 > /dev/null; check fit
+key 1; sleep 2; key =; sleep 2; key =; sleep 3
+bun $M/bin/scrub.ts 30 > /dev/null; check z400
+inp '[{"type":"move","x":700,"y":500},{"type":"wheel","x":700,"y":500,"dx":0,"dy":600},{"type":"wait","ms":400},{"type":"wheel","x":700,"y":500,"dx":900,"dy":0}]'; sleep 3
+bun $M/bin/scrub.ts 30 > /dev/null; check z400pan
+key =; sleep 3
+bun $M/bin/scrub.ts 30 > /dev/null; check z800
+key -; sleep 2; key -; sleep 2; key -; sleep 3
+bun $M/bin/scrub.ts 30 > /dev/null; check z100
