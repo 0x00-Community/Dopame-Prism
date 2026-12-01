@@ -84,6 +84,9 @@
 - `FloatMove.inverse`：选中像素自由变换时的逆矩阵 `[a, b, c, d, e, f]`（此时 `dx`、`dy` 不用）。
 - `ViewState.selectionInverse`：Select ▸ Transform Selection 时蚂蚁线经这个逆矩阵绘制。
 - `ViewState.flip`：View ▸ Flip Horizontal（里程碑 368）。
+- `setProofLut(lut, warn)`、`displaySpace`：CMYK 软校样（里程碑 378）。`lut` 是 Worker 的 `proof.lut` 转成的 `Float32Array`（`model/proofLut.ts` `lutFromWire`，每格点 RGBA，A = 色域外标志），`warn` 是 Gamut Warning。`setProof('cmyk')` 且有 LUT 时显示校样颜色；只有 `warn` 时只把色域外像素画灰。`displaySpace` 是这个文档画布的输出空间（GPU 可能是 `display-p3`，CPU 总是 `srgb`），LUT 按它生成。
+
+**校样的数据流**（`actions/proof.ts`）：`App` 的 effect 在 Proof Setup、⌘Y、⇧⌘Y、文档列表变化时调 `syncProof`：需要 LUT 时按（配置文件路径、意图、BPC、模拟、显示空间、文档配置文件哈希）为每个文档取一次 `DocumentSession.proofLut`（`WeakMap` 缓存最后一个键，过期的回复被丢掉），再交给显示后端。配置文件列表（`proof.profiles`）在第一次需要时取一次，`workingCmyk` 是 Worker 选的 Working CMYK。GPU 后端把 LUT 写进存储缓冲、在显示 pass 里采样（[gpu.md](gpu.md) §3）；CPU 后端在校样开着时用 `composite.read` 不带 `to_srgb` 读文档值，载入瓦片时用 `proofPixels` 套 LUT（只开 Gamut Warning 时多读一次 `to_srgb` 的瓦片作为显示颜色），所以每帧没有额外开销，切换时整幅重读。文档配置文件被 Assign / Convert 改掉后，LUT 要等下一次 `syncProof`（切换任一校样开关或文档列表变化）才重取。
 
 ### 3.1 视图坐标（`model/viewXf.ts`）
 

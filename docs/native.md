@@ -4,7 +4,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 
 - 进程模型：Backend 拉起 `editor-worker --data-dir <dir>`，stdin/stdout 走 DPF1 帧，stderr 只写日志。stdin 到 EOF 后答完已读到的请求、关闭 journal，退出码 0（ARCH ADR-005）。
 - 构建：`tools/build-native.sh`（CMake ≥ 3.20 + Ninja，Release `-O2`，`-Wall -Wextra -Werror -ffp-contract=off`）→ `native/build/` → 跑 ctest → 复制到 `public/bin/<os>-<arch>/editor-worker`（755；macOS 上是 `darwin-arm64`，Linux 上是 `linux-arm64` / `linux-x64`）。`SANITIZE=1` 时改为 ASan + UBSan 构建到 `native/build-asan/`，只跑测试不复制（§11）。编译器：Apple clang、GCC ≥ 14、clang ≥ 20（clang 19 及更早在配置时就报错，原因见 §6.80）。Linux 上的依赖包与各平台验证见 §6.80。
-- 依赖：`native/third_party/`（nlohmann/json 3.11.3、stb_image 2.30、stb_image_write 1.16，均未修改）+ 系统 zlib（macOS SDK 自带的 `libz.tbd`，见 §6.4）。找不到 zlib 时 PNG 导出自动退回 stb_image_write。
+- 依赖：`native/third_party/`（nlohmann/json 3.11.3、stb_image 2.30、stb_image_write 1.16、Little CMS 2.16（`lcms2/`，§6.84），均未修改）+ 系统 zlib（macOS SDK 自带的 `libz.tbd`，见 §6.4）。找不到 zlib 时 PNG 导出自动退回 stb_image_write。
 
 ## 1. 模块地图
 
@@ -848,6 +848,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - `same_color`：哈希相同，或 colorant 差 ≤ 2e-4 且 65 个采样点的线性值差 ≤ 5e-4（Apple / HP 的 sRGB 与内置的判为相同）。`is_srgb(nullptr)` 为真（未标记按 sRGB 显示）。
 - `ColorTransform`：输入每通道 256 项线性值（float），矩阵 `inv(dst.to_pcs) · src.to_pcs`，输出用 255 个阈值 `dst.linear((k + 0.5) / 255)` 二分查找，等于在编码域四舍五入、对任何单调曲线都精确；NaN → 0；alpha 为 0 的像素不变。8 位往返误差是物理的：sRGB (0,240,0) → P3 → sRGB 最多差 8（近 0 处 sRGB 斜率 12.92 放大 P3 一级的量化），所以测试对双精度参考比较而不是比往返。
 - `convert_raster`：按瓦片指针去重，每个不同的瓦片只转换一次，原来共享的位置仍共享同一个新瓦片（8K 白底不会变成 1024 份）；瓦片 alpha 不变，所以 bounds 不变。
+- 软校样（CMYK、LUT 型配置文件、四种意图、BPC）走 lcms2，见 §6.84；文档本身仍只接受矩阵 / TRC 配置文件。
 - 日志：`profile_record` 把 ICC 字节写成十六进制（install、checkpoint 记录总写，step 记录在配置文件改变时写）；恢复时最后一个 `profile` 键生效，带快照的记录先清空它。
 
 ### 6.43 PSD 描述符、调整 / 填充图层与样式（`psd_descriptor.cpp`、`psd_layers.cpp`）
@@ -1726,6 +1727,17 @@ GPU：印章着色器累积 m 到描边缓冲 → composite.strokeAt / bake 读 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。
 - **形状图层**（§5.13）：矩形、圆角矩形或椭圆（文档像素），单色填充；圆角半径钳制到短边的一半；像素是填充色、抗锯齿覆盖率作为 alpha（矩形对齐整像素，同 Photoshop 的缺省）。
 - **合成条目**（`composite.hpp`）：`Layer` 合成一个栅格；`Begin` / `End` 括起一个组；`Adjust` 对到此为止合成的全部内容应用调整图层；`atop` 标记剪贴图层的条目。
+
+### 6.84 CMYK 软校样 LUT（`proof_lut.cpp`、`kernel_proof.cpp`，里程碑 378）
+
+- **lcms2**：Little CMS 2.16 原样放在 `native/third_party/lcms2`（MIT，`LICENSE` 在同一目录，NOTICE 有记录），CMake 目标 `editor_lcms2`（C99，`-w`，所以 `-Werror` 不作用于它），只由 `editor_base` 私有链接；头文件只在 `proof_lut.cpp` 里出现，其余代码看不到 lcms 类型。macOS 与 Linux（GCC）都只是普通 C，无额外依赖。矩阵 / TRC 的 RGB 转换（§6.42）仍是我们自己的精确路径，lcms2 只用于校样。
+- **链**：`build_proof_lut` 每次调用建一个 lcms 上下文（闹钟码是上下文级的，所以不同请求互不影响），打开文档、校样、显示三个配置文件，用 `cmsCreateExtendedTransform` 建 4 个配置文件的链（意图与 BPC 见 protocol §3.3.1），再建一条带 `cmsFLAGS_GAMUTCHECK` 的同样的链，在 `size³` 个格点（输入 `round(i · 65535 / (size − 1))`，r 变化最快）上各跑一遍。色域标志 = 色域链返回闹钟码 `(0x0101, 0xFEFE, 0x0303)` 而普通链没有返回它。
+- **耗时**（Apple M4，负载 8–24，Generic CMYK）：建普通链 0.6 ms，建色域链 222 ms（lcms 的色域检查要在建链时采样一个往返 ΔE 的 CLUT，这是主要开销），跑 33³ 两条链各约 20 ms；`proof.lut` 17³ 约 330 ms、33³ 约 360 ms、65³ 约 640 ms（加上扫描配置文件目录约 18 ms）。色域标志只取决于链的前两段，所以 `proof.lut` 按（文档配置文件哈希、校样配置文件路径、意图、BPC、边长）把每个格点的闹钟位缓存起来（最近 8 组，进程内，加锁），只换模拟纸色 / 黑墨或显示空间时不再建色域链（回复里 `gamut_cached: true`）。
+- **精度**（`test_proof.cpp`，sRGB 文档与显示，相对比色 + BPC，52³ 个 8 位样本与不优化的 lcms2 直接变换比，8 位显示码值）：Generic CMYK 17³ 最大 15、平均 0.328；33³ 最大 8、平均 0.108（差 > 1 的分量 1198 / 421824）；65³ 最大 5、平均 0.034；感知意图 33³ 最大 9、平均 0.110。大误差都在色域边界附近（裁剪的折点落在格点之间）。色域标志与逐样本检查不一致的比例 33³ 2.4 %、65³ 1.3 %（都在边界上）。合成近似配置 33³ 最大 4、平均 0.098。页面默认 33³。
+- **对照 ColorSync**（`tools/proof-check.ts`，1200 × 600 的色相扫描 + 照片，`sips` 把原图转到 Generic CMYK 再转回 sRGB，ColorSync 用它的默认意图）：与 33³ LUT 的结果整幅平均差 1.09、最大 15、> 3 的分量 8.1 %；未校样的原图与 ColorSync 往返的平均差 15.6，所以两个 CMM 的校样结果基本一致，差别在色域外颜色的映射方式。
+- **合成近似配置**（`synthetic_cmyk_profile`，“Dopame Synthetic CMYK”）：没有系统 CMYK 配置文件时（Linux 容器、Dopame OS）的后备，也是测试不依赖系统文件的基础。v2 输出类、PCS Lab：AToB0 是 11⁴ 的 CLUT，模型为每种墨在线性 sRGB 上的透射率 `(1 − 0.9 · ink)·(1 − 0.88 · k)`，再乘一个“不纯墨”混合矩阵（对角 0.8–0.82），纸白 (0.95, 0.94, 0.88)（`wtpt`，模拟纸色用）；BToA0 是 33³ 的解析逆（混合矩阵求逆、100 % GCR、截到可达范围），所以饱和原色在色域外。它不是任何真实印刷条件，界面上标为 “built-in approximation”。
+- **安全**：`proof.lut` 只接受 `proof.profiles` 扫出来的路径（或内置名字），不会按任意路径读文件；单个文件上限 64 MiB。
+- **C++ 参考**：`sample_proof_lut` 是显示着色器 `proofLut` 的参考（四面体插值，输入夹到 [0, 1]），测试用它对 lcms2；页面的 `model/proofLut.ts` 是同一公式（GPU 与 CPU 显示截图差 ≤ 1，见 milestones 里程碑 378）。
 
 ## 7. 测量
 

@@ -77,6 +77,10 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 显示管线 binding 4 是 `ColorXf`（4160 字节，`model/colorProfile.ts` `displayTransformData`）：三行 `vec4` 为文档线性 RGB → 线性 sRGB 的矩阵，`on: vec4<u32>`（x = 1 时启用），`lut: array<vec4<f32>, 256>` 为每个编码值的三通道线性值。`toDisplay()` 在片元着色器里先插值查表、乘矩阵、再做 sRGB 编码，然后才与棋盘格混合；sRGB 文档 `on = 0`，结果与之前逐位相同。`DisplayBackend.setColor` 只在配置文件哈希变化时重写它。合成纹理与 golden 都还是文档值，显示转换由截图取样对比 Worker 的 `composite.read to_srgb` 核对（milestones 里程碑 92）。
 
 
+
+校样块（`ColorXf` 的 `p0`..`p2` / `pm`，`PROOF_BYTES` = 64，`model/colorProfile.ts` `proofData`）：`pm.x` 是模式（1 色盲矩阵，2 Mac 伽马，3 CMYK LUT），`pm.y` 是 LUT 边长（0 = 没有 LUT），`pm.z` = 1 时 Gamut Warning。LUT（里程碑 378）在 binding 5 的存储缓冲 `proofNodes: array<vec4<f32>>` 里（`DocGpu.setProofLut` 按需建，33³ 时 575 KB；没有 LUT 时绑 `GpuEngine.emptyStorage`，16 字节）。`toDisplay` 在 `pm.y ≠ 0` 时先对**文档编码值**（合成纹理的值，未经 `ColorXf` 矩阵）做四面体插值 `proofLut`：按 `fx, fy, fz` 的大小顺序选六个四面体之一，沿 `000 → … → 111` 的路径 `p0 + (p1 − p0)·w1 + (p2 − p1)·w2 + (p3 − p2)·w3`（`lutPath`）；`pm.z ≠ 0` 且插值后的标志 ≥ 0.5 时返回灰 128/255，否则 `pm.x = 3` 时返回 LUT 的显示值（LUT 已含文档 → 显示的转换，所以跳过矩阵），只开警告时走原来的路径。C++ 参考是 `native/src/base/proof_lut.cpp` `sample_proof_lut`，页面参考是 `model/proofLut.ts` `sampleProofLut` / `proofPixels`（CPU 显示用的就是它），三者是同一公式。校样只在显示 pass 里，合成纹理、§7.2 的前缀缓存和 §7.3 的合成区域都不受影响；校样关时每个片元只多一次 uniform 分支。
+
+`?perf` 下显示 pass 也带时间戳（`DisplayTimer`，里程碑 378）：每帧打 `[perf] {"kind":"gpu","name":"display","ms":…,"w","h","proof","mode","warn","clock":"timestamp"}`，`proof` 是 LUT 边长；上一帧的读回没完成时这一帧不计。偶尔出现负值或很大的值（时间戳跨了 GPU 的计时重置），统计时去掉 ≤ 0 和 > 50 ms 的样本。
 `layout.ts` 的 `UniformLayout(name, fields)` 是 uniform 结构的唯一定义：按 WGSL 的对齐规则算偏移（标量 4 字节对齐，`vec2` 8，`vec4` 16，结构大小向上取到 16 的倍数），生成 WGSL `struct` 文本（`.wgsl`，拼进着色器），并给 JS 一个按字段名写的 `UniformWriter`（值的个数不对会抛错）。用它定义的结构：
 
 - `COMPOSITE_PARAMS`（WGSL `Params`，合成程序）：`origin` / `size` 是这次合成的脏矩形，`canvas`，`count` 与 `activeIndex`（当前图层在 `metas` 里的下标），笔迹的 `tool`（第 4 节的模式码；画蒙版时为 1）、`strokeOpacity`、`color`，选区 `selOn` / `selRect`，调整预览 `adjKind` / `adjA` / `adjB`，移动像素的 `floatOn` / `floatD`，选中像素自由变换的 `floatM`（2×2）/ `floatT`（平移，逆矩阵），滤镜覆盖 `filterOn` / `filterO`，`region` / `level`（合成纹理的原点与显示级别），仿制的 `cloneD`（偏移）/ `cloneSlot` / `cloneOwn`，前缀缓存（§7.2）的 `start`（从第几个条目开始；> 0 时累加器从 binding 18 的前缀纹理读）/ `prefixO`（前缀纹理的原点，显示级别坐标）；`count` 是循环的终点（前缀 pass 时是检查点）。
@@ -178,7 +182,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 | `MASK_BAKE`（`maskBake.ts`） | `vs` / `fs` | 笔画结束时把笔迹写进蒙版页（渲染管线，目标 `r8unorm`，乘选区） |
 | `DOWNSAMPLE`（`downsample.ts`） | `main` | 从 0 级降采样到 1–4 级（上传或 bake 之后） |
 | `filterShader(format)`（`filter.ts`） | `load`、`convolve`、`box`、`extreme`、`finish` | 滤镜预览（第 6 节）。`extreme`：Minimum / Maximum 沿一个轴的滑动极值；第一遍读已加载的预乘图层、在直通颜色上算，透明样本取中性值（min 为 2，max 为 −1），第二遍读第一遍的结果 |
-| `DISPLAY`（`display.ts`） | `vs` / `fs` | 视图变换、棋盘格、蚂蚁线（Transform Selection 时经逆矩阵）、笔刷光标轮廓（椭圆距离除以梯度，线宽均匀） |
+| `DISPLAY`（`display.ts`） | `vs` / `fs` | 视图变换、棋盘格、蚂蚁线（Transform Selection 时经逆矩阵）、笔刷光标轮廓（椭圆距离除以梯度，线宽均匀）、校样与色域警告（`proofLut`，§3） |
 
 `finish` 的各分支与 Worker 函数的对应：
 
@@ -291,6 +295,8 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 - **相同的公式与常量。** 上面第 5、7 节列出的对应函数（`hue_saturation`、`selective_color`、`adjust_span`、`end_group`、`gradient_position`、`emboss_offset`、`clouds_value` 等）；Color Balance 的表由 `colorBalanceTable` 按 Worker 的方法构造；画笔光标与选项栏的笔尖预览按 Worker 画一个印点的方式生成。
 - **哪些可以被 golden 检查到。** 多数滤镜预览只在 0 级（100% 显示）精确：Mosaic 在格子 ≤ 16 px、Median / Dust & Scratches 在半径 ≤ 5 时于 0 级计算，因此这个范围内的预览受 golden 检查；更大时在更粗的级别上近似。Box / Motion Blur、Blur / Sharpen 工具的预览在缩小显示时是显示像素上的近似。选中像素的自由变换预览是双线性，提交是双三次，两者本来就不同。
 - **以 Worker 为准。** Healing、Spot Healing、Smudge 的预览只是示意（仿制 / 深色笔画 / GPU 涂抹），提交时总是由 Worker 的像素替换（`commitStroke` 不走本地 bake）。
+
+校样（里程碑 378）不在 `GoldenDiff` 里（它比的是文档值的合成，校样只改显示）。它的核对：C++ 测试 `test_proof.cpp` 把 LUT 采样与 lcms2 直接变换比（52³ 个 8 位样本）；页面的 `proofLut.test.ts`；运行中的编辑器里 GPU 与 `?cpu` 两个显示后端在 100 % 下截图逐像素比（结果见 milestones 里程碑 378）。
 
 ### 8.1 自动对拍（`e2e/parity.ts`，里程碑 355）
 
