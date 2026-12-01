@@ -195,25 +195,31 @@ void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {
   }
   const Json &spec = require_field(args, "style");
   LayerStyle style = parse_style(spec);
-  PatternOverlay &po = style.pattern_overlay;
+  auto attach = [&](PatternOverlay &po, const Json *pat, const PatternOverlay *old, bool needed, const char *label) {
+    if (pat && has_field(*pat, "binary_index")) {
+      const BinarySlice &slice = request_binary(c, *pat);
+      const std::size_t stride = static_cast<std::size_t>(po.w) * 4;
+      if (po.w <= 0 || po.h <= 0 || slice.size != stride * static_cast<std::size_t>(po.h)) {
+        fail(StatusCode::InvalidArgument, "the pattern binary must hold w * h * 4 bytes");
+      }
+      auto pattern = std::make_shared<Raster>(po.w, po.h);
+      write_pixels(*pattern, 0, 0, slice.data, po.w, po.h, stride, c.pool);
+      po.pattern = std::move(pattern);
+    } else if (po.w > 0 && po.h > 0) {
+      if (old && old->pattern && old->pattern_id == po.pattern_id && old->w == po.w && old->h == po.h) {
+        po.pattern = old->pattern;
+      } else if (needed) {
+        fail(StatusCode::InvalidArgument, std::string(label) + ".binary_index: a new pattern needs its pixels");
+      }
+    }
+  };
   const Json *pat = spec.is_object() && has_field(spec, "pattern_overlay") ? &spec["pattern_overlay"] : nullptr;
-  if (pat && has_field(*pat, "binary_index")) {
-    const BinarySlice &slice = request_binary(c, *pat);
-    const std::size_t stride = static_cast<std::size_t>(po.w) * 4;
-    if (po.w <= 0 || po.h <= 0 || slice.size != stride * static_cast<std::size_t>(po.h)) {
-      fail(StatusCode::InvalidArgument, "the pattern binary must hold w * h * 4 bytes");
-    }
-    auto pattern = std::make_shared<Raster>(po.w, po.h);
-    write_pixels(*pattern, 0, 0, slice.data, po.w, po.h, stride, c.pool);
-    po.pattern = std::move(pattern);
-  } else if (po.w > 0 && po.h > 0) {
-    const PatternOverlay *old = layer.style ? &layer.style->pattern_overlay : nullptr;
-    if (old && old->pattern && old->pattern_id == po.pattern_id && old->w == po.w && old->h == po.h) {
-      po.pattern = old->pattern;
-    } else if (po.enabled) {
-      fail(StatusCode::InvalidArgument, "pattern_overlay.binary_index: a new pattern needs its pixels");
-    }
-  }
+  attach(style.pattern_overlay, pat, layer.style ? &layer.style->pattern_overlay : nullptr, style.pattern_overlay.enabled,
+         "pattern_overlay");
+  const Json *stroke = spec.is_object() && has_field(spec, "stroke") && spec["stroke"].is_object() ? &spec["stroke"] : nullptr;
+  const Json *spat = stroke && has_field(*stroke, "pattern") ? &(*stroke)["pattern"] : nullptr;
+  attach(style.stroke.pattern, spat, layer.style ? &layer.style->stroke.pattern : nullptr,
+         style.stroke.enabled && style.stroke.fill == StrokeFill::Pattern, "stroke.pattern");
   layer.style = std::move(style);
   ++layer.style_version;
 }

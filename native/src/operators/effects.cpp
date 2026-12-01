@@ -241,6 +241,25 @@ Raster gradient_raster(const std::vector<float> &cov, const IRect &at, int width
   return out;
 }
 
+Raster pattern_raster(const std::vector<float> &cov, const IRect &at, int width, int height, const PatternOverlay &p,
+                      ThreadPool &pool) {
+  const Raster sized(width, height);
+  const int tx0 = at.x / kTileSize;
+  const int ty0 = at.y / kTileSize;
+  const IRect range = intersect(IRect{tx0, ty0, (at.right() - 1) / kTileSize - tx0 + 1, (at.bottom() - 1) / kTileSize - ty0 + 1},
+                                IRect{0, 0, sized.tiles_x(), sized.tiles_y()});
+  const Raster tiled = render_pattern(*p.pattern, p.scale, width, height, range, pool);
+  std::vector<std::uint8_t> rgba(cov.size() * 4, 0);
+  read_pixels(tiled, at, rgba.data(), static_cast<std::size_t>(at.w) * 4, pool);
+  each(pool, cov.size(), 65536, [&](std::size_t i) {
+    std::uint8_t *o = rgba.data() + i * 4;
+    o[3] = quantize8(cov[i] * unorm8(o[3]));
+  });
+  Raster out(width, height);
+  write_pixels(out, at.x, at.y, rgba.data(), at.w, at.h, static_cast<std::size_t>(at.w) * 4, pool);
+  return out;
+}
+
 void shape_coverage(std::vector<float> &cov, const IRect &at, const Contour &contour, bool anti_aliased, double noise,
                     unsigned salt, ThreadPool &pool) {
   const ContourTable table = contour_table(contour, anti_aliased);
@@ -686,8 +705,9 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
       cov[i] = c;
     });
     if (want & kStroke) {
-      fx->stroke = s.fill == StrokeFill::Gradient
-                       ? gradient_raster(cov, r, width, height, s.gradient, pixels.bounds(), pool)
+      fx->stroke = s.fill == StrokeFill::Gradient ? gradient_raster(cov, r, width, height, s.gradient, pixels.bounds(), pool)
+                   : s.fill == StrokeFill::Pattern && s.pattern.pattern
+                       ? pattern_raster(cov, r, width, height, s.pattern, pool)
                        : coverage_raster(cov, r, width, height, s.color, pool);
       fx->has_stroke = true;
     }

@@ -46,5 +46,6 @@ const std::vector<const char *> *op_arg_keys(const std::string &op);
 const std::vector<std::string> &incomplete_arg_ops();
 bool is_binary_op(const std::string &name);
 bool op_takes_binary(const Json &op);
+std::size_t op_binary_slots(const Json &op);
 
 }

@@ -1188,6 +1188,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       if (!style_kept) {
         const std::vector<PsdBlock> fx = style_to_psd(*layer.style, layer.fx_hidden);
         o.blocks.insert(o.blocks.end(), fx.begin(), fx.end());
+        if (layer.style->stroke.enabled && layer.style->stroke.fill == StrokeFill::Pattern) {
+          report.degraded("pattern stroke of " + quoted(layer.name) + " saved as a colour stroke");
+        }
       }
       ++styled_layers;
     }

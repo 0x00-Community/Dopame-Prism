@@ -7,7 +7,7 @@ import { BLEND_IF_CHANNELS, dragHandle, formatRange, rangeOf, withRange, type Bl
 import { ownsPixels } from '../../model/layerTree.ts'
 import { GradientField } from '../widgets/gradientField.tsx'
 import { ContourPicker } from '../widgets/contourPicker.tsx'
-import { patternThumb } from '../../model/patterns.ts'
+import { patternThumb, type Pattern } from '../../model/patterns.ts'
 import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../widgets/widgets.tsx'
 import { DialogFrame } from './frame.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'
@@ -43,6 +43,19 @@ const GRADIENT_STYLE_OPTIONS: ReadonlyArray<{ id: GradientStyleName; label: stri
   { id: 'reflected', label: 'Reflected' },
   { id: 'diamond', label: 'Diamond' },
 ]
+
+function PatternPicker({ selected, onPick }: { selected: string | undefined; onPick: (p: Pattern) => void }) {
+  const patterns = useApp((s) => s.patterns)
+  return (
+    <span className="pattern-picker">
+      {patterns.map((p) => (
+        <span key={p.id} className={p.id === selected ? 'pattern-swatch selected' : 'pattern-swatch'} title={`${p.name} (${p.w} × ${p.h})`} onPointerUp={() => onPick(p)}>
+          <ImageCanvas width={32} height={32} data={patternThumb(p, 32)} />
+        </span>
+      ))}
+    </span>
+  )
+}
 
 function GradientFields({ value, onChange }: { value: StyleGradient; onChange: (patch: Partial<StyleGradient>) => void }) {
   return (
@@ -181,7 +194,6 @@ export function LayerStyleDialog() {
   const doc = useDoc()
   const layer = doc?.activeLayer
   const page = useApp((s) => s.stylePage)
-  const patterns = useApp((s) => s.patterns)
   const keep = useDialogValues()
   const [style, setStyle] = keep<LayerStyleSpec>(() => {
     const s = styleOf(layer)
@@ -342,20 +354,39 @@ export function LayerStyleDialog() {
             <Mode value={s.stroke.mode} onChange={(mode) => set('stroke', { mode })} />
             <Percent label="Opacity:" value={s.stroke.opacity} onChange={(opacity) => set('stroke', { opacity })} />
             <Field label="Fill Type:">
-              <Dropdown<'color' | 'gradient'>
+              <Dropdown<'color' | 'gradient' | 'pattern'>
                 value={s.stroke.fill_type ?? 'color'}
                 options={[
                   { id: 'color', label: 'Color' },
                   { id: 'gradient', label: 'Gradient' },
+                  { id: 'pattern', label: 'Pattern' },
                 ]}
                 width={150}
-                onChange={(fill_type) => set('stroke', { fill_type })}
+                onChange={(fill_type) => {
+                  const first = store.state.patterns[0]
+                  const needs = fill_type === 'pattern' && !s.stroke.pattern?.w && first
+                  set('stroke', { fill_type, ...(needs ? { pattern: { pattern_id: first.id, w: first.w, h: first.h, scale: s.stroke.pattern?.scale ?? 100 } } : {}) })
+                }}
               />
             </Field>
             {(s.stroke.fill_type ?? 'color') === 'color' ? (
               <Field label="Color:">
                 <ColorField value={s.stroke.color} onChange={(color) => set('stroke', { color })} />
               </Field>
+            ) : s.stroke.fill_type === 'pattern' ? (
+              <>
+                <Field label="Pattern:">
+                  <PatternPicker selected={s.stroke.pattern?.pattern_id} onPick={(p) => set('stroke', { pattern: { ...(s.stroke.pattern ?? DEFAULT_STYLE.stroke.pattern!), pattern_id: p.id, w: p.w, h: p.h } })} />
+                </Field>
+                <Pixels
+                  label="Scale:"
+                  value={s.stroke.pattern?.scale ?? 100}
+                  min={1}
+                  max={1000}
+                  unit="%"
+                  onChange={(scale) => set('stroke', { pattern: { ...(s.stroke.pattern ?? DEFAULT_STYLE.stroke.pattern!), scale } })}
+                />
+              </>
             ) : (
               <GradientFields
                 value={s.stroke.gradient ?? DEFAULT_STYLE.stroke.gradient!}
@@ -504,18 +535,7 @@ export function LayerStyleDialog() {
             <Mode value={s.pattern_overlay.mode} onChange={(mode) => set('pattern_overlay', { mode })} />
             <Percent label="Opacity:" value={s.pattern_overlay.opacity} onChange={(opacity) => set('pattern_overlay', { opacity })} />
             <Field label="Pattern:">
-              <span className="pattern-picker">
-                {patterns.map((p) => (
-                  <span
-                    key={p.id}
-                    className={p.id === s.pattern_overlay.pattern_id ? 'pattern-swatch selected' : 'pattern-swatch'}
-                    title={`${p.name} (${p.w} × ${p.h})`}
-                    onPointerUp={() => set('pattern_overlay', { pattern_id: p.id, w: p.w, h: p.h })}
-                  >
-                    <ImageCanvas width={32} height={32} data={patternThumb(p, 32)} />
-                  </span>
-                ))}
-              </span>
+              <PatternPicker selected={s.pattern_overlay.pattern_id} onPick={(p) => set('pattern_overlay', { pattern_id: p.id, w: p.w, h: p.h })} />
             </Field>
             <Pixels label="Scale:" value={s.pattern_overlay.scale} min={1} max={1000} unit="%" onChange={(scale) => set('pattern_overlay', { scale })} />
           </>

@@ -292,8 +292,9 @@ export interface LayerStyleSpec {
     readonly color: Rgb3
     readonly opacity: number
     readonly mode: BlendMode
-    readonly fill_type?: 'color' | 'gradient'
+    readonly fill_type?: 'color' | 'gradient' | 'pattern'
     readonly gradient?: StyleGradient
+    readonly pattern?: { readonly pattern_id: string; readonly w: number; readonly h: number; readonly scale: number; readonly binary_index?: number }
   }
   readonly color_overlay: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
   readonly outer_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly spread: number; readonly size: number } & NoiseFields

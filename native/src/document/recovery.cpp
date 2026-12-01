@@ -224,8 +224,10 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
             kept[key] = std::move(it->second);
           }
         }
-        if (auto it = r.layers.find(style_pattern_key(id)); it != r.layers.end() && node.contains("style")) {
-          kept[style_pattern_key(id)] = std::move(it->second);
+        for (const std::string &key : {style_pattern_key(id), stroke_pattern_key(id)}) {
+          if (auto it = r.layers.find(key); it != r.layers.end() && node.contains("style")) {
+            kept[key] = std::move(it->second);
+          }
         }
         if (auto it = r.masks.find(id); it != r.masks.end() && node.contains("mask")) {
           kept_masks[id] = std::move(it->second);
@@ -486,6 +488,12 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
         auto pattern = std::make_shared<Raster>(po.w, po.h);
         load_tiles(style_pattern_key(layer.id), *pattern);
         po.pattern = std::move(pattern);
+      }
+      PatternOverlay &sp = layer.style->stroke.pattern;
+      if (sp.w > 0 && sp.h > 0 && r.layers.count(stroke_pattern_key(layer.id))) {
+        auto pattern = std::make_shared<Raster>(sp.w, sp.h);
+        load_tiles(stroke_pattern_key(layer.id), *pattern);
+        sp.pattern = std::move(pattern);
       }
       layer.style_version = 1;
     }

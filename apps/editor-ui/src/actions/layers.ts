@@ -7,6 +7,7 @@ import { op, type EditOp } from '../model/ops.ts'
 import type { Adjustment, BlendIfWire, BlendMode, LayerNode, LayerStyleSpec, LockName, Rect } from '../model/types.ts'
 import { viewport, lockBlocks, guarded, layerIndex, topLevel } from './internal.ts'
 import { notify } from '../state/notify.ts'
+import { stylePixels } from './stylePixels.ts'
 
 export function newLayer(): void {
   const doc = store.doc
@@ -299,16 +300,14 @@ export function previewLayerStyle(id: string, style: LayerStyleSpec, fill: numbe
   const doc = store.doc
   const layer = doc?.layers.find((n) => n.id === id)
   if (!doc || !layer) return Promise.resolve()
-  const po = style.pattern_overlay
   const effects = ownsPixels(layer)
-  const pattern = effects && po.enabled ? store.state.patterns.find((p) => p.id === po.pattern_id) : undefined
-  const spec = pattern ? { ...style, pattern_overlay: { ...po, w: pattern.w, h: pattern.h, binary_index: 0 } } : style
+  const { spec, bin } = stylePixels(style, effects)
   const ops = [
     ...(effects ? [op('layer.style.set', id, { style: hasEffects(style) ? spec : null }), op('layer.fill.set', id, { fill: Math.round(fill * 100) / 100 })] : []),
     op('layer.opacity.set', id, { opacity: Math.round(opacity * 100) / 100 }),
     op('layer.blend_if.set', id, { blend_if: blendIf }),
   ]
-  return guarded(() => doc.commitPreview('Layer Style', ops, 'layer-style', { amend: !first, ...(pattern ? { bin: pattern.rgba } : {}) })).then(() => undefined)
+  return guarded(() => doc.commitPreview('Layer Style', ops, 'layer-style', { amend: !first, ...(bin ? { bin } : {}) })).then(() => undefined)
 }
 
 export function setFill(id: string, fill: number): void {
@@ -391,15 +390,15 @@ export function applyLayerStyle(style: LayerStyleSpec | null, fill: number, opac
   const layer = doc?.activeLayer
   if (!doc || !layer) return
   const effects = ownsPixels(layer)
-  const po = style?.pattern_overlay
-  const pattern = effects && po?.enabled ? store.state.patterns.find((p) => p.id === po.pattern_id) : undefined
-  const spec = style && pattern && po ? { ...style, pattern_overlay: { ...po, w: pattern.w, h: pattern.h, binary_index: 0 } } : style
+  const wire = style ? stylePixels(style, effects) : null
+  const spec = wire ? wire.spec : style
+  const bin = wire?.bin
   const ops = [
     ...(effects ? [op('layer.style.set', layer.id, { style: spec }), op('layer.fill.set', layer.id, { fill: Math.round(fill * 100) / 100 })] : []),
     op('layer.opacity.set', layer.id, { opacity: Math.round(opacity * 100) / 100 }),
     op('layer.blend_if.set', layer.id, { blend_if: blendIf }),
   ]
-  void guarded(() => doc.commit('Set Layer Styles', ops, pattern ? { bin: pattern.rgba } : {})).finally(() => viewport.invalidate())
+  void guarded(() => doc.commit('Set Layer Styles', ops, bin ? { bin } : {})).finally(() => viewport.invalidate())
 }
 
 export function applyAdjustmentEdit(adj: Adjustment): void {

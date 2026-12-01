@@ -342,6 +342,7 @@ std::string smart_source_key(const std::string &id) { return id + "~src"; }
 std::string fill_pattern_key(const std::string &id) { return id + "~pat"; }
 
 std::string style_pattern_key(const std::string &id) { return id + "~spat"; }
+std::string stroke_pattern_key(const std::string &id) { return id + "~sspat"; }
 
 std::string outside_key(const std::string &id) { return id + "~out"; }
 
@@ -410,6 +411,8 @@ std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, 
     auto smart = [](const Layer &x) { return x.smart ? &x.smart->source : nullptr; };
     side(fill_pattern_key(l.id), field_of<Raster>(old, fill), fill(l));
     side(style_pattern_key(l.id), field_of<Raster>(old, style), style(l));
+    auto stroke = [](const Layer &x) { return x.style ? x.style->stroke.pattern.pattern.get() : nullptr; };
+    side(stroke_pattern_key(l.id), field_of<Raster>(old, stroke), stroke(l));
     side(outside_key(l.id), field_of<Raster>(old, outside), outside(l));
     side(smart_source_key(l.id), field_of<Raster>(old, smart), smart(l));
     auto low = [](const Layer &x) { return x.low.width() > 0 ? &x.low : nullptr; };

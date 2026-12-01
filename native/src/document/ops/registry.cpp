@@ -96,6 +96,24 @@ bool op_takes_binary(const Json &op) {
           (op["args"].contains("dual") && op["args"]["dual"].is_object() && op["args"]["dual"].contains("tip")));
 }
 
+std::size_t op_binary_slots(const Json &op) {
+  if (op.is_object() && op.contains("op") && op["op"] == "layer.style.set" && op.contains("args") &&
+      op["args"].is_object() && op["args"].contains("style") && op["args"]["style"].is_object()) {
+    const Json &style = op["args"]["style"];
+    std::size_t n = 0;
+    if (style.contains("pattern_overlay") && style["pattern_overlay"].is_object() &&
+        style["pattern_overlay"].contains("binary_index")) {
+      ++n;
+    }
+    if (style.contains("stroke") && style["stroke"].is_object() && style["stroke"].contains("pattern") &&
+        style["stroke"]["pattern"].is_object() && style["stroke"]["pattern"].contains("binary_index")) {
+      ++n;
+    }
+    return std::max<std::size_t>(n, 1);
+  }
+  return 1;
+}
+
 const std::vector<std::string> &supported_ops() { return registry().names; }
 
 TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,

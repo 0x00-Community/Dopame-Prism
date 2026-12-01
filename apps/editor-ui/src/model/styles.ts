@@ -12,6 +12,7 @@ export const DEFAULT_STYLE: LayerStyleSpec = {
     mode: 'normal',
     fill_type: 'color',
     gradient: { from: [0, 0, 0], to: [255, 255, 255], style: 'linear', angle: 90, scale: 100, reverse: false },
+    pattern: { pattern_id: 'checker', w: 16, h: 16, scale: 100 },
   },
   color_overlay: { enabled: false, color: [255, 0, 0], opacity: 1, mode: 'normal' },
   outer_glow: { enabled: false, color: [255, 255, 190], opacity: 0.75, mode: 'screen', spread: 0, size: 5, contour: LINEAR_CONTOUR, anti_aliased: false, noise: 0 },
@@ -66,14 +67,18 @@ export function styleOf(node: LayerNode | undefined): LayerStyleSpec {
   if (!s) return DEFAULT_STYLE
   return {
     drop_shadow: { ...DEFAULT_STYLE.drop_shadow, ...s.drop_shadow },
-    stroke: { ...DEFAULT_STYLE.stroke, ...s.stroke },
+    stroke: { ...DEFAULT_STYLE.stroke, ...s.stroke, pattern: s.stroke?.pattern?.w ? s.stroke.pattern : DEFAULT_STYLE.stroke.pattern },
     color_overlay: { ...DEFAULT_STYLE.color_overlay, ...s.color_overlay },
     outer_glow: { ...DEFAULT_STYLE.outer_glow, ...s.outer_glow },
     inner_shadow: { ...DEFAULT_STYLE.inner_shadow, ...s.inner_shadow },
     inner_glow: { ...DEFAULT_STYLE.inner_glow, ...s.inner_glow },
     satin: { ...DEFAULT_STYLE.satin, ...s.satin },
     gradient_overlay: { ...DEFAULT_STYLE.gradient_overlay, ...s.gradient_overlay },
-    pattern_overlay: { ...DEFAULT_STYLE.pattern_overlay, ...s.pattern_overlay },
+    pattern_overlay: {
+      ...DEFAULT_STYLE.pattern_overlay,
+      ...s.pattern_overlay,
+      ...(s.pattern_overlay?.w ? {} : { pattern_id: DEFAULT_STYLE.pattern_overlay.pattern_id, w: DEFAULT_STYLE.pattern_overlay.w, h: DEFAULT_STYLE.pattern_overlay.h }),
+    },
     bevel_emboss: { ...DEFAULT_STYLE.bevel_emboss, ...s.bevel_emboss },
   }
 }

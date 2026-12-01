@@ -175,20 +175,6 @@ double gradient_position(const GradientOverlay &g, const IRect &b, double px, do
 std::vector<float> overlay_table(const GradientOverlay &g);
 void sync_gradient_ends(GradientOverlay &g);
 
-enum class StrokePosition : std::uint8_t { Outside, Inside, Center };
-enum class StrokeFill : std::uint8_t { Color, Gradient };
-
-struct StrokeEffect {
-  bool enabled = false;
-  int size = 3;
-  StrokePosition position = StrokePosition::Outside;
-  std::array<std::uint8_t, 3> color{0, 0, 0};
-  double opacity = 1.0;
-  BlendMode mode = BlendMode::Normal;
-  StrokeFill fill = StrokeFill::Color;
-  GradientOverlay gradient;
-};
-
 struct ColorOverlay {
   bool enabled = false;
   std::array<std::uint8_t, 3> color{255, 0, 0};
@@ -205,6 +191,21 @@ struct PatternOverlay {
   double opacity = 1.0;
   BlendMode mode = BlendMode::Normal;
   std::shared_ptr<const Raster> pattern;
+};
+
+enum class StrokePosition : std::uint8_t { Outside, Inside, Center };
+enum class StrokeFill : std::uint8_t { Color, Gradient, Pattern };
+
+struct StrokeEffect {
+  bool enabled = false;
+  int size = 3;
+  StrokePosition position = StrokePosition::Outside;
+  std::array<std::uint8_t, 3> color{0, 0, 0};
+  double opacity = 1.0;
+  BlendMode mode = BlendMode::Normal;
+  StrokeFill fill = StrokeFill::Color;
+  GradientOverlay gradient;
+  PatternOverlay pattern;
 };
 
 struct LayerStyle {

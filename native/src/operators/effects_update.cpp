@@ -100,7 +100,9 @@ bool same_pixels(unsigned bit, const LayerStyle &a, const LayerStyle &b) {
   case kStroke:
     return a.stroke.size == b.stroke.size && a.stroke.position == b.stroke.position &&
            a.stroke.color == b.stroke.color && a.stroke.fill == b.stroke.fill &&
-           (a.stroke.fill != StrokeFill::Gradient || same_gradient(a.stroke.gradient, b.stroke.gradient));
+           (a.stroke.fill != StrokeFill::Gradient || same_gradient(a.stroke.gradient, b.stroke.gradient)) &&
+           (a.stroke.fill != StrokeFill::Pattern ||
+            (a.stroke.pattern.pattern == b.stroke.pattern.pattern && a.stroke.pattern.scale == b.stroke.pattern.scale));
   case kGradient:
     return same_gradient(a.gradient, b.gradient);
   case kColor:

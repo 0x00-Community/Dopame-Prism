@@ -4,6 +4,7 @@ import { hasEffects } from '../model/styles.ts'
 import { ownsPixels } from '../model/layerTree.ts'
 import type { LayerStyleSpec } from '../model/types.ts'
 import { guarded, viewport } from './internal.ts'
+import { stylePixels } from './stylePixels.ts'
 
 let clipboard: { readonly style: LayerStyleSpec | null; readonly fill: number } | null = null
 
@@ -21,10 +22,9 @@ function styleTargets(): string[] {
 }
 
 function styleOps(ids: readonly string[], style: LayerStyleSpec | null): { ops: EditOp[]; bin?: Uint8Array } {
-  const po = style?.pattern_overlay
-  const pattern = po?.enabled ? store.state.patterns.find((p) => p.id === po.pattern_id) : undefined
-  const spec = style && pattern && po ? { ...style, pattern_overlay: { ...po, w: pattern.w, h: pattern.h, binary_index: 0 } } : style
-  return { ops: ids.map((id) => op('layer.style.set', id, { style: spec && hasEffects(spec) ? spec : null })), ...(pattern ? { bin: pattern.rgba } : {}) }
+  const wire = style ? stylePixels(style) : null
+  const spec = wire ? wire.spec : style
+  return { ops: ids.map((id) => op('layer.style.set', id, { style: spec && hasEffects(spec) ? spec : null })), ...(wire?.bin ? { bin: wire.bin } : {}) }
 }
 
 export function setEffectsVisible(id: string, visible: boolean): void {

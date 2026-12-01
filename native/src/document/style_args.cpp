@@ -211,10 +211,27 @@ LayerStyle parse_style(const Json &style) {
   out.stroke.opacity = get_unit(stroke, "opacity", out.stroke.opacity, false);
   out.stroke.mode = mode_of(stroke, out.stroke.mode);
   const std::string fill_type = get_string_or(stroke, "fill_type", "color");
-  if (fill_type != "color" && fill_type != "gradient") {
-    fail(StatusCode::InvalidArgument, "stroke.fill_type: must be color or gradient");
+  if (fill_type != "color" && fill_type != "gradient" && fill_type != "pattern") {
+    fail(StatusCode::InvalidArgument, "stroke.fill_type: must be color, gradient or pattern");
   }
-  out.stroke.fill = fill_type == "gradient" ? StrokeFill::Gradient : StrokeFill::Color;
+  out.stroke.fill = fill_type == "gradient"  ? StrokeFill::Gradient
+                    : fill_type == "pattern" ? StrokeFill::Pattern
+                                             : StrokeFill::Color;
+  if (has_field(stroke, "pattern")) {
+    const Json &sp = stroke["pattern"];
+    if (!sp.is_object()) {
+      fail(StatusCode::InvalidArgument, "stroke.pattern: must be an object");
+    }
+    PatternOverlay &p = out.stroke.pattern;
+    p.pattern_id = get_string_or(sp, "pattern_id", "");
+    p.w = int_in(sp, "w", 0, 4096, 0);
+    p.h = int_in(sp, "h", 0, 4096, 0);
+    p.scale = int_in(sp, "scale", 1, 1000, p.scale);
+  }
+  if (out.stroke.enabled && out.stroke.fill == StrokeFill::Pattern &&
+      (out.stroke.pattern.w <= 0 || out.stroke.pattern.h <= 0)) {
+    fail(StatusCode::InvalidArgument, "stroke.pattern: w and h are required for a pattern stroke");
+  }
   if (has_field(stroke, "gradient")) {
     if (!stroke["gradient"].is_object()) {
       fail(StatusCode::InvalidArgument, "stroke.gradient: must be an object");
@@ -376,8 +393,15 @@ Json style_json(const LayerStyle &s) {
              {"color", color_json(s.stroke.color)},
              {"opacity", s.stroke.opacity},
              {"mode", blend_mode_name(s.stroke.mode)},
-             {"fill_type", s.stroke.fill == StrokeFill::Gradient ? "gradient" : "color"},
-             {"gradient", gradient_fields(s.stroke.gradient)}}},
+             {"fill_type", s.stroke.fill == StrokeFill::Gradient  ? "gradient"
+                           : s.stroke.fill == StrokeFill::Pattern ? "pattern"
+                                                                  : "color"},
+             {"gradient", gradient_fields(s.stroke.gradient)},
+             {"pattern",
+              {{"pattern_id", s.stroke.pattern.pattern_id},
+               {"w", s.stroke.pattern.w},
+               {"h", s.stroke.pattern.h},
+               {"scale", s.stroke.pattern.scale}}}}},
            {"color_overlay",
             {{"enabled", s.overlay.enabled},
              {"color", color_json(s.overlay.color)},

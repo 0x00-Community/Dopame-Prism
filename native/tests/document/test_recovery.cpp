@@ -1092,3 +1092,80 @@ TEST(recovery_keeps_file_info) {
   REQUIRE(rec.ok());
   CHECK_EQ(rec.result()["info"]["title"].get<std::string>(), std::string("Kept"));
 }
+
+TEST(pattern_stroke_reads_its_own_pattern_and_survives_recovery) {
+  Env env;
+  Json snap = env.create(24, 16, Json::array({0, 0, 0, 0}));
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops, const std::vector<std::uint8_t> &bin = {}) {
+    Call c = env.commit(doc, rev, std::move(ops), Json::object(), bin);
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  REQUIRE(commit(Json::array({{{"op", "layer.create"}, {"args", {{"name", "Shape"}}}}})).ok());
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(
+      commit(Json::array(
+                 {{{"op", "fill.apply"},
+                   {"target_id", layer},
+                   {"args", {{"color", {128, 128, 128, 255}}, {"rect", {{"x", 8}, {"y", 4}, {"w", 8}, {"h", 8}}}}}}}))
+          .ok());
+  const std::vector<std::uint8_t> stripes = {255, 0, 0, 255, 0, 0, 255, 255};
+  const std::vector<std::uint8_t> solid = {0, 200, 0, 255};
+  auto style = [&](bool overlay, bool pixels) {
+    Json sp{{"pattern_id", "stripes"}, {"w", 2}, {"h", 1}};
+    if (pixels) {
+      sp["binary_index"] = overlay ? 1 : 0;
+    }
+    Json st{{"stroke", {{"size", 3}, {"position", "outside"}, {"fill_type", "pattern"}, {"pattern", sp}}}};
+    if (overlay) {
+      st["pattern_overlay"] = {{"pattern_id", "solid"}, {"w", 1}, {"h", 1}, {"binary_index", 0}};
+    }
+    return Json::array({{{"op", "layer.style.set"}, {"target_id", layer}, {"args", {{"style", st}}}}});
+  };
+  CHECK_EQ(commit(style(false, false)).code(), std::string("INVALID_ARGUMENT"));
+  REQUIRE(commit(style(false, true), stripes).ok());
+  auto read = [&](auto &s, const std::string &d, const char *channel) {
+    Call c = s.call("layer.read", {{"document_id", d}, {"layer_id", layer}, {"channel", channel}});
+    CHECK(c.ok());
+    return std::vector<std::uint8_t>(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  const auto px = read(env, doc, "stroke");
+  int checked = 0;
+  for (int x = 5; x < 8; ++x) {
+    const std::uint8_t *p = px.data() + (static_cast<std::size_t>(8) * 24 + x) * 4;
+    CHECK_EQ(+p[3], 255);
+    CHECK_EQ(+p[0], x % 2 == 0 ? 255 : 0);
+    CHECK_EQ(+p[2], x % 2 == 0 ? 0 : 255);
+    ++checked;
+  }
+  CHECK_EQ(checked, 3);
+  CHECK_EQ(env.snapshot(doc)["nodes"][1]["style"]["stroke"]["fill_type"].get<std::string>(), std::string("pattern"));
+  std::vector<std::uint8_t> both;
+  auto u32 = [&](std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) {
+      both.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+    }
+  };
+  u32(2);
+  u32(static_cast<std::uint32_t>(solid.size()));
+  both.insert(both.end(), solid.begin(), solid.end());
+  u32(static_cast<std::uint32_t>(stripes.size()));
+  both.insert(both.end(), stripes.begin(), stripes.end());
+  REQUIRE(commit(style(true, true), both).ok());
+  CHECK(read(env, doc, "stroke") == px);
+  const auto overlay = read(env, doc, "pattern_overlay");
+  const std::uint8_t *o = overlay.data() + (static_cast<std::size_t>(8) * 24 + 10) * 4;
+  CHECK_EQ(+o[1], 200);
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  CHECK(exported.result()["export_report"].dump().find("pattern stroke") != std::string::npos);
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK(read(second, rec.result()["document_id"], "stroke") == px);
+  CHECK(read(second, rec.result()["document_id"], "pattern_overlay") == overlay);
+}

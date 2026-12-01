@@ -99,7 +99,7 @@ std::vector<BinarySlice> split_binaries(const Json &operations, const std::vecto
   std::size_t binary_ops = 0;
   for (const Json &op : operations) {
     if (op_takes_binary(op)) {
-      ++binary_ops;
+      binary_ops += op_binary_slots(op);
     }
   }
   std::vector<BinarySlice> out;
