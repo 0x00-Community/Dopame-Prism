@@ -486,6 +486,7 @@ std::size_t FaceRegistry::open(const FontFile &file) {
     const double desc = hhea ? -hhea->Descender : -f->descender;
     face->ascender = asc / face->upem;
     face->descender = desc / face->upem;
+    face->vertical_metrics = FT_HAS_VERTICAL(f);
     if (f->underline_thickness > 0) {
       face->underline_position = f->underline_position / face->upem;
       face->underline_thickness = f->underline_thickness / face->upem;

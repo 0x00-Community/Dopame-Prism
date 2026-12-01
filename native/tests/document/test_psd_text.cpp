@@ -345,6 +345,77 @@ TEST(psd_type_layers_made_in_the_editor_save_their_runs_and_reopen_as_the_same_t
   }
 }
 
+TEST(psd_vertical_type_layers_save_vertical_orientation_and_reopen_as_vertical_point_and_box_text) {
+  use_test_fonts();
+  Env env;
+  Json snap = env.create(300, 300, "white");
+  const std::string doc = snap["document_id"];
+  Json point = Json{{"content", u8"中文，测试。\nAbc"}, {"font", "\"Noto Sans SC\""}, {"size", 30},
+                    {"color", {0, 0, 0}},           {"x", 250},               {"y", 20},
+                    {"align", "left"},              {"leading", 36},          {"antialias", true},
+                    {"aa", "smooth"},               {"vertical", true}};
+  Json boxed = point;
+  boxed["content"] = u8"中文测试。中文";
+  boxed["x"] = 40;
+  boxed["box"] = Json{{"w", 80}, {"h", 120}};
+  REQUIRE(env.commit(doc, 0, {op("text.create", "", Json{{"name", "P"}, {"text", point}})}).ok());
+  REQUIRE(env.commit(doc, 1, {op("text.create", "", Json{{"name", "Q"}, {"text", boxed}})}).ok());
+  Json saved;
+  const Bytes file = exported(env, doc, &saved);
+  CHECK(mentions(saved["preserved"], "2 type layers"));
+  CHECK(!mentions(saved["degraded"], "type layer"));
+  const PsdDocument back = parsed(file);
+  int vertical = 0;
+  for (const PsdLayer &l : back.layers) {
+    const PsdBlock *ty = block(l.kept, "TySh");
+    if (!ty) {
+      continue;
+    }
+    CHECK(l.pixels.h > l.pixels.w);
+    std::size_t pos = 2 + 48 + 2 + 4;
+    Descriptor d;
+    std::string error;
+    REQUIRE(read_descriptor(ty->data.data(), ty->data.size(), pos, d, error));
+    CHECK(d["Ornt"]["_value"] == "Vrtc");
+    const Bytes engine = engine_bytes(*ty);
+    Descriptor e;
+    REQUIRE(parse_engine_data(engine.data(), engine.size(), e, error));
+    CHECK(e["EngineDict"]["Rendered"]["Shapes"]["WritingDirection"] == 2);
+    CHECK(e["EngineDict"]["Rendered"]["Shapes"]["Children"][0]["Lines"]["WritingDirection"] == 2);
+    ++vertical;
+  }
+  CHECK_EQ(vertical, 2);
+
+  Env env2;
+  Call reopened = env2.call("document.open", {{"asset_id", upload(env2, file)}});
+  REQUIRE(reopened.ok());
+  CHECK(!mentions(reopened.result()["import_report"]["degraded"], "type layer"));
+  const Json *p = node_named(reopened.result()["nodes"], "P");
+  const Json *q = node_named(reopened.result()["nodes"], "Q");
+  REQUIRE(p != nullptr);
+  REQUIRE(q != nullptr);
+  CHECK((*p)["text"]["vertical"] == true);
+  CHECK(!(*p)["text"].contains("box"));
+  CHECK(near((*p)["text"]["x"], 250, 1e-9));
+  CHECK(near((*p)["text"]["y"], 20, 1e-9));
+  CHECK((*q)["text"]["vertical"] == true);
+  CHECK(near((*q)["text"]["box"]["w"], 80, 1e-6));
+  CHECK(near((*q)["text"]["box"]["h"], 120, 1e-6));
+  CHECK((*q)["text"]["content"] == boxed["content"]);
+
+  const Bytes again = exported(env2, reopened.result()["document_id"]);
+  const PsdDocument back2 = parsed(again);
+  for (std::size_t k = 0; k < back.layers.size(); ++k) {
+    const PsdBlock *x = block(back.layers[k].kept, "TySh");
+    const PsdBlock *y = block(back2.layers[k].kept, "TySh");
+    CHECK((x == nullptr) == (y == nullptr));
+    if (x && y) {
+      CHECK(x->data == y->data);
+    }
+    CHECK(back.layers[k].rgba == back2.layers[k].rgba);
+  }
+}
+
 TEST(psd_type_layer_edited_after_opening_writes_new_type_data_and_rasterized_writes_none) {
   use_test_fonts();
   Env env;

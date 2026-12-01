@@ -55,6 +55,10 @@ bool render_glyph(const PlacedGlyph &g, const TextPaint &paint, Bitmap &out) {
     FT_Matrix shear{0x10000, static_cast<FT_Fixed>(0.2 * 0x10000), 0, 0x10000};
     FT_Outline_Transform(&outline, &shear);
   }
+  if (g.rotated) {
+    FT_Matrix quarter{0, 0x10000, -0x10000, 0};
+    FT_Outline_Transform(&outline, &quarter);
+  }
   const double fx = std::floor(g.x);
   const double fy = std::floor(g.y);
   FT_Outline_Translate(&outline, static_cast<FT_Pos>(std::lround((g.x - fx) * 64.0)),
@@ -208,7 +212,7 @@ TextRaster rasterize_text(const Json &spec, const TextLayout &layout, const Text
     y1 = std::max(y1, b.y + b.h);
   }
   auto box = spec.find("box");
-  if (!layout.vertical && box != spec.end() && box->is_object()) {
+  if (box != spec.end() && box->is_object()) {
     const double s = layout.scale;
     const double bx = num(spec, "x", 0.0) * s;
     const double by = num(spec, "y", 0.0) * s;

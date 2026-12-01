@@ -32,6 +32,7 @@ struct PlacedGlyph {
   double y = 0.0;
   double size = 0.0;
   std::size_t run = 0;
+  bool rotated = false;
 };
 
 struct TextDecoration {

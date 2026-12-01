@@ -212,3 +212,105 @@ TEST(text_underline_and_faux_bold_add_ink) {
   CHECK(ink(b) > ink(a) + 255 * 40);
   CHECK(b.rect.y + b.rect.h > a.rect.y + a.rect.h);
 }
+
+namespace {
+
+double hb40(double units) { return static_cast<double>(std::lround(units * 40.0 * 64.0 / 1000.0)) / 64.0; }
+
+Json vertical_spec(const std::string &content, const std::string &font = "\"Noto Sans SC\"") {
+  Json s = spec(content, 40, font);
+  s["x"] = 200;
+  s["y"] = 100;
+  s["vertical"] = true;
+  return s;
+}
+
+}
+
+TEST(text_vertical_shapes_cjk_punctuation_and_a_rotated_latin_word_like_hb_shape_ttb) {
+  use_test_fonts();
+  TextLayout l = layout_text(vertical_spec(u8"中文，测试。「Abc」、"), 1.0);
+  REQUIRE(l.glyphs.size() == 12);
+  REQUIRE(l.carets.size() == 13);
+  const std::uint32_t ids[12] = {22, 39, 48, 41, 46, 50, 59, 5, 9, 10, 60, 49};
+  const double latin[3] = {608, 618, 510};
+  double y = 100.0;
+  for (std::size_t i = 0; i < 12; ++i) {
+    CHECK_EQ(l.glyphs[i].glyph, ids[i]);
+    CHECK_NEAR(l.carets[i], y, 1e-9);
+    const bool rotated = i >= 7 && i < 10;
+    CHECK_EQ(l.glyphs[i].rotated, rotated);
+    if (rotated) {
+      const double em_ascent = 1160.0 / (1160.0 + 288.0) * 40.0;
+      CHECK_NEAR(l.glyphs[i].x, 200.0 - (em_ascent - (40.0 - em_ascent)) / 2.0, 1e-9);
+      CHECK_NEAR(l.glyphs[i].y, y, 1e-9);
+      y += hb40(latin[i - 7]);
+    } else {
+      CHECK_NEAR(l.glyphs[i].x, 200.0 + hb40(-500), 1e-9);
+      CHECK_NEAR(l.glyphs[i].y, y - hb40(-880), 1e-9);
+      y += hb40(1000);
+    }
+  }
+  CHECK_NEAR(l.carets[12], y, 1e-9);
+  REQUIRE(l.lines.size() == 1);
+  CHECK_NEAR(l.lines[0].x, 200.0, 1e-9);
+  CHECK_NEAR(l.lines[0].width, y - 100.0, 1e-9);
+  CHECK_NEAR(l.lines[0].ascent, 20.0, 1e-9);
+}
+
+TEST(text_vertical_upright_roman_in_a_font_without_vertical_metrics_takes_one_em_centred) {
+  use_test_fonts();
+  Json s = vertical_spec("AB", "\"Noto Sans\"");
+  TextLayout rotated = layout_text(s, 1.0);
+  REQUIRE(rotated.glyphs.size() == 2);
+  CHECK(rotated.glyphs[0].rotated);
+  CHECK_NEAR(rotated.carets[1] - rotated.carets[0], hb40(639), 1e-9);
+  s["upright_roman"] = true;
+  TextLayout up = layout_text(s, 1.0);
+  REQUIRE(up.glyphs.size() == 2);
+  CHECK(!up.glyphs[0].rotated);
+  CHECK_NEAR(up.carets[1] - up.carets[0], 40.0, 1e-9);
+  CHECK_NEAR(up.carets[2] - up.carets[1], 40.0, 1e-9);
+  CHECK_NEAR(up.glyphs[0].x, 200.0 - hb40(639) / 2.0, 1.0 / 64.0);
+  CHECK(up.glyphs[0].y > 100.0 + 20.0 && up.glyphs[0].y < 140.0);
+  CHECK_NEAR(up.glyphs[1].y - up.glyphs[0].y, 40.0, 1e-9);
+}
+
+TEST(text_vertical_box_fills_columns_right_to_left_and_keeps_closing_punctuation_off_the_column_top) {
+  use_test_fonts();
+  Json s = vertical_spec(u8"中文测试。中文");
+  s["box"] = {{"w", 100}, {"h", 160}};
+  s["leading"] = 48;
+  TextLayout l = layout_text(s, 1.0);
+  REQUIRE(l.lines.size() == 2);
+  CHECK_EQ(l.lines[0].end, std::size_t{3});
+  CHECK_EQ(l.lines[1].start, std::size_t{3});
+  CHECK_NEAR(l.lines[0].x, 280.0, 1e-9);
+  CHECK_NEAR(l.lines[1].x, 232.0, 1e-9);
+  CHECK_NEAR(l.carets[3], 100.0, 1e-9);
+  CHECK_NEAR(l.lines[1].width, 160.0, 1e-9);
+  s["align"] = "right";
+  TextLayout bottom = layout_text(s, 1.0);
+  CHECK_NEAR(bottom.lines[0].baseline, 100.0 + 160.0 - 120.0, 1e-9);
+  TextRaster r = rasterize_text(s, layout_text(s, 1.0));
+  CHECK(r.rect.x >= 200 && r.rect.x + r.rect.w <= 300);
+}
+
+TEST(text_vertical_rotated_latin_ink_lies_across_and_underline_runs_down_the_right_side) {
+  use_test_fonts();
+  Json across = vertical_spec("l", "\"Noto Sans\"");
+  Json flat = spec("l", 40);
+  TextRaster a = rasterize_text(across, layout_text(across, 1.0));
+  TextRaster f = rasterize_text(flat, layout_text(flat, 1.0));
+  CHECK(f.rect.h > 3 * f.rect.w);
+  CHECK(a.rect.w > 3 * a.rect.h);
+  Json lined = vertical_spec(u8"中文");
+  lined["runs"] = Json::array({Json{{"length", 2}, {"underline", true}}});
+  TextLayout l = layout_text(lined, 1.0);
+  REQUIRE(l.decorations.size() == 1);
+  CHECK_NEAR(l.decorations[0].y1 - l.decorations[0].y0, 80.0, 1e-9);
+  CHECK((l.decorations[0].x0 + l.decorations[0].x1) / 2.0 > 219.0);
+  TextRaster r = rasterize_text(lined, l);
+  show("vertical raster", hash(r));
+  CHECK_EQ(hash(r), std::string("181,100,40,80:a899116e7ae75320"));
+}

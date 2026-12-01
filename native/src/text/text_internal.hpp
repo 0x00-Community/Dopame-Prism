@@ -49,6 +49,7 @@ struct Face {
   double underline_thickness = 0.05;
   double strike_position = 0.3;
   double strike_thickness = 0.05;
+  bool vertical_metrics = false;
 };
 
 class FaceRegistry {

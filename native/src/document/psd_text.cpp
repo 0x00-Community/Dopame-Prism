@@ -750,9 +750,6 @@ PsdTextImport text_from_psd(const PsdLayer &l) {
   }
   if (orient == "Vrtc") {
     spec["vertical"] = true;
-    if (boxed) {
-      im.note("vertical paragraph text is laid out as vertical point text when edited");
-    }
   }
   const bool extra = base.shift != 0.0 || base.faux_bold || base.faux_italic || base.underline || base.strike;
   if (styles.size() > 1 || extra) {

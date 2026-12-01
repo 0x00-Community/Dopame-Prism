@@ -117,6 +117,7 @@ struct Glyph {
   double dx = 0.0;
   double dy = 0.0;
   double advance = 0.0;
+  bool upright = false;
 };
 
 struct Paragraph {
@@ -126,13 +127,10 @@ struct Paragraph {
   std::vector<Glyph> glyphs;
 };
 
-void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_t> &run_of, std::vector<Style> &styles,
-           double scale, std::vector<std::uint32_t> &missing) {
+std::vector<std::size_t> faces_for(const Paragraph &p, const std::u32string &cps, const std::vector<std::size_t> &run_of,
+                                   const std::vector<Style> &styles, std::vector<std::uint32_t> &missing) {
   FaceRegistry &reg = registry();
   const std::size_t n = p.end - p.start;
-  if (n == 0) {
-    return;
-  }
   std::vector<std::size_t> face_of(n);
   for (std::size_t i = 0; i < n; ++i) {
     const char32_t cp = cps[p.start + i];
@@ -143,12 +141,28 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
       missing.push_back(static_cast<std::uint32_t>(cp));
     }
   }
+  return face_of;
+}
+
+double em_ascent(const Face &face, double em) {
+  const double total = face.ascender + face.descender;
+  return total > 0 ? face.ascender / total * em : em * 0.8;
+}
+
+void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_t> &run_of, std::vector<Style> &styles,
+           double scale, const std::vector<std::size_t> &face_of, const std::vector<bool> *upright) {
+  FaceRegistry &reg = registry();
+  const std::size_t n = p.end - p.start;
+  if (n == 0) {
+    return;
+  }
   hb_buffer_t *buf = hb_buffer_create();
   std::size_t seg = 0;
   while (seg < n) {
     std::size_t end = seg + 1;
     const std::size_t run = run_of[p.start + seg];
-    while (end < n && run_of[p.start + end] == run && face_of[end] == face_of[seg]) {
+    const bool up = upright && (*upright)[seg];
+    while (end < n && run_of[p.start + end] == run && face_of[end] == face_of[seg] && (!upright || (*upright)[end] == up)) {
       ++end;
     }
     const Style &st = styles[run];
@@ -156,7 +170,7 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
     hb_buffer_clear_contents(buf);
     hb_buffer_add_utf32(buf, reinterpret_cast<const std::uint32_t *>(cps.data() + p.start), static_cast<int>(n),
                         static_cast<unsigned>(seg), static_cast<int>(end - seg));
-    hb_buffer_set_direction(buf, HB_DIRECTION_LTR);
+    hb_buffer_set_direction(buf, up ? HB_DIRECTION_TTB : HB_DIRECTION_LTR);
     hb_buffer_guess_segment_properties(buf);
     const double px = st.size * scale;
     const int s64 = static_cast<int>(std::lround(px * 64.0));
@@ -180,7 +194,17 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
         gl.id = info[g].codepoint;
         gl.dx = pos[g].x_offset / 64.0;
         gl.dy = pos[g].y_offset / 64.0;
-        gl.advance = pos[g].x_advance / 64.0;
+        gl.advance = up ? -pos[g].y_advance / 64.0 : pos[g].x_advance / 64.0;
+        gl.upright = up;
+        if (up && !face.vertical_metrics) {
+          hb_position_t ox = 0;
+          hb_position_t oy = 0;
+          hb_font_get_glyph_v_origin(face.font, gl.id, &ox, &oy);
+          const double half = hb_font_get_glyph_h_advance(face.font, gl.id) / 128.0;
+          gl.dx += ox / 64.0 - half;
+          gl.dy += oy / 64.0 - em_ascent(face, px);
+          gl.advance = px;
+        }
         local.push_back(gl);
         cluster_of.push_back(info[g].cluster);
       }
@@ -188,7 +212,8 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
       for (std::size_t i = seg; i < end; ++i) {
         Glyph gl;
         gl.face = face_of[seg];
-        gl.advance = px * 0.5;
+        gl.advance = up ? px : px * 0.5;
+        gl.upright = up;
         local.push_back(gl);
         cluster_of.push_back(static_cast<std::uint32_t>(i));
       }
@@ -220,6 +245,59 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
     seg = end;
   }
   hb_buffer_destroy(buf);
+}
+
+bool vert_substitutes(Face &face, char32_t cp, double px) {
+  hb_codepoint_t nominal = 0;
+  if (!face.font || !hb_font_get_nominal_glyph(face.font, cp, &nominal)) {
+    return false;
+  }
+  const int s64 = static_cast<int>(std::lround(px * 64.0));
+  hb_font_set_scale(face.font, s64, s64);
+  hb_buffer_t *buf = hb_buffer_create();
+  const std::uint32_t one = static_cast<std::uint32_t>(cp);
+  hb_buffer_add_utf32(buf, &one, 1, 0, 1);
+  hb_buffer_set_direction(buf, HB_DIRECTION_TTB);
+  hb_buffer_guess_segment_properties(buf);
+  hb_shape(face.font, buf, nullptr, 0);
+  unsigned count = 0;
+  hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buf, &count);
+  const bool changed = count >= 1 && info[0].codepoint != nominal;
+  hb_buffer_destroy(buf);
+  return changed;
+}
+
+std::vector<bool> vertical_orientations(const Paragraph &p, std::u32string &cps, const std::vector<std::size_t> &run_of,
+                                        const std::vector<Style> &styles, double scale, const std::vector<std::size_t> &face_of,
+                                        bool upright_roman) {
+  FaceRegistry &reg = registry();
+  const std::size_t n = p.end - p.start;
+  std::vector<bool> up(n, false);
+  for (std::size_t i = 0; i < n; ++i) {
+    const char32_t cp = cps[p.start + i];
+    const VerticalOrientation o = vertical_orientation(cp);
+    if (o == VerticalOrientation::Upright) {
+      up[i] = true;
+      continue;
+    }
+    if (o == VerticalOrientation::Rotated) {
+      up[i] = upright_roman && !is_space(cp) && cp >= 0x20;
+      continue;
+    }
+    Face &face = reg.face(face_of[i]);
+    if (vert_substitutes(face, cp, styles[run_of[p.start + i]].size * scale)) {
+      up[i] = true;
+      continue;
+    }
+    const char32_t form = vertical_presentation_form(cp);
+    if (form != 0 && reg.has_glyph(face_of[i], form)) {
+      cps[p.start + i] = form;
+      up[i] = true;
+      continue;
+    }
+    up[i] = o == VerticalOrientation::UprightUnlessVert;
+  }
+  return up;
 }
 
 struct LineSpan {
@@ -273,6 +351,131 @@ std::vector<LineSpan> wrap(const Paragraph &p, const std::u32string &cps, double
   }
   out.push_back({line, n, p.clusters[line].start, p.end, true});
   return out;
+}
+
+void layout_vertical(const Json &spec, double scale, const std::u32string &cps, const std::vector<std::size_t> &u16,
+                     const std::vector<std::size_t> &run_of, std::vector<Style> &styles, std::vector<Paragraph> &paras,
+                     TextLayout &out) {
+  FaceRegistry &reg = registry();
+  const double leading = num(spec, "leading", num(spec, "size", 12.0) * 1.2) * scale;
+  const double x0 = num(spec, "x", 0.0) * scale;
+  const double y0 = num(spec, "y", 0.0) * scale;
+  const bool boxed = spec.contains("box") && spec["box"].is_object();
+  const double box_w = boxed ? num(spec["box"], "w", 0.0) * scale : 0.0;
+  const double box_h = boxed ? num(spec["box"], "h", 0.0) * scale : 0.0;
+  const bool justify = boxed && flag(spec, "justify", false);
+  const bool upright_roman = flag(spec, "upright_roman", false);
+  const std::string align = spec.value("align", std::string("left"));
+  auto style_at = [&](std::size_t cp) -> const Style & {
+    return styles[cp < run_of.size() ? run_of[cp] : (run_of.empty() ? 0 : run_of.back())];
+  };
+  std::u32string shaped = cps;
+  double first_half = -1.0;
+  std::size_t column = 0;
+  for (Paragraph &p : paras) {
+    const std::vector<std::size_t> face_of = faces_for(p, cps, run_of, styles, out.missing);
+    const std::vector<bool> up = vertical_orientations(p, shaped, run_of, styles, scale, face_of, upright_roman);
+    shape(p, shaped, run_of, styles, scale, face_of, &up);
+    for (const LineSpan &ls : wrap(p, cps, box_h, boxed)) {
+      TextLine line;
+      line.start = u16[ls.start];
+      line.end = u16[ls.end];
+      double half = 0.0;
+      if (ls.from == ls.to) {
+        half = style_at(ls.start < cps.size() ? ls.start : (ls.start > 0 ? ls.start - 1 : 0)).size * scale / 2.0;
+      }
+      double ink_left = half;
+      double ink_right = half;
+      for (std::size_t k = ls.from; k < ls.to; ++k) {
+        const Style &st = styles[p.clusters[k].run];
+        half = std::max(half, st.size * scale / 2.0);
+        ink_left = std::max(ink_left, st.size * scale / 2.0 - st.shift * scale);
+        ink_right = std::max(ink_right, st.size * scale / 2.0 + st.shift * scale);
+      }
+      if (first_half < 0) {
+        first_half = half;
+      }
+      const double cx = (boxed ? x0 + box_w - first_half : x0) - static_cast<double>(column) * leading;
+      line.x = cx;
+      line.ascent = std::max(half, ink_left);
+      line.descent = std::max(half, ink_right);
+      const double natural = span_width(p, ls.from, ls.to);
+      std::size_t spaces = 0;
+      std::size_t visible = ls.to;
+      while (visible > ls.from && p.clusters[visible - 1].space) {
+        --visible;
+      }
+      for (std::size_t k = ls.from; k < visible; ++k) {
+        spaces += p.clusters[k].space ? 1 : 0;
+      }
+      const bool spread = justify && !ls.last && spaces > 0;
+      const double gap = spread ? (box_h - natural) / static_cast<double>(spaces) : 0.0;
+      const double span = spread ? box_h : natural;
+      double top = y0;
+      if (boxed) {
+        top = (align == "left" || spread) ? y0 : align == "center" ? y0 + (box_h - span) / 2.0 : y0 + box_h - span;
+      } else {
+        top = align == "left" ? y0 : align == "center" ? y0 - span / 2.0 : y0 - span;
+      }
+      line.baseline = top;
+      line.width = span;
+      double pen = top;
+      for (std::size_t k = ls.from; k < ls.to; ++k) {
+        const Cluster &c = p.clusters[k];
+        const Style &st = styles[c.run];
+        const double em = st.size * scale;
+        const std::size_t cps_in = c.end - c.start;
+        for (std::size_t j = c.start; j < c.end; ++j) {
+          const double at = pen + c.advance * static_cast<double>(j - c.start) / static_cast<double>(cps_in);
+          out.carets[u16[j]] = at;
+          if (u16[j + 1] - u16[j] == 2) {
+            out.carets[u16[j] + 1] = at;
+          }
+        }
+        double gy = pen;
+        for (std::size_t g = c.glyph; g < c.glyph + c.glyphs; ++g) {
+          const Glyph &gl = p.glyphs[g];
+          if (!c.space) {
+            if (gl.upright) {
+              out.glyphs.push_back({gl.face, gl.id, cx + gl.dx + st.shift * scale, gy - gl.dy, em, c.run, false});
+            } else {
+              const Face &f = reg.face(gl.face);
+              const double asc = em_ascent(f, em);
+              const double bx = cx - (asc - (em - asc)) / 2.0;
+              out.glyphs.push_back({gl.face, gl.id, bx + gl.dy + st.shift * scale, gy + gl.dx, em, c.run, true});
+            }
+          }
+          gy += gl.advance;
+        }
+        const double adv = c.advance + (c.space && k < visible ? gap : 0.0);
+        if ((st.underline || st.strike) && k < visible) {
+          const Face &f = reg.face(st.face);
+          auto add = [&](double x, double thick) {
+            const double t = std::max(thick * em, 1.0 * scale);
+            TextDecoration d{x - t / 2.0, x + t / 2.0, pen, pen + adv, c.run};
+            if (!out.decorations.empty()) {
+              TextDecoration &prev = out.decorations.back();
+              if (prev.run == d.run && std::abs(prev.y1 - d.y0) < 1e-9 && prev.x0 == d.x0) {
+                prev.y1 = d.y1;
+                return;
+              }
+            }
+            out.decorations.push_back(d);
+          };
+          if (st.underline) {
+            add(cx + em / 2.0 + st.shift * scale, f.underline_thickness);
+          }
+          if (st.strike) {
+            add(cx + st.shift * scale, f.strike_thickness);
+          }
+        }
+        pen += adv;
+      }
+      out.carets[u16[ls.end]] = pen;
+      out.lines.push_back(line);
+      ++column;
+    }
+  }
 }
 
 }
@@ -339,50 +542,7 @@ TextLayout layout_impl(const Json &spec, double scale, std::vector<Style> &style
     return styles[cp < run_of.size() ? run_of[cp] : (run_of.empty() ? 0 : run_of.back())];
   };
   if (out.vertical) {
-    for (std::size_t pi = 0; pi < paras.size(); ++pi) {
-      const Paragraph &p = paras[pi];
-      const double cx = x0 - static_cast<double>(pi) * leading;
-      double y = y0;
-      TextLine line;
-      line.start = u16[p.start];
-      line.end = u16[p.end];
-      line.x = cx;
-      line.baseline = y0;
-      line.ascent = line.descent = style_at(p.start).size * scale / 2.0;
-      for (std::size_t i = p.start; i < p.end; ++i) {
-        const Style &st = style_at(i);
-        const double em = st.size * scale;
-        out.carets[u16[i]] = y;
-        if (u16[i + 1] - u16[i] == 2) {
-          out.carets[u16[i] + 1] = y;
-        }
-        bool found = true;
-        const std::size_t fid = reg.for_codepoint(st.face, cps[i], st.family, found);
-        if (!found && !is_space(cps[i]) &&
-            std::find(out.missing.begin(), out.missing.end(), static_cast<std::uint32_t>(cps[i])) == out.missing.end()) {
-          out.missing.push_back(static_cast<std::uint32_t>(cps[i]));
-        }
-        Face &face = reg.face(fid);
-        hb_codepoint_t gid = 0;
-        double adv = em / 2.0;
-        if (face.font && hb_font_get_nominal_glyph(face.font, cps[i], &gid)) {
-          const int s64 = static_cast<int>(std::lround(em * 64.0));
-          hb_font_set_scale(face.font, s64, s64);
-          adv = hb_font_get_glyph_h_advance(face.font, gid) / 64.0;
-        }
-        const double total = face.ascender + face.descender;
-        const double em_asc = total > 0 ? face.ascender / total * em : em * 0.8;
-        const double em_desc = total > 0 ? face.descender / total * em : em * 0.2;
-        const double baseline = y + em / 2.0 + (em_asc - em_desc) / 2.0;
-        if (!is_space(cps[i])) {
-          out.glyphs.push_back({fid, gid, cx - adv / 2.0, baseline - st.shift * scale, em, run_of.empty() ? 0 : run_of[i]});
-        }
-        y += em + st.tracking / 1000.0 * em;
-      }
-      out.carets[u16[p.end]] = y;
-      line.width = y - y0;
-      out.lines.push_back(line);
-    }
+    layout_vertical(spec, scale, cps, u16, run_of, styles, paras, out);
     return out;
   }
   const bool boxed = spec.contains("box") && spec["box"].is_object();
@@ -392,7 +552,7 @@ TextLayout layout_impl(const Json &spec, double scale, std::vector<Style> &style
   double first_ascent = -1.0;
   std::size_t line_no = 0;
   for (Paragraph &p : paras) {
-    shape(p, cps, run_of, styles, scale, out.missing);
+    shape(p, cps, run_of, styles, scale, faces_for(p, cps, run_of, styles, out.missing), nullptr);
     for (const LineSpan &ls : wrap(p, cps, box_w, boxed)) {
       TextLine line;
       line.start = u16[ls.start];
