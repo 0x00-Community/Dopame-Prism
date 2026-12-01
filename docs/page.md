@@ -418,13 +418,15 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 | 未命名（新建、复制、恢复、批处理） | 存储选择器，建议 `<文档名>.psd` | 同左 |
 | 打开的 .psd，句柄可写 | **原地写回，不弹窗** | 存储选择器，建议原文件名 |
 | 打开的 .psd，句柄只读 | 存储选择器，建议原文件名；状态栏：“… was opened read-only, so Save can’t write to it. Choose where to save; pick … to replace it.” | 同左（不带说明） |
+| 打开的 .psd，请求写权限被拒（M386） | 存储选择器，建议原文件名；状态栏：“Writing to … wasn’t allowed, so Save asks where to save instead; pick … to replace it.” | 同左（不带说明） |
 | 打开的 .psb | 存储选择器，建议 `<名字>.psd`（Worker 只写 PSD 版本 1，不能把 PSD 字节写进 .psb） | 同左 |
 | 打开的 PNG / JPEG / GIF / BMP / TIFF / SVG | 存储选择器，建议 `<名字>.psd`，说明这种格式存不下图层；原文件不动 | 同左 |
 | 上次 Save / Save As 写过的文件 | 原地写回，不弹窗 | 存储选择器，建议这个文件名 |
 | 原地写回失败（权限、磁盘满、句柄失效） | 状态栏 “Couldn’t write … (原因). Choose where to save it.”，然后出存储选择器 | — |
 
 - 平面格式一律走 Save As，不像 PS 那样在“没有会丢的东西”时原地存 PNG / JPEG：⌘S 是分层存储，在平面格式上原地写会悄悄丢掉图层、调整、蒙版；导出平面格式走 Export / Save a Copy。另外当前运行时打开的文件本来就只读（见下），原地写平面格式也做不到。
-- “可写”在按下 ⌘S 时判断（`platform/fileAccess.ts` `mayWrite`）：`queryPermission({mode: 'readwrite'})` 为 `granted` 就写；为 `prompt` 时 `requestPermission`（Chromium 会在这里问用户，⌘S 的按键算用户激活）；其他情况或抛错算只读。
+- “可写”在按下 ⌘S 时判断（`platform/fileAccess.ts` `writeAccess`，结果 `granted` / `denied` / `readOnly` 交给 `saveTarget` 的 `access`）：`queryPermission({mode: 'readwrite'})` 为 `granted` 就写；为 `prompt` 时 `requestPermission`（Chromium 和 O31 运行时会在这里问用户，⌘S 的按键算用户激活），回 `granted` 就写、否则是 `denied`；`queryPermission` 为 `denied` 也是 `denied`；没有这组接口或抛错（例如没有用户激活时的 `SecurityError`）算 `readOnly`。`acdev-o22` 的 `requestPermission` 不问就回 `denied`，所以在它上面也显示 “wasn’t allowed” 那一句。
+- `e2e/save-target.ts` 两种运行时都能跑：先试 `acdev choose write`，CLI 认这个答复（运行时会在第一次 ⌘S 问写权限，O31）就走权限路径，要求第一次 ⌘S `[save] in place`；CLI 不认（`acdev-o22`）就照旧排 `choose save <原文件>`，要求 `[save] ask` 并写到原文件。重开后另做一次 Save As；给了 `--dev-log <acdev dev 的输出>` 且运行时在预设答复行里记了 `starts in` 时，要求它是文档所在的文件夹。
 - 来源记在 `DocumentSession.source`（`{name, format, handle}`）：File ▸ Open（`openImage`，`pickFileHandle` 同时拿到 `File` 和句柄）设成打开的文件；每次成功的 PSD 存储（`writePsd`）设成刚写的文件（`format: 'psd'`）。
 - 脏标记：`writePsd` 在导出前取 `savePoint()`，写完 `markSaved(at)`，所以存储进行中又改的步骤保持 `*`。取消选择器或写失败时标记不变（关闭时 Save Changes ▸ Save 取消选择器 = 不关闭）。
 - 每次决定在控制台打一行 `[save] in place <名字>` 或 `[save] ask <建议名>[: 原因]`，`e2e/save-target.ts` 靠它判断走了哪条路。

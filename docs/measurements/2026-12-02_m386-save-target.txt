@@ -1,0 +1,35 @@
+M386 e2e/save-target.ts on two runtimes (Apple M4 16 GB, macOS 26, Bun 1.4.5, worker 0.1.0)
+
+== acdev-o22 (build/acdev-o22 -> build/bin/acdev-o22-latest), app id dopame-ps-m386
+path: picker (`acdev choose write` refused: acdev choose failed: acdev: choose: write is not a picker; give folder, open or save (acdev choose --help))
+PASS first ⌘S on an opened read-only PSD asks and the picker targets that file: [save] ask opened.psd: Writing to opened.psd wasn’t allowed, so Save asks where to save instead; pick opened.psd to replace it. (opened.psd 43717:1796166433788.0872 → 24337:1796166437253.435, inode 2578552 → 2578552)
+PASS second ⌘S writes in place without a picker: [save] in place opened.psd (opened.psd 24337:1796166437253.435 → 31338:1796166439345.5522)
+PASS reopened PSD has both edits: 3 layers, 1 before the edits
+PASS Save As of the opened PSD asks, starting in its folder when the runtime supports startIn: [save] ask opened.psd; the runtime does not log a start folder
+PASS ⌘S on an opened PNG asks for a PSD named after it: [save] ask flat.psd: flat.png is a PNG file, which can’t keep layers. Choose where to save it as a Photoshop document.
+PASS after Save As the PNG document saves in place to its PSD: [save] in place flat.psd
+PASS ⌘S on an untitled document asks: [save] ask Untitled-1.psd
+PASS Save As always asks, suggesting the saved name: [save] ask untitled.psd
+PASS nothing new in ~/Documents: unchanged
+save-target: 9 / 9 passed; files in m386/e2e/o22/run-1796166433785
+
+== O31: CLI os/topics/o31-file-handles/bin/acdev, ACDEV_RUNTIME=build/bin/acdev-next-o31-051376a-3db0b90, app id dopame-ps-m386b
+path: the runtime asks for write permission (queued `acdev choose write`)
+PASS first ⌘S on an opened PSD writes in place after the write permission: [save] in place opened.psd (opened.psd 43717:1796166409254.4648 → 24337:1796166411449.474, inode 2578538 → 2578540)
+PASS second ⌘S writes in place without a picker: [save] in place opened.psd (opened.psd 24337:1796166411449.474 → 31338:1796166413421.9912)
+PASS reopened PSD has both edits: 3 layers, 1 before the edits
+PASS Save As of the opened PSD asks, starting in its folder when the runtime supports startIn: [save] ask opened.psd; starts in Some("m386/e2e/o31/run-1796166409251")
+PASS ⌘S on an opened PNG asks for a PSD named after it: [save] ask flat.psd: flat.png is a PNG file, which can’t keep layers. Choose where to save it as a Photoshop document.
+PASS after Save As the PNG document saves in place to its PSD: [save] in place flat.psd
+PASS ⌘S on an untitled document asks: [save] ask Untitled-1.psd
+PASS Save As always asks, suggesting the saved name: [save] ask untitled.psd
+PASS nothing new in ~/Documents: unchanged
+save-target: 9 / 9 passed; files in m386/e2e/o31/run-1796166409251
+
+== O31, denied write (acdev choose write --cancel, then choose save --cancel), dev log lines
+131429.339 I acde-picker acdev::chooser: open "Dopame PS: Open" (starts in None): using the preset answer Some(["deny.psd"])
+144247.071 I acde-picker acdev::chooser: confirm "Let Dopame PS save changes to “deny.psd”?": using the preset answer deny
+144247.089 I acde-picker acde::host::picker: dopame-ps-m386b: writing deny.psd is not allowed (Some(false))
+144247.745 I acde js: [save] ask deny.psd: Writing to deny.psd wasn’t allowed, so Save asks where to save instead; pick deny.psd to replace it.
+144248.312 I acde-picker acdev::chooser: save "Dopame PS: Save" (starts in Some("m386")): using the preset answer None
+deny.psd md5 before and after the denied ⌘S: 8eb917c9fdae6541b93d6d363eef1d75 / 8eb917c9fdae6541b93d6d363eef1d75

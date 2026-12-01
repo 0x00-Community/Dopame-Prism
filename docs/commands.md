@@ -37,7 +37,7 @@
 | Edit ▸ Assign Profile… | 改变颜色数值的含义（不改数值）：不做色彩管理 / 工作 RGB / 指定配置文件 | 同 PS 三个选项；配置文件只有内置的 sRGB、Display P3、Adobe RGB (1998)、ProPhoto RGB。`image.assign_profile`（protocol §3.3），可录为动作 | `ui/dialogs/profiles.tsx` `AssignProfileDialog`；`actions/profiles.ts` `assignProfile` |
 | Edit ▸ Convert to Profile… | 把颜色数值转换到目标配置文件，外观不变 | 意图固定为相对比色（显示但不可改），没有黑场补偿 / 仿色选项。`image.convert_profile` | `ConvertProfileDialog`；`convertProfile` |
 | File ▸ Open 时的 Embedded Profile Mismatch | 使用嵌入的 / 转换到工作空间 / 丢弃 | 同 PS 三个选项，默认“使用嵌入的”；取消则不打开。只在嵌入了受支持的非 sRGB 配置文件时出现（先用 `asset.profile` 探测） | `ProfileMismatchDialog`；`actions/files.ts` `openImage` |
-| Edit ▸ Free Transform（⌘T） | 变换框 | 有选区时只变换选中的像素（形状图层忽略选区，整层变换） | `actions/transform.ts` `beginTransform` |
+| Edit ▸ Free Transform（⌘T） | 变换框 | 有选区时只变换选中的像素（形状图层忽略选区，整层变换）。选项栏 X / Y / W / H / 角度框里（M386，同 Photoshop）：输入新值按 Enter 应用这个值，框保持焦点、文字全选，变换框不结束；再按 Enter（或值没改时按 Enter）提交变换；Esc 取消变换（输了没应用的值一起丢掉）。判定是纯函数 `ui/widgets/fieldKeys.ts` `fieldKeyAction`，`NumberField` 的 `onSubmit` / `onCancel` | `actions/transform.ts` `beginTransform` |
 | Edit ▸ Transform ▸ Scale / Rotate / Skew / Distort / Perspective | 进入对应模式的自由变换 | Scale、Rotate 就是普通变换框；Skew / Distort / Perspective 把框变成（或保持）任意四边形（`updateQuad`）。提交时，映射是仿射的（平行四边形或没有四边形）发 6 个数，否则发 3×3 矩阵（protocol §5.5），步骤名按模式取 Skew / Distort / Perspective / Free Transform | `transformMode`、`transformHomography`、`transformAffine`、`commitTransform` |
 | Image ▸ Image Rotation ▸ Arbitrary… | 任意角度旋转画布（°CW / °CCW），画布扩大到能容下旋转后的图像，背景图层露出的角用背景色 | 同 PS；一步 “Rotate Canvas”；文字、形状图层变成像素图层；protocol §5.19 | `RotateArbitraryDialog`；`rotateArbitrary` |
 | Edit ▸ Content-Aware Scale（⌥⇧⌘C） | 内容识别缩放：按变换框缩放时保留重要内容；Amount、保护（Alpha 通道）、保护肤色 | 变换框只缩放和移动（不能旋转），Enter 提交 `layer.content_aware_scale`（protocol §5.5.2）。拖动时的预览是普通缩放，提交后才是接缝裁剪的结果；没有 Amount、保护通道、保护肤色；只对像素图层、无选区 | `beginContentAwareScale`；`actions/transform.ts` `commitTransform` |
@@ -86,7 +86,7 @@
 | Layer ▸ New ▸ Artboard… | 新建画板：名字、预设或宽高、背景 | 同；放在最右画板右边 100 px（没有画板时在 (0, 0)），画布随之变大（protocol §6 Artboards）。page.md §19 | `ui/dialogs/artboards.tsx` `NewArtboardDialog` → `newArtboard` |
 | Layer ▸ New ▸ Artboard from Group / Artboard from Layers | 把所选顶层组 / 所选图层变成画板，矩形取内容外接矩形 | 同；from Group 只接受不是画板的顶层组，from Layers 接受所选顶层图层（已有的画板除外） | `artboardFromGroup`、`artboardFromLayers`（`actions/artboards.ts`） |
 | Layer ▸ Ungroup Layers（画板） | Ungroup Artboards：去掉画板，内容留下 | 同（`layer.ungroup`） | `ungroupLayer` |
-| Layer ▸ New ▸ Layer via Copy（⌘J）/ Layer via Cut（⇧⌘J） | 选区内容复制 / 剪切到新图层 | 没有选区时 ⌘J 复制整个图层，和 Photoshop 一样 | `layerViaCopy` |
+| Layer ▸ New ▸ Layer via Copy（⌘J）/ Layer via Cut（⇧⌘J） | 选区内容复制 / 剪切到新图层 | 没有选区时 ⌘J 复制整个图层，和 Photoshop 一样。有选区时（M386）：像素图层上新图层只含选区里的像素（羽化 / 消除锯齿的覆盖率照乘，位置不变，紧贴原图层之上、同一个组里，名字 “Layer N”，不带蒙版：取的是图层像素本身，不乘图层蒙版）；文字 / 形状 / 智能对象 / 填充 / 调整图层和组没有可取的像素，⌘J 整层复制（“… copy”），⇧⌘J 拒绝并说先栅格化（判定是纯函数 `model/viaCopy.ts` `viaCopyPlan`）。Layer ▸ Duplicate Layer 不再绑 ⌘J：以前它在菜单里排在前面，⌘J 总是整层复制 | `layerViaCopy` |
 | Layer ▸ Merge Down / Merge Layers（⌘E） | 选了多层时合并所选，否则向下合并；对组是 Merge Group | 对组：组的内容合成一层，带组的不透明度和模式 | `actions/layers.ts` `mergeDown` |
 | Layer ▸ Merge Visible（⇧⌘E） | 所有可见层合到最上面的可见层 | 隐藏层保留 | `mergeVisible` |
 | 盖印可见图层（⌥⇧⌘E）/ 盖印所选图层（⌥⌘E） | 按住 ⌥ 选 Merge Visible / Merge Layers：把可见内容（或所选图层）合成到当前层上方的新图层，原图层不动；只选一层时 ⌥⌘E 把它的副本合并到下一层 | `layer.stamp`；可见盖印叫 “Layer N”，所选盖印叫 “<最上层名> (merged)”。菜单栏没有 ⌥ 换项，所以 Layer 菜单里多了一项 Stamp Visible；只选一层时 ⌥⌘E 是向下盖印（`layer.merge_down` `keep`，历史 “Stamp Down”） | `stampVisible` / `stampSelected` |
