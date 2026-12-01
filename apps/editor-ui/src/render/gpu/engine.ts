@@ -1,7 +1,7 @@
 import { type ColorProfileInfo, DISPLAY_XF_BYTES, type DisplaySpace, displaySpaceFor, displayTransformData, PROOF_BYTES, proofData, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
 import { sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
 import { perf } from '../../platform/perf.ts'
-import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, ViewState } from '../../model/display.ts'
+import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, PrefixCheck, ViewState } from '../../model/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../../model/types.ts'
 import { atlasBytes, cellOf, LEVELS, levelRect, PageAtlas, pinnedBytes, shrinkAtlases, TILE, tilesOf } from './atlas.ts'
 import type { BudgetAccount } from './budget.ts'
@@ -17,11 +17,13 @@ import { type Smudge, StrokeBuffer } from './strokeBuffer.ts'
 import { SHAPE_STRIDE } from '../../paint/dabs.ts'
 import { programDepth } from '../../model/layerTree.ts'
 import { GROUP_STACK } from './shaders/composite.ts'
-import { firstChange } from './prefix.ts'
+import { firstChange, MIN_CUT, prefixCut } from './prefix.ts'
 
 export { GpuEngine } from './device.ts'
 
 const META_STRIDE = 240
+const PREFIX_BPP = 16
+const PREFIX_MARGIN = 2
 const PREVIEW_LUT = 3 * 4096
 const MAX_LEVEL = 4
 const REGION_MARGIN = 0.25
@@ -34,6 +36,32 @@ interface PendingStamp {
 }
 
 const CONFIGURED = new WeakMap<GPUCanvasContext, DisplaySpace>()
+
+interface Metas {
+  readonly words: Uint32Array
+  readonly active: number
+}
+
+interface Span {
+  readonly metas?: Metas
+  readonly start?: number
+  readonly end?: number
+  readonly prefix?: boolean
+  readonly prefixAt?: Rect
+}
+
+interface CompositeStat {
+  readonly mode: 'off' | 'none' | 'below' | 'budget' | 'build' | 'hit'
+  readonly metas: number
+  readonly cut: number
+  readonly px: number
+  readonly prefixPx: number
+  readonly upperPx: number
+}
+
+const sameRect = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+
+const contains = (outer: Rect, inner: Rect): boolean => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
 
 export class DocGpu implements DisplayBackend {
   readonly kind = 'gpu' as const
@@ -99,6 +127,19 @@ export class DocGpu implements DisplayBackend {
   #canvas: HTMLCanvasElement | null = null
   #parkedLevel = 0
   readonly #account: BudgetAccount
+  readonly #timer: PassTimer
+  #cut = 0
+  #firstIndex = new Map<string, number>()
+  #below: Rect | null = null
+  #belowFresh = false
+  #prefix: GPUTexture | null = null
+  #prefixAt: { level: number; cut: number; rect: Rect } | null = null
+  #prefixMetas: Uint32Array | null = null
+  readonly #prefixPlaceholder: GPUTexture
+  readonly #prefixUniform: GPUBuffer
+  #stale: { rect: Rect; hole: Rect } | null = null
+  #refused = ''
+  #evictions = 0
 
   constructor(engine: GpuEngine, width: number, height: number) {
     const device = engine.device
@@ -108,7 +149,7 @@ export class DocGpu implements DisplayBackend {
     this.#capacity = 4
     this.#account = {
       label: `${width}x${height}`,
-      held: () => atlasBytes([this.#layers, this.#masks]),
+      held: () => atlasBytes([this.#layers, this.#masks]) + this.#prefixBytes,
       floor: (active) => pinnedBytes([this.#layers, this.#masks], active ? this.#frame : Infinity),
       shrink: (bytes, active) => this.#shrink(bytes, active),
       background: () => this.#park(),
@@ -142,6 +183,9 @@ export class DocGpu implements DisplayBackend {
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 112)
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
+    this.#prefixUniform = uniform('composite prefix', COMPOSITE_PARAMS.size)
+    this.#timer = new PassTimer(device)
+    this.#prefixPlaceholder = device.createTexture({ label: 'prefix placeholder', size: { width: 1, height: 1 }, format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING })
     this.#bakeUniform = uniform('bake', 80)
     this.#viewUniform = uniform('view', 256)
     this.#colorUniform = uniform('display color', DISPLAY_XF_BYTES + PROOF_BYTES)
@@ -150,7 +194,7 @@ export class DocGpu implements DisplayBackend {
       atlas: (kind) => this.#atlas(kind),
       slot: (id) => this.#slots.get(id),
       slotOf: (id) => this.slotOf(id),
-      markDirty: (rect) => this.markDirty(rect),
+      markDirty: (rect, id) => this.#markLayer(rect, id),
       usage: () => {
         const shared = this.#layers.sharedPages
         const maskShared = this.#masks.sharedPages
@@ -176,7 +220,18 @@ export class DocGpu implements DisplayBackend {
 
   get memoryBytes(): number {
     const composite = this.#composite.width * this.#composite.height * 4
-    return this.#layers.bytes + this.#masks.bytes + composite + this.#strokes.buffer.size + this.#selection.width * this.#selection.height
+    return this.#layers.bytes + this.#masks.bytes + composite + this.#prefixBytes + this.#strokes.buffer.size + this.#selection.width * this.#selection.height
+  }
+
+  get #prefixBytes(): number {
+    return this.#prefix ? this.#prefix.width * this.#prefix.height * PREFIX_BPP : 0
+  }
+
+  #dropPrefix(): void {
+    this.#prefix?.destroy()
+    this.#prefix = null
+    this.#prefixAt = null
+    this.#prefixMetas = null
   }
 
   get residentPages(): { layers: number; masks: number; stroke: number; level: number; view: number } {
@@ -252,12 +307,15 @@ export class DocGpu implements DisplayBackend {
   #shrink(bytes: number, active: boolean): void {
     const t0 = performance.now()
     const before = atlasBytes([this.#layers, this.#masks])
+    this.#dropPrefix()
     const done = shrinkAtlases([this.#layers, this.#masks], bytes, active ? this.#frame : Infinity)
     perf.span('gpu', 'shrink', performance.now() - t0, { doc: this.#account.label, active, target: bytes, before, after: done.bytes, evicted: done.evicted })
   }
 
   #park(): void {
     this.#pages.park()
+    this.#dropPrefix()
+    this.#stale = null
     if (!this.#region) return
     this.#parkedLevel = this.#region.level
     this.#region = null
@@ -269,7 +327,7 @@ export class DocGpu implements DisplayBackend {
     const slot = this.slotOf(id)
     this.#pages.invalidate(kind, id)
     this.#atlas(kind).markMissing(slot, rect, bounds)
-    this.markDirty(rect)
+    this.#markLayer(rect, id)
   }
 
   residentRects(id: string, rect: Rect, kind: PageKind = 'pixels', cover: Rect | null = null): Array<{ level: number; rect: Rect }> {
@@ -306,7 +364,7 @@ export class DocGpu implements DisplayBackend {
     const atlas = this.#atlas(kind)
     const g = atlas.geometry
     atlas.write(this.slotOf(id), rect, bytes, rect.w * atlas.bpp, g.width[level]!, g.height[level]!, level)
-    this.markDirty(toBase(rect, level))
+    this.#markLayer(toBase(rect, level), id)
   }
 
   dropLevels(id: string, rect: Rect, keep: readonly number[], kind: PageKind = 'pixels'): void {
@@ -314,6 +372,7 @@ export class DocGpu implements DisplayBackend {
     if (slot === undefined) return
     const atlas = this.#atlas(kind)
     for (let level = 0; level < LEVELS; level++) if (!keep.includes(level)) atlas.markMissing(slot, rect, { x: 0, y: 0, w: this.width, h: this.height }, level)
+    if (!this.#isAbove(id)) this.#below = union(this.#below, clipRect(rect, this.width, this.height))
   }
 
   unpin(id: string): void {
@@ -409,6 +468,7 @@ export class DocGpu implements DisplayBackend {
       this.#composite = this.#createComposite(next.w, next.h)
     }
     this.#region = next
+    this.#stale = null
     this.#dirty = { x: 0, y: 0, w: this.width, h: this.height }
     perf.span('gpu', 'region', 0, { level, w: next.w, h: next.h, base: this.#layers.pagesInUse, levels: this.#layers.levelPagesInUse, budget: this.engine.memory.total, used: this.engine.memory.used })
   }
@@ -435,6 +495,10 @@ export class DocGpu implements DisplayBackend {
     this.#lut.destroy()
     this.#stampUniform.destroy()
     this.#compositeUniform.destroy()
+    this.#prefixUniform.destroy()
+    this.#prefixPlaceholder.destroy()
+    this.#timer.destroy()
+    this.#dropPrefix()
     this.#bakeUniform.destroy()
     this.#viewUniform.destroy()
     this.#colorUniform.destroy()
@@ -515,7 +579,7 @@ export class DocGpu implements DisplayBackend {
     if (this.#masks.setSlotFill(slot, value)) this.#masks.markMissing(slot, { x: 0, y: 0, w: this.width, h: this.height }, null)
     this.#masks.write(slot, rect, bytes, rect.w, this.width, this.height)
     this.#downsampleNow('mask', slot, rect)
-    this.markDirty(rect)
+    this.#markLayer(rect, id)
   }
 
   readMask(id: string, rect: Rect): Promise<Uint8Array> {
@@ -524,13 +588,15 @@ export class DocGpu implements DisplayBackend {
 
   setHidden(id: string | null): void {
     if (this.#hidden === id) return
+    const all = { x: 0, y: 0, w: this.width, h: this.height }
+    if ((this.#hidden === null || this.#isAbove(this.#hidden)) && (id === null || this.#isAbove(id))) this.#markAbove(all)
+    else this.markDirty(all)
     this.#hidden = id
-    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   setFloat(move: FloatMove | null): void {
     this.#float = move
-    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+    this.#markAbove({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   slotOf(id: string): number {
@@ -552,6 +618,7 @@ export class DocGpu implements DisplayBackend {
     this.#masks.dropSlot(slot)
     this.#slots.delete(id)
     this.#free.push(slot)
+    if (!this.#isAbove(id)) this.#below = { x: 0, y: 0, w: this.width, h: this.height }
   }
 
   #grow(capacity: number): void {
@@ -568,19 +635,27 @@ export class DocGpu implements DisplayBackend {
     const slot = this.slotOf(id)
     this.#layers.write(slot, rect, rgba, rect.w * 4, this.width, this.height)
     this.#downsampleNow('pixels', slot, rect)
-    this.markDirty(rect)
+    this.#markLayer(rect, id)
   }
 
   clearLayer(id: string): void {
     const slot = this.slotOf(id)
     this.#layers.dropSlot(slot)
-    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+    this.#markLayer({ x: 0, y: 0, w: this.width, h: this.height }, id)
   }
 
   setLayers(order: readonly LayerDisplayMeta[], activeId: string | null): void {
-    const changed = firstChange(this.#order, order) >= 0
+    const first = firstChange(this.#order, order)
+    const changed = first >= 0
+    const cut = prefixCut(order, activeId)
+    const kept = cut === this.#cut && (!changed || first >= cut)
     this.#order = [...order]
     this.#activeId = activeId
+    this.#cut = cut
+    this.#firstIndex.clear()
+    order.forEach((m, i) => {
+      if (!this.#firstIndex.has(m.id)) this.#firstIndex.set(m.id, i)
+    })
     const depth = programDepth(order)
     if (depth > GROUP_STACK && depth !== this.#warnedDepth) {
       this.#warnedDepth = depth
@@ -588,7 +663,10 @@ export class DocGpu implements DisplayBackend {
     }
     for (const meta of order) if ((meta.op ?? 'layer') === 'layer' || meta.op === 'adjust' || meta.op === 'quickmask' || (meta.op === 'end' && meta.mask)) this.slotOf(meta.id)
     if (changed) this.#writeLayerLuts()
-    if (changed) this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+    const all = { x: 0, y: 0, w: this.width, h: this.height }
+    if (changed && kept) this.#markAbove(all)
+    else if (changed) this.markDirty(all)
+    else if (!kept) this.#below = all
   }
 
   #warnedDepth = 0
@@ -630,7 +708,7 @@ export class DocGpu implements DisplayBackend {
     if (inverse && before && before.smooth === smooth && inverse.every((v, i) => v === before.inverse[i])) return
     if (inverse) this.#transforms.set(id, { inverse, smooth })
     else this.#transforms.delete(id)
-    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+    this.#markLayer({ x: 0, y: 0, w: this.width, h: this.height }, id)
   }
 
   get selectionBounds(): Rect | null {
@@ -693,12 +771,12 @@ export class DocGpu implements DisplayBackend {
   setAdjust(id: string | null, adj: Adjustment | null): void {
     this.#writeLut(adj)
     this.#adjust = id && adj ? { id, adj } : null
-    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+    this.#markAbove({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   setFilter(id: string | null, params: FilterPreview | null): void {
     this.#filter.set(id, params)
-    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+    this.#markAbove({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   async readFilterPreview(): Promise<{ rect: Rect; rgba: Uint8Array } | null> {
@@ -764,12 +842,30 @@ export class DocGpu implements DisplayBackend {
     this.#submit(encoder)
     uniform.destroy()
     scratch.destroy()
-    this.markDirty(r)
+    this.#markLayer(r, id)
   }
 
   markDirty(rect: Rect): void {
     const clipped = clipRect(rect, this.width, this.height)
+    if (!clipped) return
+    this.#dirty = union(this.#dirty, clipped)
+    this.#below = union(this.#below, clipped)
+    this.#belowFresh = true
+  }
+
+  #markAbove(rect: Rect): void {
+    const clipped = clipRect(rect, this.width, this.height)
     if (clipped) this.#dirty = union(this.#dirty, clipped)
+  }
+
+  #isAbove(id: string): boolean {
+    const at = this.#firstIndex.get(id)
+    return at !== undefined && this.#cut >= MIN_CUT && at >= this.#cut
+  }
+
+  #markLayer(rect: Rect, id: string | null): void {
+    if (id !== null && this.#isAbove(id)) this.#markAbove(rect)
+    else this.markDirty(rect)
   }
 
   get stroking(): boolean {
@@ -925,7 +1021,7 @@ export class DocGpu implements DisplayBackend {
     pass.dispatchWorkgroups(Math.ceil(rect.w / 8), Math.ceil(rect.h / 8))
     pass.end()
     this.#strokeRect = union(this.#strokeRect, rect)
-    this.markDirty(rect)
+    this.#markLayer(rect, this.#activeId)
   }
 
   addDabs(dabs: readonly number[], shapes?: readonly number[], colors?: readonly number[]): void {
@@ -1087,7 +1183,7 @@ export class DocGpu implements DisplayBackend {
         pass.end()
       }
       this.#downsample(encoder, 'mask', slot, rect)
-      this.markDirty(rect)
+      this.#markLayer(rect, id)
     } else if (rect && slot !== undefined) {
       this.#layers.ensure(slot, rect, this.width, this.height)
       this.#layers.assertPrivate(slot, rect)
@@ -1150,7 +1246,7 @@ export class DocGpu implements DisplayBackend {
       pass.dispatchWorkgroups(Math.ceil(rect.w / 8), Math.ceil(rect.h / 8))
       pass.end()
       this.#downsample(encoder, 'pixels', slot, rect)
-      this.markDirty(rect)
+      this.#markLayer(rect, id)
     }
     this.#submit(encoder)
     for (const t of scratches) t.destroy()
@@ -1185,7 +1281,7 @@ export class DocGpu implements DisplayBackend {
     this.#submit(encoder)
     this.#retired.push(uniform)
     this.#merged = target
-    if (this.#strokeRect) this.markDirty(this.#strokeRect)
+    if (this.#strokeRect) this.#markLayer(this.#strokeRect, this.#activeId)
   }
 
   #encodeSmudge(encoder: GPUCommandEncoder, stroke: StrokeStyle, smudge: Smudge): void {
@@ -1244,7 +1340,7 @@ export class DocGpu implements DisplayBackend {
           }
           smudge.wait = this.#pages.resident('pixels', this.#activeId, need).finally(() => {
             smudge.wait = null
-            this.markDirty(need)
+            this.#markLayer(need, this.#activeId)
           })
         }
         break
@@ -1275,7 +1371,7 @@ export class DocGpu implements DisplayBackend {
     if (!rect) return
     this.#downsample(encoder, 'pixels', slot, rect)
     this.#strokeRect = union(this.#strokeRect, rect)
-    this.markDirty(rect)
+    this.#markLayer(rect, this.#activeId)
   }
 
   #runSmudge(encoder: GPUCommandEncoder, uniform: GPUBuffer, k: number, scratch: GPUTexture, gx: number, gy: number, accum: GPUBuffer): void {
@@ -1377,31 +1473,109 @@ export class DocGpu implements DisplayBackend {
     pass.dispatchWorkgroups(Math.ceil(rect.w / 8), Math.ceil(rect.h / 8))
     pass.end()
     this.#strokeRect = union(this.#strokeRect, rect)
-    this.markDirty(rect)
+    this.#markLayer(rect, this.#activeId)
     this.#pending = { dabs: [], shapes: [], rect: null }
   }
 
-  #encodeComposite(encoder: GPUCommandEncoder): void {
-    const dirty = this.#dirty
+  #encodeComposite(encoder: GPUCommandEncoder): CompositeStat | null {
     const region = this.#region
-    if (!dirty || !region) return
+    if (!region) return null
+    const view = this.#prefixView(region)
+    let rect: Rect | null = null
+    const stale = this.#stale
+    if (stale && !sameRect(stale.hole, view)) {
+      rect = stale.rect
+      this.#stale = null
+    }
+    const dirty = this.#dirty
+    if (!dirty && !rect) return null
     this.#dirty = null
     const wasOn = this.#filter.on
-    const on = this.#filter.update(encoder, region, this.#filterSources(), (b) => this.#retired.push(b))
-    if (on || wasOn) {
-      this.#compositePass(encoder, this.#composite, this.#compositeUniform, region, region, region.level)
-      return
+    const on = dirty ? this.#filter.update(encoder, region, this.#filterSources(), (b) => this.#retired.push(b)) : wasOn
+    rect = on || wasOn ? region : union(rect, dirty ? this.#toLevel(dirty, region) : null)
+    if (!rect) return null
+    const evictions = this.#layers.evictions + this.#masks.evictions
+    if (evictions !== this.#evictions) {
+      this.#evictions = evictions
+      this.#below = { x: 0, y: 0, w: this.width, h: this.height }
     }
-    const n = 2 ** region.level
-    const x0 = Math.max(region.x, Math.floor(dirty.x / n))
-    const y0 = Math.max(region.y, Math.floor(dirty.y / n))
-    const x1 = Math.min(region.x + region.w, Math.ceil((dirty.x + dirty.w) / n))
-    const y1 = Math.min(region.y + region.h, Math.ceil((dirty.y + dirty.h) / n))
-    if (x1 <= x0 || y1 <= y0) return
-    this.#compositePass(encoder, this.#composite, this.#compositeUniform, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, region, region.level)
+    const fresh = this.#belowFresh
+    this.#belowFresh = false
+    const cut = this.#cut
+    const metas = this.#writeMetas()
+    const count = this.#order.length
+    const full = (mode: CompositeStat['mode']): CompositeStat => {
+      const all = union(rect, this.#stale?.rect ?? null)!
+      this.#stale = null
+      this.#compositePass(encoder, this.#composite, this.#compositeUniform, all, region, region.level, { metas })
+      return { mode, metas: count, cut, px: all.w * all.h, prefixPx: 0, upperPx: 0 }
+    }
+    if (!this.engine.prefixCache) return full('off')
+    if (cut < MIN_CUT || view.w <= 0 || view.h <= 0) return full('none')
+    if (fresh) return full('below')
+    const target = this.#ensurePrefix(view, region.level, cut)
+    if (!target) return full('budget')
+    const words = cut * (META_STRIDE / 4)
+    const known = this.#prefixMetas
+    if (!known || known.length !== words || known.some((v, i) => v !== metas.words[i])) this.#below = { x: 0, y: 0, w: this.width, h: this.height }
+    const below = this.#below ? intersect(this.#toLevel(this.#below, region) ?? { x: 0, y: 0, w: 0, h: 0 }, view) : null
+    this.#below = null
+    let prefixPx = 0
+    if (below && below.w > 0 && below.h > 0) {
+      this.#compositePass(encoder, target, this.#prefixUniform, below, view, region.level, { metas, end: cut, prefix: true })
+      this.#prefixMetas = metas.words.slice(0, words)
+      prefixPx = below.w * below.h
+    }
+    const inner = intersect(rect, view)
+    if (inner.w > 0 && inner.h > 0) this.#compositePass(encoder, this.#composite, this.#compositeUniform, inner, region, region.level, { metas, start: cut, prefixAt: view })
+    if (!contains(view, rect)) this.#stale = { rect: union(this.#stale?.rect ?? null, rect)!, hole: view }
+    return { mode: prefixPx > 0 ? 'build' : 'hit', metas: count, cut, px: inner.w * inner.h, prefixPx, upperPx: inner.w * inner.h }
   }
 
-  #compositePass(encoder: GPUCommandEncoder, target: GPUTexture, uniform: GPUBuffer, dirty: Rect, origin: { x: number; y: number }, level: number): void {
+  #toLevel(r: Rect, region: Rect & { level: number }): Rect | null {
+    const n = 2 ** region.level
+    const x0 = Math.max(region.x, Math.floor(r.x / n))
+    const y0 = Math.max(region.y, Math.floor(r.y / n))
+    const x1 = Math.min(region.x + region.w, Math.ceil((r.x + r.w) / n))
+    const y1 = Math.min(region.y + region.h, Math.ceil((r.y + r.h) / n))
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null
+  }
+
+  #prefixView(region: Rect): Rect {
+    const v = this.#visible
+    return intersect({ x: v.x - PREFIX_MARGIN, y: v.y - PREFIX_MARGIN, w: v.w + 2 * PREFIX_MARGIN, h: v.h + 2 * PREFIX_MARGIN }, region)
+  }
+
+  #ensurePrefix(view: Rect, level: number, cut: number): GPUTexture | null {
+    const at = this.#prefixAt
+    const tex = this.#prefix
+    const fits = tex && tex.width >= view.w && tex.height >= view.h && tex.width * tex.height <= 2 * view.w * view.h
+    if (!fits) {
+      this.#dropPrefix()
+      const w = Math.min(this.#region?.w ?? view.w, view.w + 64)
+      const h = Math.min(this.#region?.h ?? view.h, view.h + 64)
+      const key = `${w}x${h}@${this.engine.memory.total}`
+      if (key === this.#refused) return null
+      if (!this.engine.memory.request(this.#account, w * h * PREFIX_BPP)) {
+        this.#refused = key
+        return null
+      }
+      this.#refused = ''
+      this.#prefix = this.engine.device.createTexture({
+        label: `composite prefix ${w}x${h}`,
+        size: { width: w, height: h },
+        format: 'rgba32float',
+        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+      })
+    }
+    if (!fits || !at || at.level !== level || at.cut !== cut || !sameRect(at.rect, view)) {
+      this.#prefixAt = { level, cut, rect: view }
+      this.#prefixMetas = null
+    }
+    return this.#prefix
+  }
+
+  #writeMetas(): Metas {
     const device = this.engine.device
     const count = this.#order.length
     const metaBytes = Math.max(1, count) * META_STRIDE
@@ -1461,6 +1635,15 @@ export class DocGpu implements DisplayBackend {
       if (meta.id === this.#activeId) activeIndex = index
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)
+    return { words: mu, active: activeIndex }
+  }
+
+  #compositePass(encoder: GPUCommandEncoder, target: GPUTexture, uniform: GPUBuffer, dirty: Rect, origin: { x: number; y: number }, level: number, span: Span = {}): void {
+    const device = this.engine.device
+    const metas = span.metas ?? this.#writeMetas()
+    const count = span.end ?? this.#order.length
+    const start = span.start ?? 0
+    const activeIndex = span.prefix ? 0xffffffff : metas.active
     const stroke = this.#strokeStyle
     const onMask = stroke?.target === 'mask'
     const p = COMPOSITE_PARAMS.writer()
@@ -1468,6 +1651,8 @@ export class DocGpu implements DisplayBackend {
       .set('size', [dirty.w, dirty.h])
       .set('canvas', [this.width, this.height])
       .set('count', count)
+      .set('start', start)
+      .set('prefixO', span.prefixAt ? [span.prefixAt.x, span.prefixAt.y] : [0, 0])
       .set('activeIndex', activeIndex)
       .set('tool', stroke ? (onMask ? 1 : strokeCode(stroke)) : 0)
       .set('strokeOpacity', stroke?.opacity ?? 0)
@@ -1497,12 +1682,13 @@ export class DocGpu implements DisplayBackend {
     }
     if (this.#filter.on && target === this.#composite) p.set('filterOn', this.#filter.target?.params.whole ? 2 : 1).set('filterO', this.#filter.origin)
     device.queue.writeBuffer(uniform, 0, p.data)
-    const pass = encoder.beginComputePass({ label: 'composite' })
-    pass.setPipeline(this.engine.compositePipeline)
+    const pass = encoder.beginComputePass({ label: 'composite', ...(target === this.#composite || target === this.#prefix ? this.#timer.writes() : {}) })
+    const pipeline = span.prefix ? this.engine.prefixPipeline : this.engine.compositePipeline
+    pass.setPipeline(pipeline)
     pass.setBindGroup(
       0,
       device.createBindGroup({
-        layout: this.engine.compositePipeline.getBindGroupLayout(0),
+        layout: pipeline.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
           { binding: 1, resource: { buffer: this.#metaBuffer } },
@@ -1521,6 +1707,7 @@ export class DocGpu implements DisplayBackend {
           { binding: 15, resource: this.#filter.texture.createView() },
           { binding: 16, resource: { buffer: this.#strokes.color ?? this.#placeholderColor } },
           { binding: 17, resource: (this.#merged ?? this.#mergedPlaceholder).createView() },
+          { binding: 18, resource: (span.start && this.#prefix ? this.#prefix : this.#prefixPlaceholder).createView() },
         ],
       }),
     )
@@ -1544,7 +1731,8 @@ export class DocGpu implements DisplayBackend {
     this.#encodeStamps(encoder)
     this.#updateRegion(view, canvas.width, canvas.height)
     this.#residency()
-    this.#encodeComposite(encoder)
+    const timing = perf.logging ? this.#timer.begin() : null
+    const stat = this.#encodeComposite(encoder)
     const data = new ArrayBuffer(256)
     const f = new Float32Array(data)
     const u = new Uint32Array(data)
@@ -1604,8 +1792,11 @@ export class DocGpu implements DisplayBackend {
     pass.draw(3)
     pass.end()
     const probe = this.#encodeProbe(encoder)
+    if (timing && stat) this.#timer.resolve(encoder)
     this.#submit(encoder)
     perf.sample('gpu:encode', performance.now() - t0)
+    if (timing && stat) this.#timer.report(stat, this.#region?.level ?? 0)
+    else if (timing) this.#timer.cancel()
     if (probe) void logProbe(probe)
   }
 
@@ -1617,6 +1808,35 @@ export class DocGpu implements DisplayBackend {
     if (!at || !region) return null
     const buffer = encodeProbe(this.engine.device, encoder, this.#composite, region, at)
     return buffer ? { buffer, frame: ++this.#probeFrame, filter: this.#filter.on } : null
+  }
+
+  async checkPrefix(): Promise<PrefixCheck | null> {
+    const region = this.#region
+    if (!region) return null
+    const view = this.#prefixView(region)
+    if (view.w <= 0 || view.h <= 0) return null
+    const device = this.engine.device
+    const pending = this.#dirty !== null
+    const cached = this.#prefixAt !== null && this.#prefixMetas !== null
+    const submit = (e: GPUCommandEncoder) => this.#submit(e)
+    const shown = await readTexture(device, this.#composite, { x: view.x - region.x, y: view.y - region.y, w: view.w, h: view.h }, submit)
+    const target = this.#createComposite(view.w, view.h)
+    const uniform = device.createBuffer({ label: 'prefix check', size: COMPOSITE_PARAMS.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    const encoder = device.createCommandEncoder({ label: 'prefix check' })
+    this.#compositePass(encoder, target, uniform, view, view, region.level)
+    this.#submit(encoder)
+    const fresh = await readTexture(device, target, { x: 0, y: 0, w: view.w, h: view.h }, submit)
+    target.destroy()
+    uniform.destroy()
+    let maxDiff = 0
+    let differing = 0
+    for (let i = 0; i < fresh.length; i += 4) {
+      let d = 0
+      for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(fresh[i + c]! - shown[i + c]!))
+      if (d > 0) differing++
+      maxDiff = Math.max(maxDiff, d)
+    }
+    return { cut: this.#prefixAt?.cut ?? 0, metas: this.#order.length, level: region.level, rect: view, cached, pending, pixels: view.w * view.h, maxDiff, differing }
   }
 
   async readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array> {
@@ -1669,4 +1889,78 @@ function cloneTransformRect(rect: Rect, m: readonly number[], width: number, hei
 function cloneSourceRect(rect: Rect, offset: readonly [number, number], width: number, height: number): Rect | null {
   const r = intersect({ x: rect.x - offset[0], y: rect.y - offset[1], w: rect.w, h: rect.h }, { x: 0, y: 0, w: width, h: height })
   return r.w > 0 && r.h > 0 ? r : null
+}
+
+const TIMED_PASSES = 4
+
+class PassTimer {
+  readonly #device: GPUDevice
+  readonly #set: GPUQuerySet | null
+  readonly #resolve: GPUBuffer | null
+  readonly #read: GPUBuffer | null
+  #busy = false
+  #armed = false
+  #next = 0
+
+  constructor(device: GPUDevice) {
+    this.#device = device
+    const on = device.features.has('timestamp-query')
+    this.#set = on ? device.createQuerySet({ type: 'timestamp', count: TIMED_PASSES * 2 }) : null
+    this.#resolve = on ? device.createBuffer({ label: 'pass times', size: TIMED_PASSES * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) : null
+    this.#read = on ? device.createBuffer({ label: 'pass times read', size: TIMED_PASSES * 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) : null
+  }
+
+  begin(): boolean {
+    this.#armed = !this.#busy
+    this.#next = 0
+    return true
+  }
+
+  writes(): { timestampWrites?: GPUComputePassTimestampWrites } {
+    if (!this.#armed || !this.#set || this.#next >= TIMED_PASSES) return {}
+    const at = this.#next++
+    return { timestampWrites: { querySet: this.#set, beginningOfPassWriteIndex: at * 2, endOfPassWriteIndex: at * 2 + 1 } }
+  }
+
+  resolve(encoder: GPUCommandEncoder): void {
+    if (!this.#armed || !this.#set || !this.#resolve || !this.#read || this.#next === 0) return
+    encoder.resolveQuerySet(this.#set, 0, this.#next * 2, this.#resolve, 0)
+    encoder.copyBufferToBuffer(this.#resolve, 0, this.#read, 0, this.#next * 16)
+  }
+
+  cancel(): void {
+    this.#armed = false
+  }
+
+  report(stat: CompositeStat, level: number): void {
+    const passes = this.#next
+    const t0 = performance.now()
+    const detail = { ...stat, level, passes }
+    if (!this.#armed || !this.#read || passes === 0) {
+      void this.#device.queue.onSubmittedWorkDone().then(() => perf.span('gpu', 'composite', performance.now() - t0, { ...detail, clock: 'queue' }))
+      return
+    }
+    this.#armed = false
+    this.#busy = true
+    const read = this.#read
+    void read
+      .mapAsync(GPUMapMode.READ, 0, passes * 16)
+      .then(() => {
+        const t = new BigUint64Array(read.getMappedRange(0, passes * 16).slice(0))
+        read.unmap()
+        const ms: number[] = []
+        for (let i = 0; i < passes; i++) ms.push(Number(t[i * 2 + 1]! - t[i * 2]!) / 1e6)
+        perf.span('gpu', 'composite', ms.reduce((a, b) => a + b, 0), { ...detail, clock: 'timestamp', pass: ms.map((v) => +v.toFixed(3)) })
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.#busy = false
+      })
+  }
+
+  destroy(): void {
+    this.#set?.destroy()
+    this.#resolve?.destroy()
+    this.#read?.destroy()
+  }
 }

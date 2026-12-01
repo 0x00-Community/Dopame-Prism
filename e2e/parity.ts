@@ -8,6 +8,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CLI = process.env.ACDEV_CLI ?? join(ROOT, '..', 'build', 'acdev-o22')
 const WEB = 'dopame-ps'
 const LIMIT = 1
+const PREFIX_STEPS = 24
 
 interface Options {
   readonly session: string
@@ -45,6 +46,21 @@ interface Result {
   readonly ms: number
   readonly problem: string | null
   readonly shot: string
+  readonly prefix?: readonly PrefixStep[]
+}
+
+interface PrefixCheck {
+  readonly cut: number
+  readonly cached: boolean
+  readonly pending: boolean
+  readonly pixels: number
+  readonly maxDiff: number
+  readonly differing: number
+}
+
+interface PrefixStep {
+  readonly step: string
+  readonly check: PrefixCheck | null
 }
 
 interface ConsoleLine {
@@ -205,7 +221,65 @@ async function verify(budget: string, c: CaseFile, pass: Pass, since: number, t0
   if (errors.length > 0) return result(golden, lines, `console errors: ${errors.join(' | ')}`)
   if (golden.pixels !== c.width * c.height) return result(golden, lines, `compared ${golden.pixels} pixels, the document has ${c.width * c.height}`)
   if (golden.maxDiff > LIMIT) return result(golden, lines, `maxDiff ${golden.maxDiff} > ${LIMIT}`)
-  return result(golden, lines, null)
+  const prefix = await prefixSteps()
+  const bad = prefix.find((p) => !p.check || p.check.pending || p.check.maxDiff > 0 || p.check.pixels === 0)
+  const done = { ...result(golden, lines, null), prefix }
+  if (bad) return { ...done, problem: `prefix cache ${bad.step}: ${bad.check ? `maxDiff ${bad.check.maxDiff}, ${bad.check.differing} px differ${bad.check.pending ? ', pending' : ''}` : 'no [prefix] line'}` }
+  return done
+}
+
+function rowXY(which: 'first' | 'last', part: string): [number, number] | null {
+  return page<[number, number] | null>(
+    `(() => { const rows = [...document.querySelectorAll('.layers-list .layer-row[data-id]')]; const row = rows[${which === 'first' ? 0 : 'rows.length - 1'}]; const e = row?.querySelector(${JSON.stringify(part)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()`,
+  )
+}
+
+function click(xy: [number, number]): void {
+  const [x, y] = xy
+  cli('input', WEB, JSON.stringify([{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }, { type: 'up', x, y, button: 'left' }]))
+}
+
+function scrubOpacity(): boolean {
+  const xy = page<[number, number] | null>(
+    "(() => { const e = [...document.querySelectorAll('.layers-controls .field-label.scrub')].find((e) => e.textContent.trim() === 'Opacity:'); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()",
+  )
+  if (!xy) return false
+  const [x, y] = xy
+  const events: unknown[] = [{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }]
+  for (let i = 1; i <= PREFIX_STEPS; i++) events.push({ type: 'move', x: x - Math.round(Math.sin((Math.PI * i) / PREFIX_STEPS) * 30), y })
+  events.push({ type: 'up', x, y, button: 'left' })
+  cli('input', WEB, JSON.stringify(events))
+  return true
+}
+
+async function prefixCheck(step: string): Promise<PrefixStep> {
+  await sleep(1500)
+  const from = lastSeq()
+  press('p', 'Control', 'Alt', 'Shift')
+  const line = await until(`[prefix] after ${step}`, 60_000, () => consoleLines(from + 1).find((l) => l.text.startsWith('[prefix] ')) ?? null).catch(() => null)
+  return { step, check: line ? (JSON.parse(line.text.slice('[prefix] '.length)) as PrefixCheck) : null }
+}
+
+async function prefixSteps(): Promise<PrefixStep[]> {
+  const steps: PrefixStep[] = []
+  const top = rowXY('first', '.layer-name')
+  if (!top) return [{ step: 'find the top layer', check: null }]
+  click(top)
+  await sleep(500)
+  if (!scrubOpacity()) return [{ step: 'find the Opacity scrub label', check: null }]
+  steps.push(await prefixCheck('drag top opacity'))
+  const eye = rowXY('last', '.layer-eye')
+  if (eye) {
+    click(eye)
+    await sleep(800)
+    scrubOpacity()
+    steps.push(await prefixCheck('hide the bottom layer, drag top opacity'))
+    click(eye)
+    await sleep(800)
+    scrubOpacity()
+    steps.push(await prefixCheck('show the bottom layer, drag top opacity'))
+  }
+  return steps
 }
 
 async function openCase(budget: string, c: CaseFile): Promise<Result> {
@@ -239,6 +313,11 @@ async function revisitCase(budget: string, c: CaseFile): Promise<Result> {
 async function closeAll(): Promise<string | null> {
   for (let n = tabCount(); n > 0; n = tabCount()) {
     press('w', 'Meta')
+    await sleep(500)
+    const discard = page<[number, number] | null>(
+      "(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Don’t Save'); if (!b) return null; const r = b.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()",
+    )
+    if (discard) click(discard)
     const closed = await until('a document to close', 30_000, () => (tabCount() < n ? true : null)).catch(() => false)
     if (!closed) return `closing stopped at ${n} documents (a dialog may be open)`
   }
@@ -249,7 +328,9 @@ function report(r: Result): void {
   const g = r.golden
   console.log(
     `parity: ${r.budget.padEnd(7)} ${r.pass.padEnd(7)} ${r.name.padEnd(20)} ${g ? `maxDiff ${g.maxDiff}, over1 ${g.over1}, ${g.pixels} px` : 'no golden'}, ` +
-      `${r.pagesStreamed} pages streamed, ${r.evicted} evicted elsewhere, ${(r.ms / 1000).toFixed(1)} s${r.problem ? `  FAIL: ${r.problem}` : ''}`,
+      `${r.pagesStreamed} pages streamed, ${r.evicted} evicted elsewhere, ` +
+      `prefix ${(r.prefix ?? []).map((p) => (p.check ? `${p.check.cached ? 'cached' : 'uncached'} cut ${p.check.cut} maxDiff ${p.check.maxDiff}` : 'none')).join(' / ') || '-'}, ` +
+      `${(r.ms / 1000).toFixed(1)} s${r.problem ? `  FAIL: ${r.problem}` : ''}`,
   )
 }
 
@@ -297,7 +378,9 @@ async function main(): Promise<void> {
     console.log(`parity: FAIL ${failed.length} of ${results.length}${problems.length ? `; ${problems.join('; ')}` : ''}`)
     process.exit(1)
   }
-  console.log(`parity: PASS ${results.length} runs (${cases.length} cases x ${opts.budgets.length} budgets x open/revisit), maxDiff <= ${LIMIT}; results in ${opts.out}`)
+  const checks = results.flatMap((r) => r.prefix ?? [])
+  const cached = checks.filter((p) => p.check?.cached).length
+  console.log(`parity: PASS ${results.length} runs (${cases.length} cases x ${opts.budgets.length} budgets x open/revisit), maxDiff <= ${LIMIT}; prefix cache ${checks.length} checks (${cached} cached) maxDiff 0; results in ${opts.out}`)
 }
 
 await main()

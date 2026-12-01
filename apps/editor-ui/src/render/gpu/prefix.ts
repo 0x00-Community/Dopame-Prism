@@ -23,3 +23,27 @@ export function firstChange(before: readonly LayerDisplayMeta[], after: readonly
   for (let i = 0; i < n; i++) if (metaChanged(before[i]!, after[i]!)) return i
   return before.length === after.length ? -1 : n
 }
+
+export const MIN_CUT = 2
+
+export function ownerOf(id: string): string {
+  if (id.startsWith('::')) return id
+  const at = id.search(/::|#|@/)
+  return at < 0 ? id : id.slice(0, at)
+}
+
+export function prefixCut(order: readonly Pick<LayerDisplayMeta, 'id' | 'op'>[], activeId: string | null): number {
+  if (!activeId) return 0
+  const owner = ownerOf(activeId)
+  const first = order.findIndex((m) => ownerOf(m.id) === owner)
+  if (first < 0) return 0
+  let depth = 0
+  let cut = 0
+  for (let i = 0; i <= first; i++) {
+    if (depth === 0) cut = i
+    const op = order[i]!.op
+    if (op === 'begin') depth++
+    else if (op === 'end') depth = Math.max(0, depth - 1)
+  }
+  return cut
+}

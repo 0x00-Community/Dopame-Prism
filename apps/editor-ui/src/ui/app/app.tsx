@@ -66,6 +66,7 @@ async function boot(): Promise<void> {
   if (typeof engine !== 'string') applyGpuBudget(engine)
   const probe = params.get('probe')?.split(',').map(Number)
   if (probe?.length === 2 && probe.every(Number.isFinite) && typeof engine !== 'string') engine.probe = { x: probe[0]!, y: probe[1]! }
+  if (params.get('prefix') === '0' && typeof engine !== 'string') engine.prefixCache = false
   if (params.has('perf')) {
     perf.enableLog(true)
     store.set({ hud: true })
@@ -166,6 +167,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (e.ctrlKey && e.altKey && e.code === 'KeyB') return void actions.benchmarkReload(e.shiftKey ? 1 : 10, e.shiftKey), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyG' && store.doc) return void store.doc.verifyComposite(), true
   if (e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyL') return simulateDeviceLoss(), true
+  if (e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyP' && store.doc) return void store.doc.display.checkPrefix?.().then((r) => console.log(`[prefix] ${JSON.stringify(r)}`)), true
   if (e.metaKey && e.altKey && !e.shiftKey && e.code === 'KeyE') return actions.stampSelected(), true
   const command = menuShortcut(e)
   if (command) {

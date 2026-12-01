@@ -17,6 +17,7 @@
 | `layout.ts` | `UniformLayout`：uniform 结构的唯一定义；`ADJUST_CODES` 与 WGSL 常量 `ADJUST_CONSTS` |
 | `uniforms.ts` | 写 uniform 用的换算：`strokeCode`、`strokeColor`、`adjustUniform`、`grayOf` |
 | `filter.ts` | 滤镜预览：`filterPlan`、`kindPlan`、`motionOffsets`、`FilterPass` |
+| `prefix.ts` | 视口前缀缓存（§7.2）的纯函数：`prefixCut`（检查点）、`ownerOf`、`firstChange` / `metaChanged`（`setLayers` 判断哪些条目变了） |
 | `shaders/*.ts`、`shaders.ts` | WGSL 程序，一个模块一个程序；`shaders.ts` 只做汇出 |
 
 ## 2. 页图集与页表
@@ -46,7 +47,7 @@
 WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就是系统内存。改前每个文档各有一份固定上限（0 级 3072 + 1–4 级 1024 页，蒙版各 1/4，约 1.25 GiB），没有跨文档的总额，后台文档也从不归还：10 个 8K 文档全读一遍后页面进程占 3.6 GiB。
 
 - **总额。** Worker 在握手里报告内存大小（[protocol.md](protocol.md) §3 `memory.physical_bytes`），页面启动时（`ui/app/app.tsx`）用 `budgetBytes` 算总额：内存 × 偏好 “GPU Cache”（Preferences ▸ Performance，5–75 %，默认 25 %），限在 512 MiB–8 GiB；内存未知时 2 GiB；`?budget=<MiB>`（测试用，最少 16 MiB）优先。改偏好时 `applyGpuBudget`（`ui/app/gpuDevice.ts`）重设，设得更小会立即挤压。设备丢失重建时沿用旧总额。
-- **记什么。** 只记页池纹理：每个文档 4 个池（图层 0 级 / 1–4 级、蒙版 0 级 / 1–4 级），字节 = 纸数 × 一张纸的字节（rgba8 16 MiB，r8 4 MiB）。页表、合成纹理、笔迹缓冲不计（合成纹理在文档转入后台时释放，见下）。
+- **记什么。** 页池纹理：每个文档 4 个池（图层 0 级 / 1–4 级、蒙版 0 级 / 1–4 级），字节 = 纸数 × 一张纸的字节（rgba8 16 MiB，r8 4 MiB）；以及视口前缀纹理（§7.2，每像素 16 字节，`held()` 里加上；分配前 `request`，不批准就不用缓存）。页表、合成纹理、笔迹缓冲不计（合成纹理在文档转入后台时释放，见下）。挤压到某个文档时（`#shrink`）先丢掉它的前缀纹理。
 - **当前文档。** `DocGpu.frame` 调 `GpuMemory.activate`；换了文档时，前一个文档 `#park()`：丢掉排队中的视图请求（`PageStreamer.park`），销毁合成纹理（换成 1×1，`displayLevel` 记住原来的级别），下次显示时重建并整幅重合成。
 - **什么时候挤压。** 只在有池要长纸、而所有文档合计会超过总额时（`GpuMemory.request`），以及总额变小时。总额够时后台文档保留全部页，切回来不必重新加载。挤压按 `shareBudget` 分：当前文档先得 `min(已有 + 申请 + 总额/16, 总额 − 后台保底之和)`（总额/16 是余量，免得每长一张纸就挤一次），剩下的在后台文档之间按 max-min 公平（`waterFill`：需求小的拿满，其余平分）。保底 = 不能淘汰的页所占的纸：钉住的页、共享的均匀页，当前文档还有本帧用过的页。申请者自己不被挤压，它拿不到就淘汰自己的旧页。
 - **怎样缩小。** `shrinkAtlases`（`atlas.ts`）：把该文档 4 个池里可淘汰的页按最近使用的帧号从旧到新排（两个图集共用 `DocGpu` 的帧号），逐页标成 `MISSING` 归还，直到按纸取整的字节不超过目标；然后每个池 `compact()`：纸数降到 ⌈在用页 / 64⌉，高处的页拷到低处的空位（不同纸之间 `copyTextureToTexture`），新建较小的纹理数组、拷入、销毁旧的，页表里私有页按 `owner` 改、共享页按映射扫一遍该池的级别改。被淘汰的蒙版页和图层页一样是 `MISSING`，切回后由每帧的 `#residency` 按需重读（`mask.read` / `layer.read`），1–4 级页同理。
@@ -77,7 +78,7 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 
 `layout.ts` 的 `UniformLayout(name, fields)` 是 uniform 结构的唯一定义：按 WGSL 的对齐规则算偏移（标量 4 字节对齐，`vec2` 8，`vec4` 16，结构大小向上取到 16 的倍数），生成 WGSL `struct` 文本（`.wgsl`，拼进着色器），并给 JS 一个按字段名写的 `UniformWriter`（值的个数不对会抛错）。用它定义的结构：
 
-- `COMPOSITE_PARAMS`（WGSL `Params`，合成程序）：`origin` / `size` 是这次合成的脏矩形，`canvas`，`count` 与 `activeIndex`（当前图层在 `metas` 里的下标），笔迹的 `tool`（第 4 节的模式码；画蒙版时为 1）、`strokeOpacity`、`color`，选区 `selOn` / `selRect`，调整预览 `adjKind` / `adjA` / `adjB`，移动像素的 `floatOn` / `floatD`，选中像素自由变换的 `floatM`（2×2）/ `floatT`（平移，逆矩阵），滤镜覆盖 `filterOn` / `filterO`，`region` / `level`（合成纹理的原点与显示级别），仿制的 `cloneD`（偏移）/ `cloneSlot` / `cloneOwn`。
+- `COMPOSITE_PARAMS`（WGSL `Params`，合成程序）：`origin` / `size` 是这次合成的脏矩形，`canvas`，`count` 与 `activeIndex`（当前图层在 `metas` 里的下标），笔迹的 `tool`（第 4 节的模式码；画蒙版时为 1）、`strokeOpacity`、`color`，选区 `selOn` / `selRect`，调整预览 `adjKind` / `adjA` / `adjB`，移动像素的 `floatOn` / `floatD`，选中像素自由变换的 `floatM`（2×2）/ `floatT`（平移，逆矩阵），滤镜覆盖 `filterOn` / `filterO`，`region` / `level`（合成纹理的原点与显示级别），仿制的 `cloneD`（偏移）/ `cloneSlot` / `cloneOwn`，前缀缓存（§7.2）的 `start`（从第几个条目开始；> 0 时累加器从 binding 18 的前缀纹理读）/ `prefixO`（前缀纹理的原点，显示级别坐标）；`count` 是循环的终点（前缀 pass 时是检查点）。
 - `FILTER_PARAMS`（`Filt`）与 `FILTER_PASS`（`Pass`，每个模糊 pass 一份，256 字节一格）：见第 6 节。
 
 手写在 WGSL 里的结构：
@@ -169,7 +170,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 | `BLEND`（`common.ts`） | — | 27 种混合模式：可分离的 `blend1`，整像素的 `blend3`（深色 / 浅色比较 `lumOf`，HSL 四种用 `setSat` / `setLum` / `clipColor`）；`overFill`（特殊八种的 Fill，protocol §6）、`over`（Fill = 1）、`overAt`（溶解：`dissolveNoise` 与 Worker 的 `coord_hash` 同一哈希，坐标为文档坐标 `o · n`）；以及笔迹函数 `applyStroke`、`paintStroke`（带坐标，供溶解）、`toneStroke`、`focusStroke` |
 | `ADJUST_FN`（`common.ts`） | — | `adjustRgb` 与 HSL 辅助函数：Hue/Saturation 对应 Worker 的 `hue_saturation`；Color Range 的权重（取样色 `a.xyz`、Fuzziness `a.w`，按 8 位像素算），像素按权重移向它的 Hue/Saturation 结果 `b.xyz`；Photo Filter（乘滤色，按 Density 混合）；Selective Color 对应 Worker `adjust.cpp` 的 `selective_color`（先算各范围的权重，每种油墨按 权重 ×（自身改变量 + 黑色改变量）移动，Relative 时再乘油墨量） |
 | `STAMP`（`stamp.ts`） | `main` | 把一批印点画进分页的笔迹 mask；乘积形式，与印点顺序无关；椭圆笔尖：u 沿长轴，v 垂直于长轴再除以圆度（Worker 的椭圆笔尖） |
-| `COMPOSITE`（`composite.ts`） | `main` | 按 `metas` 合成可见区域到合成纹理（Blend If：`blendIfWeight` 用 `biLevel` / `biRange` / `biSide` 算出与 Worker `blend_if_weight` 相同的权重——8 位色阶、灰 `(30R + 59G + 11B + 49) / 100`、分开的点两端各算一级、本图层四项再乘下一图层四项——普通图层乘进 `place` 的不透明度，调整图层乘进 不透明度 × 蒙版，组的 `end` 乘进组的 k；剪贴层的下一图层按 source-atop 把 alpha 当作 0 / 1，见 native.md §6.78）：组的 begin / end（组蒙版逐像素缩放组的不透明度，对应 Worker 的 `end_group`）；调整图层（把到此为止合成的 8 位颜色调整后，按 不透明度 × 蒙版 当作不透明背景混回，alpha 不变，对应 Worker 的 `adjust_span`）；剪贴层 source-atop（当作组目前不透明来混合，保留组的 alpha）；快速蒙版（未选中处画 Photoshop 的红色，`meta` 的不透明度 50%；画笔预览画到通道上）；渐变叠加在颜色叠加之前，两者都当作不透明背景，alpha 不变（颜色叠加像 Worker 的 fill raster 那样重新着色）；选中像素的自由变换（经逆矩阵双线性取样，提交时是双三次）；当前图层上的实时笔迹（Clone Stamp：源偏移处图层自己的像素，按 覆盖率 × alpha；History Brush：源是另一个显示槽） |
+| `COMPOSITE`、`COMPOSITE_PREFIX`（`composite.ts` 的 `compositeShader(format)`，输出 `rgba8unorm` / `rgba32float`） | `main` | 按 `metas[start, count)` 合成可见区域到合成纹理（`start` > 0 时从前缀纹理接着合成，§7.2）（Blend If：`blendIfWeight` 用 `biLevel` / `biRange` / `biSide` 算出与 Worker `blend_if_weight` 相同的权重——8 位色阶、灰 `(30R + 59G + 11B + 49) / 100`、分开的点两端各算一级、本图层四项再乘下一图层四项——普通图层乘进 `place` 的不透明度，调整图层乘进 不透明度 × 蒙版，组的 `end` 乘进组的 k；剪贴层的下一图层按 source-atop 把 alpha 当作 0 / 1，见 native.md §6.78）：组的 begin / end（组蒙版逐像素缩放组的不透明度，对应 Worker 的 `end_group`）；调整图层（把到此为止合成的 8 位颜色调整后，按 不透明度 × 蒙版 当作不透明背景混回，alpha 不变，对应 Worker 的 `adjust_span`）；剪贴层 source-atop（当作组目前不透明来混合，保留组的 alpha）；快速蒙版（未选中处画 Photoshop 的红色，`meta` 的不透明度 50%；画笔预览画到通道上）；渐变叠加在颜色叠加之前，两者都当作不透明背景，alpha 不变（颜色叠加像 Worker 的 fill raster 那样重新着色）；选中像素的自由变换（经逆矩阵双线性取样，提交时是双三次）；当前图层上的实时笔迹（Clone Stamp：源偏移处图层自己的像素，按 覆盖率 × alpha；History Brush：源是另一个显示槽） |
 | `BAKE`（`bake.ts`） | `main` | 笔画结束时把笔迹写进图层页（乘选区）。Blur / Sharpen：`cloneSrc` 存笔迹矩形外扩 2 px（裁到画布）的图层；Clone Stamp：`cloneSrc` 存源偏移处的图层，与 `source` 对齐 |
 | `SMUDGE`（`smudge.ts`） | `main` | 涂抹预览，每个印点一次 dispatch，按笔画顺序，与 Worker 步骤相同：mode 0 装载画笔缓冲（Finger Painting 的颜色，或第一个印点的框）；mode 1 跑一个印点：在框内每个像素拾取 `accum = accum·S + c·(1−S)`，再把 `c + (accum − c)·覆盖率` 写进图层页 |
 | `ADJUST`（`adjust.ts`） | `main` | 破坏性调整的本地 bake（`DocGpu.bakeAdjust`：先在 GPU 上写进图层页，再由 `commitLocal` 提交） |
@@ -214,6 +215,55 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 **平移对齐。** `actions/view.ts` 的 `setPan` 是所有改平移的入口（适合窗口、填满屏幕、`zoomAt`、`panBy`、旋转、导航器、Match Location、画布尺寸改变后的 `#reshape`），视图没有旋转时用 `alignPan` 把 `panX` / `panY`（设备像素）取整；舍去的小数留在 `panRest` 里，下一次 `panBy` / `setRotation` 加回去，所以触控板一次不到半个设备像素的滚动累积起来仍会移动。旋转时不取整（取整误差会随旋转工具的每一小步累积成漂移）；回到 0° 时再取整。翻转的轴是 `Math.round(画布宽)/2`，与显示着色器用的整数画布宽相同，所以翻转不破坏对齐。
 
 **CPU 显示**（`render/cpu/display.ts`）用同一个判定（`sharpSampling`）：需要锐利双线性且 k = ceil(m) ≤ 4 时，先把 0 级瓦片按 k 倍最近邻放大到缓存画布（每帧没用到的丢掉），再开着平滑缩小到目标大小（缩小 m/k ∈ (0.5, 1]，过渡约一个设备像素）。不用 floor(m) 再放大：这个运行时的 Canvas 2D 放大滤波很宽，1 px 棋盘格在 133 % 时整片发灰（灰度只在 36–219 之间）。m > 4 且没有旋转时用最近邻（列宽差 1 个设备像素，相对 ≥ 4 个已经不明显），旋转时仍按 k = 4 放大后平滑。整数倍时与以前相同（关平滑），m < 1 开平滑。与 GPU 的结果样子相同但不是逐字节相同（里程碑 368 实测见 milestones.md）。
+
+### 7.2 视口前缀缓存（里程碑 370）
+
+拖动当前图层的不透明度、Fill、混合模式、Blend If、可见性，或者在当前图层上画画时，当前图层下面的条目每帧都一样，却被每帧重新合成一遍。前缀缓存把“检查点以下”的合成结果按当前视口存起来，之后每帧从检查点接着合成，代价从 O(全部条目) 变成 O(检查点以上的条目)。只缓存当前视口，不缓存整份文档（PhotoCraft 的整块 chunk 缓存、上限 512 MiB 的做法不照搬，research photocraft 02 §P1-5、05 §1.4）。
+
+**数据结构**（`DocGpu`）：
+
+- `#prefix`：一张 `rgba32float` 纹理（`STORAGE_BINDING | TEXTURE_BINDING`），存检查点处着色器的累加器 `acc`（直通颜色 + alpha，f32）。用 f32 而不是 f16：前缀之后的每一步都和不用缓存时逐位相同，因此缓存与不缓存的合成纹理逐字节相同（f16 的舍入误差会被上面的色彩减淡等模式放大，超过 golden 的 1 级）。
+- `#prefixAt = {level, cut, rect}`：纹理对应的显示级别、检查点、矩形。矩形 = 可见矩形 `#visible` 四周各加 2 个纹素（锐利双线性取样会碰到可见矩形外一个纹素），裁到 `#region`；不是整个 `#region`（它在可见区域外还有 25 % + 64 的余量，面积约是可见区域的 2.25 倍）。纹理多分配 64 纹素的余量，够用且面积不超过需要的 2 倍时重用。新分配前向预算 `request`；不批准时记下“尺寸 + 总额”，两者都没变就不再申请（`request` 会先挤压后台文档，不能每帧来一次），这期间按不缓存合成。
+- `#prefixMetas`：建前缀时 `metas` 缓冲前 `cut` 个条目的 `u32` 拷贝；每次用缓存前和这一帧的 `metas` 比，任何一个字不同就整张重建（覆盖变换、`setHidden`、槽号、蒙版状态、渐变参数等不经 `setLayers` 比较的字段）。
+- `#below`（文档坐标）：前缀需要重算的矩形；`#belowFresh`：上一帧以来是否有检查点以下的变化。
+- `#stale = {rect, hole}`（显示级别坐标）：用前缀的帧只合成 `hole`（即前缀矩形）里的部分，`rect` 减去 `hole` 是合成纹理里推迟了的像素。
+
+**检查点**（`prefixCut(order, activeId)`）：从当前图层的第一个条目（`ownerOf` 去掉 `::效果`、`#begin` / `#clip` / `#clipend`、`@历史源` 后缀后与当前图层 id 相同的第一个条目；效果伪图层如投影在图层之前）往前，取最近的一个“组深度为 0”的边界。只在顶层设检查点：深度 0 时着色器的全部状态就是 `acc`（组栈为空），所以从检查点接着合成与一次合成完全相同，与组、穿透组、隔离组、组蒙版、剪贴组（`displayProgram` 把剪贴组包成 `#clip` / `#clipend` 的隔离组）、Blend If（读 `acc` 作为下一图层）、调整图层（读 `acc`）、溶解（按文档坐标）的语义无关。当前图层在组里时，检查点在它所在的顶层组之前；当前图层是剪贴层或剪贴底层时，在整个剪贴单元之前。Knockout 没有实现，以后实现时“深挖空到 Background”会读到检查点以下的背景，那时要把检查点放到挖空组之前或者关掉缓存。快速蒙版时当前条目是 `::quickmask`，检查点在它之前。检查点 < `MIN_CUT`（2）时不用缓存。
+
+**每帧**（`#encodeComposite`）：
+
+1. 前缀矩形变了（平移、缩放、旋转、窗口尺寸或 DPR 变化都会改变可见矩形）且有推迟的像素时，把 `#stale.rect` 并进这一帧要合成的矩形。
+2. 没开缓存（`?prefix=0`）、检查点 < 2、上一帧以来有检查点以下的变化（`#belowFresh`）、或预算不批准前缀纹理时：照旧整栈合成脏矩形（并上推迟的像素），`#below` 保留，留到下一个只有上层变化的帧再重建前缀。这样只改下层的操作（例如在底层上画画时检查点却在上面）不多付建前缀的代价。
+3. 否则：纹理的级别、检查点、矩形或 `#prefixMetas` 不符时 `#below` = 整个文档；`#below` ∩ 前缀矩形非空时用 `COMPOSITE_PREFIX` 合成 `metas[0, cut)` 写进前缀纹理（`activeIndex` 置空，笔迹、滤镜、浮动选区、调整预览都不进前缀）；然后用 `COMPOSITE` 从 `start = cut` 合成脏矩形 ∩ 前缀矩形；脏矩形超出前缀矩形的部分记进 `#stale`。
+
+两个 pass 用各自的 uniform 缓冲（`#compositeUniform`、`#prefixUniform`），因为同一个命令编码器里的 `writeBuffer` 都在提交前生效。
+
+**失效**（`markDirty` = 合成脏 + 前缀脏；`#markAbove` = 只有合成脏；`#markLayer(rect, id)`：`id` 在 `#order` 里第一次出现的位置 ≥ 检查点时只标合成脏，否则两者都标；不在 `#order` 里的 id 一律当作下层）：
+
+| 变化 | 处理 |
+|---|---|
+| `setLayers`：`firstChange` 找到的第一个不同条目 ≥ 检查点，且检查点不变 | 只标合成脏（拖不透明度、Fill、混合模式、Blend If、上层的可见性、选中图层不变时上层的增删） |
+| `setLayers`：第一个不同条目 < 检查点，或者检查点变了（选了别的图层） | 前缀整张作废（检查点变了但条目没变时不标合成脏） |
+| `invalidate`、`uploadAt`、`upload`、`uploadMask`、`clearLayer`、`bakeAdjust`、`setTransform`、页加载（`PageStreamer` 的 `markDirty(rect, id)`） | 按 id：上层只标合成脏，下层两者都标 |
+| 笔画预览、笔画 bake、涂抹、`sampleAll` 快照 | 按当前图层（bake 按开始笔画时的图层）；当前图层总在检查点或以上 |
+| `setFloat`、`setAdjust`、`setFilter` | 只标合成脏：着色器只在 `activeIndex` 上用它们 |
+| `setHidden(id)` | 前后两个 id 都在上层时只标合成脏，否则两者都标 |
+| `setColor`、`setProof` | 两者都标（保守；它们其实只影响显示 pass） |
+| `release(id)`、`dropLevels(id)`（下层） | 只把 `#below` 设为整个 / 该矩形（不改合成脏，与以前一样） |
+| 图集淘汰页（`PageAtlas.evictions` 变了） | `#below` = 整个文档：被淘汰的页之后会退到更粗的级别 |
+| 视图变化（平移、缩放、旋转、翻转、视口尺寸、DPR） | 前缀矩形变了，整张重建；推迟的像素合成 |
+| 预算挤压（`#shrink`）、文档转入后台（`#park`）、`destroy` | 释放前缀纹理 |
+| 设备丢失 | 新的 `DocGpu`，没有前缀 |
+| 切换文档 | 前一个文档 `#park`，前缀释放；切回后第一次上层变化时重建 |
+| `metas` 前 `cut` 个条目的任何一个字变了 | 整张重建（兜底） |
+
+**显存**：一个视图一张，`rgba32float` = 可见纹素 × 16 字节（加最多 64 纹素的余量）。3840 × 2160 文档适合窗口（0 级，可见 3840 × 2160）时 3904 × 2224 × 16 = 139 MB；100 % 时只有可见部分。后台文档不保留。计入 §2.1 的预算。
+
+**`?perf` 日志**：每帧有合成时打 `[perf] {"kind":"gpu","name":"composite","ms":…}`：`clock` 为 `timestamp` 时 `ms` 是这一帧各合成 pass 的 GPU 时间之和（适配器有 `timestamp-query` 时 `GpuEngine` 请求它，`PassTimer` 给每个合成 pass 写起止时间戳，`pass` 是各 pass 的毫秒；上一帧的读回还没完成时这一帧退回 `clock: "queue"`，即提交到 `onSubmittedWorkDone` 的墙钟时间，含排队，分析时只用 `timestamp`）；`mode`：`hit`（用了前缀）、`build`（这一帧重算了前缀，`prefixPx` 是重算的像素）、`below`（有下层变化，整栈合成）、`off`（`?prefix=0`）、`none`（检查点 < 2）、`budget`（预算不批准）；`metas`、`cut`、`px`（这一帧在合成纹理里合成的像素）、`level`。
+
+**自检**：Ctrl+Alt+Shift+P（`DisplayBackend.checkPrefix`）把合成纹理在前缀矩形里的部分读回，和同一矩形、同一级别不用缓存重新合成的结果逐字节比较，打 `[prefix] {"cut","metas","level","rect","cached","pending","pixels","maxDiff","differing"}`（`pending` 为 true 表示还有没合成的脏矩形，结果不算数；滤镜预览开着时合成纹理含滤镜而对照不含，也不算数）。里程碑 370 的结果见 milestones.md。
+
+**CPU 显示**（`render/cpu`）没有改：它显示 Worker 合成好的瓦片（`CompositeLoader`），页面上没有逐层合成。
 
 ## 8. 与 Worker 的一致性（golden）
 

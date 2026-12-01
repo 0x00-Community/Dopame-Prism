@@ -3,7 +3,8 @@ import { BLEND, ADJUST_FN, PAGES, LEVEL_LOOKUP, LEVELS_STRUCT, LAYER_AT } from '
 
 export const GROUP_STACK = 16
 
-export const COMPOSITE = `
+export function compositeShader(format: 'rgba8unorm' | 'rgba32float'): string {
+  return `
 ${BLEND}
 ${ADJUST_FN}
 
@@ -46,7 +47,7 @@ ${LEVELS_STRUCT}
 @group(0) @binding(0) var layers: texture_2d_array<f32>;
 @group(0) @binding(1) var<storage, read> metas: array<LayerMeta>;
 @group(0) @binding(2) var<storage, read> mask: array<f32>;
-@group(0) @binding(3) var outTex: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(3) var outTex: texture_storage_2d<${format}, write>;
 @group(0) @binding(4) var<uniform> P: Params;
 @group(0) @binding(5) var sel: texture_2d<f32>;
 @group(0) @binding(6) var masks: texture_2d_array<f32>;
@@ -59,6 +60,7 @@ ${LEVELS_STRUCT}
 @group(0) @binding(15) var filtered: texture_2d<f32>;
 @group(0) @binding(16) var<storage, read> tipColor: array<f32>;
 @group(0) @binding(17) var merged: texture_2d<f32>;
+@group(0) @binding(18) var prefix: texture_2d<f32>;
 
 fn mergedBlurAt(q: vec2<i32>) -> vec4<f32> {
   let size = vec2<i32>(P.canvas);
@@ -212,9 +214,10 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
   let nf = f32(n);
   let canvas = (vec2<i32>(P.canvas) + vec2<i32>(n - 1)) / n;
   var acc = vec4<f32>(0.0);
+  if (P.start > 0u) { acc = textureLoad(prefix, o - P.prefixO, 0); }
   var stack: array<vec4<f32>, ${GROUP_STACK}>;
   var depth = 0u;
-  for (var i = 0u; i < P.count; i++) {
+  for (var i = P.start; i < P.count; i++) {
     let m = metas[i];
     if (m.op == 1u) {
       if (depth < ${GROUP_STACK}u) { stack[depth] = acc; }
@@ -398,3 +401,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   textureStore(outTex, o - P.region, compositeAt(o));
 }
 `
+}
+
+export const COMPOSITE = compositeShader('rgba8unorm')
+export const COMPOSITE_PREFIX = compositeShader('rgba32float')

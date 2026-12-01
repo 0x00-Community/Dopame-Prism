@@ -21,6 +21,10 @@ class Perf {
     this.#log = on
   }
 
+  get logging(): boolean {
+    return this.#log
+  }
+
   sample(name: string, ms: number): void {
     let series = this.#series.get(name)
     if (!series) {

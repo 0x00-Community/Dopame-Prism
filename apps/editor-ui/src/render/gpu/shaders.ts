@@ -1,6 +1,6 @@
 export { PAGES, LEVEL_LOOKUP, LEVELS_STRUCT, LAYER_AT } from './shaders/common.ts'
 export { STAMP } from './shaders/stamp.ts'
-export { COMPOSITE } from './shaders/composite.ts'
+export { COMPOSITE, COMPOSITE_PREFIX } from './shaders/composite.ts'
 export { SMUDGE } from './shaders/smudge.ts'
 export { BAKE } from './shaders/bake.ts'
 export { CLONE_RESAMPLE } from './shaders/cloneResample.ts'

@@ -43,6 +43,18 @@ export interface LayerDisplayMeta {
   }
 }
 
+export interface PrefixCheck {
+  readonly cut: number
+  readonly metas: number
+  readonly level: number
+  readonly rect: Rect
+  readonly cached: boolean
+  readonly pending: boolean
+  readonly pixels: number
+  readonly maxDiff: number
+  readonly differing: number
+}
+
 export interface FloatMove {
   readonly dx: number
   readonly dy: number
@@ -93,6 +105,7 @@ export interface DisplayBackend {
   readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array>
   readMask(id: string, rect: Rect): Promise<Uint8Array>
   readFilterPreview(): Promise<{ rect: Rect; rgba: Uint8Array } | null>
+  checkPrefix?(): Promise<PrefixCheck | null>
 
   setTransform(id: string, inverse: readonly number[] | null, smooth?: boolean): void
   setHidden(id: string | null): void

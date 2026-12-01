@@ -1,6 +1,6 @@
 import { GpuMemory } from './budget.ts'
 import { createFilterPipelines, type FilterPipelines } from './filter.ts'
-import { ADJUST, BAKE, CLONE_RESAMPLE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
+import { ADJUST, BAKE, CLONE_RESAMPLE, COMPOSITE, COMPOSITE_PREFIX, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
 
 export interface GpuInfo {
   readonly adapter: string
@@ -32,6 +32,7 @@ export class GpuEngine {
   readonly info: GpuInfo
   readonly stampPipeline: GPUComputePipeline
   readonly compositePipeline: GPUComputePipeline
+  readonly prefixPipeline: GPUComputePipeline
   readonly bakePipeline: GPUComputePipeline
   readonly cloneResamplePipeline: GPUComputePipeline
   readonly smudgePipeline: GPUComputePipeline
@@ -43,6 +44,7 @@ export class GpuEngine {
   readonly sampler: GPUSampler
   readonly memory = new GpuMemory()
   probe: { x: number; y: number } | null = null
+  prefixCache = true
   lost: string | null = null
 
   private constructor(device: GPUDevice, info: GpuInfo) {
@@ -54,6 +56,7 @@ export class GpuEngine {
       device.createComputePipeline({ label, layout: 'auto', compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' } })
     this.stampPipeline = compute(STAMP, 'stamp')
     this.compositePipeline = compute(COMPOSITE, 'composite')
+    this.prefixPipeline = compute(COMPOSITE_PREFIX, 'composite prefix')
     this.bakePipeline = compute(BAKE, 'bake')
     this.cloneResamplePipeline = compute(CLONE_RESAMPLE, 'clone resample')
     this.smudgePipeline = compute(SMUDGE, 'smudge')
@@ -91,6 +94,7 @@ export class GpuEngine {
     const limits = adapter.limits
     if (limits.maxStorageBuffersPerShaderStage < STAMP_STORAGE_BUFFERS) return `the adapter allows ${limits.maxStorageBuffersPerShaderStage} storage buffers per stage; the brush stamp needs ${STAMP_STORAGE_BUFFERS}`
     const device = await adapter.requestDevice({
+      requiredFeatures: adapter.features.has('timestamp-query') ? ['timestamp-query'] : [],
       requiredLimits: {
         maxStorageBuffersPerShaderStage: Math.min(limits.maxStorageBuffersPerShaderStage, 12),
         maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,

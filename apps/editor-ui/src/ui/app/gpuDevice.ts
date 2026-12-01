@@ -45,6 +45,7 @@ async function recoverGpu(lost: GpuEngine): Promise<void> {
     }
     next.memory.total = lost.memory.total
     next.probe = lost.probe
+    next.prefixCache = lost.prefixCache
     installGpu(next)
     const factory = actions.displayFactory()
     const failed: string[] = []

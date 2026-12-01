@@ -120,6 +120,8 @@ export const COMPOSITE_PARAMS = new UniformLayout('Params', [
   ['tipColors', 'u32'],
   ['strokeMode', 'u32'],
   ['sampleAll', 'u32'],
+  ['start', 'u32'],
+  ['prefixO', 'vec2<i32>'],
 ] as const)
 
 export const FILTER_PARAMS = new UniformLayout('Filt', [

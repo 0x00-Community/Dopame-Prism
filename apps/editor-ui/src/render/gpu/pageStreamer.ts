@@ -32,7 +32,7 @@ export interface PageHost {
   atlas(kind: PageKind): PageAtlas
   slot(id: string): number | undefined
   slotOf(id: string): number
-  markDirty(rect: Rect): void
+  markDirty(rect: Rect, id: string): void
   usage(): Record<string, number>
   focus(): PageFocus | null
   frame(): number
@@ -128,7 +128,7 @@ export class PageStreamer {
           this.#loadedBytes += data.byteLength
           if (burst) burst.bytes += data.byteLength
         }
-        this.#host.markDirty(toBase(rect, level))
+        this.#host.markDirty(toBase(rect, level), id)
         this.#onLoaded()
       } finally {
         this.#inflight.delete(key)

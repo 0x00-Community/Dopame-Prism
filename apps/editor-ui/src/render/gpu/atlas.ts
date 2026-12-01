@@ -336,6 +336,7 @@ export class PageAtlas {
   readonly #srcBpp: number
   table: GPUBuffer
   frame = 1
+  evictions = 0
   #slots: number
   #cpu: Uint32Array<ArrayBuffer>
   #dirty = true
@@ -429,6 +430,7 @@ export class PageAtlas {
     for (const page of candidates.slice(0, needed)) {
       this.#cpu[pool.owner[page]!] = MISSING
       pool.release(page)
+      this.evictions++
     }
     if (candidates.length) this.#dirty = true
   }
@@ -533,6 +535,7 @@ export class PageAtlas {
     if (owner < 0) return
     this.#cpu[owner] = MISSING
     p.release(page)
+    this.evictions++
     this.#dirty = true
   }
 
