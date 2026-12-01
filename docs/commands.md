@@ -175,6 +175,7 @@
 
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
+| 带预览的对话框开着时缩放、平移 | 色阶、曲线、高斯模糊等对话框开着时 ⌘+ / ⌘− / ⌘0 / ⌘1、按住空格拖动、滚轮仍作用于画布，工具不起作用 | 同：View 菜单的四条缩放命令（按用户改过的快捷键）在窗口捕获阶段处理，焦点在对话框数字框里也行；画布上中键或空格拖动平移，⌘ 空格单击放大、⌥ 空格单击缩小，滚轮按偏好缩放或平移；普通单击什么也不做。对话框以外的面板、菜单仍点不到。没做：单击画布移动滤镜小预览框（我们没有小预览框） | `ui/hooks/dialogNav.ts`；`ui/dialogs/frame.tsx`；`ui/app/app.tsx` |
 | View ▸ New Guide… | 方向、位置 | 位置以 px 为单位 | `NewGuideDialog` |
 | 从标尺拖出参考线 | 上标尺 = 水平，左标尺 = 竖直；⇧ 落到标尺刻度上；⌥ 换方向；指针旁显示位置 | 同；和移动工具拖参考线是同一个手势（`trackGuide`）。⇧ 吸附到当前缩放下标尺的细刻度（`snapToTick`，至少整像素），⌥ 按下期间换成另一方向。松开在任一标尺上、视图外或文档范围外时不建 | `ui/overlays/rulers.tsx`；`ui/viewport/gestures/guide.ts` `trackGuide` |
 | 移动工具拖参考线 | 未锁定、显示时可拖；拖回任一标尺或拖出画布删除；⇧ 吸附刻度，⌥ 换方向 | 同；命中范围 4 个屏幕像素（`actions/guides.ts` `guideAt`），参考线优先于选区和图层的移动。新位置、换方向、删除都是一步（`placeGuide`：New / Move / Delete Guide） | `ui/viewport/gestures/move.ts` `dragGuide`；`trackGuide` |
@@ -235,6 +236,8 @@
 | 工具记忆 | 每组记住上次用的工具，当前工具、前景 / 背景色、画笔大小、污点修复与移除工具的选项在重新启动后恢复；临时切换（按住空格的抓手）不算 | 同；`groupTool`、`tool`、`fg`、`bg` 以及工具选项 `options`（画笔大小、污点修复的类型与对所有图层取样、移除工具的两项）变化时写进 localStorage `dopame.toolbar.memory`，启动时逐项校验后恢复（`restoreToolMemory`），坏的一项丢掉、其余照用。空格抓手不改 `tool`，所以不会被记住。其余工具选项（硬度、不透明度等）还不跨重载保存 | `platform/toolbarPrefs.ts` `loadToolMemory` / `saveToolMemory`；`ui/app/toolDefs.ts` |
 | 临时工具（按住工具字母） | 按住工具快捷键不放就临时换到那个工具，松开回到原来的工具；轻按一下是永久切换 | 按下时立即换工具；按住 ≥ 300 ms（`SPRING_MS`）或按住期间在画布上按下过鼠标，松开就回到按下前的工具；松开时还在拖动则等拖动结束再回去。按住一个字母时再按另一个，松开后回到最初的工具。窗口失焦（丢了 keyup）时忘掉按住的键，不回退。⇧ 轮换也一样。输入框里的按键、⌘ / ⌃ 组合、对话框开着时不触发。空格抓手仍是原来的做法（不改 `tool`） | `ui/viewport/gestures/spring.ts` `SpringTools`；`ui/app/app.tsx` `shortcut` |
 | ⇧F1 / ⇧F2 | 界面颜色主题变暗 / 变亮一档 | 同，四档 Pro Dark → Medium Gray → Light Gray → Light，两端不再循环；写进首选项，状态栏显示新主题名 | `actions/appearance.ts` `stepInterfaceTheme` |
+| F10 / ⌃F2：键盘进入菜单栏 | Windows：F10 或单按 Alt 激活菜单栏；macOS：系统快捷键 ⌃F2 把焦点移到（系统）菜单栏；之后方向键、回车、Esc、首字母 | F10 和 ⌃F2 都把焦点放到 File 标题上（不展开）；←→ 换菜单，↓ / Enter 展开，菜单里 ↑↓ / Home / End / 首字母移动、Enter 执行、→ ← 进出子菜单、Esc 一层层退出，最后把焦点还给原来的元素。不做单按 ⌥（macOS 没有，且 ⌥ 是高频修饰键）。对话框开着、全屏模式下不起作用。右键菜单和下拉列表也能用键盘（[page.md](page.md) §11.5） | `ui/app/menuBar.tsx` `focusMenuBar`；`ui/widgets/menuKeys.ts` |
+| 选项栏放不下 | 尾部的控件被截掉 | 尾部放不下的控件收进行末 »：点开是一个弹出层，里面就是这些控件本身（同一份选项栏的第二份渲染，改值即时生效）；不再横向滚动（M372 的 « » 滚动提示去掉了） | `ui/options/overflow.tsx` `OverflowStrip` |
 | 画笔类笔尖 | Brush Preset 选择器：Size、Hardness、Angle、Roundness；Spacing 在 Brush Settings 面板 | 选择器里一起给出 Spacing；预览按 Worker 画一个印点的方式生成（`tipPixels`）。Spacing 是笔尖短轴的比例，扁笔尖也能画出连续笔画 | `ui/options/brushPicker.tsx`；`ui/viewport/viewport.tsx` |
 | Dodge / Burn / Sponge | Range + Exposure；Sponge 的 Mode + Flow | 用画笔的大小和硬度；Exposure（Sponge 为 Flow）作为笔画强度 | `store.tone`；`Viewport` |
 | Blur / Sharpen / Smudge | Strength 每个工具单独记 | 同（`store.focus`）；Blur 组在 Photoshop 没有默认快捷键（`ui/app/toolDefs.ts`） | — |

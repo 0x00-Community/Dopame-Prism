@@ -4,6 +4,27 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 376：下拉框、弹出菜单和菜单栏的键盘操作，对话框开着时画布可导航，选项栏的 » 菜单**（research photocraft README §4 E5 的其余部分，01 §P2-4 / P2-5 / P2-7；[page.md](page.md) §11.4、§11.5、§11.7，[commands.md](commands.md) §6、§8）：
+
+- **做了**：
+  - `Dropdown`：`role="combobox"` + `listbox` / `option`，可 Tab 聚焦（对话框的 Tab 循环也包括它）；Enter / 空格 / ↑↓ / ⌥↓ 打开，↑↓ / Home / End / 首字母移动，Enter / 空格 / ⌥↑ 选中，Esc 关闭不改值、焦点不动；关着时字母键不改值、不拦截，鼠标选完后按钮失焦（选项栏的下拉框不会吃掉工具快捷键）。
+  - `PopupMenu`（右键菜单等）：打开即获得焦点，↑↓ / Home / End / 首字母 / Enter / Esc，关闭后焦点回到原处；开着时其他键不冒泡。
+  - 菜单栏：F10 或 ⌃F2 聚焦 File 标题；←→ 换菜单，↓ / Enter 展开，菜单内 ↑↓ / Home / End / 首字母，→ ← 进出子菜单，Enter 执行，Esc 一层层退出、最后把焦点还给原来的元素。选 F10 + ⌃F2 而不做单按 ⌥ 的理由见 page.md §11.5（Windows PS 是 F10 / Alt，macOS PS 靠系统的 ⌃F2；⌥ 在 PS 里是高频修饰键）。
+  - 纯状态机 `ui/widgets/menuKeys.ts`（`step` / `edge` / `TypeAhead` / `findLabel` / `menuKey` / `listKey` / `barKey` / `isMenuBarKey`）。
+  - 对话框开着时画布可导航：带 Preview 的对话框（调整、滤镜等）开着时 ⌘+ / ⌘− / ⌘0 / ⌘1（窗口捕获阶段，焦点在数字框里也行）、空格拖动 / 中键拖动平移、⌘ 空格单击放大、⌥ 空格单击缩小、滚轮按偏好缩放或平移；普通单击什么也不做，面板和菜单仍被背景层挡住。视口的滚轮处理移到 `ui/hooks/dialogNav.ts` `wheelView`，与对话框共用。
+  - 选项栏：放不下的尾部控件在栏里藏起来，行末 » 打开一个弹出层，里面是这些控件本身（同一 `OptionsBody` 的第二份渲染，改值即时生效，Esc / 点外面关闭）；M372 的横向滚动和 « 去掉了（理由见 page.md §11.4）。
+- **验证**（`acdev-o22`（`acdev-o22-latest`），Apple M4 16 GB，Bun 1.4.5，worker 0.1.0（本分支 `tools/build-native.sh` 构建）；页面从工作树 rsync 出的副本运行，窄窗口那一轮把副本的 `acde.config.jsonc` 窗口改成 1100 × 800；只用 `acdev input` / `shot` / `eval`；1920 × 1080 文档，画笔画了一条螺旋和一条正弦）：
+  - 菜单栏（`measurements/2026-12-01_m376-menubar-keyboard.jpg`）：F10 → 焦点在 File；→ Edit；↓ 展开到 Undo，↓↓ 到 Toggle Last State；→ 到 Image（Mode）；连按 a 依次到 Apply Image… / Analysis / Adjustments；→ 展开子菜单到 Brightness/Contrast…，↓↓ 到 Curves…（截图里两级高亮），Enter 打开 Curves，菜单关闭。Esc 从菜单回到标题、再 Esc 焦点回到 body；⌃F2 同样聚焦 File；鼠标点 Edit 后 ↓ 到 Undo。子菜单里按没有匹配的字母（第一版这时字母冒泡成了工具快捷键，菜单被关掉、工具变成渐变；改为菜单开着时吞掉字母后重测，工具不变）。
+  - 下拉框（`…-dropdown-keyboard.jpg`）：Curves 里 Tab 到 Channel（焦点环），⌥↓ 打开，↓↓ 高亮 Green（`aria-activedescendant` 指向它），Enter 选中、对话框没有 OK；空格打开、b 高亮 Blue、Esc 关闭值仍是 Green、对话框还在；Enter 打开、r 跳到 RGB、Enter 选中。
+  - 右键菜单（`…-context-menu-keyboard.jpg`）：矩形选框工具在画布上右键，焦点进菜单，↓↓↓ 停在 New Layer…（经过禁用的 Reselect），Esc 关闭。
+  - 对话框下的画布（`…-curves-before/zoomed/panned.jpg`、`…-gaussian-before/after.jpg`）：Curves 开着 55 % → ⌘+ 110 %；空格拖动 (200, 80) 和滚轮平移，画面跟着动，对话框还在；画笔工具不按空格在画布上拖一笔，画布上没有笔迹；⌘0 回到适合窗口；Esc 取消。Gaussian Blur 开着 ⌘+ 两次 → 220 %，空格拖动平移，模糊预览跟着显示；Tab 进 Radius 框后 ⌘− → 110 %，框里的值不变；Esc 关闭。
+  - 选项栏（窗口 1100 宽，`…-options-narrow.jpg`、`…-options-more-popup.jpg`、`…-options-more-edit.jpg`）：画笔选项藏了 5 个顶层控件（Smoothing、平滑选项、角度、压力、对称），» 的标签是 “5 more options”；点 » 弹出这 5 个；在弹出层里把 Smoothing 改成 25，栏里那份也是 25；键盘聚焦 » 按 Enter 打开时焦点在 Smoothing 框，Esc 关闭后焦点回到 »。
+  - 回归：按住 E 0.5 s → Eraser、松开回到 Brush（M372 的临时工具）；无对话框时空格拖动平移、工具不变；选项栏 Opacity 框里按 e 是输入、不换工具；Levels 里 Enter 是 OK；对话框 Esc 照旧。
+  - `e2e/parity.ts`（`acdev-o22`，1440 宽窗口）：第 4 轮 44 次比较 43 次通过（全部 maxDiff 1、over1 0，前缀自检 maxDiff 0）；唯一失败是会话里第一次打开的 `blend-modes`（默认预算）等金样超时 600 s，当时宿主负载 6–9（O28 的 QEMU 虚拟机在跑），同一文档在默认预算的 revisit、16 MiB 的 open / revisit 都通过。虚拟机停后（负载约 2）新会话只跑 `--only blend-modes,special-eight-fill --budgets default`：PASS 4 次，maxDiff ≤ 1，前缀自检 12 次全缓存 maxDiff 0（`blend-modes` 首次打开 14.8 s）。所以那次失败归为负载，不是本里程碑的回归。第 1 轮（1100 宽）11 个用例两种预算都对，revisit 因窄窗口文档标签收进 » 找不到而失败；第 2、3 轮作废（上一轮留在 `acdev choose` 队列里的打开文件应答）。
+- **测试与门**：页面单元测试 +16（`menuKeys.test.ts` 11、`dialogNav.test.ts` 3、`overflowCut.test.ts` 2；全部 203 个通过）；`bun run check` 8 步通过。
+- **没做 / 限制**：单击画布移动滤镜小预览框、色阶 / 曲线开着时画布上的自动吸管（我们没有小预览框，取样要先点吸管按钮）；面板图标按钮、图层行、工具栏的键盘焦点；选项栏的隐藏标记写在 React 管理的元素上，子组件整个换掉顶层元素时要等下一次渲染才重标；运行时对 `display: none` 子树里的元素 `getBoundingClientRect` 不返回 0（实测），只影响量尺寸的代码，已绕开。
+- **测试时注意**：第一轮测试中途 rsync 改动触发了页面重载，留下一个 `Untitled-1` 的恢复日志（恢复文档对话框里只按了 Esc，没有点 Discard）；之后的文档都用 Don’t Save 关闭。
+
 **里程碑 375：图层样式深度——等高线、杂色、渐变 / 图案描边、五种渐变样式、多实例**（PhotoCraft 调研 C10，`docs/research/photocraft/04-功能与工具.md` §4.4；[native.md](native.md) §6.24、§6.29、§6.31，[protocol.md](protocol.md) §5.12，[gpu.md](gpu.md) §5、§8.1）：
 
 - **做了**：

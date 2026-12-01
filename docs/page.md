@@ -178,7 +178,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
   - 标题栏可拖动；位置按对话框 id 存在 localStorage `dopame.dialogPlaces`，第一次水平居中，之后回到拖到的位置，始终限制在窗口内；
   - 宽度由内容决定（只有最小宽度）；正文里直接的说明文字（`.muted`、`p`、`.dialog-message`）不撑宽对话框，按控件宽度换行；
   - 按钮一列：OK（`buttons.ok`，可改名、可禁用）、Cancel（默认 `close`，`null` 表示没有）、`more` 里的其他按钮、Preview（`buttons.preview`）；`alert` 时按钮一行、`more` 在左（Save Changes）；`layout="own"` 时按钮由对话框自己画（Liquify、拾色器），键盘照样走外框；
-  - Enter = OK（OK 禁用或光标在多行文本里时不触发）；Esc = 对话框自己的 Cancel（`useCancel` 栈，见 [commands.md](commands.md)）；Tab / ⇧Tab 只在文本和数字框之间循环；点对话框外面不关闭；
+  - Enter = OK（OK 禁用或光标在多行文本里时不触发）；Esc = 对话框自己的 Cancel（`useCancel` 栈，见 [commands.md](commands.md)）；Tab / ⇧Tab 在文本和数字框、复选、单选、下拉框之间循环；点对话框外面不关闭；带预览的对话框开着时画布仍可缩放、平移（§11.7）；
   - 按住 ⌥ 时 Cancel 变成 Reset，恢复打开时的值：值来自 `ui/hooks/sticky.ts` 的 `useSticky`（记住、OK 时写入 localStorage `dopame.dialog.<id>`，Cancel 不写）或 `useDialogValues`（只供 Reset，不记住）；读回时逐项按当前默认值校验，缺的、类型不符的、非 JSON 的（类型化数组）或超过 64 KB 的都回到默认值；
   - 叠在别的对话框上的（渐变编辑器、拾色器）带自己的 `id`，位置和值不与下面的对话框混用。Search 是命令面板，不用外框。
   - `Radios` 是一列单选（Photoshop 的 “Operation” 组）。
@@ -281,7 +281,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 
 **菜单不出窗口：** 菜单栏的菜单和子菜单、右键菜单（`PopupMenu`）和下拉列表都用 `ui/widgets/popover.tsx` 的 `placePopup` 定位（`position: fixed`，放不下就翻转并贴边，留 4 px 边距）。菜单栏的菜单留在菜单栏下方（`keepAnchor`），最高为标题下方到窗口底的空间；子菜单向右展开，放不下翻到左边，向上平移到窗口内；其余弹出层最高为窗口高减边距。超出时在内部滚动，`useScrollCues` 在还能向上 / 向下滚动的一端显示 `.scroll-cue`：一条从 `--surface` 渐隐的带和一个小箭头（运行时的 `position: sticky` 不生效，所以箭头是按 `scrollTop` 摆放的绝对定位元素）。
 
-## 11. 界面主题、字号、临时工具、选项栏溢出、键盘（M372）
+## 11. 界面主题、字号、临时工具、选项栏溢出、键盘、对话框下的画布导航（M372、M376）
 
 ### 11.1 四档界面亮度
 
@@ -318,19 +318,39 @@ Photoshop 的 Interface ▸ Color Theme 四档（photocraft 研究 01 §P2-2）�
 
 回退用 `actions.setTool`，不改工具组记忆以外的东西（临时工具所在组记住临时工具，同 PS）。空格抓手仍是 `viewport.tsx` 的 `spaceDown`（只覆盖手势，不改 `tool`），⌘ / ⌃ 组合、输入框和对话框里的按键都不经过这里。
 
-### 11.4 选项栏溢出
+### 11.4 选项栏溢出（M376 起是 » 菜单）
 
-选项栏仍是一行横向滚动（滚动条隐藏），外面包一层 `OverflowStrip`（`ui/options/overflow.tsx`）：右边还有内容时在右端显示 »，左边被滚走时在左端显示 «；点一下滚动 3/4 个宽度；竖向滚轮在选项栏上变成横向滚动；Tab 聚焦到看不见的控件时把它滚进来。检测用 `scrollLeft + clientWidth < scrollWidth`，在 `OptionsBody` 每次渲染后（`onLayout`）、下一帧、滚动时和 `ResizeObserver` 回调时各算一次——运行时在 layout effect 里给出的还是旧的 `scrollWidth`，所以要补一帧再算。这是可见的滚动提示，不是把放不下的控件收进 » 菜单（研究 01 §P2-7 的做法）：那需要把同一组控件渲染两份。
+选项栏是一行，不滚动（`overflow-x: hidden`）。外层 `OverflowStrip`（`ui/options/overflow.tsx`）在 `OptionsBody` 每次渲染后（`onLayout`）、下一帧和 `ResizeObserver` 回调时量一次：`scrollWidth > clientWidth` 时，第一个右边缘伸进行末 » 按钮（24 px）下面的顶层控件及其后的所有控件（`overflowCut`，`ui/options/overflowCut.ts`）加上 `data-overflow`，在栏里 `visibility: hidden`（不改布局，量出来的位置不变；看不见的控件也不在 Tab 顺序里）。» 的 `aria-label` 写出藏了几个。
+
+点 »（或 Tab 到它按 Enter / 空格）弹出一个 `Popover`，里面是**同一个 `OptionsBody` 的第二份渲染**：两份都读同一个 store，在弹出层里改值，栏里同时变；弹出层的 `onLayout` 把栏里看得见的那些顶层控件标成 `data-overflow-shown`（`display: none`），剩下的就是被藏起来的那几个，按行折返（最宽 560 px，分隔线和 `.grow` 不显示）。键盘打开时焦点进第一个控件；Esc 或点外面关闭，焦点在弹出层里时回到 »。弹出层里再开下拉列表、画笔选取器等照常叠在上面（`Popover` 的关闭栈）。换工具、改窗口宽度时重新量，放得下时 » 和弹出层一起消失。
+
+为什么不再滚动：M372 的 « » 是滚动提示，滚到哪里、哪些看得见随时在变；和 “尾部的控件收进 »” 放在一起，被收进去的控件又会被滚进来，两套模型互相打架。PS 的选项栏不滚动（放不下就截掉），研究 01 §P2-7 要的是标签页和工具栏的同一条规则（尾部放不下的收进行末 »），所以去掉了 «、竖向滚轮横滚和 “Tab 到看不见的控件时滚进来”。
+
+已知限制：标记是直接写在 React 管理的顶层元素上的属性，React 不会清掉它，但子组件如果整个换掉了自己的顶层元素，要等 `OptionsBody` 下一次渲染才重新标。运行时对 `display: none` 子树里的元素 `getBoundingClientRect` 返回的不是 0（实测是一个看似可见的位置），所以找焦点只看顶层元素上的标记。
 
 ### 11.5 键盘可达
 
 - `Check`：`role="checkbox"`、`aria-checked`、`tabIndex`（禁用时 -1），空格切换。
 - `Radios`：`role="radiogroup"` / `role="radio"`，选中项 `tabIndex=0`、其余 -1（roving），↑↓←→ 换选中项并把焦点跟过去。
-- `DialogFrame` 的 Tab 循环（`FIELDS`）包括这两种控件；`:focus-visible` 画 1 px `--accent` 焦点环（运行时支持 `:focus-visible`，鼠标点击不出环）。
+- `Dropdown`（M376）：按钮是 `role="combobox"`、`tabIndex=0`、`aria-haspopup="listbox"`、`aria-expanded`，名字取外层 `Field` 的标签（或 `label`）；列表 `role="listbox"`，行 `role="option"` / `aria-selected`。焦点一直留在按钮上，高亮行用 `aria-activedescendant` 指出（行 id 来自 `useId`），并滚进列表。关着时 Enter / 空格 / ↑ / ↓ / ⌥↓ 打开并高亮当前值；开着时 ↑↓ 移动（不循环）、Home / End / PageUp / PageDown 到两端、字母键按前缀跳（同一个字母连按在同首字母的行之间轮换，停顿 800 ms 清空），Enter / 空格 / ⌥↑ 选中并关闭，Esc 关闭不改值（`Popover` 的关闭栈先接住 Esc，所以不会同时取消对话框），Tab 关闭后照常移焦点。处理过的键不再冒泡：对话框里在下拉框上按 Enter 是打开 / 选中，不是 OK。关着时字母键不改值，也不拦截（选项栏里的下拉框被鼠标点过后按 B 仍是换画笔，而不是把 Mode 改成 Behind）；用鼠标点开并选完后按钮失焦，焦点不留在选项栏里。
+- `PopupMenu`（右键菜单、文档标签菜单等，M376）：打开后焦点进菜单（`role="menu"`，`aria-activedescendant`），↑↓ 循环移动（分隔线跳过，禁用行可以停但不能执行）、Home / End、字母跳、Enter / 空格执行、Esc / Tab 关闭；关闭时焦点回到打开前的元素。打开期间其他键都不冒泡（不会换工具）。
+- 菜单栏（M376）：F10 或 ⌃F2 把焦点放到第一个菜单标题（`focusMenuBar`，`ui/app/menuBar.tsx`），不展开；标题上 ←→ 在标题间循环（已展开时跟着换菜单），↓ / Enter / 空格展开并到第一项，↑ 展开并到最后一项，Esc 先收起、再按一次把焦点还给按 F10 之前的元素（没有就失焦），Tab 同样离开。菜单里焦点在项上（`tabIndex=-1`，`.menu-item.active` 与悬停同色）：↑↓ 循环、Home / End、字母跳、Enter / 空格执行或展开子菜单、→ 展开子菜单（不是子菜单时换到右边的菜单）、← 收起子菜单（顶层时换到左边的菜单）、Esc 收起一层。执行一项后菜单关闭，下一帧焦点仍在菜单栏或 body 时还给原来的元素（打开了对话框则不动）。鼠标点标题也会把焦点放到标题上（这样鼠标打开后可以接着用方向键），再点一次收起时离开。菜单开着时没有匹配的字母键被吞掉，不会换工具。全屏模式下菜单栏隐藏，F10 不起作用；对话框开着时不响应（和其他快捷键一样）。
+  - 为什么是 F10 和 ⌃F2：Windows 版 PS 用 Alt 或 F10 激活菜单栏（Windows 的标准行为）；macOS 版 PS 的菜单栏是系统菜单栏，键盘进入它靠系统快捷键 ⌃F2（系统设置 ▸ 键盘 ▸ 键盘快捷键 ▸ 键盘 ▸ “将焦点移到菜单栏”），PS 自己没有绑定。我们的菜单栏是页面画的，系统的 ⌃F2 到不了它，所以两个都绑在页面上。不做 “单按 ⌥ / Alt”：macOS 上没有这个行为，而且 ⌥ 在 PS 里是高频修饰键（⌥ 单击工具轮换、对话框里按住 ⌥ 把 Cancel 变成 Reset、⌥ 拖动复制），单按松开就跳到菜单栏容易误触。
+- 纯逻辑在 `ui/widgets/menuKeys.ts`：`step` / `edge`（跳过分隔线，可选跳过禁用行）、`TypeAhead` + `findLabel`、`menuKey`（菜单）、`listKey`（下拉列表）、`barKey`（菜单栏标题）、`isMenuBarKey`；组件只把动作落到 DOM 焦点和状态上。单元测试 `menuKeys.test.ts`。
+- `DialogFrame` 的 Tab 循环（`FIELDS`）包括复选、单选和下拉框（`[role=combobox][tabindex="0"]`）；`:focus-visible` 画 1 px `--accent` 焦点环（运行时支持 `:focus-visible`，鼠标点击不出环），下拉按钮、菜单标题、» 按钮也有。
 - 首选项里的主题色块是 `role="radio"`，Enter / 空格选中。
-- 没做：`Dropdown` / `PopupMenu` 的键盘、菜单栏 F10、对话框开着时画布可导航（研究 01 §P2-4 其余部分、§P2-5）。
+- 还没做：面板里的图标按钮、图层行等其余自绘控件的键盘；工具栏的键盘焦点。
 
 ### 11.6 代价
 
 换主题或字号只改 `<html>` 的一个属性，运行时重算全部样式和布局。在 `acdev-o22`（`acdev-o22-latest`）、Apple M4、Bun 1.4.5、1440 × 900 窗口、一个 1920 × 1080 文档、页面 265 个元素时，改属性后强制读布局（`getBoundingClientRect` + `offsetWidth`）的同步耗时：换主题 4.8–9.7 ms（12 次，中位约 6.9 ms），换字号 5.4–6.6 ms（8 次）；改完后两帧的总时间 31–35.5 ms，与不改时（32–34 ms，即两个 60 Hz 帧）相同，没有掉帧。每帧没有新的工作：渲染循环里只多了 `pasteboardOf` 在 4 项里查主题；标尺只在主题变化时重画；临时工具只在按键和指针按下 / 抬起时动。
 
+### 11.7 对话框开着时画布可导航（M376）
+
+PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模糊……）时可以 ⌘+ / ⌘− / ⌘0 / ⌘1 缩放、按住空格拖动平移、滚轮滚动，但不能用工具。这里同样：
+
+- 哪些对话框：`DialogFrame` 带 `buttons.preview` 的（调整、滤镜、Replace Color 等），以及原来就 `passthrough` 的（Color Range、Select and Mask、正在取样的调整）。
+- 键盘：`app.tsx` 在窗口捕获阶段挂一个处理器，只在有对话框、`dialogNavigable()` 为真、按着 ⌘ / ⌃ 时看 View 菜单的 Zoom In / Zoom Out / Fit on Screen / 100% 四条命令（`VIEW_COMMANDS`，`menus.ts` `viewShortcut`，按用户改过的快捷键匹配），命中就执行并截住。捕获阶段在 React 之前，所以焦点在对话框的数字框里（`fieldKeys` 会截住冒泡）时也能缩放。其余快捷键照旧不进来（`shortcut` 在有对话框时只处理 Esc），所以不会换工具。
+- 指针：非 `passthrough` 的预览对话框的背景层仍然挡住整个窗口（面板、菜单栏、工具栏在对话框开着时仍点不到，和 PS 的模态一致），但落在背景层自己上（`e.target` 是背景层）且在 `.viewport-canvas` 矩形里的滚轮交给 `wheelView`（与视口同一个函数：按偏好缩放或平移）；按下时由 `navGesture` 决定：中键或按住空格 = 平移（`dragSession`，光标 grab / grabbing），⌘ 空格单击放大一倍，⌥ 空格或 ⌘⌥ 空格单击缩小一半，其余按法什么也不做（不会画、不会选）。空格是否按着由 `holdNavigable` 装的捕获阶段键盘监听记下（焦点在输入框里时空格是输入，不算）。逻辑在 `ui/hooks/dialogNav.ts`，单元测试 `dialogNav.test.ts`。
+- `passthrough` 对话框的背景层本来就不接指针，画布自己收到事件：`begin` 先处理取样（`adjustPick`、Color Range / Replace Color、Select and Mask），空格仍是抓手；滚轮由视口处理。
+- 没做：PS 里单击画布把滤镜对话框小预览框的中心移过去（我们的滤镜预览直接画在画布上，没有小预览框）；色阶 / 曲线开着时光标移到画布上自动变吸管（我们要先点对话框里的吸管按钮）。
