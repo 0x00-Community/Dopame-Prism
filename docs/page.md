@@ -436,3 +436,14 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 3. 写借出的单个文件（选择器给的句柄）不是“临时文件 + 改名”：`createWritable` 先写进系统临时目录的 `.acde-lent-*.part`，`close()` 时 `LentFile::pour` 把它按偏移写回原文件描述符、`set_len`、`sync_data`（实测同一 inode 2375804 三次存储不变）。写到一半崩溃或断电会留下截断 / 混合的文件；目录句柄下的文件才走原子替换（`.acde-part` + rename + fsync 目录）。另外描述符跟着 inode 走：文件存储期间被删除或改名，写入成功地落进已删除 / 改名后的文件，页面看不出来。
 4. 存储面板是原生的 sheet，在页面之外：`acdev shot` 拍不到，`acdev input` 的按键也到不了它（回车不会确认）；没有预先 `acdev choose save` 时它一直开着，只能由人点。M382 之前 ⌘S 永远等于 Save As，所以驱动脚本按 ⌘S 后看到的是“没反应”，面板若被确认（在面板上点存储），文件就落在它起始的 `~/Documents`。README 代理看到的 `~/Documents/poster.psd` 应是这样来的；是谁确认的没有查到（复现时注入的回车没有到达面板）。
 
+
+## 19. 画板（M383）
+
+- **模型**（`model/artboard.ts`，单元测试 `artboard.test.ts`）：节点的 `artboard`（`ArtboardWire`：`rect`、`background`、`color`、`preset`）。`artboardOf` 找图层所在的画板（画板本身或顶层祖先）；`hitArtboard` 按优先级判定：选中画板的 8 个控制柄、四边外侧的 “+” 按钮、画板本体（上面的画板优先）、画板名标签；`resizeArtboard`（⇧ 拖角时等比）、`dragRect`、`besideArtboard`（同尺寸、隔 `ARTBOARD_GAP` = 100 px，遇到已有画板就继续往外跳过它）、`nextArtboardRect`（最右画板右边）、`insideBoard`（显示级别的块中心规则，与 Worker `level_clip` 对照）、`pasteboardRects`（给显示用的画板矩形，叠加拖动偏移或改大小的草稿）。预设 `ARTBOARD_PRESETS`：iPhone 15、iPhone 15 Pro Max、iPad Pro 11"、Android、Web 1920 × 1080、Web 1366 × 768、A4 / Letter（300 ppi）、Instagram 帖子。
+- **Artboard 工具**（`ui/viewport/gestures/artboard.ts`，和 Move 同组，V / ⇧V 轮换，`ToolId` `artboard`）：在空白处拖出新画板（虚线草稿，松开 `artboard.create`，背景取选项栏）；拖控制柄改大小（草稿框，松开 `artboard.set`）；拖画板本体或名字移动（画板与子图层都用 `display.setOffset` 预览，GPU 显示上内容、裁剪框和粘贴板一起动；松开 `layer.translate`；移动工具拖选中的画板也给画板 id 设偏移）；点 “+” 在那一侧加一个同尺寸、同背景的画板。点画板即选中它（成为当前图层）。
+- **叠加层**（`ui/overlays/artboard.tsx`）：文档有画板时总是画每个画板的名字（左上角上方）和细边框；Artboard 工具下当前画板是蓝框、8 个控制柄和四个 “+”。
+- **选项栏**（`ui/options/artboardOptions.tsx`）：Size 预设、W / H（改尺寸不移动内容）、宽高互换、Background（White / Black / Transparent / Other + 取色）、Add New Artboard（当前画板的尺寸，放在最右边）。
+- **菜单与对话框**（`ui/dialogs/artboards.tsx`）：Layer ▸ New ▸ Artboard…（名字、预设、宽高、背景）、Artboard from Group（当前图层是顶层普通组时）、Artboard from Layers（所选顶层图层）；File ▸ Export ▸ Artboards to Files…（文件名前缀，每个画板一个 PNG-24，`document.export` 带 `layer` = 画板 id，Worker 裁到画板矩形；只有画板自己的内容和背景，散图层不在内）。图层面板里画板是组，图标换成画板（lucide `frame`）；属性面板标题是 Artboard，W / H / X / Y 是画板矩形。
+- **画布随画板长**（native.md §6.88）：画布向左 / 上长时 Worker 平移整个文档。会话的 `#reshape` 平常让画布中心不动；画板命令提交前把预计的平移量放进 `DocumentSession.reshapeShift`，`#reshape` 用它把 pan 反向移，屏幕上的内容不跳。`#reshape` 现在也和普通回执一样把新建的图层（`affected.created` 的最后一个）设为当前图层，所以让画布变大的新画板会被选中。
+- **粘贴板**：`ViewState.artboards` 不空时，GPU 显示只在画板矩形里画棋盘格（gpu.md §7.4）；CPU 显示（`render/cpu/display.ts` `#under`）先用粘贴板底色填，再在每个画板矩形（不旋转时取整到像素中心 `centres`，不开裁剪层；旋转 / 翻转时用矩形裁剪）里画棋盘格，帧缓存的键带上画板矩形。CPU 显示显示 Worker 的合成，所以裁剪和背景自动一致；拖动画板时 CPU 显示没有内容预览（`setOffset` 在 CPU 后端是空操作，与移动工具相同），松开后更新。
+- **没做的**：画板的参考线、Photoshop 的“自动嵌套到画板”（拖图层到画板上方时自动进画板）、画板内容的“剪切内容”开关（总是裁剪）、导出时的“包含重叠区域”、按画板的 Export As、画板背景在 PSD 之外的格式里单独存。改大小时 GPU 显示只画草稿框，松开后才重合成。

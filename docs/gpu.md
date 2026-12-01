@@ -282,6 +282,13 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 
 新区域四周至少还有 64 纹素，锐利双线性多取的 1 个纹素和前缀矩形（可见矩形四周 2 纹素，裁到区域，§7.2）都在里面；换区域时前缀矩形随视图变化本来就要重建，与以前平移出区域时相同。
 
+### 7.4 画板（里程碑 383）
+
+- **合成**：`displayProgram` 给画板的 begin / end 条目带 `board: {rect, fill}`（`model/artboard.ts` `artboardFill`，与 Worker 的 `artboard_fill` 同值）。`#writeMetas` 把它写进 begin / end 条目里本来不用的字段：`adjKind = 9`（`BOARD`），`adjA` = 矩形（f32，整数精确），`adjB` = 背景色 / 255 与 alpha。拖动画板时（`setOffset(画板 id)`）矩形按该 id 的平移量偏移，子图层的偏移照旧按各自的 id。着色器 `compositeAt`：判定点是显示级别像素 o 的块中心 `o·n + n/2`（与 Worker `level_clip` 同一规则，native.md §6.88）；begin 处点在矩形外时进入跳过状态（`skipping` 计数 begin / end 嵌套，配对的 end 之后恢复），所以矩形外的像素完全不算画板内的条目，结果就是背景栈里的值；点在矩形内时照常压栈 / 清零，背景不透明时 `acc` 直接写成背景色；end 处点在矩形外时 `acc = back`（不跳过时也成立，与 Worker 逐像素相同）。`metaChanged` 比较 `board`，改画板矩形或背景就作废检查点以下的前缀或只标上层脏（§7.2 的规则不变）。
+- **前缀缓存**：画板是顶层组，它的 begin 在组深度 0，检查点规则“只在深度 0 设检查点”不用改：当前图层在画板里时检查点在画板的 begin 之前，画板的背景、裁剪都在检查点以上，每帧重算；画板之间的顶层边界都可以作检查点。从检查点接着合成仍然与一次合成逐位相同（`skipping` 从 0 开始，检查点不会落在画板内部）。`prefix.test.ts` 有画板顺序的用例。
+- **粘贴板**：显示着色器的 `View` uniform 从 256 字节扩到 512，`boards: array<vec4<f32>, 16>`（`MAX_BOARDS`），个数放在 `checker.w`（以前恒为 1，没人读）。`under(doc, screen)`：没有画板（或超过 16 个）时是棋盘格；否则文档点在任一画板矩形内才画棋盘格，其余是粘贴板底色（`V.background`），所以画板之间的空隙显示粘贴板而不是透明文档的棋盘格，散图层的像素照常画在粘贴板上。画板矩形来自 `ViewState.artboards`（`renderLoop.ts` 用 `pasteboardRects`，拖动 / 改大小时用预览的矩形）。CPU 显示用同一组矩形（page.md §19）。
+- **对拍**：`e2e/parity-cases.ts` 的 `artboards` 用例（§8.1）。
+
 ## 8. 与 Worker 的一致性（golden）
 
 每个 WGSL 算子都有 C++ 参考实现，页面在提交后对照（`platform/golden.ts` `GoldenDiff`）：逐字节比较 Worker 的结果与 GPU 的结果，记最大差（`maxDiff`）和差大于 1 的字节数（`over1`），日志 `[golden]`。**合格标准是最大差 ≤ 1**（8 位量化和浮点运算顺序带来的一个色阶）。对照的入口：
@@ -320,6 +327,8 @@ PSD 往返的差异（Worker 内，与 GPU 无关）：`masks` 最大差 64—�
 里程碑 356 修正了这两处（[native.md](native.md) §6.73）并扩展了用例（上面的 `masks` 与 `adjustment-layers`）。重跑（2026-11-26，`acdev-next-8651fb4-f7ac8ab`，Bun 1.4.5，Apple M4）：9 个用例的 Worker 往返全部 0、节点字段没有变化（旧 Worker 上 `masks` 139、`adjustment-layers` 1 且画出来的曲线变成了控制点、`deep-16bit` 3）；页面 36 次全部 `maxDiff 1`、`over1 0`，16 MiB 下切回时 `masks` 重读 53 页、`adjustment-layers` 60 页。用例里画出来的曲线故意取斜率 ≤ 1：第一版用了相邻项跳 16 级的锯齿表，页面与 Worker 在曲线之前的调整里允许的 ±1 被曲线放大，`adjustment-layers` 出现 2 个差 2 的像素（GPU 与 Worker 都是对同一张合并后的表做整数查表，`ADJ_CURVES` / `curves_channel`，差来自输入）；任何陡的曲线都会这样放大上游的 ±1，所以这不是曲线本身的偏差。
 
 里程碑 364 加了 `blend-if` 用例（1024×768，9 个带 Blend If 的条目：本图层灰色两点都分开、下一图层灰 + 红且正片叠底、本图层绿 + 蓝且颜色减淡 Fill 0.45、隔离组的下一图层蓝、穿透组的本图层灰、色相 / 饱和度调整图层的下一图层灰、剪贴组底层的下一图层灰、被剪贴的滤色层的本图层红、不透明度 0.6 的溶解层的下一图层灰），往返检查的字段加上 `blend_if`。结果（2026-11-30，`acdev-next`（`acdev-next-latest`），Bun 1.4.5，Apple M4，负载 20 以上）：Worker 往返 0、`blend_if` 没有变化；页面上 `blend-if`、`special-eight-fill`、`clipping`、`adjustment-layers` 在默认预算与 16 MiB 下打开 / 切回共 16 次全部 `maxDiff 1`、`over1 0`。其余 6 个用例（`blend-modes`、`groups-nested-12`、`masks`、`layer-styles`、`deep-16bit`、`large-2048`）同一会话里重跑 24 次，也全部 `maxDiff 1`、`over1 0`。
+
+里程碑 383 加了 `artboards` 用例（1400 × 800，四个画板：白 / 黑 / 自定色 / 透明背景，每个画板里一个溢出画板的渐变层（椭圆外清掉）和一个正片叠底 / 滤色 / 叠加 / 差值、不透明度 0.8 的矩形层，下面是带噪声的渐变背景层，最上面一个散图层），检查四种背景的画板在 PSD 往返后都还在，`KEPT` 里加了 `artboard`。用例变成 12 个后，第 12 个文档的标签落进标签栏的 » 菜单，切回时找不到标签（`no tab for …`），关闭也停在 11 个（`tabCount` 只数看得见的标签）：`tabCount` 现在加上 » 按钮标题里的隐藏文档数，`revisitCase` 找不到标签时从 » 菜单里点。结果见 milestones 里程碑 383。
 
 ## 9. 设备丢失
 

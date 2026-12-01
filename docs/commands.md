@@ -22,6 +22,7 @@
 | File ▸ Close All（⌥⌘W） | 关闭全部文档 | 同（逐个关闭，不提示保存） | `closeAll` |
 | File ▸ Save（⌘S） | 写回文档自己的文件；未命名或格式存不下图层时出 Save As | 写回只在文档有可写的 PSD 目标时发生（打开时可写的 .psd，或上次 Save / Save As 写的文件），不弹窗；其余（未命名、打开自 PNG / JPEG / GIF / BMP / TIFF / SVG / PSB、源文件只读、写回失败）一律出存储选择器，建议名为原名换成 .psd，状态栏说明原因。当前运行时从 File ▸ Open 选来的文件只读，所以打开的 PSD 第一次 ⌘S 也会问（[page.md](page.md) §18） | `saveDocument` → `savePsd('save')`；规则在 `model/saveTarget.ts` |
 | File ▸ Save As…（⇧⌘S） | 总是询问，默认文档所在文件夹与文档名 | 总是出存储选择器，建议名为文档文件名（.psd）；`startIn` 传文档的句柄，当前运行时忽略它（选择器从系统记住的文件夹开始）。写成功后该文件成为以后 ⌘S 的目标 | `saveDocumentAs` → `savePsd('saveAs')` |
+| File ▸ Export ▸ Artboards to Files… | 每个画板一个文件（格式、前缀、可选包含重叠区域、背景） | 只做 PNG-24 与文件名前缀；文件是画板自己的内容与背景，裁到画板矩形，不含别的画板和散图层（没有“包含重叠区域”）。选文件夹后逐个写 `<前缀_>画板名.png` | `ui/dialogs/artboards.tsx` `ExportArtboardsDialog` → `exportArtboardsToFiles` |
 | Select ▸ All Layers（⌥⌘A）/ Similar Layers | 选中所有图层（背景层除外）/ 与当前图层同类的图层 | 同；底层名为 “Background” 时不选；同类按图层 `kind` | `selectAllLayers` / `selectSimilarLayers` |
 | Layer ▸ Hide Layers（⌘,） | 隐藏所选图层 | 同；所选里有隐藏的就全部显示（历史 “Show Layers”） | `hideLayers` |
 | Edit ▸ Fill…（⇧F5） | Contents（前景 / 背景 / 黑 / 50% 灰 / 白 / 图案 / 内容识别）、Blending | Contents 全部支持，Opacity 可调（内容识别忽略 Opacity）；其他混合模式 v1 不做。走 `fill.apply`；内容识别走 `fill.content_aware`（protocol §5.0），需要选区，每次随机种子 | `ui/dialogs/edit.tsx` `FillDialog`；`actions/fill.ts` `fillWith` |
@@ -82,6 +83,9 @@
 
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
+| Layer ▸ New ▸ Artboard… | 新建画板：名字、预设或宽高、背景 | 同；放在最右画板右边 100 px（没有画板时在 (0, 0)），画布随之变大（protocol §6 Artboards）。page.md §19 | `ui/dialogs/artboards.tsx` `NewArtboardDialog` → `newArtboard` |
+| Layer ▸ New ▸ Artboard from Group / Artboard from Layers | 把所选顶层组 / 所选图层变成画板，矩形取内容外接矩形 | 同；from Group 只接受不是画板的顶层组，from Layers 接受所选顶层图层（已有的画板除外） | `artboardFromGroup`、`artboardFromLayers`（`actions/artboards.ts`） |
+| Layer ▸ Ungroup Layers（画板） | Ungroup Artboards：去掉画板，内容留下 | 同（`layer.ungroup`） | `ungroupLayer` |
 | Layer ▸ New ▸ Layer via Copy（⌘J）/ Layer via Cut（⇧⌘J） | 选区内容复制 / 剪切到新图层 | 没有选区时 ⌘J 复制整个图层，和 Photoshop 一样 | `layerViaCopy` |
 | Layer ▸ Merge Down / Merge Layers（⌘E） | 选了多层时合并所选，否则向下合并；对组是 Merge Group | 对组：组的内容合成一层，带组的不透明度和模式 | `actions/layers.ts` `mergeDown` |
 | Layer ▸ Merge Visible（⇧⌘E） | 所有可见层合到最上面的可见层 | 隐藏层保留 | `mergeVisible` |
@@ -237,6 +241,7 @@
 
 | 工具 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
+| Artboard 工具（V，与移动工具同组） | 拖出画板；拖画板移动（内容跟着走）；拖控制柄改大小；选中画板四边的 “+” 加同尺寸画板；选项栏 Size 预设、宽高、背景、Add New Artboard | 同；改大小时只画草稿框，松开后重合成；没有画板参考线、自动嵌套、Clip Content 开关（总是裁剪）。page.md §19 | `ui/viewport/gestures/artboard.ts` `artboardTool`；`ui/overlays/artboard.tsx`；`ui/options/artboardOptions.tsx` |
 | 工具栏按钮：按住 / 按下后拖出 | 按住约半秒或按下后拖出按钮，立即弹出这一组的工具列表，在某一行上松开就选中它 | 同（`HOLD_MS` 450 ms；拖出按钮矩形即弹出）；松开时按指针下的行（`data-tool-id`）选工具，所以不依赖指针捕获。右键按钮也弹出列表 | `ui/app/toolbar.tsx` `pressTool` |
 | 工具栏按钮：⌥ 单击 | 在这一组里轮换到下一个工具 | 同，包括没有字母快捷键的工具（单行 / 单列选框等），不弹列表 | `nextInGroup` |
 | 工具记忆 | 每组记住上次用的工具，当前工具、前景 / 背景色、画笔大小、污点修复与移除工具的选项在重新启动后恢复；临时切换（按住空格的抓手）不算 | 同；`groupTool`、`tool`、`fg`、`bg` 以及工具选项 `options`（画笔大小、污点修复的类型与对所有图层取样、移除工具的两项）变化时写进 localStorage `dopame.toolbar.memory`，启动时逐项校验后恢复（`restoreToolMemory`），坏的一项丢掉、其余照用。空格抓手不改 `tool`，所以不会被记住。其余工具选项（硬度、不透明度等）还不跨重载保存 | `platform/toolbarPrefs.ts` `loadToolMemory` / `saveToolMemory`；`ui/app/toolDefs.ts` |

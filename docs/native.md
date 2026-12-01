@@ -1771,6 +1771,17 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
   - 标点挤压（GB/T 15834 / JIS X 4051 的 mojikumi）、竖排的“左 / 右下划线”、字符旋转、`vpal` 等比竖排。
   - 没有 Photoshop 写的竖排 PSD 可对照：psd-tools 语料 309 个文件里没有 `Ornt Vrtc` 的文字层；竖排点文字的锚点（变换平移 = 列中线、列顶）和框文字的 `BoxBounds` 沿用横排的写法，没有和 Photoshop 文件核对。
 
+### 6.88 画板（`document.hpp` `Artboard`、`layer_tree.cpp`、`composite.cpp`、`ops/layer_tree_ops.cpp`、`psd_document.cpp`，里程碑 383）
+
+- **模型**：画板是一个顶层组，`Layer::artboard`（`optional<Artboard>`）带矩形 `rect`（文档坐标）、背景 `background`（白 / 黑 / 透明 / 自定，取值与 PSD 的 `artboardBackgroundType` 1–4 相同）、自定色 `color` 和预设名 `preset`。快照与 journal 的节点多一个 `artboard` 字段（`artboard_json` / `parse_artboard`，恢复时读回），`kind` 仍是 `group`；`same_meta` 比较它，改画板是 `structure: true`。不变式（`check_tree`）：画板一定是组、一定在顶层。`layer.move`、`layer.reorder`、`layer.group` 之后 `require_top_level_artboards` 把画板进组或进画板的结果拒为 `INVALID_ARGUMENT`；`artboard.create` 不接受画板作 `layers`。画板外的图层（散图层）允许存在，照常合成。
+- **合成**：`composite_program` 给画板的 Begin / End 都带上 `board`、`clip`（矩形）和 Begin 的 `board_fill`（`artboard_fill`：白 / 黑 / 自定为不透明色，透明为 alpha 0）。画板按组本身的穿透 / 隔离设置合成（新画板是穿透，与 Photoshop 相同）。`composite_span_out`：Begin 处，矩形内的像素在压栈（和隔离时清零）之后直接写成背景色（背景不透明，所以 normal 混合的结果就是背景色本身）；End 处，矩形外的像素直接还原成背景栈里的值（画板对矩形外“什么都不做”），矩形内照常 `end_group`。整块 `sub` 与矩形不相交时跳过从 Begin 到配对 End 的全部条目——与不跳过的结果逐位相同，因为矩形外 End 本来就还原背景栈。效果（投影等）是画板内条目，同样被裁掉。
+- **缩略级别**：级别 L（n = 2^L）的像素 o 在画板内，当且仅当它的块中心 `o·n + n/2`（整数除）在矩形内；`level_clip` 把矩形换成该级别的像素矩形，`composite.read` 的 `level > 0` 路径用它。页面的着色器用同一判定（gpu.md §7）。
+- **画布规则**：画板 op（`artboard.create`、`artboard.set`、移动画板的 `layer.translate`）之后 `fit_canvas_to_artboards`：画布 = 原画布 ∪ 全部画板矩形的外接矩形；向左 / 上超出时整份文档平移（`resize_canvas_to` 带偏移，图层、蒙版、通道、路径、参考线、画板矩形一起移），超过 16384 拒绝。画布**只长不缩**：移开或缩小画板不收画布，Image ▸ Trim / Canvas Size / Crop 照常可用（之后画板可能部分在画布外，合成只算画布内）。Photoshop 的画板文档在“图像大小”里报告画板的外接区域；我们的画布至少是这个区域，多出的部分是透明像素，显示为粘贴板（page.md §19）。几何 op（画布大小、裁剪、图像大小、旋转、翻转）经 `map_vector_data` 把画板矩形的四角映射过去取外接矩形。
+- **op**（protocol §4）：`artboard.create`（三种：给 `rect` 建空画板，放在最上面；`layers` 把这些图层移进新画板，画板放在它们所在顶层单元的最上面，`rect` 缺省为它们内容的外接矩形；`group` 把一个顶层组变成画板，`rect` 缺省为组内容的外接矩形）；`artboard.set` 改矩形 / 背景 / 颜色 / 预设，改矩形不移动内容（与 Photoshop 拖画板边相同）；`layer.translate` 作用在画板上时子图层与矩形一起移；`layer.ungroup` 去掉画板（子图层留在顶层）；合并画板（`layer.merge` 组）得到普通栅格层，`artboard` 清掉。
+- **导出**：`document.export` 带 `layer` = 画板 id（不 `trim`）时，只合成这个画板（`solo_layer`）并裁到画板矩形（∩ 画布），所以其它画板和散图层都不在文件里；File ▸ Export ▸ Artboards to Files 每个画板调一次。
+- **PSD**：读取组的打开记录里的 `artb` / `artd` / `abdd`（依次找，取第一个能解析、带 `artboardRect` 的描述符；只在顶层组上认画板），`artboardRect` 的 Left/Top/Rght/Btom、`artboardBackgroundType`、`Clr `（RGBC）、`artboardPresetName`（去掉末尾的 NUL）。这三个块因此算“已建模”，不再进 `psd_kept`。写出时组的打开记录带一个 `artb`（描述符版本 16，类 `artboard`：`artboardRect`（`classFloatRect`）、`guideIndeces` 空表、`artboardPresetName`、`Clr `、`artboardBackgroundType`）；不写 `artd` / `abdd`。导出报告在读入时多一行 “N artboards”。
+- **验证**：`test_artboards.cpp`（7 个）：裁剪与三种背景（按协议公式逐像素的期望，±1）、穿透画板里滤色子层与自定背景混合、级别读的块中心规则、画布向右长与向左平移（散图层像素跟着移）、移动 / 改矩形 / 撤销、顶层规则的拒绝与 Artboard from Group、导出裁到画板、PSD 往返（节点的 `artboard` 逐字段相同、合成逐字节相同）；`test_recovery.cpp` `recovery_keeps_artboards`（含一个让画布向左平移的画板）。`tools/psd-check.py artboards`：在 Worker 里建的四种背景画板与语料里的 `artboard.psd`、`artboard-bgcolor.psd` 打开再存出，psd-tools 1.11 读成 `Artboard`，矩形、背景、预设、子图层一致。`tools/psd-oracle.py`：`artboard-bgcolor.psd` 的合成与 Photoshop 存的合并图最大差 1（以前不裁剪、不画背景，45 % 的像素差到 255），`artboard.psd` 99.46 % 在 3 以内，剩下的只在文字层的范围里（文字是 Worker 重新排的）；语料 `within3` 93 → 94。没有在 Photoshop 里打开我们写的文件。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
