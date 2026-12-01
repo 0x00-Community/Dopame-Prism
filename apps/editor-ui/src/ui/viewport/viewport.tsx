@@ -20,6 +20,7 @@ import { guideAt } from '../../actions/guides.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { trackMagnetic } from './gestures/select.ts'
 import { NoticeToast } from './notice.tsx'
+import { wheelView } from '../hooks/dialogNav.ts'
 
 function openCanvasMenu(d: DocumentSession, canvas: HTMLCanvasElement, e: PointerEvent): void {
   const x = e.clientX
@@ -137,9 +138,7 @@ export function Viewport() {
     }
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
-      const box = canvas.getBoundingClientRect()
-      if ((e.ctrlKey || e.metaKey || e.altKey) !== store.state.prefs.wheelZoom) actions.zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - box.left, e.clientY - box.top)
-      else actions.panBy(-e.deltaX, -e.deltaY)
+      wheelView(e, canvas.getBoundingClientRect(), store.state.prefs.wheelZoom)
     }
     const wrap = wrapRef.current!
     wrap.addEventListener('pointerdown', down)
