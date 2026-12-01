@@ -61,6 +61,7 @@ export async function offerRecovery(): Promise<void> {
   const open = new Set(store.state.docs.map((d) => d.id))
   const journals = reply.result.journals.filter((j) => !open.has(j.journal_id))
   if (journals.length > 0) store.set({ dialog: 'recover', journals })
+  console.log(`[recovery] ${journals.length} journals offered`)
 }
 
 export async function recoverJournals(entries: readonly JournalEntry[]): Promise<void> {

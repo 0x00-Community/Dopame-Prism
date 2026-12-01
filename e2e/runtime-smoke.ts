@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CLI = process.env.ACDEV_CLI ?? join(ROOT, '..', 'build', 'acdev-o22')
-const WEB = 'dopame-ps'
+const WEB = process.env.ACDEV_WEB ?? /"id"\s*:\s*"([^"]+)"/.exec(readFileSync(join(ROOT, 'acde.config.jsonc'), 'utf8'))?.[1] ?? 'dopame-ps'
 const CORPUS = process.env.PSD_CORPUS ?? join(homedir(), '.cache', 'dopame', 'psd-tools-96eb134')
 
 type Rect = readonly [number, number, number, number]
@@ -85,7 +85,8 @@ async function until<T>(what: string, ms: number, probe: () => T | null | undefi
   }
 }
 
-const recoverShown = (): boolean => page<boolean>(`document.body.textContent.includes('Recover Documents')`)
+const recoverShown = (): boolean =>
+  page<boolean>(`[...document.querySelectorAll('[aria-modal="true"]')].some((e) => e.getAttribute('aria-label') === 'Recover Documents')`)
 
 async function dismissRecover(): Promise<void> {
   for (let i = 0; i < 10 && recoverShown(); i++) {
@@ -93,6 +94,19 @@ async function dismissRecover(): Promise<void> {
     await sleep(500)
   }
   if (recoverShown()) throw new Error('the Recover Documents dialog stays up')
+}
+
+async function settle(): Promise<void> {
+  const line = await until('the page to report journal.list ([recovery] line)', 60_000, () => {
+    const lines = cli('console', '--web', WEB).split('\n')
+    const start = lines.findLastIndex((l) => l.includes('[editor] webgpu ') || l.includes('[editor] cpu display'))
+    return start < 0 ? null : lines.slice(start).find((l) => l.includes('[recovery] '))
+  })
+  const offered = /\[recovery\] (\d+) journals offered/.exec(line)
+  if (offered && Number(offered[1]) > 0) await until('the Recover Documents dialog', 15_000, recoverShown).catch(() => null)
+  await dismissRecover()
+  const open = page<string | null>(`document.querySelector('[aria-modal="true"]')?.getAttribute('aria-label') ?? null`)
+  if (open !== null) throw new Error(`the "${open}" dialog is open; start from a page with no dialog`)
 }
 
 async function enter(): Promise<void> {
@@ -193,7 +207,7 @@ function docPoint(px: number, py: number, size: number): [number, number] {
 }
 
 async function run(): Promise<void> {
-  await dismissRecover()
+  await settle()
   if (tabs() !== 0) throw new Error(`${tabs()} documents are open; start from a fresh session`)
 
   await openFile(join(CORPUS, 'blend-and-clipping.psd'), 'blend-and-clipping')

@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CLI = process.env.ACDEV_CLI ?? join(ROOT, '..', 'build', 'acdev-o22')
-const WEB = 'dopame-ps'
+const WEB = process.env.ACDEV_WEB ?? /"id"\s*:\s*"([^"]+)"/.exec(readFileSync(join(ROOT, 'acde.config.jsonc'), 'utf8'))?.[1] ?? 'dopame-ps'
+const RECOVER = 'Recover Documents'
 const LIMIT = 1
 const PREFIX_STEPS = 24
 
@@ -152,15 +153,31 @@ function lastSeq(): number {
   return lines.length > 0 ? lines[lines.length - 1]!.seq : 0
 }
 
-function textOnPage(text: string): boolean {
-  return page<boolean>(`[...document.querySelectorAll('*')].some((e) => e.childElementCount === 0 && e.textContent.trim() === ${JSON.stringify(text)})`)
-}
+const MODAL = `document.querySelector('[aria-modal="true"]')?.getAttribute('aria-label') ?? null`
 
-async function dismissRecover(): Promise<void> {
-  for (let i = 0; i < 10 && textOnPage('Recover Documents'); i++) {
+const modal = (): string | null => page<string | null>(MODAL)
+
+class Blocked extends Error {}
+
+async function clearModal(when: string): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    const open = modal()
+    if (open === null) return
+    if (open !== RECOVER) throw new Blocked(`the "${open}" dialog is open ${when}; parity needs a page with no dialog`)
     press('Escape')
     await sleep(400)
   }
+  throw new Blocked(`the ${RECOVER} dialog stays open after 10 Escapes ${when}`)
+}
+
+async function settle(from: number): Promise<void> {
+  const line = await until('the page to report journal.list ([recovery] line)', 60_000, () => consoleLines(from + 1).find((l) => l.text.startsWith('[recovery] ')) ?? null)
+  const offered = /^\[recovery\] (\d+) journals offered/.exec(line.text)
+  if (offered && Number(offered[1]) > 0) {
+    await until(`the ${RECOVER} dialog`, 15_000, () => (modal() === RECOVER ? true : null)).catch(() => null)
+    console.log(`parity: ${offered[1]} journals offered (left by earlier page loads or other sessions); closing ${RECOVER} with Escape`)
+  }
+  await clearModal('after the page loaded')
 }
 
 function query(budget: string): string {
@@ -177,8 +194,7 @@ async function load(budget: string): Promise<number> {
     const m = line && /page budget (\d+) MiB/.exec(line.text)
     return m ? Number(m[1]) : null
   })
-  await sleep(1000)
-  await dismissRecover()
+  await settle(from)
   if (budget !== 'default' && mib !== Number(budget)) throw new Error(`asked for a ${budget} MiB budget, the page reports ${mib} MiB`)
   return mib
 }
@@ -206,15 +222,18 @@ async function verify(budget: string, c: CaseFile, pass: Pass, since: number, t0
     shot,
   })
   await sleep(1500)
+  await clearModal(`before the golden of ${c.name}`)
   const from = lastSeq()
   press('g', 'Control', 'Alt')
   const seen = await until(`[golden] for ${c.name}`, 600_000, () => {
-    if (page<string>('location.search') !== query(budget)) return { reloaded: true, golden: null }
+    const [search, open] = page<[string, string | null]>(`[location.search, ${MODAL}]`)
+    if (search !== query(budget)) return { reloaded: true, golden: null }
+    if (open !== null) return { reloaded: false, golden: null, error: `the "${open}" dialog opened while waiting for the golden` }
     const hit = consoleLines(from + 1).find((l) => l.text.startsWith('[golden] ') && l.text.includes('"composite"'))
     return hit ? { reloaded: false, golden: JSON.parse(hit.text.slice('[golden] '.length)) as Golden } : null
   }).catch((e: unknown) => ({ reloaded: false, golden: null, error: String(e) }))
   const lines = consoleLines(since + 1)
-  if (!seen.golden) return result(null, lines, seen.reloaded ? 'the page reloaded (a source file changed?)' : 'error' in seen ? seen.error : 'no golden')
+  if (!seen.golden) return result(null, lines, seen.reloaded ? 'the page reloaded (a source file changed?)' : ('error' in seen && seen.error) || 'no golden')
   cli('shot', WEB, '-o', shot)
   const golden = seen.golden
   const errors = lines.filter((l) => l.level === 'error').map((l) => l.text.slice(0, 200))
@@ -286,10 +305,14 @@ async function openCase(budget: string, c: CaseFile): Promise<Result> {
   const base = `parity-${c.name}`
   const t0 = Date.now()
   const since = lastSeq()
-  await dismissRecover()
+  await clearModal(`before opening ${c.name}`)
   cli('choose', 'open', c.file)
   press('o', 'Meta')
-  const opened = await until(`${base} to open`, 120_000, () => (activeTitle().startsWith(base) ? true : null)).catch((e: unknown) => String(e))
+  const opened = await until(`${base} to open`, 120_000, () => {
+    if (activeTitle().startsWith(base)) return true
+    const open = modal()
+    return open === null ? null : `the "${open}" dialog opened instead of ${base}`
+  }).catch((e: unknown) => String(e))
   if (opened !== true) return { budget, pass: 'open', name: c.name, golden: null, pagesStreamed: 0, evicted: 0, ms: Date.now() - t0, problem: opened, shot: '' }
   return verify(budget, c, 'open', since, t0)
 }
@@ -298,6 +321,7 @@ async function revisitCase(budget: string, c: CaseFile): Promise<Result> {
   const base = `parity-${c.name}`
   const t0 = Date.now()
   const since = lastSeq()
+  await clearModal(`before revisiting ${c.name}`)
   const xy = page<[number, number] | null>(
     `(() => { const t = [...document.querySelectorAll('.doc-tab')].find((e) => e.querySelector('.doc-tab-title')?.textContent?.startsWith(${JSON.stringify(base)})); if (!t) return null; const r = t.getBoundingClientRect(); return [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 2)] })()`,
   )
@@ -354,24 +378,29 @@ async function main(): Promise<void> {
   const results: Result[] = []
   const budgets: Record<string, number> = {}
   const problems: string[] = []
-  for (const budget of opts.budgets) {
-    budgets[budget] = await load(budget)
-    console.log(`parity: budget ${budget} = ${budgets[budget]} MiB`)
-    if (tabCount() > 0) throw new Error('documents are open; parity runs in a fresh page with no documents')
-    for (const c of cases) {
-      const r = await openCase(budget, c)
-      results.push(r)
-      report(r)
+  try {
+    for (const budget of opts.budgets) {
+      budgets[budget] = await load(budget)
+      console.log(`parity: budget ${budget} = ${budgets[budget]} MiB`)
+      if (tabCount() > 0) throw new Error('documents are open; parity runs in a fresh page with no documents')
+      for (const c of cases) {
+        const r = await openCase(budget, c)
+        results.push(r)
+        report(r)
+      }
+      for (const c of cases) {
+        const r = await revisitCase(budget, c)
+        results.push(r)
+        report(r)
+      }
+      const left = await closeAll()
+      if (left) problems.push(`${budget}: ${left}`)
     }
-    for (const c of cases) {
-      const r = await revisitCase(budget, c)
-      results.push(r)
-      report(r)
-    }
-    const left = await closeAll()
-    if (left) problems.push(`${budget}: ${left}`)
+    await load('default')
+  } catch (e) {
+    if (!(e instanceof Blocked)) throw e
+    problems.push(`stopped: ${e.message}`)
   }
-  await load('default')
   writeFileSync(join(opts.out, 'results.json'), `${JSON.stringify({ budgets, results, problems }, null, 2)}\n`)
   const failed = results.filter((r) => r.problem !== null)
   if (results.length === 0 || failed.length > 0 || problems.length > 0) {

@@ -77,7 +77,7 @@ async function boot(): Promise<void> {
     store.set({ hud: true })
   }
   watchWorker()
-  void offerRecovery().catch(() => undefined)
+  void offerRecovery().catch((error: unknown) => console.log(`[recovery] journal.list failed: ${String(error)}`))
   void checkProtocol()
     .then((drift) => {
       const clean = drift.missing.length === 0 && drift.unknown.length === 0 && drift.blend.length === 0
