@@ -166,6 +166,55 @@ TEST(transform_selection_outline_only) {
   CHECK_EQ(outline({0, 0, 0, 0, 0, 0}).code(), std::string("INVALID_ARGUMENT"));
 }
 
+TEST(layer_via_copy_feathered_masked_grouped) {
+  Env env;
+  Json snap = env.create(kW, kH, "transparent");
+  Doc d{env, snap["document_id"]};
+  std::string base = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(base, 0, 200, 0, 0, 0, kW, kH)}).ok());
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Ink"}})}).ok());
+  std::string ink = env.snapshot(d.id)["nodes"][1]["id"];
+  REQUIRE(d.commit({fill(ink, 255, 0, 0, 10, 10, 60, 40), op("mask.add", ink, {{"from", "hide_all"}}),
+                    {{"op", "layer.group"}, {"target_id", ink}, {"args", {{"name", "G"}}}}})
+              .ok());
+  REQUIRE(d.commit({op("selection.set", "",
+                       {{"mode", "replace"},
+                        {"shape", {{"kind", "rect"}, {"x", 20}, {"y", 20}, {"w", 30}, {"h", 20}}},
+                        {"antialias", true},
+                        {"feather", 4}})})
+              .ok());
+  Call c = d.commit({op("layer.via_copy", ink, {{"name", "Layer 3"}})});
+  REQUIRE(c.ok());
+  Json n = env.snapshot(d.id)["nodes"];
+  REQUIRE(n.size() == 4);
+  std::size_t at = 0;
+  for (std::size_t i = 0; i < n.size(); ++i) {
+    if (n[i]["name"] == "Layer 3") {
+      at = i;
+    }
+  }
+  REQUIRE(at == 2);
+  CHECK_EQ(n[1]["id"].get<std::string>(), ink);
+  CHECK(n[2]["parent_id"] == n[1]["parent_id"]);
+  CHECK(!n[2]["parent_id"].is_null());
+  CHECK(!n[2].contains("mask") || n[2]["mask"].is_null());
+  std::vector<std::uint8_t> copy = env.read_layer(d.id, n[2]["id"]);
+  CHECK_EQ(px(copy, 35, 30, 0), 255);
+  CHECK_EQ(px(copy, 35, 30, 3), 255);
+  const int edge = px(copy, 20, 30, 3);
+  CHECK(edge > 0 && edge < 255);
+  CHECK_EQ(px(copy, 5, 30, 3), 0);
+  CHECK_EQ(px(copy, 60, 30, 3), 0);
+  CHECK_EQ(px(copy, 35, 30, 1), 0);
+  CHECK(env.read_layer(d.id, ink)[(30 * kW + 35) * 4 + 3] == 255);
+
+  const Json rect_shape = {{"kind", "rect"}, {"x", 10}, {"y", 10}, {"w", 30}, {"h", 20}, {"fill", {1, 2, 3}}};
+  REQUIRE(d.commit({op("shape.create", "", {{"shape", rect_shape}})}).ok());
+  std::string rect = env.snapshot(d.id)["nodes"].back()["id"];
+  CHECK_EQ(d.commit({op("layer.via_copy", rect, Json::object())}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit({op("layer.via_copy", rect, {{"cut", true}})}).code(), std::string("INVALID_ARGUMENT"));
+}
+
 TEST(layer_via_copy_cut_and_paste) {
   Env env;
   Json snap = env.create(kW, kH);

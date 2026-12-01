@@ -362,7 +362,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
       'Layer',
       [
         { label: 'New Layer', keys: '⇧⌘N', run: actions.newLayer, disabled: !hasDoc },
-        { label: 'Duplicate Layer', keys: '⌘J', run: actions.duplicateLayer, disabled: !hasDoc },
+        { label: 'Duplicate Layer', run: actions.duplicateLayer, disabled: !hasDoc },
         { label: 'Delete Layer', run: () => actions.deleteLayer(), disabled: !hasDoc },
         { label: 'Delete Hidden Layers', run: actions.deleteHiddenLayers, disabled: !store.doc?.layers.some((n) => !n.visible) },
         'separator',

@@ -1,5 +1,6 @@
 import { intersect } from '../model/rect.ts'
 import { isGroup, ownsPixels } from '../model/layerTree.ts'
+import { viaCopyPlan } from '../model/viaCopy.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
@@ -93,14 +94,10 @@ export function layerViaCopy(cut: boolean): void {
   const doc = store.doc
   const layer = doc?.activeLayer
   if (!doc || !layer) return
-  if (!doc.selection) {
-    if (!cut) duplicateLayer()
-    return
-  }
-  if (!ownsPixels(layer) || isGroup(layer)) {
-    notify('refusal', `Could not complete the Layer via ${cut ? 'Cut' : 'Copy'} command because the target layer has no pixels.`)
-    return
-  }
+  const plan = viaCopyPlan(layer.kind, cut, !!doc.selection)
+  if (plan.kind === 'none') return
+  if (plan.kind === 'duplicate') return duplicateLayer()
+  if (plan.kind === 'refuse') return notify('refusal', plan.message)
   if (cut && lockBlocks(doc, ['pixels', 'transparent', 'position'], 'complete the Layer via Cut command')) return
   const count = doc.layers.filter((n) => !isGroup(n)).length
   const fill = cut ? backgroundFill(doc, layer.id) : null

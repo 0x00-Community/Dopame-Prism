@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { commands, menuShortcut } from './menus.ts'
+import { parseKeys } from './shortcuts.ts'
+
+const key = (code: string, mods: { meta?: boolean; shift?: boolean } = {}) =>
+  ({ code, key: code.slice(3).toLowerCase(), metaKey: !!mods.meta, ctrlKey: false, altKey: false, shiftKey: !!mods.shift }) as unknown as KeyboardEvent
+
+describe('menu shortcuts', () => {
+  test('⌘J is Layer via Copy and ⇧⌘J Layer via Cut, as in Photoshop', () => {
+    assert.equal(menuShortcut(key('KeyJ', { meta: true }))?.label, 'Layer via Copy')
+    assert.equal(menuShortcut(key('KeyJ', { meta: true, shift: true }))?.label, 'Layer via Cut')
+    assert.equal(commands().find((c) => c.path === 'Layer>Duplicate Layer')?.keys, undefined)
+  })
+
+  test('no two default commands share a shortcut, except the two entries of New Layer', () => {
+    const seen = new Map<string, string[]>()
+    for (const c of commands()) {
+      const combo = c.defaultKeys ? parseKeys(c.defaultKeys) : null
+      if (!combo) continue
+      const id = JSON.stringify(combo)
+      seen.set(id, [...(seen.get(id) ?? []), c.path])
+    }
+    const shared = [...seen.values()].filter((paths) => paths.length > 1)
+    assert.deepEqual(shared, [['Layer>New Layer', 'Layer>New>Layer…']])
+  })
+})
