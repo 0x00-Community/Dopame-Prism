@@ -1,10 +1,12 @@
-import { applyViewRotation, isRotated, sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
+import { applyViewRotation, docToScreen, isRotated, sharpSampling, unrotateScreen } from '../../model/viewXf.ts'
 import { type ColorProfileInfo, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
 import { perf } from '../../platform/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../../model/display.ts'
 import type { Rect, StrokeStyle } from '../../model/types.ts'
 import { pageBytes } from '../../model/tileReply.ts'
 import { invert, type Affine } from '../../model/geometry/affine.ts'
+import { boxesArea, boxOf, mergeBoxes, rectCorners, type Box } from './damage.ts'
+import { upscale } from './upscale.ts'
 
 const TILE = 256
 const MAX_LEVEL = 4
@@ -14,6 +16,9 @@ const ANTS_MAX = 2048
 const STROKE_TIMEOUT_MS = 5000
 const BACKGROUND = '#282828'
 const SHARP_MAX = 4
+const MAX_BOXES = 8
+const FULL_SHARE = 0.5
+const MAX_PARTIAL = 48
 
 interface Tile {
   readonly canvas: HTMLCanvasElement
@@ -40,6 +45,8 @@ function levelSize(size: number, level: number): number {
   return Math.ceil(size / 2 ** level)
 }
 
+const owners = new WeakMap<HTMLCanvasElement, CpuDisplay>()
+
 export class CpuDisplay implements DisplayBackend {
   readonly kind = 'cpu' as const
   readonly width: number
@@ -63,6 +70,16 @@ export class CpuDisplay implements DisplayBackend {
   #prescale = 1
   #retry: ReturnType<typeof setTimeout> | null = null
   #selection: { rect: Rect; canvas: HTMLCanvasElement; scale: number } | null = null
+  #selectionVersion = 0
+  #overlay: HTMLCanvasElement | null = null
+  #octx: CanvasRenderingContext2D | null = null
+  #smooth = false
+  #key = ''
+  #marksKey = ''
+  #full = true
+  #partials = 0
+  #damage: Rect[] = []
+  #strokeShown = 0
   #settle: Array<() => void> = []
   readonly #dirtyAt = new Map<string, number>()
 
@@ -110,6 +127,7 @@ export class CpuDisplay implements DisplayBackend {
 
   setSelection(rect: Rect | null, bytes?: Uint8Array): void {
     this.#selection = rect && bytes ? { rect, ...this.#ants(rect, bytes) } : null
+    this.#selectionVersion++
     this.#onLoaded()
   }
 
@@ -169,10 +187,13 @@ export class CpuDisplay implements DisplayBackend {
 
   beginStroke(style: StrokeStyle): void {
     this.#stroke = { style, dabs: [] }
+    this.#strokeShown = 0
   }
 
   recolorStroke(color: readonly [number, number, number]): void {
-    if (this.#stroke) this.#stroke = { ...this.#stroke, style: { ...this.#stroke.style, color } }
+    if (!this.#stroke) return
+    this.#stroke = { ...this.#stroke, style: { ...this.#stroke.style, color } }
+    this.#damageDabs(this.#stroke.style, this.#stroke.dabs, 0)
   }
 
   addDualDabs(): void {}
@@ -185,6 +206,7 @@ export class CpuDisplay implements DisplayBackend {
     const stroke = this.#stroke
     this.#stroke = null
     if (!stroke || stroke.dabs.length === 0) return Promise.resolve(null)
+    if (stroke.dabs.length > this.#strokeShown) this.#damageDabs(stroke.style, stroke.dabs, this.#strokeShown)
     const r = Math.max(stroke.style.size / 2, 0.5)
     let x0 = Infinity
     let y0 = Infinity
@@ -204,10 +226,19 @@ export class CpuDisplay implements DisplayBackend {
     return Promise.resolve(rect)
   }
 
-  attach(canvas: HTMLCanvasElement): void {
-    if (this.#canvas === canvas) return
-    this.#canvas = canvas
-    this.#ctx = canvas.getContext('2d')
+  attach(canvas: HTMLCanvasElement, overlay?: HTMLCanvasElement | null): void {
+    if (this.#canvas !== canvas) {
+      this.#canvas = canvas
+      this.#ctx = canvas.getContext('2d')
+      this.#full = true
+    }
+    const marks = overlay ?? null
+    if (this.#overlay !== marks) {
+      this.#overlay = marks
+      this.#octx = marks?.getContext('2d') ?? null
+      this.#marksKey = ''
+      this.#full = true
+    }
   }
 
   #checkerTile: { cell: number; pattern: CanvasPattern | null } | null = null
@@ -221,49 +252,174 @@ export class CpuDisplay implements DisplayBackend {
     const s = view.zoom * view.dpr
     const level = displayLevel(view.zoom, view.dpr, MAX_LEVEL)
     this.#level = level
-    const n = 2 ** level
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.globalAlpha = 1
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.fillStyle = view.background ? `rgb(${view.background.join(', ')})` : BACKGROUND
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    applyViewRotation(ctx, view, canvas.width, canvas.height)
-    const seen = visibleDocRect(view, view.dpr, canvas.width, canvas.height)
-    const docX = Math.max(seen.x0 * s + view.panX, view.panX)
-    const docY = Math.max(seen.y0 * s + view.panY, view.panY)
-    const docR = Math.min(seen.x1 * s + view.panX, view.panX + this.width * s)
-    const docB = Math.min(seen.y1 * s + view.panY, view.panY + this.height * s)
-    if (docR <= docX || docB <= docY) return
-    this.#checker(ctx, docX, docY, docR, docB, view)
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(docX, docY, docR - docX, docB - docY)
-    ctx.clip()
     const sharp = sharpSampling(view, view.dpr) && level === 0
     const k = sharp ? Math.min(SHARP_MAX, Math.ceil(s)) : 1
-    const smooth = s * n < 1 || (sharp && (k >= s || isRotated(view)))
-    ctx.imageSmoothingEnabled = smooth
-    this.#prescale = smooth && k >= 2 ? k : 1
-    const lw = levelSize(this.width, level)
-    const lh = levelSize(this.height, level)
-    const tx0 = Math.max(0, Math.floor((docX - view.panX) / (s * n * TILE)))
-    const ty0 = Math.max(0, Math.floor((docY - view.panY) / (s * n * TILE)))
-    const tx1 = Math.min(Math.ceil(lw / TILE), Math.ceil((docR - view.panX) / (s * n * TILE)))
-    const ty1 = Math.min(Math.ceil(lh / TILE), Math.ceil((docB - view.panY) / (s * n * TILE)))
-    for (let ty = ty0; ty < ty1; ty++) {
-      for (let tx = tx0; tx < tx1; tx++) this.#drawTile(ctx, view, level, tx, ty)
+    this.#smooth = s * 2 ** level < 1 || (sharp && (k >= s || isRotated(view)))
+    this.#prescale = this.#smooth && k >= 2 ? k : 1
+    const w = canvas.width
+    const h = canvas.height
+    this.#touch(view, level, w, h)
+    this.#pruneStrokes()
+    if (this.#stroke && this.#stroke.dabs.length > this.#strokeShown) {
+      this.#damageDabs(this.#stroke.style, this.#stroke.dabs, this.#strokeShown)
+      this.#strokeShown = this.#stroke.dabs.length
     }
-    this.#drawStrokes(ctx, view)
-    ctx.restore()
-    this.#drawSelection(ctx, view)
-    this.#drawCursor(ctx, view)
+    const viewKey = [w, h, view.zoom, view.panX, view.panY, view.rotation, view.flip ? 1 : 0, view.dpr].join(',')
+    const key = [viewKey, view.checker.cell, view.checker.light, view.checker.dark, view.background?.join(',') ?? ''].join('|')
+    const own = owners.get(canvas) === this
+    const octx = this.#octx
+    const marks = this.#marksOf(view, viewKey)
+    const boxes = mergeBoxes(this.#damage.flatMap((r) => this.#deviceBox(view, r, w, h) ?? []), MAX_BOXES)
+    this.#damage = []
+    let painted = 0
+    if (!own || this.#full || key !== this.#key || (!octx && (marks !== this.#marksKey || boxes.length > 0))) {
+      painted = w * h
+    } else if (boxes.length > 0) {
+      painted = boxesArea(boxes) > FULL_SHARE * w * h || this.#partials >= MAX_PARTIAL ? w * h : boxesArea(boxes)
+    }
+    if (painted === w * h) {
+      this.#paint(ctx, view, null)
+      if (!octx) this.#drawMarks(ctx, view, w, h)
+      owners.set(canvas, this)
+      this.#key = key
+      this.#full = false
+      this.#partials = 0
+      if (!octx) this.#marksKey = marks
+      else if (!own) this.#marksKey = ''
+    } else if (painted > 0) {
+      for (const box of boxes) this.#paint(ctx, view, box)
+      this.#partials++
+    }
+    if (octx && marks !== this.#marksKey) {
+      this.#drawOverlay(octx, view, w, h, marks)
+      this.#marksKey = marks
+    }
     this.#trim()
-    for (const [key, entry] of this.#sharp) if (entry.used !== this.#frame) this.#sharp.delete(key)
+    for (const [tileKey, entry] of this.#sharp) if (entry.used !== this.#frame) this.#sharp.delete(tileKey)
     this.#pump()
     perf.sample('cpu:frame', performance.now() - t0)
+    if (painted > 0) perf.sample('cpu:painted', painted / (w * h))
+  }
+
+  #touch(view: ViewState, level: number, w: number, h: number): void {
+    const range = this.#tileRange(view, level, this.#area(view, w, h, null))
+    if (!range) return
+    for (let ty = range.ty0; ty < range.ty1; ty++) {
+      for (let tx = range.tx0; tx < range.tx1; tx++) {
+        const key = `${level}:${tx}:${ty}`
+        const tile = this.#tiles.get(key)
+        if (!tile || tile.stale) this.#request(key, level, tx, ty)
+        if (tile) tile.used = this.#frame
+        const sharp = this.#sharp.get(key)
+        if (sharp) sharp.used = this.#frame
+      }
+    }
+  }
+
+  #area(view: ViewState, w: number, h: number, box: Box | null): Box | null {
+    const s = view.zoom * view.dpr
+    const corners = rectCorners(box ? { x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0 } : { x: 0, y: 0, w, h }).map(([x, y]) =>
+      unrotateScreen(view, w, h, x, y),
+    )
+    const x0 = Math.max(Math.min(...corners.map((c) => c[0])), view.panX)
+    const y0 = Math.max(Math.min(...corners.map((c) => c[1])), view.panY)
+    const x1 = Math.min(Math.max(...corners.map((c) => c[0])), view.panX + this.width * s)
+    const y1 = Math.min(Math.max(...corners.map((c) => c[1])), view.panY + this.height * s)
+    return x1 > x0 && y1 > y0 ? { x0, y0, x1, y1 } : null
+  }
+
+  #tileRange(view: ViewState, level: number, area: Box | null): { tx0: number; ty0: number; tx1: number; ty1: number } | null {
+    if (!area) return null
+    const step = view.zoom * view.dpr * 2 ** level * TILE
+    return {
+      tx0: Math.max(0, Math.floor((area.x0 - view.panX) / step)),
+      ty0: Math.max(0, Math.floor((area.y0 - view.panY) / step)),
+      tx1: Math.min(Math.ceil(levelSize(this.width, level) / TILE), Math.ceil((area.x1 - view.panX) / step)),
+      ty1: Math.min(Math.ceil(levelSize(this.height, level) / TILE), Math.ceil((area.y1 - view.panY) / step)),
+    }
+  }
+
+  #deviceBox(view: ViewState, rect: Rect, w: number, h: number): Box | null {
+    return boxOf(
+      rectCorners(rect).map(([x, y]) => docToScreen(view, view.dpr, w, h, x, y)),
+      2,
+      w,
+      h,
+    )
+  }
+
+  #paint(ctx: CanvasRenderingContext2D, view: ViewState, box: Box | null): void {
+    const w = this.#canvas?.width ?? 0
+    const h = this.#canvas?.height ?? 0
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.globalAlpha = 1
+    const x = box?.x0 ?? 0
+    const y = box?.y0 ?? 0
+    const bw = box ? box.x1 - box.x0 : w
+    const bh = box ? box.y1 - box.y0 : h
+    if (box) {
+      ctx.beginPath()
+      ctx.rect(x, y, bw, bh)
+      ctx.clip()
+    } else ctx.clearRect(0, 0, w, h)
+    ctx.fillStyle = view.background ? `rgb(${view.background.join(', ')})` : BACKGROUND
+    ctx.fillRect(x, y, bw, bh)
+    applyViewRotation(ctx, view, w, h)
+    const area = this.#area(view, w, h, box)
+    const range = this.#tileRange(view, this.#level, area)
+    if (area && range) {
+      this.#checker(ctx, area.x0, area.y0, area.x1, area.y1, view)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0)
+      ctx.clip()
+      ctx.imageSmoothingEnabled = this.#smooth
+      for (let ty = range.ty0; ty < range.ty1; ty++) {
+        for (let tx = range.tx0; tx < range.tx1; tx++) this.#drawTile(ctx, view, this.#level, tx, ty)
+      }
+      const s = view.zoom * view.dpr
+      this.#drawStrokes(ctx, view, box ? { x0: (area.x0 - view.panX) / s, y0: (area.y0 - view.panY) / s, x1: (area.x1 - view.panX) / s, y1: (area.y1 - view.panY) / s } : null)
+      ctx.restore()
+    }
+    ctx.restore()
+  }
+
+  #marksOf(view: ViewState, viewKey: string): string {
+    const sel = this.#selection && !view.hideSelection ? [this.#selectionVersion, view.selectionOffset.join(), view.selectionInverse?.join() ?? ''].join(';') : ''
+    const c = view.cursor
+    const cursor = c ? [c.x, c.y, c.radius].join() : ''
+    const l = view.line
+    const line = l ? [l.x0, l.y0, l.x1, l.y1].join() : ''
+    return sel || cursor || line ? [viewKey, sel, cursor, line].join('/') : ''
+  }
+
+  #drawMarks(ctx: CanvasRenderingContext2D, view: ViewState, w: number, h: number): void {
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    applyViewRotation(ctx, view, w, h)
+    this.#drawSelection(ctx, view)
+    this.#drawCursor(ctx, view)
+    ctx.restore()
+  }
+
+  #drawOverlay(octx: CanvasRenderingContext2D, view: ViewState, w: number, h: number, marks: string): void {
+    const overlay = octx.canvas
+    if (marks && (overlay.width !== w || overlay.height !== h)) {
+      overlay.width = w
+      overlay.height = h
+    } else {
+      octx.setTransform(1, 0, 0, 1, 0, 0)
+      octx.clearRect(0, 0, overlay.width, overlay.height)
+    }
+    if (marks) this.#drawMarks(octx, view, w, h)
   }
 
   destroy(): void {
+    if (this.#canvas && owners.get(this.#canvas) === this) {
+      owners.delete(this.#canvas)
+      if (this.#overlay) this.#overlay.width = 0
+    }
     if (this.#retry) clearTimeout(this.#retry)
     this.#retry = null
     this.#tiles.clear()
@@ -297,9 +453,7 @@ export class CpuDisplay implements DisplayBackend {
     const tile = this.#tiles.get(key)
     const s = view.zoom * view.dpr
     const n = 2 ** level
-    if (!tile || tile.stale) this.#request(key, level, tx, ty)
     if (tile) {
-      tile.used = this.#frame
       const k = this.#prescale
       if (k >= 2) {
         const source = this.#prescaled(key, tile, k)
@@ -333,11 +487,8 @@ export class CpuDisplay implements DisplayBackend {
     const canvas = hit?.canvas ?? document.createElement('canvas')
     canvas.width = tile.w * k
     canvas.height = tile.h * k
-    const c = canvas.getContext('2d')
-    if (c) {
-      c.imageSmoothingEnabled = false
-      c.drawImage(tile.canvas, 0, 0, tile.w * k, tile.h * k)
-    }
+    const src = tile.canvas.getContext('2d')?.getImageData(0, 0, tile.w, tile.h)
+    if (src) canvas.getContext('2d')?.putImageData(new ImageData(upscale(src.data, tile.w, tile.h, k), tile.w * k, tile.h * k), 0, 0)
     this.#sharp.set(key, { tile, k, canvas, used: this.#frame })
     return canvas
   }
@@ -397,6 +548,7 @@ export class CpuDisplay implements DisplayBackend {
     canvas.getContext('2d')?.putImageData(image, 0, 0)
     const stale = (this.#dirtyAt.get(job.key) ?? 0) > epoch
     this.#tiles.set(job.key, { canvas, w: rect.w, h: rect.h, epoch, stale, used: this.#frame })
+    this.#damage.push(this.#tileRect(job.key))
     this.#onLoaded()
   }
 
@@ -421,19 +573,50 @@ export class CpuDisplay implements DisplayBackend {
     return true
   }
 
-  #drawStrokes(ctx: CanvasRenderingContext2D, view: ViewState): void {
+  #damageDabs(style: StrokeStyle, dabs: readonly number[], from: number): void {
+    const r = Math.max(style.size / 2, 0.5) + 1
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (let i = from - (from % 2); i < dabs.length; i += 2) {
+      x0 = Math.min(x0, dabs[i]!)
+      y0 = Math.min(y0, dabs[i + 1]!)
+      x1 = Math.max(x1, dabs[i]!)
+      y1 = Math.max(y1, dabs[i + 1]!)
+    }
+    if (x1 >= x0) this.#damage.push({ x: x0 - r, y: y0 - r, w: x1 - x0 + 2 * r, h: y1 - y0 + 2 * r })
+  }
+
+  #pruneStrokes(): void {
     const now = performance.now()
-    this.#pending = this.#pending.filter((p) => now - p.ended < STROKE_TIMEOUT_MS && !(p.awaiting !== Infinity && this.#refreshed(p.rect, p.awaiting)))
+    const keep: PendingStroke[] = []
+    for (const p of this.#pending) {
+      if (now - p.ended < STROKE_TIMEOUT_MS && !(p.awaiting !== Infinity && this.#refreshed(p.rect, p.awaiting))) keep.push(p)
+      else this.#damageDabs(p.style, p.dabs, 0)
+    }
+    this.#pending = keep
+    if (this.#pending.length > 0 && !this.#retry) {
+      this.#retry = setTimeout(() => {
+        this.#retry = null
+        this.#onLoaded()
+      }, 100)
+    }
+  }
+
+  #drawStrokes(ctx: CanvasRenderingContext2D, view: ViewState, within: Box | null): void {
     const strokes = [...this.#pending.map((p) => ({ style: p.style, dabs: p.dabs })), ...(this.#stroke ? [this.#stroke] : [])]
     const s = view.zoom * view.dpr
     for (const { style, dabs } of strokes) {
       if (dabs.length === 0) continue
       const r = Math.max((style.size / 2) * s, 0.5)
+      const pad = r / s + 1
       const [cr, cg, cb] = style.target === 'mask' ? [128, 128, 128] : style.tool === 'eraser' ? [255, 255, 255] : style.color
       ctx.globalAlpha = Math.min(1, style.opacity * (style.tool === 'eraser' ? 0.6 : 1))
       ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`
       ctx.beginPath()
       for (let i = 0; i < dabs.length; i += 2) {
+        if (within && (dabs[i]! < within.x0 - pad || dabs[i]! > within.x1 + pad || dabs[i + 1]! < within.y0 - pad || dabs[i + 1]! > within.y1 + pad)) continue
         const x = view.panX + dabs[i]! * s
         const y = view.panY + dabs[i + 1]! * s
         ctx.moveTo(x + r, y)
@@ -441,12 +624,6 @@ export class CpuDisplay implements DisplayBackend {
       }
       ctx.fill()
       ctx.globalAlpha = 1
-    }
-    if (this.#pending.length > 0 && !this.#retry) {
-      this.#retry = setTimeout(() => {
-        this.#retry = null
-        this.#onLoaded()
-      }, 100)
     }
   }
 

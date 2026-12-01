@@ -65,6 +65,7 @@ export function Viewport() {
   const screen = useApp((s) => s.screenMode)
   const prefs = useApp((s) => s.prefs)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const overlayRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const cursor = useRef<{ x: number; y: number } | null>(null)
@@ -74,7 +75,7 @@ export function Viewport() {
   const meter = useRef(new InputMeter())
   const lastDown = useRef({ x: 0, y: 0, t: 0 })
 
-  useRenderLoop(canvasRef, wrapRef, cursor, spaceDown, guide)
+  useRenderLoop(canvasRef, overlayRef, wrapRef, cursor, spaceDown, guide)
 
   useEffect(() => {
     actions.viewport.invalidate()
@@ -178,6 +179,7 @@ export function Viewport() {
       {screen === 'standard' ? <DocTabs active={doc?.id} /> : null}
       <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : picking ? 'crosshair' : masking ? 'none' : canvasCursor(CURSORS[tool], CURSORS[tool] === 'none', prefs) }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
+        <canvas ref={overlayRef} className="viewport-marks" width={0} height={0} />
         <TransformOverlay />
         <WarpOverlay />
         <TiltShiftOverlay />

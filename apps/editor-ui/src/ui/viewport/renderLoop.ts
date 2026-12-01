@@ -24,6 +24,7 @@ function overlayOf(d: DocumentSession, c: { x: number; y: number } | null, space
 
 export function useRenderLoop(
   canvasRef: RefObject<HTMLCanvasElement | null>,
+  overlayRef: RefObject<HTMLCanvasElement | null>,
   wrapRef: RefObject<HTMLDivElement | null>,
   cursor: RefObject<{ x: number; y: number } | null>,
   spaceDown: RefObject<boolean>,
@@ -60,7 +61,7 @@ export function useRenderLoop(
       const d = store.doc
       if (!d || unmounted) return
       const t0 = performance.now()
-      d.display.attach(canvas)
+      d.display.attach(canvas, overlayRef.current)
       const settings = store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? store.state.eraser : store.state.brush
       const sm = store.state.selectMask
       const brushy = sm !== null || ['brush', 'pencil', 'colorReplace', 'patternStamp', 'eraser', 'backgroundEraser', 'quickSelection', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'remove', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge', 'mixer'].includes(store.state.tool)

@@ -121,7 +121,7 @@ export interface DisplayBackend {
   addDualDabs(dabs: readonly number[]): void
   endStroke(): Promise<Rect | null>
 
-  attach(canvas: HTMLCanvasElement): void
+  attach(canvas: HTMLCanvasElement, overlay?: HTMLCanvasElement | null): void
   frame(view: ViewState): void
   destroy(): void
 }
