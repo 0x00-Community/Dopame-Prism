@@ -389,3 +389,15 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - `actions/brush.ts` `importBrushes`：`pickFile(.abr)` → 解析 → 每个笔尖经 `coverageFrom` 裁边、超过 `MAX_TIP` 缩小 → 加进 `brushTips`（`localStorage`）与用户预设（组名 = 文件名，`size` = 直径或笔尖长边，`spacing` = 间距或 25 %）→ 通知（有 notes 时是“部分导入”的拒绝样式，列出未导入的动态）。
 - 测试 `formats/abr.test.ts` 用测试里写出的 6.1 / 6.2 文件（原样与 PackBits 笔尖、描述符、动态开关、旧版本、截断）。应用里用同样方式生成的 .abr（`showOpenFilePicker` 在会话里替换成返回该文件）导入并画了两笔。
 
+
+## 17. 竖排文字工具与竖排文字蒙版（M381）
+
+- 工具 `verticalType`、`verticalTypeMask`（`state/store.ts` `ToolId`），在文字组里按 PS 的顺序：Horizontal Type、Vertical Type、Vertical Type Mask、Horizontal Type Mask，T / ⇧T 轮换（`ui/app/toolDefs.ts`）。图标是横排工具的字形转 90°（`ui/widgets/widgets.tsx` `QUARTER_TURN`），光标 `vertical-text`。`isTypeTool` / `isTypeMaskTool` / `isVerticalTypeTool` 在 `state/store.ts`，手势（`ui/viewport/gestures/text.ts` `typeTool(ctx, mask, vertical)`）、选项栏、`setTool` 都用它们。
+- 竖排来自工具，不再来自 `typeSettings.vertical`（这个字段删了）：`beginText(x, y, box?, mask, vertical)` 在规格里写 `vertical: true`，点文字和框文字都可以竖排（以前竖排时框被去掉）。蒙版工具提交时照旧 `render` → `selection.from_bitmap`，所以竖排蒙版就是竖排文字的覆盖率。
+- 切换方向（`actions/text.ts` `toggleTextOrientation`，选项栏第一个按钮、Type ▸ Orientation）：正在编辑时改编辑中的规格；选中文字图层时整层重排并提交（历史 “Vertical Orientation” / “Horizontal Orientation”，框文字保留框）；都没有时把当前工具换成另一方向的同类工具（PS 的行为），并记进 `groupTool.type`。
+- 插入点与选区（`paint/text.ts`）：竖排时 `caretAt` 给横跨列宽的一条横线，`selectionRects` 每列一个矩形。换列处的下标（前一列 `end` = 后一列 `start`）在 `carets` 里存的是后一列的顶，所以选区到前一列末尾时用 `baseline + width`（横排用 `x + width`）作终点；以前横排框文字的选区跨行时会把这一行行首到选区起点也涂上，同一处修好。
+- 方向键（`ui/overlays/text.tsx`）：竖排时 ↑ / ↓ 沿列移动一个 UTF-16 单位（跨过代理对），← / → 到下一列 / 上一列中离当前高度最近的插入点（`verticalCaretMove`），最左列再按 ← 到文末、最右列按 → 到文首；⇧ 扩展选区（`selectionDirection` 记锚点）。⌘ / ⌥ / ⌃ 组合交给 textarea 原来的行为。
+- 输入法锚点：隐藏 `textarea` 的位置在竖排时取插入点所在列的右缘、插入点的 y（`imeAnchor`，文档像素，再经 `docToScreen`，与 M368 的视图变换相同），候选窗跟着插入点走；横排仍在锚点 `(x, y)`。运行时的 `acdev input` 只有 `text` 事件（直接插入），没有组合输入事件，候选窗的位置没有在应用里看过。
+- 字符面板（`ui/panels/type.tsx`）在竖排文字上多两个勾选：Standard Vertical Roman Alignment（`upright_roman`）和 Tate-Chu-Yoko（`tcy`），作用于选中的字或整层，两者互斥（PS 把它们放在字符面板菜单里）。它们是 run 字段（`model/textRuns.ts` `RUN_KEYS`、`actions/text.ts` `CHARACTER_KEYS`）。`applyToAll` 在没有 run 的文字上改非基础字段（这两个、下划线、仿粗体等）时也写进 run，不写到层上：以前写到层上的下划线不能再按选区关掉，PSD 导出也不带它。
+- 段落按钮（选项栏、段落面板）在竖排时换成顶 / 中 / 底对齐的图标与提示（`alignButtons`，图标是左 / 中 / 右的字形转 90°），值仍是 `left` / `center` / `right`。
+- 测试 `paint/text.test.ts`（6 个）：竖排插入点、跨两列的选区、换列处的选区终点（竖排与横排）、方向键移动（含代理对）、输入法锚点（含 scale 2）；`model/textRuns.test.ts` 加 1 个（整层的字符标志进 run、可以再关掉）。

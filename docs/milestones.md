@@ -4,6 +4,25 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 381：竖排文字工具与竖排文字蒙版（C11 第二阶段）**（[native.md](native.md) §6.87，[page.md](page.md) §17，[protocol.md](protocol.md) §5.10，[commands.md](commands.md)）：
+
+- **Worker 排版**（`41086f57`、`ae798420`）：竖排改成 HarfBuzz `HB_DIRECTION_TTB` 整形，`vert` / `vrt2` 由字体换字形，竖排度量取 `vmtx` / `VORG`，没有竖排度量的字体回退到一 em 居中；拉丁、数字按 PS 缺省转 90°（横排整形后轮廓乘 `[0 1; −1 0]`）；括号、长音等 UAX #50 的 Tr 类先看字体 `vert`，再看 Unicode 竖排兼容形式，最后旋转。竖排框文字：第一列贴框右边、按框高换列、避头尾同横排、顶 / 中 / 底对齐、裁到框内（以前竖排时框被去掉，PSD 导入的竖排框文字按点文字重排）。字符属性 `upright_roman`（Standard Vertical Roman Alignment）与 `tcy`（直排内横排，一个 run 横排成一个 em 单位、居中）。
+- **参考**：`hb-shape` 15.2.0 `--direction=ttb`（与链接的 HarfBuzz 同版本）在测试子集 Noto Sans SC 上的字形号与位置，测试逐项相等（native §6.87 列出命令与输出）。系统字体上用 `hb-view --direction=ttb` 画 PingFang SC 对照（`docs/measurements/2026-12-02_m381-hb-view-pingfang-sc-ttb.png`）：竖排逗号在字框左下是 PingFang SC 的字形设计（HarfBuzz 自己画出来也一样），不是排版错。
+- **页面**：文字组按 PS 顺序加 Vertical Type Tool、Vertical Type Mask Tool（T / ⇧T 轮换，图标是横排字形转 90°，光标 `vertical-text`）；选项栏方向按钮与 Type ▸ Orientation 对点文字和框文字都能切换（没有文字图层时换工具）；竖排时 ↑↓ 沿列、←→ 换列移动插入点，⇧ 扩选；输入法锚点放在插入点所在列的右缘；段落按钮显示顶 / 中 / 底；字符面板在竖排时有 Standard Vertical Roman Alignment 与 Tate-Chu-Yoko。顺带修了框文字选区跨到下一行时把本行行首也涂上的错（换行处的插入点存的是下一行的起点）。
+- **PSD**：竖排文字写 `Ornt Vrtc` 与 EngineData `Rendered.Shapes.WritingDirection 2`（M365 已有）；`upright_roman` / `tcy` 写 StyleRun `BaselineDirection` 1 / 3，竖排文字读回（取值按 Illustrator 脚本的 `BaselineDirectionType`，没有 Photoshop 竖排文件核对：psd-tools 语料 309 个文件里没有 `Ornt Vrtc` 的文字层）。应用里存的 `vertical.psd` / `vertical2.psd` 用 psd-tools 1.11 读：三层都是 `type`、`Ornt Vrtc`、`WritingDirection 2`，点文字 `ShapeType 0`、框文字 `ShapeType 1`，`BaselineDirection` 分别是 `[1]`、`[无]`、`[无, 3, 无]`；`tools/psd-check.py … text` 对这两个文件和 10 个语料文件 41 项 OK、0 个问题（检查脚本的期望 run 现在像 psd-tools 一侧一样合并字体、字号、颜色相同的相邻 run，否则只差 `tcy` 的 run 会被当成不同）。重新打开后再编辑，Worker 重排的像素与文件里的相同（截图）。没改过的图层原样写回（`test_psd_text.cpp` 再导出 `TySh` 与像素逐字节相同）。
+- **测试**：native 627 个（新增 5 个竖排排版、1 个竖排 PSD；旧的竖排测试照旧通过）；页面 `paint/text.test.ts` 6 个、`textRuns.test.ts` 加 1 个。`bun run check` 8 步通过（PSD 对照 93 / 247 不变）；`e2e/parity.ts` PASS 44 次（11 例 × 2 预算 × 打开 / 回访，maxDiff ≤ 1）；`bun run perf` PASS（24 / 24，负载每核 0.30–0.42，`psd document.open` 快于容差）。
+- **应用里**（`acdev-o22`，Bun 1.4.5，Apple M4，从副本 `dopame-ps-m381` 运行，Worker 是本分支 `native/build` 的产物）：截图 `docs/measurements/2026-12-02_m381-*.png`，每张都看过：
+  - `point-selection`：PingFang SC 40 px 竖排点文字两段（中文、日文），`「PS」` 横躺、括号是竖排字形，`——ー` 是竖线，⇧↑ 选中的两个字是列宽的高亮。
+  - `box-editing`：拖出的竖排框文字，列从右往左，`。`、`、` 不在列首，`Latin`、`PhotoCraft` 横躺。
+  - `toggled-horizontal` / `toggled-back`：选项栏按钮把框文字切成横排（框内换行、超出部分裁掉）再切回竖排。
+  - `mask-editing` / `mask-selection`：竖排文字蒙版的红色覆盖层与提交后的蚂蚁线（`「AB」` 横躺）。
+  - `psd-save-report`：另存 PSD 的报告（“2 type layers with their text and character runs”，选区不写）；`psd-reopened`：重新打开后一样。
+  - `box-caret-columns`：→→ 换到前两列、⇧↓ 选三格，选区从 `。` 跨到下一列的 `Ph`。
+  - `upright-roman`：点文字整层打开 Standard Vertical Roman Alignment，`PS` 直立；`tcy-editing` / `tcy-saved`：`第12回大会` 里选中 `12` 打开 Tate-Chu-Yoko，`12` 横排占一格。
+- **和 Photoshop 比**：没有 Photoshop 可用，没有并排截图。按 PS 文档与 04 §1.4 / §6.5 对的是行为：竖排文字工具与蒙版工具在文字组、T 轮换；列从右往左；拉丁缺省横躺、可直立、可直排内横排；标点用字体竖排字形。没比的：PS 的竖排排版器（Adobe 日文单行 / 每行编排器）的标点挤压、行尾悬挂；PS 画 PingFang SC 竖排逗号的位置是否也在左下（PS 也用字体的 `vert`，按理相同，没有核对）。
+- **没做 / 未验证**：标点挤压（mojikumi，GB/T 15834 / JIS X 4051）、竖排“左 / 右下划线”选项、字符旋转、`vpal`；直排内横排不自动压缩宽度；输入法候选窗的位置（`acdev input` 只有 `text` 插入事件，没有组合输入事件，运行时也没有可模拟的 IME，见下）；竖排 PSD 的锚点 / 框与 Photoshop 文件的核对；画板（可选项）没做。
+- **运行时**：`acdev input` 支持 `{"type":"text","text":…}` 直接插入（中日文可以这样输入），没有 `compositionstart` / `compositionupdate` / `compositionend` 一类的组合事件，所以输入法锚点只在单元测试里验证了坐标。
+
 **里程碑 379：关掉文档再新建后标尺空白；对拍脚本等 Recover Documents 对话框**（[page.md](page.md) §11.1，[gpu.md](gpu.md) §8.1）：
 
 - **标尺回归**（2026-12-01 在 `acdev-o22` 上发现）：关掉全部文档（⌘W，Don’t Save）再 ⌘N + Enter，新文档的缩放与之前相同（55 % 适合屏幕），两条标尺一直空白，只有指针标记，直到视图变化（⌘+ 再 ⌘0）。

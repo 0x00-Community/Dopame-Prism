@@ -271,6 +271,7 @@
 | ⌘Enter / Paths 面板 “Load path as a selection” | 路径转选区（Shift 加，⌥ 减） | 同 | `selectionFromPath` |
 | Paths 面板 “Stroke path with brush” | 沿路径用画笔描边 | 沿展平的路径按画笔间距放印点 | `strokePath` |
 | Paths 面板 “Make work path from selection” | 容差默认 2 px | 同 | `pathFromSelection` |
+| Vertical Type Tool / Vertical Type Mask Tool（T，⇧T 轮换） | 竖排文字：单击得到竖排点文字（列从右往左，每段一列），拖框得到竖排段落文字；蒙版版本得到竖排文字形状的选区 | 同 PS：中日文直立、用字体的竖排字形（`vert`）和竖排度量，拉丁字母与数字顺时针转 90°（PS 缺省），框文字按框高换列、避头尾同横排；↑ / ↓ 沿列移动插入点，← / → 换列；选项栏第一个按钮切换方向（选中文字图层时改图层，否则换成另一方向的工具）。字符面板在竖排时有 Standard Vertical Roman Alignment 与 Tate-Chu-Yoko 两个勾选（PS 在面板菜单里）；段落按钮显示为顶 / 中 / 底对齐。没有标点挤压（mojikumi）、竖排“左 / 右下划线”、字符旋转、Tate-Chu-Yoko 的上下 / 左右微调 | `ui/viewport/gestures/text.ts` `typeTool`；`actions/text.ts` `beginText` / `toggleTextOrientation`；native §6.87 |
 | Triangle Tool（U） | 三角形（PS 2022 起）：拖出框内的等腰三角形，Shift = 等边，Alt 从中心；选项栏与属性面板有圆角半径 | 同 PS：顶点在框上边中点、底边在框下边；Shift 把高定为宽 × √3/2（等边）；圆角半径（选项栏 Radius，与矩形工具的半径分开记）在三个角上画与两边相切的圆弧，最大到内切圆；属性面板 W / H / X / Y / 角度 / 半径实时可改；拖动预览与 Worker 用同一套顶点（`triangleOutline`）；Copy SVG 写 `<polygon>`，Copy CSS 写 `clip-path`。没有 PS 属性面板里逐角不同的半径 | `ui/viewport/gestures/shapes.ts`；`model/shapeOutline.ts` `triangleOutline`；native `triangle_outline` |
 | Polygon Tool / Line Tool（U） | 多边形（边数、星形比例）；直线（粗细）、箭头 | 多边形按拖出的框内切；直线从起点拉到终点，Shift 以 45° 为步长；选项栏有边数、星形比例 %、粗细 px；没有箭头、平滑拐角，旋转整张图后多边形的顶点仍朝上 | `model/shapeOutline.ts`（预览与 Worker 同一顶点公式） |
 | Rectangle / Rounded Rectangle / Ellipse | 新形状图层，前景色填充 | 放在当前层上面；拖动中的草稿按将来图层的样子画出 | `actions/shapes.ts` `createShape`；`ui/overlays/selection.tsx` |

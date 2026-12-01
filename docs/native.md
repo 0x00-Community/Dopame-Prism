@@ -1404,7 +1404,7 @@ TextSpec（原字段不变，是“基础样式”）
 | Worker `text/font_source.cpp` | 字体解析的唯一接口：`resolve(family, bold, italic) → {path, face index}`、`fallback(codepoint) → {path, index}`。macOS 用 CoreText（`CTFontDescriptor` 取 `kCTFontURLAttribute`，`.ttc` 里按 PostScript 名找 face），Linux 用 fontconfig（`FcFontMatch`、`FcFontSort` + 字符集）。测试用 `EDITOR_FONT_DIR` 指向仓库里的子集字体，解析与回退都只在这个目录里找，所以 golden 与机器无关 |
 | Worker `text/layout.cpp`（整形） | 按 run 和字体覆盖切段（主字体缺字时找回退字体，同一回退字体的连续字符合成一段），每段 HarfBuzz 整形（`hb_ft`，不 hint，`kern` / `liga` 默认开），字距在每个簇后加 `tracking / 1000 · size` |
 | Worker `text/line_break.cpp` | 断行（UAX #14 的子集）：空格后可断（行尾空格悬挂不计宽）；表意文字、假名、全角符号前后都可断；行首禁则（`，。、；：！？）》」』〉”’…` 等及拉丁 `,.;:!?)]}`）前不断，行尾禁则（`（《「『〈“‘([{`）后不断；一个词比框还宽时在字符间断。`\n` 是段落 |
-| Worker `text/layout.cpp`（排版） | 行盒、对齐、两端对齐（加宽空格）、竖排（每个码点直立、在列中居中、步长为该字 run 的字号加字距，列向左排）、插入点表 |
+| Worker `text/layout.cpp`（排版） | 行盒、对齐、两端对齐（加宽空格）、竖排（里程碑 381 起见 §6.87：TTB 整形、拉丁旋转、竖排框文字）、插入点表 |
 | Worker `text/raster.cpp` | FreeType 栅格化（`FT_LOAD_NO_HINTING`，字形按 1/64 像素的小数位置平移轮廓后再扫描，所以与缩放无关）；仿粗体 `FT_Outline_Embolden`（字号的 1/24）、仿斜体切变 0.2；下划线 / 删除线用字体的 `post` / `OS/2` 位置和粗细；颜色按 run 在浮点里 over 合成，最后转直通 alpha；抗锯齿方式用与原页面相同的曲线（无 = 阈值 128）；框文字裁到框内 |
 | 页面 `paint/text.ts` | 只剩字体列表、`font` 字符串、抗锯齿名称和 `text.layout` 的调用 / 缓存（一次只飞一个请求，后来的覆盖前面的） |
 | 页面 `ui/overlays/text.tsx` | 编辑时把 Worker 按视图比例返回的像素画在覆盖层上，插入点和选中高亮用返回的插入点表与行盒画 |
@@ -1472,7 +1472,7 @@ PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文
   - 点文字与框文字：`Rendered.Shapes.Children[0].Cookie.Photoshop.ShapeType` 0 是点文字，锚点 = 变换的平移；1 是框文字，`BoxBounds` 经变换给出 `x, y, box.w, box.h`。`Ornt` 为 `Vrtc` 时 `vertical`。`AntA`：`Anno` 无、`antiAliasSharp` 锐利、`AnCr` 犀利、`AnSt` 浑厚、`AnSm` 平滑。warp 的 `warpStyle`（去掉 `warp` 前缀，首字母小写，正好是 M187 的样式名）、`warpValue` / `warpPerspective` / `warpPerspectiveOther` 除以 100、`warpRotate` 给方向。
   - 图层像素仍取文件里的像素，打开后合成不变；只有改了文字才由 Worker 重画（§6.77）。
   - 仍按像素导入（原因写进报告）：变换带旋转、斜切或横纵缩放不同；路径文字或形状内文字（`ShapeType` 不是 0 / 1）；多个文字框；Photoshop 5 的 `tySh`；EngineData 读不出。
-  - 打开成文字、但改了之后会变的特性，每层每种报告一次 `type layer '…': … kept only in the pixels` 或 `… when edited`：水平 / 垂直缩放、全部大写 / 小型大写、上标 / 下标、描边（`StrokeFlag`）、无填充、手动或视觉字偶距、段落缩进与段前段后、各段对齐不同、逐字符行距不同、全部两端对齐、平台 LCD 抗锯齿、自定义 warp、竖排框文字。
+  - 打开成文字、但改了之后会变的特性，每层每种报告一次 `type layer '…': … kept only in the pixels` 或 `… when edited`：水平 / 垂直缩放、全部大写 / 小型大写、上标 / 下标、描边（`StrokeFlag`）、无填充、手动或视觉字偶距、段落缩进与段前段后、各段对齐不同、逐字符行距不同、全部两端对齐、平台 LCD 抗锯齿、自定义 warp（竖排框文字从里程碑 381 起按框排，§6.87）。
 - **写**：
   - 导入的 `TySh` 仍是受像素守卫的保留块；`LayerKept` 新增 `text`（导入时的文字 JSON），只有 generation、矢量蒙版与文字都没变时原样写出（栅格化文字不改 generation，靠这一条不再把 `TySh` 写给已栅格化的图层）。条件不满足时不报告丢弃，改由 `text_to_psd` 生成。
   - 生成的 `TySh`：变换是平移到锚点（缩放 1）；框文字 `ShapeType 1`、`BoxBounds [0 0 w h]`，点文字 `ShapeType 0`、`PointBase [0 0]`；EngineData 有 `Editor`、`ParagraphRun`（每段一个 run，带对齐）、`StyleRun`（每个有效 run 写全部字段：字体序号、字号、仿粗斜体、行距 / 自动行距、字距、基线偏移、下划线、删除线、填充颜色）、`GridInfo`、`AntiAlias`、`Rendered`，`ResourceDict` 与 `DocumentResources` 有 `FontSet`（最后加 `AdobeInvisFont`）、Normal 样式表与段落表、上下标比例；`KinsokuSet` / `MojiKumiSet` 写空数组。字体的 PostScript 名取解析到的字体文件（`FT_Get_Postscript_Name`），用的是合成粗斜体或找不到时由家族名拼出（去空格，加 `-Bold` / `-Italic` / `-BoldItalic`）。自动行距判定：行距等于 1.2 × 最大字号。`bounds` / `boundingBox` 用图层像素范围相对锚点（框文字的 `bounds` 是框）。
@@ -1489,7 +1489,7 @@ PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文
 - **psd-tools 读我们写的文件**（`tools/psd-check.py <worker> text <files>`）：编辑器里新建的 3 个 run 的文字，以及 11 个语料文件里的文字层原样保存、和把第一个字符改成另一颜色与 1.5 倍字号后保存，psd-tools 1.11 读出的 `kind` 都是 `type`，`text` 与内容相同，合并相邻 run 后的长度、颜色、字号（乘变换缩放）都相同，字体名是 PostScript 名（`ArialMT`、`Arial-Black`、`Helvetica-Bold` 等）：40 项 OK、0 个问题。
 - **没做**：
   - 没有在 Photoshop 里打开过生成的 `TySh`（`KinsokuSet` / `MojiKumiSet` 为空、不写 `Txt2`，Photoshop 是否接受没有核对）。
-  - 旋转 / 斜切 / 横纵缩放不同的文字、路径文字、多段落不同样式、上下标、大小写、水平垂直缩放、描边、视觉字偶距没有建模；竖排框文字按竖排点文字重排。
+  - 旋转 / 斜切 / 横纵缩放不同的文字、路径文字、多段落不同样式、上下标、大小写、水平垂直缩放、描边、视觉字偶距没有建模；竖排框文字按竖排点文字重排（里程碑 381 起按框排，§6.87）。
   - 写出时 `TextIndex` 一律为 0，变换只有平移；`boundingBox` 用像素范围，不是字形墨迹。
   - 有文字层改过时整份 `Txt2` 都不写，没有只更新改过的那一项。
 
@@ -1738,6 +1738,38 @@ GPU：印章着色器累积 m 到描边缓冲 → composite.strokeAt / bake 读 
 - **合成近似配置**（`synthetic_cmyk_profile`，“Dopame Synthetic CMYK”）：没有系统 CMYK 配置文件时（Linux 容器、Dopame OS）的后备，也是测试不依赖系统文件的基础。v2 输出类、PCS Lab：AToB0 是 11⁴ 的 CLUT，模型为每种墨在线性 sRGB 上的透射率 `(1 − 0.9 · ink)·(1 − 0.88 · k)`，再乘一个“不纯墨”混合矩阵（对角 0.8–0.82），纸白 (0.95, 0.94, 0.88)（`wtpt`，模拟纸色用）；BToA0 是 33³ 的解析逆（混合矩阵求逆、100 % GCR、截到可达范围），所以饱和原色在色域外。它不是任何真实印刷条件，界面上标为 “built-in approximation”。
 - **安全**：`proof.lut` 只接受 `proof.profiles` 扫出来的路径（或内置名字），不会按任意路径读文件；单个文件上限 64 MiB。
 - **C++ 参考**：`sample_proof_lut` 是显示着色器 `proofLut` 的参考（四面体插值，输入夹到 [0, 1]），测试用它对 lcms2；页面的 `model/proofLut.ts` 是同一公式（GPU 与 CPU 显示截图差 ≤ 1，见 milestones 里程碑 378）。
+
+### 6.87 竖排文字：HarfBuzz TTB 整形、拉丁旋转、竖排框文字（`text/layout.cpp` `layout_vertical`、`text/line_break.cpp` `vertical_orientation`、`text/raster.cpp`，里程碑 381）
+
+PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个码点直立、一字一 em、居中”，没有整形：中文标点仍是横排字形（逗号、句号在左下，括号朝向不对），拉丁字母直立，框文字不能竖排。
+
+- **方向**（`vertical_orientation`，UAX #50 的简化表）：
+  - `Upright`：汉字、假名、谚文、全角形式、CJK 符号、注音、私用区、表情、`© ® × ÷ § ±` 等。
+  - `Rotated`：其余（拉丁、数字、半角标点、空格），按 Photoshop 的缺省（字符面板 Standard Vertical Roman Alignment 关）顺时针转 90°。
+  - `UprightUnlessVert` / `RotatedUnlessVert`（UAX #50 的 Tu / Tr：`、。，．！？`、小假名；括号、`ー`、`〜`、破折号、省略号、弯引号）：先问字体的 `vert` 会不会换字形（单字 TTB 整形，比较字形号）；会就直立走 `vert`；不会时若字体有 Unicode 竖排兼容形式（`U+FE10–FE19`、`FE30–FE48`，`vertical_presentation_form`）就换成它直立排；都没有时 Tu 直立、Tr 旋转（括号、长音转 90° 后方向正确）。
+  - 字符属性（run 字段，也可以写在层上）`upright_roman: true` 把 Rotated 的非空白字符也直立排（PS 字符面板菜单的 Standard Vertical Roman Alignment）；`tcy: true` 是直排内横排（Tate-Chu-Yoko）：这个 run 在同一字体里连续的一段横排整形成一个单位，沿列只占一 em，水平以列中线居中，基线按 em 框放（与没有竖排度量时的直立字同一位置）；不压缩，段太长会伸出列外（PS 也不自动压缩）。插入点在单位内均分。
+- **整形**：段落按（run、字体、方向）切段。直立段 `hb_buffer_set_direction(HB_DIRECTION_TTB)`，HarfBuzz 自动开 `vert` / `vrt2`，前进量是 `-y_advance`，字形原点 = 竖排原点（列中线、字框顶）+ `(x_offset, y_offset)`；`hb_ot` 的字体函数从 `vmtx` / `VORG` 取竖排度量。旋转段照横排 LTR 整形（`kern`、`liga` 照旧），前进量 `x_advance` 沿列向下。
+- **没有竖排度量的字体**（`FT_HAS_VERTICAL` 为假，例如测试用的 Noto Sans）：HarfBuzz 的回退是前进量 = 行高（Noto Sans 1.362 em）、原点 y = hhea 上升；这里改成 Photoshop 式的一 em 字框：前进量 = 字号，原点 x = 横向前进量 / 2，y = 按 `ascender / (ascender + descender)` 缩放到一 em 的上升（与 §6.77 的旧竖排同一位置），GPOS 偏移保留（先加回 `hb_font_get_glyph_v_origin` 再减新的原点）。
+- **排版**（`layout_vertical`）：
+  - 列 = 行：`TextLine.x` 是列中线，`baseline` 是列顶的 y，`width` 是列长，`ascent` / `descent` 是列左右半宽（该列最大字号的一半，基线偏移向右为正，加到墨迹那一侧）。
+  - 点文字：第一列中线在 `x`，之后每列左移 `leading`；`align` left / center / right 对应 PS 竖排的顶 / 中 / 底对齐（相对 `y`）。
+  - 框文字：第一列的右缘贴框右边（中线 = `x + w − 第一列半宽`），列从右往左；按框高断行，断行规则与横排相同（§6.77 的避头尾）；框内 left / center / right = 顶 / 中 / 底；两端对齐把空格加宽到框高；栅格化裁到框内（横竖相同）。
+  - 旋转字形：基线放在 `列中线 − (em 上升 − em 下降) / 2`，所以字体的 em 框在列中居中；字形位置是 `(基线 x + y_offset, 笔位 + x_offset)`，`PlacedGlyph.rotated` 让 `raster.cpp` 在平移之前把轮廓乘 `[0 1; −1 0]`（顺时针 90°）。
+  - 下划线是列右侧的竖线（em 框右缘），删除线在列中线；PS 的“左 / 右下划线”选项没有做。
+  - 插入点表 `carets` 仍是每个 UTF-16 边界的 y（簇内均分）；换列处（前一列的 `end` = 后一列的 `start`）这个下标存的是后一列的顶，页面画选区时用列长取前一列的末端（page.md §17）。
+- **参考与测试**（`test_text_layout.cpp`，4 个新测试）：
+  - 参考是 `hb-shape` 15.2.0（与 Worker 链接的 HarfBuzz 同版本）在测试子集 `NotoSansSC-Test.otf`（有 `vhea` / `vmtx` / `VORG` / `vert`）上的输出：`hb-shape --direction=ttb NotoSansSC-Test.otf '中文，测试。「'` 给 `gid22 39 48 41 46 50 59`，每个 `@-500,-880 +0,-1000`；`'」、'` 给 `gid60 49`；横排 `'Abc'` 给 `gid5 9 10`，前进 `608 618 510`。横排时 `，。、「」` 是 `gid65 13 12 16 17`，所以 48 / 50 / 49 / 59 / 60 是 `vert` 换过的竖排字形。
+  - `中文，测试。「Abc」、` 40 px：12 个字形号与上面一致；直立字形在 `(x − 20, 笔位 + 35.203)`（`−880 × 40 / 1000` 按 HarfBuzz 的 26.6 取整），每字前进 40；`Abc` 三个字形 `rotated`，沿列前进 `24.3125 / 24.7188 / 20.4063`，基线 x = `200 − (32.044 − 7.956) / 2`；插入点表、列宽、列长逐项相等（1e-9）。
+  - 没有竖排度量：Noto Sans 的 `AB` 缺省旋转（前进 = 横向前进 639 / 1000 em）；`upright_roman` 时每字前进正好 40、水平居中。
+  - 竖排框文字：`中文测试。中文`、框 100 × 160、行距 48：第一列 `中文测`（`。` 不进列首，`试` 一起换列），列中线 280 / 232；底对齐时第一列顶 = `y + 160 − 120`；栅格在框内。
+  - 旋转拉丁的墨迹横躺（`l` 竖排时宽 > 3 × 高，横排时高 > 3 × 宽）；下划线是 80 px 长的竖线、在列右侧；像素摘要 golden。
+  - 直排内横排：`中AB文` 中 `AB` 为 `tcy`：`AB` 一个单位占 40 px（插入点 100 / 140 / 160 / 180 / 220），两个字形不旋转，横向从 `200 − (608 + 657) × 0.04 / 2` 起排，基线 `140 + em 上升`。
+  - `test_psd_text.cpp`：编辑器里做的竖排点文字（三个 run：普通、`upright_roman`、`tcy`）和竖排框文字导出 `Ornt Vrtc`、EngineData `Rendered.Shapes.WritingDirection 2`（及 `Lines`），像素高 > 宽；重新打开仍是竖排、框与锚点不变、不报 degraded，有效 run（含两个新标志）相同；三个 run 的 `BaselineDirection` 是（不写、1、3）；再导出 `TySh` 与像素逐字节相同。原来导入时的 `vertical paragraph text is laid out as vertical point text when edited` 说明去掉了。
+- **系统字体上看过的**：PingFang SC（`vert` 把 `，。「」、` 换成竖排字形；SC 的竖排逗号、顿号仍在字框左下，这是字体按大陆习惯设计的，`hb-view --direction=ttb --face-index=3` 画出来相同，HK / TC face 是居中的另一个字形）、Hiragino Mincho ProN（`、。` 在右上，小假名右上偏移，`ー` 竖直，括号 `﹁`）。截图见里程碑 381。
+- **没做**：
+  - PSD 里 `upright_roman` / `tcy` 写成 StyleRun 的 `BaselineDirection` 1 / 3（缺省 2 不写），读竖排文字时反过来（横排文字不读这个键，所以 `text.psd` 等横排文件的导入不变）。取值来自 Adobe 文字引擎在 Illustrator 脚本里的 `BaselineDirectionType`（Standard = 1、VerticalRotated = 2、TateChuYoko = 3），语料里 74 处都是 2；没有 Photoshop 写的竖排文件核对过。
+  - 标点挤压（GB/T 15834 / JIS X 4051 的 mojikumi）、竖排的“左 / 右下划线”、字符旋转、`vpal` 等比竖排。
+  - 没有 Photoshop 写的竖排 PSD 可对照：psd-tools 语料 309 个文件里没有 `Ornt Vrtc` 的文字层；竖排点文字的锚点（变换平移 = 列中线、列顶）和框文字的 `BoxBounds` 沿用横排的写法，没有和 Photoshop 文件核对。
 
 ## 7. 测量
 
