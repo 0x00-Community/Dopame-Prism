@@ -200,7 +200,7 @@ async function load(budget: string): Promise<number> {
 }
 
 const activeTitle = (): string => page<string>("document.querySelector('.doc-tab.active .doc-tab-title')?.textContent ?? ''")
-const tabCount = (): number => page<number>("document.querySelectorAll('.doc-tab').length")
+const tabCount = (): number => page<number>("document.querySelectorAll('.doc-tab').length + (parseInt(document.querySelector('.doc-tabs-more')?.getAttribute('title') ?? '0', 10) || 0)")
 
 function perfLines(lines: readonly ConsoleLine[], name: string): Json[] {
   return lines
@@ -326,8 +326,18 @@ async function revisitCase(budget: string, c: CaseFile): Promise<Result> {
     `(() => { const t = [...document.querySelectorAll('.doc-tab')].find((e) => e.querySelector('.doc-tab-title')?.textContent?.startsWith(${JSON.stringify(base)})); if (!t) return null; const r = t.getBoundingClientRect(); return [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 2)] })()`,
   )
   const fail = (problem: string): Result => ({ budget, pass: 'revisit', name: c.name, golden: null, pagesStreamed: 0, evicted: 0, ms: Date.now() - t0, problem, shot: '' })
-  if (!xy) return fail(`no tab for ${base}`)
-  const [x, y] = xy
+  const centre = (selector: string): [number, number] | null =>
+    page<[number, number] | null>(`(() => { const t = ${selector}; if (!t) return null; const r = t.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()`)
+  let target = xy
+  if (!target) {
+    const more = centre("document.querySelector('.doc-tabs-more')")
+    if (!more) return fail(`no tab for ${base}`)
+    click(more)
+    await sleep(400)
+    target = centre(`[...document.querySelectorAll('.menu-item')].find((e) => e.querySelector('.menu-label')?.textContent?.startsWith(${JSON.stringify(base)}))`)
+    if (!target) return fail(`no tab or overflow entry for ${base}`)
+  }
+  const [x, y] = target
   cli('input', WEB, JSON.stringify([{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }, { type: 'up', x, y, button: 'left' }]))
   const active = await until(`${base} to become active`, 30_000, () => (activeTitle().startsWith(base) ? true : null)).catch((e: unknown) => String(e))
   if (active !== true) return fail(active)
