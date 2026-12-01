@@ -790,7 +790,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             {
               label: s.cmykProof.custom ? `Custom: ${s.cmykProof.name}` : 'Working CMYK',
               check: s.proofSetup === 'cmyk',
-              run: () => (s.cmykProof.custom ? store.set({ proofSetup: 'cmyk', proofColors: true }) : actions.useWorkingCmyk()),
+              run: () => (s.cmykProof.custom ? store.set({ proofSetup: 'cmyk', proofColors: true }) : actions.chooseWorkingCmyk()),
             },
             { label: 'Custom…', run: () => store.set({ dialog: 'proofSetup' }) },
             'separator',

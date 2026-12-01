@@ -29,7 +29,7 @@ export function setCmykProof(proof: CmykProof): void {
   store.set({ cmykProof: proof, proofSetup: 'cmyk', proofColors: true })
 }
 
-export function useWorkingCmyk(): void {
+export function chooseWorkingCmyk(): void {
   const working = store.state.workingCmyk
   const name = store.state.proofProfiles.find((p) => p.path === working)?.name ?? 'Working CMYK'
   setCmykProof({ ...store.state.cmykProof, profile: working, name, custom: false })

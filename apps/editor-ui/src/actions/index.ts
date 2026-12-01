@@ -9,7 +9,7 @@ export { openImage, placeImage, exportImage, exportWithOptions, saveCopy, export
 export { cropAndStraighten } from './cropStraighten.ts'
 export { runImageProcessor, fitSize, type ProcessorOptions, type ProcessorTarget } from './imageProcessor.ts'
 export { assignProfile, convertProfile, askProfilePolicy } from './profiles.ts'
-export { loadProofProfiles, setCmykProof, useWorkingCmyk, toggleGamutWarning, syncProof } from './proof.ts'
+export { loadProofProfiles, setCmykProof, chooseWorkingCmyk, toggleGamutWarning, syncProof } from './proof.ts'
 export { undo, redo, stepHistory, toggleLastState, revert, fadeTarget, previewFade, cancelFade, restoreSnapshot, setHistorySource } from './history.ts'
 export { endSession } from './sessions.ts'
 export { copySelection, cutSelection, paste, layerViaCopy } from './clipboard.ts'
