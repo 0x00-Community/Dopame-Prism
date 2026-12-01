@@ -56,6 +56,15 @@ export interface PrefixCheck {
   readonly pixels: number
   readonly maxDiff: number
   readonly differing: number
+  readonly box?: Rect | null
+  readonly evicted?: number
+  readonly missing?: number
+  readonly prefixDiff?: number
+  readonly prefixDiffering?: number
+  readonly prefixBox?: Rect | null
+  readonly verified?: number
+  readonly mismatched?: number
+  readonly worst?: unknown
 }
 
 export interface FloatMove {

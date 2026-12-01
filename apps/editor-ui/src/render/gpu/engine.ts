@@ -4,7 +4,7 @@ import { sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
 import { perf } from '../../platform/perf.ts'
 import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, PrefixCheck, ViewState } from '../../model/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../../model/types.ts'
-import { atlasBytes, cellOf, LEVELS, levelRect, PageAtlas, pinnedBytes, shrinkAtlases, TILE, tilesOf } from './atlas.ts'
+import { atlasBytes, cellOf, LEVELS, levelRect, MISSING, PageAtlas, pinnedBytes, shrinkAtlases, TILE, tilesOf } from './atlas.ts'
 import type { BudgetAccount } from './budget.ts'
 import { COMPOSITE_PARAMS } from './layout.ts'
 import { adjustTable } from '../../model/adjustments.ts'
@@ -12,7 +12,7 @@ import { FilterPass, filterPlan, kindPlan } from './filter.ts'
 import { union, clipRect, intersect } from '../../model/rect.ts'
 import type { GpuEngine } from './device.ts'
 import { grayOf, strokeCode, strokeColor, adjustUniform } from './uniforms.ts'
-import { encodeProbe, logProbe, type Probe, readAtlas, readTexture } from './readback.ts'
+import { copyTexture, diffStats, encodeProbe, logProbe, type Probe, readAtlas, readTexture } from './readback.ts'
 import { PageStreamer, toBase } from './pageStreamer.ts'
 import { type Smudge, StrokeBuffer } from './strokeBuffer.ts'
 import { SHAPE_STRIDE } from '../../paint/dabs.ts'
@@ -28,6 +28,8 @@ const META_STRIDE = 240
 const BOARD_CODE = 9
 const PREFIX_BPP = 16
 const PREFIX_MARGIN = 2
+const CHECK_WAITS = 120
+const CHECK_WAIT_MS = 16
 const PREVIEW_LUT = 3 * 4096
 const MAX_LEVEL = 4
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
@@ -220,6 +222,10 @@ export class DocGpu implements DisplayBackend {
         return { x: (v.x + v.w / 2) * n, y: (v.y + v.h / 2) * n, level: r.level }
       },
       frame: () => this.#frame,
+      delay: () => {
+        const d = this.engine.pageDelay
+        return d ? d[0] + Math.random() * (d[1] - d[0]) : 0
+      },
     })
   }
 
@@ -1591,7 +1597,7 @@ export class DocGpu implements DisplayBackend {
         label: `composite prefix ${w}x${h}`,
         size: { width: w, height: h },
         format: 'rgba32float',
-        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
       })
     }
     if (!fits || !at || at.level !== level || at.cut !== cut || !sameRect(at.rect, view)) {
@@ -1770,6 +1776,7 @@ export class DocGpu implements DisplayBackend {
     this.#residency()
     const timing = perf.logging ? this.#timer.begin() : null
     const stat = this.#encodeComposite(encoder)
+    const verify = this.engine.prefixVerify && stat && (stat.mode === 'hit' || stat.mode === 'build') ? this.#encodeVerify(encoder, stat) : null
     const data = new ArrayBuffer(512)
     const f = new Float32Array(data)
     const u = new Uint32Array(data)
@@ -1841,6 +1848,38 @@ export class DocGpu implements DisplayBackend {
     else if (timing) this.#timer.cancel()
     this.#displayTimer.report({ w: canvas.width, h: canvas.height, proof: this.#proofLut && this.#lutBuffer ? this.#proofLut.size : 0, mode: this.#proof ?? 'off', warn: this.#gamutWarn })
     if (probe) void logProbe(probe)
+    if (verify) void verify()
+  }
+
+  #verified = 0
+  #mismatched = 0
+  #worst: unknown = null
+
+  #encodeVerify(encoder: GPUCommandEncoder, stat: CompositeStat): (() => Promise<void>) | null {
+    const region = this.#region
+    if (!region) return null
+    const view = this.#prefixView(region)
+    if (view.w <= 0 || view.h <= 0) return null
+    const device = this.engine.device
+    const frame = this.#frame
+    const missing = this.#missingIn(view, region.level, this.#cut)
+    const shown = copyTexture(device, encoder, this.#composite, { x: view.x - region.x, y: view.y - region.y, w: view.w, h: view.h }, 4)
+    const target = this.#createComposite(view.w, view.h)
+    const uniform = device.createBuffer({ label: 'prefix verify', size: COMPOSITE_PARAMS.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.#compositePass(encoder, target, uniform, view, view, region.level)
+    const fresh = copyTexture(device, encoder, target, { x: 0, y: 0, w: view.w, h: view.h }, 4)
+    this.#retiredTextures.push(target)
+    this.#retired.push(uniform)
+    return async () => {
+      const [a, b] = await Promise.all([shown(), fresh()])
+      const d = diffStats(a, b, view, 1)
+      this.#verified++
+      if (d.count === 0) return
+      this.#mismatched++
+      const report = { frame, mode: stat.mode, cut: stat.cut, prefixPx: stat.prefixPx, px: stat.px, level: region.level, rect: view, maxDiff: d.max, differing: d.count, box: d.box, missing }
+      if (!this.#worst || d.max > ((this.#worst as { maxDiff: number }).maxDiff ?? 0)) this.#worst = report
+      console.log(`[prefix-verify] ${JSON.stringify(report)}`)
+    }
   }
 
   #probeFrame = 0
@@ -1854,32 +1893,90 @@ export class DocGpu implements DisplayBackend {
   }
 
   async checkPrefix(): Promise<PrefixCheck | null> {
+    for (let i = 0; i < CHECK_WAITS && this.#dirty !== null && !this.#disposed; i++) await new Promise((r) => setTimeout(r, CHECK_WAIT_MS))
     const region = this.#region
-    if (!region) return null
+    if (!region || this.#disposed) return null
     const view = this.#prefixView(region)
     if (view.w <= 0 || view.h <= 0) return null
     const device = this.engine.device
     const pending = this.#dirty !== null
-    const cached = this.#prefixAt !== null && this.#prefixMetas !== null
-    const submit = (e: GPUCommandEncoder) => this.#submit(e)
-    const shown = await readTexture(device, this.#composite, { x: view.x - region.x, y: view.y - region.y, w: view.w, h: view.h }, submit)
-    const target = this.#createComposite(view.w, view.h)
-    const uniform = device.createBuffer({ label: 'prefix check', size: COMPOSITE_PARAMS.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
-    const encoder = device.createCommandEncoder({ label: 'prefix check' })
-    this.#compositePass(encoder, target, uniform, view, view, region.level)
-    this.#submit(encoder)
-    const fresh = await readTexture(device, target, { x: 0, y: 0, w: view.w, h: view.h }, submit)
-    target.destroy()
-    uniform.destroy()
-    let maxDiff = 0
-    let differing = 0
-    for (let i = 0; i < fresh.length; i += 4) {
-      let d = 0
-      for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(fresh[i + c]! - shown[i + c]!))
-      if (d > 0) differing++
-      maxDiff = Math.max(maxDiff, d)
+    const evicted = this.#layers.evictions + this.#masks.evictions - this.#evictions
+    const at = this.#prefixAt
+    const cached = at !== null && this.#prefixMetas !== null
+    const missing = this.#missingIn(view, region.level, this.#order.length)
+    const uniforms: GPUBuffer[] = []
+    const uniform = () => {
+      const u = device.createBuffer({ label: 'prefix check', size: COMPOSITE_PARAMS.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+      uniforms.push(u)
+      return u
     }
-    return { cut: this.#prefixAt?.cut ?? 0, metas: this.#order.length, level: region.level, rect: view, cached, pending, pixels: view.w * view.h, maxDiff, differing }
+    const textures: GPUTexture[] = []
+    const encoder = device.createCommandEncoder({ label: 'prefix check' })
+    const shown = copyTexture(device, encoder, this.#composite, { x: view.x - region.x, y: view.y - region.y, w: view.w, h: view.h }, 4)
+    const target = this.#createComposite(view.w, view.h)
+    textures.push(target)
+    const metas = this.#writeMetas()
+    this.#compositePass(encoder, target, uniform(), view, view, region.level, { metas })
+    const fresh = copyTexture(device, encoder, target, { x: 0, y: 0, w: view.w, h: view.h }, 4)
+    let prefix: { held: () => Promise<Uint8Array>; rebuilt: () => Promise<Uint8Array> } | null = null
+    if (cached && at && this.#prefix && sameRect(at.rect, view) && at.level === region.level) {
+      const again = device.createTexture({ label: 'prefix check', size: { width: view.w, height: view.h }, format: 'rgba32float', usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC })
+      textures.push(again)
+      this.#compositePass(encoder, again, uniform(), view, view, region.level, { metas, end: at.cut, prefix: true })
+      prefix = {
+        held: copyTexture(device, encoder, this.#prefix, { x: 0, y: 0, w: view.w, h: view.h }, 16),
+        rebuilt: copyTexture(device, encoder, again, { x: 0, y: 0, w: view.w, h: view.h }, 16),
+      }
+    }
+    this.#submit(encoder)
+    const [a, b] = await Promise.all([shown(), fresh()])
+    const held = prefix ? new Float32Array((await prefix.held()).buffer) : null
+    const rebuilt = prefix ? new Float32Array((await prefix.rebuilt()).buffer) : null
+    for (const t of textures) t.destroy()
+    for (const u of uniforms) u.destroy()
+    const top = diffStats(a, b, view, 1)
+    const below = held && rebuilt ? diffStats(held, rebuilt, view, 255) : null
+    return {
+      cut: at?.cut ?? 0,
+      metas: this.#order.length,
+      level: region.level,
+      rect: view,
+      cached,
+      pending,
+      pixels: view.w * view.h,
+      maxDiff: top.max,
+      differing: top.count,
+      box: top.box,
+      evicted,
+      missing,
+      ...(below ? { prefixDiff: below.max, prefixDiffering: below.count, prefixBox: below.box } : {}),
+      ...(this.engine.prefixVerify ? this.#takeVerify() : {}),
+    }
+  }
+
+  #takeVerify(): { verified: number; mismatched: number; worst: unknown } {
+    const out = { verified: this.#verified, mismatched: this.#mismatched, worst: this.#worst }
+    this.#verified = 0
+    this.#mismatched = 0
+    this.#worst = null
+    return out
+  }
+
+  #missingIn(rect: Rect, level: number, end: number): number {
+    let missing = 0
+    const base = toBase(rect, level)
+    for (const meta of this.#order.slice(0, end)) {
+      if (!meta.visible) continue
+      const slot = this.#slots.get(meta.id)
+      if (slot === undefined) continue
+      const r = levelRect(base, level)
+      for (const atlas of [(meta.op ?? 'layer') === 'layer' ? this.#layers : null, meta.mask ? this.#masks : null]) {
+        if (!atlas) continue
+        const g = atlas.geometry
+        for (const t of tilesOf(r, g.width[level]!, g.height[level]!)) if (atlas.entry(slot, level, t.tx, t.ty) === MISSING) missing++
+      }
+    }
+    return missing
   }
 
   async readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array> {

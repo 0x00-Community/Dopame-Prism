@@ -17,6 +17,8 @@ interface Options {
   readonly budgets: readonly string[]
   readonly out: string
   readonly only: readonly string[]
+  readonly query: string
+  readonly early: boolean
 }
 
 interface CaseFile {
@@ -57,11 +59,21 @@ interface PrefixCheck {
   readonly pixels: number
   readonly maxDiff: number
   readonly differing: number
+  readonly box?: unknown
+  readonly evicted?: number
+  readonly missing?: number
+  readonly prefixDiff?: number
+  readonly prefixDiffering?: number
+  readonly prefixBox?: unknown
+  readonly verified?: number
+  readonly mismatched?: number
+  readonly worst?: unknown
 }
 
 interface PrefixStep {
   readonly step: string
   readonly check: PrefixCheck | null
+  readonly again?: PrefixCheck | null
 }
 
 interface ConsoleLine {
@@ -76,6 +88,8 @@ function parseArgs(argv: readonly string[]): Options {
   let budgets = ['default', '16']
   let out = join(tmpdir(), 'parity')
   let only: string[] = []
+  let query = ''
+  let early = false
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     const next = (): string => {
@@ -88,14 +102,16 @@ function parseArgs(argv: readonly string[]): Options {
     else if (a === '--budgets') budgets = next().split(',')
     else if (a === '--out') out = next()
     else if (a === '--only') only = next().split(',')
+    else if (a === '--query') query = next()
+    else if (a === '--early') early = true
     else usage()
   }
   if (!session) usage()
-  return { session, cases, budgets, out, only }
+  return { session, cases, budgets, out, only, query, early }
 }
 
 function usage(): never {
-  console.error('usage: bun e2e/parity.ts --session <acdev dev pid> [--cases dir] [--budgets default,16] [--only name,...] [--out dir]')
+  console.error('usage: bun e2e/parity.ts --session <acdev dev pid> [--cases dir] [--budgets default,16] [--only name,...] [--out dir] [--query pagedelay=50-400] [--early]')
   console.error('Needs a running acdev dev of this repo; ACDEV_SESSION may replace --session, ACDEV_CLI the runtime path.')
   process.exit(2)
 }
@@ -181,7 +197,7 @@ async function settle(from: number): Promise<void> {
 }
 
 function query(budget: string): string {
-  return budget === 'default' ? '?perf' : `?perf&budget=${budget}`
+  return `${budget === 'default' ? '?perf' : `?perf&budget=${budget}`}${opts.query ? `&${opts.query}` : ''}`
 }
 
 async function load(budget: string): Promise<number> {
@@ -221,6 +237,7 @@ async function verify(budget: string, c: CaseFile, pass: Pass, since: number, t0
     problem,
     shot,
   })
+  const early = opts.early ? await earlySteps() : []
   await sleep(1500)
   await clearModal(`before the golden of ${c.name}`)
   const from = lastSeq()
@@ -240,10 +257,23 @@ async function verify(budget: string, c: CaseFile, pass: Pass, since: number, t0
   if (errors.length > 0) return result(golden, lines, `console errors: ${errors.join(' | ')}`)
   if (golden.pixels !== c.width * c.height) return result(golden, lines, `compared ${golden.pixels} pixels, the document has ${c.width * c.height}`)
   if (golden.maxDiff > LIMIT) return result(golden, lines, `maxDiff ${golden.maxDiff} > ${LIMIT}`)
-  const prefix = await prefixSteps()
-  const bad = prefix.find((p) => !p.check || p.check.pending || p.check.maxDiff > 0 || p.check.pixels === 0)
+  const prefix = [...early, ...(await prefixSteps())]
+  const bad = prefix.find((p) =>
+    !p.check || p.check.pixels === 0 || (p.check.mismatched ?? 0) > 0 || (p.step.startsWith('early:') ? !p.check.pending && p.check.maxDiff > 0 : p.check.pending || p.check.maxDiff > 0),
+  )
   const done = { ...result(golden, lines, null), prefix }
-  if (bad) return { ...done, problem: `prefix cache ${bad.step}: ${bad.check ? `maxDiff ${bad.check.maxDiff}, ${bad.check.differing} px differ${bad.check.pending ? ', pending' : ''}` : 'no [prefix] line'}` }
+  if (bad) {
+    const again = bad.check ? (await prefixCheck(`${bad.step}, again after 3 s`, 3000)).check : null
+    const detail = (c: PrefixCheck) =>
+      `maxDiff ${c.maxDiff}, ${c.differing} px differ${c.pending ? ', pending' : ''}, box ${JSON.stringify(c.box)}, evicted ${c.evicted}, missing ${c.missing}` +
+      `${c.prefixDiff !== undefined ? `, prefix maxDiff ${c.prefixDiff} (${c.prefixDiffering} px, box ${JSON.stringify(c.prefixBox)})` : ''}` +
+      `${c.verified !== undefined ? `, frames verified ${c.verified}, mismatched ${c.mismatched}${c.worst ? `, worst ${JSON.stringify(c.worst)}` : ''}` : ''}`
+    return {
+      ...done,
+      prefix: prefix.map((p) => (p === bad ? { ...p, again } : p)),
+      problem: `prefix cache ${bad.step}: ${bad.check ? `${detail(bad.check)}; again after 3 s: ${again ? detail(again) : 'no [prefix] line'}` : 'no [prefix] line'}`,
+    }
+  }
   return done
 }
 
@@ -258,25 +288,55 @@ function click(xy: [number, number]): void {
   cli('input', WEB, JSON.stringify([{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }, { type: 'up', x, y, button: 'left' }]))
 }
 
-function scrubOpacity(): boolean {
+function scrubOpacity(checkHalfway = false): boolean {
   const xy = page<[number, number] | null>(
     "(() => { const e = [...document.querySelectorAll('.layers-controls .field-label.scrub')].find((e) => e.textContent.trim() === 'Opacity:'); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()",
   )
   if (!xy) return false
   const [x, y] = xy
   const events: unknown[] = [{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }]
-  for (let i = 1; i <= PREFIX_STEPS; i++) events.push({ type: 'move', x: x - Math.round(Math.sin((Math.PI * i) / PREFIX_STEPS) * 30), y })
+  for (let i = 1; i <= PREFIX_STEPS; i++) {
+    events.push({ type: 'move', x: x - Math.round(Math.sin((Math.PI * i) / PREFIX_STEPS) * 30), y })
+    if (checkHalfway && i === PREFIX_STEPS / 2) {
+      for (const key of ['Control', 'Alt', 'Shift', 'p']) events.push({ type: 'keydown', key })
+      for (const key of ['p', 'Shift', 'Alt', 'Control']) events.push({ type: 'keyup', key })
+    }
+  }
   events.push({ type: 'up', x, y, button: 'left' })
   cli('input', WEB, JSON.stringify(events))
   return true
 }
 
-async function prefixCheck(step: string): Promise<PrefixStep> {
-  await sleep(1500)
-  const from = lastSeq()
-  press('p', 'Control', 'Alt', 'Shift')
+async function prefixCheck(step: string, wait = 1500, pressedAfter: number | null = null): Promise<PrefixStep> {
+  const from = pressedAfter ?? lastSeq()
+  if (pressedAfter === null) {
+    await sleep(wait)
+    press('p', 'Control', 'Alt', 'Shift')
+  }
   const line = await until(`[prefix] after ${step}`, 60_000, () => consoleLines(from + 1).find((l) => l.text.startsWith('[prefix] ')) ?? null).catch(() => null)
   return { step, check: line ? (JSON.parse(line.text.slice('[prefix] '.length)) as PrefixCheck) : null }
+}
+
+async function earlySteps(): Promise<PrefixStep[]> {
+  const top = rowXY('first', '.layer-name')
+  if (!top) return [{ step: 'early: find the top layer', check: null }]
+  click(top)
+  const steps: PrefixStep[] = []
+  for (const [label, keys] of [
+    ['early: drag top opacity while pages stream', null],
+    ['early: zoom in, drag top opacity', ['=', 'Meta']],
+    ['early: zoom out, drag top opacity', ['-', 'Meta']],
+    ['early: zoom out again, drag top opacity', ['-', 'Meta']],
+    ['early: zoom out a third time, drag top opacity', ['-', 'Meta']],
+    ['early: fit, drag top opacity', ['0', 'Meta']],
+  ] as const) {
+    if (keys) press(keys[0], keys[1])
+    if (!scrubOpacity()) return [...steps, { step: `${label}: find the Opacity scrub label`, check: null }]
+    steps.push(await prefixCheck(label, 300))
+  }
+  const from = lastSeq()
+  if (scrubOpacity(true)) steps.push(await prefixCheck('early: check halfway through a drag', 0, from))
+  return steps
 }
 
 async function prefixSteps(): Promise<PrefixStep[]> {
@@ -363,7 +423,7 @@ function report(r: Result): void {
   console.log(
     `parity: ${r.budget.padEnd(7)} ${r.pass.padEnd(7)} ${r.name.padEnd(20)} ${g ? `maxDiff ${g.maxDiff}, over1 ${g.over1}, ${g.pixels} px` : 'no golden'}, ` +
       `${r.pagesStreamed} pages streamed, ${r.evicted} evicted elsewhere, ` +
-      `prefix ${(r.prefix ?? []).map((p) => (p.check ? `${p.check.cached ? 'cached' : 'uncached'} cut ${p.check.cut} maxDiff ${p.check.maxDiff}` : 'none')).join(' / ') || '-'}, ` +
+      `prefix ${(r.prefix ?? []).map((p) => (p.check ? `${p.check.cached ? 'cached' : 'uncached'} cut ${p.check.cut} maxDiff ${p.check.maxDiff}${p.check.verified !== undefined ? ` (${p.check.verified} frames verified)` : ''}` : 'none')).join(' / ') || '-'}, ` +
       `${(r.ms / 1000).toFixed(1)} s${r.problem ? `  FAIL: ${r.problem}` : ''}`,
   )
 }

@@ -18,17 +18,19 @@ class FakeAtlas {
   }
 }
 
-function setup(focus: PageFocus | null) {
+function setup(focus: PageFocus | null, delay?: () => number) {
   const atlas = new FakeAtlas()
   const state = { frame: 1 }
+  const dirty: string[] = []
   const host: PageHost = {
     atlas: () => atlas as unknown as PageAtlas,
     slot: () => 0,
     slotOf: () => 0,
-    markDirty: () => {},
+    markDirty: (rect, id) => void dirty.push(`${id}:${rect.x / TILE}:${rect.y / TILE}`),
     usage: () => ({}),
     focus: () => focus,
     frame: () => state.frame,
+    ...(delay ? { delay } : {}),
   }
   const streamer = new PageStreamer(host)
   const calls: string[] = []
@@ -49,7 +51,7 @@ function setup(focus: PageFocus | null) {
       await flush()
     }
   }
-  return { atlas, state, streamer, calls, flush, release }
+  return { atlas, state, streamer, calls, dirty, flush, release }
 }
 
 describe('PageStreamer queue', () => {
@@ -99,5 +101,18 @@ describe('PageStreamer queue', () => {
     await Promise.all(done)
     assert.equal(calls.at(-1), '0:6:0')
     assert.equal(streamer.stats.dropped, 0)
+  })
+
+  test('the test delay holds each fetch back, and every page that lands marks its layer dirty', async () => {
+    const waits = [30, 0, 10]
+    const { streamer, calls, dirty, release } = setup(null, () => waits.shift() ?? 0)
+    const done = [0, 1, 2].map((t) => streamer.request('a', 'pixels', 0, t, 0))
+    await new Promise((r) => setTimeout(r, 5))
+    assert.deepEqual(calls, ['0:1:0'])
+    await new Promise((r) => setTimeout(r, 40))
+    assert.deepEqual(calls, ['0:1:0', '0:2:0', '0:0:0'])
+    await release()
+    await Promise.all(done)
+    assert.deepEqual(dirty, ['a:1:0', 'a:2:0', 'a:0:0'])
   })
 })

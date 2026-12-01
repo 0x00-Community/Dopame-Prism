@@ -254,6 +254,7 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 | `setLayers`：`firstChange` 找到的第一个不同条目 ≥ 检查点，且检查点不变 | 只标合成脏（拖不透明度、Fill、混合模式、Blend If、上层的可见性、选中图层不变时上层的增删） |
 | `setLayers`：第一个不同条目 < 检查点，或者检查点变了（选了别的图层） | 前缀整张作废（检查点变了但条目没变时不标合成脏） |
 | `invalidate`、`uploadAt`、`upload`、`uploadMask`、`clearLayer`、`bakeAdjust`、`setTransform`、页加载（`PageStreamer` 的 `markDirty(rect, id)`） | 按 id：上层只标合成脏，下层两者都标 |
+| 建前缀时下层有页还没到（`MISSING`，`layerAt` 用更粗级别的替身或透明） | 不另外记：真页到达时按 id `markDirty`（上一行，`toBase` 换成文档坐标），下一个只有上层变化的帧重建那块前缀；替身页被淘汰见下面“图集淘汰页”。里程碑 384 用 `?pagedelay` 与 `?prefixverify` 在页加载期间拖动、缩放核对过 |
 | 笔画预览、笔画 bake、涂抹、`sampleAll` 快照 | 按当前图层（bake 按开始笔画时的图层）；当前图层总在检查点或以上 |
 | `setFloat`、`setAdjust`、`setFilter` | 只标合成脏：着色器只在 `activeIndex` 上用它们 |
 | `setHidden(id)` | 前后两个 id 都在上层时只标合成脏，否则两者都标 |
@@ -270,7 +271,13 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 
 **`?perf` 日志**：每帧有合成时打 `[perf] {"kind":"gpu","name":"composite","ms":…}`：`clock` 为 `timestamp` 时 `ms` 是这一帧各合成 pass 的 GPU 时间之和（适配器有 `timestamp-query` 时 `GpuEngine` 请求它，`PassTimer` 给每个合成 pass 写起止时间戳，`pass` 是各 pass 的毫秒；上一帧的读回还没完成时这一帧退回 `clock: "queue"`，即提交到 `onSubmittedWorkDone` 的墙钟时间，含排队，分析时只用 `timestamp`）；`mode`：`hit`（用了前缀）、`build`（这一帧重算了前缀，`prefixPx` 是重算的像素）、`below`（有下层变化，整栈合成）、`off`（`?prefix=0`）、`none`（检查点 < 2）、`budget`（预算不批准）；`metas`、`cut`、`px`（这一帧在合成纹理里合成的像素）、`level`。
 
-**自检**：Ctrl+Alt+Shift+P（`DisplayBackend.checkPrefix`）把合成纹理在前缀矩形里的部分读回，和同一矩形、同一级别不用缓存重新合成的结果逐字节比较，打 `[prefix] {"cut","metas","level","rect","cached","pending","pixels","maxDiff","differing"}`（`pending` 为 true 表示还有没合成的脏矩形，结果不算数；滤镜预览开着时合成纹理含滤镜而对照不含，也不算数）。里程碑 370 的结果见 milestones.md。
+**自检**：Ctrl+Alt+Shift+P（`DisplayBackend.checkPrefix`）先等到没有待合成的脏矩形（每 `CHECK_WAIT_MS` = 16 ms 看一次，最多 `CHECK_WAITS` = 120 次），然后在**同一个命令编码器**里同步编出三件事：把合成纹理在前缀矩形里的部分拷到读回缓冲；用同一份 `metas` 对同一矩形、同一级别不用缓存重新合成并拷出；有前缀时再按检查点重建一份 `rgba32float` 前缀，与 `#prefix` 一起拷出。编完才提交、等读回，所以两边读到的是同一时刻的图层、页表、页内容和 `metas`，读回期间到达的页或处理到的拖动事件不会只进其中一边。打 `[prefix] {"cut","metas","level","rect","cached","pending","pixels","maxDiff","differing","box","evicted","missing","prefixDiff","prefixDiffering","prefixBox"}`：`box` 是不同像素的外接矩形（显示级别坐标）；`evicted` 是上次合成以来本文档图集淘汰的页数；`missing` 是前缀矩形里可见条目在显示级别上还缺的页数（这些像素用的是更粗级别的替身，真页到了会按 id 标脏）；`prefixDiff` / `prefixDiffering` / `prefixBox` 是缓存的前缀与重建的前缀之差（按 8 位级），用来区分“前缀旧了”和“前缀之上或前缀之外的合成旧了”。`pending` 为 true 表示等满了仍有没合成的脏矩形，结果不算数；滤镜预览开着时合成纹理含滤镜而对照不含，也不算数。里程碑 370 的结果见 milestones.md。
+
+里程碑 384 之前的自检先记下 `pending`、再 `await` 合成纹理的读回、读回之后才编对照合成：读回期间处理到的拖动事件（`setLayers` 改了当前图层的不透明度）或到达的页只进了对照，于是报出 `pending: false`、`maxDiff` > 0 的假失败，几秒后再查又是 0。对拍里两次“前缀偶发失败”都是它，不是缓存旧了（里程碑 384）。
+
+**逐帧核对**（`?prefixverify`，测试用）：每个用了前缀的帧（`hit` / `build`）在帧自己的编码器里紧跟合成 pass，不用缓存把前缀矩形重新合成一遍并拷出，提交后异步比较；不一致时打 `[prefix-verify] {"frame","mode","cut","prefixPx","px","level","rect","maxDiff","differing","box","missing"}`，自检结果里再带上自上次自检以来的 `verified`（核对的帧数）、`mismatched`、`worst`。比较的是整个前缀矩形，不只是这一帧合成的部分，所以没有标脏就变了的像素也会被抓到。每帧多一次整栈合成和一次读回，只用于压力测试。
+
+**慢页**（`?pagedelay=a-b`，测试用，单位 ms）：`PageStreamer` 每次读页之前先等 a–b 之间的随机时间（`PageHost.delay`，`GpuEngine.pageDelay`），页因此晚到、乱序到，用来在页还在加载、显示还用着替身的时候拖动和缩放。`e2e/parity.ts --early --query 'pagedelay=100-1500&prefixverify'` 就是这样跑的（§8.1）。
 
 **CPU 显示**（`render/cpu`）没有改：它显示 Worker 合成好的瓦片（`CompositeLoader`），页面上没有逐层合成。
 
@@ -329,6 +336,8 @@ PSD 往返的差异（Worker 内，与 GPU 无关）：`masks` 最大差 64—�
 里程碑 364 加了 `blend-if` 用例（1024×768，9 个带 Blend If 的条目：本图层灰色两点都分开、下一图层灰 + 红且正片叠底、本图层绿 + 蓝且颜色减淡 Fill 0.45、隔离组的下一图层蓝、穿透组的本图层灰、色相 / 饱和度调整图层的下一图层灰、剪贴组底层的下一图层灰、被剪贴的滤色层的本图层红、不透明度 0.6 的溶解层的下一图层灰），往返检查的字段加上 `blend_if`。结果（2026-11-30，`acdev-next`（`acdev-next-latest`），Bun 1.4.5，Apple M4，负载 20 以上）：Worker 往返 0、`blend_if` 没有变化；页面上 `blend-if`、`special-eight-fill`、`clipping`、`adjustment-layers` 在默认预算与 16 MiB 下打开 / 切回共 16 次全部 `maxDiff 1`、`over1 0`。其余 6 个用例（`blend-modes`、`groups-nested-12`、`masks`、`layer-styles`、`deep-16bit`、`large-2048`）同一会话里重跑 24 次，也全部 `maxDiff 1`、`over1 0`。
 
 里程碑 383 加了 `artboards` 用例（1400 × 800，四个画板：白 / 黑 / 自定色 / 透明背景，每个画板里一个溢出画板的渐变层（椭圆外清掉）和一个正片叠底 / 滤色 / 叠加 / 差值、不透明度 0.8 的矩形层，下面是带噪声的渐变背景层，最上面一个散图层），检查四种背景的画板在 PSD 往返后都还在，`KEPT` 里加了 `artboard`。用例变成 12 个后，第 12 个文档的标签落进标签栏的 » 菜单，切回时找不到标签（`no tab for …`），关闭也停在 11 个（`tabCount` 只数看得见的标签）：`tabCount` 现在加上 » 按钮标题里的隐藏文档数，`revisitCase` 找不到标签时从 » 菜单里点。结果见 milestones 里程碑 383。
+
+里程碑 384：`--query <参数>` 把参数加到每次导航的查询串后面（例如 `pagedelay=100-1500&prefixverify`，§7.2）；`--early` 在每次打开 / 切回之后、金样之前（页还在加载时）先做一组前缀步骤：选中顶层、拖不透明度、⌘= 放大、⌘− 缩小三次、⌘0 适合窗口，每步拖完 300 ms 就自检，最后一步在拖动的输入序列中间按 Ctrl+Alt+Shift+P（拖到一半时自检）。早期步骤里 `pending` 不算失败（页还在来），`pending: false` 而 `maxDiff` > 0、或逐帧核对有不一致才算。任何一步失败时 3 s 后再查一次，两次的 `box`、`evicted`、`missing`、前缀之差与逐帧核对一起写进失败说明，区分持续的旧像素和一闪而过的竞争。
 
 ## 9. 设备丢失
 

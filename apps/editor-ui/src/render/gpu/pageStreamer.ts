@@ -36,6 +36,7 @@ export interface PageHost {
   usage(): Record<string, number>
   focus(): PageFocus | null
   frame(): number
+  delay?(): number
 }
 
 export function toBase(rect: Rect, level: number): Rect {
@@ -107,6 +108,8 @@ export class PageStreamer {
         const g = this.#host.atlas(kind).geometry
         const rect = { x: tx * TILE, y: ty * TILE, w: Math.min(TILE, g.width[level]! - tx * TILE), h: Math.min(TILE, g.height[level]! - ty * TILE) }
         if ((this.#generation.get(`${kind}:${id}`) ?? 0) !== gen) return
+        const wait = this.#host.delay?.() ?? 0
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait))
         const data = await loader(id, kind, level, rect)
         if (this.#disposed) return
         if (data && !isUniformPage(data)) await this.#admit(data.byteLength)

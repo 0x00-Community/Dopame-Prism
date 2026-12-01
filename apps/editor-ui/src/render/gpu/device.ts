@@ -46,6 +46,8 @@ export class GpuEngine {
   readonly memory = new GpuMemory()
   probe: { x: number; y: number } | null = null
   prefixCache = true
+  pageDelay: readonly [number, number] | null = null
+  prefixVerify = false
   lost: string | null = null
 
   private constructor(device: GPUDevice, info: GpuInfo) {

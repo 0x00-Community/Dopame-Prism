@@ -72,6 +72,9 @@ async function boot(): Promise<void> {
   const probe = params.get('probe')?.split(',').map(Number)
   if (probe?.length === 2 && probe.every(Number.isFinite) && typeof engine !== 'string') engine.probe = { x: probe[0]!, y: probe[1]! }
   if (params.get('prefix') === '0' && typeof engine !== 'string') engine.prefixCache = false
+  const delay = params.get('pagedelay')?.split('-').map(Number)
+  if (params.has('prefixverify') && typeof engine !== 'string') engine.prefixVerify = true
+  if (delay && delay.every((v) => Number.isFinite(v) && v >= 0) && typeof engine !== 'string') engine.pageDelay = [delay[0]!, delay[1] ?? delay[0]!]
   if (params.has('perf')) {
     perf.enableLog(true)
     store.set({ hud: true })
