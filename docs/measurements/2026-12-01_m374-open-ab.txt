@@ -1,0 +1,97 @@
+# tools/measure-open.py --export '' --vmmap, interleaved main (12e10ca) vs m374 (09e7579); Apple M4 10 cores 16 GB; M373 agent working on the same machine; big8 = 8192^2 x 8 layers 8-bit RLE (1.55 GB), deep16 = 8192^2 x 3 layers 16-bit RLE (1.15 GB), tools/make-layered-psd.py
+== worker-main big8 round 1 load { 7.45 9.26 7.19 }
+Physical footprint:         61.9M
+Physical footprint (peak):  1.8G
+  asset.chunk x195 (sum)                    1580.9 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             3416.7 ms   footprint 1856 MB
+  document.close                               0.0 ms   footprint 62 MB
+  peak RSS 2010 MiB
+== worker-m374 big8 round 1 load { 6.53 9.01 7.13 }
+Physical footprint:         86.6M
+Physical footprint (peak):  1.8G
+  asset.chunk x195 (sum)                    1937.9 ms   footprint 13 MB
+  asset.commit                                 0.8 ms   footprint 13 MB
+  document.open                             2445.6 ms   footprint 1881 MB
+  document.close                               0.0 ms   footprint 87 MB
+  peak RSS 1884 MiB
+== worker-main deep16 round 1 load { 7.29 9.12 7.18 }
+Physical footprint:         74.2M
+Physical footprint (peak):  1.6G
+  asset.chunk x144 (sum)                    1154.1 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             1094.8 ms   footprint 1122 MB
+  document.close                               0.0 ms   footprint 74 MB
+  peak RSS 2325 MiB
+== worker-m374 deep16 round 1 load { 6.87 9.01 7.15 }
+Physical footprint:         91.8M
+Physical footprint (peak):  1.6G
+  asset.chunk x144 (sum)                    1188.8 ms   footprint 13 MB
+  asset.commit                                 4.0 ms   footprint 13 MB
+  document.open                              639.9 ms   footprint 1140 MB
+  document.close                               0.0 ms   footprint 92 MB
+  peak RSS 1636 MiB
+== worker-main big8 round 2 load { 8.16 9.24 7.24 }
+Physical footprint:         61.9M
+Physical footprint (peak):  1.8G
+  asset.chunk x195 (sum)                    1609.0 ms   footprint 13 MB
+  asset.commit                                 0.8 ms   footprint 13 MB
+  document.open                             2844.2 ms   footprint 1856 MB
+  document.close                               0.0 ms   footprint 62 MB
+  peak RSS 1952 MiB
+== worker-m374 big8 round 2 load { 7.83 9.15 7.22 }
+Physical footprint:         83.5M
+Physical footprint (peak):  1.8G
+  asset.chunk x195 (sum)                    1632.5 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             2020.1 ms   footprint 1878 MB
+  document.close                               0.0 ms   footprint 84 MB
+  peak RSS 1883 MiB
+== worker-main deep16 round 2 load { 7.36 9.03 7.19 }
+Physical footprint:         74.2M
+Physical footprint (peak):  1.6G
+  asset.chunk x144 (sum)                    1185.9 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                              783.6 ms   footprint 1122 MB
+  document.close                               0.0 ms   footprint 74 MB
+  peak RSS 2283 MiB
+== worker-m374 deep16 round 2 load { 7.17 8.96 7.18 }
+Physical footprint:         92.6M
+Physical footprint (peak):  1.6G
+  asset.chunk x144 (sum)                    1366.9 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                              634.1 ms   footprint 1141 MB
+  document.close                               0.0 ms   footprint 93 MB
+  peak RSS 1637 MiB
+== worker-main big8 round 3 load { 7.00 8.90 7.17 }
+Physical footprint:         61.9M
+Physical footprint (peak):  1.8G
+  asset.chunk x195 (sum)                    1702.2 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             3206.6 ms   footprint 1856 MB
+  document.close                               0.0 ms   footprint 62 MB
+  peak RSS 2068 MiB
+== worker-m374 big8 round 3 load { 6.60 8.78 7.13 }
+Physical footprint:         84.4M
+Physical footprint (peak):  1.8G
+  asset.chunk x195 (sum)                    1721.3 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                             1791.9 ms   footprint 1879 MB
+  document.close                               0.0 ms   footprint 84 MB
+  peak RSS 1884 MiB
+== worker-main deep16 round 3 load { 6.28 8.64 7.10 }
+Physical footprint:         74.2M
+Physical footprint (peak):  1.6G
+  asset.chunk x144 (sum)                    1174.5 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                              825.4 ms   footprint 1122 MB
+  document.close                               0.0 ms   footprint 74 MB
+  peak RSS 2257 MiB
+== worker-m374 deep16 round 3 load { 6.10 8.56 7.08 }
+Physical footprint:         92.4M
+Physical footprint (peak):  1.6G
+  asset.chunk x144 (sum)                    1255.8 ms   footprint 13 MB
+  asset.commit                                 0.7 ms   footprint 13 MB
+  document.open                              591.2 ms   footprint 1140 MB
+  document.close                               0.0 ms   footprint 92 MB
+  peak RSS 1637 MiB

@@ -1,0 +1,49 @@
+# masks8 = 8192^2 x 8 layers 8-bit RLE, every layer with an ellipse pixel mask (tools/make-layered-psd.py --masks); tools/measure-open.py --export '' --vmmap; main 12e10ca, m374 = 09e7579 (pread + interleave, masks still decoded in read_psd), masks = lazy per-layer mask decode
+== worker-main masks8 round 1 load { 18.89 14.38 10.10 }
+Physical footprint:         507.0M
+Physical footprint (peak):  2.2G
+  asset.chunk x189 (sum)                    1860.8 ms   footprint 10 MB
+  asset.commit                                 1.4 ms   footprint 10 MB
+  document.open                             3903.5 ms   footprint 2302 MB
+  document.close                               0.0 ms   footprint 507 MB
+  peak RSS 2307 MiB
+== worker-m374 masks8 round 1 load { 16.60 14.04 10.03 }
+Physical footprint:         523.4M
+Physical footprint (peak):  2.3G
+  asset.chunk x189 (sum)                    2191.4 ms   footprint 10 MB
+  asset.commit                                 2.9 ms   footprint 10 MB
+  document.open                             3274.4 ms   footprint 2318 MB
+  document.close                               0.0 ms   footprint 523 MB
+  peak RSS 2229 MiB
+== worker-masks masks8 round 1 load { 16.63 14.09 10.07 }
+Physical footprint:         202.7M
+Physical footprint (peak):  2.0G
+  asset.chunk x189 (sum)                    2108.8 ms   footprint 10 MB
+  asset.commit                                 2.3 ms   footprint 10 MB
+  document.open                             2853.8 ms   footprint 1997 MB
+  document.close                               0.0 ms   footprint 203 MB
+  peak RSS 1967 MiB
+== worker-main masks8 round 2 load { 15.28 13.89 10.05 }
+Physical footprint:         509.7M
+Physical footprint (peak):  2.3G
+  asset.chunk x189 (sum)                    2062.5 ms   footprint 10 MB
+  asset.commit                                 1.4 ms   footprint 10 MB
+  document.open                             2799.7 ms   footprint 2304 MB
+  document.close                               0.0 ms   footprint 510 MB
+  peak RSS 3524 MiB
+== worker-m374 masks8 round 2 load { 13.56 13.56 9.97 }
+Physical footprint:         523.3M
+Physical footprint (peak):  2.3G
+  asset.chunk x189 (sum)                    2052.9 ms   footprint 10 MB
+  asset.commit                                 2.0 ms   footprint 10 MB
+  document.open                             2344.2 ms   footprint 2318 MB
+  document.close                               0.0 ms   footprint 523 MB
+  peak RSS 2319 MiB
+== worker-masks masks8 round 2 load { 13.27 13.50 9.97 }
+Physical footprint:         200.7M
+Physical footprint (peak):  1.9G
+  asset.chunk x189 (sum)                    2074.5 ms   footprint 10 MB
+  asset.commit                                 1.3 ms   footprint 10 MB
+  document.open                             3026.4 ms   footprint 1995 MB
+  document.close                               0.0 ms   footprint 201 MB
+  peak RSS 2000 MiB

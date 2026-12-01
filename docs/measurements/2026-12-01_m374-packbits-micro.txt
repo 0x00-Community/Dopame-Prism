@@ -1,0 +1,19 @@
+# editor-bench --packbits <set> --threads 1 --iterations 5 (corpus: 20); bench-old = 76bc0af (old decoder), bench-new = c11c88c; Apple M4, load in the == lines
+== bench-old load { 5.38 5.07 4.86 }
+  decoded rows sha256 32df569f6f79f5dd2a74e53211a61dce82a581421d0139e019cf68a559c59785, 0 rows refused
+  heap 1 thread                best     41.6 ms       806 MB/s out       577 MB/s in
+  decoded rows sha256 d61dc4d4129ca7c64e46fb3d695278c784ef16e8046f4d4723ea61d53bf7b2e7, 0 rows refused
+  heap 1 thread                best    129.0 ms     14564 MB/s out     11055 MB/s in
+  decoded rows sha256 a5f721fba575699e0bf67b21c02f5581c966e91a5f2a43ebdca429acd1b7413f, 0 rows refused
+  heap 1 thread                best    223.1 ms      4814 MB/s out      3567 MB/s in
+  decoded rows sha256 6e43386dd6c89e899efcadeed70d5a60bda2df5043af38b1b9b83ffcbf6eb6d5, 0 rows refused
+  heap 1 thread                best      8.4 ms     12429 MB/s out       613 MB/s in
+== bench-new load { 4.71 4.95 4.82 }
+  decoded rows sha256 32df569f6f79f5dd2a74e53211a61dce82a581421d0139e019cf68a559c59785, 0 rows refused
+  heap 1 thread                best     13.4 ms      2496 MB/s out      1786 MB/s in
+  decoded rows sha256 d61dc4d4129ca7c64e46fb3d695278c784ef16e8046f4d4723ea61d53bf7b2e7, 0 rows refused
+  heap 1 thread                best     91.5 ms     20533 MB/s out     15586 MB/s in
+  decoded rows sha256 a5f721fba575699e0bf67b21c02f5581c966e91a5f2a43ebdca429acd1b7413f, 0 rows refused
+  heap 1 thread                best    132.6 ms      8096 MB/s out      6000 MB/s in
+  decoded rows sha256 6e43386dd6c89e899efcadeed70d5a60bda2df5043af38b1b9b83ffcbf6eb6d5, 0 rows refused
+  heap 1 thread                best      6.2 ms     16972 MB/s out       837 MB/s in

@@ -1,0 +1,45 @@
+# sha256 (first 16 hex) of layer.read level 0 over the whole canvas in 512-row bands and of mask.read, per layer; worker-main = 12e10ca, worker-masks = 429ca22; scratch script reads.py (not committed), same method as 2026-12-01_psd-stream-layer-reads.txt; deep16 reads are the high bytes only
+== worker-main big8
+L1 Background layer 82c204a01ea119e6 mask none
+L2 Layer 2 layer 6c318f21533afaa9 mask none
+L3 Layer 3 layer 39728ad7d7ded331 mask none
+L4 Layer 4 layer 0320455379edaa62 mask none
+L5 Layer 5 layer 25113fe89d325af0 mask none
+L6 Layer 6 layer 21f7ac083a7c9e73 mask none
+L7 Layer 7 layer ade41bd11d3035a7 mask none
+L8 Layer 8 layer a6d72ac7690f53be mask none
+== worker-masks big8
+L1 Background layer 82c204a01ea119e6 mask none
+L2 Layer 2 layer 6c318f21533afaa9 mask none
+L3 Layer 3 layer 39728ad7d7ded331 mask none
+L4 Layer 4 layer 0320455379edaa62 mask none
+L5 Layer 5 layer 25113fe89d325af0 mask none
+L6 Layer 6 layer 21f7ac083a7c9e73 mask none
+L7 Layer 7 layer ade41bd11d3035a7 mask none
+L8 Layer 8 layer a6d72ac7690f53be mask none
+== worker-main deep16
+L1 Background layer ccccb2c31a02df88 mask none
+L2 Layer 2 layer 5347646f376d9b98 mask none
+L3 Layer 3 layer a6d72ac7690f53be mask none
+== worker-masks deep16
+L1 Background layer ccccb2c31a02df88 mask none
+L2 Layer 2 layer 5347646f376d9b98 mask none
+L3 Layer 3 layer a6d72ac7690f53be mask none
+== worker-main masks8
+L1 Background layer 82c204a01ea119e6 mask ec9bd9e02479316f
+L2 Layer 2 layer 6c318f21533afaa9 mask aa3c5aa55c8d1ef7
+L3 Layer 3 layer 39728ad7d7ded331 mask 2d0fe6a77fc1eff0
+L4 Layer 4 layer 0320455379edaa62 mask 830bcfe49e1e5291
+L5 Layer 5 layer 25113fe89d325af0 mask 80af7e226799f300
+L6 Layer 6 layer 21f7ac083a7c9e73 mask 6b282fc8b75a7ad2
+L7 Layer 7 layer ade41bd11d3035a7 mask dd2f8115b71a361b
+L8 Layer 8 layer a6d72ac7690f53be mask 26f0d47625ddcfd1
+== worker-masks masks8
+L1 Background layer 82c204a01ea119e6 mask ec9bd9e02479316f
+L2 Layer 2 layer 6c318f21533afaa9 mask aa3c5aa55c8d1ef7
+L3 Layer 3 layer 39728ad7d7ded331 mask 2d0fe6a77fc1eff0
+L4 Layer 4 layer 0320455379edaa62 mask 830bcfe49e1e5291
+L5 Layer 5 layer 25113fe89d325af0 mask 80af7e226799f300
+L6 Layer 6 layer 21f7ac083a7c9e73 mask 6b282fc8b75a7ad2
+L7 Layer 7 layer ade41bd11d3035a7 mask dd2f8115b71a361b
+L8 Layer 8 layer a6d72ac7690f53be mask 26f0d47625ddcfd1

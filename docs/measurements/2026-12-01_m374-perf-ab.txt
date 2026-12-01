@@ -1,0 +1,32 @@
+== ./bench-old round 1 load { 7.37 8.31 7.12 }
+filter surface_blur r10 t25 2048x1536        median   230.04 ms  min   212.46  max   242.03  (worker_ms median   230.04)  n=11
+filter motion_blur 30deg d20 2048x1536       median    27.64 ms  min    26.49  max    28.77  (worker_ms median    27.64)  n=11
+filter lens_blur r15 hex 2048x1536           median    50.36 ms  min    46.97  max    57.58  (worker_ms median    50.36)  n=11
+adjust hue_saturation 73/40/-20 4000x3000    median    32.43 ms  min    29.12  max    36.06  (worker_ms median    32.43)  n=11
+doc document.export_png 5 layers 4096        median   319.55 ms  min   305.48  max   345.43  (worker_ms median   319.48)  n=3
+psd document.export 5 layers 2048            median   362.61 ms  min   360.03  max   388.54  (worker_ms median   362.55)  n=3
+psd document.open 5 layers 2048              median    24.62 ms  min    23.60  max    28.19  (worker_ms median    24.57)  n=11
+== /Volumes/dopame/dopame/editor/.claude/worktrees/m374/native/build/editor-bench round 1 load { 8.42 8.51 7.21 }
+filter surface_blur r10 t25 2048x1536        median   219.97 ms  min   207.64  max   239.45  (worker_ms median   219.97)  n=11
+filter motion_blur 30deg d20 2048x1536       median    26.85 ms  min    23.97  max    29.52  (worker_ms median    26.85)  n=11
+filter lens_blur r15 hex 2048x1536           median    50.70 ms  min    43.41  max    57.72  (worker_ms median    50.70)  n=11
+adjust hue_saturation 73/40/-20 4000x3000    median    28.30 ms  min    26.50  max    31.71  (worker_ms median    28.30)  n=11
+doc document.export_png 5 layers 4096        median   306.05 ms  min   301.82  max   363.00  (worker_ms median   305.99)  n=3
+psd document.export 5 layers 2048            median   365.94 ms  min   340.45  max   411.18  (worker_ms median   365.88)  n=3
+psd document.open 5 layers 2048              median    20.93 ms  min    19.90  max    25.50  (worker_ms median    20.87)  n=11
+== ./bench-old round 2 load { 9.69 8.80 7.34 }
+filter surface_blur r10 t25 2048x1536        median   222.33 ms  min   209.71  max   252.90  (worker_ms median   222.33)  n=11
+filter motion_blur 30deg d20 2048x1536       median    28.06 ms  min    24.06  max    30.75  (worker_ms median    28.06)  n=11
+filter lens_blur r15 hex 2048x1536           median    50.34 ms  min    48.58  max    51.95  (worker_ms median    50.34)  n=11
+adjust hue_saturation 73/40/-20 4000x3000    median    27.29 ms  min    27.00  max    30.97  (worker_ms median    27.29)  n=11
+doc document.export_png 5 layers 4096        median   319.17 ms  min   318.21  max   323.31  (worker_ms median   319.10)  n=3
+psd document.export 5 layers 2048            median   377.17 ms  min   375.16  max   393.10  (worker_ms median   377.11)  n=3
+psd document.open 5 layers 2048              median    24.36 ms  min    23.73  max    28.93  (worker_ms median    24.30)  n=11
+== /Volumes/dopame/dopame/editor/.claude/worktrees/m374/native/build/editor-bench round 2 load { 10.40 9.02 7.44 }
+filter surface_blur r10 t25 2048x1536        median   223.14 ms  min   209.52  max   236.04  (worker_ms median   223.14)  n=11
+filter motion_blur 30deg d20 2048x1536       median    30.42 ms  min    24.01  max    31.79  (worker_ms median    30.42)  n=11
+filter lens_blur r15 hex 2048x1536           median    53.49 ms  min    48.93  max    62.51  (worker_ms median    53.49)  n=11
+adjust hue_saturation 73/40/-20 4000x3000    median    28.27 ms  min    26.93  max    30.10  (worker_ms median    28.27)  n=11
+doc document.export_png 5 layers 4096        median   332.45 ms  min   291.50  max   361.26  (worker_ms median   332.39)  n=3
+psd document.export 5 layers 2048            median   353.01 ms  min   342.70  max   362.75  (worker_ms median   352.95)  n=3
+psd document.open 5 layers 2048              median    21.16 ms  min    20.37  max    22.26  (worker_ms median    21.09)  n=11
