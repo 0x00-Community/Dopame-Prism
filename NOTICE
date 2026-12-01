@@ -15,5 +15,10 @@ Ported, with changes, in:
 The regression cases in native/tests/operators/test_quick_select.cpp named photoshop254_* reproduce
 PhotoCraft's black-box measurements of Photoshop 25.4.
 
+Little CMS 2.16 (https://github.com/mm2/Little-CMS, tag lcms2.16)
+Copyright (c) 1998-2023 Marti Maria Saguer. MIT License, see native/third_party/lcms2/LICENSE.
+Vendored unchanged in native/third_party/lcms2 (src/*.c, src/lcms2_internal.h, include/lcms2.h,
+include/lcms2_plugin.h); the worker uses it for soft proofing (docs/native.md, Proof LUT).
+
 MIT License text: https://opensource.org/license/mit
 Apache License 2.0 text: https://www.apache.org/licenses/LICENSE-2.0
