@@ -4,6 +4,22 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 379：关掉文档再新建后标尺空白；对拍脚本等 Recover Documents 对话框**（[page.md](page.md) §11.1，[gpu.md](gpu.md) §8.1）：
+
+- **标尺回归**（2026-12-01 在 `acdev-o22` 上发现）：关掉全部文档（⌘W，Don’t Save）再 ⌘N + Enter，新文档的缩放与之前相同（55 % 适合屏幕），两条标尺一直空白，只有指针标记，直到视图变化（⌘+ 再 ⌘0）。
+  - 原因：`ui/overlays/rulers.tsx`（main `796f6e40` 第 96、100 行）只在视图键变了或 `canvas.width === 0` 时重画（里程碑 364）。`Rulers` 在没有文档时 `return null`，画布被卸下，但记住的键（`useRef`）还在；新文档挂上的两张新画布是 HTML 默认的 300 × 150（宽不是 0），视图键与关掉前相同，所以一次也没画。应用里实测：修之前两张新画布的宽高是 `[[300, 150], [300, 150]]`，修之后 `[[2208, 32], [32, 1384]]`。与里程碑 372 的主题颜色、373 的 `memo(CanvasOverlays)` 无关（标尺不在 `CanvasOverlays` 里，主题本来就在键里）。
+  - 修法：判断移到 `ui/overlays/rulerRedraw.ts`：`rulerKeys` 拼键，`rulerStale` 在键变了**或画布元素换了**时为真，画成功后记下 `{ canvas, key }`。单元测试 5 个（`rulerRedraw.test.ts`：新画布同一视图要画、同画布同视图不画、没有画布不画、宽 / 高 / 缩放 / 平移 / dpr / 翻转 / 主题各自只让受影响的那条标尺重画）。
+  - 同类检查：参考线、网格、像素网格、图层边缘、取样点（`ui/overlays/guide.tsx`）和其余叠加层每次渲染都整张重画，没有跨画布的记忆；`render/cpu/display.ts` 的 `viewport-marks` 键是每个显示实例自己的，且用 `WeakMap` 按画布记最后由谁画（里程碑 371），所以都没有这个问题。
+  - 应用里验证（`acdev-o22`（`acdev-o22-latest` → `acdev-next-o22-6377afb-e7a8d08`），Bun 1.4.5，Apple M4；页面从工作树 rsync 出的副本运行，应用 id 改为 `dopame-ps-m379`）：`measurements/2026-12-02_m379-before-new-after-close.jpg`（修之前：两条标尺空白）、`…-after-new-after-close.jpg`（修之后：刻度与数字都在）、`…-after-theme-light.jpg`（有文档时 ⇧F2 到 Light，标尺换成浅色刻度；再 ⇧F1 回到 Pro Dark 也正确）、`…-after-tab-switch-1.jpg` / `…-2.jpg`（两个同尺寸文档，一个 55 %、一个 ⌘+ 放大，来回点标签，标尺每次跟着变）、`…-after-grid-new-after-close-all.jpg`（开着网格、第一个文档上拖出一条参考线，关掉全部再新建：网格与标尺都画出，参考线属于旧文档，不在新文档上）。
+- **对拍脚本**：里程碑 376、378 的对拍都丢了每种预算的第一个用例：页面导航后 Recover Documents 对话框异步弹出，`dismissRecover` 在它出现之前就检查完了，对话框开着时 Ctrl+Alt+G 被忽略，等金样 600 s 超时。
+  - 页面：`offerRecovery` 在 `journal.list` 回来后打印 `[recovery] N journals offered`（失败时 `[recovery] journal.list failed: …`），脚本因此知道这一步做完了。
+  - `e2e/parity.ts`：每次导航后等这一行（60 s），N > 0 时等对话框出现（15 s）并只按 Escape（从不点 Discard：它会删掉列出的全部日志，其中有别的会话的）；每次打开、切回和按 Ctrl+Alt+G 之前再查 `[aria-modal="true"]`：Recover Documents 就按 Escape，别的对话框就停下整轮并写明对话框名字；等打开、等金样时出现对话框，这一次立即失败。应用 id 从项目根的 `acde.config.jsonc` 读（`ACDEV_WEB` 可覆盖），从改了 id 的副本跑不用改脚本。
+  - `e2e/runtime-smoke.ts` 有同样的一次性检查：开始前等当前页面（最后一个 `[editor] webgpu` / `[editor] cpu display` 之后）的 `[recovery]` 行，再只按 Escape；只认 aria-label 为 Recover Documents 的对话框（以前是整页文字里有这几个字）；应用 id 同上。
+  - 结果（同一会话，宿主负载 3–13，另有别的代理在跑）：`e2e/parity.ts` 两种预算 **44 / 44 通过**（11 用例 × 2 预算 × 打开 / 切回），全部 `maxDiff 1`、`over1 0`，前缀自检 132 次（60 次命中缓存）全部 maxDiff 0；16 MiB 下切回重读 36–448 页、切换时别的文档被淘汰到 455 页。三次导航（默认、16 MiB、回到默认）后都弹出了 3 个日志的 Recover Documents（第一次是开跑前故意留了一个改过的文档，另外两个是这个应用 id 更早留下的），脚本都等到它出现再按 Escape，日志没有被删。每次 15.6–17.8 s（第一次打开 `blend-modes` 55.7 s，含首次编译着色器）。
+  - `e2e/runtime-smoke.ts`（同一会话，开跑时页面上 Recover Documents 已经开着、3 个日志）：等到 `[recovery]` 行后按 Escape 关掉，10 步全部通过，控制台没有错误；第一步打开 PSD 时（之前没有文档）标尺也正常画出。
+- **测试与门**：页面单元测试 +5（232 个）；`bun run check` 8 步通过。
+- **没做**：对拍脚本“别的对话框开着就停下”这条路径没有在应用里触发过（导航会关掉所有对话框，没有现成的办法让别的对话框在导航后自己弹出），只经过类型检查与代码检查。
+
 **里程碑 378：CMYK 软校样与色域警告（lcms2 在 Worker 里生成 3D LUT）**（PhotoCraft 调研 C12，`docs/research/photocraft/04-功能与工具.md` §8.3–8.4、`05-渲染色彩内存与IO.md` §3.1–3.2；[native.md](native.md) §6.84，[protocol.md](protocol.md) §3.3.1，[gpu.md](gpu.md) §3、§8，[page.md](page.md) §3，[commands.md](commands.md) §6）：
 
 - **做了**：
