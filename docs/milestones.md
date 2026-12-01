@@ -4,11 +4,11 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
-**里程碑 374：PSD 打开的 PackBits 热点——原来是映射文件的缺页；pread 读条带、块拷贝解码、一遍交错，蒙版逐层解码**（里程碑 369 的后续；[native.md](native.md) §6.83）：
+**里程碑 374：PSD 打开的 PackBits 热点——原来是映射文件的缺页；pread 读条带、块拷贝解码、一遍交错，蒙版与 alpha 通道逐个解码**（里程碑 369 的后续；[native.md](native.md) §6.83）：
 
-- **起因**：M369 之后火焰图里 `packbits_decode` 占 PSD 打开忙碌样本的 70 %（`memmove` 56 %）。新的 `editor-bench --packbits` 和临时插桩量下来：解码本身从堆里单线程 14.6 GB/s（8192² × 8 层的整份文件 0.13 线程秒），慢的是十个线程同时第一次读映射资产文件的缺页，同一文件解码任务的线程时间在 0.9–10.4 s 之间跳；把通道组装成 RGBA 行另用 1.3 线程秒。另外 M369 留下的问题：`Streamed` 时所有图层的蒙版仍在 `read_psd` 里一起解成整块字节，导入结束前一直都在。
-- **改法**：`packbits_decode` 按 16 字节块拷贝 / 填充（不越出本行，边界检查不变）；`MappedFile` 保留描述符并提供 `read`（pread），`PsdDocument::fetch` 由 `stage_open_asset` 设置，流式解码把每个任务 16 行的压缩字节读进复用缓冲、raw 行直接读进条带，像素数据不再经映射读；组装 RGBA 时每分量先选好来源，每行一遍写完；蒙版在 `read_psd` 里只校验、记位置，`import_psd` 建瓦片前逐个 `psd_mask_bytes` 解码再释放（用不到的蒙版最后解一遍，坏数据照样失败）。
-- **逐字节相同**：`test_psd_stream.cpp` 改为三方比较（`Buffers` / `Streamed` / `Streamed` + fetch），30 个合成文件、fixtures 4 个、语料 273 个能导入的全部相同；新增蒙版延迟解码、坏蒙版行、fetch 失败三个测试；PackBits 对 20000 个随机与损坏的流与旧实现逐字节相同。`editor-bench --packbits` 的解出行 SHA-256 新旧相同（噪声、16 位、短段、语料四组）。三个变异（低字节、灰度 B、缺 alpha）都被合成文件抓到。三个大文件逐层 `layer.read` / `mask.read` 的 SHA-256 main 与本分支相同（`…-layer-reads.txt`）。ASan + UBSan 构建下 `editor_tests` 602 个全过（含对抗参数扫描），无报告。
+- **起因**：M369 之后火焰图里 `packbits_decode` 占 PSD 打开忙碌样本的 70 %（`memmove` 56 %）。新的 `editor-bench --packbits` 和临时插桩量下来：解码本身从堆里单线程 14.6 GB/s（8192² × 8 层的整份文件 0.13 线程秒），慢的是十个线程同时第一次读映射资产文件的缺页，同一文件解码任务的线程时间在 0.9–10.4 s 之间跳；把通道组装成 RGBA 行另用 1.3 线程秒。另外 M369 留下的问题：`Streamed` 时所有图层的蒙版和所有 alpha 通道仍在 `read_psd` 里一起解成整块字节，导入结束前一直都在。
+- **改法**：`packbits_decode` 按 16 字节块拷贝 / 填充（不越出本行，边界检查不变）；`MappedFile` 保留描述符并提供 `read`（pread），`PsdDocument::fetch` 由 `stage_open_asset` 设置，流式解码把每个任务 16 行的压缩字节读进复用缓冲、raw 行直接读进条带，像素数据不再经映射读；组装 RGBA 时每分量先选好来源，每行一遍写完；蒙版在 `read_psd` 里只校验、记位置，`import_psd` 建瓦片前逐个 `psd_mask_bytes` 解码再释放（用不到的蒙版最后解一遍，坏数据照样失败）；alpha 通道同样只记位置（`alpha_sources`），`import_extras` 里逐个 `psd_alpha_bytes` 解码。
+- **逐字节相同**：`test_psd_stream.cpp` 改为三方比较（`Buffers` / `Streamed` / `Streamed` + fetch），30 个合成文件、fixtures 4 个、语料 273 个能导入的全部相同；新增蒙版延迟解码（含坏蒙版行）、alpha 通道延迟解码（无图层 / 有图层 × raw / RLE，含坏行）、fetch 失败三个测试；PackBits 对 20000 个随机与损坏的流与旧实现逐字节相同。`editor-bench --packbits` 的解出行 SHA-256 新旧相同（噪声、16 位、短段、语料四组）。三个变异（低字节、灰度 B、缺 alpha）都被合成文件抓到。四个大文件逐层 `layer.read` / `mask.read` / `channel.read` 的 SHA-256 main 与本分支相同（`…-layer-reads.txt`）。ASan + UBSan 构建下 `editor_tests` 全过（含对抗参数扫描），无报告。
 - **测量**（Apple M4 16 GB，同机另一个编辑器代理在工作，负载 4–10；`docs/measurements/2026-12-01_m374-*`）：
 
 | | 以前 | 现在 |
@@ -18,11 +18,12 @@
 | `document.open` 8192² × 3 层 16 位 | 784–1095 ms | 591–640 ms |
 | 峰值 footprint，上面两个文件 | 1.8 / 1.6 GB | 1.8 / 1.6 GB |
 | 峰值 footprint，8192² × 8 层每层带蒙版（`make-layered-psd.py --masks`） | 2.2–2.3 GB | 1.9–2.0 GB |
+| 峰值 footprint，8192² × 8 层 + 8 个 alpha 通道（`--alphas`） | 2.4 GB | 1.9 GB |
 | `bun run perf` 的 `psd document.open 5 layers 2048` | 24.4–24.6 ms | 20.9–21.2 ms |
 
   火焰图（`…-flame-main.svg` / `…-flame-m374.svg`）：忙碌样本 15890 → 3710，`packbits_decode` 70 % → 3.7 %；**新的头号热点是 journal 给新瓦片算 SHA-256（`Kernel::hash_tiles`，63 %）**，其次 `write_pixels` 18 %。
-- **测试与门**：`editor_tests` 599 → 602 个；`bun run check` 8 步每次提交前通过。`bun run perf` 报 6 个 slower（surface / motion / lens blur、hue_saturation、export_png、psd export，这些代码没动），负载 0.72–0.81 / 核；用 main 与本分支的 `editor-bench --gate` 交替两轮，这几项两边相同（`…-perf-ab.txt`），是负载；基线没有更新。
-- **没做 / 未验证**：alpha 通道仍解成整块画布字节；蒙版逐块解而不是按条带；ZIP 通道仍经映射读、没有大 ZIP 文件的测量；部分在画布外的图层短时间两份瓦片（M369 的问题）没动；打开后 footprint 多约 20 MB（释放后留在 malloc 里的缓冲）；`MADV_SEQUENTIAL` 在并发读下的作用没量清楚（试验结果被负载淹没），pread 之后绕开了；没有在应用里截图（只改了 Worker 内部，打开结果由逐字节对照覆盖）。
+- **测试与门**：`editor_tests` 599 → 603 个；`bun run check` 8 步每次提交前通过。`bun run perf` 报 6 个 slower（surface / motion / lens blur、hue_saturation、export_png、psd export，这些代码没动），负载 0.72–0.81 / 核；用 main 与本分支的 `editor-bench --gate` 交替两轮，这几项两边相同（`…-perf-ab.txt`），是负载；基线没有更新。
+- **没做 / 未验证**：蒙版和 alpha 通道逐块解而不是按条带；ZIP 通道仍经映射读、没有大 ZIP 文件的测量；部分在画布外的图层短时间两份瓦片（M369 的问题）没动；打开后 footprint 多约 20 MB（释放后留在 malloc 里的缓冲）；`MADV_SEQUENTIAL` 在并发读下的作用没量清楚（试验结果被负载淹没），pread 之后绕开了；没有在应用里截图（只改了 Worker 内部，打开结果由逐字节对照覆盖）。
 
 **里程碑 373：显示的遗留缺陷——CPU 显示旋转时的瓦片缝、浮层画布悬停时每帧清空、移除工具预览每次新建画布**（[gpu.md](gpu.md) §7.1，[page.md](page.md) §8；原始数据与脚本 `docs/measurements/2026-12-01_m373-display.txt`）：
 

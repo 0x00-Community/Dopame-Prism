@@ -1,0 +1,49 @@
+# alphas8 = 8192^2 x 8 layers 8-bit RLE plus 8 alpha channels (ellipses; tools/make-layered-psd.py --alphas); tools/measure-open.py --export '' --vmmap; main 12e10ca, masks = 429ca22 (alpha channels still decoded in read_psd), alphas = alpha channels decoded one at a time in import
+== worker-main alphas8 round 1 load { 5.36 6.74 7.90 }
+Physical footprint:         637.0M
+Physical footprint (peak):  2.4G
+  asset.chunk x196 (sum)                    1546.3 ms   footprint 13 MB
+  asset.commit                                 0.9 ms   footprint 14 MB
+  document.open                             2224.6 ms   footprint 2432 MB
+  document.close                               0.0 ms   footprint 637 MB
+  peak RSS 3429 MiB
+== worker-masks alphas8 round 1 load { 5.07 6.63 7.85 }
+Physical footprint:         644.4M
+Physical footprint (peak):  2.4G
+  asset.chunk x196 (sum)                    1607.2 ms   footprint 14 MB
+  asset.commit                                 0.8 ms   footprint 14 MB
+  document.open                             1635.9 ms   footprint 2439 MB
+  document.close                               0.0 ms   footprint 644 MB
+  peak RSS 2443 MiB
+== worker-alphas alphas8 round 1 load { 4.74 6.54 7.81 }
+Physical footprint:         196.5M
+Physical footprint (peak):  1.9G
+  asset.chunk x196 (sum)                    1782.6 ms   footprint 14 MB
+  asset.commit                                 0.8 ms   footprint 14 MB
+  document.open                             1632.6 ms   footprint 1991 MB
+  document.close                               0.0 ms   footprint 196 MB
+  peak RSS 1996 MiB
+== worker-main alphas8 round 2 load { 4.76 6.51 7.79 }
+Physical footprint:         635.9M
+Physical footprint (peak):  2.4G
+  asset.chunk x196 (sum)                    1649.0 ms   footprint 14 MB
+  asset.commit                                 1.3 ms   footprint 14 MB
+  document.open                             2002.6 ms   footprint 2430 MB
+  document.close                               0.0 ms   footprint 636 MB
+  peak RSS 3792 MiB
+== worker-masks alphas8 round 2 load { 4.78 6.49 7.77 }
+Physical footprint:         643.7M
+Physical footprint (peak):  2.4G
+  asset.chunk x196 (sum)                    2713.3 ms   footprint 14 MB
+  asset.commit                                 1.0 ms   footprint 14 MB
+  document.open                             2469.7 ms   footprint 2438 MB
+  document.close                               0.0 ms   footprint 644 MB
+  peak RSS 2442 MiB
+== worker-alphas alphas8 round 2 load { 5.17 6.52 7.77 }
+Physical footprint:         196.3M
+Physical footprint (peak):  1.9G
+  asset.chunk x196 (sum)                    2585.2 ms   footprint 13 MB
+  asset.commit                                 1.0 ms   footprint 14 MB
+  document.open                             1947.2 ms   footprint 1991 MB
+  document.close                               0.0 ms   footprint 196 MB
+  peak RSS 1996 MiB

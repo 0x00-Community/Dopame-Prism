@@ -69,7 +69,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/operators/fill_layer.hpp`、`src/operators/fill_layer.cpp` | ops | §5.17 填充图层模型与 `render_fill_layer` |
 | `include/editor/assets/png_codec.hpp`、`src/assets/png_codec.cpp` | io | PNG 编解码（并行编码：行滤波 + 分块 zlib）、JPEG 编码、`flatten_over_white` |
 | `include/editor/assets/image_codec.hpp`、`src/assets/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测、解码前的内存估算 `estimate_image` / `tile_grid_bytes`（§6.70）；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
-| `include/editor/assets/psd_codec.hpp`、`src/assets/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版由 `psd_mask_bytes` 在导入时逐层解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
+| `include/editor/assets/psd_codec.hpp`、`src/assets/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版、alpha 通道由 `psd_mask_bytes` / `psd_alpha_bytes` 在导入时逐个解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
 | `src/assets/compression.{hpp,cpp}` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/asset_store.hpp`、`src/assets/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/assets/journal.hpp`、`src/assets/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
@@ -1618,7 +1618,7 @@ read_psd(Streamed)                       import_psd
 - **三种压缩**：raw 按行偏移直接拷贝；RLE 在 `read_psd` 里就把每通道的行长度表变成行起点（`rle_rows`，同时做原来的“行长度短于最短可能 / 超出通道”检查），所以任意行可以单独解，条带内按 16 行一组和通道一起并行；ZIP 只能顺序解，每个通道一个 `InflateReader`，跨条带保持 zlib 状态，条带内各 ZIP 通道并行。ZIP 预测（压缩 3）逐行还原，与以前一样。
 - **逐字节相同的规则**：通道到 RGBA 分量的映射（`layer_lane`：-1 → alpha，灰度只取 0 号并复制到 RGB，RGB 取 0–2，其余通道解码但不用）、16 位取高字节、低字节进低平面、没有 -1 通道时 alpha = 255、按 `kMaxOffCanvas` 裁剪的 `pixels`，都与 `Buffers` 路径一致。合并图：颜色通道 16 位取高字节，透明度通道四舍五入到 8 位后除掉白底，没有透明度且 16 位时给低平面；Bitmap（按行字节宽解 1 个通道再拆位）、Indexed（调色板、`palette_count`、透明索引）在同一个组装函数里。
 - **错误**：结构性错误（截断、行长度表不对、未知压缩、ZIP 长度不可能、合并图越界）仍在 `read_psd` 里报，消息不变。只有解码时才看得出的两种——PackBits 行不够长（`PSD RLE row is shorter than the layer width`）和 zlib 数据坏（`PSD ZIP channel data is corrupt`）——推迟到条带解码时，`import_psd` 抛 `PsdDecodeError`（`INVALID_ARGUMENT`，消息与以前相同）；嵌入的 PSD（智能对象内容，`decode_nested`）捕获它，和以前 `read_psd` 失败一样退回像素。为了让坏文件与以前一样失败，`pixels` 之外的行（离画布超过 32768 px 的部分、整个落在范围外的图层）和不对应分量的通道也照样解码（只是不写），ZIP 流读到通道末尾。
-- **没有流式的部分**：图层蒙版（-2 / -3）和 alpha 通道仍解成整块字节再 `mask_from_bytes`（1 字节 / 像素，是 RGBA 的 1/4；里程碑 374 起蒙版改为导入时逐层解码，同一时刻只有一块，§6.83）；部分落在画布外的图层先写进图层大小的临时 `Raster` 再 `scatter_content`，这一层的瓦片短时间有两份。`PsdPixels::Buffers` 保留：测试直接检查 `PsdLayer::rgba`，它也是下面对照测试的参照。
+- **没有流式的部分**：图层蒙版（-2 / -3）和 alpha 通道仍解成整块字节再 `mask_from_bytes`（1 字节 / 像素，是 RGBA 的 1/4；里程碑 374 起蒙版和 alpha 通道改为导入时逐个解码，同一时刻只有一块，§6.83）；部分落在画布外的图层先写进图层大小的临时 `Raster` 再 `scatter_content`，这一层的瓦片短时间有两份。`PsdPixels::Buffers` 保留：测试直接检查 `PsdLayer::rgba`，它也是下面对照测试的参照。
 - **合并图通道不够**：RGB 文件的合并图少于 3 个通道（或灰度 0 个）时，以前按空平面下标读（未定义行为），流式路径直接报 `PSD composite image has fewer channels than its color mode needs`。
 - **估算**（§6.70）：`estimate_psd` 不再加 `w·h·4`（16 位 ×2）解码缓冲，只算瓦片网格。
 
@@ -1636,7 +1636,7 @@ read_psd(Streamed)                       import_psd
 
 火焰图（`sample` 14 s，全部线程，去掉空闲栈；`docs/measurements/2026-12-01_psd-stream-flame-{before,after}.svg`）：以前 `packbits_decode` 占忙碌样本 47 %、`write_pixels` 把整块缓冲拷进瓦片 27 %、清零整块缓冲（`bzero`）6 %、journal 给新瓦片算 SHA-256（`Kernel::hash_tiles`）10 %；现在 `packbits_decode` 70 %（其中 55 % 是它对每个 ≤ 128 字节的字面段调用的 `memmove`，噪声图几乎全是字面段；`memmove` 里也包括第一次读映射文件页面的缺页），`write_pixels` 4 %，`hash_tiles` 10 %，组装 RGBA 行 5 %。**之后的热点是 PackBits 解码本身**（`compression.cpp` `packbits_decode`）。
 
-### 6.83 PSD 打开：PackBits 块拷贝、pread 读条带、一遍交错、蒙版逐层解码（`compression.cpp` `packbits_decode`、`mapped_file.cpp`、`psd_read.cpp`、`psd_document.cpp`，里程碑 374）
+### 6.83 PSD 打开：PackBits 块拷贝、pread 读条带、一遍交错、蒙版与 alpha 通道逐个解码（`compression.cpp` `packbits_decode`、`mapped_file.cpp`、`psd_read.cpp`、`psd_document.cpp`，里程碑 374）
 
 §6.82 之后 8192² × 8 层文件打开时，火焰图里 `packbits_decode` 占忙碌样本 70 %，其中 `memmove` 56 %。拆开量（临时插桩的构建，没有提交：给条带解码任务和组装任务各计线程时间）发现两件事：PackBits 本身不慢，`editor-bench --packbits` 从堆里解这个文件单线程 14.6 GB/s、10 线程 93 GB/s，整份文件 0.13 线程秒；慢的是十个线程同时第一次读映射文件的缺页，同一个文件解码任务的线程时间在 0.9 s 与 10.4 s 之间跳（`memmove` 的样本其实是停在缺页里）。另外把各通道组装成 RGBA 行用了 1.3 线程秒，比解码还多。
 
@@ -1644,8 +1644,9 @@ read_psd(Streamed)                       import_psd
 - **pread 代替缺页**：`MappedFile` 映射后保留文件描述符，多了 `read(offset, size, dst)`（`pread`，处理 `EINTR` 和短读，越界返回 false）。`PsdDocument::fetch` 不为空时（只有 `Kernel::stage_open_asset` 设置它），流式解码里的 RLE 通道把一个任务要解的 16 行的压缩字节（行起点表在 `read_psd` 里已经算好，`rows[y0]` 到 `rows[y0 + n]`）一次读进按任务编号复用的缓冲再解，raw 通道直接读进条带。读失败抛 `PSD file could not be read`（`PsdDecodeError`）。ZIP 通道和嵌入的 PSD（智能对象，内容本来就在内存里）不设 `fetch`，仍然直接读内存。`read_psd` 校验结构、读行长度表仍然经映射，只碰文件的一小部分。
 - **一遍交错**：以前每个通道单独扫一遍行，跨 4 字节写一个分量，灰度在循环里再复制两次，开始前还把整条清零。现在先为 R、G、B、A 各选一个来源通道（同一分量有多个通道时取最后一个，与以前“后写覆盖”相同；灰度的 G、B 取 0 号；没有的颜色分量指向全 0 行，没有 alpha 指向全 255 行），每行一遍写四个分量（`interleave_lanes<1 / 2>`，16 位时高字节、低字节各一遍），不再清零。
 - **蒙版逐层解码**：`Streamed` 时 `read_psd` 以前把所有图层的蒙版（-2）和真实蒙版（-3）一起解成整块字节，`PsdDocument` 一直拿着到导入结束：每个带蒙版的图层每个蒙版像素 1 字节同时在内存里。现在 `read_psd` 只用 `plan_channel` 校验结构（消息相同），在 `PsdMask` 里记下 `deferred`、`offset`、`length`；`import_psd` 建某个蒙版的瓦片之前才调 `psd_mask_bytes` 解这一块，建完就释放。导入用不到的蒙版（同一图层有 -3 时的 -2）在导入最后解一遍再丢，所以坏蒙版仍然让打开失败，消息与 `Buffers` 相同。不是按条带流式：同一时刻最多一块蒙版字节（8192² 是 64 MB）。
+- **alpha 通道逐个解码**：合并图后面的 alpha 通道（有名字的额外通道）以前也在 `read_psd` 里全部解成整块画布字节。现在 `Streamed` 时 `read_psd` 只检查（数据在文件内、RLE 行长度表，消息相同），记进 `PsdDocument::alpha_sources`（压缩方式、数据起点与长度、行长度表位置）；`import_extras` 建每个通道的瓦片前调 `psd_alpha_bytes`（把行长度表和数据拼成一个通道再 `decode_channel`，与 `Buffers` 相同）。有图层的文件不读合并图本身（`parse_merged` 的 `composite` 为 false），但 alpha 通道照样要读，所以延迟解码看的是像素方式，不是 `composite`。
 
-**对照与测试**：`test_psd_stream.cpp` 现在三方比较：`Buffers`、`Streamed`、`Streamed` + `fetch`（从内存拷贝的 fetch），30 个合成文件、fixtures 4 个、psd-tools 语料 309 个（能导入的 273 个）全部相同。新测试：两个带蒙版的图层在 `Streamed` 下是 deferred、导入与 `Buffers` 相同，损坏的蒙版行两条路径失败消息相同；fetch 始终失败时 raw 和 RLE 图层都报 `PSD file could not be read`。`test_psd.cpp` 的 PackBits 测试拿以前的实现当参照，跑 20000 个随机与损坏的流（截断、改字节、整段随机、要求的行长与编码时不同），返回值和输出字节都相同，行外的 64 字节哨兵不变；源和目标另用正好大小的堆块再解一遍，给 ASan 查越界。变异检验：16 位低字节取成高字节、灰度的 B 不复制、缺 alpha 填 0，合成文件分别报 87 / 131 / 214 处不同。`editor-bench --packbits` 对四组数据（下表）打印解出的所有行的 SHA-256，新旧解码器相同。8192² × 8 层、16 位、每层带蒙版三个大文件经 Worker 逐层 `layer.read`（0 级整幅）和 `mask.read` 的 SHA-256，main 与本分支相同（`docs/measurements/2026-12-01_m374-layer-reads.txt`）。ASan + UBSan 构建（`native/build-asan`）下 `editor_tests` 全部 602 个通过（154 s），包括 `psd`、`packbits` 和对抗参数扫描 `every_op_survives_adversarial_arguments`，没有 ASan / UBSan 报告。
+**对照与测试**：`test_psd_stream.cpp` 现在三方比较：`Buffers`、`Streamed`、`Streamed` + `fetch`（从内存拷贝的 fetch），30 个合成文件、fixtures 4 个、psd-tools 语料 309 个（能导入的 273 个）全部相同。新测试：两个带蒙版的图层在 `Streamed` 下是 deferred、导入与 `Buffers` 相同，损坏的蒙版行两条路径失败消息相同；无图层 / 有图层 × raw / RLE、带两个命名 alpha 通道的文件同样延迟解码、结果相同，坏的 RLE 行失败消息相同（合成文件因此多了 1006 资源）；fetch 始终失败时 raw 和 RLE 图层都报 `PSD file could not be read`。`test_psd.cpp` 的 PackBits 测试拿以前的实现当参照，跑 20000 个随机与损坏的流（截断、改字节、整段随机、要求的行长与编码时不同），返回值和输出字节都相同，行外的 64 字节哨兵不变；源和目标另用正好大小的堆块再解一遍，给 ASan 查越界。变异检验：16 位低字节取成高字节、灰度的 B 不复制、缺 alpha 填 0，合成文件分别报 87 / 131 / 214 处不同。`editor-bench --packbits` 对四组数据（下表）打印解出的所有行的 SHA-256，新旧解码器相同。8192² × 8 层、16 位、每层带蒙版、带 8 个 alpha 通道四个大文件经 Worker 逐层 `layer.read`（0 级整幅）、`mask.read`、`channel.read` 的 SHA-256，main 与本分支相同（`docs/measurements/2026-12-01_m374-layer-reads.txt`）。ASan + UBSan 构建（`native/build-asan`）下 `editor_tests` 全部 603 个通过，包括 `psd`、`packbits` 和对抗参数扫描 `every_op_survives_adversarial_arguments`，没有 ASan / UBSan 报告。
 
 **测量**（Apple M4 10 核 16 GB；同机有另一个编辑器代理在工作，1 分钟负载 4–10，蒙版那组 13–19；原始输出在 `docs/measurements/2026-12-01_m374-*`）。
 
@@ -1665,12 +1666,13 @@ PackBits 单线程、从堆里解（`editor-bench --packbits <集合> --threads 
 | 8192² × 8 层 8 位 RLE（1.55 GB） | 2844–3417 → 1792–2446 ms | 1.8 → 1.8 GB | 1856 → 1878–1881 MB |
 | 8192² × 3 层 16 位 RLE（1.15 GB） | 784–1095 → 591–640 ms | 1.6 → 1.6 GB | 1122 → 1140 MB |
 | 8192² × 8 层、每层一个椭圆蒙版（1.51 GB，`--masks`） | 2800–3904 → 2854–3026 ms | 2.2–2.3 → 1.9–2.0 GB | 2302 → 1995 MB |
+| 8192² × 8 层 + 8 个 alpha 通道（1.56 GB，`--alphas`；两轮，`…-alphas-ab.txt`） | 2003–2225 → 1633–1947 ms | 2.4 → 1.9 GB | 2431 → 1991 MB |
 
 打开后多出的约 20 MB 是按任务复用的压缩字节缓冲和条带缓冲释放后留在 malloc 里没有还给系统的部分（解码期间的峰值没有变）。蒙版那组负载 13–19，时间没有可比性，只看内存。`bun run perf` 里 `psd document.open 5 layers 2048` 24.4–24.6 → 20.9–21.2 ms（交替两轮，`…-perf-ab.txt`）。
 
 火焰图（`sample` 9 s，全部线程，去掉空闲栈和上传；`…-flame-main.svg`、`…-flame-m374.svg`）：main 这一次忙碌样本 15890 个，`packbits_decode` 70 %（`memmove` 56 %），与 §6.82 相同；本分支 3710 个，`packbits_decode` 3.7 %，组装行 4.4 %。**之后的热点是 journal 给新瓦片算 SHA-256**（`Kernel::hash_tiles` → `Sha256::compress`，63 % 的忙碌样本；在任务线程上也占打开时间的一半以上），其次 `write_pixels`（18 %）。
 
-**没做**：alpha 通道（合并图后面的额外通道）仍解成整块画布字节；蒙版是逐块不是按条带；ZIP 通道仍从映射读（没有大 ZIP 文件的测量）；部分在画布外的图层短时间两份瓦片（§6.82）没有动；`MADV_SEQUENTIAL` 对十个线程交错读的影响没有单独量清楚（把它换成 `MADV_NORMAL` / `MADV_WILLNEED` 的两个试验版本时间波动太大，没有结论），pread 之后像素数据不再经映射读，这个问题绕开了。
+**没做**：蒙版和 alpha 通道是逐块解码，不是按条带（同一时刻一块，8192² 是 64 MB）；ZIP 通道仍从映射读（没有大 ZIP 文件的测量）；部分在画布外的图层短时间两份瓦片（§6.82）没有动；`MADV_SEQUENTIAL` 对十个线程交错读的影响没有单独量清楚（把它换成 `MADV_NORMAL` / `MADV_WILLNEED` 的两个试验版本时间波动太大，没有结论），pread 之后像素数据不再经映射读，这个问题绕开了。
 
 ### 6.41 其它算子说明
 
