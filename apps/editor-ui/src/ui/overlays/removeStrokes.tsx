@@ -25,24 +25,28 @@ interface Job {
 
 const BAND = 1 << 18
 
-function* paintHole(hole: Hole, step: number): Steps<HTMLCanvasElement | null> {
+interface Surface {
+  readonly canvas: HTMLCanvasElement
+  pixels: Uint32Array
+}
+
+function sameRows(a: Uint32Array, b: Uint32Array, from: number, to: number): boolean {
+  for (let i = from; i < to; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function* paintHole(hole: Hole, step: number, surface: Surface): Steps<HTMLCanvasElement | null> {
   const w = Math.ceil(hole.w / step)
   const h = Math.ceil(hole.h / step)
-  const image = document.createElement('canvas')
-  image.width = w
-  image.height = h
-  const ctx = image.getContext('2d')
-  if (!ctx) return null
   const rows = Math.max(1, Math.floor(BAND / (hole.w * step)))
   const sum = new Uint32Array(w)
   const area = step * step
+  const px = new Uint32Array(w * h)
   for (let y0 = 0; y0 < h; y0 += rows) {
     const n = Math.min(rows, h - y0)
-    const data = ctx.createImageData(w, n)
-    const px = new Uint32Array(data.data.buffer)
-    for (let r = 0; r < n; r++) {
+    for (let r = y0; r < y0 + n; r++) {
       sum.fill(0)
-      const top = (y0 + r) * step
+      const top = r * step
       for (let y = top; y < Math.min(hole.h, top + step); y++) {
         const base = y * hole.w
         for (let x = 0; x < hole.w; x++) sum[(x / step) | 0]! += hole.mask[base + x]!
@@ -52,10 +56,25 @@ function* paintHole(hole: Hole, step: number): Steps<HTMLCanvasElement | null> {
         if (a) px[r * w + x] = a === 255 ? FILL : ((a << 24) | (FILL & 0xffffff)) >>> 0
       }
     }
-    ctx.putImageData(data, 0, y0)
     yield
   }
-  return image
+  const canvas = surface.canvas
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  const resized = canvas.width !== w || canvas.height !== h
+  if (resized) {
+    canvas.width = w
+    canvas.height = h
+  }
+  const before = resized ? new Uint32Array(w * h) : surface.pixels
+  const bytes = new Uint8ClampedArray(px.buffer)
+  for (let y0 = 0; y0 < h; y0 += rows) {
+    const n = Math.min(rows, h - y0)
+    if (sameRows(px, before, y0 * w, (y0 + n) * w)) continue
+    ctx.putImageData(new ImageData(bytes.slice(y0 * w * 4, (y0 + n) * w * 4), w, n), 0, y0)
+  }
+  surface.pixels = px
+  return canvas
 }
 
 function* holeImage(
@@ -64,15 +83,16 @@ function* holeImage(
   height: number,
   selection: HoleClip | null,
   step: number,
+  surface: Surface,
 ): Steps<{ hole: Hole | null; image: HTMLCanvasElement | null }> {
   const hole = yield* removeHoleSteps(strokes, width, height)
   const clipped = hole ? yield* clipHoleSteps(hole, selection) : null
-  const image = clipped && clipped.area > 0 ? yield* paintHole(clipped, step) : null
+  const image = clipped && clipped.area > 0 ? yield* paintHole(clipped, step, surface) : null
   return { hole: clipped, image }
 }
 
-function* repaint(hole: Hole | null, step: number): Steps<{ hole: Hole | null; image: HTMLCanvasElement | null }> {
-  const image = hole && hole.area > 0 ? yield* paintHole(hole, step) : null
+function* repaint(hole: Hole | null, step: number, surface: Surface): Steps<{ hole: Hole | null; image: HTMLCanvasElement | null }> {
+  const image = hole && hole.area > 0 ? yield* paintHole(hole, step, surface) : null
   return { hole, image }
 }
 
@@ -82,6 +102,7 @@ export function RemoveStrokesOverlay() {
   const ref = useRef<HTMLCanvasElement>(null)
   const painted = useRef<Painted | null>(null)
   const job = useRef<Job | null>(null)
+  const surface = useRef<Surface | null>(null)
   const [, setTick] = useState(0)
   useEffect(
     () => () => {
@@ -110,14 +131,16 @@ export function RemoveStrokesOverlay() {
     const last = painted.current
     if (!current(last) && !job.current) {
       const entry: Job = { version: draft.version, generation, step, run: null }
+      surface.current ??= { canvas: document.createElement('canvas'), pixels: new Uint32Array(0) }
       const steps = same(last)
-        ? repaint(last!.hole, step)
+        ? repaint(last!.hole, step, surface.current)
         : holeImage(
             draft.strokes.map((s) => ({ size: s.size, dabs: s.dabs.slice() })),
             doc.snapshot.width,
             doc.snapshot.height,
             doc.mask,
             step,
+            surface.current,
           )
       job.current = entry
       entry.run = runSliced(steps, (out) => {
