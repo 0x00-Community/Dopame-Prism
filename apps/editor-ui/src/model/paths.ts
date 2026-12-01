@@ -4,6 +4,26 @@ export const corner = (x: number, y: number): PathAnchor => [x, y, x, y, x, y]
 
 export const smooth = (x: number, y: number, hx: number, hy: number): PathAnchor => [x, y, 2 * x - hx, 2 * y - hy, hx, hy]
 
+export type CurvePoint = readonly [number, number, boolean]
+
+export function curvatureAnchors(points: readonly CurvePoint[], closed: boolean): PathAnchor[] {
+  const n = points.length
+  return points.map(([x, y, sharp], i) => {
+    const prev = closed || i > 0 ? points[(i + n - 1) % n]! : null
+    const next = closed || i < n - 1 ? points[(i + 1) % n]! : null
+    if (sharp || !prev || !next || n < 3) return corner(x, y)
+    const tx = next[0] - prev[0]
+    const ty = next[1] - prev[1]
+    const len = Math.hypot(tx, ty)
+    if (len === 0) return corner(x, y)
+    const din = Math.hypot(x - prev[0], y - prev[1]) / 3
+    const dout = Math.hypot(next[0] - x, next[1] - y) / 3
+    const ux = tx / len
+    const uy = ty / len
+    return [x, y, x - ux * din, y - uy * din, x + ux * dout, y + uy * dout]
+  })
+}
+
 const round = (v: number) => Math.round(v * 100) / 100
 
 export function roundAnchor(a: PathAnchor): PathAnchor {

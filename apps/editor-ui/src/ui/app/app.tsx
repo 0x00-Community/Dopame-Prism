@@ -158,7 +158,7 @@ function shortcut(e: KeyboardEvent): boolean {
   }
   if (store.state.tool === 'rotateView' && key === 'escape' && store.doc?.view.rotation) return actions.resetRotation(), true
   if (mod && key === 'enter' && store.state.activePath) return actions.selectionFromPath(), true
-  if (store.state.tool === 'pen' && store.state.penSubpath !== null && (key === 'enter' || key === 'escape')) return actions.penFinish(), true
+  if ((store.state.tool === 'pen' || store.state.tool === 'curvaturePen') && store.state.penSubpath !== null && (key === 'enter' || key === 'escape')) return actions.penFinish(), true
   const draft = store.state.draft
   if (draft?.kind === 'polygon') {
     if (key === 'enter') return actions.finishPolygon(), true

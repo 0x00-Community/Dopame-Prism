@@ -142,6 +142,8 @@ export {
   previewPath,
   deletePathAnchor,
   penFinish,
+  curvatureCommit,
+  curvatureSubpaths,
   selectPath,
   selectionFromPath,
   fillPath,

@@ -44,5 +44,5 @@ export function historyBlocked(): boolean {
 export function afterHistory(): void {
   if (store.state.crop) cancelCrop()
   if (store.state.perspCrop) store.set({ perspCrop: null })
-  store.set({ canvasMenu: null })
+  store.set({ canvasMenu: null, ...(store.state.curvature ? { curvature: null, penSubpath: null } : {}) })
 }

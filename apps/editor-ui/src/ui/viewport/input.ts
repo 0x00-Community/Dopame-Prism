@@ -22,6 +22,7 @@ export const CURSORS: Record<ToolId, string> = {
   crop: 'crosshair',
   pen: 'crosshair',
   freeformPen: 'crosshair',
+  curvaturePen: 'crosshair',
   rowMarquee: 'crosshair',
   columnMarquee: 'crosshair',
   addAnchor: 'crosshair',

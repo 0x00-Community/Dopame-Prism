@@ -12,6 +12,7 @@ import {
   insertAnchor,
   convertAnchor,
 } from '../../../model/paths.ts'
+import type { CurvePoint } from '../../../model/paths.ts'
 import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
@@ -134,3 +135,53 @@ export function pen(ctx: GestureContext): Gesture {
     },
   }
 }
+
+const DOUBLE_MS = 400
+let lastClick: { index: number; at: number } | null = null
+
+export function curvaturePen(ctx: GestureContext): Gesture {
+  const { d, canvas, start } = ctx
+  const cur = store.state.curvature
+  const path = pathOf(d.snapshot.paths, store.state.activePath, d.activeLayerId)
+  const sp = cur && path && cur.path === path.id ? path.subpaths[cur.subpath] : undefined
+  const live = cur !== null && (cur.path === null || cur.path === path?.id) && !sp?.closed
+  if (!live && cur) store.set({ curvature: null, penSubpath: null })
+  const points: CurvePoint[] = live ? [...cur.points] : []
+  const hit = points.findIndex((p) => Math.hypot(p[0] - start.x, p[1] - start.y) * d.view.zoom <= 6)
+  let dragging = false
+  return {
+    move: (ev) => {
+      if (hit < 0) return
+      const p = toDoc(d, canvas, ev)
+      if (!dragging && Math.hypot(p.cssX - start.cssX, p.cssY - start.cssY) < 3) return
+      dragging = true
+      points[hit] = [p.x, p.y, points[hit]![2]]
+      store.set({ pathPreview: actions.curvatureSubpaths(points, false) })
+    },
+    up: () => {
+      const now = performance.now()
+      if (dragging) {
+        lastClick = null
+        actions.curvatureCommit(points, false, 'Drag Anchor Point')
+        return
+      }
+      if (hit === 0 && points.length >= 3 && !(lastClick && lastClick.index === 0 && now - lastClick.at < DOUBLE_MS)) {
+        lastClick = null
+        actions.curvatureCommit(points, true, 'Close Path')
+        return
+      }
+      if (hit >= 0) {
+        if (lastClick && lastClick.index === hit && now - lastClick.at < DOUBLE_MS) {
+          points[hit] = [points[hit]![0], points[hit]![1], !points[hit]![2]]
+          lastClick = null
+          actions.curvatureCommit(points, false, points[hit]![2] ? 'Corner Point' : 'Smooth Point')
+        } else lastClick = { index: hit, at: now }
+        return
+      }
+      points.push([start.x, start.y, false])
+      lastClick = { index: points.length - 1, at: now }
+      actions.curvatureCommit(points, false, 'Add Anchor Point')
+    },
+  }
+}
+

@@ -88,7 +88,7 @@ export function PathOverlay() {
       handles(sel)
       square(sel, true)
     }
-    if (tool === 'pen' && lastOpen && !lastOpen.closed) {
+    if ((tool === 'pen' || tool === 'curvaturePen') && lastOpen && !lastOpen.closed) {
       const last = lastOpen.anchors[lastOpen.anchors.length - 1]!
       handles(last)
       square(last, true)

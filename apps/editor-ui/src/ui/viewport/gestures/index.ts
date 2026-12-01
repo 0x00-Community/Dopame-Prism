@@ -8,7 +8,7 @@ import { bucket, gradient, magicEraser } from './fill.ts'
 import { dragGuide, moveLayers, movePixels } from './move.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
 import { isBrushTool, paintGuard, stroke } from './paint.ts'
-import { editAnchor, pathSelect, pen } from './paths.ts'
+import { curvaturePen, editAnchor, pathSelect, pen } from './paths.ts'
 import { backgroundEraser, quickSelection, wand } from './region.ts'
 import { adjustPick, colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
 import { freeformPen, magneticLasso, marquee, objectSelection, patchTool, polygon, singleLine } from './select.ts'
@@ -60,6 +60,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'addAnchor' || active === 'deleteAnchor' || active === 'convertPoint') return editAnchor(ctx)
   if (active === 'pen') return pen(ctx)
   if (active === 'freeformPen') return freeformPen(ctx)
+  if (active === 'curvaturePen') return curvaturePen(ctx)
   if (active === 'rowMarquee' || active === 'columnMarquee') return singleLine(ctx, active === 'rowMarquee')
   if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'triangleShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
   if (active === 'customShape') return drawCustomShape(ctx)

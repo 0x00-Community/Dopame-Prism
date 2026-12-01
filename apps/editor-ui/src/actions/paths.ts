@@ -1,5 +1,5 @@
 import { subpathBounds, vectorCoverage } from '../paint/vectorCoverage.ts'
-import { corner, deleteAnchor, fitFreeform, flatten, pathOf, roundAnchor, smooth } from '../model/paths.ts'
+import { corner, curvatureAnchors, deleteAnchor, fitFreeform, flatten, pathOf, roundAnchor, smooth, type CurvePoint } from '../model/paths.ts'
 import { DabPath, DabShaper, FULL_PEN, hasDynamics } from '../paint/dabs.ts'
 import { effectiveLocks } from '../model/layerTree.ts'
 import { store, type SelectionMode } from '../state/store.ts'
@@ -106,11 +106,45 @@ export function deletePathAnchor(): void {
 }
 
 export function penFinish(): void {
-  store.set({ penSubpath: null })
+  store.set({ penSubpath: null, curvature: null })
+}
+
+export function curvatureSubpaths(points: readonly CurvePoint[], closed: boolean): Subpath[] {
+  const doc = store.doc
+  const path = doc ? pathOf(doc.snapshot.paths, store.state.activePath, doc.activeLayerId) : null
+  const subpaths = [...(path?.subpaths ?? [])]
+  const cur = store.state.curvature
+  const sp: Subpath = { closed, anchors: curvatureAnchors(points, closed).map(roundAnchor) }
+  if (cur && cur.subpath >= 0 && cur.subpath < subpaths.length) subpaths[cur.subpath] = sp
+  else subpaths.push(sp)
+  return subpaths
+}
+
+let curvatureChain: Promise<void> = Promise.resolve()
+
+export function curvatureCommit(points: readonly CurvePoint[], closed: boolean, label: string): void {
+  const doc = store.doc
+  if (!doc || points.length === 0) return
+  const cur = store.state.curvature
+  store.set({ curvature: { path: cur?.path ?? null, subpath: cur?.subpath ?? -1, points }, pathPreview: null })
+  curvatureChain = curvatureChain.then(async () => {
+    if (store.doc !== doc) return
+    const path = pathOf(doc.snapshot.paths, store.state.activePath, doc.activeLayerId)
+    const subpaths = curvatureSubpaths(points, closed)
+    const at = store.state.curvature?.subpath ?? -1
+    const index = at >= 0 && at < (path?.subpaths.length ?? 0) ? at : subpaths.length - 1
+    const before = new Set((doc.snapshot.paths ?? []).map((p) => p.id))
+    const args = path ? { path_id: path.id, subpaths } : { subpaths }
+    await guarded(() => doc.commit(path ? label : 'Work Path', [op('path.set', '', args)]))
+    const made = path ? path.id : (doc.snapshot.paths ?? []).find((p) => !before.has(p.id))?.id
+    const latest = store.state.curvature?.points ?? points
+    store.set({ activePath: made ?? null, penSubpath: closed ? null : index, curvature: closed ? null : { path: made ?? null, subpath: index, points: latest } })
+    viewport.invalidate()
+  })
 }
 
 export function selectPath(id: string | null): void {
-  store.set({ activePath: id, penSubpath: null, pathAnchor: null })
+  store.set({ activePath: id, penSubpath: null, pathAnchor: null, curvature: null })
 }
 
 export function selectionFromPath(id = store.state.activePath, mode: SelectionMode = 'replace'): void {

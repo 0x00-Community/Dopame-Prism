@@ -36,11 +36,12 @@ import { OverflowStrip } from './overflow.tsx'
 
 const STYLE_SIZES = { normal: {}, ratio: { styleW: 1, styleH: 1 }, size: { styleW: 64, styleH: 64 } } as const
 
-const PATH_TOOLS = new Set(['pen', 'freeformPen', 'addAnchor', 'deleteAnchor', 'convertPoint', 'pathSelect', 'directSelect'])
+const PATH_TOOLS = new Set(['pen', 'freeformPen', 'curvaturePen', 'addAnchor', 'deleteAnchor', 'convertPoint', 'pathSelect', 'directSelect'])
 
 const PATH_HINTS: Readonly<Record<string, string>> = {
   pen: 'Click to add corners, drag for curves; click the first point to close',
   freeformPen: 'Drag to draw a path',
+  curvaturePen: 'Click to add smooth points, double-click for a corner, drag a point to move it; click the first point to close',
   addAnchor: 'Click a segment to add an anchor',
   deleteAnchor: 'Click an anchor to delete it',
   convertPoint: 'Click an anchor to toggle smooth / corner',

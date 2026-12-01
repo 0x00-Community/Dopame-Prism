@@ -374,3 +374,9 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - `BrushSettings.wetEdges`（画笔设置左栏 Noise 下面的勾选），`ui/viewport/gestures/paint.ts` 在画笔类工具、目标不是蒙版时给 `StrokeStyle.wet`（GPU）与 `stroke.apply` 的 `wet_edges`（Worker）。
 - GPU：`COMPOSITE_PARAMS.strokeWet` 与烘焙 uniform 的第 20 个字（`Bake.wet`，uniform 从 80 扩到 96 字节）；`wetEdge` 在 `render/gpu/shaders/common.ts` 的 `BLEND` 里，合成和烘焙共用。
 
+## 15. 曲率钢笔（M377）
+
+- 工具 `curvaturePen`（钢笔组，在自由钢笔之后，同 PS 的位置），手势 `ui/viewport/gestures/paths.ts` `curvaturePen`。状态 `store.curvature = {path, subpath, points: [x, y, corner][]}`，`penSubpath` 指向同一子路径（路径覆盖层画末点）；Esc / Enter（`penFinish`）、选别的路径（`selectPath`）、撤销 / 重做（`afterHistory`）清掉它。
+- 每次加点 / 切换角点 / 拖完点：`model/paths.ts` `curvatureAnchors` 从点列算出全部锚点，`actions/paths.ts` `curvatureCommit` 把子路径换掉后发 `path.set`。提交串成一条 Promise 链：快速连点时第二次点击不会在第一个 Work Path 建好之前另建一条。拖动中用 `pathPreview` 显示重算的子路径，不提交。
+- 双击判定：同一个点两次抬起相隔 < 400 ms。
+

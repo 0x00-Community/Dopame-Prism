@@ -21,6 +21,7 @@ import { BUILT_IN_PATTERNS, type Pattern } from '../model/patterns.ts'
 import { loadExtras } from '../platform/toolbarPrefs.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../paint/text.ts'
 import type { Rgb3, ShapeStrokeWire } from '../model/types.ts'
+import type { CurvePoint } from '../model/paths.ts'
 import type { CompatReport, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from '../model/types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientInterpolation, type GradientKind } from '../model/gradient.ts'
 
@@ -68,7 +69,7 @@ export interface CloneSlotState {
   readonly xf: CloneXf
 }
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'objectSelection' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'triangleShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'objectSelection' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'curvaturePen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'triangleShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -360,6 +361,7 @@ export interface AppState {
   readonly layerOffset: { readonly ids: readonly string[]; readonly dx: number; readonly dy: number } | null
   readonly activePath: string | null
   readonly penSubpath: number | null
+  readonly curvature: { readonly path: string | null; readonly subpath: number; readonly points: readonly CurvePoint[] } | null
   readonly modifyKind: 'expand' | 'contract' | 'border' | 'smooth'
   readonly colorSamples: ReadonlyArray<readonly [number, number, number]>
   readonly adjustPick: 'black' | 'gray' | 'white' | null
@@ -702,6 +704,7 @@ class Store {
     layerOffset: null,
     activePath: null,
     penSubpath: null,
+    curvature: null,
     modifyKind: 'expand',
     colorSamples: [],
     adjustPick: null,
