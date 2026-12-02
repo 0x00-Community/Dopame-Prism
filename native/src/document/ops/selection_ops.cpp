@@ -26,6 +26,20 @@ namespace ops {
 
 namespace {
 
+constexpr NameEntry<bool> kSampleSources[] = {{"layer", false}, {"composite", true}};
+
+constexpr NameEntry<RefineStrokeKind> kRefineStrokeKinds[] = {
+    {"refine", RefineStrokeKind::Refine}, {"add", RefineStrokeKind::Add}, {"subtract", RefineStrokeKind::Subtract}};
+
+constexpr NameEntry<ColorRangeSpec::Range> kColorRanges[] = {{"sampled", ColorRangeSpec::Range::Sampled},
+                                                             {"highlights", ColorRangeSpec::Range::Highlights},
+                                                             {"midtones", ColorRangeSpec::Range::Midtones},
+                                                             {"shadows", ColorRangeSpec::Range::Shadows}};
+
+bool composite_sample(const Json &args, const char *fallback) {
+  return name_to_enum(get_string_or(args, "sample", fallback), kSampleSources, "sample", true);
+}
+
 SelectMode parse_mode(const Json &args) {
   const SelectMode mode = get_enum_or(args, "mode", kSelectModeNames, SelectMode::Replace, true);
   return mode;
@@ -61,14 +75,11 @@ void op_selection_wand(OpContext &c, const Json &op, const Json &args) {
   p.y = static_cast<int>(y);
   p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 0);
   p.contiguous = get_bool_or(args, "contiguous", true);
-  std::string sample = get_string_or(args, "sample", "layer");
-  if (sample != "layer" && sample != "composite") {
-    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
-  }
+  const bool composite = composite_sample(args, "layer");
   SelectMode mode = parse_mode(args);
   const Raster &raster = c.state.layers[idx].raster;
   Coverage coverage;
-  if (sample == "composite") {
+  if (composite) {
     std::vector<CompositeLayer> layers = composite_layers(c.state);
     coverage.grid = flood_select(raster, p, &layers, c.pool);
   } else {
@@ -85,15 +96,12 @@ void op_selection_grow(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = source_layer(c, op);
   const int tol = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 32);
   const bool similar = get_bool_or(args, "similar", false);
-  std::string sample = get_string_or(args, "sample", "layer");
-  if (sample != "layer" && sample != "composite") {
-    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
-  }
+  const bool composite = composite_sample(args, "layer");
   const IRect canvas = canvas_of(c.state);
   const std::size_t w = static_cast<std::size_t>(canvas.w);
   const std::size_t h = static_cast<std::size_t>(canvas.h);
   std::vector<CompositeLayer> layers;
-  if (sample == "composite") {
+  if (composite) {
     layers = composite_layers(c.state);
   }
   const Raster &raster = c.state.layers[idx].raster;
@@ -103,7 +111,7 @@ void op_selection_grow(OpContext &c, const Json &op, const Json &args) {
   read_selection(*current, canvas, sel.data(), w, c.pool);
   auto band = [&](int y0, int rows) {
     const IRect r{0, y0, canvas.w, rows};
-    if (sample == "composite") {
+    if (composite) {
       composite_region(layers, r, px.data(), w * 4, c.pool);
     } else {
       read_pixels(raster, r, px.data(), w * 4, c.pool);
@@ -245,10 +253,7 @@ void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
   if (!dabs.is_array() || dabs.empty() || dabs.size() % 2 != 0) {
     fail(StatusCode::InvalidArgument, "dabs must be a flat array [x0, y0, x1, y1, ...]");
   }
-  std::string sample = get_string_or(args, "sample", "layer");
-  if (sample != "layer" && sample != "composite") {
-    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
-  }
+  const bool composite = composite_sample(args, "layer");
   const bool enhance = get_bool_or(args, "enhance_edge", false);
   const SelectMode mode = parse_mode(args);
   std::vector<double> pts(dabs.size());
@@ -257,19 +262,19 @@ void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
   }
   const IRect canvas = canvas_of(c.state);
   std::vector<CompositeLayer> layers;
-  if (sample == "composite") {
+  if (composite) {
     layers = composite_layers(c.state);
   }
   const Raster &raster = c.state.layers[idx].raster;
   RgbaReader read = [&](const IRect &rect, std::uint8_t *dst, std::size_t stride) {
-    if (sample == "composite") {
+    if (composite) {
       composite_region(layers, rect, dst, stride, c.pool);
     } else {
       read_pixels(raster, rect, dst, stride, c.pool);
     }
   };
   const Layer &layer = c.state.layers[idx];
-  const bool drops_transparent = sample == "layer" && !layer.shape && !layer.fill_layer && !layer.smart;
+  const bool drops_transparent = !composite && !layer.shape && !layer.fill_layer && !layer.smart;
   if (drops_transparent && raster.bounds().empty()) {
     c.state.selection = nullptr;
     return;
@@ -374,16 +379,7 @@ RefineStroke parse_refine_stroke(const Json &value) {
     fail(StatusCode::InvalidArgument, "each Select and Mask stroke must be an object");
   }
   RefineStroke s;
-  const std::string kind = get_string(value, "kind");
-  if (kind == "refine") {
-    s.kind = RefineStrokeKind::Refine;
-  } else if (kind == "add") {
-    s.kind = RefineStrokeKind::Add;
-  } else if (kind == "subtract") {
-    s.kind = RefineStrokeKind::Subtract;
-  } else {
-    fail(StatusCode::InvalidArgument, "stroke kind must be refine, add or subtract");
-  }
+  s.kind = name_to_enum(get_string(value, "kind"), kRefineStrokeKinds, "stroke kind");
   s.size = get_number(value, "size");
   if (!(s.size >= 1.0 && s.size <= 2500.0)) {
     fail(StatusCode::InvalidArgument, "stroke size must be in [1, 2500]");
@@ -560,9 +556,8 @@ void op_selection_clear(OpContext &c) {
 
 void op_selection_color_range(OpContext &c, const Json &op, const Json &args) {
   ColorRangeSpec spec;
-  const std::string range = get_string_or(args, "range", "sampled");
-  using Range = ColorRangeSpec::Range;
-  if (range == "sampled") {
+  spec.range = name_to_enum(get_string_or(args, "range", "sampled"), kColorRanges, "range", true);
+  if (spec.range == ColorRangeSpec::Range::Sampled) {
     const Json &colors = require_field(args, "colors");
     if (!colors.is_array() || colors.empty() || colors.size() > 32) {
       fail(StatusCode::InvalidArgument, "colors must be 1 to 32 [r, g, b] colours");
@@ -571,23 +566,12 @@ void op_selection_color_range(OpContext &c, const Json &op, const Json &args) {
       const Rgba8 v = parse_color(col, 3, "colors");
       spec.colors.push_back({v[0], v[1], v[2]});
     }
-  } else if (range == "highlights") {
-    spec.range = Range::Highlights;
-  } else if (range == "midtones") {
-    spec.range = Range::Midtones;
-  } else if (range == "shadows") {
-    spec.range = Range::Shadows;
-  } else {
-    fail(StatusCode::InvalidArgument, "range must be \"sampled\", \"highlights\", \"midtones\" or \"shadows\"");
   }
   spec.fuzziness = static_cast<int>(has_field(args, "fuzziness") ? get_int_in(args, "fuzziness", 0, 200) : 40);
-  const std::string sample = get_string_or(args, "sample", "composite");
-  if (sample != "layer" && sample != "composite") {
-    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
-  }
+  const bool composite = composite_sample(args, "composite");
   const SelectMode mode = parse_mode(args);
   Coverage coverage;
-  if (sample == "composite") {
+  if (composite) {
     std::vector<CompositeLayer> layers = composite_layers(c.state);
     coverage = color_range_coverage(c.state.layers.front().raster, &layers, spec, c.pool);
   } else {
