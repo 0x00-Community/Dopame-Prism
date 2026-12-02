@@ -3,7 +3,8 @@ import { isVerticalTypeTool, store, useApp } from '../../state/store.ts'
 import { alignButtons } from '../panels/type.tsx'
 import { rgbToHex } from '../../model/color.ts'
 import { Dropdown, Field, Icon, NumberField } from '../widgets/widgets.tsx'
-import { ANTIALIAS_MODES, FONTS, antialiasOf, antialiasPatch, fontString, parseFont, type AntialiasMode } from '../../paint/text.ts'
+import { ANTIALIAS_MODES, FONTS, antialiasOf, antialiasPatch, parseFont, type AntialiasMode } from '../../paint/text.ts'
+import { textPatch } from './typePatch.ts'
 import { styleAt } from '../../model/textRuns.ts'
 
 const STYLES = ['Regular', 'Bold', 'Italic', 'Bold Italic'] as const
@@ -12,36 +13,35 @@ export function TypeOptions() {
   const t = useApp((s) => s.typeSettings)
   const edit = useApp((s) => s.textEdit)
   const fg = useApp((s) => s.fg)
-  const at = edit ? styleAt(edit.spec, edit.sel ? edit.sel[0] : 0) : null
+  const layerText = useApp(() => {
+    const layer = store.doc?.activeLayer
+    return layer?.kind === 'text' ? (layer.text ?? null) : null
+  })
+  const source = edit ? edit.spec : layerText
+  const at = source ? styleAt(source, edit?.sel ? edit.sel[0] : 0) : null
   const current = at ? parseFont(at.font) : { family: t.family, style: t.style }
   const size = at ? at.size : t.size
-  const align = edit ? edit.spec.align : t.align
-  const leading = edit ? edit.spec.leading : (t.leading ?? Math.round(t.size * 1.2))
+  const align = source ? source.align : t.align
+  const leading = source ? source.leading : (t.leading ?? Math.round(t.size * 1.2))
   const tracking = at ? at.tracking : (t.tracking ?? 0)
-  const justify = edit ? !!edit.spec.justify : !!t.justify
-  const paragraph = !edit || !!edit.spec.box
+  const justify = source ? !!source.justify : !!t.justify
+  const paragraph = !source || !!source.box
   const vertical = useApp((s) => {
     const layer = s.textEdit ? null : store.doc?.activeLayer
     return s.textEdit ? !!s.textEdit.spec.vertical : layer?.kind === 'text' ? !!layer.text?.vertical : isVerticalTypeTool(s.tool)
   })
-  const aa: AntialiasMode = edit ? antialiasOf(edit.spec) : (t.aa ?? 'sharp')
+  const aa: AntialiasMode = source ? antialiasOf(source) : (t.aa ?? 'sharp')
   const setAa = (mode: AntialiasMode) => {
     store.set({ typeSettings: { ...store.state.typeSettings, aa: mode } })
     if (store.state.textEdit) actions.updateText(antialiasPatch(mode))
+    else actions.restyleSelectedText(() => antialiasPatch(mode), `Anti-Alias ${ANTIALIAS_MODES.find((m) => m.id === mode)?.label ?? mode}`)
   }
   const set = (patch: Partial<typeof t>) => {
     const next = { ...t, ...patch, ...(patch.size && patch.leading === undefined ? { leading: undefined } : {}) }
     store.set({ typeSettings: next })
-    if (store.state.textEdit) {
-      actions.styleText({
-        ...(patch.family || patch.style ? { font: fontString(patch.family ?? current.family, patch.style ?? current.style) } : {}),
-        ...(patch.size ? { size: patch.size, leading: Math.round(patch.size * 1.2) } : {}),
-        ...(patch.align ? { align: patch.align } : {}),
-        ...(patch.leading !== undefined ? { leading: patch.leading } : {}),
-        ...(patch.tracking !== undefined ? { tracking: patch.tracking } : {}),
-        ...(patch.justify !== undefined && store.state.textEdit.spec.box ? { justify: patch.justify } : {}),
-      })
-    }
+    const editing = store.state.textEdit
+    if (editing) actions.styleText(textPatch(patch, current, !!editing.spec.box))
+    else actions.restyleSelectedText((spec) => textPatch(patch, current, !!spec.box), 'Character')
   }
   return (
     <>

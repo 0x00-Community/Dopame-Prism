@@ -8,6 +8,7 @@ import { viewport, guarded } from './internal.ts'
 import { call } from '../platform/rpc.ts'
 import type { Subpath } from '../model/types.ts'
 import { notify } from '../state/notify.ts'
+import { insertSlot } from '../model/layerTree.ts'
 
 export function setTool(tool: ToolId): void {
   const doc = store.doc
@@ -115,7 +116,7 @@ export function commitText(): void {
   store.set({ textEdit: null })
   const label = edit.layerId ? 'Edit Type Layer' : 'Type Layer'
   void guarded(async () => {
-    const made = edit.layerId ? await textOp('text.update', edit.layerId, edit.spec) : await textOp('text.create', '', edit.spec, { name })
+    const made = edit.layerId ? await textOp('text.update', edit.layerId, edit.spec) : await textOp('text.create', '', edit.spec, { name, ...insertSlot(doc.layers, doc.activeLayerId) })
     const ops = autoNamed && node.name !== name ? [made.edit, op('layer.rename', edit.layerId!, { name })] : [made.edit]
     await doc.commit(label, ops, { ...(made.bin ? { bin: made.bin } : {}), onApply: () => doc.display.setHidden(null) })
   }).finally(() => {
@@ -135,6 +136,38 @@ export function restyleTextLayer(id: string, patch: Partial<TextSpec> & RunStyle
     const made = await textOp('text.update', id, spec)
     await doc.commit(label, [made.edit], made.bin ? { bin: made.bin } : {})
   }).finally(() => viewport.invalidate())
+}
+
+export function restyleSelectedText(patchFor: (spec: TextSpec) => Partial<TextSpec> & RunStyle, label: string): void {
+  const doc = store.doc
+  if (!doc) return
+  const nodes = doc.layers.filter((n) => n.kind === 'text' && n.text && (doc.selectedIds.has(n.id) || n.id === doc.activeLayerId))
+  const changes = nodes.flatMap((n) => {
+    const { character, paragraph } = splitCharacterPatch(patchFor(n.text!))
+    const spec = { ...applyToAll(n.text!, character), ...paragraph }
+    return JSON.stringify(spec) === JSON.stringify(n.text) ? [] : [{ id: n.id, spec }]
+  })
+  if (changes.length === 0) return
+  void guarded(async () => {
+    const { ops, bin } = await textUpdates(changes)
+    await doc.commit(label, ops, bin ? { bin } : {})
+  }).finally(() => viewport.invalidate())
+}
+
+export async function textUpdates(changes: readonly { readonly id: string; readonly spec: TextSpec }[], binBase = 0): Promise<{ ops: EditOp[]; bins: Uint8Array[]; bin?: Uint8Array }> {
+  const ops: EditOp[] = []
+  const bins: Uint8Array[] = []
+  for (const c of changes) {
+    if (!needsPagePixels(c.spec)) {
+      ops.push(op('text.update', c.id, { text: c.spec }))
+      continue
+    }
+    const { rect, rgba } = await render(c.spec)
+    ops.push(op('text.update', c.id, { text: c.spec, rect, binary_index: binBase + bins.length }))
+    bins.push(rgba)
+  }
+  const bin = bins.length === 0 ? undefined : bins.length === 1 ? bins[0]! : container(bins)
+  return { ops, bins, ...(bin ? { bin } : {}) }
 }
 
 export function rasterizeType(id = store.doc?.activeLayerId): void {
