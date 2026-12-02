@@ -130,6 +130,23 @@ template <class E> void read_shape(const Json &obj, E &e, const char *label) {
   e.noise = get_unit(obj, "noise", 0.0, false);
 }
 
+void read_common(const Json &style, const char *key, ShadowFields &x, const char *spread_key, int &spread) {
+  const Json &e = effect(style, key);
+  x.enabled = get_bool_or(e, "enabled", has_field(style, key));
+  x.color = color_of(e, "color", x.color);
+  x.opacity = get_unit(e, "opacity", x.opacity, false);
+  x.mode = mode_of(e, x.mode);
+  x.global = get_bool_or(e, "use_global_light", x.global);
+  x.angle = has_field(e, "angle") ? get_number(e, "angle") : x.angle;
+  if (x.angle < -180.0 || x.angle > 360.0) {
+    fail(StatusCode::InvalidArgument, std::string(key) + ".angle: must be in [-180, 360]");
+  }
+  x.distance = int_in(e, "distance", 0, 1000, x.distance);
+  spread = int_in(e, spread_key, 0, 100, spread);
+  x.size = int_in(e, "size", 0, 250, x.size);
+  read_shape(e, x, key);
+}
+
 GradientStyle gradient_style_of(const Json &obj, const char *label) {
   return name_to_enum(get_string_or(obj, "style", "linear"), kGradientStyles, std::string(label) + ".style:");
 }
@@ -193,6 +210,21 @@ template <class G> void put_glow_fill(Json &out, const G &g) {
 
 const char *position_name(StrokePosition p) { return name_of(kStrokePositions, p); }
 
+Json write_common(const ShadowFields &x, const char *spread_key, int spread) {
+  return Json{{"enabled", x.enabled},
+              {"color", color_json(x.color)},
+              {"opacity", x.opacity},
+              {"mode", blend_mode_name(x.mode)},
+              {"angle", x.angle},
+              {"use_global_light", x.global},
+              {"distance", x.distance},
+              {spread_key, spread},
+              {"size", x.size},
+              {"contour", contour_json(x.contour)},
+              {"anti_aliased", x.anti_aliased},
+              {"noise", x.noise}};
+}
+
 }
 
 LayerStyle parse_style(const Json &style) {
@@ -200,20 +232,7 @@ LayerStyle parse_style(const Json &style) {
     fail(StatusCode::InvalidArgument, "style: must be an object");
   }
   LayerStyle out;
-  const Json &shadow = effect(style, "drop_shadow");
-  out.shadow.enabled = get_bool_or(shadow, "enabled", has_field(style, "drop_shadow"));
-  out.shadow.color = color_of(shadow, "color", out.shadow.color);
-  out.shadow.opacity = get_unit(shadow, "opacity", out.shadow.opacity, false);
-  out.shadow.mode = mode_of(shadow, out.shadow.mode);
-  out.shadow.global = get_bool_or(shadow, "use_global_light", out.shadow.global);
-  out.shadow.angle = has_field(shadow, "angle") ? get_number(shadow, "angle") : out.shadow.angle;
-  if (out.shadow.angle < -180.0 || out.shadow.angle > 360.0) {
-    fail(StatusCode::InvalidArgument, "drop_shadow.angle: must be in [-180, 360]");
-  }
-  out.shadow.distance = int_in(shadow, "distance", 0, 1000, out.shadow.distance);
-  out.shadow.spread = int_in(shadow, "spread", 0, 100, out.shadow.spread);
-  out.shadow.size = int_in(shadow, "size", 0, 250, out.shadow.size);
-  read_shape(shadow, out.shadow, "drop_shadow");
+  read_common(style, "drop_shadow", out.shadow, "spread", out.shadow.spread);
 
   const Json &stroke = effect(style, "stroke");
   out.stroke.enabled = get_bool_or(stroke, "enabled", has_field(style, "stroke"));
@@ -256,20 +275,7 @@ LayerStyle parse_style(const Json &style) {
   read_shape(glow, out.glow, "outer_glow");
   read_glow_fill(glow, out.glow, "outer_glow");
 
-  const Json &inner = effect(style, "inner_shadow");
-  out.inner.enabled = get_bool_or(inner, "enabled", has_field(style, "inner_shadow"));
-  out.inner.color = color_of(inner, "color", out.inner.color);
-  out.inner.opacity = get_unit(inner, "opacity", out.inner.opacity, false);
-  out.inner.mode = mode_of(inner, out.inner.mode);
-  out.inner.global = get_bool_or(inner, "use_global_light", out.inner.global);
-  out.inner.angle = has_field(inner, "angle") ? get_number(inner, "angle") : out.inner.angle;
-  if (out.inner.angle < -180.0 || out.inner.angle > 360.0) {
-    fail(StatusCode::InvalidArgument, "inner_shadow.angle: must be in [-180, 360]");
-  }
-  out.inner.distance = int_in(inner, "distance", 0, 1000, out.inner.distance);
-  out.inner.choke = int_in(inner, "choke", 0, 100, out.inner.choke);
-  out.inner.size = int_in(inner, "size", 0, 250, out.inner.size);
-  read_shape(inner, out.inner, "inner_shadow");
+  read_common(style, "inner_shadow", out.inner, "choke", out.inner.choke);
 
   const Json &iglow = effect(style, "inner_glow");
   out.inner_glow.enabled = get_bool_or(iglow, "enabled", has_field(style, "inner_glow"));
@@ -408,19 +414,7 @@ LayerStyle parse_style(const Json &style) {
 }
 
 Json style_json(const LayerStyle &s) {
-  Json out{{"drop_shadow",
-            {{"enabled", s.shadow.enabled},
-             {"color", color_json(s.shadow.color)},
-             {"opacity", s.shadow.opacity},
-             {"mode", blend_mode_name(s.shadow.mode)},
-             {"angle", s.shadow.angle},
-             {"use_global_light", s.shadow.global},
-             {"distance", s.shadow.distance},
-             {"spread", s.shadow.spread},
-             {"size", s.shadow.size},
-             {"contour", contour_json(s.shadow.contour)},
-             {"anti_aliased", s.shadow.anti_aliased},
-             {"noise", s.shadow.noise}}},
+  Json out{{"drop_shadow", write_common(s.shadow, "spread", s.shadow.spread)},
            {"stroke",
             {{"enabled", s.stroke.enabled},
              {"size", s.stroke.size},
@@ -450,19 +444,7 @@ Json style_json(const LayerStyle &s) {
              {"contour", contour_json(s.glow.contour)},
              {"anti_aliased", s.glow.anti_aliased},
              {"noise", s.glow.noise}}},
-           {"inner_shadow",
-            {{"enabled", s.inner.enabled},
-             {"color", color_json(s.inner.color)},
-             {"opacity", s.inner.opacity},
-             {"mode", blend_mode_name(s.inner.mode)},
-             {"angle", s.inner.angle},
-             {"use_global_light", s.inner.global},
-             {"distance", s.inner.distance},
-             {"choke", s.inner.choke},
-             {"size", s.inner.size},
-             {"contour", contour_json(s.inner.contour)},
-             {"anti_aliased", s.inner.anti_aliased},
-             {"noise", s.inner.noise}}},
+           {"inner_shadow", write_common(s.inner, "choke", s.inner.choke)},
            {"satin",
             {{"enabled", s.satin.enabled},
              {"color", color_json(s.satin.color)},
