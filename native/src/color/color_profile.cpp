@@ -1,4 +1,4 @@
-#include "editor/base/color_profile.hpp"
+#include "editor/color/color_profile.hpp"
 
 #include "editor/base/endian.hpp"
 #include "editor/base/sha256.hpp"

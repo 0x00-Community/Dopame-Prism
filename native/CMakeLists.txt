@@ -51,8 +51,6 @@ target_compile_options(editor_lcms2 PRIVATE -w)
 set_target_properties(editor_lcms2 PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
 
 add_library(editor_base STATIC
-  src/base/color_profile.cpp
-  src/base/proof_lut.cpp
   src/base/scratch.cpp
   src/base/durable.cpp
   src/base/mapped_file.cpp
@@ -67,13 +65,19 @@ add_library(editor_base STATIC
 target_include_directories(editor_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(editor_base SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 target_compile_definitions(editor_base PUBLIC EDITOR_WORKER_VERSION="${PROJECT_VERSION}")
-target_link_libraries(editor_base PUBLIC Threads::Threads PRIVATE editor_lcms2)
+target_link_libraries(editor_base PUBLIC Threads::Threads)
+
+add_library(editor_color STATIC
+  src/color/color_convert.cpp
+  src/color/color_profile.cpp
+  src/color/proof_lut.cpp
+)
+target_link_libraries(editor_color PUBLIC editor_base PRIVATE editor_lcms2)
 
 add_library(editor_ops STATIC
   src/operators/adjust.cpp
   src/operators/adjust_auto.cpp
   src/operators/blend.cpp
-  src/operators/color_convert.cpp
   src/operators/brush.cpp
   src/operators/brush_heal.cpp
   src/operators/brush_replace.cpp
@@ -298,7 +302,7 @@ add_library(editor_document STATIC
   src/document/ops/smart_ops.cpp
   src/document/ops/text_ops.cpp
 )
-target_link_libraries(editor_document PUBLIC editor_ops editor_io editor_text)
+target_link_libraries(editor_document PUBLIC editor_color editor_ops editor_io editor_text)
 
 add_library(editor_service STATIC
   src/worker/service.cpp
@@ -315,19 +319,20 @@ target_link_libraries(editor_service PUBLIC editor_document)
 
 set(EDITOR_LAYER_STUB ${CMAKE_CURRENT_BINARY_DIR}/layer_check_main.cpp)
 file(WRITE ${EDITOR_LAYER_STUB} "int main() { return 0; }\n")
-foreach(layer base ops io text document service)
+foreach(layer base color ops io text document service)
   add_executable(editor_layer_check_${layer} ${EDITOR_LAYER_STUB})
   target_link_libraries(editor_layer_check_${layer} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,editor_${layer}>")
 endforeach()
+target_link_libraries(editor_layer_check_color PRIVATE editor_base)
 target_link_libraries(editor_layer_check_ops PRIVATE editor_base)
 target_link_libraries(editor_layer_check_io PRIVATE editor_base)
 target_link_libraries(editor_layer_check_text PRIVATE editor_base)
-target_link_libraries(editor_layer_check_document PRIVATE editor_ops editor_io editor_text)
+target_link_libraries(editor_layer_check_document PRIVATE editor_color editor_ops editor_io editor_text)
 target_link_libraries(editor_layer_check_service PRIVATE editor_document)
 
 set(EDITOR_MODEL_CHECK ${CMAKE_CURRENT_BINARY_DIR}/model_check)
 file(MAKE_DIRECTORY ${EDITOR_MODEL_CHECK}/include/editor)
-foreach(dir base scheduler host model document)
+foreach(dir base scheduler host color model document)
   file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/include/editor/${dir} ${EDITOR_MODEL_CHECK}/include/editor/${dir} SYMBOLIC)
 endforeach()
 file(GLOB EDITOR_MODEL_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/editor/model/*.hpp)
@@ -359,8 +364,8 @@ add_executable(editor_tests
   tests/base/test_handles.cpp
   tests/base/test_scratch.cpp
   tests/base/test_sha256.cpp
-  tests/base/test_color.cpp
-  tests/base/test_proof.cpp
+  tests/color/test_color.cpp
+  tests/color/test_proof.cpp
   tests/document/test_deep.cpp
   tests/operators/test_content_aware.cpp
   tests/operators/test_remove.cpp

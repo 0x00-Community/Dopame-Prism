@@ -2,7 +2,7 @@
 
 #include "editor/operators/perspective_warp.hpp"
 
-#include "editor/operators/color_convert.hpp"
+#include "editor/color/color_convert.hpp"
 
 #include "editor/assets/image_codec.hpp"
 #include "editor/assets/png_codec.hpp"

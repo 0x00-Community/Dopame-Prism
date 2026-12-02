@@ -1,6 +1,6 @@
 #include "harness.hpp"
 
-#include "editor/base/color_profile.hpp"
+#include "editor/color/color_profile.hpp"
 
 #include <cstdlib>
 #include <fstream>

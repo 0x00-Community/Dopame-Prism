@@ -4,9 +4,9 @@
 #include "editor/assets/png_codec.hpp"
 #include "editor/assets/psd_codec.hpp"
 #include "editor/assets/raster_formats.hpp"
-#include "editor/base/color_profile.hpp"
-#include "editor/base/proof_lut.hpp"
 #include "editor/base/sha256.hpp"
+#include "editor/color/color_profile.hpp"
+#include "editor/color/proof_lut.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

@@ -2,7 +2,7 @@
 
 #include "editor/base/blob.hpp"
 #include "editor/base/json_types.hpp"
-#include "editor/base/proof_lut.hpp"
+#include "editor/color/proof_lut.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/read_cache.hpp"
 #include "editor/operators/find_photos.hpp"

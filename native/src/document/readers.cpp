@@ -1,7 +1,7 @@
 #include "editor/document/readers.hpp"
 
 #include "editor/base/color_math.hpp"
-#include "editor/base/color_profile.hpp"
+#include "editor/color/color_profile.hpp"
 #include "editor/operators/find_photos.hpp"
 
 #include "editor/assets/image_codec.hpp"

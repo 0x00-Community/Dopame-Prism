@@ -1,8 +1,8 @@
 #pragma once
 
-#include "editor/base/color_profile.hpp"
 #include "editor/base/geometry.hpp"
 #include "editor/base/tile_store.hpp"
+#include "editor/color/color_profile.hpp"
 
 namespace editor {
 

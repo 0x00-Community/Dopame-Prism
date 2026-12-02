@@ -1,4 +1,4 @@
-#include "editor/base/proof_lut.hpp"
+#include "editor/color/proof_lut.hpp"
 
 #include "editor/base/c_handle.hpp"
 

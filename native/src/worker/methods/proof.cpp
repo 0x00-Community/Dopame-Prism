@@ -1,7 +1,7 @@
 #include "editor/worker/methods.hpp"
 
-#include "editor/base/color_profile.hpp"
-#include "editor/base/proof_lut.hpp"
+#include "editor/color/color_profile.hpp"
+#include "editor/color/proof_lut.hpp"
 #include "editor/document/args.hpp"
 
 #include <chrono>

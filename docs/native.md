@@ -1903,7 +1903,7 @@ GPU：印章着色器累积 m 到描边缓冲 → composite.strokeAt / bake 读 
 
 ### 6.84 CMYK 软校样 LUT（`proof_lut.cpp`、`readers_proof.cpp`，里程碑 378）
 
-- **lcms2**：Little CMS 2.16 原样放在 `native/third_party/lcms2`（MIT，`LICENSE` 在同一目录，NOTICE 有记录），CMake 目标 `editor_lcms2`（C99，`-w`，所以 `-Werror` 不作用于它），只由 `editor_base` 私有链接；头文件只在 `proof_lut.cpp` 里出现，其余代码看不到 lcms 类型。macOS 与 Linux（GCC）都只是普通 C，无额外依赖。矩阵 / TRC 的 RGB 转换（§6.42）仍是我们自己的精确路径，lcms2 只用于校样。
+- **lcms2**：Little CMS 2.16 原样放在 `native/third_party/lcms2`（MIT，`LICENSE` 在同一目录，NOTICE 有记录），CMake 目标 `editor_lcms2`（C99，`-w`，所以 `-Werror` 不作用于它），只由 `editor_color` 私有链接；头文件只在 `proof_lut.cpp` 里出现，其余代码看不到 lcms 类型。macOS 与 Linux（GCC）都只是普通 C，无额外依赖。矩阵 / TRC 的 RGB 转换（§6.42）仍是我们自己的精确路径，lcms2 只用于校样。
 - **链**：`build_proof_lut` 每次调用建一个 lcms 上下文（闹钟码是上下文级的，所以不同请求互不影响），打开文档、校样、显示三个配置文件，用 `cmsCreateExtendedTransform` 建 4 个配置文件的链（意图与 BPC 见 protocol §3.3.1），再建一条带 `cmsFLAGS_GAMUTCHECK` 的同样的链，在 `size³` 个格点（输入 `round(i · 65535 / (size − 1))`，r 变化最快）上各跑一遍。色域标志 = 色域链返回闹钟码 `(0x0101, 0xFEFE, 0x0303)` 而普通链没有返回它。
 - **耗时**（Apple M4，负载 8–24，Generic CMYK）：建普通链 0.6 ms，建色域链 222 ms（lcms 的色域检查要在建链时采样一个往返 ΔE 的 CLUT，这是主要开销），跑 33³ 两条链各约 20 ms；`proof.lut` 17³ 约 330 ms、33³ 约 360 ms、65³ 约 640 ms（加上扫描配置文件目录约 18 ms）。色域标志只取决于链的前两段，所以 `proof.lut` 按（文档配置文件哈希、校样配置文件路径、意图、BPC、边长）把每个格点的闹钟位缓存起来（最近 8 组，进程内，加锁），只换模拟纸色 / 黑墨或显示空间时不再建色域链（回复里 `gamut_cached: true`）。
 - **精度**（`test_proof.cpp`，sRGB 文档与显示，相对比色 + BPC，52³ 个 8 位样本与不优化的 lcms2 直接变换比，8 位显示码值）：Generic CMYK 17³ 最大 15、平均 0.328；33³ 最大 8、平均 0.108（差 > 1 的分量 1198 / 421824）；65³ 最大 5、平均 0.034；感知意图 33³ 最大 9、平均 0.110。大误差都在色域边界附近（裁剪的折点落在格点之间）。色域标志与逐样本检查不一致的比例 33³ 2.4 %、65³ 1.3 %（都在边界上）。合成近似配置 33³ 最大 4、平均 0.098。页面默认 33³。
