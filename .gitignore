@@ -11,6 +11,16 @@ dist/
 out/
 coverage/
 
+# Tool caches and generated build metadata
+__pycache__/
+*.pyc
+.cache/
+compile_commands.json
+CMakeUserPresets.json
+*.profraw
+*.gcda
+*.gcno
+
 # Local scratch, measurement and profiling leftovers
 # (evidence that docs refer to is committed under docs/measurements/)
 .scratch/
