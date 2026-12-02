@@ -121,7 +121,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 
 一次编辑会经过这三个进程。指针移动时页面在 GPU 上画预览，松手时把 op 发给 Worker。Worker 在事务里执行它，写进日志，再用回执返回变了的矩形。页面随后在同一帧里用 Worker 的像素换掉预览，两边的结果由 golden 测试和 `e2e/parity.ts` 核对。
 
-每个进程内部的模块都分层，只许向下依赖。页面从 `ui/` 到 `model/` 共 8 层，`tools/check-layers.ts` 检查每一条 import。Worker 每层编成一个静态库，下层库调用上层时链接检查会让构建失败。编辑器碰到平台的限制时，修改做在运行时仓库里（libacde-next、acdev-next、blitz），不在这里绕过去。全部模块见 [docs/architecture.md](docs/architecture.md)。
+每个进程内部的模块都分层，只许向下依赖。页面从 `ui/` 到 `model/` 共 8 层，`tools/check-layers.ts` 检查每一条 import。Worker 每层编成一个静态库，下层库调用上层时链接检查会让构建失败。编辑器碰到平台的限制时，修改做在运行时仓库里（libacde-next、acdev-next、blitz），不在这里绕过去。进程、模块和主链路逐层的图见 [docs/architecture.md](docs/architecture.md)。
 
 ## 功能
 
@@ -206,7 +206,7 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 
 | 文档 | 内容 |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | 模块总表 |
+| [docs/architecture.md](docs/architecture.md) | 架构：进程、模块与主链路 |
 | [docs/protocol.md](docs/protocol.md) | 页面与 Worker 之间的线协议 |
 | [docs/native.md](docs/native.md) | Worker 内部 |
 | [docs/gpu.md](docs/gpu.md) | WebGPU 显示 |

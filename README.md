@@ -121,7 +121,7 @@ The editor runs as three processes. The page is React 19 and TypeScript inside t
 
 One edit goes through all three. The page draws the preview on the GPU while the pointer moves, and it sends the operation to the worker when the pointer is released. The worker applies it in a transaction, writes it to the journal and returns the changed rectangles in a receipt. The page then replaces its preview with the worker's pixels in a single frame, and golden tests and `e2e/parity.ts` compare the two.
 
-Inside each process the modules form layers that may only depend downwards. The page has eight ranks from `ui/` down to `model/`, and `tools/check-layers.ts` checks every import. The worker builds each layer as its own static library, and a link check fails the build when a lower library calls a higher one. When the editor reaches a limit of the platform, the fix goes into the runtime repositories (libacde-next, acdev-next, blitz) rather than into a workaround here. [docs/architecture.md](docs/architecture.md) lists every module.
+Inside each process the modules form layers that may only depend downwards. The page has eight ranks from `ui/` down to `model/`, and `tools/check-layers.ts` checks every import. The worker builds each layer as its own static library, and a link check fails the build when a lower library calls a higher one. When the editor reaches a limit of the platform, the fix goes into the runtime repositories (libacde-next, acdev-next, blitz) rather than into a workaround here. [docs/architecture.md](docs/architecture.md) draws the processes, their modules and the main flows level by level.
 
 ## Features
 
@@ -206,7 +206,7 @@ The editor runs only in the Dopame runtime and not in a browser, because the pag
 
 | Document | What it covers |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Module map |
+| [docs/architecture.md](docs/architecture.md) | Architecture: processes, modules and the main flows |
 | [docs/protocol.md](docs/protocol.md) | Wire protocol between page and worker |
 | [docs/native.md](docs/native.md) | Worker internals |
 | [docs/gpu.md](docs/gpu.md) | WebGPU display |

@@ -1,6 +1,6 @@
 # 页面架构说明（`apps/editor-ui/src`）
 
-页面这一侧的不变量、数据表示和资源归属。模块总表在 [architecture.md](architecture.md) §2，GPU 内部见 [gpu.md](gpu.md)，用户命令见 [commands.md](commands.md)。文件路径相对 `apps/editor-ui/src`（后端在 `apps/editor-backend`）。
+页面这一侧的不变量、数据表示和资源归属。各层之间的关系见 [architecture.md](architecture.md) §2，GPU 内部见 [gpu.md](gpu.md)，用户命令见 [commands.md](commands.md)。文件路径相对 `apps/editor-ui/src`（后端在 `apps/editor-backend`）。
 
 ## 1. `DocumentSession`（`session/session.ts`）
 
@@ -251,7 +251,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 
 - **`crypto.subtle` 缺失（平台缺口 G12）**：`session/assets.ts` 上传时检测到没有它就打印一行日志，分块不带校验和发送；Worker 仍对整个文件做 SHA-256。
 - **`localStorage`（动作面板）**：动作组存在页面的 `localStorage` 里，是页面上第一个持久化的设置（`state/presets/macroStore.ts` `loadMacros`、`update`）。读的时候存储抛异常或内容读不懂，就退回默认组；写失败时不持久化，本次会话里仍然可用。
-- **运行时的 2D canvas 保留绘制命令**，直到有一次覆盖全部命令的绘制：`render/cpu/display.ts` 整张重画时以整张 `clearRect` 开始，透明棋盘格每个框一次 `drawImage`（而不是每格一次；里程碑 380 以前是一次图案填充，见下）。见 architecture.md 的 `render/cpu/display.ts` 一行。
+- **运行时的 2D canvas 保留绘制命令**，直到有一次覆盖全部命令的绘制：`render/cpu/display.ts` 整张重画时以整张 `clearRect` 开始，透明棋盘格每个框一次 `drawImage`（而不是每格一次；里程碑 380 以前是一次图案填充，见下）。
 - **CPU 显示只画变了的部分**（里程碑 371）。Dopame OS 的合成器（acdes）只重新光栅损坏区；以前 `CpuDisplay.frame()` 每帧整张清空重画，光标动一下整块画布区域都是损坏区。现在 `frame()` 分三种情况：
   - **整张重画**：视图键（画布宽高、缩放、平移、旋转、翻转、DPR）、棋盘格或背景变了；这块画布上一次是别的文档的显示画的（模块里的 `WeakMap` 记每张画布最后由谁画，切换文档标签时生效）；自上次整张以来已经有 `MAX_PARTIAL`（120）次局部重画、或局部重画的面积合计超过画布的 `PARTIAL_SHARE`（1/4）（运行时保留命令，局部重画不会丢掉旧命令；O25 的宿主替身每帧把整张画布的命令都光栅一遍，叠起来的局部重画就是重复光栅的面积，隔一段整张一次让命令表回到一帧的量）；或者损坏矩形合起来超过画布面积的一半。
   - **局部重画**：损坏记在文档坐标里（`#damage`）：瓦片到达（该瓦片的矩形，任何级别）、实时笔迹新增的点（新点的外接框加半径）、改色（整笔）、笔迹覆盖层被撤掉（刷新到了或超时，整笔的外接框）、`endStroke` 时还没画的点。每帧换算成设备像素框（`damage.ts` 的 `boxOf`，经视图旋转取四角外接框，四周加 2 px），`mergeBoxes` 合并相交或合并后不更大的框，多于 8 个就合成一个。每个框：裁剪到框，画背景、棋盘格（只画框与文档的交）、与框相交的瓦片、与框相交的笔迹点。

@@ -1,109 +1,551 @@
-# 编辑器代码结构（给开发者）
+# 编辑器架构
 
-> 给人看的整体架构（进程、分层、一次编辑怎么走、谁释放什么）在工作区 `docs/architecture/编辑器架构.md`；本文是开发者用的模块表与平台关系。里程碑流水账（历史）移到 [milestones.md](milestones.md)。页面细节见 [page.md](page.md)、[gpu.md](gpu.md)、[commands.md](commands.md)；Worker 见 [native.md](native.md)；协议见 [protocol.md](protocol.md)。
+本文从上往下讲 Dopame Prism 编辑器的结构。第 1 节是整个系统：三个进程、它们之间的通道，以及每条通道上传递什么。第 2 到 4 节各讲一个进程，先给出进程里的主要模块和它们之间的依赖，再把结构复杂的模块放大一层。第 5 节用三条主链路把这些模块串起来，第 6 节是按问题查目录的索引，第 7 节列出结构上还没解决的问题。
 
-对应 ARCH-EDIT-001 的模式 A（页面 + App Backend + C++17 原生 Worker）。规格在本仓库的 `SPEC/`，平台事实只引用 PLATFORM-BASELINE；平台本身的修改在 `../os/`，说明在 `../docs/os/`。
+图里的模块和边都取自代码。页面的边来自 import 关系（统计方法与 `tools/check-layers.ts` 相同），Worker 的边来自 `native/CMakeLists.txt` 的库链接和 `#include`。图只画主要的边，所以图里没有的边不一定不存在，但图里画出的边都存在。
 
-## 1. 进程与数据流
+各模块内部的约定写在专门的文档里：页面的会话、状态和资源归属见 [page.md](page.md)，GPU 显示见 [gpu.md](gpu.md)，Worker 见 [native.md](native.md)，线协议见 [protocol.md](protocol.md)，每个用户命令与 Photoshop 的对照见 [commands.md](commands.md)，每个里程碑做了什么、怎样验证见 [milestones.md](milestones.md)。本文不重复这些细节。
 
+## 1. 系统
+
+编辑器由三个进程组成。页面负责界面和即时预览，App Backend 负责转发请求和看护 Worker，C++ Worker 持有文档并完成所有像素运算。文档的唯一真值在 Worker 里：页面在 GPU 上画出的笔迹、滤镜和调整只是预览，提交之后都换成 Worker 算出的像素，两者逐像素的差不超过 1。
+
+```mermaid
+flowchart LR
+  subgraph host["Dopame 运行时"]
+    page["页面 isolate<br/>React、WebGPU"]
+    fwd["同源请求转发"]
+  end
+  gpu[("GPU")]
+  store[("页面存储<br/>首选项、预设")]
+  user[("用户文件")]
+  subgraph be["App Backend 进程"]
+    server["HTTP 路由"]
+    sup["Worker 看护"]
+  end
+  subgraph wk["editor-worker 进程"]
+    svc["请求分派"]
+    kernel["文档内核"]
+  end
+  data[("应用数据目录<br/>journal/、assets/")]
+  page -- "fetch /rpc" --> fwd
+  fwd -- "unix socket" --> server
+  server --> sup
+  sup -- "DPF1 帧，stdio" --> svc
+  svc --> kernel
+  kernel -- "日志、资产块" --> data
+  page -- "WebGPU" --> gpu
+  page -- "localStorage" --> store
+  page -- "文件选择器" --> user
 ```
-┌──────────────────────── Dopame 应用进程（acdev 宿主窗口 / acdes 会话）────────────────────────┐
-│ 页面 isolate (V8)                                                                              │
-│  React UI (S7)  ── actions.ts ──►  DocumentSession (session.ts) ──► rpc.ts ──fetch('/rpc')──┐ │
-│      │                                  │  ▲ receipt: affected rects                         │ │
-│      │ pointer/keys                     ▼  │                                                  │ │
-│  Viewport.tsx ─ DabPath ─► DocGpu (render/gpu/engine.ts) ── WGSL: stamp / composite / bake / display │ │
-│                  (每帧反馈全在 GPU，不出进程：ADR-004)                                         │ │
-└──────────────────────────────────────────────────────────────────────────────────────────────┼─┘
-                       运行时转发：同源非资源路径 → 应用的 unix socket（有拷贝，PC-IPC-01）       │
-┌─────────────────────────── App Backend（Bun，Node 也可）S1/S6 ──────────────────────────────▼─┐
-│ server.ts: /rpc 帧代理、/health、/agent/*（入口保留，返回 501）                                  │
-│ worker.ts: WorkerSupervisor（定位 public/bin/<os>-<arch>/editor-worker、拉起、握手、FIFO、     │
-│            崩溃后重启：每分钟最多 3 次）   frames.ts: DPF1 帧编解码                             │
-└───────────────────────────── stdin/stdout（私有管道，DPF1 帧）──────────────────────────────────┘
-┌─────────────────────────── editor-worker（C++17）S2–S5 ─────────────────────────────────────────┐
-│ document/  DocumentGraph、稳定 ID、revision、事务（原子、幂等、expected_revision）、undo/redo    │
-│ operators/ 笔刷/橡皮、混合、填充/油漆桶、渐变、缩放/变换、选区、调整、蒙版、移动像素（CPU 参考）│
-│ assets/    256² 稀疏瓦片存储（写时复制，供 undo）、PNG 编解码、SHA-256、journal                  │
-│ scheduler/ 线程池（按瓦片并行）      host/ 帧 I/O      worker/ 主循环与分发                       │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
-```
 
-规范性的线协议见 [protocol.md](protocol.md)，Worker 内部见 [native.md](native.md)。
+页面运行在 Dopame 运行时的一个 V8 isolate 里，用 TypeScript 和 React 写成，源码在 `apps/editor-ui/src`。它发出的 `fetch('/rpc')` 是同源的非资源请求，运行时把它转发到应用 Backend 监听的 unix socket 上。Backend 是一个 Bun 进程（源码在 `apps/editor-backend`），由运行时的启动器拉起。它在第一次收到请求时启动 Worker，把请求封成 DPF1 帧写进 Worker 的标准输入，再从标准输出读回回执。
 
-## 2. 页面模块（`apps/editor-ui/src`）
+Worker 是 C++17 写的 `editor-worker`，源码在 `native/`。它启动时拿到运行时给应用的数据目录（`--data-dir`），每个打开的文档在其中的 journal 目录下有一份日志，上传中的文件和待取回的导出结果放在 assets 目录下。Worker 崩溃以后，Backend 会重新启动它，新进程从日志里恢复文档（§5.3）。只改页面代码而重载页面时，运行时保留 Backend 和 Worker，所以打开的文档还在。
 
-| 文件 | 层 | 职责 | 依据 |
+每条通道上传递的东西是固定的，下表按通道列出。
+
+| 通道 | 两端 | 传递的内容 | 实现位置 |
 |---|---|---|---|
-| `platform/rpc.ts` | S1 客户端 | HTTP 帧体（`u32 json_len · json · bin`）、请求 ID、trace ID、耗时拆分（总耗时 / Backend / Worker） | SPEC-06 M2、SPEC-12 M1 |
-| `session/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、undo/redo、选区 mask 的 CPU 副本（点在选区内的判断）；回执应用（先取齐受影响区域和选区 mask，再在同一个同步块里上传 GPU，不出现半应用的帧）在 `session/receipt.ts`，历史在 `session/history.ts`，缩略图在 `session/thumbs.ts`，通道视图在 `session/channels.ts`，CPU↔GPU golden 校验在 `session/verify.ts`（[page.md](page.md) §1） | SPEC-02、SPEC-05 M3 |
-| `actions/*`（`actions/index.ts` 统一导出） | S6 | 所有用户命令（菜单、快捷键、面板共用），按功能分在十个子目录里（`actions/core/`、`actions/document/`、`actions/export/`、`actions/layers/`、`actions/select/`、`actions/paint/`、`actions/image/`、`actions/filters/`、`actions/transform/`、`actions/automate/`，见 [page.md](page.md) §24），常用的模块有：`documents`（新建 / 关闭；显示工厂注入点 `setDisplayFactory` 在 `session/displayFactory.ts`）、`files`、`layers`、`selection`、`masks`、`paths`、`text`、`shapes`、`fill`、`image`、`adjust`、`filters`、`transform`、`paint`、`brush`、`clipboard`、`history`、`view`、`color`、`profiles`、`debug`，公共部分在 `internal`、`guard`。`guardLayer`：隐藏 / 文字 / 蒙版目标的拒绝提示集中在这里；`commitLocal`：先在本地 bake，再提交并做 golden，出错时提示并重读图层；`commitStroke`：画布只负责逐帧的笔迹，提交在这里 | — |
-| `model/ops.ts` | S6 | 编辑 op 的类型：`OpArgs`（op 名 → 参数形状，按 protocol §4）、`op(name, target, args)`、`OP_NAMES`（`Record<OpName, true>`，漏掉任何 op 都编译不过） | protocol §4 |
-| `model/filterArgs.ts` | S6 | 滤镜设置（`FilterPreview`）→ `filter.apply` 参数的映射表：按全部滤镜种类列出，漏一种就编译不过（原先是 `applyFilter` 里落空到高斯模糊的长条件表达式） | protocol §5.11 |
-| `model/colorProfile.ts` | S6 | 快照里 `color.profile` 的类型、内置配置文件列表、ICC 曲线求值（与 Worker 相同的公式）、显示管线 `ColorXf` uniform 的打包、标题标记（`*` / `#`） | SPEC-04、protocol §3.3 |
-| `model/proofLut.ts` | S6 | CMYK 软校样：校样设置类型、Worker LUT 的解码、四面体采样（GPU `proofLut` 与 CPU 显示的参考）、色域警告 | protocol §3.3.1、gpu.md §3 |
-| `model/display.ts` | S7 | `DisplayBackend`：会话、动作、画布用到的显示接口（约 30 个方法），以及 `DisplayFactory`、`PageLoader`、`ViewState` 等共用类型。`DocGpu` 和 `CpuDisplay` 都实现它 | SPEC-05 M4 |
-| `render/cpu/display.ts` | S7 | `CpuDisplay`：没有 WebGPU（或 `?cpu`）时使用。只画变了的部分（里程碑 371，[page.md](page.md) §8）：视图、画布尺寸、棋盘格或背景变了时整张重画（先整张 `clearRect`：运行时的 2D canvas 保留命令，铺满的 `fillRect` 不会丢掉旧命令，见工作区 `docs/os/canvas-put-image-bitmap.md`）；瓦片到达、笔迹增长、笔迹覆盖层撤掉时只在这些矩形里（裁剪后）重画背景、棋盘格、瓦片和笔迹；什么都没变的帧不画。光标、蚂蚁线、直线参考线画在单独的 `viewport-marks` 画布上，光标移动不碰主画布。透明棋盘格是一张画布大小的位图，每个框 1:1 `drawImage` 一次（原来每格一次 `fillRect`，4K 文档每帧几千条命令；里程碑 380 以前是图案填充，两个运行时上都画成黑色），只画在不全不透明的瓦片下。不旋转时整张重画没有裁剪：块整张画，背景最后画在文档四周（里程碑 380，[page.md](page.md) §8）。每块是 Worker `composite.read` 按显示级别算好的 256² 合成，像素留在 JS 的 `ImageData` 里；按可见范围请求（4 路并发），用 `putImageData` 拼进几张轴对齐的块画布（瓦片平面，`plane.ts` 切块，块向右、向下多存 4 像素重叠，里程碑 373 / 380，[gpu.md](gpu.md) §7.1），主画布每帧按视图变换把这几块各画一次，旋转视图里没有瓦片缝；放大时用最近邻（锐利取样时瓦片先用 `upscale.ts` 在 JS 里按 k 倍放大再拼）；缺块时退到更粗级别的块；失效按矩形和代次计算（请求进行中失效的块，到达后仍然标为过期）；笔迹在提交回执刷新前画成覆盖层；蚂蚁线由选区 mask 预先生成边缘图（最长边 ≤ 2048）；最多缓存 512 块 | SPEC-05 M4 |
-| `model/layerTree.ts` | S6 | 图层组在页面上的树运算：`treeRows`（面板行：自顶向下、深度、跳过收起的组）、`planDrop`（拖放落点 → `layer.move` 的 `{parent, index}`）、`pixelSubtree`（移动组时一起偏移的图层）、`displayProgram`（与 Worker `composite_program` 相同规则的 begin / layer / end 显示程序） | protocol §3、§6 |
-| `ui/overlays/selection.tsx`（形状草稿） | S7 | 除了选区轮廓，也画形状工具拖动中的预览（按填充色、圆角、椭圆） | — |
-| `model/styles.ts` | S6 | 图层样式的默认值（与 Photoshop 相同）、对话框的页、`styleOf` / `hasEffects` | protocol §5.12 |
-| `model/adjustments.ts` | S6 | 调整的两种形式互转（线上是扁平的 `{kind, ...params, lut?, points?}`，页面是 `{kind, params, lut, points}`）、名字、新调整图层的默认值、菜单里的种类顺序 | protocol §5.7 |
-| `session/protocol.ts` | S6 | 启动时用 `capabilities.list` 核对页面的 op 名与 `BLEND_INDEX` 的顺序，不一致时 `console.warn` | — |
-| `state/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`）；字段和初值按用途分在 `state/slices/`（[page.md](page.md) §4） | — |
-| `platform/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
-| `session/assets.ts` | S1 客户端 | 分块数据通道（protocol §3.1）：`uploadFile` 把 File 按 8 MiB 切片、3 路并行、每块 `crypto.subtle` SHA-256、可重试错误重发、块摘要清单提交；`downloadAsset` 按 8 MiB 顺序取回（预取一块）写进保存流 | SPEC-07 |
-| `render/gpu/atlas.ts` | S5-GPU | `PageAtlas`：每个图集两个页池（0 级；1–4 级用 rgba8，GPU 可写），2048² 纸、每页 256²；一张页表按“槽 × 级别 × 瓦片”排，条目 = 空（透明 / 蒙版 255）/ 缺（在 Worker 里，不在显存）/ 页号；每页记最近使用的帧号；页池从 0 张纸开始，长纸要向所有文档共用的预算（`render/gpu/budget.ts` `GpuMemory`，默认内存的 25 %，`?budget=MiB` 测试用）申请，后台文档在当前文档需要时按 LRU 淘汰并压缩纹理（gpu.md §2.1），本帧用过的与钉住的页不淘汰 | SPEC-03 M4、ARCH §6.4 |
-| `render/gpu/device.ts`、`render/gpu/engine.ts`、`render/gpu/pageStreamer.ts`、`render/gpu/strokeBuffer.ts`、`render/gpu/readback.ts` | S5-GPU | `device.ts`：WebGPU 设备与能力（`GpuEngine`）；`pageStreamer.ts`：页的按需加载与驻留（`PageStreamer`）；`strokeBuffer.ts`：每笔的 GPU 状态（`StrokeBuffer`）；`readback.ts`：回读（`mapRead` 保证释放暂存缓冲）；`engine.ts`：每个文档的 GPU 状态（`DocGpu`，拥有上述部件和 `stroke.ts`、`prefixPass.ts`、`colorPipeline.ts`、`verify.ts`、`timers.ts` 里的部件，见 gpu.md §1.1，`destroy()` 幂等、释放全部 GPU 对象）：分级分页的图层 / 蒙版、分页的笔迹 mask（每笔重置）、按选区边界大小的选区纹理、**只覆盖可见区域、按显示级别 L 合成的纹理**（L = ⌊log₂(1/(zoom·dpr))⌋ ≤ 4，直接读 L 级页，缺页退到更粗的级别）；每帧：按可见区域请求缺的瓦片（经会话的加载器读 Worker，6 路并发，离视图中心近的先取，离开视图的排队请求不取）；上传 / bake 后 GPU 从 0 级降采样到 1–4 级；笔迹先把经过的 0 级瓦片取回并钉住，`endStroke` 等到齐再 bake；滤镜预览（`FILTER` 三段、覆盖纹理）；`?probe=x,y`（测试用）每帧把合成纹理在文档坐标 (x, y) 处的像素读回并打印 `[probe]`，用来检查提交交接时是否闪回 | ADR-001、SPEC-05 M6、SPEC-03 M4 |
-| `render/gpu/layout.ts` | S5-GPU | uniform 结构的唯一定义：`UniformLayout` 按 WGSL 对齐规则算偏移，生成 WGSL `struct` 文本，并给 JS 一个按字段名写入的 writer（合成 `Params`、滤镜 `Filt` / `Pass`）；`ADJUST_CODES` 与生成的 WGSL 常量 `ADJ_*` | — |
-| `render/gpu/filter.ts` | S5-GPU | 滤镜预览 `FilterPass`：计划（`filterPlan`：级别、taps、精确核或三次盒式）、管线、中间纹理缓存、覆盖纹理；`DocGpu` 只传入页图集、级别表与槽位 | protocol §5.11 |
-| `render/gpu/shaders/*`（`render/gpu/shaders.ts` 统一导出） | S4-GPU | WGSL，每个程序一个模块：`PAGES`（页表查找：`cellXY`、`sheetOf`、`tileIndex`）、`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
-| `paint/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
-| `ui/dialogs/layer/layerStyle.tsx` | S7 | Layer Style 对话框：效果列表 + 每种效果的设置，防抖后 `amend` 提交预览，Cancel 撤销 | — |
-| `actions/automate/macros.ts`、`ui/panels/actions.tsx` | S6 / S7 | Actions 面板（History 的第二个标签，对齐 Photoshop）：组 → 动作 → 步骤，勾选列开关步骤，展开步骤看参数；底栏 停止 / 录制 / 播放 / 新组 / 新动作 / 删除。**录制**：可录的命令（滤镜、图像调整、自动调整、新调整图层、图像大小、画布大小、旋转、修整、裁切到选区、填充、图层新建 / 复制 / 删除 / 合并 / 拼合、全选 / 取消选择 / 反选 / 羽化）在 `actions/index.ts` 里检查通过、提交之前调 `recordStep(标签, 命令)`，被拒绝的命令不留步骤；滤镜的预览框和画布尺寸不录，播放时重算。**播放**：用同样的函数逐条执行（关掉录制），每步之后等 `DocumentSession.idle()`（提交队列清空）；一步没让文档版本变化就停下并提示“命令当前不可用”。动作组存在页面的 `localStorage`（页面第一个持久的设置；读写出错时退回默认组），默认组是 Sepia Toning (layer) 和 Quick Enhance | — |
-| `ui/widgets/widgets.tsx` | S7 | 通用控件。`Slider`：4px 细轨道 + 圆形滑块 + 可输入的数字框 + 单位（单位从 `format` 的结果拆出）；数字框 Enter / 失焦提交、Esc 还原、↑↓ 步进（Shift ×10）。`Field`：标签 + 控件一行 | — |
-| 对话框与面板布局（`styles/app.css`、`ui/dialogs/*`，`ui/dialogs/index.tsx` 统一导出；`ui/panels/*`；`ui/app/menus.ts` 与 `ui/app/menus/`、`ui/app/toolDefs.ts`、`ui/options/*`） | S7 | 按 Photoshop 排：标题下左边是内容（120px 右对齐的标签列，滑块统一 300px，复选框和说明对齐到控件列），右边是按钮列（OK、Cancel，Preview 在按钮下）。`useCancel`：Esc 执行对话框自己的 Cancel——Layer Style、Fade 用历史步骤做预览，Esc 必须撤掉那一步。右侧面板栏只有 Properties 收缩（`flex-shrink: 1`；小于 1 时只分到那个比例的溢出），太高时内部滚动，History 至少留两行 | — |
-| `ui/viewport/viewport.tsx`、`ui/viewport/*` | S7 | 画布组件：`Viewport.tsx` 只持有 ref、事件接线和 JSX；`ui/viewport/input.ts`（手势类型、光标、坐标换算）、`ui/viewport/renderLoop.ts`（`useRenderLoop`：出帧、蚂蚁线定时器、卸载清理）、`ui/viewport/gestures/*`（按工具分组的手势：`navigate`、`sample`、`paths`、`shapes`、`select`、`text`、`crop`、`region`、`fill`、`move`、`paint`，由 `ui/viewport/gestures/index.ts` 的 `begin` 分派）、`ZoomField` / `PerfReadout` / `StartScreen` | — |
-| `ui/widgets/adjustControls.tsx` | S7 | 每种调整的控件（色阶输入框 + 直方图、曲线图、滑块），`onChange` 预览、`onCommit` 结束一次操作；Image ▸ Adjustments 对话框（`AdjustDialog`）和调整图层的 Properties 共用 | — |
-| `ui/*/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、对话框；`SelectionOverlay` 画选区拖动中的形状（2D canvas 虚线），`TransformOverlay` 画变换框 | — |
+| `/rpc` | 页面 → Backend | 一个请求帧：长度前缀、JSON 信封、可选的二进制块 | `apps/editor-ui/src/platform/rpc.ts` |
+| DPF1 帧 | Backend → Worker | 同一个请求帧，按到达顺序写进标准输入 | `apps/editor-backend/frames.ts` |
+| 回执 | Worker → 页面 | 结果 JSON、受影响的图层与矩形、可选的像素块 | `native/src/worker/service.cpp` |
+| WebGPU | 页面 → GPU | 按 256² 分页的图层纹理、每帧的合成与显示命令 | `apps/editor-ui/src/render/gpu/` |
+| 日志 | Worker → 数据目录 | 每个文档一份 WAL 和一份按内容寻址的瓦片包 | `native/src/assets/store/journal.cpp` |
+| 页面存储 | 页面 → 运行时存储 | 首选项、快捷键、预设、动作组 | `apps/editor-ui/src/platform/storage.ts` |
+| 文件选择器 | 页面 ⇄ 用户文件 | 用户选中的文件或文件夹句柄 | `apps/editor-ui/src/platform/fileAccess.ts` |
 
-### 一笔画的完整路径
+页面拿到的文件句柄不会交给 Worker。Worker 需要文件内容时，页面先把内容分块上传到 Worker 的资产库（§5.2）。帧格式、方法表和错误码见 [protocol.md](protocol.md) §1–3。
 
+## 2. 页面
+
+页面的代码按层分在八个顶层目录里。每一层只能导入同层或更低层的模块，同一层的两个兄弟目录也不能互相导入。`tools/check-layers.ts` 在每次 `bun run check` 时检查这条规则，同时检查运行时导入不成环。
+
+```mermaid
+flowchart TB
+  main["main.tsx<br/>入口"] --> ui
+  ui["ui/<br/>React 组件"]
+  actions["actions/<br/>用户命令"]
+  state["state/<br/>应用状态"]
+  subgraph L3[" "]
+    render["render/<br/>显示后端"]
+    session["session/<br/>文档会话"]
+  end
+  paint["paint/<br/>笔画数学"]
+  subgraph L1[" "]
+    platform["platform/<br/>运行时服务"]
+    formats["formats/<br/>文件编码"]
+  end
+  model["model/<br/>数据与数学"]
+  ui -- "只经 index.ts" --> actions
+  ui -- "订阅" --> state
+  ui -. "ui/app 注入工厂" .-> render
+  actions --> state
+  actions --> session
+  state -. "只有类型" .-> session
+  session -- "rpc" --> platform
+  render --> paint
+  session -- "调用 DisplayBackend" --> model
+  render -- "实现 DisplayBackend" --> model
+  paint --> model
+  platform --> model
+  formats --> model
 ```
-pointerdown ─► DocGpu.beginStroke(style)
-pointermove ─► getCoalescedEvents() ─► DabPath.add() ─► DocGpu.addDabs()        （只记录，不提交）
-rAF         ─► DocGpu.frame(): STAMP（本帧全部印点一次派发）→ COMPOSITE（脏矩形）→ DISPLAY
-pointerup   ─► DocGpu.endStroke(): 复制图层区域 → BAKE（写回图层并清 mask）
-            ─► session.commit('stroke.apply', 同一份印点) ─► Backend ─► Worker（CPU 参考实现写入权威像素）
-receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结果；HUD 打开时先回读 GPU 比对（golden Δ）
+
+图里从上到下依次是第 7 层到第 0 层，框在一起的两个目录是同一层的兄弟。所有层都会导入 `model/`，`platform/` 也被大多数层用到，图里只画了几条有代表性的边。
+
+最关键的一条边是会话和显示之间的那条：`session/` 和 `render/` 是兄弟，互相不导入。会话只认识 `model/display.ts` 里的 `DisplayBackend` 接口，GPU 显示 `DocGpu` 和 CPU 显示 `CpuDisplay` 都实现这个接口。具体用哪一个在启动时决定：有 WebGPU 时，`ui/app/gpuDevice.ts` 通过 `setDisplayFactory` 注册新建 `DocGpu` 的工厂；没有时，`ui/app/app.tsx` 注册 `CpuDisplay` 的工厂。会话新建显示后端时只调用这个工厂，所以整个页面里只有 `ui/app/` 知道显示的实现。
+
+界面和命令之间也有两条额外的规则。`ui/` 只能从 `actions/index.ts` 导入命令，不能导入具体的命令模块。`ui/` 对 `render/` 和 `session/` 只能导入类型，例外记在 `tools/check-layers.ts` 的 `UI_VALUE_IMPORTS` 里，这张表只许缩小。
+
+| 层 | 目录 | 负责 | 文件数 |
+|---:|---|---|---:|
+| 7 | `main.tsx` | 挂载应用 | 1 |
+| 6 | `ui/` | 菜单、工具栏、画布、面板、对话框、选项栏 | 210 |
+| 5 | `actions/` | 所有用户命令，菜单、快捷键、面板和动作回放共用 | 69 |
+| 4 | `state/` | 应用状态 store、预设、对话框记忆 | 21 |
+| 3 | `session/` | 一个打开的文档与 Worker 之间的往来 | 13 |
+| 3 | `render/` | 把文档画到画布上，GPU 和 CPU 两种实现 | 35 |
+| 2 | `paint/` | 指针样本到印点、对称、双重画笔、文字栅格化 | 8 |
+| 1 | `platform/` | RPC、文件选择与写入、存储、性能计数 | 12 |
+| 1 | `formats/` | 不依赖文档的编码：PDF、ABR、字节拼接、文件名 | 4 |
+| 0 | `model/` | 文档类型、op 表、颜色、几何、显示接口 | 44 |
+
+文件数不含单元测试。
+
+### 2.1 界面（`ui/`）
+
+`ui/` 按角色分成八个子目录。它们共同依赖 `actions/index.ts` 和 `state/`，彼此之间的依赖从外壳向下走：外壳组装画布、面板、对话框和选项栏，这些部分再使用共用的控件和钩子。
+
+```mermaid
+flowchart TB
+  subgraph UI["ui/"]
+    app["app/<br/>外壳、菜单、快捷键"]
+    viewport["viewport/<br/>画布、手势"]
+    overlays["overlays/<br/>画布叠加层"]
+    panels["panels/<br/>图层、历史等面板"]
+    dialogs["dialogs/<br/>对话框"]
+    options["options/<br/>选项栏"]
+    widgets["widgets/<br/>共用控件"]
+    hooks["hooks/<br/>共用钩子"]
+  end
+  app --> viewport
+  app --> panels
+  app --> dialogs
+  app --> options
+  viewport --> overlays
+  dialogs --> widgets
+  dialogs --> hooks
+  panels --> widgets
+  options --> widgets
+  overlays --> hooks
+  UI --> idx["actions/index.ts"]
+  UI --> st["state/"]
 ```
 
-页面上的 GPU 结果只是预览；文档的唯一真相在 Worker（ARCH ADR-001）。同一图层上还有更新的本地笔迹未确认时，旧回执不覆盖该图层（`session/receipt.ts` 的 `#local` 计数），避免闪回。
+`ui/app/` 是外壳：`ui/app/app.tsx` 负责启动和组装，`ui/app/menus.ts` 与 `ui/app/menus/` 是菜单树，菜单树同时是命令表，快捷键分派和右键菜单都从这里查命令（[page.md](page.md) §23.3）。`ui/viewport/` 持有画布元素，按当前工具把指针事件分派给 `ui/viewport/gestures/` 里的手势，手势在拖动时直接调用会话的显示后端画预览，松开时调用命令提交。`ui/overlays/` 是画在画布上方的 2D 叠加层，例如选区草稿、变换框和网格。对话框都在 `ui/dialogs/registry.tsx` 里登记，它把对话框 ID 映射到组件。
 
-## 3. 与平台缺口的关系
+### 2.2 命令（`actions/`）
 
-| 现象 | 平台条目 | 处理 | 状态 |
-|---|---|---|---|
-| 笔刷的指针采样每帧只有一个、`getCoalescedEvents()` 为空壳、排队的 move 被覆盖 | G4、G33 / PC-INP-01 | 在 `../os/` 修复（`../docs/os/input-pointer-cursor.md`）；编辑器按标准读 `getCoalescedEvents()` | ✅ 宿主已修，已在上游 main（O1）；数位板压感仍缺 |
-| CSS `cursor` 被忽略，画笔轮廓下仍有系统箭头 | G22 / PC-INP-04 | 同上；编辑器写 `cursor: none` 并由 `DISPLAY` 着色器画轮廓 | ✅ 宿主已修，已在上游 main（O2）；会话侧待 acdes |
-| 空闲进程的 GPU 内存（vello 每个渲染器 165 MiB） | G35 / PC-PRC-04 | 运行时空闲 2 秒后释放（`../docs/os/gpu-memory-footprint.md`）；编辑器只在尺寸变化时重画 | ✅ 空闲 footprint 728–734 → 317–321 MB |
-| 笔刷输入到上屏延迟（rAF 不跟 vsync，合成队列多排一帧） | G25 / PC-PRC-07 | macOS 宿主改为跟 `CVDisplayLink` 出帧、2 个 drawable（`../docs/os/input-latency.md`）；编辑器在新运行时回归：画笔 GPU/CPU 对比最大差 1，渐变、自由变换截图核对 | ✅ 宿主已修，已在上游 main（O5）：最新输入 → 上屏 p50 61.3 → 44.5 ms；剩下约 32 ms 是 WindowServer 固有 |
-| 原生 Worker 放进 `public/` 后 `acdev dev` 无限重建 | G34 | 修 acdev 的监听（`../docs/os/dev-watch-clone-loop.md`） | ✅ |
-| 页面 ⇄ Backend 的瓦片通道 | PC-IPC-01、G2 | 剖析（`../docs/os/ipc-tile-path-profile.md`）：没有单点 OS 缺陷；改进在编辑器侧（视口读取、复用缓冲） | 分析完成，未改 |
-| 没有 `<input type=color>` | G27 | Color 面板用 2D canvas 自绘 HSB | ✅ |
-| 分块导入：没有 `crypto.subtle`；按需读的大 File 切片不能作请求体 | G12 / 新（里程碑 8） | 在 `../os/` 修复 O10、O11（`../docs/os/web-crypto-blob-body.md`）；编辑器按标准用 `crypto.subtle.digest`，缺失时记一次日志并不带块校验（Worker 仍算整文件哈希） | ✅ 宿主已修（libacde 合并请求 #2）：8 MiB SHA-256 3.5–4.2 ms |
-| 大文档：macOS malloc 不归还释放的瓦片与大块 | 与 O8 同一根因（在 Worker 进程里） | 编辑器 Worker 改用 `mmap` 页面块（`native.md` §6.18），不是 OS 改动 | ✅ 8K 打开并导出后关文档：1105 → 73 MB |
-| ~~模态遮罩没盖住菜单栏和面板~~ | — | **误报，已撤回**：当时凭肉眼看暗色截图下的结论；对同一张截图取样，菜单栏 31→17、选项栏 50→27、面板 43→24，全部按 ×0.55 变暗（`../docs/os/retracted/stacking-fixed-overlay.md`） | 不是缺陷 |
+命令按功能分在十个子目录里，界面通过 `actions/index.ts` 调用它们。所有子目录都依赖 `actions/core/`，它放着命令共用的基础。
 
-## 4. 当前已知不足（2026-11-23）
+```mermaid
+flowchart TB
+  ui["ui/"] --> idx["actions/index.ts"]
+  idx --> groups["功能子目录<br/>document/、layers/、select/、paint/<br/>image/、filters/、transform/、export/"]
+  idx --> automate["automate/<br/>动作播放、批处理"]
+  automate -- "直接引用" --> groups
+  subgraph core["actions/core/"]
+    internal["internal.ts<br/>commitLocal、guarded"]
+    guard["guard.ts<br/>前提检查、commitStroke"]
+    view["view.ts<br/>adopt"]
+    modal["modal.ts<br/>模态注册表"]
+    active["activeDocument.ts<br/>切换活动文档"]
+  end
+  groups --> internal
+  groups --> guard
+  groups --> view
+  modal -- "提交、取消" --> groups
+  view --> active
+  modal -. "onDocumentSwitch" .-> active
+  internal --> session["session/"]
+  active --> state["state/"]
+```
 
-- **CPU 显示**没有实时预览：调整、滤镜、变换、移动的拖动过程看不到效果，确定后由 Worker 结果刷新；笔刷预览是平涂圆。
-- **选区与通道**：没有 Select and Mask；色彩范围没有本地化颜色簇和按色相选择；魔棒没有抗锯齿；（新建 / 复制通道和在 Alpha 通道上绘画已在 M199 补上。）
-- **移动与变换**丢弃画布外像素（Photoshop 会保留）；选区自由变换时图层蒙版不跟着变；蒙版取消链接已在 M200 补上。
-- **参考线**不进历史、不存 PSD；没有智能参考线。
-- **钢笔与形状**：没有自由钢笔、橡皮筋模式、自定形状；形状图层只有矩形 / 圆角矩形 / 椭圆，不能旋转，PSD 里存成像素。
-- **颜色深度**：只有 8 位 sRGB；PSD 的 16 位通道转成 8 位；嵌入的智能对象作为智能对象打开和保存（native §6.74），外链、带智能滤镜或变形的仍按像素导入。
-- **动作**还不能录画笔（变换、调整图层修改、图层样式已在 M201 补上）。
-- **结构**：`session/session.ts` 在 M403 拆出历史、缩略图、通道视图、回执和校验五个部件后仍有 778 行，提交队列和显示程序还在里面。快捷键已在 M198 合成一张命令表（菜单项的 `keys`）。
-- **文档语言**：`protocol.md` 是英文，其余中文。
-- 只在 macOS 宿主上运行过；Linux、Dopame OS 会话、Windows 都没跑。
+一个命令通常分三步。它先用 `guard.ts` 检查前提，比如有没有文档、当前图层是否锁定。检查不通过时，它在状态栏说明原因并返回。检查通过以后，它把要做的编辑写成一组 op，交给会话提交。需要先在本地画出结果的命令走 `internal.ts` 的 `commitLocal`，它先在 GPU 上 bake，再提交，回执到了以后核对两边的像素。
 
+`actions/automate/macros.ts` 是动作播放器，它要调用几十个命令，所以直接从各个子目录导入，而不经过 `actions/index.ts`。如果经过 `index.ts`，`index.ts`、`batch.ts` 和 `macros.ts` 会互相导入成环。
+
+模态编辑和活动文档是 `actions/core/` 里的两个枢纽。模态编辑是还没提交的草稿，比如自由变换、变形、裁剪框和文字编辑，每一种在 `modal.ts` 里登记一次提交和取消命令。Enter、Esc、撤销、手势分派和选项栏都按这张表找当前的草稿。`setActiveDocument` 是改活动文档的唯一入口，活动文档真的变了时，它先取消所有草稿。
+
+取消草稿的函数在 `modal.ts` 里，但 `activeDocument.ts` 并不导入它，而是由 `modal.ts` 在加载时通过 `onDocumentSwitch` 登记过去。原因是 `modal.ts` 导入了选区、裁剪等命令模块，这些模块又经 `view.ts` 用到 `activeDocument.ts`。如果 `activeDocument.ts` 反过来导入 `modal.ts`，就会成环。两张表的内容见 [page.md](page.md) §23。
+
+### 2.3 会话（`session/`）
+
+一个 `DocumentSession` 对应 Worker 里的一个文档，再加上一个显示后端。它把命令交来的 op 排成串行的提交队列，收到回执后更新快照和显示。会话由一个主类和五个部件组成，部件各自持有自己的状态，主类把公开方法转给它们。
+
+```mermaid
+flowchart TB
+  actions["actions/"] --> S
+  subgraph S["DocumentSession（session.ts）"]
+    queue["提交队列"]
+    program["显示程序"]
+  end
+  S --> history["SessionHistory<br/>历史与存盘点"]
+  S --> thumbs["SessionThumbs<br/>缩略图"]
+  S --> channels["ChannelView<br/>通道与快速蒙版"]
+  S --> receipt["ReceiptApplier<br/>应用回执"]
+  receipt --> verify["verify.ts<br/>golden 对照"]
+  receipt --> thumbs
+  queue --> tx["transaction.ts<br/>构造事务"]
+  tx --> rpc["platform/rpc.ts"]
+  history --> rpc
+  receipt --> rpc
+  receipt -- "上传像素" --> display["DisplayBackend"]
+  program --> display
+```
+
+提交队列保证同一个文档的提交、撤销和重做严格按调用顺序执行，每个事务在轮到它时才取当前的 revision，所以排队中的提交总是基于前一个回执之后的版本。回执由 `ReceiptApplier` 应用：它先按回执里受影响的矩形把像素全部读回，再在同一个同步块里换上快照和像素，画面因此不会出现应用了一半的帧。
+
+`session/` 里还有几个不属于 `DocumentSession` 的模块。`assets.ts` 把文件按 8 MiB 分块上传给 Worker，也把导出的结果分块取回。`tempDoc.ts` 是没有界面的临时文档，批处理和合成类命令用它。`displayFactory.ts` 保存启动时注入的显示工厂。部件的字段和回执的应用顺序见 [page.md](page.md) §1。
+
+### 2.4 显示（`render/`）
+
+`render/` 有两个实现，都实现 `model/display.ts` 的 `DisplayBackend`。有 WebGPU 时用 `render/gpu/` 的 `DocGpu`，没有时（或地址带 `?cpu`）用 `render/cpu/` 的 `CpuDisplay`。
+
+```mermaid
+flowchart TB
+  session["DocumentSession"] --> iface["DisplayBackend<br/>model/display.ts"]
+  iface -.-> doc
+  iface -.-> cpu
+  subgraph G["render/gpu/"]
+    doc["DocGpu<br/>每帧顺序、合成 pass"]
+    subgraph parts["DocGpu 持有的部件"]
+      direction TB
+      stroke["StrokePipeline<br/>实时笔迹"]
+      prefix["PrefixPass<br/>合成哪些像素"]
+      color["ColorPipeline<br/>颜色与校样"]
+      verifyG["Verifier<br/>自检、取样"]
+      timers["timers.ts<br/>GPU 计时"]
+      streamer["PageStreamer<br/>按需取页"]
+      filter["FilterPass<br/>滤镜预览"]
+    end
+    subgraph shared["共用基础"]
+      direction TB
+      atlas["PageAtlas<br/>页图集"]
+      device["GpuEngine<br/>设备、管线、显存预算"]
+    end
+    doc --> parts
+    parts --> shared
+    doc --> shared
+  end
+  subgraph C["render/cpu/"]
+    cpu["CpuDisplay<br/>2D 画布显示"] --> plane["plane.ts、damage.ts<br/>块画布、损坏区"]
+  end
+```
+
+`DocGpu` 是一个文档在 GPU 上的全部资源。它自己只保留各部件共用的东西（两个页图集、合成纹理、选区纹理、调整 LUT）和每帧的顺序，笔迹、前缀缓存、颜色、自检、计时、取页和滤镜预览各在一个部件里。部件不读 `DocGpu` 的私有字段，而是在构造时拿到一个宿主接口，通过它读图集、调用合成 pass。`GpuEngine` 是全局唯一的，所有文档共用它的设备、管线和显存预算。部件之间的引用、每帧的顺序和每个文件的职责见 [gpu.md](gpu.md) §1–1.3。
+
+`CpuDisplay` 不做实时预览，它显示 Worker 用 `composite.read` 按显示级别合成好的 256² 块，每帧只重画变了的区域。它的做法和运行时 2D 画布的约束见 [page.md](page.md) §8。
+
+## 3. App Backend
+
+Backend 只有五个源文件。它不解析像素，也不保存文档状态，所以每个文件的职责都很窄。
+
+```mermaid
+flowchart LR
+  page["页面 /rpc"] --> server
+  subgraph BE["apps/editor-backend"]
+    server["server.ts<br/>路由"]
+    approval["approval.ts<br/>给事务盖来源"]
+    frames["frames.ts<br/>帧编解码"]
+    worker["worker.ts<br/>WorkerSupervisor"]
+    legacy["legacy.ts<br/>旧数据迁移"]
+  end
+  server --> approval
+  server --> frames
+  server --> worker
+  server --> legacy
+  worker --> frames
+  worker --> legacy
+  worker -- "spawn、DPF1 帧" --> proc["editor-worker"]
+  legacy --> dir[("数据目录")]
+```
+
+| 文件 | 负责 |
+|---|---|
+| `server.ts` | 把 `/rpc`、`/health` 和 `/legacy-storage` 分给各自的处理函数 |
+| `approval.ts` | 给 `edit.commit` 和 `edit.validate` 的事务写上来源和授权 |
+| `frames.ts` | HTTP 帧体和 DPF1 帧的编码与解码 |
+| `worker.ts` | 管理 Worker 进程的生命周期，并按请求 ID 把回执配给请求 |
+| `legacy.ts` | 把改名前的 `dopame-ps` 数据目录和页面存储迁到 `dopame-prism` |
+
+请求体超过 64 MiB 时，`server.ts` 直接回 413，不转发给 Worker。`/agent/*` 是给 Dopame OS 智能体接口预留的入口，目前回 501。
+
+`WorkerSupervisor` 先在包里的 `public/bin/<os>-<arch>/` 下找到 Worker 可执行文件，然后在第一次请求时启动它，并用 `session.handshake` 确认协议版本。Worker 退出时，所有在途请求都以 “worker exited” 失败。下一个请求到来时，它再启动一个新的 Worker。如果一分钟内已经启动了三次，它就不再启动，请求直接失败，`/health` 报告的状态是 `crashed`。
+
+## 4. Worker
+
+Worker 的源码分在七个静态库里，库之间的依赖只能向下。`native/CMakeLists.txt` 为每个库生成一个 `editor_layer_check_<库>` 目标，只用下层的库去链接这一层的全部代码，所以任何向上的引用都会在链接时报错。头文件目录 `native/include/editor/` 和源码目录 `native/src/` 用同一套子目录，一个模块在两边的位置相同。
+
+```mermaid
+flowchart TB
+  exe["editor-worker<br/>main.cpp"] --> SV
+  subgraph SV["editor_service"]
+    direction TB
+    service["worker/<br/>Service、Dispatcher"]
+    methods["worker/methods/<br/>协议适配"]
+  end
+  subgraph DOC["editor_document"]
+    direction TB
+    dmodel["document/<br/>文档与图层树"]
+    args["document/args/<br/>参数解析"]
+    kernel["document/kernel/<br/>Kernel"]
+    ops["document/ops/<br/>编辑 op"]
+    dpsd["document/psd/<br/>PSD 映射"]
+  end
+  operators["editor_ops<br/>operators/"]
+  io["editor_io<br/>assets/"]
+  text["editor_text<br/>text/"]
+  color["editor_color<br/>color/"]
+  subgraph BASE["editor_base"]
+    direction TB
+    base["base/<br/>瓦片、内存、状态码"]
+    scheduler["scheduler/<br/>线程池"]
+    host["host/<br/>DPF1 帧"]
+  end
+  model["model/<br/>只有头文件"]
+  SV --> DOC
+  DOC --> operators
+  DOC --> io
+  DOC --> text
+  DOC --> color
+  operators --> BASE
+  io --> BASE
+  text --> BASE
+  color --> BASE
+  operators --> model
+  DOC --> model
+```
+
+图里每个大框是一个库，框里是这个库的源码目录。`editor_ops`、`editor_io`、`editor_text` 和 `editor_color` 是同一层的四个库，彼此不链接。`native/include/editor/model/` 不是库，它只有头文件，放图层样式、调整参数这类纯数据结构，文档层和算子层都包含它，所以文档模型不需要依赖算子的头文件。请求里的 JSON 在 `native/src/document/args/` 里解析成结构体，算子收到的是这些结构体，少数例外见 §7。
+
+每个库负责什么、链接哪些外部库，以及层次怎样由构建检查，见 [native.md](native.md) §1.1。每个目录里有哪些文件见 [native.md](native.md) §1.2。
+
+### 4.1 一个请求在 Worker 里怎么走
+
+`main.cpp` 起一个读帧线程，主线程循环处理读到的帧。帧先交给 `Dispatcher`，它按方法的标志把请求分成读、写和长任务三类，再交给 `Service`。`Service` 解开信封，查幂等缓存，在方法表里找到适配函数。
+
+```mermaid
+flowchart LR
+  stdin(["stdin"]) --> reader["ReaderThread<br/>读帧"]
+  reader --> disp["Dispatcher<br/>读、写、长任务"]
+  disp --> service["Service<br/>信封、幂等缓存、错误码"]
+  disp -- "长任务" --> job["job 线程<br/>可取消"]
+  job --> service
+  service --> methods["worker/methods/<br/>JSON 与类型互转"]
+  methods --> kernel["Kernel"]
+  service --> out["写帧"] --> stdout(["stdout"])
+```
+
+没有长任务在跑时，每个请求都在主线程上依次处理。打开文件和导出这类长任务在单独的 job 线程上跑，可以被 `job.cancel` 中断。长任务在跑的时候，读请求（比如 `layer.read`）仍然立即处理，它们改用一个单独的读线程池。写请求则排在长任务后面，等它结束再执行。
+
+适配函数在 `native/src/worker/methods/` 里，每个文件管一组协议方法。适配函数把 `payload` 解析成类型化参数，调用 `Kernel` 或它的部件，再把结果拼成回执 JSON。方法与适配文件的对照见 [native.md](native.md) §1.4，线程模型见 [native.md](native.md) §3。
+
+### 4.2 Kernel 和它的部件
+
+`Kernel` 是文档内核的组合根。它持有五个部件和唯一的文字引擎，自己只保留跨部件的步骤，比如新建、打开、关闭文档和一次提交的几个阶段。
+
+```mermaid
+flowchart TB
+  methods["worker/methods/"] --> kernel
+  subgraph K["document/kernel/"]
+    kernel["Kernel<br/>组合、提交、撤销"]
+    table["DocumentTable<br/>打开的文档"]
+    history["History<br/>历史预算与裁剪"]
+    persist["Persistence<br/>日志与恢复"]
+    readers["Readers<br/>读像素、缩略图"]
+    exporters["Exporters<br/>导出"]
+  end
+  kernel --> table
+  kernel --> history
+  kernel --> persist
+  kernel --> readers
+  kernel --> exporters
+  kernel -- "apply_operations" --> ops["document/ops/<br/>op 登记表"]
+  ops --> operators["operators/"]
+  persist --> journal["assets/store/<br/>journal"]
+  exporters --> codecs["assets/codecs/<br/>assets/psd/"]
+  exporters --> dpsd["document/psd/"]
+  kernel --> dpsd
+```
+
+一次提交由 `Kernel` 分三段完成。第一段在当前状态的副本上依次执行事务里的 op，任何一个失败就丢弃整个副本，文档不受影响。第二段由 `Persistence` 把这一步写进日志。第三段把副本装成当前状态并追加一条历史，然后 `History` 按预算裁剪旧的历史。历史里存的是每一步前后的整个状态，瓦片在状态之间共享，所以撤销只需要装回上一步的状态，不需要为每个 op 写反向操作。各部件持有的字段见 [native.md](native.md) §1.5，文档、历史和日志的数据结构见 [native.md](native.md) §2。
+
+### 4.3 编辑 op 和算子
+
+一个编辑 op 分两层实现。`native/src/document/ops/` 里的 op 读参数、找图层、处理选区和撤销需要的状态。真正的像素运算在 `native/src/operators/` 里，它不认识文档，只处理瓦片和栅格。
+
+```mermaid
+flowchart TB
+  kernel["Kernel<br/>apply_operations"] --> registry
+  subgraph OPS["document/ops/"]
+    registry["registry.cpp<br/>按名字查 OpSpec"]
+    add["16 个 *_ops.cpp<br/>op 实现与 OpSpec 登记"]
+    registry --> add
+  end
+  add --> groups
+  subgraph groups["operators/ 的功能算子"]
+    direction TB
+    paintO["paint/<br/>笔刷、填充、渐变"]
+    filter["filter/<br/>滤镜、堆栈"]
+    adjust["adjust/<br/>调整"]
+    geometry["geometry/<br/>变换、液化"]
+    styleO["style/<br/>图层样式、形状"]
+    segment["segment/<br/>分割、找照片"]
+  end
+  groups --> shared
+  subgraph shared["operators/ 的共用基础"]
+    direction TB
+    composite["composite/<br/>混合、合成、栅格"]
+    selection["selection/<br/>选区、蒙版"]
+    kernels["kernels/<br/>模糊、距离变换、重采样"]
+  end
+```
+
+每个 op 在自己文件的 `add_*_ops` 里登记一行 `OpSpec`，这一行写着 op 名、实现函数、允许的参数键和要几段二进制数据。`registry.cpp` 只把这些表连起来，所以 `capabilities.list` 返回的 op 顺序就是登记顺序。页面的 `model/ops.ts` 是 op 表的另一份，`tools/check-ops.ts` 在 `bun run check` 时对照两边的 op 名。
+
+算子按功能分成九个子目录，其中三个是共用的基础。合成（`native/src/operators/composite/`）和选区（`native/src/operators/selection/`）几乎被所有功能算子用到，因为绘画、滤镜和几何变换最后都要按选区把结果混合回图层。`native/include/editor/operators/kernels/` 只有头文件，放从多个算子里合并出来的小算法，例如方框模糊和距离变换。功能算子之间也有少量依赖，例如图层样式用到绘画算子里的渐变，图里没有画出。各算子的公式见 [protocol.md](protocol.md) §5–6，实现要点见 [native.md](native.md) §6。
+
+## 5. 三条主链路
+
+### 5.1 一笔画的完整路径
+
+画笔是最典型的编辑：拖动过程中的每一帧都只在页面的 GPU 上完成，松开以后才把整笔提交给 Worker。
+
+```mermaid
+sequenceDiagram
+  participant V as 画笔手势
+  participant G as DocGpu
+  participant A as commitStroke
+  participant S as DocumentSession
+  participant B as Backend
+  participant W as Worker
+  V->>G: beginStroke
+  loop 每帧
+    V->>G: addDabs
+    G->>G: 印点、合成、显示
+  end
+  V->>G: endStroke
+  G-->>V: bake 完成
+  V->>A: 提交这一笔
+  A->>S: commit(stroke.apply)
+  S->>B: POST /rpc
+  B->>W: DPF1 帧
+  W->>W: 执行 op、写日志
+  W-->>S: 回执（受影响矩形）
+  S->>W: layer.read
+  W-->>S: 像素
+  S->>G: 上传像素、换显示程序
+```
+
+按下指针时，`ui/viewport/gestures/paint.ts` 调用显示后端的 `beginStroke`。移动时，手势把合并的指针样本交给 `paint/dabs.ts` 变成印点，再用 `addDabs` 交给 `DocGpu`。每一帧 `DocGpu` 都把新印点画进笔迹缓冲，合成可见区域，再画到屏幕上。这些步骤都不离开页面进程，所以拖动的反馈不受进程间通信的影响。
+
+松开指针时，`endStroke` 把笔迹 bake 进图层纹理，然后手势调用 `actions.commitStroke`。命令把同一份印点写成一个 `stroke.apply` op，经 `commitLocal` 交给会话。会话把它排进提交队列，经 Backend 送到 Worker。Worker 用 CPU 参考实现执行这一笔，把这一步写进日志，再回一个列出受影响矩形的回执。
+
+`ReceiptApplier` 收到回执以后，按矩形读回 Worker 的像素，在同一个同步块里换上快照并上传像素。从这时起，屏幕上显示的是 Worker 算出的结果。如果这一层还有更新的本地笔迹在排队，旧回执就不重读这一层，否则画面会闪回旧值（[page.md](page.md) §1.3）。
+
+### 5.2 打开一个 PSD
+
+打开文件要把整个文件传给 Worker，再由 Worker 解码。文件可能有几百 MB，所以上传是分块的，解码在 job 线程上进行。
+
+```mermaid
+sequenceDiagram
+  participant A as 打开命令
+  participant F as 文件选择器
+  participant U as assets.ts
+  participant W as Worker
+  participant S as DocumentSession
+  A->>F: pickFileHandle
+  F-->>A: File
+  A->>U: uploadFile
+  loop 每块 8 MiB，3 块并行
+    U->>W: asset.chunk 与 SHA-256
+  end
+  U->>W: asset.commit
+  A->>W: asset.profile
+  W-->>A: 嵌入的配置文件
+  A->>W: document.open
+  Note over W: job 线程上解码 PSD，<br/>映射成文档，写日志
+  W-->>A: 快照
+  A->>S: openAsset，adopt
+  S->>W: 读可见的页
+```
+
+图里省略了 Backend：这条链路上每个发往 Worker 的请求，都和 §5.1 一样经 Backend 转发。
+
+`actions/document/files.ts` 先通过 `platform/fileAccess.ts` 让用户选文件。`session/assets.ts` 把文件切成 8 MiB 的块，每块先用 `crypto.subtle` 算 SHA-256，最多三块同时上传。Worker 的资产库逐块校验，再写进数据目录。上传完成后，命令用 `asset.profile` 查文件里嵌入的色彩配置文件，必要时问用户是保留还是转换。
+
+接着命令发出 `document.open`。这是一个长任务，Worker 在 job 线程上用 `native/src/assets/psd/` 读出 PSD 的字节结构，用 `native/src/document/psd/` 把图层、蒙版、文字和样式映射成文档，并为新文档建一份日志。回到主线程以后，`Kernel` 才把文档装进文档表。页面拿到快照后建立 `DocumentSession`，`adopt` 把它设为活动文档，显示后端随后只读取可见区域需要的页。
+
+### 5.3 崩溃与恢复
+
+Worker 的每一步都先写进日志再回执，所以 Worker 崩溃后，文档可以恢复到最后一个已确认的步骤。
+
+```mermaid
+sequenceDiagram
+  participant S as 页面 rpc
+  participant R as recovery.ts
+  participant B as Backend
+  participant W1 as 旧 Worker
+  participant W2 as 新 Worker
+  W1-xB: 进程退出
+  B-->>S: 在途请求失败
+  S->>R: onWorkerLost
+  R->>B: document.recover
+  B->>W2: 启动、握手
+  B->>W2: document.recover
+  W2->>W2: 读 WAL 与瓦片包，重建文档
+  W2-->>R: 新文档 ID、revision
+  R->>R: 换上新会话
+```
+
+日志在数据目录的 journal 目录下，每个文档一个 `.wal` 文件和一个 `.pack` 文件。`.pack` 按内容存放瓦片，先 `fsync` 再写 WAL 的那一行，因此 WAL 里记下的每一步，它需要的瓦片都已经在磁盘上了。
+
+Worker 退出时，Backend 让所有在途请求以 “worker exited” 失败。`platform/rpc.ts` 看到这个错误，或者看到某个仍然打开的文档在 Worker 里找不到，就调用 `actions/document/recovery.ts` 登记的处理函数。它对每个打开的文档发 `document.recover`，Backend 在转发这个请求前先启动新的 Worker，新 Worker 读日志把文档重建到最后一步。页面用恢复出的会话替换旧会话，图层 ID 不变，所以未提交的草稿也保留下来。
+
+页面启动时还会用 `journal.list` 查有没有上次留下的日志。有的话，它弹出恢复对话框，让用户选择恢复还是丢弃。日志格式见 [protocol.md](protocol.md) §7，恢复的实现见 [native.md](native.md) §6.21。
+
+## 6. 去哪里找
+
+| 想了解的问题 | 目录 | 文档 |
+|---|---|---|
+| 页面的分层规则 | `tools/check-layers.ts` | 本文 §2 |
+| 一个菜单项做什么 | `apps/editor-ui/src/ui/app/menus/` | [commands.md](commands.md) |
+| 一个命令怎样提交 | `apps/editor-ui/src/actions/` | [page.md](page.md) §1.1 |
+| 模态编辑与活动文档 | `apps/editor-ui/src/actions/core/` | [page.md](page.md) §23 |
+| 应用状态的字段 | `apps/editor-ui/src/state/slices/` | [page.md](page.md) §4 |
+| 回执怎样应用 | `apps/editor-ui/src/session/receipt.ts` | [page.md](page.md) §1.2 |
+| GPU 显示与预览 | `apps/editor-ui/src/render/gpu/` | [gpu.md](gpu.md) |
+| CPU 显示 | `apps/editor-ui/src/render/cpu/` | [page.md](page.md) §8 |
+| 页面与 Worker 像素一致 | `apps/editor-ui/src/session/verify.ts` | [gpu.md](gpu.md) §8 |
+| 资源由谁释放 | `apps/editor-ui/src/platform/dispose.ts` | [page.md](page.md) §7 |
+| Backend 与 Worker 进程 | `apps/editor-backend/` | 本文 §3 |
+| 线协议与方法 | `native/src/worker/` | [protocol.md](protocol.md) §1–3 |
+| 一个 op 的参数与公式 | `native/src/document/ops/` | [protocol.md](protocol.md) §4–6 |
+| 一个算子的实现 | `native/src/operators/` | [native.md](native.md) §6 |
+| 撤销、历史与日志 | `native/src/document/kernel/` | [native.md](native.md) §2 |
+| PSD 读写 | `native/src/assets/psd/` | [native.md](native.md) §6.20 |
+| 每个里程碑的验证 | [measurements/](measurements/) | [milestones.md](milestones.md) |
+
+## 7. 结构上的不足
+
+功能上与 Photoshop 的差距按命令记在 [commands.md](commands.md) 每一行的第三列里，这里只列结构上的问题。
+
+页面还有十一个文件超过 600 行，它们记在 `tools/check-rules.ts` 的 `LONG_FILES` 里，上限只许降低。最大的是 GPU 显示的 `render/gpu/engine.ts`（1 053 行）、CPU 显示的 `render/cpu/display.ts`（1 008 行）、`ui/widgets/adjustControls.tsx`（994 行）和选项栏 `ui/options/optionsBar.tsx`（983 行）。`session/session.ts` 拆出五个部件以后仍有 778 行，提交队列和显示程序还在主类里。
+
+op 表在页面和 Worker 各有一份。`check-ops` 只对照 op 名，参数的形状要靠 `model/ops.ts` 里的类型和 [protocol.md](protocol.md) §4 人工保持一致。
+
+Worker 里仍有一些审计记下的耦合没有处理，例如 `SmartFilter` 的参数和 PSD 描述符仍以 JSON 出现在文档层以下。审计的结论和剩下的步骤见 `docs/audit/2026-12-02_native-audit.md`，页面一侧见 `docs/audit/2026-12-02_ts-audit.md`。
+
+文档的语言也不统一：[protocol.md](protocol.md) 是英文，其余文档是中文。

@@ -2,7 +2,7 @@
 
 这一部分是页面上的 GPU 显示引擎。图层按页驻留在显存里，每一帧只合成可见区域。笔迹、调整和滤镜在 GPU 上即时预览，提交之后由 Worker 算出的像素替换。Worker 是唯一的真值，它的 CPU 参考实现见 [native.md](native.md)。这里的每个 WGSL 算子都要和对应的 C++ 函数对得上，第 8 节说明怎样核对。
 
-页面里各模块的分工见 [architecture.md](architecture.md)。本文写 `render/gpu/` 内部的结构与约定。
+页面里各模块的分工见 [architecture.md](architecture.md) §2，显示后端在其中的位置见 §2.4。本文写 `render/gpu/` 内部的结构与约定。
 
 ## 怎样读这份文档
 
@@ -167,7 +167,7 @@ sequenceDiagram
 
 缺的页是异步到达的。`PageStreamer` 把页写进图集之后，经宿主调用 `PrefixPass.markLayer` 标脏，于是下一帧只重合成新到的那几块。
 
-笔画结束时，`DocGpu.endStroke` 等笔迹经过的页全部到齐，再由 `bakeStroke` 用 `BAKE` 或 `MASK_BAKE` 把笔迹写进图层页或蒙版页。之后页面把同一份印点作为 `stroke.apply` 提交给 Worker，回执到达后 Worker 的像素覆盖 GPU 的结果（[architecture.md](architecture.md) 的“一笔画的完整路径”）。
+笔画结束时，`DocGpu.endStroke` 等笔迹经过的页全部到齐，再由 `bakeStroke` 用 `BAKE` 或 `MASK_BAKE` 把笔迹写进图层页或蒙版页。之后页面把同一份印点作为 `stroke.apply` 提交给 Worker，回执到达后 Worker 的像素覆盖 GPU 的结果（[architecture.md](architecture.md) §5.1）。
 
 ### 1.3 文件
 
