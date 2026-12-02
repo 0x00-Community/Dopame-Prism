@@ -5,7 +5,7 @@
 #include "editor/color/proof_lut.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/kernel/read_cache.hpp"
-#include "editor/operators/segment/find_photos.hpp"
+#include "editor/model/found_photo.hpp"
 
 #include <array>
 #include <cstdint>
