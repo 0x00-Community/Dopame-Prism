@@ -32,6 +32,7 @@ import { ColorPickerDialog } from '../dialogs/colorPicker.tsx'
 import { CanvasMenu } from './canvasMenu.tsx'
 import { FloatingPanel } from './floatingPanel.tsx'
 import { floatingPanels } from '../../state/panels.ts'
+import { debugFlags } from '../../platform/flags.ts'
 
 async function boot(): Promise<void> {
   loadMacros()
@@ -44,8 +45,8 @@ async function boot(): Promise<void> {
   restoreToolMemory()
   DocumentSession.historyLimit = store.state.prefs.historyStates
   DocumentSession.historyBudget = store.state.prefs.historyMemoryMiB * 2 ** 20
-  const forceCpu = new URLSearchParams(location.search).has('cpu')
-  const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
+  const flags = debugFlags()
+  const engine = flags.cpu ? 'CPU display requested (?cpu)' : await GpuEngine.create(flags.gpu).catch((error: unknown) => String(error))
   if (typeof engine === 'string') {
     actions.setDisplayFactory((width, height, composite) => new CpuDisplay(width, height, composite))
     store.set({ cpu: true, gpuError: `WebGPU unavailable: ${engine}`, status: `CPU display: ${engine}` })
@@ -67,15 +68,8 @@ async function boot(): Promise<void> {
   } catch (error) {
     store.set({ status: `Backend unavailable: ${String(error)}` })
   }
-  const params = new URLSearchParams(location.search)
   if (typeof engine !== 'string') applyGpuBudget(engine)
-  const probe = params.get('probe')?.split(',').map(Number)
-  if (probe?.length === 2 && probe.every(Number.isFinite) && typeof engine !== 'string') engine.probe = { x: probe[0]!, y: probe[1]! }
-  if (params.get('prefix') === '0' && typeof engine !== 'string') engine.prefixCache = false
-  const delay = params.get('pagedelay')?.split('-').map(Number)
-  if (params.has('prefixverify') && typeof engine !== 'string') engine.prefixVerify = true
-  if (delay && delay.every((v) => Number.isFinite(v) && v >= 0) && typeof engine !== 'string') engine.pageDelay = [delay[0]!, delay[1] ?? delay[0]!]
-  if (params.has('perf')) {
+  if (flags.perf) {
     perf.enableLog(true)
     store.set({ hud: true })
   }
@@ -85,14 +79,10 @@ async function boot(): Promise<void> {
     .then((drift) => {
       const clean = drift.missing.length === 0 && drift.unknown.length === 0 && drift.blend.length === 0
       if (!clean) console.warn(`[protocol] drift between page and worker ${JSON.stringify(drift)}`)
-      else if (params.has('perf')) console.log('[protocol] page ops and blend modes match the worker')
+      else if (flags.perf) console.log('[protocol] page ops and blend modes match the worker')
     })
     .catch(() => undefined)
-  const size = params.get('new')
-  if (size) {
-    const [w, h] = size.split('x').map(Number)
-    await actions.newDocument('Untitled-1', w || 1920, h || 1080, 'white')
-  }
+  if (flags.newDocument) await actions.newDocument('Untitled-1', flags.newDocument.width, flags.newDocument.height, 'white')
 }
 
 const REPEATS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '[', ']', '{', '}'])

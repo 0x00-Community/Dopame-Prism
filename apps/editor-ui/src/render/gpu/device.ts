@@ -1,6 +1,7 @@
 import { GpuMemory } from './budget.ts'
 import { createFilterPipelines, type FilterPipelines } from './filter.ts'
 import { ADJUST, BAKE, CLONE_RESAMPLE, COMPOSITE, COMPOSITE_PREFIX, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
+import { type GpuDebugFlags, NO_GPU_DEBUG } from '../../platform/flags.ts'
 
 export interface GpuInfo {
   readonly adapter: string
@@ -44,15 +45,19 @@ export class GpuEngine {
   readonly sampler: GPUSampler
   readonly emptyStorage: GPUBuffer
   readonly memory = new GpuMemory()
-  probe: { x: number; y: number } | null = null
-  prefixCache = true
-  pageDelay: readonly [number, number] | null = null
-  prefixVerify = false
+  readonly probe: { readonly x: number; readonly y: number } | null
+  readonly prefixCache: boolean
+  readonly pageDelay: readonly [number, number] | null
+  readonly prefixVerify: boolean
   lost: string | null = null
 
-  private constructor(device: GPUDevice, info: GpuInfo) {
+  private constructor(device: GPUDevice, info: GpuInfo, debug: GpuDebugFlags) {
     this.device = device
     this.info = info
+    this.probe = debug.probe
+    this.prefixCache = debug.prefixCache
+    this.pageDelay = debug.pageDelay
+    this.prefixVerify = debug.prefixVerify
     this.format = navigator.gpu.getPreferredCanvasFormat()
     this.wideOutput = probeColorSpace(device, this.format)
     const compute = (code: string, label: string) =>
@@ -91,7 +96,7 @@ export class GpuEngine {
     device.addEventListener('uncapturederror', (event) => console.log(`[gpu] error ${(event as GPUUncapturedErrorEvent).error.message}`))
   }
 
-  static async create(): Promise<GpuEngine | string> {
+  static async create(debug: GpuDebugFlags = NO_GPU_DEBUG): Promise<GpuEngine | string> {
     if (!('gpu' in navigator) || !navigator.gpu) return 'navigator.gpu is not available'
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
     if (!adapter) return 'no WebGPU adapter'
@@ -115,6 +120,6 @@ export class GpuEngine {
       maxStorageBinding: device.limits.maxStorageBufferBindingSize,
       maxBuffer: device.limits.maxBufferSize,
     }
-    return new GpuEngine(device, info)
+    return new GpuEngine(device, info, debug)
   }
 }

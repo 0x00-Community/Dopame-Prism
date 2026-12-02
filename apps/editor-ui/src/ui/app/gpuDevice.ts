@@ -4,6 +4,7 @@ import { GpuEngine } from '../../render/gpu/device.ts'
 import { DocGpu } from '../../render/gpu/engine.ts'
 import { notify } from '../../state/notify.ts'
 import { store } from '../../state/store.ts'
+import { debugFlags } from '../../platform/flags.ts'
 
 const RETRY_MS = [0, 250, 1000, 4000]
 
@@ -18,8 +19,7 @@ export function installGpu(engine: GpuEngine): void {
 }
 
 export function gpuBudgetFor(percent: number): number {
-  const override = Number(new URLSearchParams(location.search).get('budget'))
-  return budgetBytes(store.state.backend?.ram ?? 0, percent, override > 0 ? override : null)
+  return budgetBytes(store.state.backend?.ram ?? 0, percent, debugFlags().budgetMiB)
 }
 
 export function applyGpuBudget(engine: GpuEngine | null = current): void {
@@ -38,16 +38,12 @@ async function recoverGpu(lost: GpuEngine): Promise<void> {
   let error = 'no attempt made'
   for (const wait of RETRY_MS) {
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
-    const next = await GpuEngine.create().catch((e: unknown) => String(e))
+    const next = await GpuEngine.create(debugFlags().gpu).catch((e: unknown) => String(e))
     if (typeof next === 'string') {
       error = next
       continue
     }
     next.memory.total = lost.memory.total
-    next.probe = lost.probe
-    next.prefixCache = lost.prefixCache
-    next.pageDelay = lost.pageDelay
-    next.prefixVerify = lost.prefixVerify
     installGpu(next)
     const factory = actions.displayFactory()
     const failed: string[] = []
