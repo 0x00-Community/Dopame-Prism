@@ -1,6 +1,6 @@
 import { store, type AppState, type ToolId } from '../../state/store.ts'
 import { onDocumentSwitch } from './activeDocument.ts'
-import { cancelContentAwareFill, commitContentAwareFill } from '../filters/contentAwareFill.ts'
+import { caFillEdit } from '../filters/contentAwareFill.ts'
 import { cancelFieldBlur, commitFieldBlur } from '../filters/fieldBlur.ts'
 import { cancelCrop, commitCrop, commitPerspectiveCrop, setPerspectiveCrop } from '../image/image.ts'
 import { cancelIrisBlur, commitIrisBlur } from '../filters/irisBlur.ts'
@@ -44,7 +44,7 @@ const MODAL_EDITS: { readonly [K in ModalId]: ModalEdit } = {
   warp: { id: 'warp', active: (s) => !!s.warp, commit: commitWarp, cancel: cancelWarp },
   puppet: { id: 'puppet', active: (s) => !!s.puppet, commit: commitPuppetWarp, cancel: cancelPuppetWarp },
   perspWarp: { id: 'perspWarp', active: (s) => !!s.perspWarp, commit: commitPerspectiveWarp, cancel: cancelPerspectiveWarp },
-  caFill: { id: 'caFill', active: (s) => !!s.caFill, commit: commitContentAwareFill, cancel: cancelContentAwareFill },
+  caFill: caFillEdit,
   remove: { id: 'remove', active: (s) => !!s.removeDraft && !s.removeDraft.live, commit: commitRemove, cancel: cancelRemove },
   iris: { id: 'iris', active: (s) => !!s.iris, commit: commitIrisBlur, cancel: cancelIrisBlur },
   tiltShift: { id: 'tiltShift', active: (s) => !!s.tiltShift, commit: commitTiltShift, cancel: cancelTiltShift },
