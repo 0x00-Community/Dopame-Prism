@@ -4,6 +4,7 @@
 
 #include "editor/assets/psd_codec.hpp"
 #include "editor/base/memory.hpp"
+#include "editor/base/status.hpp"
 #include "editor/base/text_encoding.hpp"
 
 #include <cstddef>
@@ -15,8 +16,8 @@
 namespace editor {
 namespace psd_internal {
 
-struct PsdError : std::runtime_error {
-  using std::runtime_error::runtime_error;
+struct PsdError : ParseError {
+  using ParseError::ParseError;
 };
 
 

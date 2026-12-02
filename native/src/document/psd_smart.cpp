@@ -5,6 +5,7 @@
 #include "editor/assets/psd_descriptor.hpp"
 #include "editor/base/endian.hpp"
 #include "editor/base/scope_guard.hpp"
+#include "editor/base/status.hpp"
 #include "editor/base/text_encoding.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_document.hpp"
@@ -89,7 +90,10 @@ std::string placed_id(const std::vector<std::uint8_t> &data) {
     ByteReader in(data.data(), data.size());
     in.skip(8);
     return strip_nul(read_pascal(in));
-  } catch (const std::exception &) {
+  } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
     return {};
   }
 }
@@ -127,7 +131,10 @@ std::optional<std::array<double, 8>> placed_quad(const std::vector<std::uint8_t>
       }
     }
     return q;
-  } catch (const std::exception &) {
+  } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
     return std::nullopt;
   }
 }
@@ -312,7 +319,7 @@ std::vector<PsdLinkedFile> psd_linked_files(const std::vector<std::uint8_t> &blo
         std::size_t at = in.pos();
         std::string error;
         if (!read_descriptor(block.data() + start, f.entry_size, at, ignored, error)) {
-          throw std::runtime_error(error);
+          throw ParseError(error);
         }
         in.seek(at);
       }
@@ -320,7 +327,10 @@ std::vector<PsdLinkedFile> psd_linked_files(const std::vector<std::uint8_t> &blo
         f.data = start + in.pos();
         f.data_size = static_cast<std::size_t>(size);
       }
-    } catch (const std::exception &) {
+    } catch (const std::exception &e) {
+      if (!parse_failure(e)) {
+        throw;
+      }
       f.kind.clear();
     }
     out.push_back(std::move(f));

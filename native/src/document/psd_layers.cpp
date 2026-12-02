@@ -2,6 +2,7 @@
 
 #include "editor/assets/psd_descriptor.hpp"
 #include "editor/base/endian.hpp"
+#include "editor/base/status.hpp"
 #include "editor/base/text_encoding.hpp"
 
 #include <algorithm>
@@ -56,7 +57,7 @@ std::array<std::uint8_t, 3> rgb_from(const Descriptor &o) {
 void read_levels(const PsdBlock &b, PsdAdjustImport &r) {
   ByteReader in = block_reader(b.data);
   if (in.u16() != 2) {
-    throw std::runtime_error("Levels version is not 2");
+    throw ParseError("Levels version is not 2");
   }
   int rec[4][5];
   for (auto &row : rec) {
@@ -92,7 +93,7 @@ void read_curve(ByteReader &in, bool is_map, std::array<std::uint8_t, 256> &lut,
   }
   const int n = in.u16();
   if (n < 2 || n > 19) {
-    throw std::runtime_error("Curves point count is not 2..19");
+    throw ParseError("Curves point count is not 2..19");
   }
   std::vector<std::array<int, 2>> points;
   for (int i = 0; i < n; ++i) {
@@ -114,7 +115,7 @@ void read_curves(const PsdBlock &b, PsdAdjustImport &r) {
   const int version = in.u16();
   const std::uint32_t map = in.u32();
   if (version != 1 && version != 4) {
-    throw std::runtime_error("Curves version is not 1 or 4");
+    throw ParseError("Curves version is not 1 or 4");
   }
   const int count = version == 1 ? __builtin_popcount(map) : static_cast<int>(map);
   AdjustParams &p = r.params;
@@ -179,7 +180,7 @@ void read_brightness(const std::vector<PsdBlock> &blocks, PsdAdjustImport &r) {
 void read_hue(const PsdBlock &b, PsdAdjustImport &r) {
   ByteReader in = block_reader(b.data);
   if (in.u16() != 2) {
-    throw std::runtime_error("Hue/Saturation version is not 2");
+    throw ParseError("Hue/Saturation version is not 2");
   }
   const bool colorize = in.u8() != 0;
   in.skip(1);
@@ -232,7 +233,7 @@ void read_vibrance(const PsdBlock &b, PsdAdjustImport &r) {
   Descriptor d;
   std::string error;
   if (!read_versioned_descriptor(b.data, 0, d, error)) {
-    throw std::runtime_error(error);
+    throw ParseError(error);
   }
   AdjustParams &p = r.params;
   p.kind = AdjustKind::Vibrance;
@@ -313,7 +314,7 @@ void read_black_white(const PsdBlock &b, PsdAdjustImport &r) {
   Descriptor d;
   std::string error;
   if (!read_versioned_descriptor(b.data, 0, d, error)) {
-    throw std::runtime_error(error);
+    throw ParseError(error);
   }
   AdjustParams &p = r.params;
   p.kind = AdjustKind::BlackWhite;
@@ -361,7 +362,7 @@ void read_gradient_map(const PsdBlock &b, PsdAdjustImport &r) {
     colors.push_back({location, (cr + 128) / 257, (cg + 128) / 257, (cb + 128) / 257, midpoint});
   }
   if (colors.size() < 2) {
-    throw std::runtime_error("Gradient Map has fewer than 2 colour stops");
+    throw ParseError("Gradient Map has fewer than 2 colour stops");
   }
   std::sort(colors.begin(), colors.end(), [](const auto &a, const auto &c) { return a[0] < c[0]; });
   AdjustParams &p = r.params;
@@ -732,6 +733,9 @@ PsdAdjustImport adjust_from_psd(const std::vector<PsdBlock> &blocks) {
     }
     r.ok = true;
   } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
     r.notes.push_back(std::string("unreadable: ") + e.what());
   }
   return r;

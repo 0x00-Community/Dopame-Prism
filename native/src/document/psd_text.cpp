@@ -1,6 +1,7 @@
 #include "editor/document/psd_text.hpp"
 
 #include "editor/base/endian.hpp"
+#include "editor/base/status.hpp"
 #include "editor/base/hex.hpp"
 #include "editor/base/text_encoding.hpp"
 #include "editor/text/text_layout.hpp"
@@ -24,7 +25,7 @@ struct EngineParser {
   std::size_t i = 0;
 
   [[noreturn]] void bad(const std::string &why) const {
-    throw std::runtime_error("EngineData: " + why + " at byte " + std::to_string(i));
+    throw ParseError("EngineData: " + why + " at byte " + std::to_string(i));
   }
 
   void ws() {
@@ -529,6 +530,9 @@ bool parse_engine_data(const std::uint8_t *data, std::size_t size, Descriptor &o
     out = p.value(0);
     return true;
   } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
     error = e.what();
     return false;
   }
@@ -563,6 +567,9 @@ PsdTextImport text_from_psd(const PsdLayer &l) {
       return out;
     }
   } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
     out.why = e.what();
     return out;
   }

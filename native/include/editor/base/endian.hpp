@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor/base/status.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -65,8 +67,8 @@ inline void store32(std::uint8_t *p, std::uint32_t v, Endian order) {
   order == Endian::Big ? store_be32(p, v) : store_le32(p, v);
 }
 
-struct ByteRangeError : std::runtime_error {
-  using std::runtime_error::runtime_error;
+struct ByteRangeError : ParseError {
+  using ParseError::ParseError;
 };
 
 class ByteReader {

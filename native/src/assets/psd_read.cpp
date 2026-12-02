@@ -1008,7 +1008,10 @@ bool estimate_psd(const std::uint8_t *data, std::size_t size, ImportEstimate &ou
     r.skip(r.u32());
     r.skip(r.u32());
     walked = find_layer_area(r, wide, area);
-  } catch (const std::exception &) {
+  } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
     walked = false;
   }
   out.partial = !walked;

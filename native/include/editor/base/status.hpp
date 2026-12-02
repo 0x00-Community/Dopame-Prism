@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <new>
 #include <stdexcept>
 #include <string>
 
@@ -31,6 +32,18 @@ public:
 private:
   StatusCode code_;
 };
+
+class ParseError : public Error {
+public:
+  explicit ParseError(const std::string &message) : Error(StatusCode::InvalidArgument, message) {}
+};
+
+inline bool parse_failure(const std::exception &e) noexcept {
+  if (dynamic_cast<const std::bad_alloc *>(&e) != nullptr) {
+    return false;
+  }
+  return dynamic_cast<const Error *>(&e) == nullptr || dynamic_cast<const ParseError *>(&e) != nullptr;
+}
 
 class MemoryRefusal : public Error {
 public:

@@ -1,6 +1,7 @@
 #include "editor/assets/psd_descriptor.hpp"
 
 #include "editor/base/endian.hpp"
+#include "editor/base/status.hpp"
 #include "editor/base/hex.hpp"
 #include "editor/base/text_encoding.hpp"
 
@@ -21,7 +22,7 @@ std::string read_id(ByteReader &in) {
 std::string read_unicode(ByteReader &in) {
   const std::uint32_t n = in.u32();
   if (n > (1u << 20)) {
-    throw std::runtime_error("descriptor string too long");
+    throw ParseError("descriptor string too long");
   }
   in.need(std::size_t{n} * 2);
   std::vector<std::uint16_t> units(n);
@@ -35,7 +36,7 @@ Descriptor read_body(ByteReader &in, int depth);
 
 Descriptor read_value(ByteReader &in, const std::string &type, int depth) {
   if (depth > kMaxDepth) {
-    throw std::runtime_error("descriptor nested too deeply");
+    throw ParseError("descriptor nested too deeply");
   }
   if (type == "Objc" || type == "GlbO") {
     return read_body(in, depth + 1);
@@ -50,7 +51,7 @@ Descriptor read_value(ByteReader &in, const std::string &type, int depth) {
     const std::string unit = in.raw(4);
     const std::uint32_t n = in.u32();
     if (n > (1u << 20)) {
-      throw std::runtime_error("descriptor unit list too long");
+      throw ParseError("descriptor unit list too long");
     }
     in.need(std::size_t{n} * 8);
     Descriptor values = Descriptor::array();
@@ -102,7 +103,7 @@ Descriptor read_value(ByteReader &in, const std::string &type, int depth) {
     in.skip(n);
     return Descriptor{{"_raw", type}, {"_hex", hex}};
   }
-  throw std::runtime_error("descriptor value type '" + type + "' is not supported");
+  throw ParseError("descriptor value type '" + type + "' is not supported");
 }
 
 Descriptor read_body(ByteReader &in, int depth) {
@@ -114,7 +115,7 @@ Descriptor read_body(ByteReader &in, int depth) {
   }
   const std::uint32_t count = in.u32();
   if (count > 4096) {
-    throw std::runtime_error("descriptor has too many items");
+    throw ParseError("descriptor has too many items");
   }
   for (std::uint32_t i = 0; i < count; ++i) {
     const std::string key = read_id(in);
@@ -224,6 +225,9 @@ bool read_descriptor(const std::uint8_t *data, std::size_t size, std::size_t &po
     pos = in.pos();
     return true;
   } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
     error = e.what();
     return false;
   }
