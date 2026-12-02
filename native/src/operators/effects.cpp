@@ -4,6 +4,7 @@
 
 #include "editor/base/color_math.hpp"
 #include "editor/operators/fill_layer.hpp"
+#include "editor/operators/kernels/box_blur.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -88,77 +89,21 @@ template <typename F> void each(ThreadPool &pool, std::size_t n, std::size_t gra
 }
 
 void box_rows(const float *src, float *dst, int w, int h, int r, ThreadPool &pool) {
-  const float scale = 1.0f / static_cast<float>(2 * r + 1);
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
-    const float *in = src + y * static_cast<std::size_t>(w);
-    float *out = dst + y * static_cast<std::size_t>(w);
-    double acc = 0.0;
-    for (int x = 0; x <= std::min(r, w - 1); ++x) {
-      acc += in[x];
-    }
-    auto edge = [&](int x) {
-      out[x] = static_cast<float>(acc) * scale;
-      const int add = x + r + 1;
-      const int sub = x - r;
-      if (add < w) {
-        acc += in[add];
-      }
-      if (sub >= 0) {
-        acc -= in[sub];
-      }
-    };
-    const int head = std::min(r, w);
-    const int tail = std::max(head, w - r - 1);
-    int x = 0;
-    for (; x < head; ++x) {
-      edge(x);
-    }
-    for (; x < tail; ++x) {
-      out[x] = static_cast<float>(acc) * scale;
-      acc += in[x + r + 1];
-      acc -= in[x - r];
-    }
-    for (; x < w; ++x) {
-      edge(x);
-    }
+    const std::size_t at = y * static_cast<std::size_t>(w);
+    double acc;
+    box_line<BoxZero, BoxScale, double, 1>(src + at, 1, dst + at, 1, w, r, r, &acc);
   });
 }
 
 void box_cols(const float *src, float *dst, int w, int h, int r, ThreadPool &pool) {
   constexpr int kBlock = 64;
-  const float scale = 1.0f / static_cast<float>(2 * r + 1);
   const std::size_t blocks = static_cast<std::size_t>((w + kBlock - 1) / kBlock);
   const std::size_t stride = static_cast<std::size_t>(w);
   pool.parallel_for(blocks, [&](std::size_t b) {
     const int x0 = static_cast<int>(b) * kBlock;
-    const int n = std::min(kBlock, w - x0);
-    double acc[kBlock] = {};
-    for (int y = 0; y <= std::min(r, h - 1); ++y) {
-      const float *row = src + static_cast<std::size_t>(y) * stride + x0;
-      for (int i = 0; i < n; ++i) {
-        acc[i] += row[i];
-      }
-    }
-    for (int y = 0; y < h; ++y) {
-      float *out = dst + static_cast<std::size_t>(y) * stride + x0;
-      for (int i = 0; i < n; ++i) {
-        out[i] = static_cast<float>(acc[i]) * scale;
-      }
-      const int add = y + r + 1;
-      const int sub = y - r;
-      if (add < h) {
-        const float *row = src + static_cast<std::size_t>(add) * stride + x0;
-        for (int i = 0; i < n; ++i) {
-          acc[i] += row[i];
-        }
-      }
-      if (sub >= 0) {
-        const float *row = src + static_cast<std::size_t>(sub) * stride + x0;
-        for (int i = 0; i < n; ++i) {
-          acc[i] -= row[i];
-        }
-      }
-    }
+    double acc[kBlock];
+    box_line<BoxZero, BoxScale, double>(src + x0, stride, dst + x0, stride, h, r, r, acc, std::min(kBlock, w - x0));
   });
 }
 
