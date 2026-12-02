@@ -2,155 +2,159 @@ import type { CompatReport, Rgb } from '../../model/types.ts'
 import type { ProfilePolicy } from '../../model/colorProfile.ts'
 import type { PurgeKind } from '../types.ts'
 
+const DIALOG_IDS = [
+  'editToolbar',
+  'newBrushPreset',
+  'defineBrush',
+  'warpText',
+  'grayscale',
+  'strokePath',
+  'new',
+  'about',
+  'saveChanges',
+  'newWorkspace',
+  'autoAlign',
+  'autoBlend',
+  'scaleEffects',
+  'globalLight',
+  'measureScale',
+  'purge',
+  'statistics',
+  'indexedColor',
+  'colorTable',
+  'duotone',
+  'bitmap',
+  'newToolPreset',
+  'fitImage',
+  'exportAs',
+  'saveCopy',
+  'colorSettings',
+  'search',
+  'fileInfo',
+  'exportLayers',
+  'newArtboard',
+  'exportArtboards',
+  'imageProcessor',
+  'compsToFiles',
+  'batch',
+  'contactSheet',
+  'loadStack',
+  'saveForWeb',
+  'photomerge',
+  'mergeHdr',
+  'variables',
+  'conditionalMode',
+  'deleteWorkspace',
+  'imageSize',
+  'canvasSize',
+  'feather',
+  'saveSelection',
+  'colorRange',
+  'modifySelection',
+  'strokeSelection',
+  'loadSelection',
+  'levels',
+  'hueSaturation',
+  'threshold',
+  'curves',
+  'brightnessContrast',
+  'posterize',
+  'exposure',
+  'vibrance',
+  'colorBalance',
+  'blackWhite',
+  'gradientMap',
+  'photoFilter',
+  'fade',
+  'newAction',
+  'channelMixer',
+  'selectiveColor',
+  'replaceColor',
+  'mosaic',
+  'crystallize',
+  'median',
+  'surfaceBlur',
+  'shadowsHighlights',
+  'cameraRaw',
+  'gradientEditor',
+  'smartSharpen',
+  'reduceNoise',
+  'colorHalftone',
+  'matchColor',
+  'applyImage',
+  'calculations',
+  'channelOptions',
+  'hdrToning',
+  'lensCorrection',
+  'radialBlur',
+  'lensBlur',
+  'maskRemove',
+  'mezzotint',
+  'focusArea',
+  'colorLookup',
+  'smartBlur',
+  'filterGallery',
+  'defringe',
+  'oilPaint',
+  'wind',
+  'offset',
+  'dustScratches',
+  'traceContour',
+  'tiles',
+  'custom',
+  'fibers',
+  'lensFlare',
+  'hsbHsl',
+  'pointillize',
+  'wave',
+  'zigzag',
+  'gaussianBlur',
+  'unsharpMask',
+  'addNoise',
+  'newGuide',
+  'editGuide',
+  'newGuideLayout',
+  'deInterlace',
+  'shear',
+  'displace',
+  'shapeBlur',
+  'extrude',
+  'lightingEffects',
+  'tree',
+  'pictureFrame',
+  'flame',
+  'defineShape',
+  'keyboardShortcuts',
+  'preferences',
+  'fill',
+  'trim',
+  'rotateArbitrary',
+  'boxBlur',
+  'motionBlur',
+  'highPass',
+  'minimum',
+  'maximum',
+  'emboss',
+  'twirl',
+  'pinch',
+  'spherize',
+  'polar',
+  'ripple',
+  'compat',
+  'profileMismatch',
+  'assignProfile',
+  'convertProfile',
+  'proofSetup',
+  'selectAndMask',
+  'liquify',
+  'recover',
+  'layerStyle',
+] as const
+
+export type DialogId = (typeof DIALOG_IDS)[number]
+
 export interface DialogsState {
-  readonly dialog:
-    | 'editToolbar'
-    | 'newBrushPreset'
-    | 'defineBrush'
-    | 'warpText'
-    | 'grayscale'
-    | 'strokePath'
-    | 'new'
-    | 'about'
-    | 'saveChanges'
-    | 'newWorkspace'
-    | 'autoAlign'
-    | 'autoBlend'
-    | 'scaleEffects'
-    | 'globalLight'
-    | 'measureScale'
-    | 'purge'
-    | 'statistics'
-    | 'indexedColor'
-    | 'colorTable'
-    | 'duotone'
-    | 'bitmap'
-    | 'newToolPreset'
-    | 'fitImage'
-    | 'exportAs'
-    | 'saveCopy'
-    | 'colorSettings'
-    | 'search'
-    | 'fileInfo'
-    | 'exportLayers'
-    | 'newArtboard'
-    | 'exportArtboards'
-    | 'imageProcessor'
-    | 'compsToFiles'
-    | 'batch'
-    | 'contactSheet'
-    | 'loadStack'
-    | 'saveForWeb'
-    | 'photomerge'
-    | 'mergeHdr'
-    | 'variables'
-    | 'conditionalMode'
-    | 'deleteWorkspace'
-    | 'imageSize'
-    | 'canvasSize'
-    | 'feather'
-    | 'saveSelection'
-    | 'colorRange'
-    | 'modifySelection'
-    | 'strokeSelection'
-    | 'loadSelection'
-    | 'levels'
-    | 'hueSaturation'
-    | 'threshold'
-    | 'curves'
-    | 'brightnessContrast'
-    | 'posterize'
-    | 'exposure'
-    | 'vibrance'
-    | 'colorBalance'
-    | 'blackWhite'
-    | 'gradientMap'
-    | 'photoFilter'
-    | 'fade'
-    | 'newAction'
-    | 'channelMixer'
-    | 'selectiveColor'
-    | 'replaceColor'
-    | 'mosaic'
-    | 'crystallize'
-    | 'median'
-    | 'surfaceBlur'
-    | 'shadowsHighlights'
-    | 'cameraRaw'
-    | 'gradientEditor'
-    | 'smartSharpen'
-    | 'reduceNoise'
-    | 'colorHalftone'
-    | 'matchColor'
-    | 'applyImage'
-    | 'calculations'
-    | 'channelOptions'
-    | 'hdrToning'
-    | 'lensCorrection'
-    | 'radialBlur'
-    | 'lensBlur'
-    | 'maskRemove'
-    | 'mezzotint'
-    | 'focusArea'
-    | 'colorLookup'
-    | 'smartBlur'
-    | 'filterGallery'
-    | 'defringe'
-    | 'oilPaint'
-    | 'wind'
-    | 'offset'
-    | 'dustScratches'
-    | 'traceContour'
-    | 'tiles'
-    | 'custom'
-    | 'fibers'
-    | 'lensFlare'
-    | 'hsbHsl'
-    | 'pointillize'
-    | 'wave'
-    | 'zigzag'
-    | 'gaussianBlur'
-    | 'unsharpMask'
-    | 'addNoise'
-    | 'newGuide'
-    | 'editGuide'
-    | 'newGuideLayout'
-    | 'deInterlace'
-    | 'shear'
-    | 'displace'
-    | 'shapeBlur'
-    | 'extrude'
-    | 'lightingEffects'
-    | 'tree'
-    | 'pictureFrame'
-    | 'flame'
-    | 'defineShape'
-    | 'keyboardShortcuts'
-    | 'preferences'
-    | 'fill'
-    | 'trim'
-    | 'rotateArbitrary'
-    | 'boxBlur'
-    | 'motionBlur'
-    | 'highPass'
-    | 'minimum'
-    | 'maximum'
-    | 'emboss'
-    | 'twirl'
-    | 'pinch'
-    | 'spherize'
-    | 'polar'
-    | 'ripple'
-    | 'compat'
-    | 'profileMismatch'
-    | 'assignProfile'
-    | 'convertProfile'
-    | 'proofSetup'
-    | 'selectAndMask'
-    | 'liquify'
-    | 'recover'
-    | 'layerStyle'
-    | null
+  readonly dialog: DialogId | null
   readonly stylePage: import('../../model/styles.ts').StylePage
   readonly picker: { readonly title: string; readonly color: Rgb; readonly pick: (c: Rgb) => void; readonly live: boolean } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null

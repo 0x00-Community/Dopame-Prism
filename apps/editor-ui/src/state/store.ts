@@ -14,6 +14,7 @@ export { IDENTITY_CLONE_XF, NO_SCATTER, type BrushSettings, type CloneOverlay, t
 export type { ColorReplaceSettings, MixerSettings, PaintMode } from './slices/paint.ts'
 export { isTypeMaskTool, isTypeTool, isVerticalTypeTool, type SelectionMode, type ToolId } from './slices/tools.ts'
 export type { SnapTargets } from './slices/view.ts'
+export type { DialogId } from './slices/dialogs.ts'
 
 export interface AppState extends DocsState, UiState, DialogsState, ToolsState, PaintState, ModalState, ViewState, PresetsState {}
 

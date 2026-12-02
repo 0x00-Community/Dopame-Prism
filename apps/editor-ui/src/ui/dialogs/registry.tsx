@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import type { AppState } from '../../state/store.ts'
+import type { DialogId } from '../../state/store.ts'
 import { AboutDialog, NewDocumentDialog } from './file/documents.tsx'
 import { LayerStyleDialog } from './layer/layerStyle.tsx'
 import { MaskRemoveDialog } from './layer/maskRemove.tsx'
@@ -133,8 +133,6 @@ import {
   WindDialog,
   ZigZagDialog,
 } from './index.tsx'
-
-export type DialogId = NonNullable<AppState['dialog']>
 
 export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   new: NewDocumentDialog,
@@ -283,4 +281,4 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   selectAndMask: SelectAndMaskDialog,
   recover: RecoverDialog,
   layerStyle: LayerStyleDialog,
-}
+} satisfies Record<DialogId, ComponentType>
