@@ -6,6 +6,23 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 394：原生 Worker 的去重与算子公共件（N2）**（2026-12-02；[native.md](native.md) §1.2 的 `base/limits.hpp`、`base/scratch.hpp` 与 `operators/kernels/` 各行，§6.29.1）。按原生审计（`audit` 分支 `docs/audit/2026-12-02_native-audit.md`）重构计划的第 6、7、9–13 步处理 C4、C8、D1–D4、D6、D7、D12–D14、D16 与 R6；第 8 步（PSD 通道解码）改由 N3 做。除第 11 步外都不改输出：每个提交前 `bun run check` 10 步通过，`bun run perf` 的 24 个输出摘要与基线相同，算法合并另有一个独立的对照程序逐字节比较新旧函数。
+
+| 步骤 | 新的公共件 | 合并或迁移的调用点 | 没合并的与原因 |
+|---|---|---|---|
+| 6 帧上限下沉 | `base/limits.hpp`（`kMaxJsonBytes`、`kMaxBinBytes`） | 6 个 `kernel*` 文件不再包含 `host/frame.hpp` | — |
+| 7 逐字相同的重复 | `color_math.hpp` 的 sRGB 三个函数；`render_tree.cpp` 的 `over_source`；`kernels/thumbnail.hpp`；`kernels/hash.hpp` | 调整与渐变的 sRGB；树 / 画框 / 火焰的收尾；图层与蒙版缩略图；7 个哈希 | 哈希只集中，常数与算法不变 |
+| 9 方框模糊族 | `kernels/box_blur.hpp`（`box_line<Edge, Norm, Acc, Lanes>`）、`kernels/otsu.hpp`、`kernels/edt.hpp` | 滤镜、图层样式、对焦区域、焦点堆栈、选择并遮住的方框模糊（一处一提交）；两份 Otsu；两份一维距离变换 | GrabCut 的半径 1 模糊每个窗口从头累加，换成滑动和会改字节；曝光融合的是 5 抽头二项式核，不是方框 |
+| 10 效果流水线 | `EffectShape` / `effect_shape`（`effects_internal.hpp`） | `render_planes` 的投影、外发光（`choke_blur`）与内阴影、内发光、光泽，`effects_update.cpp` 的 `reach` | 斜面的范围公式保留原样 |
+| 11 颜色替换 | 用 `blend.hpp` 的 HSL 函数 | `brush_replace.cpp` 删掉自己的 5 个函数 | — |
+| 12 重采样 | `kernels/resample.hpp`（`AxisTaps<W>`、`resample_taps<W>`、`premul_texel`、`bilinear_premul`） | 自由变换与蒙版变换的抽头；镜头校正、扭曲、置换的双线性 | 液化（`double` 权重、跳过越界取样）与艺术效果（单通道）运算顺序不同 |
+| 13 暂存缓冲 | `base/scratch.hpp`（`ScratchBuffer<T>`、`ScratchLease<T>`、`trim_scratch`） | 41 个 `thread_local std::vector` | 6 个只装一行抽头或距离的结构体照旧；Worker 里还没有调用 `trim_scratch`（下文） |
+
+- **第 9 步的性能**：第一版 `box_line` 把和放在调用方给的指针里，编译器因为输出可能与它重叠而不敢放进寄存器，滤镜的行方向在单线程微基准里慢到 5 倍；固定通道数时改用函数内的数组后与原代码相当（2048² 上 5.4–5.8 ms 对 6.1–7.0 ms，其余四处在噪声内）。`editor-bench --styles` 与 main 交替三轮（负载 11–25）：单个效果 +4 % 到 +14 %，组合效果 −2 % 到 −27 %，没有一致的方向。
+- **第 11 步是行为变化**：原来的 `clip_color` 在灰色结果落到 0 以下时除以 0（明度模式、黑色涂在 125、154、180、232、251 的灰上），得到 NaN，不透明度 0.5 时变成黑色而不是半灰。先单独提交 `blend.hpp` 在这种输入上的测试，再换实现并加颜色替换的测试（换之前失败）。另外 `blend_set_sat` 把最大通道算成 (hi − lo) · s / (hi − lo) 而不是直接取 s，在 4200 万个取样组合、两种不透明度的 8 位结果里有 16,530 个差 1，没有更大的差。
+- **第 13 步只做了一半**：缓冲已经可以从任何线程安全地释放（租用中的跳过，同一线程嵌套租用时共用），但本批次不能改 `worker/service.cpp`，所以 `Service::seal` 的堆归还还没有调 `trim_scratch`。`editor-bench --scratch --size 8192`（全部图层效果 + 4000 × 3000 椭圆羽化 250）测到：作业后堆归还的 footprint 1388.6 MiB，`trim_scratch(0)` 释放 16.5 MiB 暂存，再归还一次 footprint 读数不变；也就是说这类缓冲只占很小一部分，大头在瓦片块与效果平面。
+- **验证**：GCC 16.2.1（Arch x86_64，Rosetta，podman）先在未改的 main（`758277ba`）上跑：`unit` 有一项失败，`thread_pool_stops_handing_out_items_once_interrupted` 的 `ran < 1000`（中断请求后其他线程又领了上千项，取决于调度）；`e2e_worker` 通过。本分支第 9 步之后（`aa2d3076`）与第 13 步之后再构建：无告警，两项测试都通过（第 13 步那次先有一项 `psd_streamed_import_matches_buffered_import_on_the_fixtures_and_corpus` 失败，原因是 macOS 的 `tar` 把 `._*.psd` 元数据文件一起拷进了容器，夹具数成了 8；删掉这些文件后重跑通过，拷源码时应设 `COPYFILE_DISABLE=1`）。macOS 上 ASan + UBSan（`SANITIZE=1 tools/build-native.sh`）构建无告警，`unit` 与 `e2e_worker` 通过，没有报告；`leaks --atExit -- native/build/editor_tests`：671 个测试，0 泄漏。
+
 **里程碑 393：原生 Worker 的 RAII 与异常安全（N1）**（2026-12-02；[native.md](native.md) §6.89，[protocol.md](protocol.md) 开头的退出码）。按原生审计（2026-12-02，`audit` 分支 `docs/audit/2026-12-02_native-audit.md`）重构计划的第 1–5 步处理 R1–R5 与 R7；第 6 步以后（常量下沉、去重、目录重组等）和 R6 的 `thread_local` 暂存缓冲留给后面的批次。
 
 - **句柄包装**：`include/editor/base/c_handle.hpp`（`CHandle<T, &Destroy>` = `std::unique_ptr` + 空指针不调用的函数删除器，`UniqueDir`、`UniqueFile`）、`cf_ref.hpp`（只在 Apple 上：`CFRef`、`cf_adopt`、`cf_retain`）、`scope_guard.hpp`（`DepthGuard`）。改掉的手工释放：`text/font_source.cpp` 38 处（`CFRelease` 18、`FT_Done_Face` 8、`FcPatternDestroy` 6、`FcCharSetDestroy` 1、`closedir` 1、`hb_*_destroy` 3、`FT_Done_FreeType` 1；`Face` 自己持有三个句柄，`FaceRegistry` 不再手写析构，`FT_Init_FreeType` 检查返回值，`CFRelease(nullptr)` 的两处崩溃风险消失），`text/layout.cpp` 2 处 `hb_buffer_destroy`，`base/proof_lut.cpp` 12 处 lcms2 释放（`Lcms::open` / `keep` 先接住再入向量，`make_synthetic_cmyk` 检查每个分配，合成配置文件除 lcms2 写进头部的创建时间外逐字节不变），`base/memory.cpp` 的 `FILE*`，`assets/journal.cpp` 的 `DIR*` 与 6 处先存 `errno`，`document/psd_smart.cpp` 的嵌套深度计数（3 处手写 `--`）。
