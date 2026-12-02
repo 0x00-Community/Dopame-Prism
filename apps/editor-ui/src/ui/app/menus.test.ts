@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { commands, menuShortcut } from './menus.ts'
 import { parseKeys } from './shortcuts.ts'
+import { store } from '../../state/store.ts'
 
 const key = (code: string, mods: { meta?: boolean; shift?: boolean } = {}) =>
   ({ code, key: code.slice(3).toLowerCase(), metaKey: !!mods.meta, ctrlKey: false, altKey: false, shiftKey: !!mods.shift }) as unknown as KeyboardEvent
@@ -23,5 +24,17 @@ describe('menu shortcuts', () => {
     }
     const shared = [...seen.values()].filter((paths) => paths.length > 1)
     assert.deepEqual(shared, [['Layer>New Layer', 'Layer>New>Layer…']])
+  })
+
+  test('commands() keeps its list until the store or the active document changes', () => {
+    const first = commands()
+    assert.equal(commands(), first)
+    store.set({ shortcuts: { ...store.state.shortcuts } })
+    const second = commands()
+    assert.notEqual(second, first)
+    assert.deepEqual(
+      second.map((c) => [c.path, c.keys, c.item.disabled]),
+      first.map((c) => [c.path, c.keys, c.item.disabled]),
+    )
   })
 })

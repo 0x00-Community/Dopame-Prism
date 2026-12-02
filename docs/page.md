@@ -545,3 +545,20 @@ M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换�
 M397 之前只有点文档标签会先结束模态编辑，而且只结束一个（`endSession`）。其他入口直接改 `activeDoc`，草稿留在 store 里，被当成新文档的草稿显示和提交。现在切换文档前所有草稿都按 Esc 的方式取消，裁剪和透视裁剪的框清空；这和 Photoshop 一致，它在变换或模糊画廊开着时不允许切换文档。Worker 重启后的替换不算切换：文档还是同一个，图层 id 也不变，所以草稿保留，用户可以继续提交或取消。
 
 `actions/modal.ts` 在加载时用 `onDocumentSwitch(endAllModals)` 把结束函数交给 `activeDocument.ts`。之所以反过来登记，是因为 `adopt` 所在的 `view.ts` 被选区、裁剪等模态编辑的模块引用，直接引用 `modal.ts` 会成环。
+
+### 23.3 命令表的缓存（`ui/app/menus.ts` `commands`，`ui/app/commandCache.ts`）
+
+菜单树兼作命令表：`commands()` 遍历整棵菜单树，得到带路径、快捷键和 `run` 的命令列表。快捷键分派（`menuShortcut`、`viewShortcut`）、右键菜单（`menuCommand`）和键盘快捷键对话框都调用它；以前每次调用都重建两棵树（一棵带用户覆盖的快捷键，一棵是默认值），每次按键至少一次，打开一次右键菜单要几十次。
+
+现在 `commands()` 记住上一次的结果和它的输入，输入逐项相同（`Object.is`）时直接返回上一次的列表。输入是菜单树读到的全部状态：
+
+| 输入 | 为什么要列出 |
+|---|---|
+| `store.state` | 每次 `store.set` 都换一个新对象，菜单里的大多数勾选和禁用都从这里读 |
+| 活动文档对象和它的 `version` | `changed()` 时加一，覆盖图层、选区、通道的变化 |
+| `snapshot`、`activeLayerId`、`maskTarget`、`selectedIds`、`historyCursor`、`view.flip` | 这些字段有的不经 `changed()` 就会改，单独比较 |
+| `fadeTarget()` 的三个字段 | Fade 菜单项的文字和可用性取决于最后一步历史 |
+| `canTransformAgain()`、`clipboardFull()`、`styleClipboardFull()`、`generatingFor()` | 动作模块里的模块级状态，不在 store 里 |
+| 用户工作区的名字 | 存在 localStorage 里，Window ▸ Workspace 子菜单列出它们 |
+
+菜单栏和 Search 对话框用的 `menus()` 不缓存，它们每次打开菜单才调用一次。以后菜单里读到新的模块级状态时，要把它加进 `commandCache.ts` 的 `commandInputs`，否则菜单项会停在旧状态。

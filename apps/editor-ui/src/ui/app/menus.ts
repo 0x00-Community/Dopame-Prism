@@ -19,6 +19,7 @@ import { CONVERTIBLE } from '../../actions/text.ts'
 import { PANEL_ITEMS, panelItem, panelShown, togglePanel } from './panelCommands.ts'
 import { EXTRA_ITEMS, extraShown, setAllExtras, toggleExtra } from '../../state/extras.ts'
 import { allWorkspaces, applyWorkspace, ESSENTIALS, userWorkspaces } from '../../state/presets/workspaces.ts'
+import { cachedCommands } from './commandCache.ts'
 
 export interface MenuItem {
   readonly label: string
@@ -33,12 +34,7 @@ export type MenuEntry = MenuItem | 'separator'
 
 export const PANEL_MENUS = 'Panel Menus'
 
-const SNAP_ITEMS: ReadonlyArray<readonly [keyof SnapTargets, string]> = [
-  ['guides', 'Guides'],
-  ['grid', 'Grid'],
-  ['layers', 'Layers'],
-  ['bounds', 'Document Bounds'],
-]
+const SNAP_ITEMS: ReadonlyArray<readonly [keyof SnapTargets, string]> = [['guides', 'Guides'], ['grid', 'Grid'], ['layers', 'Layers'], ['bounds', 'Document Bounds']]
 
 export interface Command {
   readonly path: string
@@ -63,7 +59,9 @@ export function menus(): Array<[string, MenuEntry[]]> {
   return baseMenus().map(([title, items]) => [title, overrideKeys(items, title, overrides)])
 }
 
-export function commands(): Command[] {
+export const commands = (): Command[] => cachedCommands(buildCommands)
+
+function buildCommands(): Command[] {
   const out: Command[] = []
   const walk = (entries: readonly MenuEntry[], defaults: readonly MenuEntry[], title: string, prefix: string, trail: string) => {
     entries.forEach((e, i) => {
