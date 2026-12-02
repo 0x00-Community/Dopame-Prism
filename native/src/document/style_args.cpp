@@ -8,6 +8,33 @@ namespace editor {
 
 namespace {
 
+constexpr NameEntry<GradientStyle> kGradientStyles[] = {{"linear", GradientStyle::Linear},
+                                                        {"radial", GradientStyle::Radial},
+                                                        {"angle", GradientStyle::Angle},
+                                                        {"reflected", GradientStyle::Reflected},
+                                                        {"diamond", GradientStyle::Diamond}};
+
+constexpr NameEntry<StrokePosition> kStrokePositions[] = {
+    {"outside", StrokePosition::Outside}, {"inside", StrokePosition::Inside}, {"center", StrokePosition::Center}};
+
+constexpr NameEntry<GlowSource> kGlowSources[] = {{"edge", GlowSource::Edge}, {"center", GlowSource::Center}};
+
+constexpr NameEntry<BevelStyle> kBevelStyles[] = {{"inner_bevel", BevelStyle::Inner},
+                                                  {"outer_bevel", BevelStyle::Outer},
+                                                  {"emboss", BevelStyle::Emboss},
+                                                  {"pillow_emboss", BevelStyle::Pillow}};
+
+constexpr NameEntry<BevelTechnique> kBevelTechniques[] = {{"smooth", BevelTechnique::Smooth},
+                                                          {"chisel_hard", BevelTechnique::ChiselHard},
+                                                          {"chisel_soft", BevelTechnique::ChiselSoft}};
+
+constexpr NameEntry<bool> kGlowFills[] = {{"color", false}, {"gradient", true}};
+
+constexpr NameEntry<StrokeFill> kStrokeFills[] = {
+    {"color", StrokeFill::Color}, {"gradient", StrokeFill::Gradient}, {"pattern", StrokeFill::Pattern}};
+
+constexpr NameEntry<bool> kBevelDirections[] = {{"up", true}, {"down", false}};
+
 std::array<std::uint8_t, 3> color_of(const Json &obj, const char *key, std::array<std::uint8_t, 3> fallback) {
   if (!has_field(obj, key)) {
     return fallback;
@@ -104,40 +131,10 @@ template <class E> void read_shape(const Json &obj, E &e, const char *label) {
 }
 
 GradientStyle gradient_style_of(const Json &obj, const char *label) {
-  const std::string name = get_string_or(obj, "style", "linear");
-  if (name == "linear") {
-    return GradientStyle::Linear;
-  }
-  if (name == "radial") {
-    return GradientStyle::Radial;
-  }
-  if (name == "angle") {
-    return GradientStyle::Angle;
-  }
-  if (name == "reflected") {
-    return GradientStyle::Reflected;
-  }
-  if (name == "diamond") {
-    return GradientStyle::Diamond;
-  }
-  fail(StatusCode::InvalidArgument, std::string(label) + ".style: must be linear, radial, angle, reflected or diamond");
-  return GradientStyle::Linear;
+  return name_to_enum(get_string_or(obj, "style", "linear"), kGradientStyles, std::string(label) + ".style:");
 }
 
-const char *gradient_style_name(GradientStyle s) {
-  switch (s) {
-  case GradientStyle::Radial:
-    return "radial";
-  case GradientStyle::Angle:
-    return "angle";
-  case GradientStyle::Reflected:
-    return "reflected";
-  case GradientStyle::Diamond:
-    return "diamond";
-  default:
-    return "linear";
-  }
-}
+const char *gradient_style_name(GradientStyle s) { return name_of(kGradientStyles, s); }
 
 void read_gradient_fields(const Json &grad, GradientOverlay &g, const char *label) {
   g.from = color_of(grad, "from", g.from);
@@ -173,11 +170,8 @@ Json gradient_fields(const GradientOverlay &g) {
 template <class G> void read_glow_fill(const Json &obj, G &g, const char *label) {
   g.range = int_in(obj, "range", 1, 100, g.range);
   g.jitter = get_unit(obj, "jitter", 0.0, false);
-  const std::string fill = get_string_or(obj, "fill_type", "color");
-  if (fill != "color" && fill != "gradient") {
-    fail(StatusCode::InvalidArgument, std::string(label) + ".fill_type: must be color or gradient");
-  }
-  g.gradient_fill = fill == "gradient";
+  g.gradient_fill =
+      name_to_enum(get_string_or(obj, "fill_type", "color"), kGlowFills, std::string(label) + ".fill_type:");
   g.gradient.from = g.color;
   g.gradient.to = g.color;
   g.gradient.to_alpha = 0.0;
@@ -193,13 +187,11 @@ template <class G> void read_glow_fill(const Json &obj, G &g, const char *label)
 template <class G> void put_glow_fill(Json &out, const G &g) {
   out["range"] = g.range;
   out["jitter"] = g.jitter;
-  out["fill_type"] = g.gradient_fill ? "gradient" : "color";
+  out["fill_type"] = name_of(kGlowFills, g.gradient_fill);
   out["gradient"] = gradient_fields(g.gradient);
 }
 
-const char *position_name(StrokePosition p) {
-  return p == StrokePosition::Inside ? "inside" : p == StrokePosition::Center ? "center" : "outside";
-}
+const char *position_name(StrokePosition p) { return name_of(kStrokePositions, p); }
 
 }
 
@@ -226,26 +218,12 @@ LayerStyle parse_style(const Json &style) {
   const Json &stroke = effect(style, "stroke");
   out.stroke.enabled = get_bool_or(stroke, "enabled", has_field(style, "stroke"));
   out.stroke.size = int_in(stroke, "size", 1, 250, out.stroke.size);
-  const std::string position = get_string_or(stroke, "position", "outside");
-  if (position == "outside") {
-    out.stroke.position = StrokePosition::Outside;
-  } else if (position == "inside") {
-    out.stroke.position = StrokePosition::Inside;
-  } else if (position == "center") {
-    out.stroke.position = StrokePosition::Center;
-  } else {
-    fail(StatusCode::InvalidArgument, "stroke.position: must be outside, inside or center");
-  }
+  out.stroke.position =
+      name_to_enum(get_string_or(stroke, "position", "outside"), kStrokePositions, "stroke.position:");
   out.stroke.color = color_of(stroke, "color", out.stroke.color);
   out.stroke.opacity = get_unit(stroke, "opacity", out.stroke.opacity, false);
   out.stroke.mode = mode_of(stroke, out.stroke.mode);
-  const std::string fill_type = get_string_or(stroke, "fill_type", "color");
-  if (fill_type != "color" && fill_type != "gradient" && fill_type != "pattern") {
-    fail(StatusCode::InvalidArgument, "stroke.fill_type: must be color, gradient or pattern");
-  }
-  out.stroke.fill = fill_type == "gradient"  ? StrokeFill::Gradient
-                    : fill_type == "pattern" ? StrokeFill::Pattern
-                                             : StrokeFill::Color;
+  out.stroke.fill = name_to_enum(get_string_or(stroke, "fill_type", "color"), kStrokeFills, "stroke.fill_type:");
   if (has_field(stroke, "pattern")) {
     const Json &sp = stroke["pattern"];
     if (!sp.is_object()) {
@@ -298,12 +276,7 @@ LayerStyle parse_style(const Json &style) {
   out.inner_glow.color = color_of(iglow, "color", out.inner_glow.color);
   out.inner_glow.opacity = get_unit(iglow, "opacity", out.inner_glow.opacity, false);
   out.inner_glow.mode = mode_of(iglow, out.inner_glow.mode);
-  const std::string source = get_string_or(iglow, "source", "edge");
-  if (source == "edge" || source == "center") {
-    out.inner_glow.source = source == "edge" ? GlowSource::Edge : GlowSource::Center;
-  } else {
-    fail(StatusCode::InvalidArgument, "inner_glow.source: must be edge or center");
-  }
+  out.inner_glow.source = name_to_enum(get_string_or(iglow, "source", "edge"), kGlowSources, "inner_glow.source:");
   out.inner_glow.choke = int_in(iglow, "choke", 0, 100, out.inner_glow.choke);
   out.inner_glow.size = int_in(iglow, "size", 0, 250, out.inner_glow.size);
   read_shape(iglow, out.inner_glow, "inner_glow");
@@ -338,34 +311,11 @@ LayerStyle parse_style(const Json &style) {
 
   const Json &bevel = effect(style, "bevel_emboss");
   out.bevel.enabled = get_bool_or(bevel, "enabled", has_field(style, "bevel_emboss"));
-  const std::string bstyle = get_string_or(bevel, "style", "inner_bevel");
-  if (bstyle == "inner_bevel") {
-    out.bevel.style = BevelStyle::Inner;
-  } else if (bstyle == "outer_bevel") {
-    out.bevel.style = BevelStyle::Outer;
-  } else if (bstyle == "emboss") {
-    out.bevel.style = BevelStyle::Emboss;
-  } else if (bstyle == "pillow_emboss") {
-    out.bevel.style = BevelStyle::Pillow;
-  } else {
-    fail(StatusCode::InvalidArgument, "bevel_emboss.style: must be inner_bevel, outer_bevel, emboss or pillow_emboss");
-  }
-  const std::string technique = get_string_or(bevel, "technique", "smooth");
-  if (technique == "smooth") {
-    out.bevel.technique = BevelTechnique::Smooth;
-  } else if (technique == "chisel_hard") {
-    out.bevel.technique = BevelTechnique::ChiselHard;
-  } else if (technique == "chisel_soft") {
-    out.bevel.technique = BevelTechnique::ChiselSoft;
-  } else {
-    fail(StatusCode::InvalidArgument, "bevel_emboss.technique: must be smooth, chisel_hard or chisel_soft");
-  }
+  out.bevel.style = name_to_enum(get_string_or(bevel, "style", "inner_bevel"), kBevelStyles, "bevel_emboss.style:");
+  out.bevel.technique =
+      name_to_enum(get_string_or(bevel, "technique", "smooth"), kBevelTechniques, "bevel_emboss.technique:");
   out.bevel.depth = int_in(bevel, "depth", 1, 1000, out.bevel.depth);
-  const std::string direction = get_string_or(bevel, "direction", "up");
-  if (direction != "up" && direction != "down") {
-    fail(StatusCode::InvalidArgument, "bevel_emboss.direction: must be up or down");
-  }
-  out.bevel.up = direction == "up";
+  out.bevel.up = name_to_enum(get_string_or(bevel, "direction", "up"), kBevelDirections, "bevel_emboss.direction:");
   out.bevel.size = int_in(bevel, "size", 0, 250, out.bevel.size);
   out.bevel.soften = int_in(bevel, "soften", 0, 16, out.bevel.soften);
   out.bevel.global = get_bool_or(bevel, "use_global_light", out.bevel.global);
@@ -478,9 +428,7 @@ Json style_json(const LayerStyle &s) {
              {"color", color_json(s.stroke.color)},
              {"opacity", s.stroke.opacity},
              {"mode", blend_mode_name(s.stroke.mode)},
-             {"fill_type", s.stroke.fill == StrokeFill::Gradient  ? "gradient"
-                           : s.stroke.fill == StrokeFill::Pattern ? "pattern"
-                                                                  : "color"},
+             {"fill_type", name_of(kStrokeFills, s.stroke.fill)},
              {"gradient", gradient_fields(s.stroke.gradient)},
              {"pattern",
               {{"pattern_id", s.stroke.pattern.pattern_id},
@@ -539,7 +487,7 @@ Json style_json(const LayerStyle &s) {
              {"color", color_json(s.inner_glow.color)},
              {"opacity", s.inner_glow.opacity},
              {"mode", blend_mode_name(s.inner_glow.mode)},
-             {"source", s.inner_glow.source == GlowSource::Edge ? "edge" : "center"},
+             {"source", name_of(kGlowSources, s.inner_glow.source)},
              {"choke", s.inner_glow.choke},
              {"size", s.inner_glow.size},
              {"contour", contour_json(s.inner_glow.contour)},
@@ -548,15 +496,10 @@ Json style_json(const LayerStyle &s) {
            {"gradient_overlay", gradient_fields(s.gradient)},
            {"bevel_emboss",
             {{"enabled", s.bevel.enabled},
-             {"style", s.bevel.style == BevelStyle::Inner    ? "inner_bevel"
-                       : s.bevel.style == BevelStyle::Outer  ? "outer_bevel"
-                       : s.bevel.style == BevelStyle::Emboss ? "emboss"
-                                                             : "pillow_emboss"},
-             {"technique", s.bevel.technique == BevelTechnique::ChiselHard   ? "chisel_hard"
-                           : s.bevel.technique == BevelTechnique::ChiselSoft ? "chisel_soft"
-                                                                              : "smooth"},
+             {"style", name_of(kBevelStyles, s.bevel.style)},
+             {"technique", name_of(kBevelTechniques, s.bevel.technique)},
              {"depth", s.bevel.depth},
-             {"direction", s.bevel.up ? "up" : "down"},
+             {"direction", name_of(kBevelDirections, s.bevel.up)},
              {"size", s.bevel.size},
              {"soften", s.bevel.soften},
              {"angle", s.bevel.angle},
