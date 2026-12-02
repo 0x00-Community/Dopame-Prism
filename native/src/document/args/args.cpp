@@ -120,6 +120,14 @@ double as_number(const Json &value, const char *key) {
   return d;
 }
 
+double finite_coordinate(const Json &value, const char *key) {
+  double v = as_number(value, key);
+  if (std::fabs(v) > 1.0e7) {
+    fail(StatusCode::InvalidArgument, std::string(key) + ": must be within +-1e7");
+  }
+  return v;
+}
+
 double get_number(const Json &obj, const char *key) { return as_number(require_field(obj, key), key); }
 
 double get_number_or(const Json &obj, const char *key, double fallback) {

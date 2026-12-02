@@ -356,14 +356,6 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
 
 std::vector<CompositeLayer> composite_layers(const DocState &state) { return composite_program(state); }
 
-double finite_coordinate(const Json &value, const char *key) {
-  double v = as_number(value, key);
-  if (std::fabs(v) > 1.0e7) {
-    fail(StatusCode::InvalidArgument, std::string(key) + ": must be within +-1e7");
-  }
-  return v;
-}
-
 SelectionShape parse_selection_shape(const Json &args) {
   const Json &shape = require_object(args, "shape");
   SelectionShape out;

@@ -144,7 +144,6 @@ void relayout_planes(OpContext &c, const std::vector<LayerPlanes> &before, int d
 void resample_outside(OpContext &c, double sx, double sy, Resample mode);
 void rotate_outside(OpContext &c, Rotation r, int width, int height);
 std::vector<CompositeLayer> composite_layers(const DocState &state);
-double finite_coordinate(const Json &value, const char *key);
 SelectionShape parse_selection_shape(const Json &args);
 std::size_t source_layer(OpContext &c, const Json &op);
 

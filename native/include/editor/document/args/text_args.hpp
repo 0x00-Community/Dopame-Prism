@@ -5,6 +5,7 @@
 
 namespace editor {
 
+Json parse_text(const Json &args);
 TextSpec text_spec_from_json(const Json &spec);
 
 }

@@ -23,6 +23,7 @@ std::int64_t get_int(const Json &obj, const char *key);
 std::int64_t get_int_or(const Json &obj, const char *key, std::int64_t fallback);
 std::int64_t get_int_in(const Json &obj, const char *key, std::int64_t lo, std::int64_t hi);
 double as_number(const Json &value, const char *key);
+double finite_coordinate(const Json &value, const char *key);
 double get_number(const Json &obj, const char *key);
 double get_number_or(const Json &obj, const char *key, double fallback);
 double get_number_in(const Json &obj, const char *key, double lo, double hi);
