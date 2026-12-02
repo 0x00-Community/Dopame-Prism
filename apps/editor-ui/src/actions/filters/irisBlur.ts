@@ -1,4 +1,4 @@
-import type { IrisBlur } from '../model/types.ts'
+import type { IrisBlur } from '../../model/types.ts'
 import { blurGallery } from './blurGallery.ts'
 
 const iris = blurGallery({

@@ -1,5 +1,5 @@
-import type { BlurPin } from '../model/types.ts'
-import { store } from '../state/store.ts'
+import type { BlurPin } from '../../model/types.ts'
+import { store } from '../../state/store.ts'
 import { blurGallery } from './blurGallery.ts'
 
 const field = blurGallery({

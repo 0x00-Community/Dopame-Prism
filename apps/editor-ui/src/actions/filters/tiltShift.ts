@@ -1,4 +1,4 @@
-import type { TiltShift } from '../model/types.ts'
+import type { TiltShift } from '../../model/types.ts'
 import { blurGallery } from './blurGallery.ts'
 
 const tilt = blurGallery({

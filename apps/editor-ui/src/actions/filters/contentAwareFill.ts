@@ -1,11 +1,11 @@
-import type { CaFill, Sampling } from '../state/types.ts'
-import { store } from '../state/store.ts'
-import { op, type EditOp } from '../model/ops.ts'
-import type { DocumentSession } from '../session/session.ts'
+import type { CaFill, Sampling } from '../../state/types.ts'
+import { store } from '../../state/store.ts'
+import { op, type EditOp } from '../../model/ops.ts'
+import type { DocumentSession } from '../../session/session.ts'
 import { finishWorkerOp, previewWorkerOp } from './filters.ts'
-import { guardLayer } from './core/guard.ts'
-import { viewport } from './core/internal.ts'
-import { notify } from '../state/notify.ts'
+import { guardLayer } from '../core/guard.ts'
+import { viewport } from '../core/internal.ts'
+import { notify } from '../../state/notify.ts'
 
 let custom: Uint8Array | null = null
 let dirty: { x0: number; y0: number; x1: number; y1: number } | null = null

@@ -491,7 +491,7 @@ M392 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md)（第 7 节第 4–9 
   | `?pagedelay=a-b` | 每次页加载人为延迟 a–b ms（只给一个数时 a = b；空值为 0） |
   | `?new=WxH` | 启动后新建一个 W × H、白色背景的 `Untitled-1`（缺的边取 1920 / 1080），给自动化与测量用 |
 
-- **模糊画廊**（`actions/blurGallery.ts` `blurGallery({ key, name, init, filterOf })`）：Iris Blur、Tilt-Shift、Field Blur 各自只给 store 里的键、名字、初值和滤镜；开始（图层检查，拒绝提示按名字拼出）、更新、250 ms 防抖的 Worker 预览、提交、取消都在工厂里。`filterOf` 可以返回空（Field Blur 所有图钉为 0 时），这时提交等于撤掉预览。叠加层的把手、虚线和描边色在 `ui/overlays/blurGallery.ts`。
+- **模糊画廊**（`actions/filters/blurGallery.ts` `blurGallery({ key, name, init, filterOf })`）：Iris Blur、Tilt-Shift、Field Blur 各自只给 store 里的键、名字、初值和滤镜；开始（图层检查，拒绝提示按名字拼出）、更新、250 ms 防抖的 Worker 预览、提交、取消都在工厂里。`filterOf` 可以返回空（Field Blur 所有图钉为 0 时），这时提交等于撤掉预览。叠加层的把手、虚线和描边色在 `ui/overlays/blurGallery.ts`。
 
 ## 23. 模态编辑、活动文档与命令表（M397）
 

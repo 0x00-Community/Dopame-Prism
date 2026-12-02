@@ -1,9 +1,9 @@
-import { store } from '../state/store.ts'
-import type { AppState } from '../state/store.ts'
-import type { FilterPreview } from '../model/types.ts'
+import { store } from '../../state/store.ts'
+import type { AppState } from '../../state/store.ts'
+import type { FilterPreview } from '../../model/types.ts'
 import { finishWorkerFilter, previewWorkerFilter } from './filters.ts'
-import { guardLayer } from './core/guard.ts'
-import { viewport } from './core/internal.ts'
+import { guardLayer } from '../core/guard.ts'
+import { viewport } from '../core/internal.ts'
 
 export type BlurGalleryKey = 'iris' | 'tiltShift' | 'fieldBlur'
 type Draft<K extends BlurGalleryKey> = NonNullable<AppState[K]>

@@ -184,13 +184,13 @@ export {
   previewWorkerFilters,
   finishWorkerFilters,
   cancelRunningJob,
-} from './filters.ts'
-export { openLiquify, readLiquifySource, commitLiquify } from './liquify.ts'
+} from './filters/filters.ts'
+export { openLiquify, readLiquifySource, commitLiquify } from './filters/liquify.ts'
 export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './warp.ts'
 export { setSmartFilter, deleteSmartFilter } from './layers/smartFilters.ts'
 export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp, layerCompsToFiles, type CompsToFilesOptions } from './layers/comps.ts'
-export { beginTiltShift, updateTiltShift, previewTiltShift, commitTiltShift, cancelTiltShift } from './tiltShift.ts'
-export { beginIrisBlur, updateIrisBlur, previewIrisBlur, commitIrisBlur, cancelIrisBlur } from './irisBlur.ts'
+export { beginTiltShift, updateTiltShift, previewTiltShift, commitTiltShift, cancelTiltShift } from './filters/tiltShift.ts'
+export { beginIrisBlur, updateIrisBlur, previewIrisBlur, commitIrisBlur, cancelIrisBlur } from './filters/irisBlur.ts'
 export {
   beginFieldBlur,
   addFieldPin,
@@ -200,9 +200,9 @@ export {
   selectFieldPin,
   commitFieldBlur,
   cancelFieldBlur,
-} from './fieldBlur.ts'
+} from './filters/fieldBlur.ts'
 export { beginPuppetWarp, addPuppetPin, movePuppetPin, removePuppetPin, commitPuppetWarp, cancelPuppetWarp } from './puppet.ts'
-export type { LiquifySource } from './liquify.ts'
+export type { LiquifySource } from './filters/liquify.ts'
 export {
   transformPreset,
   transformAgain,
@@ -229,8 +229,8 @@ export { convertTextToShape, createWorkPathFromText } from './paint/text.ts'
 export * as annotations from './select/annotations.ts'
 export { anyEffectsShown, createEffectLayers, clearLayerStyle, copyLayerStyle, pasteLayerStyle, scaleEffects, setAllEffectsVisible } from './layers/styleClipboard.ts'
 export { setEffectsVisible, setGlobalLight, styleClipboardFull } from './layers/styleClipboard.ts'
-export { beginContentAwareFill, cancelContentAwareFill, commitContentAwareFill, paintSample, previewContentAwareFill, sampleMask } from './contentAwareFill.ts'
-export { takeSampleDirty, updateContentAwareFill } from './contentAwareFill.ts'
+export { beginContentAwareFill, cancelContentAwareFill, commitContentAwareFill, paintSample, previewContentAwareFill, sampleMask } from './filters/contentAwareFill.ts'
+export { takeSampleDirty, updateContentAwareFill } from './filters/contentAwareFill.ts'
 export { deleteMeasurements, exportMeasurements, measurementColumns, recordMeasurements } from './select/measure.ts'
 export { askPurge, configureHistory, purge } from './document/purge.ts'
 export { clipboardFull } from './layers/clipboard.ts'
