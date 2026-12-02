@@ -139,8 +139,8 @@ export {
   cancelRefine,
   setSelectMask,
   undoSelectMaskStroke,
-} from './selection.ts'
-export type { ModifyKind, ColorRangeKind, RefineOutput, RefineSettings } from './selection.ts'
+} from './select/selection.ts'
+export type { ModifyKind, ColorRangeKind, RefineOutput, RefineSettings } from './select/selection.ts'
 export {
   penAnchor, freeformPath,
   editPath,
@@ -156,7 +156,7 @@ export {
   pathFromSelection,
   deletePath,
   renamePath,
-} from './paths.ts'
+} from './select/paths.ts'
 export { setTool, beginText, editTextLayer, updateText, cancelText, commitText, restyleSelectedText, rasterizeType, convertToSmartObject } from './text.ts'
 export { restyleTextLayer, styleText, setTextSelection, warpTextEdit, updateAllTextLayers, pasteLoremIpsum, toggleTextOrientation } from './text.ts'
 export { deleteHiddenLayers, findLayers, isolateLayers, setLayerColor } from './layers/layers.ts'
@@ -226,12 +226,12 @@ export { addPerspectivePlane, beginPerspectiveWarp, cancelPerspectiveWarp, commi
 export { perspectiveVertexAt, setPerspectiveWarpMode } from './perspectiveWarp.ts'
 export { linkLayers, reverseLayers, selectLinkedLayers } from './layers/layers.ts'
 export { convertTextToShape, createWorkPathFromText } from './text.ts'
-export * as annotations from './annotations.ts'
+export * as annotations from './select/annotations.ts'
 export { anyEffectsShown, createEffectLayers, clearLayerStyle, copyLayerStyle, pasteLayerStyle, scaleEffects, setAllEffectsVisible } from './layers/styleClipboard.ts'
 export { setEffectsVisible, setGlobalLight, styleClipboardFull } from './layers/styleClipboard.ts'
 export { beginContentAwareFill, cancelContentAwareFill, commitContentAwareFill, paintSample, previewContentAwareFill, sampleMask } from './contentAwareFill.ts'
 export { takeSampleDirty, updateContentAwareFill } from './contentAwareFill.ts'
-export { deleteMeasurements, exportMeasurements, measurementColumns, recordMeasurements } from './measure.ts'
+export { deleteMeasurements, exportMeasurements, measurementColumns, recordMeasurements } from './select/measure.ts'
 export { askPurge, configureHistory, purge } from './document/purge.ts'
 export { clipboardFull } from './layers/clipboard.ts'
 export { autoAlignLayers, autoBlendLayers, stackStatistics } from './stacks.ts'
@@ -243,9 +243,9 @@ export { deleteEmptyLayers, flattenAllLayerEffects, flattenAllMasks } from './la
 export { contactSheet, sheetCells, type ContactSheetOptions } from './contactSheet.ts'
 export { copyCss, copySvg } from './export/copyCss.ts'
 export { applyDataSet, exportDataSets, parseCsv, saveVariables, savedVariables } from './dataSets.ts'
-export { DEFAULT_GUIDE_LAYOUT, addGuide, applyGuideLayout, clearGuides, deleteSelectedGuide, guideAt, guideLayout, guidesFromShape } from './guides.ts'
-export { guidesOf, placeGuide, rulerSteps, selectGuide, selectedGuide, snapShift, snapToTick, snapValue, type GuideAxis } from './guides.ts'
-export { type GuideLayoutSpec, type GuideRef } from './guides.ts'
+export { DEFAULT_GUIDE_LAYOUT, addGuide, applyGuideLayout, clearGuides, deleteSelectedGuide, guideAt, guideLayout, guidesFromShape } from './select/guides.ts'
+export { guidesOf, placeGuide, rulerSteps, selectGuide, selectedGuide, snapShift, snapToTick, snapValue, type GuideAxis } from './select/guides.ts'
+export { type GuideLayoutSpec, type GuideRef } from './select/guides.ts'
 export { conditionalModeChange, type BitmapOptions, type ColorModeName } from './image.ts'
 export { generateImageAssets, toggleGenerateAssets } from './export/imageAssets.ts'
 export { loadFilesIntoStack } from './loadStack.ts'
@@ -253,7 +253,7 @@ export { exportColorLookup } from './export/lutExport.ts'
 export { loadMacros } from './macros.ts'
 export * as macros from './macros.ts'
 export { mergeToHdr } from './mergeHdr.ts'
-export { type StrokePathTool } from './paths.ts'
+export { type StrokePathTool } from './select/paths.ts'
 export { photomerge } from './photomerge.ts'
 export { discardJournals, offerRecovery, recoverJournals, watchWorker } from './document/recovery.ts'
 export { exportSvg } from './export/svgExport.ts'

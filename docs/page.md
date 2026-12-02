@@ -133,7 +133,7 @@
 
 ## 6. 辅助模块
 
-### 6.1 参考线与吸附（`actions/guides.ts`）
+### 6.1 参考线与吸附（`actions/select/guides.ts`）
 
 `guidesOf(doc)` 取文档快照里的参考线（M177 起参考线是 Worker 的文档状态：进历史、进日志、跟随画布操作、PSD 资源 1032 读写；之前存在页面的 `store.guides`，撤销裁剪 / 画布大小后参考线不会回到原位）。新建 / 移动 / 删除 / 清除各提交一步 `document.guides.set`，历史标签同 Photoshop（New Guide、Move Guide、Delete Guide、Clear Guides）；拖动中只改 `store.guideDrag`，松手才提交。`guideAt` 找 4 个屏幕像素以内的参考线（只在显示参考线时）。吸附距离 `SNAP_PX` = 8 个屏幕像素（同 Photoshop）。`targets(doc, axis, value)` 是一条轴上的吸附目标：参考线、画布边缘，显示网格时加上离 `value` 最近的网格线或细分线（`gridStep`：网格显示且吸附时最细的步长）。`snapValue` 把一个坐标拉到范围内最近的目标（View ▸ Snap 关闭时原样返回）；`snapShift` 返回把 `edges` 里最近的一个对齐到目标所需的位移（没有则 0）。
 
@@ -386,7 +386,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 ## 15. 曲率钢笔（M377）
 
 - 工具 `curvaturePen`（钢笔组，在自由钢笔之后，同 PS 的位置），手势 `ui/viewport/gestures/paths.ts` `curvaturePen`。状态 `store.curvature = {path, subpath, points: [x, y, corner][]}`，`penSubpath` 指向同一子路径（路径覆盖层画末点）；Esc / Enter（`penFinish`）、选别的路径（`selectPath`）、撤销 / 重做（`afterHistory`）清掉它。
-- 每次加点 / 切换角点 / 拖完点：`model/paths.ts` `curvatureAnchors` 从点列算出全部锚点，`actions/paths.ts` `curvatureCommit` 把子路径换掉后发 `path.set`。提交串成一条 Promise 链：快速连点时第二次点击不会在第一个 Work Path 建好之前另建一条。拖动中用 `pathPreview` 显示重算的子路径，不提交。
+- 每次加点 / 切换角点 / 拖完点：`model/paths.ts` `curvatureAnchors` 从点列算出全部锚点，`actions/select/paths.ts` `curvatureCommit` 把子路径换掉后发 `path.set`。提交串成一条 Promise 链：快速连点时第二次点击不会在第一个 Work Path 建好之前另建一条。拖动中用 `pathPreview` 显示重算的子路径，不提交。
 - 双击判定：同一个点两次抬起相隔 < 400 ms。
 
 ## 16. 导入 .abr（M377）
