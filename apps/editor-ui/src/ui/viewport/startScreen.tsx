@@ -8,7 +8,7 @@ export function StartScreen() {
   return (
     <div className="start-screen">
       <div className="start-card">
-        <div className="start-title">Dopame PS</div>
+        <div className="start-title">Dopame Prism</div>
         <div className="start-sub">{gpuAdapter ? `WebGPU · ${gpuAdapter}` : gpuError ? `CPU display · ${gpuError}` : 'Starting…'}</div>
         <div className="start-actions">
           <button className="primary" onPointerUp={() => store.set({ dialog: 'new' })}>

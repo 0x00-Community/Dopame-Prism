@@ -139,7 +139,7 @@ export function AboutDialog() {
   const gpuAdapter = useApp((s) => s.gpuAdapter)
   const backend = useApp((s) => s.backend)
   return (
-    <DialogFrame title="Dopame PS" label="About Dopame PS" buttons={{ ok: () => store.set({ dialog: null }), cancel: null }}>
+    <DialogFrame title="Dopame Prism" label="About Dopame Prism" buttons={{ ok: () => store.set({ dialog: null }), cancel: null }}>
       <span>Milestone 1 · ARCH-EDIT-001 v1.2.2</span>
       <span className="muted">GPU: {gpuAdapter ?? 'none'}</span>
       <span className="muted">Backend: {backend?.runtime ?? '—'}</span>

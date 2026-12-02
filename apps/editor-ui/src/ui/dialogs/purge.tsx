@@ -15,7 +15,7 @@ export function PurgeDialog() {
     actions.purge(kind)
   }
   return (
-    <DialogFrame title="Dopame PS" label="Purge" alert body="dialog-body" buttons={{ ok }}>
+    <DialogFrame title="Dopame Prism" label="Purge" alert body="dialog-body" buttons={{ ok }}>
       <p>This will purge {WHAT[kind]}.</p>
       {kind !== 'clipboard' && memories.length > 0 ? (
         <p className="muted">

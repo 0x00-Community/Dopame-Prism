@@ -904,6 +904,6 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         },
       ],
     ],
-    ['Help', [{ label: 'About Dopame PS', run: () => store.set({ dialog: 'about' }) }, 'separator', { label: 'Benchmark: Reload Layers ×10', run: () => void actions.benchmarkReload(10), disabled: !hasDoc }]],
+    ['Help', [{ label: 'About Dopame Prism', run: () => store.set({ dialog: 'about' }) }, 'separator', { label: 'Benchmark: Reload Layers ×10', run: () => void actions.benchmarkReload(10), disabled: !hasDoc }]],
   ]
 }

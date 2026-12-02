@@ -1,7 +1,7 @@
 {
   "type": "app",
   "id": "dopame-prism",
-  "label": "Dopame PS",
+  "label": "Dopame Prism",
   "icon": "application-x-executable",
   "entry": "apps/editor-ui/index.html",
   "public": "public",
