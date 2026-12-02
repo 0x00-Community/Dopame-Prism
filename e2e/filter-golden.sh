@@ -8,7 +8,7 @@ IMAGE=$2
 CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-o22}
 HERE=$(cd "$(dirname "$0")" && pwd)
 D="$HERE/drive.sh"
-WEB=dopame-ps
+WEB=${ACDEV_WEB:-dopame-prism}
 
 click() {
   "$CLI" input "$WEB" "[{\"type\":\"move\",\"x\":$1,\"y\":$2},{\"type\":\"down\",\"x\":$1,\"y\":$2,\"button\":\"left\"},{\"type\":\"up\",\"x\":$1,\"y\":$2,\"button\":\"left\"}]" > /dev/null

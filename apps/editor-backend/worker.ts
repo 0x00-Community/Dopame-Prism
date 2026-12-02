@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Buffer } from 'node:buffer'
 import { encodeFrame, FrameDecoder, type Frame } from './frames.ts'
+import { moveLegacyData } from './legacy.ts'
 
 export interface WorkerReply {
   readonly json: Record<string, unknown>
@@ -35,7 +36,13 @@ export class WorkerSupervisor {
 
   constructor() {
     this.binary = WorkerSupervisor.locate()
-    this.dataDir = process.env.ACDE_APP_DATA ?? join(tmpdir(), 'dopame-ps')
+    this.dataDir = process.env.ACDE_APP_DATA ?? join(tmpdir(), 'dopame-prism')
+    try {
+      const moved = moveLegacyData(this.dataDir, process.env.ACDE_APP_ID)
+      if (moved) console.log(`[editor-backend] data of the old app id: ${moved}`)
+    } catch (error) {
+      console.log(`[editor-backend] data of the old app id not moved: ${String(error)}`)
+    }
   }
 
   static locate(): string | null {

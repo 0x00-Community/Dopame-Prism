@@ -4,6 +4,7 @@ type A11yNode = { role: string; name: string; states: string[]; ref: string; tag
 
 const cli = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-o22'
 const session = process.env.ACDEV_SESSION ? ['--session', process.env.ACDEV_SESSION] : []
+const WEB = process.env.ACDEV_WEB ?? 'dopame-prism'
 let failures = 0
 
 function run(args: string[]): string {
@@ -30,7 +31,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 
 function keys(key: string, ...mods: string[]): void {
   const events = [...mods.map((m) => ({ type: 'keydown', key: m })), { type: 'keydown', key }, { type: 'keyup', key }, ...mods.map((m) => ({ type: 'keyup', key: m }))]
-  run(['input', 'dopame-ps', JSON.stringify(events)])
+  run(['input', WEB, JSON.stringify(events)])
 }
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
@@ -83,7 +84,7 @@ const before = options()
 check('layers are options named by layer name', before.length === 3 && before.every((x) => x.name.length > 0 && !glyph.test(x.name)), before.map((x) => `${x.name}${x.states.includes('selected') ? '*' : ''}`).join(','))
 check('exactly the active layer is selected', before.filter((x) => x.states.includes('selected')).length === 1)
 
-const ids = run(['eval', 'dopame-ps', "JSON.stringify([...document.querySelectorAll('[data-layer-id]')].map(e=>[e.getAttribute('data-layer-id'),e.getAttribute('aria-label')]))"])
+const ids = run(['eval', WEB, "JSON.stringify([...document.querySelectorAll('[data-layer-id]')].map(e=>[e.getAttribute('data-layer-id'),e.getAttribute('aria-label')]))"])
 const pairs: Array<[string, string]> = JSON.parse(JSON.parse(ids.trim().split('\n').pop()!))
 const [topId, topName] = pairs[0]!
 const list = query('[role=listbox][aria-label=Layers]')[0]

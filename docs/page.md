@@ -459,3 +459,12 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - **⌘[ / ⌘]**（`actions/layers.ts` `arrangeLayer`，纯函数 `arrangeStep`）：一次一格，遇到组就进组（向下时成为组的最上层，向上时成为组的最下层），在组的边上再走一步就出组（到组的正下 / 正上方）。画板不进组；Background 上面是底线。⇧⌘[ / ⇧⌘] 仍在兄弟之间到底 / 到顶。
 - **组的 Free Transform**（`actions/transform.ts` `beginGroupTransform`、`commitTransform`）：目标是组里所有拥有像素的后代（像素、形状、文字、智能对象、填充图层；调整图层和空图层不算），外接框是它们内容范围的并集；预览与提交走多层变换的同一条路（`layerId` + `also`）。文字图层不能发 `layer.transform`，改用 `text.update`：`model/textRuns.ts` `scaleText` 把等比缩放加平移换算成字号、行距、段落框、各段字号与基线偏移和锚点；旋转、斜切、翻转、非等比与透视都返回 null，整个提交拒绝并说出是哪个文字图层（不部分提交）。组有选区时拒绝；Warp、Content-Aware Scale 对组仍拒绝。形状图层带蒙版时 Worker 的 `layer.transform` 本来就要求先栅格化，这会作为错误报出。
 - **Canvas Size 的锚点格**（`styles/app.css` `.anchor-grid`）：改成 `grid-template-columns: repeat(3, 24px)`，格子 `box-sizing: border-box`。以前是 78 px 宽的 flex 换行，格子 24 px 加 1 px 边框是 26 px，三格加两个间距 86 px 放不下，排成两列。四个界面亮度、三种字号下都核对过 3×3（截图 `measurements/2026-12-02_m388-8-canvas-size-after-themes-fonts.jpg`）。
+
+## 21. 改名后的应用数据迁移（M390）
+
+产品从 Dopame PS 改名为 Dopame Prism，应用 id 从 `dopame-ps` 改为 `dopame-prism`（`acde.config.jsonc`）。运行时按应用 id 存两处数据：后端数据目录 `~/.local/share/acde/apps/<id>`（Worker 的日志目录 journal 与资源目录 assets，即恢复文档与资源）和页面的 localStorage `~/.local/share/acde/storage/app-<id>/localstorage.sqlite3`（偏好、快捷键、动作、预设、工作区）。改 id 后第一次启动把旧数据带过来，只对应用 id 恰为 `dopame-prism` 的会话做；改了 id 的开发副本（`dopame-prism-m390` 之类）照旧从空开始。
+
+- **数据目录**（`apps/editor-backend/legacy.ts` `moveLegacyData`，由 `worker.ts` 的 `WorkerSupervisor` 构造时、启动 Worker 之前调用）：新目录为空（运行时在启动后端前会建好空目录）、旧目录 `~/.local/share/acde/apps/dopame-ps` 有内容、且没有进程以 `--data-dir <旧目录>` 运行 Worker（`ps -Ao args=`）时，把旧目录里的每一项 `rename` 进新目录（同一文件系统，几十 GB 的日志也是瞬间完成），旧目录留一个 `MOVED.txt` 说明去向。新目录已有数据或旧 Worker 还在用时不动，后端日志写明原因（`[editor-backend] data of the old app id: …`）。
+- **localStorage**（`apps/editor-backend/legacy.ts` `legacyStorage`，`GET /legacy-storage`；页面 `platform/legacyStorage.ts`，`main.tsx` 调用）：页面没有标记 `dopame-prism.legacy-storage` 时先向后端要旧应用的条目；后端把旧的 `localstorage.sqlite3`（和 `-wal`）复制到临时目录再用 `bun:sqlite` 读（键和值是 UTF-16LE），不打开原文件；更早的运行时的 `~/.local/share/acde/storage/app-dopame-ps.json` 也认。页面只写入自己还没有的键，写完设标记；复制了条目就 `location.reload()` 一次，让在导入时读 localStorage 的各个 store 看到它们。请求失败（3 s 超时）不设标记，下次启动再试。
+- **动作**（`state/presets/macroStore.ts`）：存储键改为 `dopame-prism.actions.v1`，新键不存在时读旧键 `dopame-ps.actions.v1`。
+- **手动迁移**（自动迁移没做时，例如旧 id 的会话当时还开着）：先退出编辑器，再执行 `mv ~/.local/share/acde/apps/dopame-ps/* ~/.local/share/acde/apps/dopame-prism/`；localStorage 会在下一次启动时自动导入。

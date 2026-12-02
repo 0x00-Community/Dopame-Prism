@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "dopame-ps",
+      "name": "dopame-prism",
       "dependencies": {
         "lucide-static": "1.72.0",
         "react": "19.3.0",

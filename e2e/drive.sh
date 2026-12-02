@@ -5,7 +5,7 @@ set -eu
 CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-o22}
 BUN=/Users/guzhengcheng/work_space/dopame/build/tools/bun/node_modules/.bin/bun
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-WEB=dopame-ps
+WEB=${ACDEV_WEB:-dopame-prism}
 
 press() {
   key=$1

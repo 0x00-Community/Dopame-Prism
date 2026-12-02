@@ -1,5 +1,6 @@
 import { PAGE_APPROVAL, stampApproval } from './approval.ts'
 import { decodeHttpBody, encodeHttpBody, MAX_HTTP_BODY } from './frames.ts'
+import { legacyStorage } from './legacy.ts'
 import { WorkerSupervisor } from './worker.ts'
 
 const worker = new WorkerSupervisor()
@@ -70,6 +71,7 @@ export default {
       await worker.ensure().catch(() => undefined)
       return health()
     }
+    if (path === '/legacy-storage') return Response.json({ items: await legacyStorage(worker.dataDir, process.env.ACDE_APP_ID).catch(() => ({})) })
     if (path.startsWith('/agent/')) return agentGateway()
     return new Response('not found', { status: 404 })
   },

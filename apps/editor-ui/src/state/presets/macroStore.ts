@@ -1,7 +1,8 @@
 import { store } from '../store.ts'
 import type { Macro, MacroCommand, MacroSelection, MacroSet, MacroStep } from '../../model/types.ts'
 
-const STORAGE_KEY = 'dopame-ps.actions.v1'
+const STORAGE_KEY = 'dopame-prism.actions.v1'
+const LEGACY_KEY = 'dopame-ps.actions.v1'
 
 let nextId = 1
 export const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(nextId++).toString(36)}`
@@ -54,7 +55,7 @@ function defaultSets(): MacroSet[] {
 export function loadMacros(): void {
   let sets: MacroSet[] | null = null
   try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY)
+    const raw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? globalThis.localStorage?.getItem(LEGACY_KEY)
     const parsed: unknown = raw ? JSON.parse(raw) : null
     if (Array.isArray(parsed)) sets = parsed as MacroSet[]
   } catch {

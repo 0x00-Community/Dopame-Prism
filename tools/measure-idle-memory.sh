@@ -26,11 +26,11 @@ sleep 2
 ref() { "$CLI" inspect 2>/dev/null | grep "$1" | grep -o 'w1\.[0-9]*' | head -1; }
 "$CLI" act "$(ref 'New file')" click > /dev/null
 sleep 1
-"$CLI" input dopame-ps '[{"type":"keydown","key":"Enter"},{"type":"keyup","key":"Enter"}]' > /dev/null
+"$CLI" input dopame-prism '[{"type":"keydown","key":"Enter"},{"type":"keyup","key":"Enter"}]' > /dev/null
 sleep 3
-"$BUN" e2e/stroke.ts sine 250 330 600 220 90 | "$CLI" input dopame-ps - > /dev/null
+"$BUN" e2e/stroke.ts sine 250 330 600 220 90 | "$CLI" input dopame-prism - > /dev/null
 sleep "$IDLE"
-PID=$(pgrep -f "$(basename "$BIN") app dopame-ps" | head -1)
+PID=$(pgrep -f "$(basename "$BIN") app dopame-prism" | head -1)
 {
   echo "label $LABEL"
   echo "binary $BIN sha256 $(shasum -a 256 "$BIN" | cut -c1-16)"
@@ -39,7 +39,7 @@ PID=$(pgrep -f "$(basename "$BIN") app dopame-ps" | head -1)
   footprint --swapped "$PID" 2>/dev/null | head -40
   vmmap --summary "$PID" 2>/dev/null | grep -E 'owned unmapped \(graphics\)|^IOSurface|^MALLOC_SMALL |Memory Tag 255 |Physical footprint'
 } > "$OUT/memory-$LABEL.txt"
-"$CLI" shot dopame-ps -o "$OUT/memory-$LABEL.png" > /dev/null
+"$CLI" shot dopame-prism -o "$OUT/memory-$LABEL.png" > /dev/null
 "$CLI" stop > /dev/null 2>&1 || true
 cp "$OUT/memory-$LABEL.txt" "$OUT/memory-$LABEL.png" "$DEST/"
 grep -c 'rebuilt (' "$OUT/dev-$LABEL.log" | sed 's/^/rebuilds during the run: /' >> "$DEST/memory-$LABEL.txt"

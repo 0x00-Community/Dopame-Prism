@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 
 const CLI = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-o22'
-const WEB = 'dopame-ps'
+const WEB = process.env.ACDEV_WEB ?? 'dopame-prism'
 
 type Point = readonly [number, number]
 type InputEvent = Record<string, unknown>
