@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/poster.png" alt="Dopame PS 海报：玻璃棱镜把一束光分成光谱、标题和四个实测数字，在 Dopame PS 里做的" width="100%">
+  <img src="docs/readme/poster.png" alt="Dopame Prism 海报：玻璃棱镜把一束光分成光谱、标题和四个实测数字，在 Dopame Prism 里做的" width="100%">
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 </p>
 
 <p align="center"><sub>
-  上面的海报是在 Dopame PS 里只用键盘和鼠标输入做的。
+  上面的海报是在 Dopame Prism 里只用键盘和鼠标输入做的。
   分层源文件：<a href="docs/readme/poster/poster.psd.zip">poster.psd</a>（顶层 12 个组和图层） ·
   <a href="docs/readme/poster/layers.jpg">在编辑器里重新打开的样子</a> ·
-  <a href="#用-dopame-ps-做的">制作过程</a>
+  <a href="#用-dopame-prism-做的">制作过程</a>
 </sub></p>
 
 > 状态：开发中，私有仓库。里程碑记到 M386（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 8 步全过。
@@ -73,7 +73,7 @@
 
 我们领先的地方：
 
-| | Dopame PS | PhotoCraft |
+| | Dopame Prism | PhotoCraft |
 |---|---|---|
 | 修改 | 原子事务，带 `expected_revision` 守卫，幂等 | 设计文档里有 Op / Transaction，代码里没有；`command_batch` 不是原子的，没有 revision 守卫 |
 | 预览与结果 | GPU 预览和 Worker 结果逐像素对拍（golden ≤ 1），每个 WGSL 算子都有 C++ 参考 | 两套合成器靠一句 “keep them in sync” 注释同步；部分功能整张画布退回 CPU |
@@ -88,7 +88,7 @@
 ## 架构
 
 <p align="center">
-  <img src="docs/readme/architecture.zh-CN.svg" alt="Dopame PS 架构：页面、App Backend、C++ Worker，跑在 Dopame 运行时上" width="100%">
+  <img src="docs/readme/architecture.zh-CN.svg" alt="Dopame Prism 架构：页面、App Backend、C++ Worker，跑在 Dopame 运行时上" width="100%">
 </p>
 
 三个进程，各管一件事：
@@ -126,6 +126,8 @@ tools/build-native.sh   # 构建 Worker 并跑原生测试 → public/bin/<os>-<
 bun install
 bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o22，位置不同就改 package.json）
 ```
+
+从旧应用 id `dopame-ps` 升级：`dopame-prism` 第一次启动时把 `~/.local/share/acde/apps/dopame-ps`（日志、恢复文档）移进新的应用目录，并复制旧的偏好、预设和动作（[docs/page.md](docs/page.md) §21）。如果日志说没有动旧目录，退出编辑器后执行 `mv ~/.local/share/acde/apps/dopame-ps/* ~/.local/share/acde/apps/dopame-prism/`。
 
 编辑器只能跑在 Dopame 运行时里，浏览器不行：页面用到 `acde:` 系统模块（文件、选择器），也依赖运行时的 WebGPU 和 2D canvas。
 
@@ -172,10 +174,10 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 | [docs/commands.md](docs/commands.md) | 每个用户命令：Photoshop 怎么做，我们怎么做 |
 | [docs/milestones.md](docs/milestones.md) | 每个里程碑做了什么、怎么量的 |
 
-## 用 Dopame PS 做的
+## 用 Dopame Prism 做的
 
 <p align="center">
-  <img src="docs/readme/make-poster.gif" alt="延时录像：在 Dopame PS 里从空白文档做出海报" width="100%">
+  <img src="docs/readme/make-poster.gif" alt="延时录像：在 Dopame Prism 里从空白文档做出海报" width="100%">
 </p>
 
 顶部的海报是在编辑器里从一张 2400 × 1200 的空白文档开始做的，全程由脚本经 `acdev input` 发键盘和鼠标事件（延时录像里的制作用了 28:57，之后在存好的 PSD 上又细修了一轮）。唯一导入的图片是悬浮卡片上的三张编辑器界面截图（曲线、图层、直方图）。用到的东西：
@@ -186,7 +188,7 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 - 置入嵌入对象 + 扭曲 + 颜色叠加做全息卡片，垂直翻转 + 自由变换做倒影，压感画出粗细渐变的棱边，复制并逐像素挪动做出立体标题
 - 顶层 12 个组和图层，最后用柔光调色
 
-源文件：[docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip)（PSD 41.5 MB，所以压缩了）。[在 Dopame PS 里重新打开的图层面板](docs/readme/poster/layers.jpg)。
+源文件：[docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip)（PSD 41.5 MB，所以压缩了）。[在 Dopame Prism 里重新打开的图层面板](docs/readme/poster/layers.jpg)。
 
 ## 许可
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/poster.png" alt="Dopame PS poster: a glass prism splitting a beam into a spectrum, the title and four measured numbers, made in Dopame PS" width="100%">
+  <img src="docs/readme/poster.png" alt="Dopame Prism poster: a glass prism splitting a beam into a spectrum, the title and four measured numbers, made in Dopame Prism" width="100%">
 </p>
 
 <p align="center">
@@ -26,10 +26,10 @@
 </p>
 
 <p align="center"><sub>
-  The poster above was made in Dopame PS with keyboard and mouse input only.
+  The poster above was made in Dopame Prism with keyboard and mouse input only.
   Layered source: <a href="docs/readme/poster/poster.psd.zip">poster.psd</a> (12 top-level groups and layers) ·
   <a href="docs/readme/poster/layers.jpg">the PSD reopened in the editor</a> ·
-  <a href="#made-with-dopame-ps">timelapse</a>
+  <a href="#made-with-dopame-prism">timelapse</a>
 </sub></p>
 
 > Status: in development, private. Milestones are recorded up to M386 in [docs/milestones.md](docs/milestones.md). Every commit passes the 8-step `bun run check` gate.
@@ -73,7 +73,7 @@ Where PhotoCraft leads: it is about six times our size (901k lines of Rust, 15,4
 
 Where we are ahead:
 
-| | Dopame PS | PhotoCraft |
+| | Dopame Prism | PhotoCraft |
 |---|---|---|
 | Edits | Atomic transactions with an `expected_revision` guard; idempotent | Op / Transaction is in the design docs, not in the code; `command_batch` is not atomic and has no revision guard |
 | Preview vs result | GPU preview and worker result compared pixel by pixel (golden ≤ 1); a C++ reference for every WGSL operator | Two compositors kept in step by a "keep them in sync" comment; some features fall back to the CPU for the whole canvas |
@@ -88,7 +88,7 @@ The numbers come from different machines and workloads; read them as orders of m
 ## Architecture
 
 <p align="center">
-  <img src="docs/readme/architecture.svg" alt="Dopame PS architecture: page, app backend and C++ worker on the Dopame runtime" width="100%">
+  <img src="docs/readme/architecture.svg" alt="Dopame Prism architecture: page, app backend and C++ worker on the Dopame runtime" width="100%">
 </p>
 
 Three processes, one job each:
@@ -126,6 +126,8 @@ tools/build-native.sh   # build the worker, run the native tests → public/bin/
 bun install
 bun run dev             # open the editor in acdev (expects acdev at ../build/acdev-o22; edit package.json for yours)
 ```
+
+Upgrading from the old app id `dopame-ps`: the first start of `dopame-prism` moves `~/.local/share/acde/apps/dopame-ps` (journals, recovery) into the new app dir and copies the old preferences, presets and actions ([docs/page.md](docs/page.md) §21). If it reports that it left the old dir alone, quit the editor and run `mv ~/.local/share/acde/apps/dopame-ps/* ~/.local/share/acde/apps/dopame-prism/`.
 
 The editor runs only in the Dopame runtime, not in a browser: the page uses `acde:` system modules (files, pickers) and the runtime's WebGPU and 2D canvas.
 
@@ -172,10 +174,10 @@ From the PhotoCraft comparison matrix (`docs/research/photocraft/README.md` §4 
 | [docs/commands.md](docs/commands.md) | Every user command, Photoshop behaviour vs ours |
 | [docs/milestones.md](docs/milestones.md) | What each milestone did and how it was measured |
 
-## Made with Dopame PS
+## Made with Dopame Prism
 
 <p align="center">
-  <img src="docs/readme/make-poster.gif" alt="Timelapse: building the poster in Dopame PS from an empty document" width="100%">
+  <img src="docs/readme/make-poster.gif" alt="Timelapse: building the poster in Dopame Prism from an empty document" width="100%">
 </p>
 
 The poster at the top was built in the editor, from an empty 2400 × 1200 document, by scripted keyboard and mouse input through `acdev input` (28:57 for the build in the timelapse, then a refinement pass on the saved PSD). The only imported images are three crops of the editor's own UI (Curves, Layers, histogram) on the floating cards. What it uses:
@@ -186,7 +188,7 @@ The poster at the top was built in the editor, from an empty 2400 × 1200 docume
 - Place Embedded, Distort and Color Overlay for the holographic cards, Flip Vertical and Free Transform for the reflections, pen pressure for tapered edges, duplicate-and-nudge for the extruded title
 - 12 top-level groups and layers, finished with a Soft Light colour grade
 
-Source: [docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip) (the PSD is 41.5 MB, so it is zipped). [The PSD reopened in Dopame PS](docs/readme/poster/layers.jpg).
+Source: [docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip) (the PSD is 41.5 MB, so it is zipped). [The PSD reopened in Dopame Prism](docs/readme/poster/layers.jpg).
 
 ## License
 

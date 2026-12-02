@@ -15,7 +15,7 @@
 </style>
 </defs>
 <rect width="1200" height="860" rx="16" fill="url(#bg)"/><rect width="1200" height="860" rx="16" fill="url(#grid)"/>
-<text x="32" y="46" class="t">Dopame PS architecture</text>
+<text x="32" y="46" class="t">Dopame Prism architecture</text>
 <text x="32" y="70" class="s">The page draws previews on the GPU; the C++ worker computes the result. Both are compared pixel by pixel (max diff 1).</text>
 <rect x="24" y="92" width="860" height="300" rx="12" fill="#0c1428" fill-opacity="0.85" stroke="#38e4ff" stroke-opacity="0.55" stroke-width="1.5"/>
 <text x="44" y="120" class="h">1  Page  (V8 isolate in the Dopame runtime)  ·  React 19 + TypeScript</text>
