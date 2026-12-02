@@ -6,6 +6,11 @@ namespace editor {
 
 namespace {
 
+constexpr NameEntry<FillLayerKind> kFillKinds[] = {
+    {"solid", FillLayerKind::Solid}, {"gradient", FillLayerKind::Gradient}, {"pattern", FillLayerKind::Pattern}};
+
+constexpr NameEntry<GradientStyle> kFillStyles[] = {{"linear", GradientStyle::Linear}, {"radial", GradientStyle::Radial}};
+
 std::array<std::uint8_t, 3> rgb_of(const Json &spec, const char *key, std::array<std::uint8_t, 3> fallback) {
   if (!has_field(spec, key)) {
     return fallback;
@@ -23,23 +28,17 @@ FillLayerSpec parse_fill_layer(const Json &spec) {
     fail(StatusCode::InvalidArgument, "fill: must be an object");
   }
   FillLayerSpec out;
-  const std::string kind = get_string(spec, "kind");
-  if (kind == "solid") {
-    out.kind = FillLayerKind::Solid;
+  out.kind = name_to_enum(get_string(spec, "kind"), kFillKinds, "fill.kind:");
+  if (out.kind == FillLayerKind::Solid) {
     out.color = rgb_of(spec, "color", out.color);
     return out;
   }
-  if (kind == "pattern") {
-    out.kind = FillLayerKind::Pattern;
+  if (out.kind == FillLayerKind::Pattern) {
     out.pattern_w = static_cast<int>(get_int_in(spec, "w", 1, 4096));
     out.pattern_h = static_cast<int>(get_int_in(spec, "h", 1, 4096));
     out.pattern_scale = static_cast<int>(has_field(spec, "scale") ? get_int_in(spec, "scale", 1, 1000) : 100);
     return out;
   }
-  if (kind != "gradient") {
-    fail(StatusCode::InvalidArgument, "fill.kind: must be solid, gradient or pattern");
-  }
-  out.kind = FillLayerKind::Gradient;
   GradientOverlay &g = out.gradient;
   g.from = rgb_of(spec, "from", g.from);
   g.to = rgb_of(spec, "to", g.to);
@@ -53,11 +52,7 @@ FillLayerSpec parse_fill_layer(const Json &spec) {
       *slot = v;
     }
   }
-  const std::string style = get_string_or(spec, "style", "linear");
-  if (style != "linear" && style != "radial") {
-    fail(StatusCode::InvalidArgument, "fill.style: must be linear or radial");
-  }
-  g.style = style == "linear" ? GradientStyle::Linear : GradientStyle::Radial;
+  g.style = name_to_enum(get_string_or(spec, "style", "linear"), kFillStyles, "fill.style:");
   g.angle = has_field(spec, "angle") ? get_number(spec, "angle") : g.angle;
   if (g.angle < -180.0 || g.angle > 360.0) {
     fail(StatusCode::InvalidArgument, "fill.angle: must be in [-180, 360]");
