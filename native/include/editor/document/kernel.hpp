@@ -1,9 +1,6 @@
 #pragma once
 
 #include "editor/assets/asset_store.hpp"
-#include "editor/assets/journal.hpp"
-#include "editor/base/blob.hpp"
-#include "editor/base/memory.hpp"
 #include "editor/base/name_table.hpp"
 #include "editor/base/parsed.hpp"
 #include "editor/document/document.hpp"
@@ -17,11 +14,9 @@
 #include "editor/text/text_layout.hpp"
 
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_set>
 #include <vector>
 
 namespace editor {
@@ -149,7 +144,6 @@ private:
   StepReceipt step_history(Document &doc, std::int64_t expected, bool forward);
   void admit(std::uint64_t estimate, bool partial, const std::string &what) const;
   void admit_places(const Json &ops, const std::vector<BinarySlice> &binaries) const;
-  std::vector<CompositeLayer> visible_layers(const Document &doc) const;
   std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);
   std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
   StagedOpen open_flat(const OpenOptions &options, const std::uint8_t *data, std::size_t size, int width, int height,

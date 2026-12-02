@@ -314,8 +314,6 @@ void Kernel::close_document(const std::string &document_id) {
   documents_.erase(id);
 }
 
-std::vector<CompositeLayer> Kernel::visible_layers(const Document &doc) const { return composite_program(doc.state); }
-
 std::uint64_t Kernel::process_budget() const {
   constexpr std::uint64_t kAssumedPhysical = std::uint64_t{4} << 30;
   return (memory_.physical > 0 ? memory_.physical : kAssumedPhysical) / 10 * 7;
