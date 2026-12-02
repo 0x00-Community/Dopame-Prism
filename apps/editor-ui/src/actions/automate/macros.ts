@@ -123,9 +123,9 @@ function run(cmd: MacroCommand, doc: DocumentSession): void | Promise<void> {
     case 'fill':
       return fillWith(cmd.contents, cmd.opacity, cmd.patternId)
     case 'feather':
-      return featherSelection(cmd.radius)
+      return featherSelection(cmd.radius, doc)
     case 'select':
-      return cmd.command === 'all' ? selectAll() : cmd.command === 'deselect' ? deselect() : invertSelection()
+      return cmd.command === 'all' ? selectAll(doc) : cmd.command === 'deselect' ? deselect(doc) : invertSelection(doc)
     case 'transform':
       return transformActiveLayer(cmd.label, cmd.matrix)
     case 'layerStyle':

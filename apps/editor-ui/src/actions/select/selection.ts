@@ -30,8 +30,7 @@ export function clearSelection(): void {
   void guarded(() => doc.commit('Clear', [op('pixels.clear', doc.activeLayerId, {})]))
 }
 
-export function selectionOp<K extends OpName>(label: string, name: K, args: OpArgs[K], target = ''): Promise<void> {
-  const doc = store.doc
+export function selectionOp<K extends OpName>(label: string, name: K, args: OpArgs[K], target = '', doc: DocumentSession | null = store.doc): Promise<void> {
   if (!doc) return Promise.resolve()
   return guarded(() => doc.commit(label, [op(name, target, args)])).then(() => viewport.invalidate())
 }
@@ -59,15 +58,15 @@ export function cancelDraft(): void {
   viewport.invalidate()
 }
 
-export function selectAll(): void {
-  if (store.doc) recordStep('Select All', { kind: 'select', command: 'all' })
-  selectionOp('Select All', 'selection.set', { mode: 'replace', shape: { kind: 'all' }, antialias: false, feather: 0 })
+export function selectAll(doc: DocumentSession | null = store.doc): void {
+  if (doc) recordStep('Select All', { kind: 'select', command: 'all' })
+  selectionOp('Select All', 'selection.set', { mode: 'replace', shape: { kind: 'all' }, antialias: false, feather: 0 }, '', doc)
 }
 
-export function deselect(): void {
-  if (!store.doc?.selection) return
+export function deselect(doc: DocumentSession | null = store.doc): void {
+  if (!doc?.selection) return
   recordStep('Deselect', { kind: 'select', command: 'deselect' })
-  selectionOp('Deselect', 'selection.clear', {})
+  selectionOp('Deselect', 'selection.clear', {}, '', doc)
 }
 
 export type ModifyKind = 'expand' | 'contract' | 'border' | 'smooth'
@@ -194,16 +193,16 @@ export function deleteChannel(channel: string): void {
   void selectionOp('Delete Channel', 'channel.delete', { channel_id: channel })
 }
 
-export function invertSelection(): void {
-  if (!store.doc) return
+export function invertSelection(doc: DocumentSession | null = store.doc): void {
+  if (!doc) return
   recordStep('Select Inverse', { kind: 'select', command: 'inverse' })
-  selectionOp('Select Inverse', 'selection.invert', {})
+  selectionOp('Select Inverse', 'selection.invert', {}, '', doc)
 }
 
-export function featherSelection(radius: number): void {
-  if (!store.doc?.selection || radius <= 0) return
+export function featherSelection(radius: number, doc: DocumentSession | null = store.doc): void {
+  if (!doc?.selection || radius <= 0) return
   recordStep('Feather', { kind: 'feather', radius })
-  selectionOp('Feather', 'selection.feather', { radius })
+  selectionOp('Feather', 'selection.feather', { radius }, '', doc)
 }
 
 export function translateSelection(dx: number, dy: number): Promise<void> {
