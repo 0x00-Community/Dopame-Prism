@@ -1,6 +1,7 @@
 #include "editor/operators/focus_area.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/operators/kernels/box_blur.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
@@ -15,30 +16,8 @@ void box_rows(std::vector<float> &plane, int w, int h, int r, ThreadPool &pool) 
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
     float *row = plane.data() + y * static_cast<std::size_t>(w);
     std::vector<float> copy(row, row + w);
-    double sum = 0.0;
-    for (int i = -r; i <= r; ++i) {
-      sum += copy[static_cast<std::size_t>(std::clamp(i, 0, w - 1))];
-    }
-    const float inv = 1.0f / static_cast<float>(2 * r + 1);
-    auto edge = [&](int x) {
-      row[x] = static_cast<float>(sum) * inv;
-      sum += copy[static_cast<std::size_t>(std::clamp(x + r + 1, 0, w - 1))] -
-             copy[static_cast<std::size_t>(std::clamp(x - r, 0, w - 1))];
-    };
-    const int head = std::min(r, w);
-    const int tail = std::max(head, w - r - 1);
-    int x = 0;
-    for (; x < head; ++x) {
-      edge(x);
-    }
-    const float *flat = copy.data();
-    for (; x < tail; ++x) {
-      row[x] = static_cast<float>(sum) * inv;
-      sum += flat[x + r + 1] - flat[x - r];
-    }
-    for (; x < w; ++x) {
-      edge(x);
-    }
+    double sum;
+    box_line<BoxClamp, BoxScale, double, 1>(copy.data(), 1, row, 1, w, r, r, &sum);
   });
 }
 
@@ -48,16 +27,9 @@ void box_columns(std::vector<float> &plane, int w, int h, int r, ThreadPool &poo
     for (int y = 0; y < h; ++y) {
       copy[static_cast<std::size_t>(y)] = plane[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x];
     }
-    double sum = 0.0;
-    for (int i = -r; i <= r; ++i) {
-      sum += copy[static_cast<std::size_t>(std::clamp(i, 0, h - 1))];
-    }
-    const float inv = 1.0f / static_cast<float>(2 * r + 1);
-    for (int y = 0; y < h; ++y) {
-      plane[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x] = static_cast<float>(sum) * inv;
-      sum += copy[static_cast<std::size_t>(std::clamp(y + r + 1, 0, h - 1))] -
-             copy[static_cast<std::size_t>(std::clamp(y - r, 0, h - 1))];
-    }
+    double sum;
+    box_line<BoxClamp, BoxScale, double, 1>(copy.data(), 1, plane.data() + x, static_cast<std::size_t>(w), h, r, r,
+                                            &sum);
   });
 }
 
