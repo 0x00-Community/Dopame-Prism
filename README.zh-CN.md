@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/poster.png" alt="Dopame Prism 海报：玻璃棱镜把一束光分成光谱、标题和四个实测数字，在 Dopame Prism 里做的" width="100%">
+  <img src="docs/readme/poster.zh-CN.png" alt="Dopame Prism 海报：透视里的标题立在玻璃棱镜后面，棱镜把一束光分成光谱，四个实测数字在玻璃面板上，在 Dopame Prism 里做的" width="100%">
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 <p align="center"><sub>
   上面的海报是在 Dopame Prism 里只用键盘和鼠标输入做的。
-  分层源文件：<a href="docs/readme/poster/poster.psd.zip">poster.psd</a>（顶层 12 个组和图层） ·
+  分层源文件：<a href="docs/readme/poster/poster.psd.zip">poster.psd</a>（顶层 36 个组和图层） ·
   <a href="docs/readme/poster/layers.jpg">在编辑器里重新打开的样子</a> ·
   <a href="#用-dopame-prism-做的">制作过程</a>
 </sub></p>
@@ -176,19 +176,18 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 
 ## 用 Dopame Prism 做的
 
-<p align="center">
-  <img src="docs/readme/make-poster.gif" alt="延时录像：在 Dopame Prism 里从空白文档做出海报" width="100%">
-</p>
+顶部的海报是在编辑器里做的，全程由脚本经 `acdev input` 发键盘、鼠标和压感笔事件。场景从一张 2400 × 1200 的空白文档开始搭，标题、面板和署名之后在存好的 PSD 上改了好几轮。导入的图片只有三张编辑器自己的界面截图（曲线、图层、直方图）和 Dopame 的标志（SVG，置入）。用到的东西：
 
-顶部的海报是在编辑器里从一张 2400 × 1200 的空白文档开始做的，全程由脚本经 `acdev input` 发键盘和鼠标事件（延时录像里的制作用了 28:57，之后在存好的 PSD 上又细修了一轮）。唯一导入的图片是悬浮卡片上的三张编辑器界面截图（曲线、图层、直方图）。用到的东西：
+- 一个相机：地平线在 y = 600，两个灭点在 (2900, 600) 和 (−841, 600)。地面网格、标题、棱镜、玻璃面板和界面卡片都用 编辑 ▸ 变换 ▸ 扭曲 对到这个透视上，四个角由两个灭点算出
+- 标题：文字栅格化后扭曲进透视；立体厚度是 32 个副本朝灭点一步步缩进去，越远用亮度/对比度压得越暗，再合并；正面用渐变叠加，"PRISM" 上叠一层剪贴的颜色，2 px 的亮边来自 选择 ▸ 修改 ▸ 边界
+- 玻璃面板：圆角矩形（选择 ▸ 修改 ▸ 平滑），磨砂效果是合并拷贝、原位粘贴、高斯模糊和添加杂色剪贴到玻璃上，斜面和浮雕做边，光泽渐变，投影，地面倒影（垂直翻转、扭曲、渐变蒙版）
+- 光：Perceptual 渐变、大号软画笔，高斯模糊和动感模糊做泛光和体积光，混合模式（滤色、线性减淡、颜色、柔光、正片叠底），红 / 青错位副本做色差
+- 底部的 "powered by Dopame" 署名：用置入嵌入对象放 Dopame 标志，闪电是带压感粗细的画笔描边，白色芯加两层光晕
+- 顶层 36 个组和图层，最后用柔光调色
 
-- Perceptual 径向 / 线性渐变、用大号软画笔画的星云雾气、添加杂色做颗粒、多边形套索填出棱镜各个面和七道光谱、用画笔画的透视网格
-- 图层样式：斜面和浮雕、描边、内发光 / 外发光、内阴影、渐变叠加、投影
-- 带渐变的图层蒙版，混合模式（滤色、线性减淡、颜色、柔光、正片叠底），高斯模糊和动感模糊做泛光、体积光和横向镜头光晕，红 / 青错位副本做色差
-- 置入嵌入对象 + 扭曲 + 颜色叠加做全息卡片，垂直翻转 + 自由变换做倒影，压感画出粗细渐变的棱边，复制并逐像素挪动做出立体标题
-- 顶层 12 个组和图层，最后用柔光调色
+源文件：[docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip)（PSD 60.4 MB，所以压缩了）。[在 Dopame Prism 里重新打开的图层面板](docs/readme/poster/layers.jpg)。
 
-源文件：[docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip)（PSD 41.5 MB，所以压缩了）。[在 Dopame Prism 里重新打开的图层面板](docs/readme/poster/layers.jpg)。
+这份中文 README 顶部用的是 [docs/readme/poster.zh-CN.png](docs/readme/poster.zh-CN.png)：同一个 PSD，把小标题和面板标签换成苹方重新打字。[docs/readme/social-preview.png](docs/readme/social-preview.png)（1280 × 640）是这个 PSD 改图像大小得到的；GitHub 不会从仓库里读它，要在仓库设置里上传（Settings ▸ General ▸ Social preview）。
 
 ## 许可
 

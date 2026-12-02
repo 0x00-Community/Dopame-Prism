@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/poster.png" alt="Dopame Prism poster: a glass prism splitting a beam into a spectrum, the title and four measured numbers, made in Dopame Prism" width="100%">
+  <img src="docs/readme/poster.png" alt="Dopame Prism poster: the title in perspective behind a glass prism that splits a beam into a spectrum, four measured numbers on glass panels, made in Dopame Prism" width="100%">
 </p>
 
 <p align="center">
@@ -27,9 +27,9 @@
 
 <p align="center"><sub>
   The poster above was made in Dopame Prism with keyboard and mouse input only.
-  Layered source: <a href="docs/readme/poster/poster.psd.zip">poster.psd</a> (12 top-level groups and layers) ·
+  Layered source: <a href="docs/readme/poster/poster.psd.zip">poster.psd</a> (36 top-level groups and layers) ·
   <a href="docs/readme/poster/layers.jpg">the PSD reopened in the editor</a> ·
-  <a href="#made-with-dopame-prism">timelapse</a>
+  <a href="#made-with-dopame-prism">how it was made</a>
 </sub></p>
 
 > Status: in development, private. Milestones are recorded up to M386 in [docs/milestones.md](docs/milestones.md). Every commit passes the 8-step `bun run check` gate.
@@ -176,19 +176,18 @@ From the PhotoCraft comparison matrix (`docs/research/photocraft/README.md` §4 
 
 ## Made with Dopame Prism
 
-<p align="center">
-  <img src="docs/readme/make-poster.gif" alt="Timelapse: building the poster in Dopame Prism from an empty document" width="100%">
-</p>
+The poster at the top was made in the editor by scripted keyboard, mouse and pen input through `acdev input`. The scene was built from an empty 2400 × 1200 document; the title, the panels and the credit were then reworked over several passes on the saved PSD. The only imported images are three crops of the editor's own UI (Curves, Layers, histogram) and the Dopame logo (an SVG, placed). What it uses:
 
-The poster at the top was built in the editor, from an empty 2400 × 1200 document, by scripted keyboard and mouse input through `acdev input` (28:57 for the build in the timelapse, then a refinement pass on the saved PSD). The only imported images are three crops of the editor's own UI (Curves, Layers, histogram) on the floating cards. What it uses:
+- One camera: the horizon is at y = 600 with vanishing points at (2900, 600) and (−841, 600). The floor grid, the title, the prism, the glass panels and the UI cards are all fitted to it with Edit ▸ Transform ▸ Distort, corners computed from the two vanishing points
+- Title: type rasterized and distorted into perspective; a solid extrusion of 32 copies stepped toward the vanishing point, darkened with Brightness/Contrast as they recede, then merged; Gradient Overlay on the face, a clipped colour layer on "PRISM", and a 2 px rim from Select ▸ Modify ▸ Border
+- Glass panels: rounded rectangles (Select ▸ Modify ▸ Smooth), frosted with Copy Merged, Paste in Place, Gaussian Blur and Add Noise clipped to the glass, a Bevel & Emboss rim, a sheen gradient, a drop shadow, and floor reflections (Flip Vertical, Distort, gradient layer mask)
+- Light: perceptual gradients, large soft brushes, Gaussian and Motion Blur for bloom and god rays, blend modes (Screen, Linear Dodge, Color, Soft Light, Multiply), offset red / cyan copies for chromatic aberration
+- The "powered by Dopame" credit: the Dopame logo via Place Embedded and a lightning chain drawn with pressure-tapered brush strokes, a white core and two glow layers
+- 36 top-level groups and layers, finished with a Soft Light colour grade
 
-- Perceptual radial and linear gradients, nebula haze painted with large soft brushes, Add Noise for grain, polygonal lasso fills for the prism faces and the seven spectral wedges, a perspective grid drawn with the brush
-- Layer styles: Bevel & Emboss, Stroke, Inner and Outer Glow, Inner Shadow, Gradient Overlay, Drop Shadow
-- Layer masks with gradients, blend modes (Screen, Linear Dodge, Color, Soft Light, Multiply), Gaussian and Motion Blur for bloom, god rays and the anamorphic flare, offset red / cyan copies for chromatic aberration
-- Place Embedded, Distort and Color Overlay for the holographic cards, Flip Vertical and Free Transform for the reflections, pen pressure for tapered edges, duplicate-and-nudge for the extruded title
-- 12 top-level groups and layers, finished with a Soft Light colour grade
+Source: [docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip) (the PSD is 60.4 MB, so it is zipped). [The PSD reopened in Dopame Prism](docs/readme/poster/layers.jpg).
 
-Source: [docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip) (the PSD is 41.5 MB, so it is zipped). [The PSD reopened in Dopame Prism](docs/readme/poster/layers.jpg).
+The Chinese README uses [docs/readme/poster.zh-CN.png](docs/readme/poster.zh-CN.png), the same PSD with the kicker and panel labels retyped in PingFang SC. [docs/readme/social-preview.png](docs/readme/social-preview.png) (1280 × 640) is the PSD after Image Size; GitHub does not read it from the repository, so it is uploaded in the repository settings (Settings ▸ General ▸ Social preview).
 
 ## License
 
