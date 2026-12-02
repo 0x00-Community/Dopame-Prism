@@ -1,7 +1,6 @@
 #pragma once
 
 #include "editor/assets/psd/psd_codec.hpp"
-#include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/base/json_types.hpp"
 
 #include <cstddef>
@@ -12,9 +11,6 @@
 namespace editor {
 
 class TextEngine;
-
-bool parse_engine_data(const std::uint8_t *data, std::size_t size, Descriptor &out, std::string &error);
-std::vector<std::uint8_t> write_engine_data(const Descriptor &value);
 
 struct PsdTextImport {
   bool found = false;

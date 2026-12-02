@@ -1,8 +1,9 @@
 #include "editor/document/psd/psd_smart.hpp"
 
+#include "../../assets/psd/psd_descriptor_internal.hpp"
+
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
-#include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/base/endian.hpp"
 #include "editor/base/scope_guard.hpp"
 #include "editor/base/status.hpp"

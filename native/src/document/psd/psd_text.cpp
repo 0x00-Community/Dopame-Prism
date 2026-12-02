@@ -1,5 +1,7 @@
 #include "editor/document/psd/psd_text.hpp"
 
+#include "psd_text_internal.hpp"
+
 #include "editor/base/endian.hpp"
 #include "editor/base/hex.hpp"
 #include "editor/base/status.hpp"

@@ -4,7 +4,6 @@
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/codecs/tiff_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
-#include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/assets/store/asset_store.hpp"
 #include "editor/assets/store/journal.hpp"
 #include "editor/base/sha256.hpp"
@@ -18,6 +17,8 @@
 #include "editor/host/frame.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/service.hpp"
+#include "../../src/assets/psd/psd_descriptor_internal.hpp"
+#include "../../src/document/psd/psd_text_internal.hpp"
 
 #include <chrono>
 #include <cstdlib>

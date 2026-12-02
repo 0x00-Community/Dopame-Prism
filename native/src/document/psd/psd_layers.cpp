@@ -1,6 +1,7 @@
 #include "editor/document/psd/psd_layers.hpp"
 
-#include "editor/assets/psd/psd_descriptor.hpp"
+#include "../../assets/psd/psd_descriptor_internal.hpp"
+
 #include "editor/base/endian.hpp"
 #include "editor/base/status.hpp"
 #include "editor/base/text_encoding.hpp"

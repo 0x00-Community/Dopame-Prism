@@ -1,4 +1,4 @@
-#include "editor/assets/psd/psd_descriptor.hpp"
+#include "psd_descriptor_internal.hpp"
 
 #include "editor/base/endian.hpp"
 #include "editor/base/hex.hpp"

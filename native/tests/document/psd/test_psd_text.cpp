@@ -7,6 +7,7 @@
 #include "editor/document/psd/psd_text.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/text/text_layout.hpp"
+#include "../../../src/document/psd/psd_text_internal.hpp"
 
 #include <algorithm>
 #include <cmath>

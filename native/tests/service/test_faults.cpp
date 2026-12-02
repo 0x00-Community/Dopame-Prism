@@ -3,13 +3,14 @@
 #include "service_env.hpp"
 
 #include "editor/assets/psd/psd_codec.hpp"
-#include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/base/hex.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/color/color_profile.hpp"
 #include "editor/color/proof_lut.hpp"
 #include "editor/document/psd/psd_layers.hpp"
 #include "editor/document/psd/psd_text.hpp"
+#include "../../src/assets/psd/psd_descriptor_internal.hpp"
+#include "../../src/document/psd/psd_text_internal.hpp"
 
 #include <algorithm>
 #include <fstream>
