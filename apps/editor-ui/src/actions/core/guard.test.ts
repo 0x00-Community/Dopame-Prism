@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import type { LayerNode } from '../../model/types.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import { guardLayer, type LayerGuard } from './guard.ts'
+
+const FULL: LayerGuard = { group: 'run it', hidden: 'run it', text: 'running it', mask: 'Pixels only.', locks: { verb: 'run it', refuse: ['pixels'] } }
+
+function fakeDoc(layer: Record<string, unknown> | null, patch: Record<string, unknown> = {}): DocumentSession {
+  const node = layer ? ({ id: 'L1', name: 'Layer 1', kind: 'pixel', visible: true, parent_id: null, ...layer } as unknown as LayerNode) : null
+  return { activeLayer: node, activeLayerId: node?.id ?? '', layers: node ? [node] : [], channelTarget: null, maskTarget: false, quickMask: null, ...patch } as unknown as DocumentSession
+}
+
+function refusal(doc: DocumentSession, guard: LayerGuard = FULL): string | null {
+  store.set({ status: '', notice: null })
+  const layer = guardLayer(doc, guard)
+  if (layer) return null
+  return store.state.status
+}
+
+describe('guardLayer', () => {
+  test('passes a visible, unlocked pixel layer and returns it', () => {
+    const doc = fakeDoc({})
+    assert.equal(guardLayer(doc, FULL), doc.activeLayer)
+    assert.equal(store.state.notice, null)
+  })
+
+  test('returns null without a notice when there is no active layer', () => {
+    store.set({ status: '', notice: null })
+    assert.equal(guardLayer(fakeDoc(null), FULL), null)
+    assert.equal(store.state.notice, null)
+  })
+
+  test('refuses groups, adjustment layers and hidden layers in that order', () => {
+    assert.equal(refusal(fakeDoc({ kind: 'group', visible: false })), 'Could not run it because the target layer is a group.')
+    assert.equal(refusal(fakeDoc({ kind: 'adjustment' })), 'Could not run it because the target layer is an adjustment layer.')
+    assert.equal(refusal(fakeDoc({ visible: false })), 'Could not run it because the target layer is hidden.')
+    assert.equal(store.state.notice?.kind, 'refusal')
+  })
+
+  test('names the rasterize command for type, shape, smart and fill layers', () => {
+    assert.equal(refusal(fakeDoc({ kind: 'text' })), 'This type layer must be rasterized before running it (Layer > Rasterize Type).')
+    assert.equal(refusal(fakeDoc({ kind: 'shape' })), 'This shape layer must be rasterized before running it (Layer > Rasterize Shape).')
+    assert.equal(refusal(fakeDoc({ kind: 'smart' })), 'This smart object must be rasterized before running it (Layer > Rasterize Smart Object).')
+    assert.equal(refusal(fakeDoc({ kind: 'smart' }), { ...FULL, smartFilters: true }), null)
+    assert.equal(refusal(fakeDoc({ kind: 'fill' })), 'This fill layer must be rasterized before running it (Layer > Rasterize Fill Content).')
+  })
+
+  test('a layer mask target skips the layer-kind checks but meets the mask refusal', () => {
+    assert.equal(refusal(fakeDoc({ kind: 'text' }, { maskTarget: true })), 'Pixels only.')
+    const noMask = { ...FULL, mask: undefined }
+    assert.equal(refusal(fakeDoc({ kind: 'group' }, { maskTarget: true }), noMask), null)
+  })
+
+  test('channels pass unless the command refuses masks, with the Quick Mask wording', () => {
+    assert.equal(refusal(fakeDoc({ kind: 'text' }, { channelTarget: 'a1' }), { ...FULL, mask: undefined }), null)
+    assert.equal(refusal(fakeDoc({}, { channelTarget: 'a1' })), 'This command does not work on an alpha channel yet.')
+    assert.equal(refusal(fakeDoc({}, { channelTarget: 'q', quickMask: {} })), 'This command does not work in Quick Mask mode yet.')
+  })
+
+  test('refuses a layer whose refused lock is on', () => {
+    const locks = { transparent: false, pixels: true, position: false, all: false }
+    assert.equal(refusal(fakeDoc({ locks })), 'Could not run it because the layer is locked.')
+    assert.equal(refusal(fakeDoc({ locks: { ...locks, pixels: false, position: true } })), null)
+    assert.equal(refusal(fakeDoc({ locks: { ...locks, pixels: false, all: true } })), 'Could not run it because the layer is locked.')
+    store.set({ status: '', notice: null })
+  })
+})
