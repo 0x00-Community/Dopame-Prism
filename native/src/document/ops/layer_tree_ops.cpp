@@ -6,6 +6,7 @@
 #include "editor/document/style_args.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/operators/layer_mask.hpp"
+#include "editor/operators/overflow.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"

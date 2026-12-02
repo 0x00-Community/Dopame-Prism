@@ -1,7 +1,7 @@
 #pragma once
 
-#include "editor/operators/layer_mask.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/model/layer_mask.hpp"
+#include "editor/model/mask.hpp"
 
 #include "editor/base/json_types.hpp"
 

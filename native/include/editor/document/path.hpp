@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/document/args.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/model/mask.hpp"
 
 #include <string>
 #include <vector>

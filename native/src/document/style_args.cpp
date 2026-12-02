@@ -2,6 +2,7 @@
 
 #include "editor/document/document.hpp"
 #include "editor/document/gradient_args.hpp"
+#include "editor/operators/layer_mask.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 namespace editor {

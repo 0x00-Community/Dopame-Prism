@@ -3,6 +3,8 @@
 #include "editor/document/args.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/path.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

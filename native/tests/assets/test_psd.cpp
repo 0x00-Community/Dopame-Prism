@@ -7,6 +7,7 @@
 #include "editor/base/sha256.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_document.hpp"
+#include "editor/operators/overflow.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include "../../src/assets/compression.hpp"

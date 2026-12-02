@@ -7,23 +7,24 @@
 #include "editor/document/path.hpp"
 #include "editor/document/psd_kept.hpp"
 #include "editor/document/vector_mask.hpp"
-#include "editor/operators/adjust.hpp"
-#include "editor/operators/blend.hpp"
-#include "editor/operators/blend_if.hpp"
-#include "editor/operators/fill_layer.hpp"
-#include "editor/operators/layer_mask.hpp"
-#include "editor/operators/layer_style.hpp"
-#include "editor/operators/overflow.hpp"
-#include "editor/operators/palette.hpp"
-#include "editor/operators/selection.hpp"
-#include "editor/operators/shape.hpp"
-#include "editor/operators/smart_object.hpp"
+#include "editor/model/adjust.hpp"
+#include "editor/model/blend_if.hpp"
+#include "editor/model/blend_mode.hpp"
+#include "editor/model/fill_layer.hpp"
+#include "editor/model/layer_mask.hpp"
+#include "editor/model/layer_style.hpp"
+#include "editor/model/mask.hpp"
+#include "editor/model/overflow.hpp"
+#include "editor/model/palette.hpp"
+#include "editor/model/shape.hpp"
+#include "editor/model/smart_object.hpp"
 
 #include "editor/base/json_types.hpp"
 
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -48,6 +49,8 @@ inline bool operator==(const Artboard &a, const Artboard &b) {
 inline bool operator!=(const Artboard &a, const Artboard &b) { return !(a == b); }
 
 std::array<std::uint8_t, 4> artboard_fill(const Artboard &a);
+
+struct LayerEffects;
 
 struct Layer {
   std::string id;

@@ -5,6 +5,7 @@
 #include "editor/operators/filter.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/mask_transform.hpp"
+#include "editor/operators/overflow.hpp"
 #include "editor/operators/smart_object.hpp"
 
 #include <cmath>

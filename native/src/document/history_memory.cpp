@@ -1,5 +1,7 @@
 #include "editor/document/history_memory.hpp"
 
+#include "editor/operators/layer_style.hpp"
+
 #include <algorithm>
 #include <numeric>
 #include <unordered_set>

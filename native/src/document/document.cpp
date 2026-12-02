@@ -10,6 +10,9 @@
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/shape_args.hpp"
 #include "editor/document/style_args.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/overflow.hpp"
+#include "editor/operators/selection.hpp"
 
 #include <algorithm>
 #include <cstring>

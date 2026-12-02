@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/operators/adjust.hpp"
+#include "editor/model/adjust.hpp"
 
 #include "editor/base/json_types.hpp"
 

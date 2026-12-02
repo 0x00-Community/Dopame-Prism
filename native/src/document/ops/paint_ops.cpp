@@ -17,6 +17,7 @@
 #include "editor/operators/mask_lut.hpp"
 #include "editor/operators/match_color.hpp"
 #include "editor/operators/move_pixels.hpp"
+#include "editor/operators/plane.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/retouch.hpp"
 #include "editor/operators/selection.hpp"

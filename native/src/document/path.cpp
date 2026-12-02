@@ -1,5 +1,6 @@
 #include "editor/document/path.hpp"
 
+#include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
