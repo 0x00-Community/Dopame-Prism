@@ -1,6 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { FilterPreview, LensBlur, RadialBlur, SmartBlur } from '../../../model/types.ts'
 import { Check, Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
+import { SliderField } from '../../widgets/sliderField.tsx'
 import { DialogFrame, Radios } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, useWorkerPreview, RadiusField, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../hooks/sticky.ts'
@@ -229,9 +230,7 @@ export function LensBlurDialog() {
   const ok = useWorkerPreview(filter, preview, true, 300)
   const set = (patch: Partial<LensBlur>) => setLens({ ...lens, ...patch })
   const row = (label: string, value: number, min: number, max: number, key: keyof LensBlur) => (
-    <Field label={label}>
-      <Slider value={value} min={min} max={max} format={(v) => `${v}`} onChange={(v) => set({ [key]: v } as Partial<LensBlur>)} width={200} />
-    </Field>
+    <SliderField label={label} value={value} min={min} max={max} onChange={(v) => set({ [key]: v } as Partial<LensBlur>)} width={200} />
   )
   return (
     <FilterDialog title="Lens Blur" preview={preview} setPreview={setPreview} ok={ok}>

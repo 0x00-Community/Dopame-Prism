@@ -4,6 +4,7 @@ import { store, useApp, useDoc } from '../../state/store.ts'
 import type { Adjustment } from '../../model/types.ts'
 import type { SelectionMode } from '../../state/store.ts'
 import { Check, Dropdown, Field, fieldKeys, NumberField, Section, Slider } from '../widgets/widgets.tsx'
+import { SliderField } from '../widgets/sliderField.tsx'
 import { DialogFrame, close, Radios } from './frame.tsx'
 import { useAdjustPreview } from './adjust.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'
@@ -414,9 +415,7 @@ export function SelectAndMaskDialog() {
     void actions.cancelRefine()
   }
   const slider = (label: string, value: number, min: number, max: number, unit: string, set: (v: number) => void, step = 1) => (
-    <Field label={label}>
-      <Slider value={value} min={min} max={max} step={step} format={(v) => `${v}${unit}`} onChange={set} width={196} />
-    </Field>
+    <SliderField label={label} value={value} min={min} max={max} step={step} unit={unit} onChange={set} width={196} />
   )
   return (
     <DialogFrame title="Select and Mask" className="select-mask" body="dialog-body" passthrough buttons={{ ok, cancel }}>

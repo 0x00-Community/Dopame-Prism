@@ -1,6 +1,7 @@
 import { useSticky } from '../../hooks/sticky.ts'
 import type { FilterPreview } from '../../../model/types.ts'
 import { Field, Slider } from '../../widgets/widgets.tsx'
+import { SliderField } from '../../widgets/sliderField.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
 export function ColorHalftoneDialog() {
@@ -40,9 +41,7 @@ export function OilPaintDialog() {
   const filter: FilterPreview = { kind: 'oil_paint', radius: 1, oil: { stylization, cleanliness, shine, angle } }
   const ok = useWorkerPreview(filter, preview, true, 300)
   const row = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, unit = '') => (
-    <Field label={label}>
-      <Slider value={value} min={min} max={max} step={step} format={(v) => `${step < 1 ? v.toFixed(1) : v}${unit}`} onChange={set} width={200} />
-    </Field>
+    <SliderField label={label} value={value} min={min} max={max} step={step} format={(v) => `${step < 1 ? v.toFixed(1) : v}${unit}`} onChange={set} width={200} />
   )
   return (
     <FilterDialog title="Oil Paint" preview={preview} setPreview={setPreview} ok={ok}>

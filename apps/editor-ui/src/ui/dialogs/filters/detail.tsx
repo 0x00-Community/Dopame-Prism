@@ -1,6 +1,7 @@
 import { useSticky } from '../../hooks/sticky.ts'
 import type { FilterPreview, SmartSharpen } from '../../../model/types.ts'
 import { Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
+import { SliderField } from '../../widgets/sliderField.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
 const REMOVE: readonly { id: SmartSharpen['remove']; label: string }[] = [
@@ -52,9 +53,7 @@ export function ReduceNoiseDialog() {
   const filter: FilterPreview = { kind: 'reduce_noise', radius: 1, denoise: { strength, preserve, color, sharpen } }
   const ok = useWorkerPreview(filter, preview, strength > 0 || color > 0 || sharpen > 0)
   const row = (label: string, value: number, max: number, unit: string, set: (v: number) => void) => (
-    <Field label={label}>
-      <Slider value={value} min={0} max={max} format={(v) => `${v}${unit}`} onChange={set} width={220} />
-    </Field>
+    <SliderField label={label} value={value} min={0} max={max} unit={unit} onChange={set} width={220} />
   )
   return (
     <FilterDialog title="Reduce Noise" preview={preview} setPreview={setPreview} ok={ok}>

@@ -3,7 +3,8 @@ import { op, type EditOp } from '../../model/ops.ts'
 import { useSticky } from '../hooks/sticky.ts'
 import { useWorkerOpPreview } from '../hooks/workerPreview.ts'
 import { useDoc } from '../../state/store.ts'
-import { Check, Dropdown, Field, Slider } from '../widgets/widgets.tsx'
+import { Check, Dropdown, Field } from '../widgets/widgets.tsx'
+import { SliderField } from '../widgets/sliderField.tsx'
 import { DialogFrame, close } from './frame.tsx'
 
 export function MatchColorDialog() {
@@ -27,9 +28,7 @@ export function MatchColorDialog() {
     close()
   }
   const row = (label: string, value: number, min: number, max: number, set: (v: number) => void) => (
-    <Field label={label}>
-      <Slider value={value} min={min} max={max} format={(v) => `${v}`} onChange={set} width={200} />
-    </Field>
+    <SliderField label={label} value={value} min={min} max={max} onChange={set} width={200} />
   )
   return (
     <DialogFrame title="Match Color" body="dialog-body column adjust" buttons={{ ok: { run: ok, disabled: !edit }, preview: { checked: preview, onChange: setPreview } }}>

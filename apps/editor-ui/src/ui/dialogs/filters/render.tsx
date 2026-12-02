@@ -3,6 +3,7 @@ import { useApp, useDoc } from '../../../state/store.ts'
 import type { FilterPreview, FlameSpec, FrameSpec, LensType, LightingSpec, TreeSpec } from '../../../model/types.ts'
 import { pathOf } from '../../../model/paths.ts'
 import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../../widgets/widgets.tsx'
+import { SliderField } from '../../widgets/sliderField.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../hooks/sticky.ts'
 
@@ -201,9 +202,7 @@ export function LightingEffectsDialog() {
   const ok = useWorkerPreview(filter, preview, true, 150)
   const set = (patch: Partial<LightingSpec>) => setSpec({ ...spec, ...patch })
   const slider = (label: string, key: 'intensity' | 'hotspot' | 'exposure' | 'gloss' | 'metallic' | 'ambience' | 'height', min: number) => (
-    <Field label={label}>
-      <Slider value={spec[key]} min={min} max={100} format={(v) => `${v}`} onChange={(v) => set({ [key]: v })} width={180} />
-    </Field>
+    <SliderField label={label} value={spec[key]} min={min} max={100} onChange={(v) => set({ [key]: v })} width={180} />
   )
   return (
     <FilterDialog title="Lighting Effects" preview={preview} setPreview={setPreview} ok={ok}>
@@ -253,9 +252,7 @@ export function TreeDialog() {
   const ok = useWorkerPreview(filter, preview, true, 150)
   const set = (patch: Partial<TreeSpec>) => setSpec({ ...spec, ...patch })
   const slider = (label: string, key: 'light' | 'leaves' | 'leaf_size' | 'height' | 'thickness', min: number, max: number, unit: string) => (
-    <Field label={label}>
-      <Slider value={spec[key]} min={min} max={max} format={(v) => `${v}${unit}`} onChange={(v) => set({ [key]: v })} width={180} />
-    </Field>
+    <SliderField label={label} value={spec[key]} min={min} max={max} unit={unit} onChange={(v) => set({ [key]: v })} width={180} />
   )
   return (
     <FilterDialog title="Tree" preview={preview} setPreview={setPreview} ok={ok}>
@@ -350,9 +347,7 @@ export function FlameDialog() {
   const ok = useWorkerPreview(filter, preview, !!path?.subpaths.length, 150)
   const set = (patch: Partial<FlameSpec>) => setSpec({ ...spec, ...patch })
   const slider = (label: string, key: 'length' | 'width' | 'interval' | 'turbulence', min: number, max: number) => (
-    <Field label={label}>
-      <Slider value={spec[key]} min={min} max={max} format={(v) => `${v}`} onChange={(v) => set({ [key]: v })} width={180} />
-    </Field>
+    <SliderField label={label} value={spec[key]} min={min} max={max} onChange={(v) => set({ [key]: v })} width={180} />
   )
   return (
     <FilterDialog title="Flame" preview={preview} setPreview={setPreview} ok={ok}>

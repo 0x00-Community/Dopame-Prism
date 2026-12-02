@@ -6,7 +6,8 @@ import type { AngleControl, DynControl, DynTarget } from '../../paint/dabs.ts'
 import { BrushesPage } from './brushes.tsx'
 import { BrushStroke, tipPixels } from '../widgets/brushStroke.tsx'
 import { patternThumb } from '../../model/patterns.ts'
-import { Check, Dropdown, Field, ImageCanvas, NumberField, Panel, Slider } from '../widgets/widgets.tsx'
+import { Check, Dropdown, Field, ImageCanvas, NumberField, Panel } from '../widgets/widgets.tsx'
+import { SliderField } from '../widgets/sliderField.tsx'
 
 const PREVIEW_W = 260
 const PREVIEW_H = 70
@@ -68,9 +69,7 @@ function DualControls() {
   const b = useApp((s) => s[key])
   const set = (patch: Partial<BrushSettings>) => actions.adjustBrush({ ...patch, dualBrush: true })
   const row = (label: string, value: number, min: number, max: number, unit: string, apply: (v: number) => void) => (
-    <Field label={label}>
-      <Slider value={value} min={min} max={max} format={(v) => `${v}${unit}`} onChange={apply} width={104} />
-    </Field>
+    <SliderField label={label} value={value} min={min} max={max} unit={unit} onChange={apply} width={104} />
   )
   return (
     <>
@@ -96,9 +95,7 @@ function TextureControls() {
   const patterns = useApp((s) => s.patterns)
   const set = (patch: Partial<BrushSettings>) => actions.adjustBrush({ ...patch, texture: true })
   const row = (label: string, value: number, min: number, max: number, unit: string, apply: (v: number) => void) => (
-    <Field label={label}>
-      <Slider value={value} min={min} max={max} format={(v) => `${v}${unit}`} onChange={apply} width={104} />
-    </Field>
+    <SliderField label={label} value={value} min={min} max={max} unit={unit} onChange={apply} width={104} />
   )
   return (
     <>
@@ -175,9 +172,7 @@ function BrushSettingsPage() {
   const penSeen = useApp((s) => s.penSeen)
   const [section, setSection] = useState<Section>('tip')
   const row = (label: string, value: number, min: number, max: number, unit: string, set: (v: number) => void, name?: string) => (
-    <Field label={label} {...(name ? { name } : {})}>
-      <Slider value={value} min={min} max={max} format={(v) => `${v}${unit}`} onChange={set} width={104} />
-    </Field>
+    <SliderField label={label} name={name} value={value} min={min} max={max} unit={unit} onChange={set} width={104} />
   )
   const pct = (label: string, value: number, apply: (v: number) => Partial<BrushSettings>, min = 0, name?: string) =>
     row(label, Math.round(value * 100), min, 100, '%', (v) => actions.adjustBrush(apply(v / 100)), name)
