@@ -164,6 +164,23 @@ private:
   std::thread thread_;
 };
 
+constexpr int kFatalExit = 70;
+
+const char kFatalFrame[] =
+    "{\"protocol_version\":\"1.0\",\"request_id\":null,\"ok\":false,\"error\":{\"code\":\"INTERNAL_ERROR\","
+    "\"message\":\"worker stopped after an internal failure\",\"retryable\":false},\"worker_ms\":0}";
+
+class CloseJournal {
+public:
+  explicit CloseJournal(editor::Journal &journal) : journal_(journal) {}
+  ~CloseJournal() { journal_.close_all(); }
+  CloseJournal(const CloseJournal &) = delete;
+  CloseJournal &operator=(const CloseJournal &) = delete;
+
+private:
+  editor::Journal &journal_;
+};
+
 void pump(ReaderThread &reader, editor::Dispatcher &dispatcher, const bool &write_failed) {
   while (!write_failed) {
     QueuedFrame item;
@@ -180,10 +197,23 @@ void pump(ReaderThread &reader, editor::Dispatcher &dispatcher, const bool &writ
   }
 }
 
+bool pump_guarded(ReaderThread &reader, editor::Dispatcher &dispatcher, const bool &write_failed) noexcept {
+  try {
+    pump(reader, dispatcher, write_failed);
+    return true;
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "[editor-worker] frame loop failed: %s; stopping\n", e.what());
+  } catch (...) {
+    std::fprintf(stderr, "[editor-worker] frame loop failed; stopping\n");
+  }
+  return false;
+}
+
 int serve(const std::string &data_dir, unsigned threads, unsigned read_threads, bool verbose) {
   editor::ThreadPool pool(threads);
   editor::ThreadPool read_pool(read_threads);
   editor::Journal journal(data_dir);
+  const CloseJournal close_journal(journal);
   editor::AssetStore assets(data_dir);
   editor::Kernel kernel(pool, journal, assets);
   editor::Service service(kernel, verbose);
@@ -193,6 +223,7 @@ int serve(const std::string &data_dir, unsigned threads, unsigned read_threads, 
   ReaderThread reader;
   int exit_code = 0;
   bool write_failed = false;
+  bool loop_ok = true;
   {
     editor::Dispatcher dispatcher(
         service, &read_pool,
@@ -207,9 +238,15 @@ int serve(const std::string &data_dir, unsigned threads, unsigned read_threads, 
           }
         },
         [&] { reader.wake(); });
-    pump(reader, dispatcher, write_failed);
+    loop_ok = pump_guarded(reader, dispatcher, write_failed);
   }
-  if (write_failed) {
+  if (!loop_ok) {
+    if (!write_failed) {
+      editor::write_frame(STDOUT_FILENO, kFatalFrame, nullptr, 0);
+    }
+    reader.stop();
+    exit_code = kFatalExit;
+  } else if (write_failed) {
     reader.stop();
   } else {
     switch (reader.join()) {
@@ -232,7 +269,6 @@ int serve(const std::string &data_dir, unsigned threads, unsigned read_threads, 
       break;
     }
   }
-  journal.close_all();
   return exit_code;
 }
 
@@ -279,7 +315,14 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "[editor-worker] no --data-dir given; journal goes to %s\n", data_dir.c_str());
   }
 
-  const int exit_code = serve(data_dir, threads, read_threads, verbose);
+  int exit_code = kFatalExit;
+  try {
+    exit_code = serve(data_dir, threads, read_threads, verbose);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "[editor-worker] fatal: %s\n", e.what());
+  } catch (...) {
+    std::fprintf(stderr, "[editor-worker] fatal: unknown failure\n");
+  }
   if (verbose) {
     std::fprintf(stderr, "[editor-worker] exit %d\n", exit_code);
   }

@@ -91,6 +91,7 @@ private:
   void start(InFrame &&in, ReadStatus status);
   Json cancel(const Json &payload);
   void job_loop();
+  void stop_thread() noexcept;
 
   Service &service_;
   ThreadPool *read_pool_;

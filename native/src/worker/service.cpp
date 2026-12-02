@@ -627,12 +627,21 @@ OutFrame Service::seal(const RequestEnvelope &env, Outcome &out) {
 
 Dispatcher::Dispatcher(Service &service, ThreadPool *read_pool, Emit emit, Wake wake)
     : service_(service), read_pool_(read_pool), emit_(std::move(emit)), wake_(std::move(wake)) {
-  service_.set_cancel([this](const Json &payload) { return cancel(payload); });
   thread_ = std::thread([this] { job_loop(); });
+  try {
+    service_.set_cancel([this](const Json &payload) { return cancel(payload); });
+  } catch (...) {
+    stop_thread();
+    throw;
+  }
 }
 
 Dispatcher::~Dispatcher() {
   service_.set_cancel(nullptr);
+  stop_thread();
+}
+
+void Dispatcher::stop_thread() noexcept {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (active_) {
@@ -682,7 +691,12 @@ void Dispatcher::submit(InFrame &&in, ReadStatus status) {
     emit_(service_.handle(in, status));
     return;
   }
-  waiting_.push_back(Waiting{std::move(in), status});
+  Waiting next{std::move(in), status};
+  try {
+    waiting_.push_back(std::move(next));
+  } catch (const std::bad_alloc &) {
+    emit_(service_.refuse(next.frame, StatusCode::OutOfBudget, "out of memory while queueing the request"));
+  }
 }
 
 void Dispatcher::start(InFrame &&in, ReadStatus status) {
