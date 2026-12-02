@@ -67,7 +67,7 @@ struct GradientOverlay {
   GradientInterpolation interpolation = GradientInterpolation::Classic;
 };
 
-struct DropShadow {
+struct ShadowFields {
   bool enabled = false;
   bool global = true;
   std::array<std::uint8_t, 3> color{0, 0, 0};
@@ -75,11 +75,14 @@ struct DropShadow {
   BlendMode mode = BlendMode::Multiply;
   double angle = 120.0;
   int distance = 5;
-  int spread = 0;
   int size = 5;
   Contour contour;
   bool anti_aliased = false;
   double noise = 0.0;
+};
+
+struct DropShadow : ShadowFields {
+  int spread = 0;
 };
 
 
@@ -99,19 +102,8 @@ struct OuterGlow {
   GradientOverlay gradient;
 };
 
-struct InnerShadow {
-  bool enabled = false;
-  bool global = true;
-  std::array<std::uint8_t, 3> color{0, 0, 0};
-  double opacity = 0.75;
-  BlendMode mode = BlendMode::Multiply;
-  double angle = 120.0;
-  int distance = 5;
+struct InnerShadow : ShadowFields {
   int choke = 0;
-  int size = 5;
-  Contour contour;
-  bool anti_aliased = false;
-  double noise = 0.0;
 };
 
 enum class GlowSource : std::uint8_t { Edge, Center };
