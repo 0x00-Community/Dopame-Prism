@@ -10,9 +10,7 @@ const TEST_FILE = /\.test\.tsx?$/
 
 const MAX_LINES = 600
 
-const LONG_FILES: Readonly<Record<string, number>> = {
-  'e2e/parity-cases.ts': 706,
-}
+const LONG_FILES: Readonly<Record<string, number>> = {}
 
 const STORAGE_MODULE = 'apps/editor-ui/src/platform/storage.ts'
 const STORAGE_SHORT = STORAGE_MODULE.slice(PAGE.length)
