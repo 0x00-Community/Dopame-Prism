@@ -1,45 +1,20 @@
+import type { BlurPin } from '../model/types.ts'
 import { store } from '../state/store.ts'
-import type { BlurPin, FilterPreview } from '../model/types.ts'
-import { finishWorkerFilter, previewWorkerFilter } from './filters.ts'
-import { guardLayer } from './guard.ts'
-import { viewport } from './internal.ts'
+import { blurGallery } from './blurGallery.ts'
 
-let timer: ReturnType<typeof setTimeout> | null = null
+const field = blurGallery({
+  key: 'fieldBlur',
+  name: 'Field Blur',
+  init: (width, height) => ({ pins: [{ x: width / 2, y: height / 2, blur: 15 }], selected: 0 }),
+  filterOf: (f) => (f.pins.some((p) => p.blur > 0) ? { kind: 'field_blur', radius: 1, blurPins: f.pins } : null),
+})
 
-function filterOf(pins: readonly BlurPin[]): FilterPreview {
-  return { kind: 'field_blur', radius: 1, blurPins: pins }
-}
-
-function schedule(): void {
-  if (timer) clearTimeout(timer)
-  timer = setTimeout(() => {
-    timer = null
-    const f = store.state.fieldBlur
-    if (f) void previewWorkerFilter(f.pins.some((p) => p.blur > 0) ? filterOf(f.pins) : null)
-  }, 250)
-}
-
-export function beginFieldBlur(): void {
-  const doc = store.doc
-  if (!doc) return
-  const layer = guardLayer(doc, {
-    group: 'use Field Blur',
-    hidden: 'use Field Blur',
-    text: 'using Field Blur',
-    mask: 'Blur Gallery on layer masks is not supported yet.',
-    locks: { verb: 'use Field Blur', refuse: ['pixels'] },
-  })
-  if (!layer) return
-  const { width, height } = doc.snapshot
-  store.set({ fieldBlur: { pins: [{ x: width / 2, y: height / 2, blur: 15 }], selected: 0 }, menu: null })
-  schedule()
-  viewport.invalidate()
-}
+export const beginFieldBlur = field.begin
+export const commitFieldBlur = field.commit
+export const cancelFieldBlur = field.cancel
 
 function set(pins: readonly BlurPin[], selected: number, preview = true): void {
-  store.set({ fieldBlur: { pins, selected } })
-  if (preview) schedule()
-  viewport.invalidate()
+  field.set({ pins, selected }, preview)
 }
 
 export function addFieldPin(x: number, y: number): void {
@@ -79,23 +54,4 @@ export function removeFieldPin(index: number): void {
 export function selectFieldPin(index: number): void {
   const f = store.state.fieldBlur
   if (f) set(f.pins, index, false)
-}
-
-export function commitFieldBlur(): void {
-  const f = store.state.fieldBlur
-  if (!f) return
-  if (timer) clearTimeout(timer)
-  timer = null
-  store.set({ fieldBlur: null })
-  if (f.pins.some((p) => p.blur > 0)) void finishWorkerFilter(filterOf(f.pins))
-  else void previewWorkerFilter(null)
-  viewport.invalidate()
-}
-
-export function cancelFieldBlur(): void {
-  if (timer) clearTimeout(timer)
-  timer = null
-  store.set({ fieldBlur: null })
-  void previewWorkerFilter(null)
-  viewport.invalidate()
 }

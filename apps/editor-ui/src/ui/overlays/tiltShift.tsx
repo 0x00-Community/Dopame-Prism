@@ -3,6 +3,7 @@ import { useApp, useDoc } from '../../state/store.ts'
 import { tiltAxes, tiltHandles } from '../../model/geometry/tiltShift.ts'
 import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 import { docToOverlay } from './overlayFrame.ts'
+import { centrePin, GUIDE_STROKE, guideDash, handleDot } from './blurGallery.ts'
 
 export function TiltShiftOverlay() {
   const doc = useDoc()
@@ -22,14 +23,14 @@ export function TiltShiftOverlay() {
       const cy = t.y + n[1] * offset
       const [ax, ay] = toScreen(cx - d[0] * reach, cy - d[1] * reach)
       const [bx, by] = toScreen(cx + d[0] * reach, cy + d[1] * reach)
-      ctx.setLineDash(dashed ? [6 * dpr, 5 * dpr] : [])
+      ctx.setLineDash(guideDash(dpr, dashed))
       ctx.beginPath()
       ctx.moveTo(ax, ay)
       ctx.lineTo(bx, by)
       ctx.stroke()
     }
     ctx.lineWidth = dpr
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+    ctx.strokeStyle = GUIDE_STROKE
     const [x0, y0] = toScreen(0, 0)
     const [x1, y1] = toScreen(doc.snapshot.width, doc.snapshot.height)
     ctx.save()
@@ -43,17 +44,8 @@ export function TiltShiftOverlay() {
     ctx.restore()
     ctx.setLineDash([])
     const handles = tiltHandles(t, zoom)
-    const dot = (x: number, y: number, r: number, fill: string) => {
-      const [sx, sy] = toScreen(x, y)
-      ctx.fillStyle = fill
-      ctx.beginPath()
-      ctx.arc(sx, sy, r * dpr, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(0,0,0,0.7)'
-      ctx.stroke()
-    }
-    dot(...handles.centre, 7, 'rgba(255,255,255,0.95)')
-    dot(...handles.centre, 3, 'rgba(45,123,229,1)')
+    const dot = handleDot(ctx, toScreen, dpr)
+    centrePin(dot, handles.centre)
     dot(...handles.focus, 4, '#ffffff')
     dot(...handles.transition, 4, '#ffffff')
     dot(...handles.rotate, 4, '#2d7be5')

@@ -3,6 +3,7 @@ import { useApp, useDoc } from '../../state/store.ts'
 import { irisHandles, irisPoint } from '../../model/geometry/tiltShift.ts'
 import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 import { docToOverlay } from './overlayFrame.ts'
+import { centrePin, GUIDE_STROKE, guideDash, handleDot } from './blurGallery.ts'
 
 export function IrisOverlay() {
   const doc = useDoc()
@@ -16,7 +17,7 @@ export function IrisOverlay() {
     const zoom = doc.view.zoom
     const toScreen = docToOverlay(doc.view, dpr)
     const ellipse = (scale: number, dashed: boolean) => {
-      ctx.setLineDash(dashed ? [6 * dpr, 5 * dpr] : [])
+      ctx.setLineDash(guideDash(dpr, dashed))
       ctx.beginPath()
       for (let k = 0; k <= 72; k++) {
         const t = (k / 72) * Math.PI * 2
@@ -27,22 +28,13 @@ export function IrisOverlay() {
       ctx.stroke()
     }
     ctx.lineWidth = dpr
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+    ctx.strokeStyle = GUIDE_STROKE
     ellipse(1, false)
     ellipse(iris.focus, true)
     ctx.setLineDash([])
     const handles = irisHandles(iris, zoom)
-    const dot = (x: number, y: number, r: number, fill: string) => {
-      const [sx, sy] = toScreen(x, y)
-      ctx.fillStyle = fill
-      ctx.beginPath()
-      ctx.arc(sx, sy, r * dpr, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(0,0,0,0.7)'
-      ctx.stroke()
-    }
-    dot(...handles.centre, 7, 'rgba(255,255,255,0.95)')
-    dot(...handles.centre, 3, 'rgba(45,123,229,1)')
+    const dot = handleDot(ctx, toScreen, dpr)
+    centrePin(dot, handles.centre)
     dot(...handles.rx, 4, '#ffffff')
     dot(...handles.ry, 4, '#ffffff')
     dot(...handles.focus, 4, '#ffffff')
