@@ -630,7 +630,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | 资源 | 所有者 | 释放 |
 |---|---|---|
 | `GpuEngine`（设备、各程序的管线） | 启动流程（`ui/app/app.tsx` `boot`，唯一的组合根）：创建引擎，用 `setDisplayFactory`（`session/displayFactory.ts`）注入 `DisplayFactory`，把调试参数（`platform/flags.ts` 的 `GpuDebugFlags`：`?probe`、`?prefix=0`、`?prefixverify`、`?pagedelay`，§22）在创建时交给引擎，并在拿到 Worker 握手里的内存大小后设页预算总额（`ui/app/gpuDevice.ts` `applyGpuBudget`：偏好 `gpuMemory` 或 `?budget`，gpu.md §2.1）；store 只存适配器名字符串 `gpuAdapter`。`session/`、`state/`、`actions/` 只依赖 `model/display.ts` 的 `DisplayBackend` 接口，不 import `render/`（`tools/check-layers.ts` 检查） | 页面生命周期 |
-| 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`render/gpu/engine.ts`）和它持有的部件（gpu.md §1.1）；笔迹的缓冲由 `StrokePipeline`（`render/gpu/stroke.ts`）管，笔迹页、页表和 `accum` 由 `StrokePipeline` 持有的 `StrokeBuffer`（`render/gpu/strokeBuffer.ts`）管 | `destroy()` 幂等，全部释放（各部件的 `destroy()`，笔迹部分最后经 `StrokeBuffer.dispose()`；同时 `PageStreamer.dispose()`，之后不再发起页面加载，已排队的仍会兑现）。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`render/gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
+| 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`render/gpu/engine.ts`）和它持有的部件（gpu.md §1.1）；LUT 由 `AdjustLut`、meta 缓冲由 `CompositeProgram`、视图 uniform 由 `DisplayPass` 管；笔迹的缓冲由 `StrokePipeline`（`render/gpu/stroke.ts`）管，笔迹页、页表和 `accum` 由 `StrokePipeline` 持有的 `StrokeBuffer`（`render/gpu/strokeBuffer.ts`）管 | `destroy()` 幂等，全部释放（各部件的 `destroy()`，笔迹部分最后经 `StrokeBuffer.dispose()`；同时经 `Residency.dispose()` 调 `PageStreamer.dispose()`，之后不再发起页面加载，已排队的仍会兑现）。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`render/gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
 | CPU 显示的瓦片缓存与重试定时器 | `CpuDisplay`（`render/cpu/display.ts`） | `destroy()`；重试定时器同一时间只有一个，销毁时取消 |
 | 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 和 `replaceDisplay` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
 | Worker 里的文档、会话的定时器 | `DocumentSession` | `close()`（见 §1.6）；工厂方法首次加载失败时也会 `close()` |
@@ -1055,7 +1055,7 @@ M401 做完了审计第 7 节的第 14、16 步。菜单表按顶层菜单拆成
 
 以前写在面板文件里的四个对话框也移进了 `ui/dialogs/`。New Action 在 `ui/dialogs/automate/newAction.tsx`，New Brush 和 Define Brush 在 `ui/dialogs/edit/brushPresets.tsx`，New Tool Preset 在 `ui/dialogs/edit/toolPreset.tsx`。因此 `ui/dialogs/registry.tsx` 不再引入 `ui/panels/` 和 `ui/app/`。
 
-GPU 显示引擎在 M404 拆开了：`render/gpu/engine.ts` 的 `DocGpu` 仍是唯一的入口，笔迹、前缀缓存、颜色与校样、自检、计时各搬进 `render/gpu/` 里的一个文件。各文件放什么、怎样和 `DocGpu` 交互，见 [gpu.md](gpu.md) §1.1。
+GPU 显示引擎在 M404 拆开了：`render/gpu/engine.ts` 的 `DocGpu` 仍是唯一的入口，笔迹、前缀缓存、颜色与校样、自检、计时各搬进 `render/gpu/` 里的一个文件。M412 又把驻留、合成 pass、调整 LUT 和显示 pass 各搬进一个文件，`engine.ts` 从 1 053 行降到 664 行。各文件放什么、怎样和 `DocGpu` 交互，见 [gpu.md](gpu.md) §1.1。
 
 ## 25. 选项栏的工具组件、视口端口与命令的单元测试（M406）
 
@@ -1155,8 +1155,9 @@ M408 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) §2.3 与第 7 节第
 | `Options` | 选项栏组件 | `ui/options/optionsBar.tsx` 的 `OptionsBody` |
 | `settings` | Reset Tool 复位、新建工具预设保存的状态键 | `ui/tools/index.ts` 的 `resetTool`、`saveToolPreset` |
 | `presetColor` | 新建工具预设时能否勾选 Include Color | `ui/dialogs/edit/toolPreset.tsx` |
+| `priority` | 手势在 `begin` 里排在哪一步：`beforeSelectMask` 排在 Select and Mask 之前，`beforeModal` 排在模态编辑之前，`normal` 在最后查表（M412） | `ui/viewport/gestures/index.ts` 的 `begin` |
 
-`ui/tools/descriptor.ts` 的 `tools(ids, gesture, Options, settings, presetColor)` 给一组共用同样内容的工具生成描述对象。同一个选项组件服务多个工具时，各描述对象引用的是同一个组件，所以在这些工具之间切换时选项栏的组件实例保留，和 M406 相同。
+`ui/tools/descriptor.ts` 的 `tools(ids, gesture, Options, settings, presetColor, priority)` 给一组共用同样内容的工具生成描述对象，`priority` 缺省为 `normal`。同一个选项组件服务多个工具时，各描述对象引用的是同一个组件，所以在这些工具之间切换时选项栏的组件实例保留，和 M406 相同。
 
 ### 26.2 手势分派
 
@@ -1181,13 +1182,20 @@ flowchart TB
 |---|---|---|
 | 1 | 调整对话框的取样模式 | `adjustPick` |
 | 2 | 色彩范围或替换颜色对话框开着 | `sampleColorRange` |
-| 3 | 抓手工具、按住空格或中键 | `pan` |
+| 3 | 领头的描述对象的 `priority` 是 `beforeSelectMask` | 它的 `gesture` |
 | 4 | Select and Mask 开着，且当前工具不是缩放 | `selectMaskStroke` |
-| 5 | 旋转视图工具 | `rotateViewGesture` |
+| 5 | 领头的描述对象的 `priority` 是 `beforeModal` | 它的 `gesture` |
 | 6 | 有登记了手势的模态编辑 | `MODAL_GESTURES` |
-| 7 | 其余情况 | `TOOL_DESCRIPTORS[active].gesture` |
+| 7 | 其余情况 | 领头的描述对象的 `gesture` |
 
-抓手和旋转视图也有描述对象，`gesture` 就是第 3、5 行的同一个函数，但它们排在 Select and Mask 和模态编辑之前，所以由前置规则先接住。把这两行也改成查表需要给描述对象加优先级字段，这一轮没有做。
+领头的描述对象是 `TOOL_DESCRIPTORS[e.button === 1 ? 'hand' : active]`：中键按下时是抓手，否则是当前工具，按住空格时 `active` 已经是抓手。M412 之前第 3、5 行写的是 `active === 'hand' || e.button === 1` 和 `active === 'rotateView'`，直接调 `pan` 和 `rotateViewGesture`。现在两条规则查表，只有抓手（`beforeSelectMask`）和旋转视图（`beforeModal`）不是 `normal`，所以先后顺序和以前相同：
+
+| 输入 | Select and Mask 开着 | 自由变换等模态编辑开着 | 都不开 |
+|---|---|---|---|
+| 抓手工具、空格、中键 | 平移 | 平移 | 平移 |
+| 旋转视图工具 | Select and Mask 的笔画 | 旋转视图 | 旋转视图 |
+| 缩放工具 | 模态编辑或缩放 | 模态编辑 | 缩放 |
+| 其余工具 | Select and Mask 的笔画 | 模态编辑 | 工具的手势 |
 
 移动工具和画笔类工具以前共用 if 链之后的一段尾巴：取消选中的参考线，读当前图层，跑 `paintGuard`，再开始移动或笔画。这段尾巴现在在 `ui/tools/move.ts` 的 `move` 和 `ui/tools/paint.ts` 的 `strokeWith(tool, toning)` 里，顺序不变。
 
@@ -1231,7 +1239,7 @@ flowchart TB
 | 测试文件 | 测什么 |
 |---|---|
 | `ui/tools/index.test.ts` | 65 个工具每个都有描述对象且登记在自己的 id 下；设置键、选项组件和 Include Color 规则与迁移前的 `toolSettingKeys`、`TOOL_OPTIONS`、对话框名单逐个相同 |
-| `ui/tools/gestures.test.ts` | 用假会话和假 `ViewportPort` 跑描述对象的手势：仿制图章 Option 点按设置取样点、没有取样点时仿制图章与修复画笔拒绝、调色类工具与混合器画笔在蒙版上拒绝、缩放工具点按放大、Option 点按与 Zoom Out 设置缩小 |
+| `ui/tools/gestures.test.ts` | 用假会话和假 `ViewportPort` 跑描述对象的手势：仿制图章 Option 点按设置取样点、没有取样点时仿制图章与修复画笔拒绝、调色类工具与混合器画笔在蒙版上拒绝、缩放工具点按放大、Option 点按与 Zoom Out 设置缩小；`begin` 的先后顺序：把每个描述对象的手势换成带标记的假手势，在 Select and Mask、自由变换、裁剪框开着时按下抓手、空格、中键、旋转视图、缩放和画笔，看哪一步接住（M412） |
 
 ## 27. 稳定命令 id 与快捷键覆盖的迁移（M411）
 

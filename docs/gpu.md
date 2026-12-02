@@ -52,31 +52,37 @@ flowchart TB
 
 图里实线是 `import`，虚线是经接口的调用。
 
-### 1.1 `DocGpu` 和它的部件（里程碑 404）
+### 1.1 `DocGpu` 和它的部件（里程碑 404、412）
 
-`DocGpu` 自己只保留各部件共用的东西：两个页图集、槽表、合成纹理与合成区域、选区纹理、调整 LUT、meta 缓冲和页加载器。它还负责每一帧的顺序（`frame`）和合成 pass 本身（`#writeMetas`、`#compositePass`）。其余状态连同用到它的方法分在几个部件里，`DocGpu` 持有每个部件的一个实例，并把相应的公开方法转发过去。
+`DocGpu` 自己只保留各部件共用的东西：两个页图集、级别 uniform、槽表、合成纹理与合成区域、选区纹理和图层的变换。它还负责每一帧的顺序（`frame`），并在构造时把各部件接起来。其余状态连同用到它的方法分在几个部件里，`DocGpu` 持有每个部件的一个实例，并把相应的公开方法转发过去。
 
-部件不直接读 `DocGpu` 的私有字段。每个部件在构造时拿到一个由闭包组成的宿主接口（`StrokeHost`、`PrefixHost`、`VerifyHost`，`PageStreamer` 的是 `PageHost`），通过它读图集、选区和合成区域，调用合成 pass，提交命令编码器，并把用完的缓冲交给 `DocGpu` 回收。部件之间也不互相持有。例如笔迹要让合成失效时调用宿主的 `markLayer`，由 `DocGpu` 转给 `PrefixPass`。
+部件不直接读 `DocGpu` 的私有字段。每个部件在构造时拿到一个由闭包组成的宿主接口（`ResidencyHost`、`CompositeHost`、`AdjustHost`、`DisplayHost`、`StrokeHost`、`PrefixHost`、`VerifyHost`），通过它读图集、选区和合成区域，调用合成 pass，提交命令编码器，并把用完的缓冲交给 `DocGpu` 回收。`PageStreamer` 由 `Residency` 持有，它的宿主 `PageHost` 也由 `Residency` 提供。部件之间不互相持有。例如笔迹要让合成失效时调用宿主的 `markLayer`，由 `DocGpu` 转给 `PrefixPass`；`PrefixPass`、`Verifier`、`StrokePipeline` 要合成时调用宿主的 `compositePass`，由 `DocGpu` 转给 `CompositeProgram`。
 
-下图是 `render/gpu/` 里文件之间的 `import` 关系。“部件”到“共用基础”的箭头表示部件各自引用其中几个模块，只有 `timers.ts` 不引用它们。
+下图是 `render/gpu/` 里文件之间的 `import` 关系。“部件”到“共用基础”的箭头表示部件各自引用其中几个模块。
 
 ```mermaid
 flowchart TB
-  doc["DocGpu（engine.ts）<br/>共享资源、每帧顺序、合成 pass"]
-  subgraph parts["DocGpu 持有的部件"]
-    stroke["StrokePipeline<br/>stroke.ts"]
+  doc["DocGpu（engine.ts）<br/>共享资源、每帧顺序"]
+  subgraph frame["每帧的部件"]
+    residency["Residency<br/>residency.ts"]
+    program["CompositeProgram<br/>compositeProgram.ts"]
+    display["DisplayPass<br/>displayPass.ts"]
     prefix["PrefixPass<br/>prefixPass.ts"]
+    stroke["StrokePipeline<br/>stroke.ts"]
+  end
+  subgraph other["其余部件"]
+    adjust["AdjustLut<br/>adjustLut.ts"]
     color["ColorPipeline<br/>colorPipeline.ts"]
     verify["Verifier<br/>verify.ts"]
-    timers["PassTimer、DisplayTimer<br/>timers.ts"]
-    streamer["PageStreamer<br/>pageStreamer.ts"]
+    timer["PassTimer<br/>timers.ts"]
     filter["FilterPass<br/>filter.ts"]
   end
   subgraph helpers["部件的辅助模块"]
+    streamer["PageStreamer<br/>pageStreamer.ts"]
+    queue["pageQueue.ts"]
     bake["bakeStroke<br/>strokeBake.ts"]
     sbuf["StrokeBuffer<br/>strokeBuffer.ts"]
     pfx["prefix.ts<br/>region.ts"]
-    queue["pageQueue.ts"]
     readback["readback.ts"]
   end
   subgraph shared["共用基础"]
@@ -86,16 +92,19 @@ flowchart TB
     budget["GpuMemory<br/>budget.ts"]
     shaders["WGSL 程序<br/>shaders.ts、shaders/"]
   end
-  doc --> parts
+  doc --> frame
+  doc --> other
+  residency --> streamer
+  streamer --> queue
+  display --> timer
   stroke --> bake
   stroke --> sbuf
   bake --> sbuf
   prefix --> pfx
   verify --> pfx
   verify --> readback
-  timers --> pfx
-  streamer --> queue
-  parts --> shared
+  frame --> shared
+  other --> shared
   doc --> shared
   engine --> budget
   engine --> shaders
@@ -103,20 +112,24 @@ flowchart TB
 
 | 部件 | 文件 | 持有的状态 | 负责 | 行数 |
 |---|---|---|---|---:|
-| `DocGpu` | `engine.ts` | 页图集、槽、合成纹理与区域、选区、调整 LUT、meta 缓冲、视图与颜色 uniform | 实现 `DisplayBackend`，安排每帧的顺序，编码合成 pass 与显示 pass | 1 053 |
+| `DocGpu` | `engine.ts` | 页图集、级别 uniform、槽、合成纹理与区域、选区、图层变换、浮动移动、调整预览 | 实现 `DisplayBackend`，安排每帧的顺序，接起各部件 | 664 |
+| `Residency` | `residency.ts` | 帧号、`PageStreamer` | 每帧按可见区域请求缺页，`residentRects`，页上传，降采样 | 255 |
+| `CompositeProgram` | `compositeProgram.ts` | meta 缓冲 | 写每层的 meta，编码 `COMPOSITE` 与 `COMPOSITE_PREFIX` | 216 |
+| `AdjustLut` | `adjustLut.ts` | 调整 LUT 缓冲、各图层 LUT 的偏移 | 写调整预览与调整图层的 LUT，调整的本地 bake | 135 |
+| `DisplayPass` | `displayPass.ts` | 视图 uniform、`DisplayTimer` | 写视图 uniform，编码 `DISPLAY` 渲染 pass 并计时 | 112 |
 | `StrokePipeline` | `stroke.ts` | 笔迹样式、待画的印点、笔迹矩形、取样所有图层的快照、印点与笔尖等缓冲、印章与 bake 的 uniform | 开始与结束一笔，每帧把印点或涂抹编进命令 | 573 |
 | `bakeStroke` | `strokeBake.ts` | 无，每次调用时拿到 `BakeContext` | 笔画结束时把笔迹写进图层页或蒙版页 | 239 |
 | `StrokeBuffer` | `strokeBuffer.ts` | 当前一笔的分页笔迹缓冲、页表及其 CPU 副本、涂抹的 `accum` | 按笔迹经过的 0 级瓦片分配笔迹页 | 156 |
 | `PrefixPass` | `prefixPass.ts` | 脏矩形、检查点、检查点以下的矩形、推迟的像素、前缀纹理与它的 meta 拷贝、两个合成 uniform | 决定每帧合成哪些像素、要不要用视口前缀缓存（§7.2），接收所有失效 | 261 |
 | `ColorPipeline` | `colorPipeline.ts` | `ColorXf` uniform、显示空间、校样设置、校样 LUT、色域警告 | 写颜色转换与校样参数，按显示空间配置画布上下文（§3） | 89 |
 | `Verifier` | `verify.ts` | 逐帧核对的计数与最差一帧、取样帧号 | 前缀缓存自检、`?prefixverify` 的逐帧核对、`?probe` 取样 | 176 |
-| `PassTimer`、`DisplayTimer` | `timers.ts` | 时间戳查询集与读回缓冲 | `?perf` 下给合成 pass 和显示 pass 计时 | 126 |
+| `PassTimer` | `timers.ts` | 时间戳查询集与读回缓冲 | `?perf` 下给合成 pass 计时 | 126 |
 | `PageStreamer` | `pageStreamer.ts` | 加载队列、在途请求、每块的代次、上传计量、统计 | 按需加载缺页并写进图集（§2.2） | 248 |
 | `FilterPass` | `filter.ts` | 预览目标、覆盖纹理、中间纹理、两个 uniform | 滤镜预览（§6） | 398 |
 
-`StrokeBuffer` 由 `StrokePipeline` 持有，不由 `DocGpu` 直接持有。`bakeStroke` 是函数，不是类，`StrokePipeline` 在笔画结束时调用它。`DocGpu.destroy()` 只在第一次调用时释放资源，它依次调用各部件的 `destroy()`。
+`StrokeBuffer` 由 `StrokePipeline` 持有，`PageStreamer` 由 `Residency` 持有，`DisplayTimer` 由 `DisplayPass` 持有，它们都不由 `DocGpu` 直接持有。`bakeStroke` 是函数，不是类，`StrokePipeline` 在笔画结束时调用它。`DocGpu.destroy()` 只在第一次调用时释放资源，它依次调用各部件的 `destroy()`。
 
-拆分前 `DocGpu` 是一个 2 154 行的类。拆分只搬移代码，不改每帧的 GPU 命令，核对方法见 [milestones.md](milestones.md) 的里程碑 404。
+拆分前 `DocGpu` 是一个 2 154 行的类。里程碑 404 拆出笔迹、前缀缓存、颜色、自检和计时，降到 1 053 行；里程碑 412 再拆出驻留、合成 pass、调整 LUT 和显示 pass，降到 664 行。两次拆分都只搬移代码，不改每帧的 GPU 命令，核对方法见 [milestones.md](milestones.md) 的里程碑 404 和 412。
 
 ### 1.2 每一帧的顺序
 
@@ -129,7 +142,8 @@ sequenceDiagram
   participant D as DocGpu
   participant S as StrokePipeline
   participant X as PrefixPass
-  participant L as PageStreamer
+  participant L as Residency
+  participant C as CompositeProgram
   participant Q as GPU 队列
   P->>D: addDabs(印点)
   D->>S: addDabs
@@ -139,11 +153,11 @@ sequenceDiagram
   S->>S: STAMP 计算 pass
   S->>X: markLayer（经 StrokeHost）
   D->>D: 更新合成区域
-  D->>L: 请求缺页
+  D->>L: touch，请求缺页
   D->>X: encode(encoder)
-  X->>D: compositePass
-  Note over D: COMPOSITE 或 COMPOSITE_PREFIX
-  D->>D: DISPLAY 渲染 pass
+  X->>C: compositePass（经 PrefixHost）
+  Note over C: COMPOSITE 或 COMPOSITE_PREFIX
+  D->>D: DisplayPass 编码 DISPLAY
   D->>Q: submit
   L-->>X: 页写进图集后 markLayer
   Note over R,X: 下一帧重合成新到的页
@@ -158,9 +172,9 @@ sequenceDiagram
 | 1. 印点 | `StrokePipeline.encode` | `STAMP` 计算 pass 把本帧的全部印点画进笔迹缓冲 |
 | 2. 标脏 | `StrokePipeline` 经宿主调 `PrefixPass.markLayer` | 笔迹矩形成为当前图层的脏区域 |
 | 3. 合成区域 | `DocGpu.#updateRegion` | 按视图算出合成纹理覆盖的显示级别矩形（§7.3） |
-| 4. 驻留 | `DocGpu.#residency` | 向 `PageStreamer` 请求可见区域里缺的页 |
-| 5. 合成 | `PrefixPass.encode` 调 `DocGpu.#compositePass` | 只在脏矩形里运行 `COMPOSITE`，能用前缀缓存时先用 `COMPOSITE_PREFIX` 合成检查点以下的图层（§7.2） |
-| 6. 显示 | `DocGpu.frame` | `DISPLAY` 渲染 pass 把合成纹理画到画布上，同时画棋盘格、蚂蚁线、笔刷轮廓和颜色转换 |
+| 4. 驻留 | `Residency.touch` | 向 `PageStreamer` 请求可见区域里缺的页 |
+| 5. 合成 | `PrefixPass.encode` 经宿主调 `CompositeProgram.pass` | 只在脏矩形里运行 `COMPOSITE`，能用前缀缓存时先用 `COMPOSITE_PREFIX` 合成检查点以下的图层（§7.2） |
+| 6. 显示 | `DisplayPass.encode` | `DISPLAY` 渲染 pass 把合成纹理画到画布上，同时画棋盘格、蚂蚁线、笔刷轮廓和颜色转换 |
 | 7. 提交 | `DocGpu.#submit` | 命令编码器交给 GPU 队列 |
 
 涂抹工具的第 1 步不同。涂抹的结果取决于印点的先后，所以 `StrokePipeline` 按笔画顺序为每个印点派发一次 `SMUDGE`，直接写进图层页。
@@ -195,11 +209,11 @@ WGSL 程序每个模块一个，都在 `shaders/` 下。共用的页表查找、
 | `BAKE` | `bake.ts` | 计算 | `bakeStroke` |
 | `CLONE_RESAMPLE` | `cloneResample.ts` | 计算 | `bakeStroke` |
 | `MASK_BAKE` | `maskBake.ts` | 渲染 | `bakeStroke` |
-| `COMPOSITE`、`COMPOSITE_PREFIX` | `composite.ts` | 计算 | `DocGpu.#compositePass` |
-| `ADJUST` | `adjust.ts` | 计算 | `DocGpu.bakeAdjust` |
-| `DOWNSAMPLE` | `downsample.ts` | 计算 | `DocGpu` 的降采样 |
+| `COMPOSITE`、`COMPOSITE_PREFIX` | `composite.ts` | 计算 | `CompositeProgram.pass` |
+| `ADJUST` | `adjust.ts` | 计算 | `AdjustLut.bake` |
+| `DOWNSAMPLE` | `downsample.ts` | 计算 | `Residency.downsample` |
 | `filterShader` | `filter.ts` | 计算 | `FilterPass` |
-| `DISPLAY` | `display.ts` | 渲染 | `DocGpu.frame` |
+| `DISPLAY` | `display.ts` | 渲染 | `DisplayPass.encode` |
 
 ## 2. 页图集与页表
 
@@ -231,7 +245,7 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 - **记什么。** 页池纹理：每个文档 4 个池（图层 0 级 / 1–4 级、蒙版 0 级 / 1–4 级），字节 = 纸数 × 一张纸的字节（rgba8 16 MiB，r8 4 MiB）；以及视口前缀纹理（§7.2，每像素 16 字节，`held()` 里加上；分配前 `request`，不批准就不用缓存）。页表、合成纹理、笔迹缓冲不计（合成纹理在文档转入后台时释放，见下）。挤压到某个文档时（`#shrink`）先丢掉它的前缀纹理。
 - **当前文档。** `DocGpu.frame` 调 `GpuMemory.activate`；换了文档时，前一个文档 `#park()`：丢掉排队中的视图请求（`PageStreamer.park`），销毁合成纹理（换成 1×1，`displayLevel` 记住原来的级别），下次显示时重建并整幅重合成。
 - **什么时候挤压。** 只在有池要长纸、而所有文档合计会超过总额时（`GpuMemory.request`），以及总额变小时。总额够时后台文档保留全部页，切回来不必重新加载。挤压按 `shareBudget` 分：当前文档先得 `min(已有 + 申请 + 总额/16, 总额 − 后台保底之和)`（总额/16 是余量，免得每长一张纸就挤一次），剩下的在后台文档之间按 max-min 公平（`waterFill`：需求小的拿满，其余平分）。保底 = 不能淘汰的页所占的纸：钉住的页、共享的均匀页，当前文档还有本帧用过的页。申请者自己不被挤压，它拿不到就淘汰自己的旧页。
-- **怎样缩小。** `shrinkAtlases`（`atlas.ts`）：把该文档 4 个池里可淘汰的页按最近使用的帧号从旧到新排（两个图集共用 `DocGpu` 的帧号），逐页标成 `MISSING` 归还，直到按纸取整的字节不超过目标；然后每个池 `compact()`：纸数降到 ⌈在用页 / 64⌉，高处的页拷到低处的空位（不同纸之间 `copyTextureToTexture`），新建较小的纹理数组、拷入、销毁旧的，页表里私有页按 `owner` 改、共享页按映射扫一遍该池的级别改。被淘汰的蒙版页和图层页一样是 `MISSING`，切回后由每帧的 `#residency` 按需重读（`mask.read` / `layer.read`），1–4 级页同理。
+- **怎样缩小。** `shrinkAtlases`（`atlas.ts`）：把该文档 4 个池里可淘汰的页按最近使用的帧号从旧到新排（两个图集共用 `Residency` 的帧号），逐页标成 `MISSING` 归还，直到按纸取整的字节不超过目标；然后每个池 `compact()`：纸数降到 ⌈在用页 / 64⌉，高处的页拷到低处的空位（不同纸之间 `copyTextureToTexture`），新建较小的纹理数组、拷入、销毁旧的，页表里私有页按 `owner` 改、共享页按映射扫一遍该池的级别改。被淘汰的蒙版页和图层页一样是 `MISSING`，切回后由每帧的 `Residency.touch` 按需重读（`mask.read` / `layer.read`），1–4 级页同理。
 - **`?perf` 日志。** `gpu activate`（`t` = `performance.now()`、该文档的字节、合计、总额），`gpu shrink`（目标、前后字节、淘汰页数、耗时），`gpu stream` 多了 `dropped` 与 `gpuBytes`（合计）。切换后的“清晰时间”= 切换后最后一阵 `stream` 的 `t1` − `activate` 的 `t`。
 
 实测（Apple M4 16 GB，`acdev-next-8651fb4-f7ac8ab`，Bun 1.4.5，worker 0.1.0；10 个 8192² 噪声 JPEG（`tools/gen-image.cpp` 加 `sips` 旋转 / 翻转），每个打开后适合窗口并跑一次 Ctrl+Alt+G（读齐全部 0 级页），`footprint` 量页面进程）：
@@ -248,7 +262,7 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 ### 2.2 加载顺序与上传上限
 
 - **从视图中心开始。** `#pump` 每次用 `pickNext` 从队列里挑：先挑比显示级别粗的页（缺页时的回退，量小），再挑中心离视图中心（`PageHost.focus()`，0 级像素）最近的。
-- **离开视图就不取。** `#residency` 发出的请求带 `view = true`，记下发出时的帧号（`PageHost.frame()`）；之后每一帧仍缺的页会被重新请求、刷新帧号。轮到它时若帧号早于当前帧（已不在视图里，或显示级别变了），直接丢弃、不读 Worker（`stats.dropped`，`?perf` 的 `gpu stream` 里的 `dropped`）。读取前还会再查一次代次。`resident`、`warm`、golden 的请求不带 `view`，不会被丢；同一页先有非视图请求时也不会被丢。`#pump` 推迟到微任务里，一次 `#residency` 发完全部请求后再排序。
+- **离开视图就不取。** `Residency.touch` 发出的请求带 `view = true`，记下发出时的帧号（`PageHost.frame()`）；之后每一帧仍缺的页会被重新请求、刷新帧号。轮到它时若帧号早于当前帧（已不在视图里，或显示级别变了），直接丢弃、不读 Worker（`stats.dropped`，`?perf` 的 `gpu stream` 里的 `dropped`）。读取前还会再查一次代次。`resident`、`warm`、golden 的请求不带 `view`，不会被丢；同一页先有非视图请求时也不会被丢。`#pump` 推迟到微任务里，一次 `Residency.touch` 发完全部请求后再排序。
 - **每帧上传上限。** 非均匀页写进图集前过 `UploadMeter`：每 16 ms 的窗口最多 32 MiB（第一块总放行），超出的等下一个窗口。本机 Worker 一页 2–6 ms、6 路并发，实测从没碰到上限；它针对的是远端或很慢的大传输一次压住一帧。
 - 本机 Worker 足够快，实际操作里排队很短，丢弃很少发生（8192² 上 100 % 快速滚动、切换标签时 `dropped` 都是 0）；丢弃和顺序由 `pageStreamer.test.ts` 用假的图集和加载器检查。
 
@@ -260,7 +274,7 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 
 校样块（`ColorPipeline` 持有的 `ColorXf` 的 `p0`..`p2` / `pm`，`PROOF_BYTES` = 64，`model/colorProfile.ts` `proofData`）：`pm.x` 是模式（1 色盲矩阵，2 Mac 伽马，3 CMYK LUT），`pm.y` 是 LUT 边长（0 = 没有 LUT），`pm.z` = 1 时 Gamut Warning。LUT（里程碑 378）在 binding 5 的存储缓冲 `proofNodes: array<vec4<f32>>` 里（`ColorPipeline.setProofLut` 按需建，33³ 时 575 KB；没有 LUT 时绑 `GpuEngine.emptyStorage`，16 字节）。`toDisplay` 在 `pm.y ≠ 0` 时先对**文档编码值**（合成纹理的值，未经 `ColorXf` 矩阵）做四面体插值 `proofLut`：按 `fx, fy, fz` 的大小顺序选六个四面体之一，沿 `000 → … → 111` 的路径 `p0 + (p1 − p0)·w1 + (p2 − p1)·w2 + (p3 − p2)·w3`（`lutPath`）；`pm.z ≠ 0` 且插值后的标志 ≥ 0.5 时返回灰 128/255，否则 `pm.x = 3` 时返回 LUT 的显示值（LUT 已含文档 → 显示的转换，所以跳过矩阵），只开警告时走原来的路径。C++ 参考是 `native/src/color/proof_lut.cpp` `sample_proof_lut`，页面参考是 `model/proofLut.ts` `sampleProofLut` / `proofPixels`（CPU 显示用的就是它），三者是同一公式。校样只在显示 pass 里，合成纹理、§7.2 的前缀缓存和 §7.3 的合成区域都不受影响；校样关时每个片元只多一次 uniform 分支。
 
-`?perf` 下显示 pass 也带时间戳（`DisplayTimer`，里程碑 378）：每帧打 `[perf] {"kind":"gpu","name":"display","ms":…,"w","h","proof","mode","warn","clock":"timestamp"}`，`proof` 是 LUT 边长；上一帧的读回没完成时这一帧不计。偶尔出现负值或很大的值（时间戳跨了 GPU 的计时重置），统计时去掉 ≤ 0 和 > 50 ms 的样本。
+`?perf` 下显示 pass 也带时间戳（`DisplayPass` 持有的 `DisplayTimer`，里程碑 378）：每帧打 `[perf] {"kind":"gpu","name":"display","ms":…,"w","h","proof","mode","warn","clock":"timestamp"}`，`proof` 是 LUT 边长；上一帧的读回没完成时这一帧不计。偶尔出现负值或很大的值（时间戳跨了 GPU 的计时重置），统计时去掉 ≤ 0 和 > 50 ms 的样本。
 `layout.ts` 的 `UniformLayout(name, fields)` 是 uniform 结构的唯一定义：按 WGSL 的对齐规则算偏移（标量 4 字节对齐，`vec2` 8，`vec4` 16，结构大小向上取到 16 的倍数），生成 WGSL `struct` 文本（`.wgsl`，拼进着色器），并给 JS 一个按字段名写的 `UniformWriter`（值的个数不对会抛错）。用它定义的结构：
 
 - `COMPOSITE_PARAMS`（WGSL `Params`，合成程序）：`origin` / `size` 是这次合成的脏矩形，`canvas`，`count` 与 `activeIndex`（当前图层在 `metas` 里的下标），笔迹的 `tool`（第 4 节的模式码；画蒙版时为 1）、`strokeOpacity`、`color`，选区 `selOn` / `selRect`，调整预览 `adjKind` / `adjA` / `adjB`，移动像素的 `floatOn` / `floatD`，选中像素自由变换的 `floatM`（2×2）/ `floatT`（平移，逆矩阵），滤镜覆盖 `filterOn` / `filterO`，`region` / `level`（合成纹理的原点与显示级别），仿制的 `cloneD`（偏移）/ `cloneSlot` / `cloneOwn`，前缀缓存（§7.2）的 `start`（从第几个条目开始；> 0 时累加器从 binding 18 的前缀纹理读）/ `prefixO`（前缀纹理的原点，显示级别坐标）；`count` 是循环的终点（前缀 pass 时是检查点）。
@@ -268,7 +282,7 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 
 手写在 WGSL 里的结构：
 
-- `LayerMeta`（`shaders/composite.ts`，每项 `META_STRIDE` = 240 字节，由 `DocGpu.#compositePass` 逐字段写）：`opacity`、`fill`（只在特殊八种模式且 Fill < 1 时不为 1，其余模式的 Fill 已乘进 `opacity`；`displayProgram` 的 `fillOf`）、`biOn` / `biThis` / `biUnder`（Blend If，里程碑 364：`biOn` = 1 时有效；两个 `vec4<u32>` 依次是灰、红、绿、蓝的范围，每项打包成 `black_lo | black_hi << 8 | white_lo << 16 | white_hi << 24`，由 `model/blendIf.ts` 的 `packBlendIf` 生成，在 `displayProgram` 里放到图层、组的 `end`、剪贴组底层的 `#clipend` 上，与 Worker 的 `composite_program` 相同）、`mode`（`BLEND_INDEX` 的混合模式序号）、`visible`、`slot`；`m` / `t` 是图层变换的逆矩阵（自由变换预览）；`interp` 0 = 最近邻，1 = 双线性，3 = 透视且 `w < 0` 一侧在前；`pw` 是透视预览的分母 `w = pw.x·X + pw.y·Y + 1`；`pad` 是蒙版状态（0 无，1 启用，2 停用）；`maskValue` 是蒙版缺省值；`op` 0 图层，1 组开始，2 组结束，3 调整图层，4 快速蒙版；`isolated` 1 隔离组，2 剪贴（source-atop）；`adjKind` / `adjA` / `adjB` 调整参数；`ovColor` / `ovMode` / `ovOn` 颜色叠加；`gr*` 渐变叠加（`grLine` / `grStyle` / `grDir` 见第 5 节；`grDir` 是里程碑 375 放进 `biOn` 之后原来的对齐空位的 `vec2<f32>`，`META_STRIDE` 不变）。
+- `LayerMeta`（`shaders/composite.ts`，每项 `META_STRIDE` = 240 字节，由 `CompositeProgram.writeMetas` 逐字段写）：`opacity`、`fill`（只在特殊八种模式且 Fill < 1 时不为 1，其余模式的 Fill 已乘进 `opacity`；`displayProgram` 的 `fillOf`）、`biOn` / `biThis` / `biUnder`（Blend If，里程碑 364：`biOn` = 1 时有效；两个 `vec4<u32>` 依次是灰、红、绿、蓝的范围，每项打包成 `black_lo | black_hi << 8 | white_lo << 16 | white_hi << 24`，由 `model/blendIf.ts` 的 `packBlendIf` 生成，在 `displayProgram` 里放到图层、组的 `end`、剪贴组底层的 `#clipend` 上，与 Worker 的 `composite_program` 相同）、`mode`（`BLEND_INDEX` 的混合模式序号）、`visible`、`slot`；`m` / `t` 是图层变换的逆矩阵（自由变换预览）；`interp` 0 = 最近邻，1 = 双线性，3 = 透视且 `w < 0` 一侧在前；`pw` 是透视预览的分母 `w = pw.x·X + pw.y·Y + 1`；`pad` 是蒙版状态（0 无，1 启用，2 停用）；`maskValue` 是蒙版缺省值；`op` 0 图层，1 组开始，2 组结束，3 调整图层，4 快速蒙版；`isolated` 1 隔离组，2 剪贴（source-atop）；`adjKind` / `adjA` / `adjB` 调整参数；`ovColor` / `ovMode` / `ovOn` 颜色叠加；`gr*` 渐变叠加（`grLine` / `grStyle` / `grDir` 见第 5 节；`grDir` 是里程碑 375 放进 `biOn` 之后原来的对齐空位的 `vec2<f32>`，`META_STRIDE` 不变）。
 - `Stamp`（`shaders/stamp.ts`）：`tip` = (cos 角度, sin 角度, 1 / 圆度, 圆形时为 1)。
 - `View`（`shaders/display.ts`）：`rot` 是视图旋转的 (cos, sin)；`viewFlags` 位 0 = View ▸ Flip Horizontal（旋转后的 x 取负，以画布中心为轴，见 [page.md](page.md) §3），位 1 = 整数倍放大且未旋转、用最近邻（见 §7.1）；`tipCos` / `tipSin` / `tipRound` 是光标轮廓的笔尖（圆度 0 表示圆）；`selM` / `selT` / `selXf` 是 Transform Selection 预览时蚂蚁线用的逆矩阵。
 - `Bake`（`shaders/bake.ts`）：Blur / Sharpen 时 `color.xy` 是笔迹矩形在 `cloneSrc` 里的偏移，`color.zw` 是它的尺寸。
@@ -302,10 +316,10 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 
 `layout.ts` `ADJUST_CODES`：invert 1、desaturate 2、threshold 3、levels 4、hue_saturation 5、curves 6、brightness_contrast 7、posterize 8、exposure 9、vibrance 10、color_balance 11、black_white 12、gradient_map 13、photo_filter 14、channel_mixer 15、selective_color 16、replace_color 17；`ADJUST_CONSTS` 生成同名的 WGSL 常量 `ADJ_*`，`satisfies Record<AdjustKind, number>` 保证不漏种类。`uniforms.ts` `adjustUniform` 把参数换成两个 `vec4`（`a`、`b`）；用表的种类把表的起点放在 `b.x`（`lutBase`）。
 
-LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
+LUT 是一个 `f32` 存储缓冲（`AdjustLut` 持有）：
 
 - 前 `PREVIEW_LUT` = 768 项给对话框的破坏性预览（Color Balance 要 3 × 256）；
-- 之后每个用表的调整图层一块，`#layerLuts` 记 “图层 id → 块的起点”，缓冲不够时加倍重建，并拷回预览那一块。
+- 之后每个用表的调整图层一块，`AdjustLut` 的 `#bases` 记 “图层 id → 块的起点”，缓冲不够时加倍重建，并拷回预览那一块。
 
 各种类的表（`model/adjustments.ts` `adjustTable`）：
 
@@ -358,7 +372,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 | `COMPOSITE`、`COMPOSITE_PREFIX`（`composite.ts` 的 `compositeShader(format)`，输出 `rgba8unorm` / `rgba32float`） | `main` | 按 `metas[start, count)` 合成可见区域到合成纹理（`start` > 0 时从前缀纹理接着合成，§7.2）（Blend If：`blendIfWeight` 用 `biLevel` / `biRange` / `biSide` 算出与 Worker `blend_if_weight` 相同的权重——8 位色阶、灰 `(30R + 59G + 11B + 49) / 100`（`model/blendIf.ts` 的 `blendIfGray` 是同一公式的 TS 参考，单元测试用 Worker 的取值核对）、分开的点两端各算一级、本图层四项再乘下一图层四项——普通图层乘进 `place` 的不透明度，调整图层乘进 不透明度 × 蒙版，组的 `end` 乘进组的 k；剪贴层的下一图层按 source-atop 把 alpha 当作 0 / 1，见 native.md §6.78）：组的 begin / end（组蒙版逐像素缩放组的不透明度，对应 Worker 的 `end_group`）；调整图层（把到此为止合成的 8 位颜色调整后，按 不透明度 × 蒙版 当作不透明背景混回，alpha 不变，对应 Worker 的 `adjust_span`）；剪贴层 source-atop（当作组目前不透明来混合，保留组的 alpha）；快速蒙版（未选中处画 Photoshop 的红色，`meta` 的不透明度 50%；画笔预览画到通道上）；渐变叠加在颜色叠加之前，两者都当作不透明背景，alpha 不变（颜色叠加像 Worker 的 fill raster 那样重新着色）；选中像素的自由变换（经逆矩阵双线性取样，提交时是双三次）；当前图层上的实时笔迹（Clone Stamp：源偏移处图层自己的像素，按 覆盖率 × alpha；History Brush：源是另一个显示槽） |
 | `BAKE`（`bake.ts`） | `main` | 笔画结束时把笔迹写进图层页（乘选区）。Blur / Sharpen：`cloneSrc` 存笔迹矩形外扩 2 px（裁到画布）的图层；Clone Stamp：`cloneSrc` 存源偏移处的图层，与 `source` 对齐 |
 | `SMUDGE`（`smudge.ts`） | `main` | 涂抹预览，每个印点一次 dispatch，按笔画顺序，与 Worker 步骤相同：mode 0 装载画笔缓冲（Finger Painting 的颜色，或第一个印点的框）；mode 1 跑一个印点：在框内每个像素拾取 `accum = accum·S + c·(1−S)`，再把 `c + (accum − c)·覆盖率` 写进图层页 |
-| `ADJUST`（`adjust.ts`） | `main` | 破坏性调整的本地 bake（`DocGpu.bakeAdjust`：先在 GPU 上写进图层页，再由 `commitLocal` 提交） |
+| `ADJUST`（`adjust.ts`） | `main` | 破坏性调整的本地 bake（`DocGpu.bakeAdjust` 转给 `AdjustLut.bake`：先在 GPU 上写进图层页，再由 `commitLocal` 提交） |
 | `MASK_BAKE`（`maskBake.ts`） | `vs` / `fs` | 笔画结束时把笔迹写进蒙版页（渲染管线，目标 `r8unorm`，乘选区） |
 | `DOWNSAMPLE`（`downsample.ts`） | `main` | 从 0 级降采样到 1–4 级（上传或 bake 之后） |
 | `filterShader(format)`（`filter.ts`） | `load`、`convolve`、`box`、`extreme`、`finish` | 滤镜预览（第 6 节）。`extreme`：Minimum / Maximum 沿一个轴的滑动极值；第一遍读已加载的预乘图层、在直通颜色上算，透明样本取中性值（min 为 2，max 为 −1），第二遍读第一遍的结果 |
@@ -471,7 +485,7 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 
 ### 7.4 画板（里程碑 383）
 
-- **合成**：`displayProgram` 给画板的 begin / end 条目带 `board: {rect, fill}`（`model/artboard.ts` `artboardFill`，与 Worker 的 `artboard_fill` 同值）。`#writeMetas` 把它写进 begin / end 条目里本来不用的字段：`adjKind = 9`（`BOARD`），`adjA` = 矩形（f32，整数精确），`adjB` = 背景色 / 255 与 alpha。拖动画板时（`setOffset(画板 id)`）矩形按该 id 的平移量偏移，子图层的偏移照旧按各自的 id。着色器 `compositeAt`：判定点是显示级别像素 o 的块中心 `o·n + n/2`（与 Worker `level_clip` 同一规则，native.md §6.88）；begin 处点在矩形外时进入跳过状态（`skipping` 计数 begin / end 嵌套，配对的 end 之后恢复），所以矩形外的像素完全不算画板内的条目，结果就是背景栈里的值；点在矩形内时照常压栈 / 清零，背景不透明时 `acc` 直接写成背景色；end 处点在矩形外时 `acc = back`（不跳过时也成立，与 Worker 逐像素相同）。`metaChanged` 比较 `board`，改画板矩形或背景就作废检查点以下的前缀或只标上层脏（§7.2 的规则不变）。
+- **合成**：`displayProgram` 给画板的 begin / end 条目带 `board: {rect, fill}`（`model/artboard.ts` `artboardFill`，与 Worker 的 `artboard_fill` 同值）。`CompositeProgram.writeMetas` 把它写进 begin / end 条目里本来不用的字段：`adjKind = 9`（`BOARD`），`adjA` = 矩形（f32，整数精确），`adjB` = 背景色 / 255 与 alpha。拖动画板时（`setOffset(画板 id)`）矩形按该 id 的平移量偏移，子图层的偏移照旧按各自的 id。着色器 `compositeAt`：判定点是显示级别像素 o 的块中心 `o·n + n/2`（与 Worker `level_clip` 同一规则，native.md §6.88）；begin 处点在矩形外时进入跳过状态（`skipping` 计数 begin / end 嵌套，配对的 end 之后恢复），所以矩形外的像素完全不算画板内的条目，结果就是背景栈里的值；点在矩形内时照常压栈 / 清零，背景不透明时 `acc` 直接写成背景色；end 处点在矩形外时 `acc = back`（不跳过时也成立，与 Worker 逐像素相同）。`metaChanged` 比较 `board`，改画板矩形或背景就作废检查点以下的前缀或只标上层脏（§7.2 的规则不变）。
 - **前缀缓存**：画板是顶层组，它的 begin 在组深度 0，检查点规则“只在深度 0 设检查点”不用改：当前图层在画板里时检查点在画板的 begin 之前，画板的背景、裁剪都在检查点以上，每帧重算；画板之间的顶层边界都可以作检查点。从检查点接着合成仍然与一次合成逐位相同（`skipping` 从 0 开始，检查点不会落在画板内部）。`prefix.test.ts` 有画板顺序的用例。
 - **粘贴板**：显示着色器的 `View` uniform 从 256 字节扩到 512，`boards: array<vec4<f32>, 16>`（`MAX_BOARDS`），个数放在 `checker.w`（以前恒为 1，没人读）。`under(doc, screen)`：没有画板（或超过 16 个）时是棋盘格；否则文档点在任一画板矩形内才画棋盘格，其余是粘贴板底色（`V.background`），所以画板之间的空隙显示粘贴板而不是透明文档的棋盘格，散图层的像素照常画在粘贴板上。画板矩形来自 `ViewState.artboards`（`renderLoop.ts` 用 `pasteboardRects`，拖动 / 改大小时用预览的矩形）。CPU 显示用同一组矩形（page.md §19）。
 - **对拍**：`e2e/parity-cases.ts` 的 `artboards` 用例（§8.1）。

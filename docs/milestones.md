@@ -6,6 +6,55 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 412：`DocGpu` 拆完驻留、合成 pass、调整 LUT 与显示 pass，抓手与旋转视图走工具表（R10）**（2026-12-03；[gpu.md](gpu.md) §1.1 的部件表与图、§1.2 的时序图与步骤表，§2、§5、§7 里状态的归属；[page.md](page.md) 资源表里 GPU 一行、§24 末段、§26.1 的字段表、§26.2 的顺序表与新增的先后表、§26.5；[architecture.md](architecture.md) §7 的长文件段）。这一批收尾里程碑 404（R6）和 408（R8）留下的两件事，全部不改行为，每个提交前 `bun run check` 11 步通过。
+
+第一件是 `DocGpu`。R6 之后 `render/gpu/engine.ts` 还有 1 053 行，驻留与分页、合成 pass 与 meta、调整 LUT 与本地 bake、显示 pass 仍在主类里。这一批按 R6 的做法，把私有字段连同用到它们的方法一起搬进新类，一类一个提交。新类在构造时拿到由闭包组成的宿主接口，`DocGpu` 持有实例并转发公开方法，`render/gpu` 以外的调用点没有改。
+
+| 提交 | 新文件 | 搬进去的状态 | 搬进去的职责 | 行数 |
+|---|---|---|---|---:|
+| 驻留 | `residency.ts` | 帧号、`PageStreamer` | 每帧请求缺页（原 `#residency`），`residentRects`，`upload`、`uploadAt`、`uploadMask`、`invalidate`、`dropLevels`、`unpin`，降采样 | 255 |
+| 合成 pass | `compositeProgram.ts` | meta 缓冲 | 写 meta（原 `#writeMetas`），编码合成 pass（原 `#compositePass`） | 216 |
+| 调整 LUT | `adjustLut.ts` | LUT 缓冲、各图层 LUT 的偏移 | 写调整图层与预览的 LUT，`bakeAdjust` 的本地 bake | 135 |
+| 显示 pass | `displayPass.ts` | 视图 uniform、`DisplayTimer` | 写视图 uniform，编码 `DISPLAY` 并计时 | 112 |
+
+任务只要求前两个类，后两个也能干净地分开，所以一并做了。每个新类创建 GPU 对象的位置都放在原来创建同一个对象的那一行，销毁也在 `destroy()` 里原来的位置，所以构造和释放的顺序与改前相同。`Residency` 和它持有的 `PageStreamer` 不创建 GPU 对象。
+
+| 量 | 改前（`97cfa2f5`） | 驻留 | 合成 pass | 调整 LUT | 显示 pass |
+|---|---:|---:|---:|---:|---:|
+| `engine.ts` 行数 | 1 053 | 910 | 786 | 722 | 664 |
+| `LONG_FILES` 里的上限 | 1 053 | 910 | 786 | 722 | 664 |
+
+第二件是手势分派。R8 之后 `ui/viewport/gestures/index.ts` 的 `begin` 仍按名字调用 `pan` 和 `rotateViewGesture`，因为抓手要排在 Select and Mask 和模态编辑之前，旋转视图要排在模态编辑之前。现在 `ToolDescriptor`（`ui/tools/descriptor.ts`）有 `priority` 字段，取 `beforeSelectMask`、`beforeModal` 或 `normal`。`begin` 先取领头的描述对象：中键按下时是抓手，否则是当前工具，按住空格时当前工具已经是抓手。然后在原来两条规则的位置查它的 `priority`。只有抓手和旋转视图不是 `normal`，所以先后顺序不变。
+
+| 顺序 | 改前的条件 | 改后的条件 |
+|---|---|---|
+| 1 | 调整对话框的取样模式 | 相同 |
+| 2 | 色彩范围或替换颜色对话框开着 | 相同 |
+| 3 | `active === 'hand' \|\| e.button === 1`，调 `pan` | 领头的描述对象是 `beforeSelectMask`，调它的 `gesture` |
+| 4 | Select and Mask 开着，当前工具不是缩放 | 相同 |
+| 5 | `active === 'rotateView'`，调 `rotateViewGesture` | 领头的描述对象是 `beforeModal`，调它的 `gesture` |
+| 6 | 有登记了手势的模态编辑 | 相同 |
+| 7 | `TOOL_DESCRIPTORS[active].gesture` | 领头的描述对象的 `gesture` |
+
+`ui/tools/gestures.test.ts` 加了一组单元测试，用 M406 的假会话和假 `ViewportPort` 直接调 `begin`。测试把每个描述对象的手势换成带标记的假手势，再看哪一步接住：抓手、空格、中键（包括当前工具是旋转视图时）在 Select and Mask 和自由变换开着时都平移；旋转视图在自由变换和裁剪框开着时旋转，在 Select and Mask 开着时让给 Select and Mask 的笔画；缩放跳过 Select and Mask 但让给自由变换；画笔让给两者；调整对话框的取样排在空格之前。另有一条断言只有抓手和旋转视图的 `priority` 不是 `normal`。
+
+| 核对 | 方法 | 改前 | 改后 |
+|---|---|---|---|
+| 门禁 | 每个提交前 `bun run check` | — | 5 个提交都是 11 步通过；变基到 `13fb3d0b`（含 R9 的 M411 与 N12 的 M410）后再跑一遍通过 |
+| HUD golden | 改前改后各在新启动的会话里跑 R6 的脚本：100 % 下画背景，新建两层后画，涂抹，开双重画笔再画 | 画笔、上层画笔、双重画笔 maxDiff 0、0、1，over1 0 | 逐项相同 |
+| 前缀自检 | 同一脚本里 Ctrl+Alt+Shift+P 三次 | cached，cut 2，maxDiff 0，prefixDiff 0 | 逐项相同 |
+| 整幅合成 | Ctrl+Alt+G | 1 600 000 px，maxDiff 0 | 相同 |
+| 缩放、旋转、适合窗口与双重画笔的命令 | 只在 `acdev eval` 里注入的钩子记录每次提交的编码器、pass、dispatch、拷贝、`writeBuffer`、创建与销毁 | 记录 | 逐条相同，包括大小和 dispatch 尺寸 |
+| 画笔、上层画笔、涂抹的命令 | 同一钩子；数字换成占位、去掉销毁、合并重复印点块、去掉时间戳标记后比较每次提交的形状 | 改前两次运行 | 上层画笔的形状集合相同。画笔和涂抹各有一两种形状只出现在一边，都是同一组 pass 的时间分配：计时器忙时这一帧不解析时间戳，结束一笔的 flush 里有没有剩下的涂抹印点 |
+| 截图 | 100 %、400 % 旋转 33°、适合窗口 | 存档 | 画布区域逐像素相同；不同的只有状态栏 HUD 的耗时数字和右侧面板里孤立的差 1 的像素 |
+| `e2e/parity.ts` | 默认预算与 16 MiB，打开与切回，各在新启动的会话里 | 56 次通过，maxDiff ≤ 1，over1 0；前缀自检 168 次（72 次有缓存）maxDiff 0 | 56 次逐次相同：每次的 maxDiff、over1、像素数，以及前缀自检的结果 |
+| 释放 | R6 的脚本把 8000 × 4500 PNG 打开再关闭 4 次 | 每次关闭后未销毁的缓冲与纹理 0 个；footprint 起点 242 MB，打开后 364–403 MB，关闭后 276–330 MB | 0 个；起点 246 MB，打开后 374–406 MB，关闭后 283–344 MB |
+| 抓手与旋转视图 | 自写脚本：画一笔，自由变换时按住空格拖、中键拖、再拖变换框，回车；全选后 Select and Mask 里空格拖、中键拖、画一笔、取消；裁剪框拉出后切到旋转视图拖、再空格拖，切回裁剪 | 16 步的状态栏、当前工具、对话框、选项栏和图层记录 | 16 步逐字段相同；截图只在面板和 Select and Mask 对话框的文字里有差 1 的孤立像素。变换框在空格和中键拖动时不动，Select and Mask 开着时空格和中键平移，裁剪时旋转视图转到 33° |
+
+核对在 `acdev-o22`（Bun 1.4.5，Apple M4 16 GB，worker 0.1.0）上做，应用 id 是 `dopame-prism-r10` 的 rsync 副本，改前是 `97cfa2f5` 的页面，改后是这一批提交的页面，Worker 用同一个。机器上同时有 R9 的会话和编译，负载 8 到 60。比较截图和命令的大小时要注意窗口：改前的第一轮在一个窗口高 810 的会话里跑，之后的会话都是 808，所以截图尺寸和视口相关的数字不能比。表里的命令与截图比较用的是改前改后紧挨着、窗口相同的一对会话。
+
+- **没做**：`engine.ts` 还有 664 行，仍在 `LONG_FILES` 里。剩下最大的一块是构造函数（约 190 行），它给 9 个部件接宿主接口，每个接口是一串闭包；其余是选区纹理、合成区域与停放、`readPixels` 和转发。要降到 600 行以内，可以把选区纹理与 `#selRect` 拆成一个小部件，或者让几个部件共用一个宿主对象。`begin` 前两条规则（调整取样、色彩范围对话框）和缩放跳过 Select and Mask 的例外仍写在 `begin` 里，它们不属于某个工具的描述对象。
+
 **里程碑 410：PSD 导出计时复查与包含收窄（N12）**（2026-12-03；[native.md](native.md) §6.93，§6.92 的一句，§1.2 的 `model/` 行与 §13 的文件索引）。里程碑 394–409 合入后，`bun run perf` 在 `main` 的 `97cfa2f5` 上通过，但 `psd document.export 5 layers 2048` 的中位数是 458.4 ms，基线是 269.6 ms。这一批先判断它是不是真的变慢，再尝试重录基线，最后收掉里程碑 409 留下的三处多余包含。
 
 | 工作 | 方法 | 结果 |
