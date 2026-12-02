@@ -1,11 +1,11 @@
-import { readAsset, releaseAsset } from '../session/assets.ts'
-import type { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import type { LayerNode } from '../model/types.ts'
+import { readAsset, releaseAsset } from '../../session/assets.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import type { LayerNode } from '../../model/types.ts'
 import { layerId, prepareSvgText, vectorElement } from './copyCss.ts'
-import { guarded } from './core/internal.ts'
-import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
-import { notify } from '../state/notify.ts'
+import { guarded } from '../core/internal.ts'
+import { pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
+import { notify } from '../../state/notify.ts'
 
 function plain(n: LayerNode): boolean {
   const effects = n.style && !n.effects_hidden && Object.values(n.style).some((e) => typeof e === 'object' && e !== null && (e as { enabled?: boolean }).enabled)

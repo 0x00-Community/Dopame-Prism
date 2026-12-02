@@ -1,11 +1,11 @@
-import { releaseAsset, writeAsset } from '../session/assets.ts'
-import type { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import type { ExportFormat, LayerNode } from '../model/types.ts'
-import { guarded } from './core/internal.ts'
+import { releaseAsset, writeAsset } from '../../session/assets.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import type { ExportFormat, LayerNode } from '../../model/types.ts'
+import { guarded } from '../core/internal.ts'
 import { layersSvg, prepareSvgText, svgBounds } from './copyCss.ts'
-import { fileIn, pickFolder, writeBytes } from '../platform/fileAccess.ts'
-import { notify } from '../state/notify.ts'
+import { fileIn, pickFolder, writeBytes } from '../../platform/fileAccess.ts'
+import { notify } from '../../state/notify.ts'
 
 export interface AssetSpec {
   readonly file: string

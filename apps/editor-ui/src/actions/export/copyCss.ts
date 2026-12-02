@@ -1,10 +1,10 @@
-import { knownLayout, layoutText, parseFont, rememberLayout, render, type TextSpec } from '../paint/text.ts'
-import { triangleOutline } from '../model/shapeOutline.ts'
-import { store } from '../state/store.ts'
-import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../model/types.ts'
-import { guarded } from './core/internal.ts'
-import { notify } from '../state/notify.ts'
-import { rgbToHex } from '../model/color.ts'
+import { knownLayout, layoutText, parseFont, rememberLayout, render, type TextSpec } from '../../paint/text.ts'
+import { triangleOutline } from '../../model/shapeOutline.ts'
+import { store } from '../../state/store.ts'
+import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../../model/types.ts'
+import { guarded } from '../core/internal.ts'
+import { notify } from '../../state/notify.ts'
+import { rgbToHex } from '../../model/color.ts'
 
 function hex(c: Rgb3): string {
   return rgbToHex(c.map(Math.round))
