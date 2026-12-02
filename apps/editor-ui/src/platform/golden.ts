@@ -1,4 +1,5 @@
 import { perf } from './perf.ts'
+import { pixelDiff } from '../model/pixelDiff.ts'
 import type { Rect } from '../model/types.ts'
 
 export class GoldenDiff {
@@ -9,17 +10,12 @@ export class GoldenDiff {
 
   add(worker: Uint8Array, gpu: Uint8Array, rect: Rect, bpp = 4): void {
     this.pixels += rect.w * rect.h
-    for (let i = 0; i < worker.length; i++) {
-      const d = Math.abs(worker[i]! - gpu[i]!)
-      if (d > 1) this.over1++
-      if (d <= this.maxDiff) continue
-      this.maxDiff = d
-      const p = Math.floor(i / bpp)
-      const at = p * bpp
-      const x = rect.x + (p % rect.w)
-      const y = rect.y + Math.floor(p / rect.w)
-      this.worst = { x, y, worker: [...worker.subarray(at, at + bpp)], gpu: [...gpu.subarray(at, at + bpp)] }
-    }
+    const d = pixelDiff(worker, gpu, { width: rect.w, height: rect.h, channels: bpp })
+    this.over1 += d.over
+    if (d.max <= this.maxDiff) return
+    this.maxDiff = d.max
+    const at = d.maxAt * bpp
+    this.worst = { x: rect.x + (d.maxAt % rect.w), y: rect.y + Math.floor(d.maxAt / rect.w), worker: [...worker.subarray(at, at + bpp)], gpu: [...gpu.subarray(at, at + bpp)] }
   }
 
   report(fields: Record<string, string>): void {

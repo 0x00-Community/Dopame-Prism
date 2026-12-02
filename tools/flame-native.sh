@@ -7,7 +7,7 @@ PID=$1
 SECONDS_=$2
 OUT=$3
 FILTER=${4:-}
-BIN=/Users/guzhengcheng/work_space/dopame/build/tools/cargo/bin
+BIN=${CARGO_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/build/tools/cargo/bin}
 sample "$PID" "$SECONDS_" 1 -mayDie -file "$OUT.sample.txt" > /dev/null
 "$BIN/inferno-collapse-sample" "$OUT.sample.txt" > "$OUT.all.folded"
 if [ -n "$FILTER" ]; then grep -E "$FILTER" "$OUT.all.folded" > "$OUT.folded" || true; else cp "$OUT.all.folded" "$OUT.folded"; fi

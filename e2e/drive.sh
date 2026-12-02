@@ -2,10 +2,10 @@
 # Drives the running editor (acdev-next dev) with keyboard and pointer input only:
 #   e2e/drive.sh newdoc | closeall | stroke <shape> [x y w h steps] | keys <key> [mods...] | tool <letter> | shot <file>
 set -eu
-CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-o22}
-BUN=/Users/guzhengcheng/work_space/dopame/build/tools/bun/node_modules/.bin/bun
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-WEB=${ACDEV_WEB:-dopame-prism}
+CLI=${ACDEV_CLI:-$HERE/../build/acdev-o22}
+BUN=${BUN:-$HERE/../build/tools/bun/node_modules/.bin/bun}
+WEB=${ACDEV_WEB:-$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HERE/acde.config.jsonc" | head -1)}
 
 press() {
   key=$1

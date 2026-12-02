@@ -5,10 +5,10 @@
 set -eu
 LOG=$1
 IMAGE=$2
-CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-o22}
 HERE=$(cd "$(dirname "$0")" && pwd)
+CLI=${ACDEV_CLI:-$HERE/../../build/acdev-o22}
 D="$HERE/drive.sh"
-WEB=${ACDEV_WEB:-dopame-prism}
+WEB=${ACDEV_WEB:-$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HERE/../acde.config.jsonc" | head -1)}
 
 click() {
   "$CLI" input "$WEB" "[{\"type\":\"move\",\"x\":$1,\"y\":$2},{\"type\":\"down\",\"x\":$1,\"y\":$2,\"button\":\"left\"},{\"type\":\"up\",\"x\":$1,\"y\":$2,\"button\":\"left\"}]" > /dev/null

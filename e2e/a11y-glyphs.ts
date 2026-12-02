@@ -1,8 +1,6 @@
-import { spawnSync } from 'node:child_process'
+import { Acdev } from './lib/acdev.ts'
 
-const cli = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-o22'
-const session = process.env.ACDEV_SESSION ? ['--session', process.env.ACDEV_SESSION] : []
-const out = spawnSync(cli, ['inspect', ...session], { encoding: 'utf8' }).stdout ?? ''
+const out = new Acdev(process.env.ACDEV_SESSION ?? null).run('inspect').stdout ?? ''
 const named = out.split('\n').filter((l) => /^\s*- [a-z]+ "/.test(l))
 const glyphs = named.filter((l) => /[-]/.test(l))
 console.log(`${named.length} named nodes, ${glyphs.length} with icon glyphs in the name`)

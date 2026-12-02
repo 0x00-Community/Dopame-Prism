@@ -1,11 +1,7 @@
-import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
+import { Acdev, sleep, type InputEvent, type Point } from './lib/acdev.ts'
+import { TAB_COUNT } from './lib/dom.ts'
 
-const CLI = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-o22'
-const WEB = process.env.ACDEV_WEB ?? 'dopame-prism'
-
-type Point = readonly [number, number]
-type InputEvent = Record<string, unknown>
 type Sample = readonly [number, number, number, number]
 type Entry = readonly [string, number, number, number, number, number, number, readonly Sample[]]
 
@@ -43,30 +39,7 @@ const args = parseArgs(process.argv.slice(2))
 const flag = (name: string, fallback: string): string => args.flags.get(name) ?? fallback
 const num = (name: string, fallback: number): number => Number(flag(name, String(fallback)))
 
-function cli(cmd: string, ...rest: string[]): string {
-  const r = spawnSync(CLI, [cmd, '--session', args.session, ...rest], { encoding: 'utf8', maxBuffer: 256 << 20 })
-  if (r.status !== 0) throw new Error(`acdev ${cmd} failed: ${r.stderr.trim()}`)
-  return r.stdout
-}
-
-function page<T>(expr: string): T {
-  return JSON.parse(cli('eval', WEB, expr)) as T
-}
-
-function input(events: readonly InputEvent[]): void {
-  cli('input', WEB, JSON.stringify(events))
-}
-
-function press(key: string, ...mods: string[]): void {
-  input([
-    ...mods.map((m) => ({ type: 'keydown', key: m })),
-    { type: 'keydown', key },
-    { type: 'keyup', key },
-    ...[...mods].reverse().map((m) => ({ type: 'keyup', key: m })),
-  ])
-}
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+const acdev = new Acdev(args.session)
 
 const PROBE = `(() => {
   const w = window
@@ -86,7 +59,7 @@ const PROBE = `(() => {
 })()`
 
 function viewport(): [number, number, number, number] {
-  return page<[number, number, number, number]>(
+  return acdev.page<[number, number, number, number]>(
     `(() => { const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]; const r = c.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`,
   )
 }
@@ -183,12 +156,12 @@ function frameStats(frames: readonly number[]): Record<string, number> {
 }
 
 async function selectTool(key: string, marker: string | null): Promise<void> {
-  press(key)
+  acdev.press(key)
   await sleep(300)
   if (!marker) return
   for (let i = 0; i < 6; i++) {
-    if (page<boolean>(`document.body.textContent.includes(${JSON.stringify(marker)})`)) return
-    press(key.toUpperCase(), 'Shift')
+    if (acdev.page<boolean>(`document.body.textContent.includes(${JSON.stringify(marker)})`)) return
+    acdev.press(key.toUpperCase(), 'Shift')
     await sleep(300)
   }
   throw new Error(`tool with ${marker} not found under ${key}`)
@@ -203,22 +176,22 @@ async function pointerRuns(): Promise<void> {
   const kind = flag('path', 'wave')
   const n = num('points', 60)
   const waitMs = num('wait', 0)
-  page<string>(PROBE)
-  page<string>(PROBE)
+  acdev.page<string>(PROBE)
+  acdev.page<string>(PROBE)
   const box = viewport()
   const paths = new Map<number, readonly Point[]>()
   stamp(`pointer start runs=${runs} path=${kind} points=${n} wait=${waitMs} box=${box.join(',')}`)
   for (let r = 1; r <= runs; r++) {
     const pts = path(kind, box, n, r * 0.7)
     paths.set(r, pts)
-    input(gesture(pts, waitMs))
+    acdev.input(gesture(pts, waitMs))
     await sleep(num('gap', 600))
-    if (flag('escape', 'false') === 'true') press('Escape')
+    if (flag('escape', 'false') === 'true') acdev.press('Escape')
   }
   stamp('pointer end')
   await sleep(500)
-  const log = page<Entry[]>('window.__o21.log')
-  const frames = page<number[]>('window.__o21.frames')
+  const log = acdev.page<Entry[]>('window.__o21.log')
+  const frames = acdev.page<number[]>('window.__o21.frames')
   const report = analyse(log, paths)
   const out = flag('out', '')
   if (out) writeFileSync(out, JSON.stringify({ box, paths: [...paths], log, report }, null, 0))
@@ -271,8 +244,8 @@ async function hover(): Promise<void> {
   const runs = num('runs', 3)
   const n = num('points', 300)
   const wait = num('wait', 8)
-  if (!page<boolean>("!!document.querySelector('.ruler.top')")) {
-    press('r', 'Meta')
+  if (!acdev.page<boolean>("!!document.querySelector('.ruler.top')")) {
+    acdev.press('r', 'Meta')
     await sleep(500)
   }
   const box = viewport()
@@ -281,13 +254,13 @@ async function hover(): Promise<void> {
     const pts = path(flag('path', 'wave'), box, n, r * 0.7)
     const ev: InputEvent[] = []
     for (const p of pts) ev.push({ type: 'move', x: p[0], y: p[1] }, { type: 'wait', ms: wait })
-    page<string>(CANVAS2D)
-    page<string>(BUSY)
+    acdev.page<string>(CANVAS2D)
+    acdev.page<string>(BUSY)
     const t0 = Date.now()
-    input(ev)
+    acdev.input(ev)
     await sleep(300)
-    const c2d = page<{ calls: number; ms: number }>('window.__c2d')
-    const res = page<{ busy: number; gaps: number[]; since: number; now: number }>('(() => { const s = window.__busy; s.on = false; return { busy: s.busy, gaps: s.gaps, since: s.since, now: performance.now() } })()')
+    const c2d = acdev.page<{ calls: number; ms: number }>('window.__c2d')
+    const res = acdev.page<{ busy: number; gaps: number[]; since: number; now: number }>('(() => { const s = window.__busy; s.on = false; return { busy: s.busy, gaps: s.gaps, since: s.since, now: performance.now() } })()')
     const span = res.now - res.since
     const gaps = [...res.gaps].sort((a, b) => a - b)
     const pct = (q: number) => gaps[Math.min(gaps.length - 1, Math.floor(q * gaps.length))] ?? 0
@@ -302,19 +275,19 @@ async function hover(): Promise<void> {
 
 async function drawLoad(tool: string, marker: string | null, kind: string, n: number, runs: number, gap: number, after: (() => void) | null): Promise<void> {
   if (tool) await selectTool(tool, marker)
-  page<string>(PROBE)
-  page<string>(PROBE)
+  acdev.page<string>(PROBE)
+  acdev.page<string>(PROBE)
   const box = viewport()
   for (let r = 1; r <= runs; r++) {
     const pts = path(kind, box, n, r * 0.9)
     const t0 = Date.now()
     stamp(`gesture ${r} start`)
-    input(gesture(pts, num('wait', 0)))
+    acdev.input(gesture(pts, num('wait', 0)))
     stamp(`gesture ${r} injected in ${Date.now() - t0} ms`)
     if (after) after()
     await sleep(gap)
   }
-  const frames = page<number[]>('window.__o21.frames')
+  const frames = acdev.page<number[]>('window.__o21.frames')
   const stats = frameStats(frames)
   console.log(`frames ${JSON.stringify(stats)}`)
   const limit = num('max-p99', 0)
@@ -326,8 +299,8 @@ async function drawLoad(tool: string, marker: string | null, kind: string, n: nu
 
 async function lasso(): Promise<void> {
   await selectTool('l', 'Frequency:')
-  page<string>(PROBE)
-  page<string>(PROBE)
+  acdev.page<string>(PROBE)
+  acdev.page<string>(PROBE)
   const box = viewport()
   for (let r = 1; r <= num('runs', 2); r++) {
     const pts = path('loop', box, num('points', 400), r * 0.9, num('radius', 0.3))
@@ -342,12 +315,12 @@ async function lasso(): Promise<void> {
       ev.push({ type: 'wait', ms: num('wait', 8) })
     }
     stamp(`lasso ${r} start`)
-    input(ev)
+    acdev.input(ev)
     stamp(`lasso ${r} end`)
-    press('Escape')
+    acdev.press('Escape')
     await sleep(num('gap', 1500))
   }
-  const frames = page<number[]>('window.__o21.frames')
+  const frames = acdev.page<number[]>('window.__o21.frames')
   console.log(`frames ${JSON.stringify(frameStats(frames))}`)
 }
 
@@ -356,22 +329,22 @@ async function selectAndMask(): Promise<void> {
   const [x, y, w, h] = viewport()
   const corners: Point[] = []
   for (let i = 0; i <= 20; i++) corners.push([Math.round(x + w * (0.3 + 0.4 * (i / 20))), Math.round(y + h * (0.15 + 0.7 * (i / 20)))])
-  input(gesture(corners, 0))
+  acdev.input(gesture(corners, 0))
   await sleep(800)
-  press('r', 'Alt', 'Meta')
-  for (let i = 0; i < 20 && !page<boolean>("document.body.textContent.includes('View Mode')"); i++) await sleep(250)
+  acdev.press('r', 'Alt', 'Meta')
+  for (let i = 0; i < 20 && !acdev.page<boolean>("document.body.textContent.includes('View Mode')"); i++) await sleep(250)
   await sleep(1500)
   await drawLoad('', null, flag('path', 'line'), num('points', 200), num('runs', 3), num('gap', 3000), null)
-  press('Escape')
+  acdev.press('Escape')
 }
 
 async function open(file: string): Promise<void> {
-  const n = page<number>("document.querySelectorAll('.doc-tab').length")
-  cli('choose', 'open', file)
-  press('o', 'Meta')
+  const n = acdev.page<number>(TAB_COUNT)
+  acdev.choose('open', file)
+  acdev.press('o', 'Meta')
   for (let i = 0; i < 240; i++) {
     await sleep(250)
-    if (page<number>("document.querySelectorAll('.doc-tab').length") > n) return
+    if (acdev.page<number>(TAB_COUNT) > n) return
   }
   throw new Error(`${file} did not open`)
 }
@@ -379,15 +352,15 @@ async function open(file: string): Promise<void> {
 async function tabs(): Promise<void> {
   const rounds = num('rounds', 3)
   const dwell = num('dwell', 400)
-  page<string>(PROBE)
-  page<string>(PROBE)
-  const tabsXY = page<[number, number][]>(
+  acdev.page<string>(PROBE)
+  acdev.page<string>(PROBE)
+  const tabsXY = acdev.page<[number, number][]>(
     "[...document.querySelectorAll('.doc-tab')].map((t) => { const r = t.getBoundingClientRect(); return [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 2)] })",
   )
   stamp(`tabs start ${tabsXY.length} tabs rounds=${rounds} dwell=${dwell}`)
   for (let r = 0; r < rounds; r++) {
     for (const [x, y] of tabsXY) {
-      input([
+      acdev.input([
         { type: 'move', x, y },
         { type: 'down', x, y, button: 'left' },
         { type: 'up', x, y, button: 'left' },
@@ -396,20 +369,20 @@ async function tabs(): Promise<void> {
     }
   }
   stamp('tabs end')
-  const frames = page<number[]>('window.__o21.frames')
+  const frames = acdev.page<number[]>('window.__o21.frames')
   console.log(`frames ${JSON.stringify(frameStats(frames))}`)
 }
 
 async function pan(): Promise<void> {
   const rounds = num('rounds', 4)
-  page<string>(PROBE)
-  page<string>(PROBE)
+  acdev.page<string>(PROBE)
+  acdev.page<string>(PROBE)
   const [x, y, w, h] = viewport()
   const cx = Math.round(x + w / 2)
   const cy = Math.round(y + h / 2)
   stamp(`pan start rounds=${rounds}`)
   for (let r = 0; r < rounds; r++) {
-    press('1', 'Meta')
+    acdev.press('1', 'Meta')
     await sleep(400)
     const pts: Point[] = []
     for (let i = 0; i <= 80; i++) {
@@ -417,35 +390,35 @@ async function pan(): Promise<void> {
       pts.push([Math.round(cx + w * 0.35 * Math.sin(t * Math.PI * 2)), Math.round(cy + h * 0.3 * Math.sin(t * Math.PI * 4))])
     }
     const ev = gesture(pts, 0, ['Space'])
-    input(ev)
+    acdev.input(ev)
     await sleep(300)
     for (let z = 0; z < 6; z++) {
-      press('-', 'Meta')
+      acdev.press('-', 'Meta')
       await sleep(150)
     }
     for (let z = 0; z < 6; z++) {
-      input([{ type: 'wheel', x: cx + (z - 3) * 40, y: cy, dx: 0, dy: -60 }])
+      acdev.input([{ type: 'wheel', x: cx + (z - 3) * 40, y: cy, dx: 0, dy: -60 }])
       await sleep(80)
     }
-    press('0', 'Meta')
+    acdev.press('0', 'Meta')
     await sleep(400)
   }
   stamp('pan end')
-  const frames = page<number[]>('window.__o21.frames')
+  const frames = acdev.page<number[]>('window.__o21.frames')
   console.log(`frames ${JSON.stringify(frameStats(frames))}`)
 }
 
 async function main(): Promise<void> {
-  for (let i = 0; i < 10 && page<boolean>("document.body.textContent.includes('Recover Documents')"); i++) {
-    press('Escape')
+  for (let i = 0; i < 10 && acdev.page<boolean>("document.body.textContent.includes('Recover Documents')"); i++) {
+    acdev.press('Escape')
     await sleep(400)
   }
   switch (args.cmd) {
     case 'probe':
-      console.log(page<string>(PROBE))
+      console.log(acdev.page<string>(PROBE))
       break
     case 'frames':
-      console.log(JSON.stringify(frameStats(page<number[]>('window.__o21.frames'))))
+      console.log(JSON.stringify(frameStats(acdev.page<number[]>('window.__o21.frames'))))
       break
     case 'open':
       await open(flag('file', ''))

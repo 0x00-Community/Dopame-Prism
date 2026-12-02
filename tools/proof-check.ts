@@ -1,14 +1,11 @@
-import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { deflateSync } from 'node:zlib'
+import { basename, join } from 'node:path'
+import { pixelDiff } from '../apps/editor-ui/src/model/pixelDiff.ts'
 import { lutFromWire, proofPixels, type ProofLut } from '../apps/editor-ui/src/model/proofLut.ts'
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const MAGIC = 0x31465044
-type Json = Record<string, unknown>
+import { encodePng } from './lib/png.ts'
+import { ROOT, WorkerClient } from './lib/worker.ts'
 
 const [png, out = join(tmpdir(), 'proof-check')] = process.argv.slice(2)
 if (!png) {
@@ -19,70 +16,11 @@ if (!png) {
 }
 mkdirSync(out, { recursive: true })
 
-const dataDir = mkdtempSync(join(tmpdir(), 'proof-check-'))
-const proc = spawn(join(ROOT, 'native', 'build', 'editor-worker'), ['--data-dir', dataDir])
-let buf = new Uint8Array(0)
-let waiters: Array<() => void> = []
-proc.stdout.on('data', (chunk: Uint8Array) => {
-  const next = new Uint8Array(buf.length + chunk.length)
-  next.set(buf)
-  next.set(chunk, buf.length)
-  buf = next
-  for (const w of waiters.splice(0)) w()
-})
+const worker = new WorkerClient(join(ROOT, 'native', 'build', 'editor-worker'), { tempPrefix: 'proof-check-', requestPrefix: 'c' })
+const call = worker.call.bind(worker)
 
-async function read(n: number): Promise<Uint8Array> {
-  while (buf.length < n) await new Promise<void>((resolve) => waiters.push(resolve))
-  const got = buf.slice(0, n)
-  buf = buf.slice(n)
-  return got
-}
-
-let seq = 0
-async function call(method: string, payload: Json, binary = new Uint8Array(0)): Promise<{ result: Json; bin: Uint8Array }> {
-  const body = new TextEncoder().encode(JSON.stringify({ protocol_version: '1.0', request_id: `c${++seq}`, method, payload }))
-  const head = new Uint8Array(12)
-  const view = new DataView(head.buffer)
-  view.setUint32(0, MAGIC, true)
-  view.setUint32(4, body.length, true)
-  view.setUint32(8, binary.length, true)
-  proc.stdin.write(head)
-  proc.stdin.write(body)
-  if (binary.length > 0) proc.stdin.write(binary)
-  const h = new DataView((await read(12)).buffer)
-  const reply = JSON.parse(new TextDecoder().decode(await read(h.getUint32(4, true)))) as { ok: boolean; result: Json; error?: unknown }
-  const bin = h.getUint32(8, true) > 0 ? await read(h.getUint32(8, true)) : new Uint8Array(0)
-  if (!reply.ok) throw new Error(`${method} failed: ${JSON.stringify(reply.error)}`)
-  return { result: reply.result, bin }
-}
-
-const crcTable = Array.from({ length: 256 }, (_, n) => {
-  let c = n
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-  return c >>> 0
-})
-function crc(b: Uint8Array): number {
-  let c = 0xffffffff
-  for (const v of b) c = crcTable[(c ^ v) & 255]! ^ (c >>> 8)
-  return (c ^ 0xffffffff) >>> 0
-}
-function chunk(type: string, data: Uint8Array): Buffer {
-  const b = Buffer.alloc(12 + data.length)
-  b.writeUInt32BE(data.length, 0)
-  b.write(type, 4, 'ascii')
-  Buffer.from(data).copy(b, 8)
-  b.writeUInt32BE(crc(b.subarray(4, 8 + data.length)), 8 + data.length)
-  return b
-}
 function writePng(path: string, rgba: Uint8ClampedArray, w: number, h: number): void {
-  const raw = new Uint8Array(h * (w * 4 + 1))
-  for (let y = 0; y < h; y++) raw.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1)
-  const ihdr = Buffer.alloc(13)
-  ihdr.writeUInt32BE(w, 0)
-  ihdr.writeUInt32BE(h, 4)
-  ihdr[8] = 8
-  ihdr[9] = 6
-  writeFileSync(path, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', new Uint8Array())]))
+  writeFileSync(path, encodePng(rgba, w, h, 4))
 }
 
 function readBmp(path: string): { w: number; h: number; rgb: Uint8Array } {
@@ -105,22 +43,8 @@ function readBmp(path: string): { w: number; h: number; rgb: Uint8Array } {
 }
 
 function stats(a: Uint8ClampedArray, b: Uint8Array, w: number, x0: number, x1: number, h: number): string {
-  let max = 0
-  let sum = 0
-  let over3 = 0
-  let n = 0
-  for (let y = 0; y < h; y++) {
-    for (let x = x0; x < x1; x++) {
-      for (let c = 0; c < 3; c++) {
-        const d = Math.abs(a[(y * w + x) * 4 + c]! - b[(y * w + x) * 3 + c]!)
-        max = Math.max(max, d)
-        sum += d
-        over3 += d > 3 ? 1 : 0
-        n++
-      }
-    }
-  }
-  return `max ${max} mean ${(sum / n).toFixed(2)} >3: ${((100 * over3) / n).toFixed(1)}%`
+  const d = pixelDiff(a, b, { width: w, height: h, channels: 3, strideA: 4, strideB: 3, x0, x1, threshold: 3 })
+  return `max ${d.max} mean ${(d.sum / d.samples).toFixed(2)} >3: ${((100 * d.over) / d.samples).toFixed(1)}%`
 }
 
 try {
@@ -174,6 +98,5 @@ try {
   }
   for (const line of results) console.log(line)
 } finally {
-  proc.stdin.end()
-  rmSync(dataDir, { recursive: true, force: true })
+  worker.close()
 }

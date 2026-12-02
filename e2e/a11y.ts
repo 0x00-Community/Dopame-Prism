@@ -1,14 +1,12 @@
-import { spawnSync } from 'node:child_process'
+import { Acdev, chord, WEB } from './lib/acdev.ts'
 
 type A11yNode = { role: string; name: string; states: string[]; ref: string; tag: string }
 
-const cli = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-o22'
-const session = process.env.ACDEV_SESSION ? ['--session', process.env.ACDEV_SESSION] : []
-const WEB = process.env.ACDEV_WEB ?? 'dopame-prism'
+const acdev = new Acdev(process.env.ACDEV_SESSION ?? null)
 let failures = 0
 
-function run(args: string[]): string {
-  const out = spawnSync(cli, [...args.slice(0, 1), ...session, ...args.slice(1)], { encoding: 'utf8' })
+function run([cmd, ...args]: string[]): string {
+  const out = acdev.run(cmd!, ...args)
   return (out.stdout ?? '') + (out.stderr ?? '')
 }
 
@@ -30,8 +28,7 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 
 function keys(key: string, ...mods: string[]): void {
-  const events = [...mods.map((m) => ({ type: 'keydown', key: m })), { type: 'keydown', key }, { type: 'keyup', key }, ...mods.map((m) => ({ type: 'keyup', key: m }))]
-  run(['input', WEB, JSON.stringify(events)])
+  run(['input', WEB, JSON.stringify(chord(key, mods))])
 }
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)

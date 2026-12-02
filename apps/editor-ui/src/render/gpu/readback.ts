@@ -1,3 +1,4 @@
+import { pixelDiff } from '../../model/pixelDiff.ts'
 import type { Rect } from '../../model/types.ts'
 import type { PageAtlas } from './atlas.ts'
 
@@ -66,26 +67,8 @@ export function copyTexture(device: GPUDevice, encoder: GPUCommandEncoder, textu
 }
 
 export function diffStats(a: ArrayLike<number>, b: ArrayLike<number>, rect: Rect, scale: number): { max: number; count: number; box: Rect | null } {
-  let max = 0
-  let count = 0
-  let x0 = Infinity
-  let y0 = Infinity
-  let x1 = -Infinity
-  let y1 = -Infinity
-  for (let p = 0; p < rect.w * rect.h; p++) {
-    let d = 0
-    for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(a[p * 4 + c]! - b[p * 4 + c]!) * scale)
-    if (d === 0) continue
-    count++
-    max = Math.max(max, d)
-    const x = p % rect.w
-    const y = (p - x) / rect.w
-    x0 = Math.min(x0, x)
-    y0 = Math.min(y0, y)
-    x1 = Math.max(x1, x + 1)
-    y1 = Math.max(y1, y + 1)
-  }
-  return { max: Math.round(max * 1000) / 1000, count, box: count ? { x: rect.x + x0, y: rect.y + y0, w: x1 - x0, h: y1 - y0 } : null }
+  const d = pixelDiff(a, b, { width: rect.w, height: rect.h, scale })
+  return { max: Math.round(d.max * 1000) / 1000, count: d.pixels, box: d.box ? { x: rect.x + d.box.x, y: rect.y + d.box.y, w: d.box.w, h: d.box.h } : null }
 }
 
 export function encodeProbe(

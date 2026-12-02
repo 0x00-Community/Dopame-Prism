@@ -1,45 +1,17 @@
-import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { encodeFrame, FrameDecoder, type Frame } from '../apps/editor-backend/frames.ts'
 import { OP_NAMES, protocolDrift } from '../apps/editor-ui/src/model/ops.ts'
 import { BLEND_INDEX } from '../apps/editor-ui/src/model/types.ts'
+import { builtWorker, ROOT, workerCandidates, WorkerClient } from './lib/worker.ts'
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const platform = `${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch === 'x64' ? 'x64' : process.arch}`
-const CANDIDATES = [join(ROOT, 'native', 'build', 'editor-worker'), join(ROOT, 'public', 'bin', platform, 'editor-worker')]
-
-const binary = CANDIDATES.find((p) => existsSync(p))
+const binary = builtWorker()
 if (!binary) {
-  console.error(`op table check: no built worker (looked in ${CANDIDATES.join(', ')}); run tools/build-native.sh`)
+  console.error(`op table check: no built worker (looked in ${workerCandidates().join(', ')}); run tools/build-native.sh`)
   process.exit(1)
 }
 
-const dataDir = mkdtempSync(join(tmpdir(), 'dopame-check-ops-'))
-const child = spawn(binary, ['--data-dir', dataDir], { stdio: ['pipe', 'pipe', 'inherit'] })
-const decoder = new FrameDecoder()
-const replies: Frame[] = []
-let wake: (() => void) | null = null
-child.stdout.on('data', (chunk: Buffer) => {
-  replies.push(...decoder.push(chunk))
-  wake?.()
-})
+const worker = new WorkerClient(binary, { tempPrefix: 'dopame-check-ops-', sessionId: 'check', stderr: 'inherit', timeoutMs: 10000 })
 
 async function call(method: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
-  for (const part of encodeFrame({ protocol_version: '1.0', request_id: method, session_id: 'check', method, payload })) child.stdin.write(part)
-  const deadline = Date.now() + 10000
-  while (replies.length === 0) {
-    if (Date.now() > deadline) throw new Error(`${method}: no reply within 10 s`)
-    await new Promise<void>((resolve) => {
-      wake = resolve
-      setTimeout(resolve, 200)
-    })
-  }
-  const json = replies.shift()!.json as Record<string, unknown>
-  if (json.ok !== true) throw new Error(`${method} failed: ${JSON.stringify(json.error)}`)
-  return json.result as Record<string, unknown>
+  return (await worker.call(method, payload)).result
 }
 
 let failed = false
@@ -68,8 +40,6 @@ try {
   console.error(`op table check: ${String(error)}`)
   failed = true
 } finally {
-  child.stdin.end()
-  child.kill()
-  rmSync(dataDir, { recursive: true, force: true })
+  worker.close(true)
 }
 process.exit(failed ? 1 : 0)

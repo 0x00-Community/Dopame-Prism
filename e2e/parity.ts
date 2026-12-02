@@ -1,13 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const CLI = process.env.ACDEV_CLI ?? join(ROOT, '..', 'build', 'acdev-o22')
-const WEB = process.env.ACDEV_WEB ?? /"id"\s*:\s*"([^"]+)"/.exec(readFileSync(join(ROOT, 'acde.config.jsonc'), 'utf8'))?.[1] ?? 'dopame-prism'
-const RECOVER = 'Recover Documents'
+import { join } from 'node:path'
+import { Acdev, MODAL, RECOVER, ROOT, sleep, until, type ConsoleLine, type InputEvent } from './lib/acdev.ts'
+import { ACTIVE_TAB_TITLE, centre, LAYER_ROWS, TAB_COUNT_WITH_HIDDEN } from './lib/dom.ts'
 const LIMIT = 1
 const PREFIX_STEPS = 24
 
@@ -76,12 +72,6 @@ interface PrefixStep {
   readonly again?: PrefixCheck | null
 }
 
-interface ConsoleLine {
-  readonly seq: number
-  readonly level: string
-  readonly text: string
-}
-
 function parseArgs(argv: readonly string[]): Options {
   let session = process.env.ACDEV_SESSION ?? ''
   let cases: string | null = null
@@ -118,79 +108,26 @@ function usage(): never {
 
 const opts = parseArgs(process.argv.slice(2))
 
-function cli(cmd: string, ...args: string[]): string {
-  const r = spawnSync(CLI, [cmd, '--session', opts.session, ...args], { encoding: 'utf8', maxBuffer: 64 << 20 })
-  if (r.status !== 0) throw new Error(`acdev ${cmd} failed: ${r.stderr.trim()}`)
-  return r.stdout
-}
-
-function page<T>(expr: string): T {
-  return JSON.parse(cli('eval', WEB, expr)) as T
-}
-
-function press(key: string, ...mods: string[]): void {
-  const events = [
-    ...mods.map((m) => ({ type: 'keydown', key: m })),
-    { type: 'keydown', key },
-    { type: 'keyup', key },
-    ...[...mods].reverse().map((m) => ({ type: 'keyup', key: m })),
-  ]
-  cli('input', WEB, JSON.stringify(events))
-}
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
-
-async function until<T>(what: string, timeoutMs: number, probe: () => T | null): Promise<T> {
-  const t0 = Date.now()
-  for (;;) {
-    let got: T | null = null
-    try {
-      got = probe()
-    } catch {
-      got = null
-    }
-    if (got !== null) return got
-    if (Date.now() - t0 > timeoutMs) throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`)
-    await sleep(250)
-  }
-}
-
-function consoleLines(since: number | null): ConsoleLine[] {
-  const out: ConsoleLine[] = []
-  for (const line of cli('console', '--web', WEB, ...(since === null ? [] : ['--since', String(since)])).split('\n')) {
-    const m = /^\s*(\d+)\s+(\w+)\s+\S+\s+(.*)$/.exec(line)
-    if (m) out.push({ seq: Number(m[1]), level: m[2]!, text: m[3]! })
-  }
-  return out
-}
-
-function lastSeq(): number {
-  const lines = consoleLines(null)
-  return lines.length > 0 ? lines[lines.length - 1]!.seq : 0
-}
-
-const MODAL = `document.querySelector('[aria-modal="true"]')?.getAttribute('aria-label') ?? null`
-
-const modal = (): string | null => page<string | null>(MODAL)
+const acdev = new Acdev(opts.session)
 
 class Blocked extends Error {}
 
 async function clearModal(when: string): Promise<void> {
   for (let i = 0; i < 10; i++) {
-    const open = modal()
+    const open = acdev.modal()
     if (open === null) return
     if (open !== RECOVER) throw new Blocked(`the "${open}" dialog is open ${when}; parity needs a page with no dialog`)
-    press('Escape')
+    acdev.press('Escape')
     await sleep(400)
   }
   throw new Blocked(`the ${RECOVER} dialog stays open after 10 Escapes ${when}`)
 }
 
 async function settle(from: number): Promise<void> {
-  const line = await until('the page to report journal.list ([recovery] line)', 60_000, () => consoleLines(from + 1).find((l) => l.text.startsWith('[recovery] ')) ?? null)
+  const line = await until('the page to report journal.list ([recovery] line)', 60_000, () => acdev.consoleLines(from + 1).find((l) => l.text.startsWith('[recovery] ')) ?? null)
   const offered = /^\[recovery\] (\d+) journals offered/.exec(line.text)
   if (offered && Number(offered[1]) > 0) {
-    await until(`the ${RECOVER} dialog`, 15_000, () => (modal() === RECOVER ? true : null)).catch(() => null)
+    await until(`the ${RECOVER} dialog`, 15_000, () => (acdev.modal() === RECOVER ? true : null)).catch(() => null)
     console.log(`parity: ${offered[1]} journals offered (left by earlier page loads or other sessions); closing ${RECOVER} with Escape`)
   }
   await clearModal('after the page loaded')
@@ -202,11 +139,11 @@ function query(budget: string): string {
 
 async function load(budget: string): Promise<number> {
   const q = query(budget)
-  const from = lastSeq()
-  page<number>(`(location.search = ${JSON.stringify(q)}, 1)`)
+  const from = acdev.lastSeq()
+  acdev.page<number>(`(location.search = ${JSON.stringify(q)}, 1)`)
   const mib = await until(`the page to reload with ${q}`, 60_000, () => {
-    if (page<string>('location.search') !== q) return null
-    const line = consoleLines(from + 1).find((l) => l.text.includes('[gpu] page budget'))
+    if (acdev.page<string>('location.search') !== q) return null
+    const line = acdev.consoleLines(from + 1).find((l) => l.text.includes('[gpu] page budget'))
     const m = line && /page budget (\d+) MiB/.exec(line.text)
     return m ? Number(m[1]) : null
   })
@@ -215,8 +152,8 @@ async function load(budget: string): Promise<number> {
   return mib
 }
 
-const activeTitle = (): string => page<string>("document.querySelector('.doc-tab.active .doc-tab-title')?.textContent ?? ''")
-const tabCount = (): number => page<number>("document.querySelectorAll('.doc-tab').length + (parseInt(document.querySelector('.doc-tabs-more')?.getAttribute('title') ?? '0', 10) || 0)")
+const activeTitle = (): string => acdev.page<string>(ACTIVE_TAB_TITLE)
+const tabCount = (): number => acdev.page<number>(TAB_COUNT_WITH_HIDDEN)
 
 function perfLines(lines: readonly ConsoleLine[], name: string): Json[] {
   return lines
@@ -240,18 +177,18 @@ async function verify(budget: string, c: CaseFile, pass: Pass, since: number, t0
   const early = opts.early ? await earlySteps() : []
   await sleep(1500)
   await clearModal(`before the golden of ${c.name}`)
-  const from = lastSeq()
-  press('g', 'Control', 'Alt')
+  const from = acdev.lastSeq()
+  acdev.press('g', 'Control', 'Alt')
   const seen = await until(`[golden] for ${c.name}`, 600_000, () => {
-    const [search, open] = page<[string, string | null]>(`[location.search, ${MODAL}]`)
+    const [search, open] = acdev.page<[string, string | null]>(`[location.search, ${MODAL}]`)
     if (search !== query(budget)) return { reloaded: true, golden: null }
     if (open !== null) return { reloaded: false, golden: null, error: `the "${open}" dialog opened while waiting for the golden` }
-    const hit = consoleLines(from + 1).find((l) => l.text.startsWith('[golden] ') && l.text.includes('"composite"'))
+    const hit = acdev.consoleLines(from + 1).find((l) => l.text.startsWith('[golden] ') && l.text.includes('"composite"'))
     return hit ? { reloaded: false, golden: JSON.parse(hit.text.slice('[golden] '.length)) as Golden } : null
   }).catch((e: unknown) => ({ reloaded: false, golden: null, error: String(e) }))
-  const lines = consoleLines(since + 1)
+  const lines = acdev.consoleLines(since + 1)
   if (!seen.golden) return result(null, lines, seen.reloaded ? 'the page reloaded (a source file changed?)' : ('error' in seen && seen.error) || 'no golden')
-  cli('shot', WEB, '-o', shot)
+  acdev.shot(shot)
   const golden = seen.golden
   const errors = lines.filter((l) => l.level === 'error').map((l) => l.text.slice(0, 200))
   if (errors.length > 0) return result(golden, lines, `console errors: ${errors.join(' | ')}`)
@@ -278,23 +215,20 @@ async function verify(budget: string, c: CaseFile, pass: Pass, since: number, t0
 }
 
 function rowXY(which: 'first' | 'last', part: string): [number, number] | null {
-  return page<[number, number] | null>(
-    `(() => { const rows = [...document.querySelectorAll('.layers-list .layer-row[data-id]')]; const row = rows[${which === 'first' ? 0 : 'rows.length - 1'}]; const e = row?.querySelector(${JSON.stringify(part)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()`,
+  return acdev.page<[number, number] | null>(
+    `(() => { const rows = [...document.querySelectorAll(${JSON.stringify(LAYER_ROWS)})]; const row = rows[${which === 'first' ? 0 : 'rows.length - 1'}]; const e = row?.querySelector(${JSON.stringify(part)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()`,
   )
 }
 
 function click(xy: [number, number]): void {
-  const [x, y] = xy
-  cli('input', WEB, JSON.stringify([{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }, { type: 'up', x, y, button: 'left' }]))
+  acdev.click(...xy)
 }
 
 function scrubOpacity(checkHalfway = false): boolean {
-  const xy = page<[number, number] | null>(
-    "(() => { const e = [...document.querySelectorAll('.layers-controls .field-label.scrub')].find((e) => e.textContent.trim() === 'Opacity:'); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()",
-  )
+  const xy = acdev.page<[number, number] | null>(centre("[...document.querySelectorAll('.layers-controls .field-label.scrub')].find((e) => e.textContent.trim() === 'Opacity:')"))
   if (!xy) return false
   const [x, y] = xy
-  const events: unknown[] = [{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }]
+  const events: InputEvent[] = [{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }]
   for (let i = 1; i <= PREFIX_STEPS; i++) {
     events.push({ type: 'move', x: x - Math.round(Math.sin((Math.PI * i) / PREFIX_STEPS) * 30), y })
     if (checkHalfway && i === PREFIX_STEPS / 2) {
@@ -303,17 +237,17 @@ function scrubOpacity(checkHalfway = false): boolean {
     }
   }
   events.push({ type: 'up', x, y, button: 'left' })
-  cli('input', WEB, JSON.stringify(events))
+  acdev.input(events)
   return true
 }
 
 async function prefixCheck(step: string, wait = 1500, pressedAfter: number | null = null): Promise<PrefixStep> {
-  const from = pressedAfter ?? lastSeq()
+  const from = pressedAfter ?? acdev.lastSeq()
   if (pressedAfter === null) {
     await sleep(wait)
-    press('p', 'Control', 'Alt', 'Shift')
+    acdev.press('p', 'Control', 'Alt', 'Shift')
   }
-  const line = await until(`[prefix] after ${step}`, 60_000, () => consoleLines(from + 1).find((l) => l.text.startsWith('[prefix] ')) ?? null).catch(() => null)
+  const line = await until(`[prefix] after ${step}`, 60_000, () => acdev.consoleLines(from + 1).find((l) => l.text.startsWith('[prefix] ')) ?? null).catch(() => null)
   return { step, check: line ? (JSON.parse(line.text.slice('[prefix] '.length)) as PrefixCheck) : null }
 }
 
@@ -330,11 +264,11 @@ async function earlySteps(): Promise<PrefixStep[]> {
     ['early: zoom out a third time, drag top opacity', ['-', 'Meta']],
     ['early: fit, drag top opacity', ['0', 'Meta']],
   ] as const) {
-    if (keys) press(keys[0], keys[1])
+    if (keys) acdev.press(keys[0], keys[1])
     if (!scrubOpacity()) return [...steps, { step: `${label}: find the Opacity scrub label`, check: null }]
     steps.push(await prefixCheck(label, 300))
   }
-  const from = lastSeq()
+  const from = acdev.lastSeq()
   if (scrubOpacity(true)) steps.push(await prefixCheck('early: check halfway through a drag', 0, from))
   return steps
 }
@@ -364,13 +298,13 @@ async function prefixSteps(): Promise<PrefixStep[]> {
 async function openCase(budget: string, c: CaseFile): Promise<Result> {
   const base = `parity-${c.name}`
   const t0 = Date.now()
-  const since = lastSeq()
+  const since = acdev.lastSeq()
   await clearModal(`before opening ${c.name}`)
-  cli('choose', 'open', c.file)
-  press('o', 'Meta')
+  acdev.choose('open', c.file)
+  acdev.press('o', 'Meta')
   const opened = await until(`${base} to open`, 120_000, () => {
     if (activeTitle().startsWith(base)) return true
-    const open = modal()
+    const open = acdev.modal()
     return open === null ? null : `the "${open}" dialog opened instead of ${base}`
   }).catch((e: unknown) => String(e))
   if (opened !== true) return { budget, pass: 'open', name: c.name, golden: null, pagesStreamed: 0, evicted: 0, ms: Date.now() - t0, problem: opened, shot: '' }
@@ -380,25 +314,23 @@ async function openCase(budget: string, c: CaseFile): Promise<Result> {
 async function revisitCase(budget: string, c: CaseFile): Promise<Result> {
   const base = `parity-${c.name}`
   const t0 = Date.now()
-  const since = lastSeq()
+  const since = acdev.lastSeq()
   await clearModal(`before revisiting ${c.name}`)
-  const xy = page<[number, number] | null>(
+  const xy = acdev.page<[number, number] | null>(
     `(() => { const t = [...document.querySelectorAll('.doc-tab')].find((e) => e.querySelector('.doc-tab-title')?.textContent?.startsWith(${JSON.stringify(base)})); if (!t) return null; const r = t.getBoundingClientRect(); return [Math.round(r.x + r.width / 3), Math.round(r.y + r.height / 2)] })()`,
   )
   const fail = (problem: string): Result => ({ budget, pass: 'revisit', name: c.name, golden: null, pagesStreamed: 0, evicted: 0, ms: Date.now() - t0, problem, shot: '' })
-  const centre = (selector: string): [number, number] | null =>
-    page<[number, number] | null>(`(() => { const t = ${selector}; if (!t) return null; const r = t.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()`)
+  const centreOf = (selector: string): [number, number] | null => acdev.page<[number, number] | null>(centre(selector))
   let target = xy
   if (!target) {
-    const more = centre("document.querySelector('.doc-tabs-more')")
+    const more = centreOf("document.querySelector('.doc-tabs-more')")
     if (!more) return fail(`no tab for ${base}`)
     click(more)
     await sleep(400)
-    target = centre(`[...document.querySelectorAll('.menu-item')].find((e) => e.querySelector('.menu-label')?.textContent?.startsWith(${JSON.stringify(base)}))`)
+    target = centreOf(`[...document.querySelectorAll('.menu-item')].find((e) => e.querySelector('.menu-label')?.textContent?.startsWith(${JSON.stringify(base)}))`)
     if (!target) return fail(`no tab or overflow entry for ${base}`)
   }
-  const [x, y] = target
-  cli('input', WEB, JSON.stringify([{ type: 'move', x, y }, { type: 'down', x, y, button: 'left' }, { type: 'up', x, y, button: 'left' }]))
+  click(target)
   const active = await until(`${base} to become active`, 30_000, () => (activeTitle().startsWith(base) ? true : null)).catch((e: unknown) => String(e))
   if (active !== true) return fail(active)
   return verify(budget, c, 'revisit', since, t0)
@@ -406,11 +338,9 @@ async function revisitCase(budget: string, c: CaseFile): Promise<Result> {
 
 async function closeAll(): Promise<string | null> {
   for (let n = tabCount(); n > 0; n = tabCount()) {
-    press('w', 'Meta')
+    acdev.press('w', 'Meta')
     await sleep(500)
-    const discard = page<[number, number] | null>(
-      "(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Don’t Save'); if (!b) return null; const r = b.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] })()",
-    )
+    const discard = acdev.page<[number, number] | null>(centre("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Don’t Save')"))
     if (discard) click(discard)
     const closed = await until('a document to close', 30_000, () => (tabCount() < n ? true : null)).catch(() => false)
     if (!closed) return `closing stopped at ${n} documents (a dialog may be open)`

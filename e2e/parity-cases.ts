@@ -1,18 +1,15 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { CONTOUR_PRESETS } from '../apps/editor-ui/src/model/contours.ts'
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+import { pixelDiff } from '../apps/editor-ui/src/model/pixelDiff.ts'
+import { ROOT, WorkerClient as Worker } from '../tools/lib/worker.ts'
 
 function contour(name: string): Json {
   const c = CONTOUR_PRESETS.find((p) => p.name === name)
   if (!c) throw new Error(`no contour preset ${name}`)
   return { name: c.name, points: c.points }
 }
-const MAGIC = 0x31465044
 
 type Json = Record<string, unknown>
 type Rgba = readonly [number, number, number, number]
@@ -41,61 +38,6 @@ interface Snapshot {
   readonly height: number
   readonly bit_depth?: number
   readonly nodes: readonly Node[]
-}
-
-interface Reply {
-  readonly result: Json
-  readonly bin: Uint8Array
-}
-
-class Worker {
-  readonly #proc: ChildProcessWithoutNullStreams
-  readonly #dir: string
-  #buf = new Uint8Array(0)
-  #waiters: Array<() => void> = []
-  #seq = 0
-
-  constructor(path: string) {
-    this.#dir = mkdtempSync(join(tmpdir(), 'parity-cases-'))
-    this.#proc = spawn(path, ['--data-dir', this.#dir])
-    this.#proc.stdout.on('data', (chunk: Uint8Array) => {
-      const next = new Uint8Array(this.#buf.length + chunk.length)
-      next.set(this.#buf)
-      next.set(chunk, this.#buf.length)
-      this.#buf = next
-      for (const w of this.#waiters.splice(0)) w()
-    })
-  }
-
-  async #read(n: number): Promise<Uint8Array> {
-    while (this.#buf.length < n) await new Promise<void>((resolve) => this.#waiters.push(resolve))
-    const out = this.#buf.slice(0, n)
-    this.#buf = this.#buf.slice(n)
-    return out
-  }
-
-  async call(method: string, payload: Json, binary: Uint8Array = new Uint8Array(0)): Promise<Reply> {
-    const body = new TextEncoder().encode(JSON.stringify({ protocol_version: '1.0', request_id: `p${++this.#seq}`, method, payload }))
-    const head = new Uint8Array(12)
-    const view = new DataView(head.buffer)
-    view.setUint32(0, MAGIC, true)
-    view.setUint32(4, body.length, true)
-    view.setUint32(8, binary.length, true)
-    this.#proc.stdin.write(head)
-    this.#proc.stdin.write(body)
-    if (binary.length > 0) this.#proc.stdin.write(binary)
-    const h = new DataView((await this.#read(12)).buffer)
-    if (h.getUint32(0, true) !== MAGIC) throw new Error('bad frame magic')
-    const reply = JSON.parse(new TextDecoder().decode(await this.#read(h.getUint32(4, true)))) as { ok: boolean; result: Json; error?: unknown }
-    const bin = h.getUint32(8, true) > 0 ? await this.#read(h.getUint32(8, true)) : new Uint8Array(0)
-    if (!reply.ok) throw new Error(`${method} failed: ${JSON.stringify(reply.error)}`)
-    return { result: reply.result, bin }
-  }
-
-  close(): void {
-    this.#proc.stdin.end()
-    rmSync(this.#dir, { recursive: true, force: true })
-  }
 }
 
 function storedIn8Bits(op: Json): Json {
@@ -716,16 +658,13 @@ function roundTripChanges(a: Snapshot, b: Snapshot): string[] {
 }
 
 function maxDiff(a: Uint8Array, b: Uint8Array): number {
-  if (a.length !== b.length) return 256
-  let m = 0
-  for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i]! - b[i]!))
-  return m
+  return a.length !== b.length ? 256 : pixelDiff(a, b, { width: a.length, height: 1, channels: 1 }).max
 }
 
 async function main(): Promise<void> {
   const [outDir = join(tmpdir(), 'parity-cases'), worker = join(ROOT, 'native', 'build', 'editor-worker')] = process.argv.slice(2)
   mkdirSync(outDir, { recursive: true })
-  const w = new Worker(worker)
+  const w = new Worker(worker, { tempPrefix: 'parity-cases-', requestPrefix: 'p' })
   await w.call('session.handshake', { client: 'parity-cases', protocol_versions: ['1.0'] })
   const manifest: Json[] = []
   let failed = 0

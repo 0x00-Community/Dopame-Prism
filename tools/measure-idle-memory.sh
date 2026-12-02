@@ -10,8 +10,8 @@ BIN=$1
 LABEL=$2
 IDLE=${3:-35}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-CLI=/Users/guzhengcheng/work_space/dopame/build/acdev-o22
-BUN=/Users/guzhengcheng/work_space/dopame/build/tools/bun/node_modules/.bin/bun
+CLI=${ACDEV_CLI:-$HERE/../build/acdev-o22}
+BUN=${BUN:-$HERE/../build/tools/bun/node_modules/.bin/bun}
 DEST="$HERE/docs/measurements"
 OUT=$(mktemp -d)
 mkdir -p "$DEST"
