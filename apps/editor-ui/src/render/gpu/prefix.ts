@@ -1,6 +1,8 @@
 import type { LayerDisplayMeta } from '../../model/display.ts'
 import type { Rect } from '../../model/types.ts'
 
+export const META_STRIDE = 240
+
 export interface Metas {
   readonly words: Uint32Array
   readonly active: number

@@ -22,6 +22,7 @@
 | `uniforms.ts` | 写 uniform 用的换算：`strokeCode`、`strokeColor`、`adjustUniform`、`grayOf` |
 | `filter.ts` | 滤镜预览：`filterPlan`、`kindPlan`、`motionOffsets`、`FilterPass` |
 | `prefix.ts` | 视口前缀缓存（§7.2）的纯函数：`prefixCut`（检查点）、`ownerOf`、`firstChange` / `metaChanged`（`setLayers` 判断哪些条目变了） |
+| `prefixPass.ts` | `PrefixPass`（`DocGpu` 持有一个）：每帧合成什么、要不要用视口前缀缓存（§7.2）：脏矩形、检查点与各图层第一次出现的位置、检查点以下待重算的矩形、推迟的像素、前缀纹理及其 meta 拷贝、两个合成 uniform；`encode` 决定 pass 并经 `PrefixHost` 调 `DocGpu` 的合成 pass；`markDirty` / `markAbove` / `markLayer` 是失效的入口 |
 | `region.ts` | 合成区域（合成纹理覆盖的显示级别矩形）的纯函数 `nextRegion`：可见矩形四周各加 25 % + 64 纹素，可见矩形还在旧区域里、且旧区域不超过需要的 3 倍时不换（§7.3） |
 | `shaders/*.ts`、`shaders.ts` | WGSL 程序，一个模块一个程序；`shaders.ts` 只做汇出 |
 
