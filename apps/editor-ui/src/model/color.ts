@@ -1,6 +1,6 @@
 import type { Rgb } from './types.ts'
 
-export function rgbToHex(c: Rgb): string {
+export function rgbToHex(c: readonly number[]): string {
   return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('')
 }
 

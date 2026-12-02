@@ -143,6 +143,9 @@ export interface DisplayBackend {
 
 export type DisplayFactory = (width: number, height: number, composite: CompositeLoader) => DisplayBackend
 
-export function displayLevel(zoom: number, dpr: number, maxLevel = 4): number {
+export const TILE = 256
+export const MAX_LEVEL = 4
+
+export function displayLevel(zoom: number, dpr: number, maxLevel = MAX_LEVEL): number {
   return Math.max(0, Math.min(maxLevel, Math.floor(Math.log2(1 / (zoom * dpr)) + 1e-9)))
 }
