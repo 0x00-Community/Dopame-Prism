@@ -6,6 +6,66 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 405：原生源码按功能分子目录，色彩管理成为 `editor_color`（N9）**（2026-12-02；[native.md](native.md) §1 的引言、§1.1 的层表与依赖图、§1.2 新增的目录表与文件表里的路径）。按原生审计（`docs/audit/2026-12-02_native-audit.md`）重构计划第 18 步处理 §4 的 S1–S5。`src/operators/` 原来平铺 71 个文件，`document/` 把模型、参数解析、PSD 映射与 `Kernel` 混在一层，色彩管理分在 `base/`、`operators/` 两处，三个私有头不叫 `*_internal.hpp`。这一批全部是搬移：`git mv`、包含路径与 CMake 源列表，一个子目录一个提交，每个提交前 `bun run check` 10 步通过，没有改一行代码。
+
+`include/editor/` 与 `src/` 用同一组子目录，测试在 `tests/` 下按同样的子目录放；经服务端测整个功能的测试留在 `tests/document/` 与 `tests/service/`。
+
+| 提交 | 新目录 | 搬进去的文件 | 测试的新目录 |
+|---|---|---|---|
+| 色彩 | `color/` | `color_profile`、`proof_lut`（原在 `base/`）、`color_convert`（原在 `operators/`） | `tests/color/` |
+| 合成 | `operators/composite/` | `blend`、`blend_if`、`composite`、`raster_ops`、`overflow`、`plane` | `tests/operators/composite/` |
+| 绘画 | `operators/paint/` | `brush*`、`erase`、`retouch`、`flood`、`gradient`、`move_pixels`、`content_aware` | `tests/operators/paint/` |
+| 滤镜 | `operators/filter/` | `filter*`、`render_tree`、`focus_area`、`exposure_fusion`、`bitmap_mode`、`palette`、`stack_mode`、`blend_stack` | `tests/operators/filter/` |
+| 调整 | `operators/adjust/` | `adjust`、`adjust_auto`、`match_color` | `tests/operators/adjust/` |
+| 选区 | `operators/selection/` | `mask`、`selection*`、`layer_mask`、`mask_transform`、`mask_lut` | `tests/operators/selection/` |
+| 分割 | `operators/segment/` | `grabcut`、`max_flow`、`quick_select`、`edge_map`、`find_photos` | `tests/operators/segment/` |
+| 几何 | `operators/geometry/` | `transform`、`rotate`、`resize`、`liquify`、`perspective_warp`、`seam_carve`、`align` | `tests/operators/geometry/` |
+| 样式 | `operators/style/` | `effects`、`effects_update`、`layer_style`、`fill_layer`、`shape`、`smart_object` | 无（测试经服务端） |
+| 编解码 | `assets/codecs/` | `png_codec`、`image_codec`、`gif`、`tiff`、`raster_formats`、`zlib_stream`、`compression` | `tests/assets/codecs/` |
+| PSD 字节层 | `assets/psd/` | `psd_codec`、`psd_descriptor`、`psd_read`、`psd_write` | `tests/assets/psd/` |
+| 存储 | `assets/store/` | `asset_store`、`journal` | `tests/assets/store/` |
+| 参数 | `document/args/` | `args` 与 9 个 `*_args` | 无 |
+| PSD 映射 | `document/psd/` | `psd_document`、`psd_layers`、`psd_text`、`psd_smart` | `tests/document/psd/` |
+| `Kernel` | `document/kernel/` | `kernel`、`kernel_history`、五个部件、`recovery`、`read_cache`、`transaction` | `tests/document/kernel/` |
+| op 表测试 | `tests/document/ops/` | 无 | `test_op_keys`、`test_op_sweep` |
+| 私有头 | 原目录 | `compression.hpp`、`op_context.hpp`、`line_break.hpp` 改名为 `*_internal.hpp` | 无 |
+
+审计的分组有三处按现在的代码改了。`render_tree` 审计暂放在合成组，实际是“渲染 > 树”与图片框滤镜，用 `filter_internal.hpp`，所以先随合成组搬、再在滤镜那次移到 `filter/`。`mask_lut` 审计放在调整组，它与 `layer_mask`、`mask_transform` 共用 `layer_mask_internal.hpp`，放进 `selection/` 后没有跨子目录的私有头。编解码按格式分目录会把 PNG 与 JPEG 共用的 `codec_internal.hpp`、TIFF 与 PSD 共用的 `compression` 拆开，所以用一个 `codecs/`；`psd_kept` 留在 `document/`，因为 `document.hpp` 持有它的类型，头文件检查链接的是整个 `document/`。
+
+`editor_color` 是唯一的新库。三个头文件在 `base/`、`operators/`、`assets/` 里都没有人包含，所以没有依赖环；`lcms2` 改由它私有链接，`editor_base` 不再链接任何第三方库。
+
+| 库 | 改前链接 | 改后链接 |
+|---|---|---|
+| `editor_base` | Threads；lcms2（私有） | Threads |
+| `editor_color` | 无此库 | `editor_base`；lcms2（私有） |
+| `editor_ops` | `editor_base` | `editor_base` |
+| `editor_io` | `editor_base`、zlib | `editor_base`、zlib |
+| `editor_text` | `editor_base`；HarfBuzz、FreeType（私有） | 不变 |
+| `editor_document` | `editor_ops`、`editor_io`、`editor_text` | `editor_color`、`editor_ops`、`editor_io`、`editor_text` |
+| `editor_service` | `editor_document` | `editor_document` |
+
+新增的 `editor_layer_check_color` 只链接 `editor_base`；`editor_layer_check_model` 的包含目录多了指向 `color/` 的链接，因为 `document.hpp` 包含 `color_profile.hpp`。
+
+| 目录 | 改前文件数（`include` + `src`） | 改后 |
+|---|---|---|
+| `operators/`（不含 `kernels/`） | 45 + 71，一层 | 8 个子目录：`composite` 6 + 5、`paint` 7 + 11、`filter` 7 + 21、`adjust` 2 + 3、`selection` 6 + 11、`segment` 5 + 6、`geometry` 7 + 7、`style` 4 + 6 |
+| `assets/` | 10 + 14，一层 | `codecs` 6 + 8、`psd` 2 + 4、`store` 2 + 2 |
+| `document/`（不含 `ops/`） | 28 + 32，一层 | 根 7 + 7、`args` 9 + 9、`psd` 4 + 4、`kernel` 8 + 12 |
+| `base/` | 26 + 10 | 24 + 8 |
+| `color/` | 无 | 3 + 3 |
+| `tests/` 里放测试文件的目录（不含 `fixtures/`） | 8 | 21 |
+
+| 验证 | 结果 |
+|---|---|
+| `bun run check` | 每个提交前 10 步全过；变基到 `main`（`80b20d03`，含 M403、M404）后再过一次 |
+| 回执对照（N8 的 `ab.py`，1,007 条记录：回执、二进制与导出文件的 SHA-256、数据目录快照） | 与 `main` 的 Worker 逐字节相同；`main` 的 Worker 自己跑两次也相同 |
+| PSD 对照（`tools/psd-oracle.py --json`，309 个文件） | JSON 与 `main` 的 Worker 逐字节相同 |
+| `bun run perf` | 24 个摘要与基线相同（没有 output changed）；时间在 load 3.1–3.7 / 核时跑，判为“慢于容差”的读不出方向 |
+| GCC 16.2.1（Arch x86_64，Rosetta，podman `n9-arch`，用完删除） | operators/ 搬完后与变基后各一次：构建 0 告警（Unix Makefiles）；`editor_tests` 670 项与 `editor_e2e` 通过 |
+| `leaks --atExit -- editor_tests` | 变基后：671 个测试通过，0 泄漏 |
+
+`gpu.md` 里一处指向 `proof_lut.cpp` 的路径随之更新，变基时与 R6 对同一行的改动合并。
+
 **里程碑 404：`DocGpu` 拆成部件（R6）**（2026-12-02；[gpu.md](gpu.md) §1 的文件表、新增的 §1.1，§3、§4、§7.2 里状态的归属；[page.md](page.md) 资源表里 GPU 一行与 §24 末段；[architecture.md](architecture.md) §2 的 GPU 一行）。按 TS 审计（`docs/audit/2026-12-02_ts-audit.md`）重构计划第 19 步处理 §2.8 里最大的上帝模块。`render/gpu/engine.ts` 原来有 2 154 行，`DocGpu` 一个类有 85 个私有字段、91 个方法，笔迹、前缀缓存、颜色与校样、计时和自检的状态都在里面。这一批全部是搬移：先把计时器和自检整块移出，再把私有字段连同用到它们的方法一起搬进新类，一类一个提交，`DocGpu` 持有实例并转发公开方法，`render/gpu` 以外的调用点没有改。
 
 | 提交 | 新文件 | 搬进去的状态 | 搬进去的职责 |
