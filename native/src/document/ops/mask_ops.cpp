@@ -12,6 +12,11 @@ namespace ops {
 
 namespace {
 
+enum class VectorMaskFrom : std::uint8_t { RevealAll, HideAll, Path };
+
+constexpr NameEntry<VectorMaskFrom> kVectorMaskFrom[] = {
+    {"reveal_all", VectorMaskFrom::RevealAll}, {"hide_all", VectorMaskFrom::HideAll}, {"path", VectorMaskFrom::Path}};
+
 void op_mask_add(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   MaskSource source = MaskSource::RevealAll;
@@ -100,13 +105,13 @@ void op_vector_mask_add(OpContext &c, const Json &op, const Json &args) {
   if (layer.vmask) {
     fail(StatusCode::InvalidArgument, "layer " + layer.id + " already has a vector mask");
   }
-  const std::string from = get_string_or(args, "from", "reveal_all");
+  const VectorMaskFrom from = name_to_enum(get_string_or(args, "from", "reveal_all"), kVectorMaskFrom, "from", true);
   VectorMask m;
-  if (from == "reveal_all") {
+  if (from == VectorMaskFrom::RevealAll) {
     m.invert = true;
-  } else if (from == "hide_all") {
+  } else if (from == VectorMaskFrom::HideAll) {
     m.invert = false;
-  } else if (from == "path") {
+  } else {
     if (has_field(args, "subpaths")) {
       m.subpaths = parse_subpaths(args.at("subpaths"));
     } else {
@@ -117,8 +122,6 @@ void op_vector_mask_add(OpContext &c, const Json &op, const Json &args) {
       }
       m.subpaths = c.state.paths[static_cast<std::size_t>(p)].subpaths;
     }
-  } else {
-    fail(StatusCode::InvalidArgument, "from must be \"reveal_all\", \"hide_all\" or \"path\"");
   }
   layer.vmask = std::move(m);
   vector_mask_changed(c, idx);
