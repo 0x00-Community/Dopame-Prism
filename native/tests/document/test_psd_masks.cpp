@@ -1,6 +1,6 @@
 #include "service_env.hpp"
 
-#include "editor/assets/psd_codec.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
 #include "editor/document/psd_layers.hpp"
 
 #include <cstdio>

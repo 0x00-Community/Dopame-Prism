@@ -156,9 +156,9 @@ add_library(editor_io STATIC
   src/assets/codecs/image_codec.cpp
   src/assets/journal.cpp
   src/assets/codecs/png_codec.cpp
-  src/assets/psd_descriptor.cpp
-  src/assets/psd_read.cpp
-  src/assets/psd_write.cpp
+  src/assets/psd/psd_descriptor.cpp
+  src/assets/psd/psd_read.cpp
+  src/assets/psd/psd_write.cpp
 )
 target_link_libraries(editor_io PUBLIC editor_base)
 if(ZLIB_FOUND)
@@ -396,7 +396,7 @@ add_executable(editor_tests
   tests/assets/test_assets.cpp
   tests/assets/codecs/test_orientation.cpp
   tests/operators/filter/test_filter.cpp
-  tests/assets/test_psd.cpp
+  tests/assets/psd/test_psd.cpp
   tests/document/test_psd_layers.cpp
   tests/document/test_psd_masks.cpp
   tests/document/test_psd_kept.cpp

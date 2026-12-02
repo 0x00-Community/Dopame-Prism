@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/assets/psd_codec.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
 #include "editor/operators/style/smart_object.hpp"
 
 #include <cstddef>

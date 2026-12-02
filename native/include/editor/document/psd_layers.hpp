@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/assets/psd_codec.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/style/fill_layer.hpp"
 #include "editor/operators/style/layer_style.hpp"

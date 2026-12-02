@@ -1,7 +1,7 @@
 #pragma once
 
-#include "editor/assets/psd_codec.hpp"
-#include "editor/assets/psd_descriptor.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
+#include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/base/json_types.hpp"
 
 #include <cstddef>

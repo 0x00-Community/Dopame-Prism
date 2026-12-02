@@ -1,4 +1,4 @@
-#include "editor/assets/psd_codec.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
 
 #include "editor/assets/codecs/zlib_stream.hpp"
 #include "editor/base/endian.hpp"

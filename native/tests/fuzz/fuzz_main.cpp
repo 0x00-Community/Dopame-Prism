@@ -3,7 +3,7 @@
 #include "editor/assets/codecs/gif_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/codecs/raster_formats.hpp"
-#include "editor/assets/psd_codec.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/color/color_profile.hpp"
 #include "editor/color/proof_lut.hpp"

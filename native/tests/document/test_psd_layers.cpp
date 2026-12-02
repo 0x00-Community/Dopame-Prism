@@ -1,6 +1,6 @@
 #include "service_env.hpp"
 
-#include "editor/assets/psd_descriptor.hpp"
+#include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/document/psd_layers.hpp"
 
 using namespace service_env;

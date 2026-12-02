@@ -1,8 +1,8 @@
-#include "editor/assets/psd_descriptor.hpp"
+#include "editor/assets/psd/psd_descriptor.hpp"
 
 #include "editor/base/endian.hpp"
-#include "editor/base/status.hpp"
 #include "editor/base/hex.hpp"
+#include "editor/base/status.hpp"
 #include "editor/base/text_encoding.hpp"
 
 #include <cstring>

@@ -1,7 +1,7 @@
 #include "editor/document/psd_document.hpp"
 #include "editor/document/transaction.hpp"
 
-#include "editor/assets/psd_descriptor.hpp"
+#include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/base/endian.hpp"
 #include "editor/document/blend_if_args.hpp"
 #include "editor/document/layer_tree.hpp"

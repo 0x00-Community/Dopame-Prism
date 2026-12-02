@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/assets/psd_codec.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/status.hpp"
 #include "editor/document/document.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

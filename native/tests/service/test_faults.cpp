@@ -2,8 +2,8 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/assets/psd_codec.hpp"
-#include "editor/assets/psd_descriptor.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
+#include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/base/hex.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/color/color_profile.hpp"

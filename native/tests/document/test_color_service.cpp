@@ -1,7 +1,7 @@
 #include "service_env.hpp"
 
 #include "editor/assets/codecs/image_codec.hpp"
-#include "editor/assets/psd_codec.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
 #include "editor/color/color_profile.hpp"
 
 using namespace service_env;

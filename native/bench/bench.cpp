@@ -1,6 +1,6 @@
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/journal.hpp"
-#include "editor/assets/psd_codec.hpp"
+#include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/mapped_file.hpp"
 #include "editor/base/scratch.hpp"
 #include "editor/base/sha256.hpp"
