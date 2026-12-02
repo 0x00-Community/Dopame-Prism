@@ -82,7 +82,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `src/assets/compression.{hpp,cpp}` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/asset_store.hpp`、`src/assets/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/assets/journal.hpp`、`src/assets/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
-| `include/editor/document/args.hpp`、`src/document/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum`、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
+| `include/editor/document/args.hpp`、`src/document/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum` 与 `name_to_enum`（后者收已取出的字符串和报错用的字段名，消息同样是“<字段> must be a, b or c”）、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
 | `include/editor/*_args.hpp`、`src/document/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter`）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
 | `include/editor/document/document.hpp`、`src/document/document.cpp` | document | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分、generation 分配、变化瓦片枚举、快照 JSON |
 | `include/editor/document/history_memory.hpp`、`src/document/history_memory.cpp` | document | 历史的字节账：`measure_history`（当前状态、快照、预览停放分支、各条历史各自独占的瓦片字节，按指针去重）、`drop_for_budget`、`default_history_budget`（§6.70） |

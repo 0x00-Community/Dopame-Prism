@@ -6,6 +6,35 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 395：原生 Worker 的 op 元数据、名字表、PSD 通道解码与文字引擎实例（N3）**（2026-12-02；[native.md](native.md) §1.3、§1.2 的 `args.hpp` 行、§6.77 的“引擎实例”，[protocol.md](protocol.md) 的 Unknown keys 一段）。按原生审计（`audit` 分支 `docs/audit/2026-12-02_native-audit.md`）重构计划的第 8、17、16、21 步，按这个顺序做，每步之后门禁通过；都是行为中性的重构，回执、错误码与错误消息、像素都不变。
+
+| 步骤 | 改了什么 | 新抽象 | 验证 |
+|---|---|---|---|
+| 8（D5） | `psd_read.cpp` 的整块通道解码改为 `plan_channel` + `decode_rows(0, h)`，删掉重复的 RLE 行长校验和预测还原循环 | 无 | 4,784 个输入的逐字节对照、PSD oracle、ASan |
+| 17（C5 / D11） | 每个 op 的名字、实现、允许键与二进制槽数写在同一行 `OpSpec{name, apply, keys, binary_slots}`；删 `op_keys.cpp` 和 `registry.cpp` 里三个 op 的二进制特例；46 个手写适配 lambda 换成 `adapt<&f>()` / `adapt_op<&f>()` | `OpSpec::keys`、`OpSpec::binary_slots`、`adapt`、`with_keys`、`adjust_arg_keys`、`filter_arg_keys` | 新旧库对照 op 表、键表与槽数；GCC 16 |
+| 16（D10） | 13 个文件里字符串到枚举的 `if` 链换成 `NameEntry` 表，反向的手写映射换成 `name_of`；一个文件一个提交 | `name_to_enum`（`get_enum` 改为调用它）、`composite_sample` | 门禁里的消息断言、逐处对照消息文字 |
+| 21（C7） | 文字引擎从进程单例 `registry()` / `engine_mutex()` 改为 `TextEngine` 实例，`Kernel` 持有并注入 | `TextEngine`（pimpl：`FaceRegistry` + 互斥锁） | 文字 golden 摘要、PSD 文字往返、GCC 16 |
+
+PSD 通道解码的对照：写了一个只链接 `editor_io` 的驱动，对 psd-tools 语料、`native/tests/fixtures`、hostile 样本和 M387 的 `psd` / `psd-import` fuzz 语料共 4,784 个文件，分别用 `Buffers` 与 `Streamed` 读入（后者再逐个调 `psd_mask_bytes`、`psd_alpha_bytes`），输出每个文件的像素 SHA-256 和错误消息；改前改后 9,568 行逐字节相同。第一次用 4 线程池跑时有 73 个文件的错误消息不同，改前的库自己连跑三次也各不相同：几个通道并行解码时谁先报错取决于线程时序，所以对照改用单线程池。
+
+op 元数据的对照：一个驱动分别链接改前（第 8 步的 ASan 构建）和改后的库，打印 136 个 op 的名字与顺序、每个 op 的键表（含顺序，报错时按它列出）、`is_binary_op`，以及每个 op 在 15 种 `args`（空、非对象、`sample`、`tip`、`texture`、各种 `dual` 与 `style` 组合）和几种畸形操作对象下的 `op_takes_binary` / `op_binary_slots`；2,046 行完全相同。审计建议的“`capabilities.list` 顺带输出键、`check-ops` 连键对照”没有做：页面 `model/ops.ts` 的参数是 TypeScript 类型，没有可对照的运行时键表。
+
+名字表：审计数的 118 处是正则估计，这次按同一正则从 134 处降到 70 处，另外去掉了不少 `!=` 写的校验链和三元表达式的反向映射，`NameEntry<` 的出现次数从 31 到 63。`paint_ops.cpp` 的表（和把 `composite_sample` 移到 `op_context` 的移动提交）在第 21 步之后补做，所以下表里第 21 步之后的 GCC、ASan、leaks 不含这两个提交，它们只经过最后一次 `bun run check`。每张表按原来报错消息里的顺序排列，所以 `name_list` 生成的文字与原来的字符串相同，没有需要改测试期望的消息变化。填充图层的渐变样式写回时保留原来的“非线性即径向”表达式，因为 PSD 导入的填充图层可能带另外三种样式。剩下的 70 处不是字符串到枚举的映射：`parse_stroke` 按工具分派、每个分支读不同字段；`calc_ops.cpp` 的通道名混着 `#<alpha 通道 id>`；`psd_layers.cpp`、`psd_text.cpp`、`psd_document.cpp` 是 PSD 键与描述符枚举；`kernel*.cpp` 的 5 + 5 + 3 处也没动，因为 N2 同时在改这些文件的包含行，避免合并冲突。
+
+文字引擎：`Kernel` 持有唯一实例，经 `OpContext::typeset`、`text_layout_reply`、`import_psd` → `text_from_psd` / `smart_from_psd` → `decode_nested`、`export_psd` → `text_to_psd` 交给用到它的地方。字体目录也是实例的；测试原来调用全局的 `set_text_font_dir`，一旦设过，之后的所有测试都用测试字体，现在每个测试给自己 Env 的 kernel 设（含同一测试里的第二个 Env），文字排版测试用文件内的一个实例。666 个测试全部通过，说明没有测试暗中依赖别的测试留下的字体目录。
+
+| 验证 | 结果 |
+|---|---|
+| `bun run check` | 每一步之后 10 步全过（第 8、17、16、21 步各一次，最后一次在全部提交之后） |
+| PSD oracle | 309 个文件、打开 247、94 个处处 ≤ 3；JSON 与改前的 Worker 完全相同（第 8 步后与最终） |
+| `bun run perf` | PASS，24 个摘要与 `baseline.json` 相同；`psd document.open` 判为“快于容差”，交替 A/B（改前 20.3 / 18.1 ms，改后 19.9 / 20.3 ms）说明是基线旧了，不是这次的改动 |
+| GCC 16（Arch x86_64，Rosetta，podman `n3-arch`） | 第 17 步与第 21 步之后各一次：构建 0 告警，`editor_tests` 与 `editor_e2e` 通过 |
+| ASan + UBSan | 第 8 步之后与第 21 步之后：666 个测试，没有 ASan / UBSan 报告；第 16 步之后那次只有 `every_op_survives_adversarial_arguments` 的 10 s 时间上限在 load 约 50–70 时失败 |
+| `leaks --atExit -- editor_tests` | 第 21 步之后 0 泄漏 |
+
+- **测量环境**：Apple M4、Apple clang，load 在 7 到 70 之间（N2、R2 同时在跑）。
+- **没做**：审计第 17 步可选的“键进 `capabilities.list`”（理由见上）；第 16 步里 `kernel*.cpp` 和 PSD 映射文件的链；没有跑 fuzz（只跑了 hostile 样本和上面的语料对照）。
+
 **里程碑 394：原生 Worker 的去重与算子公共件（N2）**（2026-12-02；[native.md](native.md) §1.2 的 `base/limits.hpp`、`base/scratch.hpp` 与 `operators/kernels/` 各行，§6.29.1）。按原生审计（`audit` 分支 `docs/audit/2026-12-02_native-audit.md`）重构计划的第 6、7、9–13 步处理 C4、C8、D1–D4、D6、D7、D12–D14、D16 与 R6；第 8 步（PSD 通道解码）改由 N3 做。除第 11 步外都不改输出：每个提交前 `bun run check` 10 步通过，`bun run perf` 的 24 个输出摘要与基线相同，算法合并另有一个独立的对照程序逐字节比较新旧函数。
 
 | 步骤 | 新的公共件 | 合并或迁移的调用点 | 没合并的与原因 |
