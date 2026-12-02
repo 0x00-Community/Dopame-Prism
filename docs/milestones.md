@@ -6,6 +6,61 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 400：文档模型类型移到 `include/editor/model/`（N7）**（2026-12-02；[native.md](native.md) §1 开头、§1.1 的层表与库图、§1.2 的 `model/` 行）。按原生审计（`docs/audit/2026-12-02_native-audit.md`）重构计划的第 14 步处理 C1。图层的字段类型原来定义在算子头文件里，与光栅化函数同文件，`document.hpp` 因此包含 11 个算子头。现在这些结构体、枚举与名字表声明移到 13 个只有头文件的 `model/*.hpp`，算子头只保留函数声明并包含对应的模型头，`document.hpp` 只包含 `base/`、`model/` 与 `document/` 里同样只含模型的 `duotone.hpp`、`path.hpp`、`vector_mask.hpp`。每个概念一个提交，声明逐字搬走，类型与字段都没有改名；每个提交前 `bun run check` 10 步通过。
+
+| 模型头 | 移进来的类型 | 留在算子头里的 |
+|---|---|---|
+| `blend_mode.hpp` | `BlendMode` 与三个名字函数 | 混合公式、`dispatch_blend` |
+| `gradient.hpp` | `GradientInterpolation` 与名字函数、`GradientColorStop`、`GradientAlphaStop` | 渐变工具的 `GradientKind`、`GradientParams` |
+| `mask.hpp` | `Mask`、`MaskTile`、`MaskPtr`、`SelectionPtr` | 选区运算、`SelectionShape`、`Coverage` |
+| `transform.hpp` | `Affine`、`Projective` | 采样用的 `InverseAffine` |
+| `palette.hpp` | `PaletteColor`、`PaletteLut` | 建表、量化 |
+| `shape.hpp` | `ShapeSpec` 与四个枚举 | 光栅化与包围盒 |
+| `blend_if.hpp` | `BlendRange`、`BlendIf` | 合成用的权重函数 |
+| `adjust.hpp` | `AdjustParams` 与它的成员类型、`AdjustKind` 的名字函数 | `AdjustMap`、自动调整 |
+| `layer_mask.hpp` | `LayerMask` 与三个显示访问函数 | `MaskSource`、蒙版运算 |
+| `overflow.hpp` | `Overflow`、`MaskOverflow` 两组别名 | 画布外几何 |
+| `layer_style.hpp` | `LayerStyle`、各效果结构体与枚举、`Contour` | 渲染缓存 `LayerEffects`、效果表 |
+| `fill_layer.hpp` | `FillLayerSpec`、`FillLayerKind` | 图案与填充的光栅化 |
+| `smart_object.hpp` | `SmartObject`、`SmartFile`、`SmartFilter` | 矩阵工具、`render_smart` |
+
+`Layer::effects` 指向的 `LayerEffects` 是渲染缓存，留在算子层，`document.hpp` 只做前向声明。原来经 `document.hpp` 间接拿到算子函数的 17 个文件（`src/document/` 10 个、`src/document/ops/` 6 个、一个测试）改为自己包含所需的算子头；`service.cpp` 只用混合模式的名字表，改为包含 `model/blend_mode.hpp`，`worker` 到 `operators` 的那条边因此没有了。`SmartFilter::args` 仍是 `Json`，审计 C2 的类型化另起一步；没有任何模型类型嵌着 `FilterParams`，滤镜参数整个留在 `operators/filter.hpp`（N6 正在改它）。
+
+新的构建目标 `editor_layer_check_model` 守这条边界：包含目录里只有 `base`、`scheduler`、`host`、`model`、`document` 的符号链接，每个模型头和 `document.hpp` 各编一个只包含它的源文件，任何算子头都找不到。临时让 `model/palette.hpp` 包含 `operators/blend.hpp`，这个目标报 `file not found`。
+
+改一个算子头之后要重编的目标文件数（`ninja -t deps` 统计依赖里含这个头的 `.o`，改前是 `main` 的 `e0f3bc6d`，共 253 个目标文件；改后另有 14 个检查用的小文件不计）：
+
+| 算子头 | 改前 | 改后 |
+|---|---|---|
+| `operators/layer_style.hpp` | 94 | 25 |
+| `operators/adjust.hpp` | 99 | 27 |
+| `operators/fill_layer.hpp` | 92 | 13 |
+| `operators/shape.hpp` | 90 | 9 |
+| `operators/smart_object.hpp` | 90 | 25 |
+| `operators/palette.hpp` | 89 | 5 |
+| `operators/overflow.hpp` | 89 | 10 |
+| `operators/transform.hpp` | 94 | 36 |
+| `operators/gradient.hpp` | 108 | 45 |
+| `operators/layer_mask.hpp` | 107 | 49 |
+| `operators/selection.hpp` | 141 | 90 |
+| `operators/blend.hpp` | 158 | 156 |
+| `operators/blend_if.hpp` | 158 | 156 |
+
+实际改一次 `operators/layer_style.hpp` 再构建（Apple M4，load 22–29）：改前重编 94 个目标文件、98 s，其中 `editor_document` 37 个、`editor_service` 与 `editor-worker` 各 1 个、测试 50 个；改后重编 25 个、25 s，`worker/` 一个也不重编，剩下的是真正调用样式函数的 16 个 `document/` 文件、4 个算子文件、4 个测试和 bench。`blend.hpp` 与 `blend_if.hpp` 几乎不变，因为合成、笔刷与大多数算子本来就直接包含它们；`selection.hpp` 仍有 90 个，原因相同。
+
+| 验证 | 结果 |
+|---|---|
+| `bun run check` | 每个提交前 10 步全过；`layer_mask` 那次的第一次运行被外部的 SIGTERM 中断（不是测试失败），重跑通过 |
+| 负向检查 | 临时让 `model/palette.hpp` 包含 `operators/blend.hpp`，`editor_layer_check_model` 报 `file not found` |
+| GCC 16（Arch x86_64，Rosetta，podman `n7-arch`） | 第二个提交之后与最终的树（与最后一个提交逐字节相同）各构建一次：0 告警，`editor_tests` 670 个测试通过；镜像里没有 Ninja，用的是 Unix Makefiles |
+| `leaks --atExit -- editor_tests` | 全部提交之后：671 个测试通过，0 泄漏 |
+| `bun run perf` | 24 个摘要与基线相同；时间在每核负载 4.6–4.9 时 23 项判为“慢于容差” |
+| 与 `main` 交替跑 `editor-bench --gate --iterations 5` | 两轮共 48 组：24 个摘要两边都相同；各项中位数之比（改后 / 改前）0.51–2.90、中位 1.00，两轮几何平均后每项 0.63–1.77、中位 0.99。load 43–60，单项的差在噪声以内 |
+| 全量构建（Apple M4，`--parallel 10`） | 改前 129 s、115 s，改后 125 s，load 22–29；另一次改后 376 s 时 load 升到 63，不计 |
+
+- **测量环境**：Apple M4、Apple clang，load 在 20 到 60 之间（N6、R3 同时在跑）。
+- **没做**：`model/` 里声明的名字函数、`Mask` 的成员与 `Contour::identity` 仍在 `editor_ops` 里实现，模型还不能脱离算子库单独链接；算子头之间的包含（例如 `fill_layer.hpp` 仍包含 `operators/layer_style.hpp`）和 `kernel.hpp` 等其他 `document/` 头对算子头的包含没有收窄；测试与 bench 仍从算子头拿这些类型；选区的 `SelectMode`、蒙版的 `MaskSource` 是操作参数，留在算子层；`FilterParams` 与 `SmartFilter::args` 的类型化（C2、C6）不在这一步。
+
 **里程碑 397：模态编辑注册表、活动文档的唯一入口、命令表缓存与非像素图层的提前拒绝（R3）**（2026-12-02；[page.md](page.md) §23）。按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节的第 10–13、15 步整理页面的三个枢纽，另修一个行为缺陷。第 14、16 步是需要主线空档的大搬移，不在本批次。等价重构、纯搬移和行为变化分开提交，每个提交前 `bun run check` 10 步通过（两个只动 TypeScript 的中间提交在暂存区的副本上跑了前 6 步，提交说明里写明）。
 
 | 步骤 | 类 | 提交 | 改了什么 |
