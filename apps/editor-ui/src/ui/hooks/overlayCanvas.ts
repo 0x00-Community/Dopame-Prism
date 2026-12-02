@@ -1,5 +1,5 @@
 import { type RefObject, useEffect } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { viewport } from '../../platform/viewport.ts'
 import type { ViewGeometry } from '../../model/viewXf.ts'
 import { beginOverlay, type OverlayFrame } from '../overlays/overlayFrame.ts'
 

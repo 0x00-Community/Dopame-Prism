@@ -2,6 +2,7 @@ import { canvasCursor } from '../../platform/prefs.ts'
 import { setPointer } from '../hooks/pointer.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import { Rulers } from '../overlays/rulers.tsx'
 import { clearHud, PointerHud } from '../overlays/hud.tsx'
@@ -64,20 +65,20 @@ export function Viewport() {
   useRenderLoop(canvasRef, overlayRef, wrapRef, cursor, spaceDown, guide)
 
   useEffect(() => {
-    actions.viewport.invalidate()
+    viewport.invalidate()
   }, [doc, doc?.version])
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
         spaceDown.current = true
-        actions.viewport.invalidate()
+        viewport.invalidate()
       }
     }
     const up = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         spaceDown.current = false
-        actions.viewport.invalidate()
+        viewport.invalidate()
       }
     }
     window.addEventListener('keydown', down)
@@ -123,7 +124,7 @@ export function Viewport() {
         else if (draft?.kind === 'polygon' && draft.cursor) store.set({ draft: { ...draft, cursor: [p.x, p.y] } })
       }
       if (gesture.current) gesture.current.move(e)
-      else actions.viewport.invalidate()
+      else viewport.invalidate()
     }
     const up = (e: PointerEvent) => {
       const g = gesture.current
@@ -134,7 +135,7 @@ export function Viewport() {
     }
     const leave = () => {
       cursor.current = null
-      actions.viewport.invalidate()
+      viewport.invalidate()
     }
     const wheel = (e: WheelEvent) => {
       e.preventDefault()

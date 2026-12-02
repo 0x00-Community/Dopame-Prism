@@ -1,7 +1,8 @@
 import { store } from '../../state/store.ts'
 import { op, type RemoveStroke } from '../../model/ops.ts'
 import { guardLayer } from '../core/guard.ts'
-import { guarded, viewport } from '../core/internal.ts'
+import { guarded } from '../core/internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 
 let live: { size: number; dabs: number[] } | null = null
 

@@ -1,4 +1,4 @@
-export { viewport, backgroundFill, topLevel } from './core/internal.ts'
+export { backgroundFill, topLevel } from './core/internal.ts'
 export { guardLayer, commitStroke, commitPatternStroke } from './core/guard.ts'
 export type { LayerGuard, StrokeCommit } from './core/guard.ts'
 export { setPreferences, stepInterfaceTheme } from './core/appearance.ts'

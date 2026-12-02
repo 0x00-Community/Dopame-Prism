@@ -4,7 +4,7 @@ import { op, type EditOp } from '../../model/ops.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { finishWorkerOp, previewWorkerOp } from './filters.ts'
 import { guardLayer } from '../core/guard.ts'
-import { viewport } from '../core/internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { notify } from '../../state/notify.ts'
 
 let custom: Uint8Array | null = null

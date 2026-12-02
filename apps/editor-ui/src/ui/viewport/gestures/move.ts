@@ -1,4 +1,5 @@
 import * as actions from '../../../actions/index.ts'
+import { viewport } from '../../../platform/viewport.ts'
 import { carriedIds, contentBounds } from '../../../model/layerTree.ts'
 import { selectGuide, snapShift, type GuideRef } from '../../../actions/index.ts'
 import { trackGuide } from './guide.ts'
@@ -24,13 +25,13 @@ export function movePixels(ctx: GestureContext, layerId: string): Gesture {
       d.display.setFloat({ dx, dy, fill })
       store.set({ draft: { kind: 'move', dx, dy } })
       showHud([`ΔX: ${signedPx(dx)}`, `ΔY: ${signedPx(dy)}`], ev)
-      actions.viewport.invalidate()
+      viewport.invalidate()
     },
     up: () => {
       void actions.moveSelectedPixels(layerId, dx, dy).finally(() => {
         d.display.setFloat(null)
         store.set({ draft: null })
-        actions.viewport.invalidate()
+        viewport.invalidate()
       })
     },
   }
@@ -102,7 +103,7 @@ export function moveLayers(ctx: GestureContext): Gesture {
       d.setActive(id)
       prepare(d.withLinked([id]))
       if (dx !== 0 || dy !== 0) offset(dx, dy)
-      actions.viewport.invalidate()
+      viewport.invalidate()
     })
   } else prepare(moving)
   return {
@@ -121,14 +122,14 @@ export function moveLayers(ctx: GestureContext): Gesture {
       }
       offset(dx, dy)
       showHud([`ΔX: ${signedPx(dx)}`, `ΔY: ${signedPx(dy)}`], ev)
-      actions.viewport.invalidate()
+      viewport.invalidate()
     },
     up: () => {
       void ready.then(() => {
         if (dx === 0 && dy === 0) return
         void actions.translateLayer(part === 'layer' ? moving : [node!.id], dx, dy, () => offset(0, 0), part).finally(() => {
           offset(0, 0)
-          actions.viewport.invalidate()
+          viewport.invalidate()
         })
       })
     },

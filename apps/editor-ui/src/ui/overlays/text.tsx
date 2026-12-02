@@ -1,6 +1,7 @@
 import { docToScreen } from '../../model/viewXf.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { bounds, caretAt, imeAnchor, layoutText, rememberLayout, selectionRects, verticalCaretMove, type CaretKey, type TextLayout } from '../../paint/text.ts'
 import { perf } from '../../platform/perf.ts'
@@ -41,8 +42,8 @@ function useWorkerLayout(spec: TextSpec | null, viewScale: number, view: { panX:
     : {
         x: Math.floor(-view.panX * k) - 2,
         y: Math.floor(-view.panY * k) - 2,
-        w: Math.ceil(actions.viewport.width * actions.viewport.dpr * k) + 4,
-        h: Math.ceil(actions.viewport.height * actions.viewport.dpr * k) + 4,
+        w: Math.ceil(viewport.width * viewport.dpr * k) + 4,
+        h: Math.ceil(viewport.height * viewport.dpr * k) + 4,
       }
   const key = spec ? `${scale}|${JSON.stringify(clip)}|${JSON.stringify(spec)}` : ''
   useEffect(() => {
@@ -77,7 +78,7 @@ export function TextOverlay() {
   const ref = useRef<HTMLCanvasElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const [blink, setBlink] = useState(true)
-  const dpr = actions.viewport.dpr
+  const dpr = viewport.dpr
   const viewScale = doc ? doc.view.zoom * dpr : 1
   const shown = useWorkerLayout(edit?.spec ?? null, viewScale, { panX: doc?.view.panX ?? 0, panY: doc?.view.panY ?? 0, rotated: !!doc?.view.rotation })
   const sel = edit?.sel ?? [edit?.spec.content.length ?? 0, edit?.spec.content.length ?? 0]
@@ -143,7 +144,7 @@ export function TextOverlay() {
   })
   if (!doc || !edit) return null
   const anchor = imeAnchor(shown?.layout, edit.spec, sel[1])
-  const [anchorX, anchorY] = docToScreen(doc.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, anchor.x, anchor.y)
+  const [anchorX, anchorY] = docToScreen(doc.view, dpr, viewport.width * dpr, viewport.height * dpr, anchor.x, anchor.y)
   const track = (el: HTMLTextAreaElement) => actions.setTextSelection(Math.min(el.selectionStart, el.selectionEnd), Math.max(el.selectionStart, el.selectionEnd))
   return (
     <>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { clipHoleSteps, holeStep, removeDilation, removeHoleSteps, strokeCloses, type Hole, type HoleClip, type HoleStroke } from '../../paint/removeHole.ts'
 import { runSliced, type SliceRun, type SliceSteps as Steps } from '../../platform/slices.ts'
 import { useApp, useDoc } from '../../state/store.ts'

@@ -1,6 +1,7 @@
 import { store } from '../../state/store.ts'
 import { op } from '../../model/ops.ts'
-import { viewport, guarded } from '../core/internal.ts'
+import { guarded } from '../core/internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { guardLayer } from '../core/guard.ts'
 import { notify } from '../../state/notify.ts'
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { useDoc } from '../../state/store.ts'
 import { MAX_LEVEL } from '../../model/display.ts'
 import { Panel, Slider } from '../widgets/widgets.tsx'
@@ -41,14 +42,14 @@ export function NavigatorPanel() {
     if (!doc) return
     const id = setInterval(() => {
       const v = doc.view
-      const next = { zoom: v.zoom, panX: v.panX, panY: v.panY, vw: actions.viewport.width, vh: actions.viewport.height }
+      const next = { zoom: v.zoom, panX: v.panX, panY: v.panY, vw: viewport.width, vh: viewport.height }
       setView((old) => (old.zoom === next.zoom && old.panX === next.panX && old.panY === next.panY && old.vw === next.vw && old.vh === next.vh ? old : next))
     }, 100)
     return () => clearInterval(id)
   }, [doc])
 
   const scale = doc && thumb ? thumb.w / doc.snapshot.width : 1
-  const dpr = actions.viewport.dpr
+  const dpr = viewport.dpr
   const box = doc
     ? {
         x: (-view.panX / (view.zoom * dpr)) * scale,
@@ -85,9 +86,9 @@ export function NavigatorPanel() {
     const oy = (BOX_H - thumb.h) / 2
     const cx = (e.clientX - r.left - ox) / scale
     const cy = (e.clientY - r.top - oy) / scale
-    actions.setPan(doc, (actions.viewport.width / 2 - cx * doc.view.zoom) * dpr, (actions.viewport.height / 2 - cy * doc.view.zoom) * dpr)
+    actions.setPan(doc, (viewport.width / 2 - cx * doc.view.zoom) * dpr, (viewport.height / 2 - cy * doc.view.zoom) * dpr)
     doc.changed()
-    actions.viewport.invalidate()
+    viewport.invalidate()
   }
   const percent = Math.round(view.zoom * 1000) / 10
   const tick = Math.round(Math.log2(view.zoom / 0.01) * 100)

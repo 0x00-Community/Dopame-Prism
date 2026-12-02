@@ -1,6 +1,6 @@
 import { docToScreen, screenToDoc } from '../../model/viewXf.ts'
 import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import { SYMMETRY_TOOLS, symmetryGuide } from '../../paint/symmetry.ts'
 import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'

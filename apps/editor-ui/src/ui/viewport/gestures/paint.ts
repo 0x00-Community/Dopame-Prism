@@ -1,5 +1,6 @@
 import { cloneMatrix, type CloneMatrix } from '../../../state/cloneSource.ts'
 import * as actions from '../../../actions/index.ts'
+import { viewport } from '../../../platform/viewport.ts'
 import { effectiveLocks } from '../../../model/layerTree.ts'
 import { perf } from '../../../platform/perf.ts'
 import type { LockName } from '../../../model/types.ts'
@@ -143,7 +144,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
             if (!(px[3]! > 0 && px[0] === fg[0] && px[1] === fg[1] && px[2] === fg[2])) return
             fg = inMode(store.state.bg)
             d.display.recolorStroke(fg)
-            actions.viewport.invalidate()
+            viewport.invalidate()
           })
           .catch(() => undefined)
       : null
@@ -211,7 +212,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
       }
       place(raw.x, raw.y, pen)
     }
-    actions.viewport.invalidate()
+    viewport.invalidate()
   }
   feed([e])
   const airbrush = builds
@@ -219,7 +220,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
         if (performance.now() - lastDab < AIRBRUSH_MS) return
         emit(path.hold(lastPen))
         dualEmit(dualPath?.hold(lastPen))
-        actions.viewport.invalidate()
+        viewport.invalidate()
       }, AIRBRUSH_MS)
     : null
   const catchUp =
@@ -232,7 +233,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
           const k = weight > 0 ? follow : 0.25
           held = { x: held.x + dx * k, y: held.y + dy * k }
           place(held.x, held.y, lastPen)
-          actions.viewport.invalidate()
+          viewport.invalidate()
         }, CATCH_UP_MS)
       : null
   let lastSample: { x: number; y: number; t: number } | null = { x: e.clientX, y: e.clientY, t: e.timeStamp }
@@ -258,11 +259,11 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
       await autoErase
       if ((rope > 0 || weight > 0) && base.smoothCatchUpEnd && held && Math.hypot(lastRaw.x - held.x, lastRaw.y - held.y) > 0.5) {
         place(lastRaw.x, lastRaw.y, lastPen)
-        actions.viewport.invalidate()
+        viewport.invalidate()
       }
       const rect = await d.display.endStroke()
       meter.current.flush(active === 'eraser' ? 'eraser' : 'brush')
-      actions.viewport.invalidate()
+      viewport.invalidate()
       const dabs = mirror ? mirror.dabs : scatter ? scatter.all : path.all
       perf.span('stroke', 'gpu', performance.now() - t0, { dabs: dabs.length / 2 })
       if (!rect) return

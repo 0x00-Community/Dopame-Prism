@@ -1,4 +1,5 @@
 import * as actions from '../../../actions/index.ts'
+import { viewport } from '../../../platform/viewport.ts'
 import { snapValue } from '../../../actions/index.ts'
 import { store, type SelectionMode } from '../../../state/store.ts'
 import type { SelectionShape } from '../../../model/ops.ts'
@@ -19,7 +20,7 @@ function moveSelection(ctx: GestureContext, orClick: () => void): Gesture {
       dy = Math.round(p.y - start.y)
       store.set({ draft: { kind: 'move', dx, dy } })
       showHud([`ΔX: ${signedPx(dx)}`, `ΔY: ${signedPx(dy)}`], ev)
-      actions.viewport.invalidate()
+      viewport.invalidate()
     },
     up: () => {
       if (dx === 0 && dy === 0) {
@@ -28,7 +29,7 @@ function moveSelection(ctx: GestureContext, orClick: () => void): Gesture {
       }
       void actions.translateSelection(dx, dy).finally(() => {
         store.set({ draft: null })
-        actions.viewport.invalidate()
+        viewport.invalidate()
       })
     },
   }
@@ -46,11 +47,11 @@ export function patchTool(ctx: GestureContext, drop: (dx: number, dy: number) =>
       dy = Math.round(p.y - start.y)
       store.set({ draft: { kind: 'move', dx, dy } })
       showHud([`ΔX: ${signedPx(dx)}`, `ΔY: ${signedPx(dy)}`], ev)
-      actions.viewport.invalidate()
+      viewport.invalidate()
     },
     up: () => {
       store.set({ draft: null })
-      actions.viewport.invalidate()
+      viewport.invalidate()
       drop(dx, dy)
     },
   }

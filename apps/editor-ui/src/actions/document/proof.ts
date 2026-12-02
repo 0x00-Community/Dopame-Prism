@@ -3,7 +3,7 @@ import { proofProfiles } from '../../session/session.ts'
 import { type CmykProof, type ProofLut, proofKey } from '../../model/proofLut.ts'
 import { perf } from '../../platform/perf.ts'
 import { store } from '../../state/store.ts'
-import { viewport } from '../core/internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 
 const LUTS = new WeakMap<DocumentSession, { key: string; lut: Promise<ProofLut | null> }>()
 let listing: Promise<void> | null = null

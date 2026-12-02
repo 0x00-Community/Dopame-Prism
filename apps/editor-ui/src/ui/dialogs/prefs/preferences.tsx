@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import * as actions from '../../../actions/index.ts'
+import { viewport } from '../../../platform/viewport.ts'
 import { applyAppearance, checkerOf, MAX_HISTORY_MIB, savePrefs, THEMES, UI_FONTS } from '../../../platform/prefs.ts'
 import type { GridColors, GridSize, OtherCursor, PaintingCursor, Preferences, UiFont } from '../../../platform/prefs.ts'
 import { store, useApp } from '../../../state/store.ts'
@@ -58,7 +59,7 @@ export function PreferencesDialog() {
     store.set({ prefs: draft, dialog: null })
     if (draft.historyStates !== saved.historyStates || draft.historyMemoryMiB !== saved.historyMemoryMiB) void actions.configureHistory(draft.historyStates, draft.historyMemoryMiB)
     if (draft.gpuMemory !== saved.gpuMemory) applyGpuBudget()
-    actions.viewport.invalidate()
+    viewport.invalidate()
   }
   return (
     <DialogFrame title="Preferences" className="prefs-dialog" body="dialog-body prefs-body" buttons={{ ok, cancel }}>

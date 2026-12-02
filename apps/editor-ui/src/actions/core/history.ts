@@ -3,7 +3,8 @@ import { op } from '../../model/ops.ts'
 import type { BlendMode } from '../../model/types.ts'
 import type { HistorySourceRef } from '../../model/memory.ts'
 import type { DocumentSession } from '../../session/session.ts'
-import { viewport, guarded } from './internal.ts'
+import { guarded } from './internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { afterHistory, historyBlocked } from './sessions.ts'
 
 export function undo(): void {

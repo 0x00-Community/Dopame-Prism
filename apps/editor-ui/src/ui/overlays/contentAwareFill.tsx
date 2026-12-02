@@ -1,5 +1,6 @@
 import { useRef } from 'react'
-import { sampleMask, takeSampleDirty, viewport } from '../../actions/index.ts'
+import { sampleMask, takeSampleDirty } from '../../actions/index.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 

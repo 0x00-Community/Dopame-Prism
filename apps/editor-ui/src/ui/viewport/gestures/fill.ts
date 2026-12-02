@@ -1,5 +1,6 @@
 import { docToScreen } from '../../../model/viewXf.ts'
 import * as actions from '../../../actions/index.ts'
+import { viewport } from '../../../platform/viewport.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
@@ -17,7 +18,7 @@ export function magicEraser(ctx: GestureContext): null {
 
 export function gradient(ctx: GestureContext): Gesture {
   const { d, canvas, start, guide } = ctx
-  const dpr = actions.viewport.dpr
+  const dpr = viewport.dpr
   let end = { x: start.x, y: start.y, cssX: start.cssX, cssY: start.cssY }
   const update = (ev: PointerEvent) => {
     const p = toDoc(d, canvas, ev)
@@ -28,17 +29,17 @@ export function gradient(ctx: GestureContext): Gesture {
       const len = Math.hypot(dx, dy)
       const x = start.x + Math.cos(angle) * len
       const y = start.y + Math.sin(angle) * len
-      const [sx, sy] = docToScreen(d.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, x, y)
+      const [sx, sy] = docToScreen(d.view, dpr, viewport.width * dpr, viewport.height * dpr, x, y)
       end = { x, y, cssX: sx / dpr, cssY: sy / dpr }
     } else end = p
     guide.current = { x0: start.cssX * dpr, y0: start.cssY * dpr, x1: end.cssX * dpr, y1: end.cssY * dpr }
-    actions.viewport.invalidate()
+    viewport.invalidate()
   }
   return {
     move: update,
     up: () => {
       guide.current = null
-      actions.viewport.invalidate()
+      viewport.invalidate()
       actions.applyGradient(start.x, start.y, end.x, end.y)
     },
   }

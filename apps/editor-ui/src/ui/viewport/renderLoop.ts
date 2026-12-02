@@ -2,6 +2,7 @@ import { checkerOf, pasteboardOf } from '../../platform/prefs.ts'
 import { pasteboardRects } from '../../model/artboard.ts'
 import { useEffect, type RefObject } from 'react'
 import * as actions from '../../actions/index.ts'
+import { setViewport, viewport, viewportPort } from '../../platform/viewport.ts'
 import { perf } from '../../platform/perf.ts'
 import { store } from '../../state/store.ts'
 import { extraShown } from '../../state/extras.ts'
@@ -16,8 +17,8 @@ function overlayOf(d: DocumentSession, c: { x: number; y: number } | null, space
   const src = s.cloneSource
   const ov = s.cloneOverlay
   if ((s.tool !== 'cloneStamp' && s.tool !== 'healing') || !src || !c || space || !ov.show || (ov.autoHide && d.display.stroking)) return null
-  const dpr = actions.viewport.dpr
-  const [x, y] = screenToDoc(d.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, c.x * dpr, c.y * dpr)
+  const dpr = viewport.dpr
+  const [x, y] = screenToDoc(d.view, dpr, viewport.width * dpr, viewport.height * dpr, c.x * dpr, c.y * dpr)
   const offset: readonly [number, number] = s.cloneAligned && s.cloneOffset ? s.cloneOffset : [Math.round(x - src.x), Math.round(y - src.y)]
   const m = cloneMatrix(src, offset, s.cloneXf) ?? [1, 0, 0, 1, -offset[0], -offset[1]]
   return { m, opacity: ov.opacity / 100, invert: ov.invert, clip: ov.clipped ? [c.x * dpr, c.y * dpr, radius * d.view.zoom * dpr] : null }
@@ -39,13 +40,15 @@ export function useRenderLoop(
     let needs = true
     let ants: ReturnType<typeof setTimeout> | null = null
     let unmounted = false
+    const last = viewportPort()
+    const port = { width: last.width, height: last.height, dpr: last.dpr, invalidate: () => {} }
     const resize = () => {
       const box = wrap.getBoundingClientRect()
       const dpr = window.devicePixelRatio || 1
-      const moved = actions.viewport.width !== Math.max(1, box.width) || actions.viewport.height !== Math.max(1, box.height) || actions.viewport.dpr !== dpr
-      actions.viewport.width = Math.max(1, box.width)
-      actions.viewport.height = Math.max(1, box.height)
-      actions.viewport.dpr = dpr
+      const moved = port.width !== Math.max(1, box.width) || port.height !== Math.max(1, box.height) || port.dpr !== dpr
+      port.width = Math.max(1, box.width)
+      port.height = Math.max(1, box.height)
+      port.dpr = dpr
       if (moved) store.doc?.changed()
       const w = Math.max(1, Math.round(box.width * dpr))
       const h = Math.max(1, Math.round(box.height * dpr))
@@ -79,12 +82,12 @@ export function useRenderLoop(
         checker: checkerOf(store.state.prefs),
         background: pasteboardOf(store.state.prefs),
         artboards: pasteboardRects(d.snapshot.nodes, store.state.layerOffset, store.state.artboardDraft),
-        dpr: actions.viewport.dpr,
+        dpr: viewport.dpr,
         selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
         hideSelection: !!store.state.transform?.selection || (store.state.selectionView === 0 && !extraShown(store.state, 'selectionEdges')),
         selectionView: store.state.selectionView,
         selectionInverse: store.state.transform?.outline ? invert(actions.transformAffine(store.state.transform) ?? forward(store.state.transform)) : null,
-        cursor: brushy && c && !spaceDown.current && (tipShown || sm) ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: tipRadius, ...(!sm && store.state.tool !== 'smudge' && store.state.tool !== 'mixer' ? { angle: viewAngle(d.view, settings.angle), roundness: settings.roundness } : {}) } : null,
+        cursor: brushy && c && !spaceDown.current && (tipShown || sm) ? { x: c.x * viewport.dpr, y: c.y * viewport.dpr, radius: tipRadius, ...(!sm && store.state.tool !== 'smudge' && store.state.tool !== 'mixer' ? { angle: viewAngle(d.view, settings.angle), roundness: settings.roundness } : {}) } : null,
         line: guide.current,
         cloneOverlay: overlayOf(d, c, spaceDown.current, tipShown ? tipRadius : settings.size / 2),
         time: time / 1000,
@@ -102,7 +105,8 @@ export function useRenderLoop(
       needs = true
       if (!raf && !unmounted) raf = requestAnimationFrame(tick)
     }
-    actions.viewport.invalidate = invalidate
+    port.invalidate = invalidate
+    setViewport(port)
     resize()
     invalidate()
     window.addEventListener('resize', resize)
@@ -113,7 +117,7 @@ export function useRenderLoop(
       clearInterval(timer)
       if (raf) cancelAnimationFrame(raf)
       if (ants) clearTimeout(ants)
-      if (actions.viewport.invalidate === invalidate) actions.viewport.invalidate = () => {}
+      if (viewportPort() === port) setViewport({ width: port.width, height: port.height, dpr: port.dpr, invalidate: () => {} })
     }
   }, [])
 }

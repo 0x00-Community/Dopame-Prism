@@ -1,7 +1,8 @@
 import { store } from '../../state/store.ts'
 import { gradientWire } from '../../model/gradient.ts'
 import { op, type OpArgs } from '../../model/ops.ts'
-import { viewport, lockBlocks, guarded, channelArg } from '../core/internal.ts'
+import { lockBlocks, guarded, channelArg } from '../core/internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { guardLayer } from '../core/guard.ts'
 
 export function backgroundErase(dabs: readonly number[], first: boolean): Promise<void> {

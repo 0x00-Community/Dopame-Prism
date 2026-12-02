@@ -1,6 +1,6 @@
 import { applyAppearance, savePrefs, stepTheme, THEMES, type Preferences } from '../../platform/prefs.ts'
 import { store } from '../../state/store.ts'
-import { viewport } from './internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 
 export function setPreferences(patch: Partial<Preferences>): void {
   const next = { ...store.state.prefs, ...patch }

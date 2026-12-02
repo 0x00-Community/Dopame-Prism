@@ -6,8 +6,6 @@ import type { LayerNode, LockName } from '../../model/types.ts'
 import { notify } from '../../state/notify.ts'
 import { RpcError } from '../../platform/rpc.ts'
 
-export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
-
 function report(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
   console.log(`[editor] ${message}`)

@@ -1,4 +1,5 @@
 import * as actions from '../../../actions/index.ts'
+import { viewport } from '../../../platform/viewport.ts'
 import { dragRect, hitArtboard, isArtboard, resizeArtboard } from '../../../model/artboard.ts'
 import { carriedIds } from '../../../model/layerTree.ts'
 import { store } from '../../../state/store.ts'
@@ -28,7 +29,7 @@ export function artboardTool(ctx: GestureContext): Gesture | null {
         rect = resizeArtboard(from, hit.handle, p.x - start.x, p.y - start.y, ev.shiftKey)
         store.set({ artboardDraft: { id: hit.id, rect } })
         showHud([`W: ${rect.w} px`, `H: ${rect.h} px`], ev)
-        actions.viewport.invalidate()
+        viewport.invalidate()
       },
       up: () => {
         const changed = rect.x !== from.x || rect.y !== from.y || rect.w !== from.w || rect.h !== from.h
@@ -59,13 +60,13 @@ export function artboardTool(ctx: GestureContext): Gesture | null {
         }
         offset(dx, dy)
         showHud([`ΔX: ${signedPx(dx)}`, `ΔY: ${signedPx(dy)}`], ev)
-        actions.viewport.invalidate()
+        viewport.invalidate()
       },
       up: () => {
         if (dx === 0 && dy === 0) return
         void actions.moveArtboard(hit.id, dx, dy, () => offset(0, 0)).finally(() => {
           offset(0, 0)
-          actions.viewport.invalidate()
+          viewport.invalidate()
         })
       },
     }
@@ -79,7 +80,7 @@ export function artboardTool(ctx: GestureContext): Gesture | null {
       rect = dragRect(start.x, start.y, p.x, p.y)
       store.set({ artboardDraft: { id: null, rect } })
       showHud([`W: ${rect.w} px`, `H: ${rect.h} px`], ev)
-      actions.viewport.invalidate()
+      viewport.invalidate()
     },
     up: () => {
       const done = () => store.set({ artboardDraft: null })

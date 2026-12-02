@@ -1,5 +1,6 @@
 import { screenToDoc } from '../../model/viewXf.ts'
 import * as actions from '../../actions/index.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { perf } from '../../platform/perf.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store, type SelectionMode, type ToolId } from '../../state/store.ts'
@@ -85,8 +86,8 @@ export function toDoc(
   const box = canvas.getBoundingClientRect()
   const cssX = e.clientX - box.left
   const cssY = e.clientY - box.top
-  const dpr = actions.viewport.dpr
-  const [x, y] = screenToDoc(doc.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, cssX * dpr, cssY * dpr)
+  const dpr = viewport.dpr
+  const [x, y] = screenToDoc(doc.view, dpr, viewport.width * dpr, viewport.height * dpr, cssX * dpr, cssY * dpr)
   return { x, y, cssX, cssY }
 }
 

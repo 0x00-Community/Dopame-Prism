@@ -1,7 +1,8 @@
 import { store } from '../../state/store.ts'
 import { op } from '../../model/ops.ts'
 import type { CountGroup, DocNote } from '../../model/types.ts'
-import { guarded, viewport } from '../core/internal.ts'
+import { guarded } from '../core/internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 
 const NOTE_YELLOW: readonly [number, number, number] = [255, 214, 10]
 const COUNT_COLORS: readonly (readonly [number, number, number])[] = [

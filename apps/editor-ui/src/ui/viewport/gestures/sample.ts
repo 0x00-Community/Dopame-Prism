@@ -1,4 +1,5 @@
 import * as actions from '../../../actions/index.ts'
+import { viewport } from '../../../platform/viewport.ts'
 import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
@@ -27,7 +28,7 @@ export function colorSampler(ctx: GestureContext): null {
   } else if (list.length < 4 && x >= 0 && y >= 0 && x < d.snapshot.width && y < d.snapshot.height) {
     store.set((s) => ({ samplers: [...s.samplers, { x, y }], panels: floatingPanels(s, 'info', true) }))
   }
-  actions.viewport.invalidate()
+  viewport.invalidate()
   return null
 }
 
@@ -49,7 +50,7 @@ export function ruler(ctx: GestureContext): Gesture {
         y1 = y0 + Math.sin(a) * len
       }
       store.set({ ruler: { x0, y0, x1, y1 } })
-      actions.viewport.invalidate()
+      viewport.invalidate()
     },
     up: () => undefined,
   }

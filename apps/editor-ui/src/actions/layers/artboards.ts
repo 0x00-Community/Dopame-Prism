@@ -7,7 +7,8 @@ import { notify } from '../../state/notify.ts'
 import { releaseAsset, writeAsset } from '../../session/assets.ts'
 import { fileSafe } from '../../formats/fileNames.ts'
 import { pickFolder } from '../../platform/fileAccess.ts'
-import { guarded, viewport } from '../core/internal.ts'
+import { guarded } from '../core/internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 
 export interface ArtboardSpec {
   readonly name?: string

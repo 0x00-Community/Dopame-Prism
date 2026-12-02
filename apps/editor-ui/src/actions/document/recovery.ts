@@ -1,4 +1,4 @@
-import { viewport } from '../core/internal.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { fit } from '../core/view.ts'
 import { setActiveDocument } from '../core/activeDocument.ts'
 import { displayFactory } from '../../session/displayFactory.ts'
