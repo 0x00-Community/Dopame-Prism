@@ -1,4 +1,4 @@
-#include "line_break.hpp"
+#include "line_break_internal.hpp"
 
 namespace editor {
 

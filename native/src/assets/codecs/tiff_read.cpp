@@ -1,6 +1,6 @@
 #include "editor/assets/codecs/tiff_codec.hpp"
 
-#include "compression.hpp"
+#include "compression_internal.hpp"
 
 #include "editor/base/endian.hpp"
 

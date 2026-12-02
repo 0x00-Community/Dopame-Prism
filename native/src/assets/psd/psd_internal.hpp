@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../codecs/compression.hpp"
+#include "../codecs/compression_internal.hpp"
 
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/memory.hpp"

@@ -10,7 +10,7 @@
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
-#include "../../../src/assets/codecs/compression.hpp"
+#include "../../../src/assets/codecs/compression_internal.hpp"
 
 #include <algorithm>
 #include <cstring>

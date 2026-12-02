@@ -1,4 +1,4 @@
-#include "op_context.hpp"
+#include "op_context_internal.hpp"
 
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/selection/layer_mask.hpp"

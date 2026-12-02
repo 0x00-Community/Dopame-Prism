@@ -1,6 +1,6 @@
 #include "editor/text/text_layout.hpp"
 
-#include "line_break.hpp"
+#include "line_break_internal.hpp"
 #include "text_internal.hpp"
 
 #include <algorithm>

@@ -9,7 +9,7 @@
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
-#include "op_context.hpp"
+#include "op_context_internal.hpp"
 
 #include <algorithm>
 #include <unordered_map>

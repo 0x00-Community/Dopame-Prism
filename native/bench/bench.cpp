@@ -29,7 +29,7 @@
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/service.hpp"
 
-#include "../src/assets/codecs/compression.hpp"
+#include "../src/assets/codecs/compression_internal.hpp"
 #include "worker_process.hpp"
 
 #include <algorithm>
