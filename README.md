@@ -49,7 +49,7 @@ Every clip is a recording of the real editor running in the Dopame runtime (`acd
     <td width="50%" valign="bottom">
       <b>In-app pixel checks</b><br>
       <sub>The GPU composite of the poster is compared with the worker's on 2,880,000 pixels. The largest difference is 1 of 255.</sub><br><br>
-      <img src="docs/readme/pixel-check.gif" width="100%" alt="Painting on the poster, then running the in-app GPU versus worker pixel checks">
+      <img src="docs/readme/pixel-check.gif" width="100%" alt="Painting on the v6.4 poster, then running the in-app GPU versus worker pixel checks">
     </td>
   </tr>
   <tr>
@@ -67,7 +67,7 @@ Every clip is a recording of the real editor running in the Dopame runtime (`acd
   <tr>
     <td width="50%" valign="bottom">
       <b>Opening a large PSD</b><br>
-      <sub>An 8192 × 8192 PSD with 8 layers opens at a 1.86 GB peak. Before strip decoding the same file needed 5.3 GB.</sub><br><br>
+      <sub>An 8192 × 8192 PSD with 8 layers opens at a worker peak of 1.86 GB. The document was on screen 12.0 s after Open, while other jobs kept the load average of the machine near 13.</sub><br><br>
       <img src="docs/readme/big-psd.gif" width="100%" alt="Opening an 8192 by 8192, 8-layer PSD with the worker memory shown">
     </td>
     <td width="50%" valign="bottom">

@@ -49,7 +49,7 @@
     <td width="50%" valign="bottom">
       <b>应用内的像素核对</b><br>
       <sub>海报的 GPU 合成和 Worker 合成逐个比较 2,880,000 个像素，最大差是 1 / 255。</sub><br><br>
-      <img src="docs/readme/pixel-check.gif" width="100%" alt="在海报上画笔，然后运行应用内的 GPU / Worker 像素核对">
+      <img src="docs/readme/pixel-check.gif" width="100%" alt="在 v6.4 海报上画笔，然后运行应用内的 GPU / Worker 像素核对">
     </td>
   </tr>
   <tr>
@@ -67,7 +67,7 @@
   <tr>
     <td width="50%" valign="bottom">
       <b>打开大 PSD</b><br>
-      <sub>8192 × 8192、8 层的 PSD 打开时峰值 1.86 GB。改成条带解码之前，同一个文件要 5.3 GB。</sub><br><br>
+      <sub>8192 × 8192、8 层的 PSD 打开时 Worker 峰值 1.86 GB。按下打开后 12.0 s 文档上屏，当时机器上别的任务让负载均值在 13 左右。</sub><br><br>
       <img src="docs/readme/big-psd.gif" width="100%" alt="打开 8192 × 8192、8 层 PSD，同时显示 Worker 内存">
     </td>
     <td width="50%" valign="bottom">
