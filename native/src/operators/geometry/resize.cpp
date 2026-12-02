@@ -1,4 +1,4 @@
-#include "editor/operators/resize.hpp"
+#include "editor/operators/geometry/resize.hpp"
 
 #include "editor/base/scratch.hpp"
 #include "editor/operators/composite/blend.hpp"

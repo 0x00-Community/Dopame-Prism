@@ -91,9 +91,9 @@ graph TD
 | `include/editor/operators/paint/erase.hpp`、`src/operators/paint/erase.cpp` | ops | 背景橡皮擦、魔术橡皮擦的像素算法（参数结构 `BackgroundEraseParams` / `MagicEraseParams`） |
 | `include/editor/operators/paint/flood.hpp`、`src/operators/paint/flood.cpp` | ops | §5.1 油漆桶与魔棒的区域查找（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
 | `include/editor/operators/paint/gradient.hpp`、`src/operators/paint/gradient.cpp` | ops | §5.2 五种渐变（按瓦片并行、SoA 向量化）；写到蒙版（`apply_gradient_mask`） |
-| `include/editor/operators/resize.hpp`、`src/operators/resize.cpp` | ops | §5.3 画布大小、§5.4 图像大小 |
-| `include/editor/operators/transform.hpp`、`src/operators/transform.cpp` | ops | §5.5 自由变换（仿射与透视，逆映射、预乘采样、按 64×64 目标块并行） |
-| `include/editor/operators/rotate.hpp`、`src/operators/rotate.cpp` | ops | §5.19 图像旋转 / 翻转（无损） |
+| `include/editor/operators/geometry/resize.hpp`、`src/operators/geometry/resize.cpp` | ops | §5.3 画布大小、§5.4 图像大小 |
+| `include/editor/operators/geometry/transform.hpp`、`src/operators/geometry/transform.cpp` | ops | §5.5 自由变换（仿射与透视，逆映射、预乘采样、按 64×64 目标块并行） |
+| `include/editor/operators/geometry/rotate.hpp`、`src/operators/geometry/rotate.cpp` | ops | §5.19 图像旋转 / 翻转（无损） |
 | `include/editor/operators/selection/selection.hpp`、`src/operators/selection/mask.cpp` | ops | `Mask` 的成员实现与瓦片工具（共享的全 255 / 均匀瓦片、`finish_mask_tile`） |
 | `src/operators/selection/selection_shape.cpp` | ops | 形状光栅化（矩形 / 椭圆 / 多边形 / 全选，4×4 超采样）、`rasterize_shape` |
 | `src/operators/selection/selection_feather.cpp` | ops | 可分离高斯羽化（`blur_tile`、`gaussian_weights`）、组合模式（`apply_grid`、`apply_coverage`）、`feather_selection` |

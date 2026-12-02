@@ -1,9 +1,9 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/operators/align.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/perspective_warp.hpp"
+#include "editor/operators/geometry/align.hpp"
+#include "editor/operators/geometry/perspective_warp.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

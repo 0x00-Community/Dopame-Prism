@@ -1,4 +1,4 @@
-#include "editor/operators/seam_carve.hpp"
+#include "editor/operators/geometry/seam_carve.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/scheduler/thread_pool.hpp"

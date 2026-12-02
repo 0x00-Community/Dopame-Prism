@@ -1,6 +1,6 @@
 #include "op_context.hpp"
 
-#include "editor/operators/perspective_warp.hpp"
+#include "editor/operators/geometry/perspective_warp.hpp"
 
 #include "editor/color/color_convert.hpp"
 
@@ -13,17 +13,17 @@
 #include "editor/operators/composite/plane.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/fill_layer.hpp"
-#include "editor/operators/liquify.hpp"
+#include "editor/operators/geometry/liquify.hpp"
+#include "editor/operators/geometry/resize.hpp"
+#include "editor/operators/geometry/rotate.hpp"
+#include "editor/operators/geometry/seam_carve.hpp"
+#include "editor/operators/geometry/transform.hpp"
 #include "editor/operators/paint/move_pixels.hpp"
-#include "editor/operators/resize.hpp"
-#include "editor/operators/rotate.hpp"
-#include "editor/operators/seam_carve.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/mask_transform.hpp"
 #include "editor/operators/selection/selection.hpp"
 #include "editor/operators/shape.hpp"
 #include "editor/operators/smart_object.hpp"
-#include "editor/operators/transform.hpp"
 
 #include <algorithm>
 #include <cmath>

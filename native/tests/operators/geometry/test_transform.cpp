@@ -3,8 +3,8 @@
 
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/resize.hpp"
-#include "editor/operators/transform.hpp"
+#include "editor/operators/geometry/resize.hpp"
+#include "editor/operators/geometry/transform.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

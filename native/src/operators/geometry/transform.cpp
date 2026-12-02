@@ -1,4 +1,4 @@
-#include "editor/operators/transform.hpp"
+#include "editor/operators/geometry/transform.hpp"
 
 #include "editor/base/scratch.hpp"
 #include "editor/base/tile_grid.hpp"

@@ -104,8 +104,8 @@ add_library(editor_ops STATIC
   src/operators/filter/filter_video.cpp
   src/operators/filter/filter_lighting.cpp
   src/operators/filter/filter_extra.cpp
-  src/operators/perspective_warp.cpp
-  src/operators/align.cpp
+  src/operators/geometry/perspective_warp.cpp
+  src/operators/geometry/align.cpp
   src/operators/filter/blend_stack.cpp
   src/operators/filter/stack_mode.cpp
   src/operators/filter/palette.cpp
@@ -117,8 +117,8 @@ add_library(editor_ops STATIC
   src/operators/paint/flood.cpp
   src/operators/paint/gradient.cpp
   src/operators/selection/layer_mask.cpp
-  src/operators/liquify.cpp
-  src/operators/seam_carve.cpp
+  src/operators/geometry/liquify.cpp
+  src/operators/geometry/seam_carve.cpp
   src/operators/selection/mask.cpp
   src/operators/selection/mask_lut.cpp
   src/operators/selection/mask_transform.cpp
@@ -128,8 +128,8 @@ add_library(editor_ops STATIC
   src/operators/segment/quick_select.cpp
   src/operators/segment/grabcut.cpp
   src/operators/composite/raster_ops.cpp
-  src/operators/resize.cpp
-  src/operators/rotate.cpp
+  src/operators/geometry/resize.cpp
+  src/operators/geometry/rotate.cpp
   src/operators/selection/selection.cpp
   src/operators/selection/selection_feather.cpp
   src/operators/selection/selection_modify.cpp
@@ -137,7 +137,7 @@ add_library(editor_ops STATIC
   src/operators/selection/selection_shape.cpp
   src/operators/shape.cpp
   src/operators/smart_object.cpp
-  src/operators/transform.cpp
+  src/operators/geometry/transform.cpp
 )
 target_link_libraries(editor_ops PUBLIC editor_base)
 # The vectorize(enable) hints in these files cover loops that call libm; whether those calls vectorize depends on the
@@ -377,8 +377,8 @@ add_executable(editor_tests
   tests/document/test_blend_if.cpp
   tests/operators/composite/test_ops.cpp
   tests/operators/paint/test_fill.cpp
-  tests/operators/test_resize.cpp
-  tests/operators/test_transform.cpp
+  tests/operators/geometry/test_resize.cpp
+  tests/operators/geometry/test_transform.cpp
   tests/service/test_service.cpp
   tests/service/test_jobs.cpp
   tests/operators/selection/test_selection.cpp
@@ -408,8 +408,8 @@ add_executable(editor_tests
   tests/document/test_styles.cpp
   tests/document/test_shapes.cpp
   tests/document/test_smart.cpp
-  tests/operators/test_liquify.cpp
-  tests/operators/test_seam_carve.cpp
+  tests/operators/geometry/test_liquify.cpp
+  tests/operators/geometry/test_seam_carve.cpp
   tests/document/test_locks.cpp
   tests/document/test_channels.cpp
   tests/document/test_history_memory.cpp
@@ -428,7 +428,7 @@ add_executable(editor_tests
   tests/document/test_op_sweep.cpp
   tests/operators/filter/test_filter_video.cpp
   tests/operators/filter/test_filter_extra.cpp
-  tests/operators/test_perspective_warp.cpp
+  tests/operators/geometry/test_perspective_warp.cpp
   tests/operators/segment/test_find_photos.cpp
   tests/support/test_worker_process.cpp
   tests/assets/test_hostile.cpp

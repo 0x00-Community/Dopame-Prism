@@ -2,7 +2,7 @@
 #include "service_env.hpp"
 
 #include "editor/base/color_math.hpp"
-#include "editor/operators/seam_carve.hpp"
+#include "editor/operators/geometry/seam_carve.hpp"
 
 #include <algorithm>
 #include <cmath>

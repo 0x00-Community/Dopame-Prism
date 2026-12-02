@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/operators/composite/blend.hpp"
-#include "editor/operators/resize.hpp"
+#include "editor/operators/geometry/resize.hpp"
 
 #include <algorithm>
 #include <cmath>

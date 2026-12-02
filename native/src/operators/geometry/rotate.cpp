@@ -1,4 +1,4 @@
-#include "editor/operators/rotate.hpp"
+#include "editor/operators/geometry/rotate.hpp"
 
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/selection/layer_mask.hpp"

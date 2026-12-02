@@ -2,7 +2,7 @@
 
 #include "editor/base/tile_store.hpp"
 #include "editor/model/transform.hpp"
-#include "editor/operators/resize.hpp"
+#include "editor/operators/geometry/resize.hpp"
 
 namespace editor {
 

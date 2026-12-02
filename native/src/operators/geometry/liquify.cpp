@@ -1,4 +1,4 @@
-#include "editor/operators/liquify.hpp"
+#include "editor/operators/geometry/liquify.hpp"
 
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"

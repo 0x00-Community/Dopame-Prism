@@ -1,8 +1,8 @@
 #pragma once
 
-#include "editor/operators/resize.hpp"
+#include "editor/operators/geometry/resize.hpp"
+#include "editor/operators/geometry/transform.hpp"
 #include "editor/operators/selection/selection.hpp"
-#include "editor/operators/transform.hpp"
 
 #include <cstdint>
 

@@ -12,7 +12,7 @@
 #include "editor/document/transaction.hpp"
 #include "editor/operators/composite/composite.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/perspective_warp.hpp"
+#include "editor/operators/geometry/perspective_warp.hpp"
 
 #include <algorithm>
 #include <array>

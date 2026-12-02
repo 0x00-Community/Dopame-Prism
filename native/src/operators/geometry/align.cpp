@@ -1,4 +1,4 @@
-#include "editor/operators/align.hpp"
+#include "editor/operators/geometry/align.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

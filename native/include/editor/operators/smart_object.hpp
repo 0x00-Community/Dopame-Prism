@@ -4,7 +4,7 @@
 #include "editor/base/sha256.hpp"
 #include "editor/base/tile_store.hpp"
 #include "editor/model/smart_object.hpp"
-#include "editor/operators/transform.hpp"
+#include "editor/operators/geometry/transform.hpp"
 
 #include <cstdint>
 #include <memory>
