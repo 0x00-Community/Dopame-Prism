@@ -12,25 +12,20 @@ namespace editor {
 
 namespace {
 
-struct ParseScope {
-  IRect canvas;
-  const Mask *selection;
-};
-
-using KindParser = void (*)(FilterParams &, const Json &, const ParseScope &);
+using KindParser = void (*)(FilterParams &, const Json &);
 
 struct KindParse {
   FilterKind kind;
   KindParser parse;
 };
 
-void parse_nothing(FilterParams &p, const Json &, const ParseScope &) { p.args = std::monostate{}; }
+void parse_nothing(FilterParams &p, const Json &) { p.args = std::monostate{}; }
 
-void parse_gaussian(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_gaussian(FilterParams &p, const Json &args) {
   p.args = RadiusParams{get_number_in(args, "radius", 0.1, kMaxFilterRadius)};
 }
 
-void parse_unsharp_mask(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_unsharp_mask(FilterParams &p, const Json &args) {
   UnsharpMaskParams &u = p.args.emplace<UnsharpMaskParams>();
   u.radius = get_number_in(args, "radius", 0.1, kMaxFilterRadius);
   u.amount = get_number_in(args, "amount", 0.0, 5.0);
@@ -41,23 +36,23 @@ void parse_unsharp_mask(FilterParams &p, const Json &args, const ParseScope &) {
   u.threshold = static_cast<int>(threshold);
 }
 
-void parse_box_blur(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_box_blur(FilterParams &p, const Json &args) {
   p.args = RadiusParams{static_cast<double>(get_int_in(args, "radius", 1, 2000))};
 }
 
-void parse_motion_blur(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_motion_blur(FilterParams &p, const Json &args) {
   MotionBlurParams &m = p.args.emplace<MotionBlurParams>();
   m.angle = get_number_in(args, "angle", -360.0, 360.0);
   m.distance = static_cast<int>(get_int_in(args, "distance", 1, 2000));
 }
 
-void parse_surface_blur(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_surface_blur(FilterParams &p, const Json &args) {
   SurfaceBlurParams &b = p.args.emplace<SurfaceBlurParams>();
   b.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
   b.threshold = static_cast<int>(get_int_in(args, "threshold", 2, 255));
 }
 
-void parse_smart_blur(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_smart_blur(FilterParams &p, const Json &args) {
   SmartBlurParams &b = p.args.emplace<SmartBlurParams>();
   b.radius = has_field(args, "radius") ? get_number_in(args, "radius", 0.1, 100.0) : 3.0;
   b.threshold = has_field(args, "threshold") ? get_number_in(args, "threshold", 0.1, 100.0) : 25.0;
@@ -73,7 +68,7 @@ void parse_smart_blur(FilterParams &p, const Json &args, const ParseScope &) {
   b.mode = mode == "normal" ? 0 : mode == "edge_only" ? 1 : 2;
 }
 
-void parse_tilt_shift(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_tilt_shift(FilterParams &p, const Json &args) {
   TiltShiftParams &t = p.args.emplace<TiltShiftParams>();
   t.x = get_number_in(args, "x", -1.0e5, 1.0e5);
   t.y = get_number_in(args, "y", -1.0e5, 1.0e5);
@@ -83,7 +78,7 @@ void parse_tilt_shift(FilterParams &p, const Json &args, const ParseScope &) {
   t.blur = get_number_in(args, "blur", 0.0, 500.0);
 }
 
-void parse_iris_blur(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_iris_blur(FilterParams &p, const Json &args) {
   IrisBlurParams &i = p.args.emplace<IrisBlurParams>();
   i.x = get_number_in(args, "x", -1.0e5, 1.0e5);
   i.y = get_number_in(args, "y", -1.0e5, 1.0e5);
@@ -94,7 +89,7 @@ void parse_iris_blur(FilterParams &p, const Json &args, const ParseScope &) {
   i.blur = get_number_in(args, "blur", 0.0, 500.0);
 }
 
-void parse_field_blur(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_field_blur(FilterParams &p, const Json &args) {
   FieldBlurParams &f = p.args.emplace<FieldBlurParams>();
   const Json &pins = require_field(args, "pins");
   if (!pins.is_array() || pins.empty() || pins.size() > 64) {
@@ -113,7 +108,7 @@ void parse_field_blur(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
-void parse_lens_blur(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_lens_blur(FilterParams &p, const Json &args) {
   LensBlurParams &l = p.args.emplace<LensBlurParams>();
   static const char *kKeys[8] = {"radius",     "blades",    "curvature", "rotation",
                                  "brightness", "threshold", "noise",     "focal"};
@@ -135,7 +130,7 @@ void parse_lens_blur(FilterParams &p, const Json &args, const ParseScope &) {
   l.depth = depth == "none" ? 0 : depth == "transparency" ? 1 : 2;
 }
 
-void parse_radial_blur(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_radial_blur(FilterParams &p, const Json &args) {
   RadialBlurParams &r = p.args.emplace<RadialBlurParams>();
   r.amount = has_field(args, "amount") ? get_number_in(args, "amount", 1, 100) : 10.0;
   const std::string method = get_string_or(args, "method", "spin");
@@ -152,7 +147,7 @@ void parse_radial_blur(FilterParams &p, const Json &args, const ParseScope &) {
   r.center_y = has_field(args, "center_y") ? get_number_in(args, "center_y", 0, 1) : 0.5;
 }
 
-void parse_shape_blur(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_shape_blur(FilterParams &p, const Json &args) {
   ShapeBlurParams &s = p.args.emplace<ShapeBlurParams>();
   s.radius = static_cast<int>(get_int_in(args, "radius", 1, 1000));
   const int d = 2 * s.radius + 1;
@@ -176,7 +171,7 @@ void parse_shape_blur(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
-void parse_smart_sharpen(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_smart_sharpen(FilterParams &p, const Json &args) {
   SmartSharpenParams &s = p.args.emplace<SmartSharpenParams>();
   s.amount = get_number_in(args, "amount", 0.0, 500.0) / 100.0;
   s.radius = get_number_in(args, "radius", 0.1, 64.0);
@@ -186,7 +181,7 @@ void parse_smart_sharpen(FilterParams &p, const Json &args, const ParseScope &) 
   s.angle = has_field(args, "angle") ? get_number_in(args, "angle", -360.0, 360.0) : 0.0;
 }
 
-void parse_add_noise(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_add_noise(FilterParams &p, const Json &args) {
   AddNoiseParams &n = p.args.emplace<AddNoiseParams>();
   n.amount = get_number(args, "amount");
   if (!(n.amount >= 0.001 && n.amount <= 4.0)) {
@@ -198,17 +193,17 @@ void parse_add_noise(FilterParams &p, const Json &args, const ParseScope &) {
   n.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
 }
 
-void parse_median(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_median(FilterParams &p, const Json &args) {
   p.args = MedianParams{static_cast<double>(get_int_in(args, "radius", 1, 100)), 0};
 }
 
-void parse_dust_scratches(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_dust_scratches(FilterParams &p, const Json &args) {
   MedianParams &m = p.args.emplace<MedianParams>();
   m.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
   m.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
 }
 
-void parse_reduce_noise(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_reduce_noise(FilterParams &p, const Json &args) {
   ReduceNoiseParams &r = p.args.emplace<ReduceNoiseParams>();
   r.strength = get_number_in(args, "strength", 0.0, 10.0);
   r.preserve = static_cast<int>(get_int_in(args, "preserve", 0, 100));
@@ -216,9 +211,8 @@ void parse_reduce_noise(FilterParams &p, const Json &args, const ParseScope &) {
   r.sharpen = static_cast<int>(get_int_in(args, "sharpen", 0, 100));
 }
 
-void parse_distort(FilterParams &p, const Json &args, const ParseScope &scope) {
+void parse_distort(FilterParams &p, const Json &args) {
   DistortParams &d = p.args.emplace<DistortParams>();
-  d.box = scope.selection ? intersect(scope.selection->bounds(), scope.canvas) : scope.canvas;
   if (p.kind == FilterKind::Twirl) {
     d.angle = get_number_in(args, "angle", -999.0, 999.0);
   } else if (p.kind == FilterKind::Polar) {
@@ -242,7 +236,7 @@ void parse_distort(FilterParams &p, const Json &args, const ParseScope &scope) {
   }
 }
 
-void parse_shear(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_shear(FilterParams &p, const Json &args) {
   ShearParams &s = p.args.emplace<ShearParams>();
   const Json &points = require_field(args, "points");
   if (!points.is_array() || points.size() < 2 || points.size() > 32) {
@@ -267,7 +261,7 @@ void parse_shear(FilterParams &p, const Json &args, const ParseScope &) {
   s.wrap = undefined == "wrap";
 }
 
-void parse_displace(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_displace(FilterParams &p, const Json &args) {
   DisplaceParams &d = p.args.emplace<DisplaceParams>();
   d.horizontal = get_number_in(args, "horizontal", -999, 999);
   d.vertical = get_number_in(args, "vertical", -999, 999);
@@ -281,7 +275,7 @@ void parse_displace(FilterParams &p, const Json &args, const ParseScope &) {
   get_string(args, "map_id");
 }
 
-void parse_lens_correction(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_lens_correction(FilterParams &p, const Json &args) {
   LensCorrectionParams &l = p.args.emplace<LensCorrectionParams>();
   static const char *kKeys[6] = {"distortion", "red_cyan", "blue_yellow", "vignette", "midpoint", "scale"};
   static double LensCorrectionParams::*const kFields[6] = {
@@ -297,7 +291,7 @@ void parse_lens_correction(FilterParams &p, const Json &args, const ParseScope &
   l.angle = has_field(args, "angle") ? get_number_in(args, "angle", -360, 360) : 0.0;
 }
 
-void parse_offset(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_offset(FilterParams &p, const Json &args) {
   OffsetParams &o = p.args.emplace<OffsetParams>();
   o.horizontal = static_cast<int>(get_int_in(args, "horizontal", -30000, 30000));
   o.vertical = static_cast<int>(get_int_in(args, "vertical", -30000, 30000));
@@ -305,7 +299,7 @@ void parse_offset(FilterParams &p, const Json &args, const ParseScope &) {
   o.undefined = get_enum_or(args, "undefined", kUndefined, 2);
 }
 
-void parse_emboss(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_emboss(FilterParams &p, const Json &args) {
   EmbossParams &e = p.args.emplace<EmbossParams>();
   e.angle = get_number_in(args, "angle", -360.0, 360.0);
   e.height = static_cast<int>(get_int_in(args, "height", 1, 10));
@@ -315,7 +309,7 @@ void parse_emboss(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
-void parse_wind(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_wind(FilterParams &p, const Json &args) {
   WindParams &w = p.args.emplace<WindParams>();
   const std::string method = get_string_or(args, "method", "wind");
   const std::string from = get_string_or(args, "direction", "right");
@@ -326,23 +320,22 @@ void parse_wind(FilterParams &p, const Json &args, const ParseScope &) {
   w.direction = from == "left" ? 1 : -1;
 }
 
-void parse_trace_contour(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_trace_contour(FilterParams &p, const Json &args) {
   TraceContourParams &t = p.args.emplace<TraceContourParams>();
   t.level = static_cast<int>(get_int_in(args, "level", 0, 255));
   static const NameEntry<bool> kEdges[] = {{"lower", false}, {"upper", true}};
   t.upper = get_enum_or(args, "edge", kEdges, false);
 }
 
-void parse_tiles(FilterParams &p, const Json &args, const ParseScope &scope) {
+void parse_tiles(FilterParams &p, const Json &args) {
   TilesParams &t = p.args.emplace<TilesParams>();
-  const int count = static_cast<int>(get_int_in(args, "count", 1, 99));
-  t.size = std::max(1, std::min(scope.canvas.w, scope.canvas.h) / count);
+  t.count = static_cast<int>(get_int_in(args, "count", 1, 99));
   t.max_offset = static_cast<double>(get_int_in(args, "max_offset", 1, 99)) / 100.0;
   const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
   t.background = {bg[0], bg[1], bg[2]};
 }
 
-void parse_extrude(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_extrude(FilterParams &p, const Json &args) {
   ExtrudeParams &e = p.args.emplace<ExtrudeParams>();
   const std::string type = get_string_or(args, "type", "blocks");
   const std::string depth = get_string_or(args, "depth_mode", "random");
@@ -358,11 +351,11 @@ void parse_extrude(FilterParams &p, const Json &args, const ParseScope &) {
   e.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
 }
 
-void parse_mosaic(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_mosaic(FilterParams &p, const Json &args) {
   p.args = MosaicParams{static_cast<int>(get_int_in(args, "cell", 2, 200))};
 }
 
-void parse_crystallize(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_crystallize(FilterParams &p, const Json &args) {
   CrystallizeParams &c = p.args.emplace<CrystallizeParams>();
   c.cell = static_cast<int>(get_int_in(args, "cell", 3, 300));
   if (p.kind == FilterKind::Pointillize) {
@@ -371,7 +364,7 @@ void parse_crystallize(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
-void parse_mezzotint(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_mezzotint(FilterParams &p, const Json &args) {
   MezzotintParams &m = p.args.emplace<MezzotintParams>();
   static const char *kTypes[10] = {"fine_dots",    "medium_dots", "grainy_dots",   "coarse_dots",    "short_lines",
                                    "medium_lines", "long_lines",  "short_strokes", "medium_strokes", "long_strokes"};
@@ -384,7 +377,7 @@ void parse_mezzotint(FilterParams &p, const Json &args, const ParseScope &) {
   m.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
 }
 
-void parse_color_halftone(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_color_halftone(FilterParams &p, const Json &args) {
   ColorHalftoneParams &h = p.args.emplace<ColorHalftoneParams>();
   h.radius = static_cast<double>(get_int_in(args, "radius", 4, 127));
   static const char *kKeys[4] = {"channel1", "channel2", "channel3", "channel4"};
@@ -395,7 +388,7 @@ void parse_color_halftone(FilterParams &p, const Json &args, const ParseScope &)
   }
 }
 
-void parse_flame(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_flame(FilterParams &p, const Json &args) {
   FlameParams &f = p.args.emplace<FlameParams>();
   static const NameEntry<FlameStyle> kStyles[] = {{"along", FlameStyle::Along},
                                                  {"multiple", FlameStyle::Multiple},
@@ -420,7 +413,7 @@ void parse_flame(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
-void parse_picture_frame(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_picture_frame(FilterParams &p, const Json &args) {
   FrameParams &f = p.args.emplace<FrameParams>();
   static const NameEntry<FrameStyle> kStyles[] = {
       {"bevel", FrameStyle::Bevel}, {"vine", FrameStyle::Vine}, {"flowers", FrameStyle::Flowers}, {"dots", FrameStyle::Dots}};
@@ -435,7 +428,7 @@ void parse_picture_frame(FilterParams &p, const Json &args, const ParseScope &) 
   f.accent = {a[0], a[1], a[2]};
 }
 
-void parse_tree(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_tree(FilterParams &p, const Json &args) {
   TreeParams &t = p.args.emplace<TreeParams>();
   static const NameEntry<TreeKind> kTrees[] = {{"oak", TreeKind::Oak},     {"maple", TreeKind::Maple},
                                                {"birch", TreeKind::Birch}, {"pine", TreeKind::Pine},
@@ -449,7 +442,7 @@ void parse_tree(FilterParams &p, const Json &args, const ParseScope &) {
   t.thickness = get_number_in(args, "thickness", 25.0, 400.0);
 }
 
-void parse_lighting(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_lighting(FilterParams &p, const Json &args) {
   LightingParams &l = p.args.emplace<LightingParams>();
   static const NameEntry<LightType> kLights[] = {
       {"spot", LightType::Spot}, {"point", LightType::Point}, {"infinite", LightType::Infinite}};
@@ -483,7 +476,7 @@ void parse_lighting(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
-void parse_clouds(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_clouds(FilterParams &p, const Json &args) {
   CloudsParams &c = p.args.emplace<CloudsParams>();
   c.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
   const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");
@@ -492,7 +485,7 @@ void parse_clouds(FilterParams &p, const Json &args, const ParseScope &) {
   c.background = {bg[0], bg[1], bg[2]};
 }
 
-void parse_fibers(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_fibers(FilterParams &p, const Json &args) {
   FibersParams &f = p.args.emplace<FibersParams>();
   f.variance = static_cast<int>(get_int_in(args, "variance", 1, 64));
   f.strength = static_cast<int>(get_int_in(args, "strength", 1, 64));
@@ -503,7 +496,7 @@ void parse_fibers(FilterParams &p, const Json &args, const ParseScope &) {
   f.background = {bg[0], bg[1], bg[2]};
 }
 
-void parse_lens_flare(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_lens_flare(FilterParams &p, const Json &args) {
   LensFlareParams &f = p.args.emplace<LensFlareParams>();
   f.brightness = get_number_in(args, "brightness", 10.0, 300.0) / 100.0;
   static const NameEntry<int> kLenses[] = {{"zoom", 0}, {"prime35", 1}, {"prime105", 2}, {"movie", 3}};
@@ -512,7 +505,7 @@ void parse_lens_flare(FilterParams &p, const Json &args, const ParseScope &) {
   f.y = get_number_in(args, "y", -1.0e5, 1.0e5);
 }
 
-void parse_gallery(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_gallery(FilterParams &p, const Json &args) {
   GalleryParams &g = p.args.emplace<GalleryParams>();
   struct Spec {
     FilterKind kind;
@@ -642,7 +635,7 @@ void parse_gallery(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
-void parse_oil_paint(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_oil_paint(FilterParams &p, const Json &args) {
   OilPaintParams &o = p.args.emplace<OilPaintParams>();
   o.stylization = get_number_in(args, "stylization", 0.1, 10.0);
   o.cleanliness = get_number_in(args, "cleanliness", 0.0, 10.0);
@@ -650,7 +643,7 @@ void parse_oil_paint(FilterParams &p, const Json &args, const ParseScope &) {
   o.angle = has_field(args, "angle") ? get_number_in(args, "angle", -180.0, 180.0) : -60.0;
 }
 
-void parse_hdr_toning(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_hdr_toning(FilterParams &p, const Json &args) {
   HdrToningParams &h = p.args.emplace<HdrToningParams>();
   static const char *kKeys[7] = {"radius", "strength", "gamma", "exposure", "detail", "shadow", "highlight"};
   static double HdrToningParams::*const kFields[7] = {&HdrToningParams::radius,   &HdrToningParams::strength,
@@ -668,11 +661,11 @@ void parse_hdr_toning(FilterParams &p, const Json &args, const ParseScope &) {
   h.saturation = has_field(args, "saturation") ? get_number_in(args, "saturation", -100, 100) : 20.0;
 }
 
-void parse_extreme(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_extreme(FilterParams &p, const Json &args) {
   p.args = RadiusParams{static_cast<double>(get_int_in(args, "radius", 1, 500))};
 }
 
-void parse_camera_raw(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_camera_raw(FilterParams &p, const Json &args) {
   CameraRawParams &r = p.args.emplace<CameraRawParams>();
   static const char *const kNames[11] = {"temperature", "tint",   "exposure", "contrast", "highlights", "shadows",
                                          "whites",      "blacks", "clarity",  "vibrance", "saturation"};
@@ -688,7 +681,7 @@ void parse_camera_raw(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
-void parse_shadows_highlights(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_shadows_highlights(FilterParams &p, const Json &args) {
   ShadowsHighlightsParams &s = p.args.emplace<ShadowsHighlightsParams>();
   s.shadow_amount = get_number_in(args, "shadows_amount", 0.0, 100.0) / 100.0;
   s.shadow_tone = get_number_in(args, "shadows_tone", 0.0, 100.0) / 100.0;
@@ -698,7 +691,7 @@ void parse_shadows_highlights(FilterParams &p, const Json &args, const ParseScop
   s.highlight_radius = get_number_in(args, "highlights_radius", 0.0, 250.0);
 }
 
-void parse_color_lookup(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_color_lookup(FilterParams &p, const Json &args) {
   ColorLookupParams &l = p.args.emplace<ColorLookupParams>();
   l.size = static_cast<int>(get_int_in(args, "size", 2, 65));
   const Json &table = require_field(args, "table");
@@ -733,7 +726,7 @@ void parse_color_lookup(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
-void parse_custom(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_custom(FilterParams &p, const Json &args) {
   CustomParams &c = p.args.emplace<CustomParams>();
   const Json &kernel = require_field(args, "kernel");
   if (!kernel.is_array() || kernel.size() != 25) {
@@ -750,12 +743,12 @@ void parse_custom(FilterParams &p, const Json &args, const ParseScope &) {
   c.offset = static_cast<int>(get_int_in(args, "offset", -9999, 9999));
 }
 
-void parse_hsb_hsl(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_hsb_hsl(FilterParams &p, const Json &args) {
   static const NameEntry<bool> kModes[] = {{"hsb", false}, {"hsl", true}};
   p.args = HsbHslParams{get_enum_or(args, "mode", kModes, false)};
 }
 
-void parse_de_interlace(FilterParams &p, const Json &args, const ParseScope &) {
+void parse_de_interlace(FilterParams &p, const Json &args) {
   DeInterlaceParams &d = p.args.emplace<DeInterlaceParams>();
   const std::string eliminate = get_string_or(args, "eliminate", "odd");
   const std::string create = get_string_or(args, "create", "interpolation");
@@ -888,16 +881,29 @@ const KindParse kKindParse[] = {
 
 }
 
-FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *selection) {
+FilterParams parse_filter_params(const Json &args) {
   FilterParams p;
   p.kind = get_enum(args, "kind", kFilterKindNames);
-  const ParseScope scope{canvas, selection};
   for (const KindParse &entry : kKindParse) {
     if (entry.kind == p.kind) {
-      entry.parse(p, args, scope);
+      entry.parse(p, args);
       return p;
     }
   }
+  return p;
+}
+
+void scope_filter(FilterParams &params, const IRect &canvas, const Mask *selection) {
+  if (DistortParams *d = std::get_if<DistortParams>(&params.args)) {
+    d->box = selection ? intersect(selection->bounds(), canvas) : canvas;
+  } else if (TilesParams *t = std::get_if<TilesParams>(&params.args)) {
+    t->size = std::max(1, std::min(canvas.w, canvas.h) / t->count);
+  }
+}
+
+FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *selection) {
+  FilterParams p = parse_filter_params(args);
+  scope_filter(p, canvas, selection);
   return p;
 }
 

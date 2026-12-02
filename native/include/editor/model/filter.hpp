@@ -370,6 +370,7 @@ struct TilesParams {
   int size = 10;
   double max_offset = 1.0;
   std::array<std::uint8_t, 3> background{255, 255, 255};
+  int count = 1;
 };
 
 struct MosaicParams {
