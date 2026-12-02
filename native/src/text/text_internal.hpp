@@ -4,6 +4,8 @@
 #include FT_FREETYPE_H
 #include <hb.h>
 
+#include "editor/base/c_handle.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -34,14 +36,23 @@ public:
   }
 };
 
+using FtLibrary = CHandle<FT_LibraryRec_, &FT_Done_FreeType>;
+using FtFace = CHandle<FT_FaceRec_, &FT_Done_Face>;
+using HbBlob = CHandle<hb_blob_t, &hb_blob_destroy>;
+using HbFace = CHandle<hb_face_t, &hb_face_destroy>;
+using HbFont = CHandle<hb_font_t, &hb_font_destroy>;
+using HbBuffer = CHandle<hb_buffer_t, &hb_buffer_destroy>;
+
+FtFace open_ft_face(FT_Library lib, const std::string &path, FT_Long index);
+
 std::unique_ptr<FontSource> make_dir_source(const std::string &dir, FT_Library lib);
 std::unique_ptr<FontSource> make_system_source(FT_Library lib);
 
 struct Face {
   FontFile file;
-  FT_Face ft = nullptr;
-  hb_face_t *hb = nullptr;
-  hb_font_t *font = nullptr;
+  FtFace ft;
+  HbFace hb;
+  HbFont font;
   double upem = 1000.0;
   double ascender = 0.8;
   double descender = 0.2;
@@ -55,7 +66,6 @@ struct Face {
 class FaceRegistry {
 public:
   FaceRegistry();
-  ~FaceRegistry();
   FaceRegistry(const FaceRegistry &) = delete;
   FaceRegistry &operator=(const FaceRegistry &) = delete;
 
@@ -63,7 +73,7 @@ public:
   std::size_t for_codepoint(std::size_t primary, char32_t cp, const std::string &family, bool &found);
   bool has_glyph(std::size_t face, char32_t cp) const;
   Face &face(std::size_t id) { return *faces_[id]; }
-  FT_Library library() const { return lib_; }
+  FT_Library library() const { return lib_.get(); }
   void set_dir(const std::string &dir);
   bool postscript(const std::string &name, std::string &family, bool &bold, bool &italic);
   std::string postscript_name(const std::string &family, bool bold, bool italic);
@@ -73,7 +83,7 @@ private:
   std::size_t open(const FontFile &file);
   FontSource &source();
 
-  FT_Library lib_ = nullptr;
+  FtLibrary lib_;
   std::string dir_;
   std::unique_ptr<FontSource> source_;
   std::vector<std::unique_ptr<Face>> faces_;

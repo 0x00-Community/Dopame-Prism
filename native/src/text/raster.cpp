@@ -35,10 +35,10 @@ bool render_glyph(const PlacedGlyph &g, const TextPaint &paint, Bitmap &out) {
   if (!face.ft) {
     return false;
   }
-  if (FT_Set_Char_Size(face.ft, 0, static_cast<FT_F26Dot6>(std::lround(g.size * 64.0)), 72, 72) != 0) {
+  if (FT_Set_Char_Size(face.ft.get(), 0, static_cast<FT_F26Dot6>(std::lround(g.size * 64.0)), 72, 72) != 0) {
     return false;
   }
-  if (FT_Load_Glyph(face.ft, g.glyph, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0) {
+  if (FT_Load_Glyph(face.ft.get(), g.glyph, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0) {
     return false;
   }
   FT_GlyphSlot slot = face.ft->glyph;

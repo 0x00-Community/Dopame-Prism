@@ -162,7 +162,8 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
   if (n == 0) {
     return;
   }
-  hb_buffer_t *buf = hb_buffer_create();
+  const HbBuffer buffer(hb_buffer_create());
+  hb_buffer_t *buf = buffer.get();
   std::size_t seg = 0;
   while (seg < n) {
     std::size_t end = seg + 1;
@@ -183,15 +184,15 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
     const int s64 = static_cast<int>(std::lround(px * 64.0));
     std::vector<Glyph> local;
     std::vector<std::uint32_t> cluster_of;
-    if (face.font) {
-      hb_font_set_scale(face.font, s64, s64);
+    if (hb_font_t *font = face.font.get()) {
+      hb_font_set_scale(font, s64, s64);
       hb_feature_t features[2];
       unsigned nf = 0;
       if (st.tracking != 0.0) {
         hb_feature_from_string("liga=0", -1, &features[nf++]);
         hb_feature_from_string("clig=0", -1, &features[nf++]);
       }
-      hb_shape(face.font, buf, features, nf);
+      hb_shape(font, buf, features, nf);
       unsigned count = 0;
       hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buf, &count);
       hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(buf, &count);
@@ -206,8 +207,8 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
         if (up && !face.vertical_metrics) {
           hb_position_t ox = 0;
           hb_position_t oy = 0;
-          hb_font_get_glyph_v_origin(face.font, gl.id, &ox, &oy);
-          const double half = hb_font_get_glyph_h_advance(face.font, gl.id) / 128.0;
+          hb_font_get_glyph_v_origin(font, gl.id, &ox, &oy);
+          const double half = hb_font_get_glyph_h_advance(font, gl.id) / 128.0;
           gl.dx += ox / 64.0 - half;
           gl.dy += oy / 64.0 - em_ascent(face, px);
           gl.advance = px;
@@ -268,27 +269,25 @@ void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_
     }
     seg = end;
   }
-  hb_buffer_destroy(buf);
 }
 
 bool vert_substitutes(Face &face, char32_t cp, double px) {
   hb_codepoint_t nominal = 0;
-  if (!face.font || !hb_font_get_nominal_glyph(face.font, cp, &nominal)) {
+  hb_font_t *font = face.font.get();
+  if (!font || !hb_font_get_nominal_glyph(font, cp, &nominal)) {
     return false;
   }
   const int s64 = static_cast<int>(std::lround(px * 64.0));
-  hb_font_set_scale(face.font, s64, s64);
-  hb_buffer_t *buf = hb_buffer_create();
+  hb_font_set_scale(font, s64, s64);
+  const HbBuffer buf(hb_buffer_create());
   const std::uint32_t one = static_cast<std::uint32_t>(cp);
-  hb_buffer_add_utf32(buf, &one, 1, 0, 1);
-  hb_buffer_set_direction(buf, HB_DIRECTION_TTB);
-  hb_buffer_guess_segment_properties(buf);
-  hb_shape(face.font, buf, nullptr, 0);
+  hb_buffer_add_utf32(buf.get(), &one, 1, 0, 1);
+  hb_buffer_set_direction(buf.get(), HB_DIRECTION_TTB);
+  hb_buffer_guess_segment_properties(buf.get());
+  hb_shape(font, buf.get(), nullptr, 0);
   unsigned count = 0;
-  hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buf, &count);
-  const bool changed = count >= 1 && info[0].codepoint != nominal;
-  hb_buffer_destroy(buf);
-  return changed;
+  hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buf.get(), &count);
+  return count >= 1 && info[0].codepoint != nominal;
 }
 
 std::vector<std::uint8_t> vertical_flow(const Paragraph &p, std::u32string &cps, const std::vector<std::size_t> &run_of,

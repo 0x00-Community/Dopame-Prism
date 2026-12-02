@@ -324,6 +324,7 @@ enable_testing()
 
 add_executable(editor_tests
   tests/support/test_main.cpp
+  tests/base/test_handles.cpp
   tests/base/test_sha256.cpp
   tests/base/test_color.cpp
   tests/base/test_proof.cpp
