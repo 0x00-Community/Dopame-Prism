@@ -1,4 +1,4 @@
-#include "editor/operators/brush.hpp"
+#include "editor/operators/paint/brush.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/base/scratch.hpp"

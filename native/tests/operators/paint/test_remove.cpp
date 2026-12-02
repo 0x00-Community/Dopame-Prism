@@ -1,7 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/operators/content_aware.hpp"
+#include "editor/operators/paint/content_aware.hpp"
 
 #include <algorithm>
 #include <cmath>

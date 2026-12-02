@@ -8,7 +8,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 
 ## 1. 模块地图
 
-源码按层分目录，每层编成一个静态库，只能依赖它下面的层（§1.1）。公共头文件在 `include/editor/<模块>/`，模块目录与 `src/` 一一对应（`base`、`scheduler`、`host` → `editor_base`；`operators` → `editor_ops`；`assets` → `editor_io`；`document` → `editor_document`；`worker` → `editor_service`），所以 `#include "editor/operators/brush.hpp"` 的路径本身就说明它属于哪一层；唯一没有 `src/` 目录的是 `include/editor/model/`：它只有头文件，放文档数据的结构体、枚举与名字表声明（§1.1）；只给同一目录几个文件共用的辅助函数放在该目录私有的 `*_internal.hpp` 里，与源文件放在一起。测试同样按模块分在 `tests/base/`、`tests/operators/`、`tests/assets/`、`tests/document/`、`tests/service/`，共用的 `harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp` 在 `tests/support/`（测试、e2e 与 bench 都把它加进包含路径）。
+源码按层分目录，每层编成一个静态库，只能依赖它下面的层（§1.1）。公共头文件在 `include/editor/<模块>/`，模块目录与 `src/` 一一对应（`base`、`scheduler`、`host` → `editor_base`；`operators` → `editor_ops`；`assets` → `editor_io`；`document` → `editor_document`；`worker` → `editor_service`），所以 `#include "editor/operators/paint/brush.hpp"` 的路径本身就说明它属于哪一层；唯一没有 `src/` 目录的是 `include/editor/model/`：它只有头文件，放文档数据的结构体、枚举与名字表声明（§1.1）；只给同一目录几个文件共用的辅助函数放在该目录私有的 `*_internal.hpp` 里，与源文件放在一起。测试同样按模块分在 `tests/base/`、`tests/operators/`、`tests/assets/`、`tests/document/`、`tests/service/`，共用的 `harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp` 在 `tests/support/`（测试、e2e 与 bench 都把它加进包含路径）。
 
 ### 1.1 层与库
 
@@ -87,10 +87,10 @@ graph TD
 | `include/editor/operators/composite/blend.hpp`、`src/operators/composite/blend.cpp` | ops | 27 种混合模式（含不可分离的 HSL 与深色 / 浅色）、特殊八种的 Fill、溶解噪声 `dissolve_noise`、§6 合成公式、`dispatch_blend`（运行时模式 → 模板实例）、`v/255` 查表、8 位量化、`clamp01` |
 | `include/editor/operators/composite/composite.hpp`、`src/operators/composite/composite.cpp` | ops | 区域合成（`composite_region`、单瓦片 `composite_tile`）、组的背景栈、调整图层、剪贴（source-atop）、`merge_onto`（向下合并） |
 | `include/editor/operators/composite/raster_ops.hpp`、`src/operators/composite/raster_ops.cpp`、`raster_internal.hpp` | ops | 读写像素、填充（直写 / source-over）、清除、平移、图案平铺 `tile_pattern`、按级别读取 `read_level_rgba`、缩略图；`over_pixel` |
-| `include/editor/operators/brush.hpp`、`src/operators/brush.cpp`、`brush_heal.cpp`、`brush_smudge.cpp`、`brush_internal.hpp` | ops | §5 笔刷流水线（按瓦片分箱、按瓦片并行；画笔 / 橡皮 / 仿制 / 历史记录 / 减淡加深海绵 / 模糊锐化）；修复画笔与污点修复（`brush_heal.cpp`）；涂抹（`brush_smudge.cpp`）；同一套覆盖率写到蒙版（`apply_stroke_mask`） |
-| `include/editor/operators/erase.hpp`、`src/operators/erase.cpp` | ops | 背景橡皮擦、魔术橡皮擦的像素算法（参数结构 `BackgroundEraseParams` / `MagicEraseParams`） |
-| `include/editor/operators/flood.hpp`、`src/operators/flood.cpp` | ops | §5.1 油漆桶与魔棒的区域查找（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
-| `include/editor/operators/gradient.hpp`、`src/operators/gradient.cpp` | ops | §5.2 五种渐变（按瓦片并行、SoA 向量化）；写到蒙版（`apply_gradient_mask`） |
+| `include/editor/operators/paint/brush.hpp`、`src/operators/paint/brush.cpp`、`brush_heal.cpp`、`brush_smudge.cpp`、`brush_internal.hpp` | ops | §5 笔刷流水线（按瓦片分箱、按瓦片并行；画笔 / 橡皮 / 仿制 / 历史记录 / 减淡加深海绵 / 模糊锐化）；修复画笔与污点修复（`brush_heal.cpp`）；涂抹（`brush_smudge.cpp`）；同一套覆盖率写到蒙版（`apply_stroke_mask`） |
+| `include/editor/operators/paint/erase.hpp`、`src/operators/paint/erase.cpp` | ops | 背景橡皮擦、魔术橡皮擦的像素算法（参数结构 `BackgroundEraseParams` / `MagicEraseParams`） |
+| `include/editor/operators/paint/flood.hpp`、`src/operators/paint/flood.cpp` | ops | §5.1 油漆桶与魔棒的区域查找（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
+| `include/editor/operators/paint/gradient.hpp`、`src/operators/paint/gradient.cpp` | ops | §5.2 五种渐变（按瓦片并行、SoA 向量化）；写到蒙版（`apply_gradient_mask`） |
 | `include/editor/operators/resize.hpp`、`src/operators/resize.cpp` | ops | §5.3 画布大小、§5.4 图像大小 |
 | `include/editor/operators/transform.hpp`、`src/operators/transform.cpp` | ops | §5.5 自由变换（仿射与透视，逆映射、预乘采样、按 64×64 目标块并行） |
 | `include/editor/operators/rotate.hpp`、`src/operators/rotate.cpp` | ops | §5.19 图像旋转 / 翻转（无损） |
@@ -103,7 +103,7 @@ graph TD
 | `include/editor/operators/composite/plane.hpp`、`overflow.hpp`、`src/operators/composite/overflow.cpp` | ops | 画布外像素（`OffCanvas`）的平面通用几何：平移、重采样、旋转、变换、收集 / 散开、按蒙版遮罩；只用到算子层的类型，所以和其他算子放在一起 |
 | `include/editor/operators/mask_transform.hpp`、`src/operators/mask_transform.cpp` | ops | 蒙版跟随图层：平移 / 画布（`shift_mask`）、图像大小（`resample_mask`）、仿射与透视变换 |
 | `include/editor/operators/mask_lut.hpp`、`src/operators/mask_lut.cpp` | ops | 蒙版上的填充 / 调整：`(k, n)` 查表 `apply_mask_lut` |
-| `include/editor/operators/move_pixels.hpp`、`src/operators/move_pixels.cpp` | ops | §5.9 `pixels.move` |
+| `include/editor/operators/paint/move_pixels.hpp`、`src/operators/paint/move_pixels.cpp` | ops | §5.9 `pixels.move` |
 | `include/editor/operators/adjust.hpp`、`src/operators/adjust.cpp`、`adjust_auto.cpp` | ops | §5.7 调整（逐通道查表、SoA 浮点行、选区遮罩、共享瓦片分组）、`AdjustMap`（调整图层）；自动色调 / 对比度 / 颜色与色调均化（`adjust_auto.cpp`） |
 | `include/editor/operators/filter.hpp`、`src/operators/filter*.cpp`、`filter_internal.hpp` | ops | §5.11 滤镜：`filter.cpp`（名字表、分发、高斯 / USM / 高反差 / 方框核心）、`filter_blur.cpp`（动感、3×3 / 5×5、中间值、最小 / 最大值）、`filter_stylize.cpp`（浮雕 / 查找边缘、扩散 / 风、等高线、拼贴、马赛克 / 曝光过度、晶格化 / 点状化）、`filter_distort.cpp`（扭曲、位移）、`filter_render.cpp`（添加杂色、云彩、纤维）、`filter_other.cpp`（自定、平均、HSB/HSL）；共用的 `run_pixel_filter` / `run_window_filter` 骨架（§6.30.1） |
 | `include/editor/operators/layer_style.hpp`、`src/operators/effects.cpp` | ops | §5.12 图层样式与派生栅格 `render_effects`、距离变换、类高斯模糊；效果通道表 `kEffectsBelow` / `kEffectsAbove` / `kEffectChannels`（§6.31） |
@@ -1866,7 +1866,7 @@ PackBits 单线程、从堆里解（`editor-bench --packbits <集合> --threads 
 - Linear：先按 IEC 61966-2-1 解码成线性光（`v ≤ 0.04045 ? v/12.92 : ((v+0.055)/1.055)^2.4`），插值后再编码（`v ≤ 0.0031308 ? 12.92 v : 1.055 v^(1/2.4) − 0.055`，先夹到 0..1）。黑→白中点 = 0.7354（188）。
 - Perceptual：线性光再转 Oklab（Björn Ottosson 2020：M1 到 LMS、立方根、M2 到 Lab；逆变换立方、再乘逆矩阵），在 Oklab 上插值，回线性光、编码、夹到 0..1。黑→白中点 = 0.3887（99），红→蓝中点 = (0.5503, 0.3256, 0.6366)。Photoshop 只说 Perceptual 是“按人眼感知”混合、Linear 是“线性光”，没有公开公式；Oklab 是我们的选择，没有拿 Photoshop 画出的像素核对过（这台机器上没有 Photoshop）。文档颜色值一律当 sRGB 处理（工作空间不是 sRGB 时是近似）。
 - 两色渐变（`from` / `to`）选了 Linear / Perceptual 时，Worker 用 `two_color_stops` / `two_alpha_stops` 合成两个色标走查表路径；Classic 仍走原来的 `mix(from, to, t)`，旧 journal 与 PSD 逐字节不变（`interpolation` 缺省 = `classic`，Classic 时快照与 PSD 都不写这个键，perf gate 的摘要不变）。
-- 页面：`model/gradient.ts` 的 `toGradientSpace` / `fromGradientSpace` / `gradientTable` 是同一套公式（同样的常数）；`layerTree.ts` `stopsTable` 对非 Classic 的两色叠加也建表，GPU 走已有的 `grOn = 2 + LUT 基址` 查表路径，WGSL 没有改动（插值只改表的内容）。C++ 金标准测试 `gradient_interpolation_methods_match_reference_values`（`tests/operators/test_fill.cpp`）与页面 `model/gradient.test.ts` 用同一组参考值（由独立的 Python 脚本按上面的公式算出，表第 2048 项，容差 2e-3），另外各自测往返误差 < 2e-4。
+- 页面：`model/gradient.ts` 的 `toGradientSpace` / `fromGradientSpace` / `gradientTable` 是同一套公式（同样的常数）；`layerTree.ts` `stopsTable` 对非 Classic 的两色叠加也建表，GPU 走已有的 `grOn = 2 + LUT 基址` 查表路径，WGSL 没有改动（插值只改表的内容）。C++ 金标准测试 `gradient_interpolation_methods_match_reference_values`（`tests/operators/paint/test_fill.cpp`）与页面 `model/gradient.test.ts` 用同一组参考值（由独立的 Python 脚本按上面的公式算出，表第 2048 项，容差 2e-3），另外各自测往返误差 < 2e-4。
 - PSD：渐变叠加、描边渐变、渐变填充图层的描述符读写 `gradientsInterpolationMethod`（枚举类型 `gradientInterpolationMethodType`，`Perc` / `Lnr ` / `Gcls`；按 ag-psd 的键名写的，没有拿 Photoshop 存的文件核对）；其它值（如 `Smoo`）按 Classic 画并写进导入报告。往返测试 `psd_gradient_interpolation_round_trip`。
 - 代价（Apple M4，10 线程，`editor-bench --loop … --size 3840`，3 s，负载约 4.5，另一个代理在跑）：3840² 两色 Classic 9.7 ms，两色 Perceptual 13.4 ms（查表路径，与多色标路径同价）；5 色标 Classic 14.9 ms，5 色标 Perceptual 16.6 ms（多出的是建表 + 噪声）。逐像素仍是一次 t 计算 + 一次查表，与以前的多色标路径相同。页面建一张 4096 项表：Classic 0.26 ms，Linear 0.67 ms，Perceptual 0.69 ms（Bun 1.4.5，同机），表按内容缓存，每帧不重算。
 

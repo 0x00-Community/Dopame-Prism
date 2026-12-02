@@ -1,8 +1,8 @@
-#include "editor/operators/erase.hpp"
+#include "editor/operators/paint/erase.hpp"
 
-#include "editor/operators/brush.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/paint/brush.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

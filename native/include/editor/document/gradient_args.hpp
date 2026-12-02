@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/document/args.hpp"
-#include "editor/operators/gradient.hpp"
+#include "editor/operators/paint/gradient.hpp"
 
 #include <vector>
 

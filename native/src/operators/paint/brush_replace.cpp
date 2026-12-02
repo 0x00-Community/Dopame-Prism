@@ -1,4 +1,4 @@
-#include "editor/operators/brush.hpp"
+#include "editor/operators/paint/brush.hpp"
 
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

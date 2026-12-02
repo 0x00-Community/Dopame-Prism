@@ -1,4 +1,4 @@
-#include "editor/operators/move_pixels.hpp"
+#include "editor/operators/paint/move_pixels.hpp"
 
 #include "editor/base/scratch.hpp"
 #include "editor/base/tile_grid.hpp"

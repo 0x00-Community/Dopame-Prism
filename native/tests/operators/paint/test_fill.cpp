@@ -3,8 +3,8 @@
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter.hpp"
-#include "editor/operators/flood.hpp"
-#include "editor/operators/gradient.hpp"
+#include "editor/operators/paint/flood.hpp"
+#include "editor/operators/paint/gradient.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

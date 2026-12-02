@@ -3,7 +3,7 @@
 #include "editor/base/geometry.hpp"
 #include "editor/base/tile_store.hpp"
 #include "editor/model/adjust.hpp"
-#include "editor/operators/gradient.hpp"
+#include "editor/operators/paint/gradient.hpp"
 
 #include <array>
 #include <memory>

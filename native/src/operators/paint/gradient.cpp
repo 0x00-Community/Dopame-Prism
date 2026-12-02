@@ -1,4 +1,4 @@
-#include "editor/operators/gradient.hpp"
+#include "editor/operators/paint/gradient.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/base/scratch.hpp"

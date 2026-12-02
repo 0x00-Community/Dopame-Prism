@@ -78,17 +78,17 @@ add_library(editor_ops STATIC
   src/operators/adjust.cpp
   src/operators/adjust_auto.cpp
   src/operators/composite/blend.cpp
-  src/operators/brush.cpp
-  src/operators/brush_heal.cpp
-  src/operators/brush_replace.cpp
-  src/operators/retouch.cpp
+  src/operators/paint/brush.cpp
+  src/operators/paint/brush_heal.cpp
+  src/operators/paint/brush_replace.cpp
+  src/operators/paint/retouch.cpp
   src/operators/match_color.cpp
-  src/operators/brush_smudge.cpp
+  src/operators/paint/brush_smudge.cpp
   src/operators/composite/composite.cpp
-  src/operators/content_aware.cpp
+  src/operators/paint/content_aware.cpp
   src/operators/effects.cpp
   src/operators/effects_update.cpp
-  src/operators/erase.cpp
+  src/operators/paint/erase.cpp
   src/operators/fill_layer.cpp
   src/operators/filter.cpp
   src/operators/filter_blur.cpp
@@ -114,8 +114,8 @@ add_library(editor_ops STATIC
   src/operators/find_photos.cpp
   src/operators/edge_map.cpp
   src/operators/exposure_fusion.cpp
-  src/operators/flood.cpp
-  src/operators/gradient.cpp
+  src/operators/paint/flood.cpp
+  src/operators/paint/gradient.cpp
   src/operators/layer_mask.cpp
   src/operators/liquify.cpp
   src/operators/seam_carve.cpp
@@ -123,7 +123,7 @@ add_library(editor_ops STATIC
   src/operators/mask_lut.cpp
   src/operators/mask_transform.cpp
   src/operators/max_flow.cpp
-  src/operators/move_pixels.cpp
+  src/operators/paint/move_pixels.cpp
   src/operators/composite/overflow.cpp
   src/operators/quick_select.cpp
   src/operators/grabcut.cpp
@@ -143,7 +143,7 @@ target_link_libraries(editor_ops PUBLIC editor_base)
 # The vectorize(enable) hints in these files cover loops that call libm; whether those calls vectorize depends on the
 # target's vector maths library and the clang version (docs/native.md 6.80), so a missed hint is not an error.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  set_source_files_properties(src/operators/composite/composite.cpp src/operators/gradient.cpp PROPERTIES COMPILE_OPTIONS
+  set_source_files_properties(src/operators/composite/composite.cpp src/operators/paint/gradient.cpp PROPERTIES COMPILE_OPTIONS
                               -Wno-pass-failed)
 endif()
 
@@ -367,16 +367,16 @@ add_executable(editor_tests
   tests/color/test_color.cpp
   tests/color/test_proof.cpp
   tests/document/test_deep.cpp
-  tests/operators/test_content_aware.cpp
-  tests/operators/test_remove.cpp
+  tests/operators/paint/test_content_aware.cpp
+  tests/operators/paint/test_remove.cpp
   tests/operators/test_matting.cpp
   tests/document/test_color_service.cpp
   tests/base/test_tiles.cpp
-  tests/operators/test_brush.cpp
+  tests/operators/paint/test_brush.cpp
   tests/operators/composite/test_blend.cpp
   tests/document/test_blend_if.cpp
   tests/operators/composite/test_ops.cpp
-  tests/operators/test_fill.cpp
+  tests/operators/paint/test_fill.cpp
   tests/operators/test_resize.cpp
   tests/operators/test_transform.cpp
   tests/service/test_service.cpp

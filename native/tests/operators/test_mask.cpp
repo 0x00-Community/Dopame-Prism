@@ -1,14 +1,14 @@
 #include "harness.hpp"
 
 #include "editor/operators/adjust.hpp"
-#include "editor/operators/brush.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/gradient.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/mask_lut.hpp"
 #include "editor/operators/mask_transform.hpp"
-#include "editor/operators/move_pixels.hpp"
+#include "editor/operators/paint/brush.hpp"
+#include "editor/operators/paint/gradient.hpp"
+#include "editor/operators/paint/move_pixels.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

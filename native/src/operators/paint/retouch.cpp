@@ -1,4 +1,4 @@
-#include "editor/operators/retouch.hpp"
+#include "editor/operators/paint/retouch.hpp"
 
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

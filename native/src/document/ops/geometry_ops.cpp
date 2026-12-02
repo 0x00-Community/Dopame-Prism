@@ -16,7 +16,7 @@
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/liquify.hpp"
 #include "editor/operators/mask_transform.hpp"
-#include "editor/operators/move_pixels.hpp"
+#include "editor/operators/paint/move_pixels.hpp"
 #include "editor/operators/resize.hpp"
 #include "editor/operators/rotate.hpp"
 #include "editor/operators/seam_carve.hpp"

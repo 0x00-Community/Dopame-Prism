@@ -1,4 +1,4 @@
-#include "editor/operators/flood.hpp"
+#include "editor/operators/paint/flood.hpp"
 #include "editor/operators/selection.hpp"
 
 #include "editor/base/scratch.hpp"

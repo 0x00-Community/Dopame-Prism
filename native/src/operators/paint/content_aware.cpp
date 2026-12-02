@@ -1,4 +1,4 @@
-#include "editor/operators/content_aware.hpp"
+#include "editor/operators/paint/content_aware.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
