@@ -200,7 +200,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | Worker 里的文档、会话的定时器 | `DocumentSession` | `close()`（见 §1.6）；工厂方法首次加载失败时也会 `close()` |
 | 新会话在交给 store 之前的第一批编辑（拉直裁剪的副本、编辑内容的子文档） | `actions/core/view.ts` `adoptWhenReady` | 编辑抛错时 `close()` 会话再抛出，成功后才 `adopt`；`DocumentSession.duplicate` 先等源文档 `idle()` |
 | 跟着文档走的缓存（磁性套索的边缘图、生成图像资源的定时器） | `DocumentSession.own(release)` 登记 | 会话 `close()` 时执行（会话自己的 `Disposer`）；数据组变量按会话对象放在 `WeakMap` 里 |
-| 批处理类命令的临时 Worker 文档（联系表、载入堆栈、数据组、LUT、图层复合、图像处理器） | `actions/tempDoc.ts` `TempDoc` | 只能由 `TempDoc.duplicate`（先等源 `idle()`）或 `TempDoc.openFile`（上传后立即释放上传）得到；`TempDoc.use` 在 `finally` 里 `close()`（幂等） |
+| 批处理类命令的临时 Worker 文档（联系表、载入堆栈、数据组、LUT、图层复合、图像处理器） | `session/tempDoc.ts` `TempDoc` | 只能由 `TempDoc.duplicate`（先等源 `idle()`）或 `TempDoc.openFile`（上传后立即释放上传）得到；`TempDoc.use` 在 `finally` 里 `close()`（幂等） |
 | 写文件的流 | `platform/fileAccess.ts` `writeFile` | 成功时 `close()`，任何错误先 `abort()` 再抛出；资产写盘走 `session/assets.ts` `saveAsset` / `writeAsset` |
 | 解码出来的 `ImageBitmap` | 用它的代码 | Save for Web：被新结果替换或对话框关闭时 `close()`（effect 清理），过时请求的结果到达即 `close()`；替换内容：`finally` 里 `close()` |
 | 已关闭文档在 store 里的状态 | `actions/document/documents.ts` `closeDocument` | 关闭会话，删掉它的参考线；若它是当前文档，再清掉 `transform`、`crop`、`textEdit`、`draft`、`activePath`、`penSubpath`、`pathAnchor` |

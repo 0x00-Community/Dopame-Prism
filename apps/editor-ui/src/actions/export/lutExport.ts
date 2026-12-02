@@ -3,7 +3,7 @@ import { call } from '../../platform/rpc.ts'
 import { store } from '../../state/store.ts'
 import type { Rect } from '../../model/types.ts'
 import { guarded } from '../core/internal.ts'
-import { TempDoc } from '../tempDoc.ts'
+import { TempDoc } from '../../session/tempDoc.ts'
 import { pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
 import { notify } from '../../state/notify.ts'
 
