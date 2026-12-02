@@ -91,8 +91,7 @@ template <typename F> void each(ThreadPool &pool, std::size_t n, std::size_t gra
 void box_rows(const float *src, float *dst, int w, int h, int r, ThreadPool &pool) {
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
     const std::size_t at = y * static_cast<std::size_t>(w);
-    double acc;
-    box_line<BoxZero, BoxScale, double, 1>(src + at, 1, dst + at, 1, w, r, r, &acc);
+    box_line<BoxZero, BoxScale, double, 1>(src + at, 1, dst + at, 1, w, r, r, nullptr);
   });
 }
 

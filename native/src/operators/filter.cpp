@@ -28,8 +28,7 @@ std::vector<Box> box_plan(double sigma) {
 }
 
 void box_row(const float *in, float *out, int n, const Box &b) {
-  float sum[4];
-  box_line<BoxClamp, BoxScale, float, 4>(in, 4, out, 4, n, b.left, b.right, sum);
+  box_line<BoxClamp, BoxScale, float, 4>(in, 4, out, 4, n, b.left, b.right, nullptr);
 }
 
 void box_columns(const float *in, float *out, int width, int rows, const Box &b, ThreadPool &pool) {

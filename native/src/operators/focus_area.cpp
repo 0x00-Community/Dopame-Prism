@@ -16,8 +16,7 @@ void box_rows(std::vector<float> &plane, int w, int h, int r, ThreadPool &pool) 
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
     float *row = plane.data() + y * static_cast<std::size_t>(w);
     std::vector<float> copy(row, row + w);
-    double sum;
-    box_line<BoxClamp, BoxScale, double, 1>(copy.data(), 1, row, 1, w, r, r, &sum);
+    box_line<BoxClamp, BoxScale, double, 1>(copy.data(), 1, row, 1, w, r, r, nullptr);
   });
 }
 
@@ -27,9 +26,8 @@ void box_columns(std::vector<float> &plane, int w, int h, int r, ThreadPool &poo
     for (int y = 0; y < h; ++y) {
       copy[static_cast<std::size_t>(y)] = plane[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x];
     }
-    double sum;
     box_line<BoxClamp, BoxScale, double, 1>(copy.data(), 1, plane.data() + x, static_cast<std::size_t>(w), h, r, r,
-                                            &sum);
+                                            nullptr);
   });
 }
 

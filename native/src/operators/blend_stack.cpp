@@ -18,14 +18,12 @@ void box_blur(std::vector<float> &v, int w, int h, int r, ThreadPool &pool) {
   }
   std::vector<float> tmp(v.size());
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
-    double sum;
     box_line<BoxClamp, BoxDivide, double, 1>(v.data() + y * static_cast<std::size_t>(w), 1,
-                                             tmp.data() + y * static_cast<std::size_t>(w), 1, w, r, r, &sum);
+                                             tmp.data() + y * static_cast<std::size_t>(w), 1, w, r, r, nullptr);
   });
   pool.parallel_for(static_cast<std::size_t>(w), [&](std::size_t x) {
-    double sum;
     box_line<BoxClamp, BoxDivide, double, 1>(tmp.data() + x, static_cast<std::size_t>(w), v.data() + x,
-                                             static_cast<std::size_t>(w), h, r, r, &sum);
+                                             static_cast<std::size_t>(w), h, r, r, nullptr);
   });
 }
 
