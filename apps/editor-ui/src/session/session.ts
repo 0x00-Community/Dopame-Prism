@@ -5,7 +5,7 @@ import type { AssetRef } from './assets.ts'
 import { perf } from '../platform/perf.ts'
 import { call, newId } from '../platform/rpc.ts'
 import type { EditOp } from '../model/ops.ts'
-import { displayProgram, effectId, effectLayers, isAdjustment, isEffectChannel, isGroup, ownsPixels, parseEffectId, QUICK_MASK_LAYER } from '../model/layerTree.ts'
+import { displayProgram, effectId, effectLayers, isAdjustment, isEffectChannel, isGroup, nextActive, ownsPixels, parseEffectId, QUICK_MASK_LAYER } from '../model/layerTree.ts'
 import type { DisplaySpace, ProfilePolicy, ProfileProbe, ProfileReport } from '../model/colorProfile.ts'
 import { type CmykProof, LUT_SIZE, lutFromWire, type ProofLut, type ProofProfile } from '../model/proofLut.ts'
 import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot, type WireColorStop } from '../model/types.ts'
@@ -769,10 +769,11 @@ export class DocumentSession {
     const verify = options.verify && this.display.kind === 'gpu'
     if (verify && local && !newer && !options.localMask) await this.#verify(local, fetched.filter((f) => f.layer === local && f.level === 0))
     if (verify && local && !newer && options.localMask) await this.#verifyMask(local, layerMasks.filter((m) => m.layer === local))
-    const before = new Set(this.snapshot.nodes.map((n) => n.id))
+    const previous = this.snapshot.nodes
+    const before = new Set(previous.map((n) => n.id))
     this.snapshot = receipt.snapshot
     for (const id of before) if (!now.has(id)) this.display.release(id)
-    if (!now.has(this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
+    if (!now.has(this.activeLayerId)) this.activeLayerId = nextActive(previous, now, this.activeLayerId) ?? this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
     if (receipt.affected.created.length > 0) this.activeLayerId = receipt.affected.created[receipt.affected.created.length - 1]!
     const kept = [...this.selectedIds].filter((id) => now.has(id) && receipt.affected.created.length === 0)
     this.selectedIds = new Set([...kept, this.activeLayerId])

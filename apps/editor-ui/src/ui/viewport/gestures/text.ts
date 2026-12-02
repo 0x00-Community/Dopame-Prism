@@ -1,8 +1,16 @@
 import * as actions from '../../../actions/index.ts'
 import { store } from '../../../state/store.ts'
-import { bounds as textBounds } from '../../../paint/text.ts'
+import { bounds as textBounds, knownLayout } from '../../../paint/text.ts'
 import { toDoc, type Gesture } from '../input.ts'
+import { typeLayerAt } from '../../../model/layerTree.ts'
 import type { GestureContext } from './context.ts'
+import type { LayerNode, Rect } from '../../../model/types.ts'
+
+function glyphBox(n: LayerNode): Rect | null {
+  if (!n.text) return null
+  if (n.text.box || knownLayout(n.text) || n.bounds.w <= 0 || n.bounds.h <= 0) return textBounds(n.text)
+  return n.bounds
+}
 
 export function typeTool(ctx: GestureContext, mask = false, vertical = false): Gesture | null {
   const { d, start, canvas } = ctx
@@ -13,7 +21,7 @@ export function typeTool(ctx: GestureContext, mask = false, vertical = false): G
     actions.commitText()
     return null
   }
-  const hit = mask ? undefined : [...d.layers].reverse().find((n) => n.kind === 'text' && n.visible && start.x >= n.bounds.x && start.x <= n.bounds.x + n.bounds.w && start.y >= n.bounds.y && start.y <= n.bounds.y + n.bounds.h)
+  const hit = mask ? null : typeLayerAt(d.layers, start.x, start.y, glyphBox)
   if (hit) {
     actions.editTextLayer(hit.id)
     return null

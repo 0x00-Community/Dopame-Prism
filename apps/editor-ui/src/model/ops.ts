@@ -519,7 +519,7 @@ export interface OpArgs {
   'vector_mask.enable': { readonly enabled: boolean }
   'vector_mask.properties': { readonly density?: number; readonly feather?: number; readonly invert?: boolean }
   'vector_mask.rasterize': Empty
-  'text.create': { readonly name: string; readonly text: TextSpec; readonly rect?: Rect; readonly index?: number; readonly binary_index?: number }
+  'text.create': { readonly name: string; readonly text: TextSpec; readonly rect?: Rect; readonly index?: number; readonly parent?: string; readonly binary_index?: number }
   'text.update': { readonly text: TextSpec; readonly rect?: Rect; readonly binary_index?: number }
 }
 

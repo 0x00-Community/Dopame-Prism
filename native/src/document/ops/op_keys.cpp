@@ -194,7 +194,7 @@ const KeyMap &arg_keys() {
       {"stroke.remove", {"sample_all", "seed", "strokes"}},
       {"stroke.pattern", kStrokeKeys},
       {"stroke.selection", {"channel", "channel_id", "color", "location", "opacity", "width"}},
-      {"text.create", {"binary_index", "index", "name", "rect", "text"}},
+      {"text.create", {"binary_index", "index", "name", "parent", "rect", "text"}},
       {"text.update", {"binary_index", "rect", "text"}},
       {"vector_mask.add", {"from", "path_id", "subpaths"}},
       {"vector_mask.delete", {}},

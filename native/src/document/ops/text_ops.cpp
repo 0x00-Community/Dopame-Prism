@@ -204,7 +204,7 @@ void op_text_create(OpContext &c, const Json &args) {
   layer.id = new_layer_id(c);
   layer.name = get_string_or(args, "name", text["content"].get<std::string>());
   std::size_t index = insert_index(c, args);
-  layer.parent = parent_for_insert(c.state, index);
+  layer.parent = insert_parent(c, args, index);
   layer.raster = text_raster(c, args);
   layer.text = std::move(text);
   c.touched.insert(layer.id);

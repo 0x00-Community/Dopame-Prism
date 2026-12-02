@@ -282,6 +282,22 @@ std::size_t insert_index(OpContext &c, const Json &args) {
   return static_cast<std::size_t>(has_field(args, "index") ? get_int_in(args, "index", 0, n) : n);
 }
 
+std::string insert_parent(OpContext &c, const Json &args, std::size_t index) {
+  if (!has_field(args, "parent") || args["parent"].is_null()) {
+    return parent_for_insert(c.state, index);
+  }
+  const std::string parent = get_string(args, "parent");
+  const int p = find_layer(c.state, parent);
+  if (p < 0 || !c.state.layers[static_cast<std::size_t>(p)].group) {
+    fail(StatusCode::InvalidArgument, "parent " + parent + " is not a layer group");
+  }
+  const std::size_t at = static_cast<std::size_t>(p);
+  if (index < subtree_start(c.state, at) || index > at) {
+    fail(StatusCode::InvalidArgument, "index is not inside group " + parent);
+  }
+  return parent;
+}
+
 void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_t dy) {
   Layer &layer = c.state.layers[idx];
   dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width) - kMaxOffCanvas,

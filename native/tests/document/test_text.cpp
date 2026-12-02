@@ -493,3 +493,40 @@ TEST(text_warped_without_pixels_is_refused) {
   CHECK_EQ(env.commit(snap["document_id"], 0, {op("text.create", "", Json{{"name", "W"}, {"text", t}})}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(text_create_goes_inside_an_empty_group_with_parent) {
+  Fixture f;
+  REQUIRE(f.created.ok());
+  Call g = f.env.commit(f.doc, 1, {op("layer.group", f.bg, Json{{"empty", true}})});
+  REQUIRE(g.ok());
+  std::string group;
+  for (const Json &n : g.result()["snapshot"]["nodes"]) {
+    if (n["kind"] == "group") {
+      group = n["id"];
+    }
+  }
+  REQUIRE(!group.empty());
+  std::size_t at = 0;
+  const Json nodes = g.result()["snapshot"]["nodes"];
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    if (nodes[i]["id"] == group) {
+      at = i;
+    }
+  }
+  Json args = create_args(text_attr("In", 3, 4), rect(2, 1, 4, 3));
+  args["index"] = at;
+  args["parent"] = group;
+  Call c = f.env.commit(f.doc, 2, {op("text.create", "", args)}, Json::object(), f.pixels);
+  REQUIRE(c.ok());
+  const std::string made = c.result()["affected"]["created"][0];
+  const Json *n = node(c.result()["snapshot"], made);
+  REQUIRE(n != nullptr);
+  CHECK_EQ((*n)["parent_id"].get<std::string>(), group);
+  Json outside = create_args(text_attr("Out", 3, 4), rect(2, 1, 4, 3));
+  outside["index"] = 0;
+  outside["parent"] = group;
+  CHECK(!f.env.commit(f.doc, 3, {op("text.create", "", outside)}, Json::object(), f.pixels).ok());
+  Json bad = create_args(text_attr("Bad", 3, 4), rect(2, 1, 4, 3));
+  bad["parent"] = f.text;
+  CHECK(!f.env.commit(f.doc, 3, {op("text.create", "", bad)}, Json::object(), f.pixels).ok());
+}

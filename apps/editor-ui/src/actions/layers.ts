@@ -1,5 +1,5 @@
 import { ADJUST_LABELS, adjustArgs, defaultAdjustment } from '../model/adjustments.ts'
-import { isGroup, NO_LOCKS, ownsPixels } from '../model/layerTree.ts'
+import { arrangeStep, isGroup, NO_LOCKS, ownsPixels } from '../model/layerTree.ts'
 import { hasEffects, type StylePage } from '../model/styles.ts'
 import { store } from '../state/store.ts'
 import { recordStep } from '../state/presets/macroStore.ts'
@@ -197,9 +197,15 @@ export function arrangeLayer(where: 'front' | 'forward' | 'backward' | 'back'): 
   const i = siblings.findIndex((n) => n.id === layer.id)
   const floor = siblings[0] && isBackground(siblings[0]) ? 1 : 0
   const top = siblings.length - 1
-  const index = where === 'front' ? top : where === 'back' ? floor : where === 'forward' ? Math.min(i + 1, top) : Math.max(i - 1, floor)
-  if (index === i) return
   const labels = { front: 'Bring to Front', forward: 'Bring Forward', backward: 'Send Backward', back: 'Send to Back' }
+  if (where === 'forward' || where === 'backward') {
+    const root = doc.layers.filter((n) => n.parent_id === null)
+    const plan = arrangeStep(doc.layers, layer.id, where, root[0] && isBackground(root[0]) ? 1 : 0)
+    if (plan) void guarded(() => doc.commit(labels[where], [op('layer.move', layer.id, { parent: plan.parent, index: plan.index })]))
+    return
+  }
+  const index = where === 'front' ? top : floor
+  if (index === i) return
   void guarded(() => doc.commit(labels[where], [op('layer.move', layer.id, { parent: layer.parent_id, index })]))
 }
 

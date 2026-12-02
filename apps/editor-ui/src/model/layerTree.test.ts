@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { displayProgram, effectId, planDrop, programDepth, treeRows } from './layerTree.ts'
+import { arrangeStep, displayProgram, effectId, insertSlot, nextActive, planDrop, programDepth, treeRows, typeLayerAt } from './layerTree.ts'
 import { BLEND_INDEX, type LayerNode } from './types.ts'
 
 function node(id: string, patch: Partial<LayerNode> = {}): LayerNode {
@@ -119,5 +119,107 @@ describe('programDepth', () => {
   test('counts the deepest begin nesting and ignores unmatched ends', () => {
     assert.equal(programDepth([]), 0)
     assert.equal(programDepth([{ op: 'end' }, { op: 'begin' }, { op: 'begin' }, { op: 'end' }, { op: 'begin' }, { op: 'end' }, { op: 'end' }]), 2)
+  })
+})
+
+describe('nextActive', () => {
+  const before = [node('bg'), node('l1'), node('l2'), node('l3')]
+
+  test('Merge Down leaves the lower layer active, not the top of the stack', () => {
+    assert.equal(nextActive(before, new Set(['bg', 'l1', 'l3']), 'l2'), 'l1')
+  })
+
+  test('a second Merge Down then merges the merged layer with the one below it', () => {
+    const after = [node('bg'), node('l1'), node('l3')]
+    assert.equal(nextActive(after, new Set(['bg', 'l3']), 'l1'), 'bg')
+  })
+
+  test('deleting a group skips its children and picks the layer below the group', () => {
+    const nodes = [node('bg'), node('a', { parent_id: 'G' }), group('G'), node('top')]
+    assert.equal(nextActive(nodes, new Set(['bg', 'top']), 'G'), 'bg')
+  })
+
+  test('falls back upwards when nothing is below, and to null when nothing is left', () => {
+    assert.equal(nextActive(before, new Set(['l2']), 'bg'), 'l2')
+    assert.equal(nextActive(before, new Set(), 'l2'), null)
+    assert.equal(nextActive(before, new Set(['bg']), 'gone'), null)
+  })
+})
+
+describe('insertSlot', () => {
+  const nodes = [node('bg'), node('a', { parent_id: 'G' }), group('G'), group('E'), node('top')]
+
+  test('a new layer goes directly above the active layer, in its parent', () => {
+    assert.deepEqual(insertSlot(nodes, 'bg'), { index: 1 })
+    assert.deepEqual(insertSlot(nodes, 'a'), { index: 2 })
+    assert.deepEqual(insertSlot(nodes, 'top'), { index: 5 })
+  })
+
+  test('with a group active it goes inside the group, at the top of its children', () => {
+    assert.deepEqual(insertSlot(nodes, 'G'), { index: 2, parent: 'G' })
+    assert.deepEqual(insertSlot(nodes, 'E'), { index: 3, parent: 'E' })
+  })
+
+  test('with nothing active it goes on top', () => {
+    assert.deepEqual(insertSlot(nodes, ''), { index: 5 })
+  })
+})
+
+describe('arrangeStep', () => {
+  const nodes = [node('bg'), node('a', { parent_id: 'G' }), node('b', { parent_id: 'G' }), group('G'), node('x'), node('y')]
+
+  test('Send Backward from above a group steps into it as its top child', () => {
+    assert.deepEqual(arrangeStep(nodes, 'x', 'backward', 1), { parent: 'G', index: 2 })
+  })
+
+  test('Send Backward from the bottom child steps out to just below the group', () => {
+    assert.deepEqual(arrangeStep(nodes, 'a', 'backward', 1), { parent: null, index: 1 })
+  })
+
+  test('Bring Forward from the top child steps out to just above the group', () => {
+    assert.deepEqual(arrangeStep(nodes, 'b', 'forward', 1), { parent: null, index: 2 })
+  })
+
+  test('Bring Forward from below a group steps into it as its bottom child', () => {
+    const below = [node('bg'), node('z'), node('a', { parent_id: 'G' }), group('G')]
+    assert.deepEqual(arrangeStep(below, 'z', 'forward', 1), { parent: 'G', index: 0 })
+  })
+
+  test('plain siblings swap one slot; the Background floor and the top stop it', () => {
+    assert.deepEqual(arrangeStep(nodes, 'x', 'forward', 1), { parent: null, index: 3 })
+    assert.deepEqual(arrangeStep(nodes, 'a', 'forward', 1), { parent: 'G', index: 1 })
+    assert.equal(arrangeStep(nodes, 'y', 'forward', 1), null)
+    assert.equal(arrangeStep([node('bg'), node('x')], 'x', 'backward', 1), null)
+  })
+
+  test('an artboard does not step into a group', () => {
+    const boards = [node('k'), group('G'), group('B', { artboard: { rect: { x: 0, y: 0, w: 5, h: 5 }, background: 'white', color: [255, 255, 255] } as LayerNode['artboard'] })]
+    assert.deepEqual(arrangeStep(boards, 'B', 'backward'), { parent: null, index: 1 })
+  })
+})
+
+describe('typeLayerAt', () => {
+  const spec = { content: 't', font: 'Helvetica', size: 10, color: [0, 0, 0], x: 0, y: 0, align: 'left', leading: 12, antialias: true } as unknown as NonNullable<LayerNode['text']>
+  const box = (n: LayerNode) => (n.text ? { x: 0, y: 0, w: n.id === 'big' ? 100 : 10, h: n.id === 'big' ? 100 : 10 } : null)
+
+  test('ignores pixel layers whose bounds cover the point and picks the type layer by its text bounds', () => {
+    const nodes = [node('bg'), node('t', { kind: 'text', text: spec }), node('px', { bounds: { x: 0, y: 0, w: 100, h: 100 } })]
+    assert.equal(typeLayerAt(nodes, 5, 5, box)?.id, 't')
+  })
+
+  test('skips hidden type layers and type layers inside hidden groups', () => {
+    const nodes = [
+      node('t', { kind: 'text', text: spec }),
+      node('h', { kind: 'text', text: spec, visible: false }),
+      node('in', { kind: 'text', text: spec, parent_id: 'G' }),
+      group('G', { visible: false }),
+    ]
+    assert.equal(typeLayerAt(nodes, 5, 5, box)?.id, 't')
+  })
+
+  test('misses outside every text box', () => {
+    const nodes = [node('t', { kind: 'text', text: spec }), node('big', { kind: 'text', text: spec, bounds: { x: 0, y: 0, w: 100, h: 100 } })]
+    assert.equal(typeLayerAt(nodes, 50, 50, box)?.id, 'big')
+    assert.equal(typeLayerAt(nodes, 150, 5, box), null)
   })
 })

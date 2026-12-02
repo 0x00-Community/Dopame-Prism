@@ -258,6 +258,73 @@ export function planDrop(nodes: readonly LayerNode[], dragId: string, target: Tr
   return plan.parent === drag.parent_id && plan.index === was ? null : plan
 }
 
+export function nextActive(before: readonly LayerNode[], present: ReadonlySet<string>, id: string): string | null {
+  const at = before.findIndex((n) => n.id === id)
+  if (at < 0) return null
+  for (let i = at - 1; i >= 0; i--) if (present.has(before[i]!.id)) return before[i]!.id
+  for (let i = at + 1; i < before.length; i++) if (present.has(before[i]!.id)) return before[i]!.id
+  return null
+}
+
+export interface InsertSlot {
+  readonly index: number
+  readonly parent?: string
+}
+
+export function insertSlot(nodes: readonly LayerNode[], activeId: string): InsertSlot {
+  const at = nodes.findIndex((n) => n.id === activeId)
+  const active = nodes[at]
+  if (!active) return { index: nodes.length }
+  if (isGroup(active)) return { index: at, parent: active.id }
+  return { index: at + 1 }
+}
+
+export function arrangeStep(nodes: readonly LayerNode[], id: string, dir: 'forward' | 'backward', floor = 0): DropPlan | null {
+  const layer = nodes.find((n) => n.id === id)
+  if (!layer) return null
+  const siblings = nodes.filter((n) => n.parent_id === layer.parent_id)
+  const i = siblings.findIndex((n) => n.id === id)
+  const low = layer.parent_id === null ? floor : 0
+  const canEnter = !layer.artboard
+  const childCount = (g: string) => nodes.filter((n) => n.parent_id === g).length
+  const leave = (above: boolean): DropPlan | null => {
+    const parent = nodes.find((n) => n.id === layer.parent_id)
+    if (!parent) return null
+    const outer = nodes.filter((n) => n.parent_id === parent.parent_id)
+    const p = outer.findIndex((n) => n.id === parent.id)
+    return { parent: parent.parent_id, index: above ? p + 1 : p }
+  }
+  if (dir === 'forward') {
+    const next = siblings[i + 1]
+    if (!next) return leave(true)
+    return canEnter && isGroup(next) ? { parent: next.id, index: 0 } : { parent: layer.parent_id, index: i + 1 }
+  }
+  if (i <= low) return i === 0 ? leave(false) : null
+  const prev = siblings[i - 1]!
+  return canEnter && isGroup(prev) ? { parent: prev.id, index: childCount(prev.id) } : { parent: layer.parent_id, index: i - 1 }
+}
+
+export function effectivelyVisible(nodes: readonly LayerNode[], id: string): boolean {
+  const index = lookup(nodes)
+  let n = nodes[index.get(id) ?? -1]
+  for (let guard = 0; n && guard <= nodes.length; guard++) {
+    if (!n.visible) return false
+    if (!n.parent_id) return true
+    n = nodes[index.get(n.parent_id) ?? -1]
+  }
+  return true
+}
+
+export function typeLayerAt(nodes: readonly LayerNode[], x: number, y: number, boundsOf: (n: LayerNode) => Rect | null): LayerNode | null {
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i]!
+    if (n.kind !== 'text' || !n.text || !effectivelyVisible(nodes, n.id)) continue
+    const b = boundsOf(n)
+    if (b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return n
+  }
+  return null
+}
+
 function fillOf(n: LayerNode, layerOpacity: number, isBase: boolean): { opacity: number; fill?: number } {
   const fill = n.fill ?? 1
   if (isBase || fill >= 1 || n.blend_mode === 'pass-through' || !FILL_SPECIAL.has(n.blend_mode)) return { opacity: layerOpacity * fill }
