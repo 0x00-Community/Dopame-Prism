@@ -127,15 +127,13 @@ void op_selection_object(OpContext &c, const Json &op, const Json &args) {
 }
 
 SubjectBackend parse_backend(const Json &args) {
-  const std::string name = get_string_or(args, "backend", "classic");
-  if (name == "classic") {
-    return SubjectBackend::Classic;
-  }
-  if (name == "model") {
+  static constexpr NameEntry<SubjectBackend> kBackends[] = {{"classic", SubjectBackend::Classic},
+                                                            {"model", SubjectBackend::Model}};
+  const SubjectBackend backend = name_to_enum(get_string_or(args, "backend", "classic"), kBackends, "backend", true);
+  if (backend == SubjectBackend::Model) {
     fail(StatusCode::Unsupported, "backend \"model\": no segmentation model is installed");
   }
-  fail(StatusCode::InvalidArgument, "backend must be \"classic\" or \"model\"");
-  return SubjectBackend::Classic;
+  return backend;
 }
 
 void op_selection_subject(OpContext &c, const Json &op, const Json &args) {
