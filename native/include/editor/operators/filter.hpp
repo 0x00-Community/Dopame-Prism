@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace editor {
@@ -203,8 +205,96 @@ struct ExtrudeParams {
   bool mask_incomplete = false;
 };
 
+struct RadiusParams {
+  double radius = 1.0;
+};
+
+struct UnsharpMaskParams {
+  double radius = 1.0;
+  double amount = 1.0;
+  int threshold = 0;
+};
+
+struct MotionBlurParams {
+  double angle = 0.0;
+  int distance = 10;
+};
+
+struct SurfaceBlurParams {
+  double radius = 1.0;
+  int threshold = 0;
+};
+
+struct SmartBlurParams {
+  double radius = 3.0;
+  double threshold = 25.0;
+  int quality = 2;
+  int mode = 0;
+};
+
+struct TiltShiftParams {
+  double x = 0.0;
+  double y = 0.0;
+  double angle = 0.0;
+  double focus = 100.0;
+  double transition = 100.0;
+  double blur = 1.0;
+};
+
+struct IrisBlurParams {
+  double x = 0.0;
+  double y = 0.0;
+  double angle = 0.0;
+  double radius_x = 100.0;
+  double radius_y = 100.0;
+  double focus = 100.0;
+  double blur = 1.0;
+};
+
+struct FieldBlurParams {
+  std::vector<std::array<double, 3>> pins;
+  double blur = 0.0;
+};
+
+struct LensBlurParams {
+  double radius = 15.0;
+  double blades = 6.0;
+  double curvature = 0.0;
+  double rotation = 0.0;
+  double brightness = 0.0;
+  double threshold = 255.0;
+  double noise = 0.0;
+  double focal = 0.0;
+  bool invert = false;
+  int depth = 0;
+  std::shared_ptr<const std::vector<std::uint8_t>> depth_map;
+};
+
+struct RadialBlurParams {
+  double amount = 10.0;
+  bool zoom = false;
+  int quality = 1;
+  double center_x = 0.5;
+  double center_y = 0.5;
+};
+
+struct ShapeBlurParams {
+  int radius = 1;
+  std::vector<std::array<int, 3>> runs;
+  int area = 0;
+};
+
+using FilterArgs =
+    std::variant<std::monostate, RadiusParams, UnsharpMaskParams, MotionBlurParams, SurfaceBlurParams, SmartBlurParams,
+                 TiltShiftParams, IrisBlurParams, FieldBlurParams, LensBlurParams, RadialBlurParams, ShapeBlurParams>;
+
 struct FilterParams {
+  FilterParams() = default;
+  FilterParams(FilterKind k, FilterArgs a) : kind(k), args(std::move(a)) {}
+  template <typename T> const T &as() const { return std::get<T>(args); }
+  template <typename T> T &as() { return std::get<T>(args); }
   FilterKind kind = FilterKind::GaussianBlur;
+  FilterArgs args;
   double radius = 1.0;
   double amount = 1.0;
   int threshold = 0;

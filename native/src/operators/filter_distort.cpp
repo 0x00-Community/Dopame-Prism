@@ -119,11 +119,12 @@ IRect apply_radial_blur(Raster &raster, const FilterParams &params, ThreadPool &
     return {};
   }
   const Raster source = raster;
-  const float amount = static_cast<float>(params.radial[0]);
-  const bool zoom = params.radial[1] > 0.5;
-  const int quality = static_cast<int>(params.radial[2]);
-  const float cx = static_cast<float>(params.radial[3]) * static_cast<float>(canvas.w);
-  const float cy = static_cast<float>(params.radial[4]) * static_cast<float>(canvas.h);
+  const RadialBlurParams &radial = params.as<RadialBlurParams>();
+  const float amount = static_cast<float>(radial.amount);
+  const bool zoom = radial.zoom;
+  const int quality = radial.quality;
+  const float cx = static_cast<float>(radial.center_x) * static_cast<float>(canvas.w);
+  const float cy = static_cast<float>(radial.center_y) * static_cast<float>(canvas.h);
   const float span = zoom ? amount * 0.005f : amount * 0.6f * 3.14159265358979323846f / 180.0f;
   const float density = quality == 0 ? 0.25f : quality == 1 ? 0.5f : 1.0f;
   const int cap = quality == 0 ? 24 : quality == 1 ? 64 : 160;

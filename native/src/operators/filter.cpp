@@ -190,10 +190,14 @@ namespace {
 
 IRect apply_separable(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
+  const UnsharpMaskParams *unsharp = std::get_if<UnsharpMaskParams>(&params.args);
+  const double radius = unsharp ? unsharp->radius : params.as<RadiusParams>().radius;
+  const double amount = unsharp ? unsharp->amount : 1.0;
+  const int threshold = unsharp ? unsharp->threshold : 0;
   const bool box_kind = params.kind == FilterKind::BoxBlur;
-  const int box_r = static_cast<int>(std::lround(params.radius));
-  const int r = box_kind ? box_r : blur_taps(params.radius);
-  const std::vector<float> w = blur_weights(params.radius);
+  const int box_r = static_cast<int>(std::lround(radius));
+  const int r = box_kind ? box_r : blur_taps(radius);
+  const std::vector<float> w = blur_weights(radius);
   const bool blur = params.kind == FilterKind::GaussianBlur || box_kind;
   IRect region = intersect(blur ? expand(raster.bounds(), r) : raster.bounds(), canvas);
   if (selection) {
@@ -212,9 +216,9 @@ IRect apply_separable(Raster &raster, const FilterParams &params, ThreadPool &po
     std::vector<std::uint8_t> in(static_cast<std::size_t>(src.w) * static_cast<std::size_t>(src.h) * 4);
     read_pixels(source, src, in.data(), static_cast<std::size_t>(src.w) * 4, pool);
     std::vector<float> h(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(src.h) * 4);
-    const bool boxes = box_kind || params.radius >= kBoxSigma;
+    const bool boxes = box_kind || radius >= kBoxSigma;
     const std::vector<Box> plan = box_kind ? std::vector<Box>{Box{box_r, box_r}}
-                                  : boxes  ? box_plan(params.radius)
+                                  : boxes  ? box_plan(radius)
                                            : std::vector<Box>{};
     pool.parallel_for(static_cast<std::size_t>(src.h), [&](std::size_t sy) {
       const std::uint8_t *row = in.data() + sy * static_cast<std::size_t>(src.w) * 4;
@@ -303,8 +307,8 @@ IRect apply_separable(Raster &raster, const FilterParams &params, ThreadPool &po
             const float b = std::floor(filtered[c] * 255.0f + 0.5f);
             const float d = o - b;
             const float v = params.kind == FilterKind::HighPass ? 128.0f + d
-                            : std::fabs(d) >= static_cast<float>(params.threshold)
-                                ? o + static_cast<float>(params.amount) * d
+                            : std::fabs(d) >= static_cast<float>(threshold)
+                                ? o + static_cast<float>(amount) * d
                                 : o;
             filtered[c] = std::min(255.0f, std::max(0.0f, v)) / 255.0f;
           }

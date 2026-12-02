@@ -72,14 +72,15 @@ IRect apply_lens_blur(Raster &raster, const FilterParams &params, ThreadPool &po
   const Raster source = raster;
   std::vector<std::uint8_t> px(n * 4);
   read_pixels(source, canvas, px.data(), static_cast<std::size_t>(w) * 4, pool);
-  const int max_radius = std::clamp(static_cast<int>(std::lround(params.lens_blur[0])), 0, 100);
-  const int blades = std::clamp(static_cast<int>(params.lens_blur[1]), 3, 8);
-  const float boost = static_cast<float>(params.lens_blur[4]) / 100.0f * 4.0f;
-  const float threshold = static_cast<float>(params.lens_blur[5]) / 255.0f;
-  const float noise = static_cast<float>(params.lens_blur[6]) / 100.0f * 0.25f;
-  const int focal = static_cast<int>(params.lens_blur[7]);
-  const bool invert = params.lens_blur[8] > 0.5;
-  const auto iris = iris_table(max_radius, blades, params.lens_blur[2] / 100.0, params.lens_blur[3]);
+  const LensBlurParams &lens = params.as<LensBlurParams>();
+  const int max_radius = std::clamp(static_cast<int>(std::lround(lens.radius)), 0, 100);
+  const int blades = std::clamp(static_cast<int>(lens.blades), 3, 8);
+  const float boost = static_cast<float>(lens.brightness) / 100.0f * 4.0f;
+  const float threshold = static_cast<float>(lens.threshold) / 255.0f;
+  const float noise = static_cast<float>(lens.noise) / 100.0f * 0.25f;
+  const int focal = static_cast<int>(lens.focal);
+  const bool invert = lens.invert;
+  const auto iris = iris_table(max_radius, blades, lens.curvature / 100.0, lens.rotation);
   const std::size_t row_len = static_cast<std::size_t>(w) + 1;
   std::vector<float> prefix(row_len * static_cast<std::size_t>(h) * 4, 0.0f);
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
@@ -101,8 +102,8 @@ IRect apply_lens_blur(Raster &raster, const FilterParams &params, ThreadPool &po
       }
     }
   });
-  const int source_kind = params.lens_depth;
-  const std::vector<std::uint8_t> *depth = params.depth_map ? params.depth_map.get() : nullptr;
+  const int source_kind = lens.depth;
+  const std::vector<std::uint8_t> *depth = lens.depth_map ? lens.depth_map.get() : nullptr;
   auto radius_at = [&](int x, int y) {
     if (source_kind == 0 || (source_kind == 2 && !depth)) {
       return max_radius;

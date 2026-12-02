@@ -43,12 +43,7 @@ void mix_premultiplied(const float *a, const float *b, float t, float *out) {
 }
 
 IRect sharpen_edges(Raster &raster, ThreadPool &pool, const Mask *selection) {
-  FilterParams usm;
-  usm.kind = FilterKind::UnsharpMask;
-  usm.radius = 1.0;
-  usm.amount = 0.8;
-  usm.threshold = 6;
-  return apply_filter(raster, usm, pool, selection);
+  return apply_filter(raster, FilterParams(FilterKind::UnsharpMask, UnsharpMaskParams{1.0, 0.8, 6}), pool, selection);
 }
 
 IRect de_interlace(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {

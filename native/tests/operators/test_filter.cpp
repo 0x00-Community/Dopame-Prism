@@ -179,8 +179,7 @@ TEST(filter_gaussian_uniform_layer_is_unchanged) {
     px[i + 3] = 255;
   }
   Raster r = raster_of(w, h, px);
-  FilterParams p;
-  p.radius = 7.5;
+  FilterParams p(FilterKind::GaussianBlur, RadiusParams{7.5});
   apply_filter(r, p, fpool());
   CHECK(pixels_of(r) == px);
 }
@@ -199,8 +198,7 @@ TEST(filter_gaussian_matches_naive_2d_reference) {
   }
   for (double radius : {0.6, 1.7, 2.3, 5.0, 12.0}) {
     Raster r = raster_of(w, h, px);
-    FilterParams p;
-    p.radius = radius;
+    FilterParams p(FilterKind::GaussianBlur, RadiusParams{radius});
     apply_filter(r, p, fpool());
     Bytes got = pixels_of(r);
     CHECK(max_diff(got, naive_blur(w, h, px, radius)) <= 1);
@@ -222,8 +220,7 @@ TEST(filter_gaussian_spreads_a_dot_symmetrically) {
   std::uint8_t *c = &px[(static_cast<std::size_t>(20) * w + 20) * 4];
   c[0] = c[1] = c[2] = c[3] = 255;
   Raster r = raster_of(w, h, px);
-  FilterParams p;
-  p.radius = 1.5;
+  FilterParams p(FilterKind::GaussianBlur, RadiusParams{1.5});
   IRect changed = apply_filter(r, p, fpool());
   CHECK(changed.x == 15 && changed.w == 11);
   Bytes out = pixels_of(r);
@@ -237,7 +234,7 @@ TEST(filter_gaussian_spreads_a_dot_symmetrically) {
   }
   CHECK_EQ(int(out[(static_cast<std::size_t>(20) * w + 20) * 4]), 255);
   Raster big = raster_of(w, h, px);
-  p.radius = 4.0;
+  p.as<RadiusParams>().radius = 4.0;
   apply_filter(big, p, fpool());
   Bytes b = pixels_of(big);
   for (int d = 1; d <= 10; ++d) {
@@ -264,8 +261,7 @@ TEST(filter_respects_the_selection) {
   }
   SelectionPtr sel = selection_of(w, h, m);
   Raster r = raster_of(w, h, px);
-  FilterParams p;
-  p.radius = 3.0;
+  FilterParams p(FilterKind::GaussianBlur, RadiusParams{3.0});
   apply_filter(r, p, fpool(), sel.get());
   Bytes out = pixels_of(r);
   int outside = 0;
@@ -306,10 +302,8 @@ TEST(filter_stores_transparent_results_as_zero_and_keeps_unselected_bytes) {
   for (FilterKind kind : {FilterKind::GaussianBlur, FilterKind::UnsharpMask}) {
     for (double radius : {1.5, 6.0}) {
       Raster r = raster_of(w, h, px);
-      FilterParams p;
-      p.kind = kind;
-      p.radius = radius;
-      p.amount = 2.0;
+      const FilterParams p = kind == FilterKind::UnsharpMask ? FilterParams(kind, UnsharpMaskParams{radius, 2.0, 0})
+                                                             : FilterParams(kind, RadiusParams{radius});
       apply_filter(r, p, fpool(), sel.get());
       Bytes out = pixels_of(r);
       int dirty = 0;
@@ -342,10 +336,7 @@ TEST(filter_unsharp_mask_sharpens_edges_and_honours_threshold) {
       p[3] = 255;
     }
   }
-  FilterParams p;
-  p.kind = FilterKind::UnsharpMask;
-  p.radius = 2.0;
-  p.amount = 1.0;
+  FilterParams p(FilterKind::UnsharpMask, UnsharpMaskParams{2.0, 1.0, 0});
   Raster r = raster_of(w, h, px);
   apply_filter(r, p, fpool());
   Bytes out = pixels_of(r);
@@ -354,7 +345,7 @@ TEST(filter_unsharp_mask_sharpens_edges_and_honours_threshold) {
   CHECK_EQ(int(out[(8 * w + 5) * 4]), 80);
   CHECK_EQ(int(out[(8 * w + 60) * 4]), 160);
   CHECK_EQ(int(out[(8 * w + 31) * 4 + 3]), 255);
-  p.threshold = 255;
+  p.as<UnsharpMaskParams>().threshold = 255;
   Raster t = raster_of(w, h, px);
   apply_filter(t, p, fpool());
   CHECK(pixels_of(t) == px);
@@ -451,13 +442,10 @@ TEST(filter_surface_blur_matches_a_brute_force_window_and_keeps_edges) {
     }
   }
   Raster r = raster_of(w, h, img);
-  FilterParams params;
-  params.kind = FilterKind::SurfaceBlur;
-  params.radius = 4;
-  params.threshold = 15;
+  FilterParams params(FilterKind::SurfaceBlur, SurfaceBlurParams{4, 15});
   apply_filter(r, params, fpool());
   const Bytes got = pixels_of(r);
-  const double reach = 2.5 * params.threshold;
+  const double reach = 2.5 * params.as<SurfaceBlurParams>().threshold;
   int mismatches = 0;
   double spread_before = 0;
   double spread_after = 0;
@@ -564,14 +552,7 @@ TEST(filter_tilt_shift_keeps_the_focus_band_and_blurs_outside) {
     }
   }
   Raster r = raster_of(w, h, img);
-  FilterParams params;
-  params.kind = FilterKind::TiltShift;
-  params.flare_x = 32;
-  params.flare_y = 32;
-  params.angle = 0;
-  params.focus = 10;
-  params.transition = 10;
-  params.radius = 6;
+  FilterParams params(FilterKind::TiltShift, TiltShiftParams{32, 32, 0, 10, 10, 6});
   apply_filter(r, params, fpool());
   const Bytes got = pixels_of(r);
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
@@ -595,14 +576,7 @@ TEST(filter_iris_blur_keeps_the_centre_and_blurs_the_corners) {
     }
   }
   Raster r = raster_of(w, h, img);
-  FilterParams params;
-  params.kind = FilterKind::IrisBlur;
-  params.flare_x = 32;
-  params.flare_y = 32;
-  params.radius_x = 20;
-  params.radius_y = 12;
-  params.focus = 0.5;
-  params.radius = 6;
+  FilterParams params(FilterKind::IrisBlur, IrisBlurParams{32, 32, 0, 20, 12, 0.5, 6});
   apply_filter(r, params, fpool());
   const Bytes got = pixels_of(r);
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
@@ -626,10 +600,7 @@ TEST(filter_field_blur_follows_the_pins) {
     }
   }
   Raster r = raster_of(w, h, img);
-  FilterParams params;
-  params.kind = FilterKind::FieldBlur;
-  params.pins = {{{4.5, 16.5, 0.0}}, {{59.5, 16.5, 6.0}}};
-  params.radius = 6.0;
+  FilterParams params(FilterKind::FieldBlur, FieldBlurParams{{{{4.5, 16.5, 0.0}}, {{59.5, 16.5, 6.0}}}, 6.0});
   apply_filter(r, params, fpool());
   const Bytes got = pixels_of(r);
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
@@ -949,9 +920,7 @@ TEST(filter_radial_blur_spins_and_zooms_around_the_center) {
   }
   auto run = [&](const Bytes &src, const char *method, double amount) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = FilterKind::RadialBlur;
-    p.radial = {amount, std::string(method) == "zoom" ? 1.0 : 0.0, 2.0, 0.5, 0.5};
+    FilterParams p(FilterKind::RadialBlur, RadialBlurParams{amount, std::string(method) == "zoom", 2, 0.5, 0.5});
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1047,10 +1016,8 @@ TEST(filter_smart_blur_smooths_inside_and_keeps_edges) {
   }
   auto run = [&](double quality, double mode) {
     Raster r = raster_of(s, s, step);
-    FilterParams p;
-    p.kind = FilterKind::SmartBlur;
-    p.radius = 3.0;
-    p.smart_blur = {25.0, quality, mode};
+    FilterParams p(FilterKind::SmartBlur,
+                   SmartBlurParams{3.0, 25.0, static_cast<int>(quality), static_cast<int>(mode)});
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1744,10 +1711,8 @@ TEST(filter_lens_blur_iris_depth_and_specular) {
   dot[c] = dot[c + 1] = dot[c + 2] = 255;
   auto run = [&](const Bytes &src, std::array<double, 9> lens, int depth) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = FilterKind::LensBlur;
-    p.lens_blur = lens;
-    p.lens_depth = depth;
+    FilterParams p(FilterKind::LensBlur, LensBlurParams{lens[0], lens[1], lens[2], lens[3], lens[4], lens[5], lens[6],
+                                                        lens[7], lens[8] > 0.5, depth, nullptr});
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };

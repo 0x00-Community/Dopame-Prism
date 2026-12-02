@@ -82,11 +82,7 @@ TEST(filter_displace_shifts_by_the_map_and_fills_undefined_areas) {
 
 TEST(filter_shape_blur_averages_over_the_kernel_runs) {
   Raster r = columns_raster(8, 4);
-  FilterParams p;
-  p.kind = FilterKind::ShapeBlur;
-  p.radius = 1;
-  p.kernel_runs = {{1, 0, 2}};
-  p.kernel_area = 3;
+  FilterParams p(FilterKind::ShapeBlur, ShapeBlurParams{1, {{1, 0, 2}}, 3});
   apply_filter(r, p, xpool());
   CHECK_EQ(green(r, 3, 2), 30);
   CHECK_EQ(green(r, 0, 0), 3);
@@ -94,8 +90,8 @@ TEST(filter_shape_blur_averages_over_the_kernel_runs) {
   const Json square = Json::array(
       {{{"closed", true}, {"anchors", {{0, 0, 0, 0, 0, 0}, {5, 0, 5, 0, 5, 0}, {5, 5, 5, 5, 5, 5}, {0, 5, 0, 5, 0, 5}}}}});
   const FilterParams parsed = parse_filter({{"kind", "shape_blur"}, {"radius", 2}, {"shape", square}}, {0, 0, 8, 4}, nullptr);
-  CHECK_EQ(parsed.kernel_area, 25);
-  CHECK_EQ(parsed.kernel_runs.size(), static_cast<std::size_t>(5));
+  CHECK_EQ(parsed.as<ShapeBlurParams>().area, 25);
+  CHECK_EQ(parsed.as<ShapeBlurParams>().runs.size(), static_cast<std::size_t>(5));
   bool refused = false;
   try {
     parse_filter({{"kind", "shape_blur"}, {"radius", 2}, {"shape", Json::array()}}, {0, 0, 8, 4}, nullptr);

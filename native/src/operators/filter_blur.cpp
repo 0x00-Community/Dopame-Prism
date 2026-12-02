@@ -43,7 +43,8 @@ void extreme_line(const float *in, float *out, int n, int step, int r, bool maxi
 namespace filter_internal {
 
 IRect apply_motion(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
-  const std::vector<std::pair<int, int>> offs = motion_offsets(params.angle, params.distance);
+  const MotionBlurParams &motion = params.as<MotionBlurParams>();
+  const std::vector<std::pair<int, int>> offs = motion_offsets(motion.angle, motion.distance);
   int reach = 0;
   for (const auto &o : offs) {
     reach = std::max({reach, std::abs(o.first), std::abs(o.second)});
@@ -374,7 +375,11 @@ IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool,
 
 IRect apply_surface_blur(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
-  const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
+  const bool smart = params.kind == FilterKind::SmartBlur;
+  const SmartBlurParams smart_args = smart ? params.as<SmartBlurParams>() : SmartBlurParams{};
+  const double radius = smart ? smart_args.radius : params.as<SurfaceBlurParams>().radius;
+  const int threshold = smart ? 0 : params.as<SurfaceBlurParams>().threshold;
+  const int r = std::max(1, static_cast<int>(std::lround(radius)));
   IRect region = intersect(expand(raster.bounds(), r), canvas);
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -396,12 +401,11 @@ IRect apply_surface_blur(Raster &raster, const FilterParams &params, ThreadPool 
     const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
     return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
   };
-  const bool smart = params.kind == FilterKind::SmartBlur;
-  const double limit = params.smart_blur[0];
-  const int quality = static_cast<int>(params.smart_blur[1]);
-  const int mode = smart ? static_cast<int>(params.smart_blur[2]) : 0;
+  const double limit = smart_args.threshold;
+  const int quality = smart_args.quality;
+  const int mode = smart ? smart_args.mode : 0;
   const int row_step = smart ? 3 - quality : 1;
-  const double reach = smart ? limit : 2.5 * params.threshold;
+  const double reach = smart ? limit : 2.5 * threshold;
   const int span = std::min(255, static_cast<int>(smart ? std::floor(reach) : std::ceil(reach)));
   std::array<double, 256> weight{};
   for (int d = 0; d <= span; ++d) {

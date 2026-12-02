@@ -1063,10 +1063,9 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
   const bool surface = gallery_surface(params);
   const double soften = gallery_soften(params);
   if (soften > 0.0) {
-    FilterParams blur;
-    blur.kind = surface ? FilterKind::SurfaceBlur : FilterKind::GaussianBlur;
-    blur.radius = surface ? std::max(1.0, std::round(soften)) : soften;
-    blur.threshold = 40;
+    const FilterParams blur = surface
+                                  ? FilterParams(FilterKind::SurfaceBlur, SurfaceBlurParams{std::max(1.0, std::round(soften)), 40})
+                                  : FilterParams(FilterKind::GaussianBlur, RadiusParams{soften});
     apply_filter(smooth, blur, pool, nullptr);
   }
   Gallery g(params, canvas.w, canvas.h, canvas_rgba(smooth, pool));
@@ -1172,10 +1171,7 @@ IRect apply_oil_paint(Raster &raster, const FilterParams &params, ThreadPool &po
   const int h = canvas.h;
   Raster base = raster;
   if (params.oil[1] > 0.0) {
-    FilterParams soft;
-    soft.kind = FilterKind::GaussianBlur;
-    soft.radius = params.oil[1] * 0.3;
-    apply_filter(base, soft, pool, nullptr);
+    apply_filter(base, FilterParams(FilterKind::GaussianBlur, RadiusParams{params.oil[1] * 0.3}), pool, nullptr);
   }
   const std::vector<std::uint8_t> px = canvas_rgba(base, pool);
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);

@@ -10,9 +10,193 @@
 
 namespace editor {
 
-FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *selection) {
-  FilterParams p;
-  p.kind = get_enum(args, "kind", kFilterKindNames);
+namespace {
+
+struct ParseScope {
+  IRect canvas;
+  const Mask *selection;
+};
+
+using KindParser = void (*)(FilterParams &, const Json &, const ParseScope &);
+
+struct KindParse {
+  FilterKind kind;
+  KindParser parse;
+};
+
+void parse_nothing(FilterParams &, const Json &, const ParseScope &) {}
+
+void parse_gaussian(FilterParams &p, const Json &args, const ParseScope &) {
+  p.args = RadiusParams{get_number_in(args, "radius", 0.1, kMaxFilterRadius)};
+}
+
+void parse_unsharp_mask(FilterParams &p, const Json &args, const ParseScope &) {
+  UnsharpMaskParams &u = p.args.emplace<UnsharpMaskParams>();
+  u.radius = get_number_in(args, "radius", 0.1, kMaxFilterRadius);
+  u.amount = get_number_in(args, "amount", 0.0, 5.0);
+  const std::int64_t threshold = get_int_or(args, "threshold", 0);
+  if (threshold < 0 || threshold > 255) {
+    fail(StatusCode::InvalidArgument, "threshold must be between 0 and 255");
+  }
+  u.threshold = static_cast<int>(threshold);
+}
+
+void parse_box_blur(FilterParams &p, const Json &args, const ParseScope &) {
+  p.args = RadiusParams{static_cast<double>(get_int_in(args, "radius", 1, 2000))};
+}
+
+void parse_motion_blur(FilterParams &p, const Json &args, const ParseScope &) {
+  MotionBlurParams &m = p.args.emplace<MotionBlurParams>();
+  m.angle = get_number_in(args, "angle", -360.0, 360.0);
+  m.distance = static_cast<int>(get_int_in(args, "distance", 1, 2000));
+}
+
+void parse_surface_blur(FilterParams &p, const Json &args, const ParseScope &) {
+  SurfaceBlurParams &b = p.args.emplace<SurfaceBlurParams>();
+  b.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
+  b.threshold = static_cast<int>(get_int_in(args, "threshold", 2, 255));
+}
+
+void parse_smart_blur(FilterParams &p, const Json &args, const ParseScope &) {
+  SmartBlurParams &b = p.args.emplace<SmartBlurParams>();
+  b.radius = has_field(args, "radius") ? get_number_in(args, "radius", 0.1, 100.0) : 3.0;
+  b.threshold = has_field(args, "threshold") ? get_number_in(args, "threshold", 0.1, 100.0) : 25.0;
+  const std::string quality = get_string_or(args, "quality", "high");
+  const std::string mode = get_string_or(args, "mode", "normal");
+  if (quality != "low" && quality != "medium" && quality != "high") {
+    fail(StatusCode::InvalidArgument, "quality must be low, medium or high");
+  }
+  if (mode != "normal" && mode != "edge_only" && mode != "overlay_edge") {
+    fail(StatusCode::InvalidArgument, "mode must be normal, edge_only or overlay_edge");
+  }
+  b.quality = quality == "low" ? 0 : quality == "medium" ? 1 : 2;
+  b.mode = mode == "normal" ? 0 : mode == "edge_only" ? 1 : 2;
+}
+
+void parse_tilt_shift(FilterParams &p, const Json &args, const ParseScope &) {
+  TiltShiftParams &t = p.args.emplace<TiltShiftParams>();
+  t.x = get_number_in(args, "x", -1.0e5, 1.0e5);
+  t.y = get_number_in(args, "y", -1.0e5, 1.0e5);
+  t.angle = get_number_in(args, "angle", -360.0, 360.0);
+  t.focus = get_number_in(args, "focus", 0.0, 1.0e5);
+  t.transition = get_number_in(args, "transition", 1.0, 1.0e5);
+  t.blur = get_number_in(args, "blur", 0.0, 500.0);
+}
+
+void parse_iris_blur(FilterParams &p, const Json &args, const ParseScope &) {
+  IrisBlurParams &i = p.args.emplace<IrisBlurParams>();
+  i.x = get_number_in(args, "x", -1.0e5, 1.0e5);
+  i.y = get_number_in(args, "y", -1.0e5, 1.0e5);
+  i.angle = get_number_in(args, "angle", -360.0, 360.0);
+  i.radius_x = get_number_in(args, "rx", 1.0, 1.0e5);
+  i.radius_y = get_number_in(args, "ry", 1.0, 1.0e5);
+  i.focus = get_number_in(args, "focus", 0.0, 0.99);
+  i.blur = get_number_in(args, "blur", 0.0, 500.0);
+}
+
+void parse_field_blur(FilterParams &p, const Json &args, const ParseScope &) {
+  FieldBlurParams &f = p.args.emplace<FieldBlurParams>();
+  const Json &pins = require_field(args, "pins");
+  if (!pins.is_array() || pins.empty() || pins.size() > 64) {
+    fail(StatusCode::InvalidArgument, "pins must be 1..64 entries [x, y, blur]");
+  }
+  for (const Json &pin : pins) {
+    if (!pin.is_array() || pin.size() != 3 || !pin[0].is_number() || !pin[1].is_number() || !pin[2].is_number()) {
+      fail(StatusCode::InvalidArgument, "each pin is [x, y, blur]");
+    }
+    const double b = pin[2].get<double>();
+    if (!(b >= 0.0 && b <= 500.0) || !std::isfinite(pin[0].get<double>()) || !std::isfinite(pin[1].get<double>())) {
+      fail(StatusCode::InvalidArgument, "pin blur must be 0..500 and positions finite");
+    }
+    f.pins.push_back({pin[0].get<double>(), pin[1].get<double>(), b});
+    f.blur = std::max(f.blur, b);
+  }
+}
+
+void parse_lens_blur(FilterParams &p, const Json &args, const ParseScope &) {
+  LensBlurParams &l = p.args.emplace<LensBlurParams>();
+  static const char *kKeys[8] = {"radius", "blades", "curvature", "rotation", "brightness", "threshold", "noise", "focal"};
+  static double LensBlurParams::*const kFields[8] = {
+      &LensBlurParams::radius,     &LensBlurParams::blades,    &LensBlurParams::curvature, &LensBlurParams::rotation,
+      &LensBlurParams::brightness, &LensBlurParams::threshold, &LensBlurParams::noise,     &LensBlurParams::focal};
+  static const double kLo[8] = {0, 3, 0, 0, 0, 0, 0, 0};
+  static const double kHi[8] = {100, 8, 100, 360, 100, 255, 100, 255};
+  for (std::size_t i = 0; i < 8; ++i) {
+    if (has_field(args, kKeys[i])) {
+      l.*kFields[i] = get_number_in(args, kKeys[i], kLo[i], kHi[i]);
+    }
+  }
+  l.invert = get_bool_or(args, "invert", false);
+  const std::string depth = get_string_or(args, "depth", "none");
+  if (depth != "none" && depth != "transparency" && depth != "mask") {
+    fail(StatusCode::InvalidArgument, "depth must be none, transparency or mask");
+  }
+  l.depth = depth == "none" ? 0 : depth == "transparency" ? 1 : 2;
+}
+
+void parse_radial_blur(FilterParams &p, const Json &args, const ParseScope &) {
+  RadialBlurParams &r = p.args.emplace<RadialBlurParams>();
+  r.amount = has_field(args, "amount") ? get_number_in(args, "amount", 1, 100) : 10.0;
+  const std::string method = get_string_or(args, "method", "spin");
+  if (method != "spin" && method != "zoom") {
+    fail(StatusCode::InvalidArgument, "method must be spin or zoom");
+  }
+  r.zoom = method == "zoom";
+  const std::string quality = get_string_or(args, "quality", "good");
+  if (quality != "draft" && quality != "good" && quality != "best") {
+    fail(StatusCode::InvalidArgument, "quality must be draft, good or best");
+  }
+  r.quality = quality == "draft" ? 0 : quality == "good" ? 1 : 2;
+  r.center_x = has_field(args, "center_x") ? get_number_in(args, "center_x", 0, 1) : 0.5;
+  r.center_y = has_field(args, "center_y") ? get_number_in(args, "center_y", 0, 1) : 0.5;
+}
+
+void parse_shape_blur(FilterParams &p, const Json &args, const ParseScope &) {
+  ShapeBlurParams &s = p.args.emplace<ShapeBlurParams>();
+  s.radius = static_cast<int>(get_int_in(args, "radius", 1, 1000));
+  const int d = 2 * s.radius + 1;
+  ThreadPool local(1);
+  const SelectionPtr area = path_area(parse_subpaths(require_field(args, "shape")), true, d, d, local);
+  for (int y = 0; area && y < d; ++y) {
+    int start = -1;
+    for (int x = 0; x <= d; ++x) {
+      const bool in = x < d && area->at(x, y) >= 128;
+      if (in && start < 0) {
+        start = x;
+      } else if (!in && start >= 0) {
+        s.runs.push_back({y, start, x - 1});
+        s.area += x - start;
+        start = -1;
+      }
+    }
+  }
+  if (s.area == 0) {
+    fail(StatusCode::InvalidArgument, "shape covers no pixels at this radius");
+  }
+}
+
+const KindParse kKindParse[] = {
+    {FilterKind::GaussianBlur, parse_gaussian},
+    {FilterKind::HighPass, parse_gaussian},
+    {FilterKind::UnsharpMask, parse_unsharp_mask},
+    {FilterKind::BoxBlur, parse_box_blur},
+    {FilterKind::MotionBlur, parse_motion_blur},
+    {FilterKind::Blur, parse_nothing},
+    {FilterKind::BlurMore, parse_nothing},
+    {FilterKind::Average, parse_nothing},
+    {FilterKind::SurfaceBlur, parse_surface_blur},
+    {FilterKind::SmartBlur, parse_smart_blur},
+    {FilterKind::TiltShift, parse_tilt_shift},
+    {FilterKind::IrisBlur, parse_iris_blur},
+    {FilterKind::FieldBlur, parse_field_blur},
+    {FilterKind::LensBlur, parse_lens_blur},
+    {FilterKind::RadialBlur, parse_radial_blur},
+    {FilterKind::ShapeBlur, parse_shape_blur},
+};
+
+void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
+  const IRect &canvas = scope.canvas;
+  const Mask *selection = scope.selection;
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
   }
@@ -190,38 +374,6 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.mezzotint = static_cast<int>(it - std::begin(kTypes));
     p.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
   }
-  if (p.kind == FilterKind::LensBlur) {
-    static const char *kKeys[8] = {"radius",     "blades",    "curvature", "rotation",
-                                   "brightness", "threshold", "noise",     "focal"};
-    static const double kLo[8] = {0, 3, 0, 0, 0, 0, 0, 0};
-    static const double kHi[8] = {100, 8, 100, 360, 100, 255, 100, 255};
-    for (std::size_t i = 0; i < 8; ++i) {
-      if (has_field(args, kKeys[i])) {
-        p.lens_blur[i] = get_number_in(args, kKeys[i], kLo[i], kHi[i]);
-      }
-    }
-    p.lens_blur[8] = get_bool_or(args, "invert", false) ? 1.0 : 0.0;
-    const std::string depth = get_string_or(args, "depth", "none");
-    if (depth != "none" && depth != "transparency" && depth != "mask") {
-      fail(StatusCode::InvalidArgument, "depth must be none, transparency or mask");
-    }
-    p.lens_depth = depth == "none" ? 0 : depth == "transparency" ? 1 : 2;
-  }
-  if (p.kind == FilterKind::RadialBlur) {
-    p.radial[0] = has_field(args, "amount") ? get_number_in(args, "amount", 1, 100) : 10.0;
-    const std::string method = get_string_or(args, "method", "spin");
-    if (method != "spin" && method != "zoom") {
-      fail(StatusCode::InvalidArgument, "method must be spin or zoom");
-    }
-    p.radial[1] = method == "zoom" ? 1.0 : 0.0;
-    const std::string quality = get_string_or(args, "quality", "good");
-    if (quality != "draft" && quality != "good" && quality != "best") {
-      fail(StatusCode::InvalidArgument, "quality must be draft, good or best");
-    }
-    p.radial[2] = quality == "draft" ? 0.0 : quality == "good" ? 1.0 : 2.0;
-    p.radial[3] = has_field(args, "center_x") ? get_number_in(args, "center_x", 0, 1) : 0.5;
-    p.radial[4] = has_field(args, "center_y") ? get_number_in(args, "center_y", 0, 1) : 0.5;
-  }
   if (p.kind == FilterKind::LensCorrection) {
     static const char *kKeys[6] = {"distortion", "red_cyan", "blue_yellow", "vignette", "midpoint", "scale"};
     static const double kLo[6] = {-100, -100, -100, -100, 0, 50};
@@ -266,41 +418,6 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.raw[static_cast<std::size_t>(i)] = has_field(args, kNames[i]) ? get_number_in(args, kNames[i], lo, hi) : 0.0;
     }
   }
-  if (p.kind == FilterKind::FieldBlur) {
-    const Json &pins = require_field(args, "pins");
-    if (!pins.is_array() || pins.empty() || pins.size() > 64) {
-      fail(StatusCode::InvalidArgument, "pins must be 1..64 entries [x, y, blur]");
-    }
-    p.radius = 0.0;
-    for (const Json &pin : pins) {
-      if (!pin.is_array() || pin.size() != 3 || !pin[0].is_number() || !pin[1].is_number() || !pin[2].is_number()) {
-        fail(StatusCode::InvalidArgument, "each pin is [x, y, blur]");
-      }
-      const double b = pin[2].get<double>();
-      if (!(b >= 0.0 && b <= 500.0) || !std::isfinite(pin[0].get<double>()) || !std::isfinite(pin[1].get<double>())) {
-        fail(StatusCode::InvalidArgument, "pin blur must be 0..500 and positions finite");
-      }
-      p.pins.push_back({pin[0].get<double>(), pin[1].get<double>(), b});
-      p.radius = std::max(p.radius, b);
-    }
-  }
-  if (p.kind == FilterKind::IrisBlur) {
-    p.flare_x = get_number_in(args, "x", -1.0e5, 1.0e5);
-    p.flare_y = get_number_in(args, "y", -1.0e5, 1.0e5);
-    p.angle = get_number_in(args, "angle", -360.0, 360.0);
-    p.radius_x = get_number_in(args, "rx", 1.0, 1.0e5);
-    p.radius_y = get_number_in(args, "ry", 1.0, 1.0e5);
-    p.focus = get_number_in(args, "focus", 0.0, 0.99);
-    p.radius = get_number_in(args, "blur", 0.0, 500.0);
-  }
-  if (p.kind == FilterKind::TiltShift) {
-    p.flare_x = get_number_in(args, "x", -1.0e5, 1.0e5);
-    p.flare_y = get_number_in(args, "y", -1.0e5, 1.0e5);
-    p.angle = get_number_in(args, "angle", -360.0, 360.0);
-    p.focus = get_number_in(args, "focus", 0.0, 1.0e5);
-    p.transition = get_number_in(args, "transition", 1.0, 1.0e5);
-    p.radius = get_number_in(args, "blur", 0.0, 500.0);
-  }
   if (p.kind == FilterKind::LensFlare) {
     p.amount = get_number_in(args, "brightness", 10.0, 300.0) / 100.0;
     static const NameEntry<int> kLenses[] = {{"zoom", 0}, {"prime35", 1}, {"prime105", 2}, {"movie", 3}};
@@ -315,24 +432,6 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.highlight_amount = get_number_in(args, "highlights_amount", 0.0, 100.0) / 100.0;
     p.highlight_tone = get_number_in(args, "highlights_tone", 0.0, 100.0) / 100.0;
     p.highlight_radius = get_number_in(args, "highlights_radius", 0.0, 250.0);
-  }
-  if (p.kind == FilterKind::SmartBlur) {
-    p.radius = has_field(args, "radius") ? get_number_in(args, "radius", 0.1, 100.0) : 3.0;
-    p.smart_blur[0] = has_field(args, "threshold") ? get_number_in(args, "threshold", 0.1, 100.0) : 25.0;
-    const std::string quality = get_string_or(args, "quality", "high");
-    const std::string mode = get_string_or(args, "mode", "normal");
-    if (quality != "low" && quality != "medium" && quality != "high") {
-      fail(StatusCode::InvalidArgument, "quality must be low, medium or high");
-    }
-    if (mode != "normal" && mode != "edge_only" && mode != "overlay_edge") {
-      fail(StatusCode::InvalidArgument, "mode must be normal, edge_only or overlay_edge");
-    }
-    p.smart_blur[1] = quality == "low" ? 0.0 : quality == "medium" ? 1.0 : 2.0;
-    p.smart_blur[2] = mode == "normal" ? 0.0 : mode == "edge_only" ? 1.0 : 2.0;
-  }
-  if (p.kind == FilterKind::SurfaceBlur) {
-    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
-    p.threshold = static_cast<int>(get_int_in(args, "threshold", 2, 255));
   }
   if (p.kind == FilterKind::ColorLookup) {
     p.lut_size = static_cast<int>(get_int_in(args, "size", 2, 65));
@@ -497,29 +596,6 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.wrap = undefined == "wrap";
     get_string(args, "map_id");
   }
-  if (p.kind == FilterKind::ShapeBlur) {
-    const int r = static_cast<int>(get_int_in(args, "radius", 1, 1000));
-    p.radius = r;
-    const int d = 2 * r + 1;
-    ThreadPool local(1);
-    const SelectionPtr area = path_area(parse_subpaths(require_field(args, "shape")), true, d, d, local);
-    for (int y = 0; area && y < d; ++y) {
-      int start = -1;
-      for (int x = 0; x <= d; ++x) {
-        const bool in = x < d && area->at(x, y) >= 128;
-        if (in && start < 0) {
-          start = x;
-        } else if (!in && start >= 0) {
-          p.kernel_runs.push_back({y, start, x - 1});
-          p.kernel_area += x - start;
-          start = -1;
-        }
-      }
-    }
-    if (p.kernel_area == 0) {
-      fail(StatusCode::InvalidArgument, "shape covers no pixels at this radius");
-    }
-  }
   if (p.kind == FilterKind::Extrude) {
     ExtrudeParams &e = p.extrude;
     const std::string type = get_string_or(args, "type", "blocks");
@@ -668,11 +744,6 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   } else if (p.kind == FilterKind::FindEdges) {
   } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 500));
-  } else if (p.kind == FilterKind::MotionBlur) {
-    p.angle = get_number_in(args, "angle", -360.0, 360.0);
-    p.distance = static_cast<int>(get_int_in(args, "distance", 1, 2000));
-  } else if (p.kind == FilterKind::BoxBlur) {
-    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 2000));
   } else if (p.kind == FilterKind::AddNoise) {
     p.amount = get_number(args, "amount");
     if (!(p.amount >= 0.001 && p.amount <= 4.0)) {
@@ -685,14 +756,21 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   } else {
     p.radius = get_number_in(args, "radius", 0.1, kMaxFilterRadius);
   }
-  if (p.kind == FilterKind::UnsharpMask) {
-    p.amount = get_number_in(args, "amount", 0.0, 5.0);
-    std::int64_t threshold = get_int_or(args, "threshold", 0);
-    if (threshold < 0 || threshold > 255) {
-      fail(StatusCode::InvalidArgument, "threshold must be between 0 and 255");
+}
+
+}
+
+FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *selection) {
+  FilterParams p;
+  p.kind = get_enum(args, "kind", kFilterKindNames);
+  const ParseScope scope{canvas, selection};
+  for (const KindParse &entry : kKindParse) {
+    if (entry.kind == p.kind) {
+      entry.parse(p, args, scope);
+      return p;
     }
-    p.threshold = static_cast<int>(threshold);
   }
+  parse_legacy(p, args, scope);
   return p;
 }
 

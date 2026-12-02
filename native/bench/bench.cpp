@@ -1824,21 +1824,15 @@ std::vector<FilterCase> filter_cases() {
   };
   auto none = [](FilterParams &) {};
   std::vector<FilterCase> out;
-  out.push_back({"gaussian_blur r8", make(FilterKind::GaussianBlur, [](FilterParams &p) { p.radius = 8.0; })});
-  out.push_back({"unsharp_mask r3", make(FilterKind::UnsharpMask, [](FilterParams &p) {
-                   p.radius = 3.0;
-                   p.amount = 1.0;
-                 })});
+  out.push_back({"gaussian_blur r8", FilterParams(FilterKind::GaussianBlur, RadiusParams{8.0})});
+  out.push_back({"unsharp_mask r3", FilterParams(FilterKind::UnsharpMask, UnsharpMaskParams{3.0, 1.0, 0})});
   out.push_back({"add_noise", make(FilterKind::AddNoise, [](FilterParams &p) {
                    p.amount = 0.25;
                    p.seed = 7;
                  })});
-  out.push_back({"box_blur r10", make(FilterKind::BoxBlur, [](FilterParams &p) { p.radius = 10.0; })});
-  out.push_back({"motion_blur 30deg d20", make(FilterKind::MotionBlur, [](FilterParams &p) {
-                   p.angle = 30.0;
-                   p.distance = 20;
-                 })});
-  out.push_back({"high_pass r10", make(FilterKind::HighPass, [](FilterParams &p) { p.radius = 10.0; })});
+  out.push_back({"box_blur r10", FilterParams(FilterKind::BoxBlur, RadiusParams{10.0})});
+  out.push_back({"motion_blur 30deg d20", FilterParams(FilterKind::MotionBlur, MotionBlurParams{30.0, 20})});
+  out.push_back({"high_pass r10", FilterParams(FilterKind::HighPass, RadiusParams{10.0})});
   out.push_back({"minimum r3", make(FilterKind::Minimum, [](FilterParams &p) { p.radius = 3.0; })});
   out.push_back({"emboss", make(FilterKind::Emboss, [](FilterParams &p) {
                    p.angle = 135.0;
@@ -1849,15 +1843,15 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"twirl 90deg", make(FilterKind::Twirl, [](FilterParams &p) { p.angle = 90.0; })});
   out.push_back({"clouds", make(FilterKind::Clouds, [](FilterParams &p) { p.seed = 1; })});
   out.push_back({"radial_blur spin 10 good",
-                 make(FilterKind::RadialBlur, [](FilterParams &p) { p.radial = {10.0, 0.0, 1.0, 0.5, 0.5}; })});
+                 FilterParams(FilterKind::RadialBlur, RadialBlurParams{10.0, false, 1, 0.5, 0.5})});
   out.push_back({"radial_blur zoom 60 best",
-                 make(FilterKind::RadialBlur, [](FilterParams &p) { p.radial = {60.0, 1.0, 2.0, 0.3, 0.35}; })});
+                 FilterParams(FilterKind::RadialBlur, RadialBlurParams{60.0, true, 2, 0.3, 0.35})});
   out.push_back({"mosaic 16", make(FilterKind::Mosaic, [](FilterParams &p) { p.distance = 16; })});
   out.push_back({"facet", make(FilterKind::Facet, none)});
   out.push_back({"lens_blur r15 hex",
-                 make(FilterKind::LensBlur, [](FilterParams &p) { p.lens_blur = {15, 6, 0, 0, 30, 200, 0, 0, 0}; })});
+                 FilterParams(FilterKind::LensBlur, LensBlurParams{15, 6, 0, 0, 30, 200, 0, 0, false, 0, nullptr})});
   out.push_back({"lens_blur r100 hex",
-                 make(FilterKind::LensBlur, [](FilterParams &p) { p.lens_blur = {100, 6, 0, 0, 30, 200, 0, 0, 0}; })});
+                 FilterParams(FilterKind::LensBlur, LensBlurParams{100, 6, 0, 0, 30, 200, 0, 0, false, 0, nullptr})});
   out.push_back(
       {"gallery crosshatch 50", make(FilterKind::Crosshatch, [](FilterParams &p) { p.art = {50.0, 20.0, 3.0}; })});
   out.push_back(
@@ -1875,18 +1869,9 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"ocean_ripple 9 9", make(FilterKind::OceanRipple, [](FilterParams &p) { p.art = {9.0, 9.0, 0.0}; })});
   out.push_back(
       {"diffuse_glow 6 10 15", make(FilterKind::DiffuseGlow, [](FilterParams &p) { p.art = {6.0, 10.0, 15.0}; })});
-  out.push_back({"smart_blur r10 t25 high", make(FilterKind::SmartBlur, [](FilterParams &p) {
-                   p.radius = 10.0;
-                   p.smart_blur = {25.0, 2.0, 0.0};
-                 })});
-  out.push_back({"smart_blur r10 t25 low", make(FilterKind::SmartBlur, [](FilterParams &p) {
-                   p.radius = 10.0;
-                   p.smart_blur = {25.0, 0.0, 0.0};
-                 })});
-  out.push_back({"surface_blur r10 t25", make(FilterKind::SurfaceBlur, [](FilterParams &p) {
-                   p.radius = 10.0;
-                   p.threshold = 25;
-                 })});
+  out.push_back({"smart_blur r10 t25 high", FilterParams(FilterKind::SmartBlur, SmartBlurParams{10.0, 25.0, 2, 0})});
+  out.push_back({"smart_blur r10 t25 low", FilterParams(FilterKind::SmartBlur, SmartBlurParams{10.0, 25.0, 0, 0})});
+  out.push_back({"surface_blur r10 t25", FilterParams(FilterKind::SurfaceBlur, SurfaceBlurParams{10.0, 25})});
   out.push_back({"fragment", make(FilterKind::Fragment, none)});
   out.push_back({"mezzotint long strokes", make(FilterKind::Mezzotint, [](FilterParams &p) { p.mezzotint = 9; })});
   out.push_back({"crystallize 20", make(FilterKind::Crystallize, [](FilterParams &p) { p.distance = 20; })});

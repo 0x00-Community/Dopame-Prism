@@ -69,14 +69,15 @@ IRect displace(Raster &raster, const FilterParams &p, ThreadPool &pool, const Ma
   });
 }
 
-IRect shape_blur(Raster &raster, const FilterParams &p, ThreadPool &pool, const Mask *selection) {
+IRect shape_blur(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const ShapeBlurParams &p = params.as<ShapeBlurParams>();
   const IRect region = filter_region(raster, selection);
-  if (region.empty() || p.kernel_runs.empty() || p.kernel_area <= 0) {
+  if (region.empty() || p.runs.empty() || p.area <= 0) {
     return {};
   }
   const Raster source = raster;
   const IRect canvas = raster.canvas();
-  const int r = static_cast<int>(std::lround(p.radius));
+  const int r = p.radius;
   const int y_lo = std::max(0, region.y - r);
   const int y_hi = std::min(canvas.h, region.bottom() + r);
   const int padded = canvas.w + 2 * r + 1;
@@ -99,10 +100,10 @@ IRect shape_blur(Raster &raster, const FilterParams &p, ThreadPool &pool, const 
       std::copy(sum, sum + 4, out + static_cast<std::size_t>(i + 1) * 4);
     }
   });
-  const float area = static_cast<float>(p.kernel_area);
+  const float area = static_cast<float>(p.area);
   return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *, float *filtered) {
     double acc[4] = {0, 0, 0, 0};
-    for (const std::array<int, 3> &run : p.kernel_runs) {
+    for (const std::array<int, 3> &run : p.runs) {
       const int yy = std::clamp(y + run[0] - r, y_lo, y_hi - 1);
       const std::uint32_t *row = prefix.data() + static_cast<std::size_t>(yy - y_lo) * row_len;
       const std::uint32_t *hi = row + static_cast<std::size_t>(x + run[2] + 1) * 4;
