@@ -118,7 +118,7 @@ Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, Profil
 }
 
 Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
-    : pool_(pool), journal_(journal), assets_(assets), readers_(pool) {
+    : pool_(pool), journal_(journal), assets_(assets), readers_(pool), exporters_(pool, assets, typeset_) {
   reserve_journal_ids();
 }
 

@@ -128,7 +128,7 @@ graph TD
 | `src/document/ops/*_ops.cpp` | document | 按功能分的 136 种 op（16 个文件：`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`calc`、`path`、`color`、`smart`、`deep`、`object`），每个文件一个 `add_*_ops(table)`，每个 op 的名字、实现、允许键与二进制槽数写在同一行 `OpSpec` 里（§1.3） |
 | `include/editor/document/kernel.hpp`、`src/document/kernel.cpp` | document | 文档表、ID 分配、建 / 开 / 复制 / 关文档 |
 | `include/editor/document/read_cache.hpp`、`src/document/read_cache.cpp` | document | `ReadCache`：`layer.read` 的画布外像素（按蒙版遮罩、缩放到画布）与灰度蒙版视图的单份缓存，`Kernel` 只持有它 |
-| `src/document/kernel_persist.cpp`、`kernel_history.cpp`、`kernel_export.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
+| `src/document/kernel_persist.cpp`、`kernel_history.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
 | `include/editor/worker/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法表（每个方法带 heavy / side-effecting 标志）、`worker_ms`；`handle` 不抛异常（§6.36） |
 | `src/worker/main.cpp` | worker | 参数、`ReaderThread`（读帧线程 + 有界队列，析构时 join）、请求循环、退出码 |
 | `tests/<模块>/*.cpp`、`tests/support/`（`harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp`） | — | 单元测试 + 端到端测试；`TempDir`（析构时删除目录）与 `WorkerProcess`（管道带 `FD_CLOEXEC`，析构时关管道、杀掉未等待的子进程并 `waitpid`）由测试、e2e 与 bench 共用 |

@@ -43,7 +43,7 @@ Reply export_asset(Kernel &k, const Json &payload) {
     fail(StatusCode::InvalidArgument, "scale cannot be combined with width or height");
   }
   ExportPlan plan;
-  k.plan_export(doc, solo, trim, plan);
+  k.exporters().plan_export(doc, solo, trim, plan);
   const IRect area = plan.area;
   if (area.empty()) {
     return {Json{{"empty", true}, {"width", 0}, {"height", 0}, {"format", name_of(kExportFormats, format)}}, {}};
@@ -67,7 +67,7 @@ Reply export_asset(Kernel &k, const Json &payload) {
   options.embed_profile = get_bool_or(payload, "embed_profile", true);
   options.dither = Parsed<bool>::from([&] { return get_bool_or(payload, "dither", true); });
   options.colors = Parsed<std::int64_t>::from([&] { return get_int_or(payload, "colors", 256); });
-  ExportResult exported = k.export_asset(doc, plan, options);
+  ExportResult exported = k.exporters().export_asset(doc, plan, options);
   Json result = asset_json(exported.info);
   result["width"] = w;
   result["height"] = h;
@@ -83,7 +83,7 @@ Reply export_asset(Kernel &k, const Json &payload) {
 
 Reply export_png(Kernel &k, const Json &payload) {
   Document &doc = k.find_document(get_string(payload, "document_id"));
-  ByteBuffer png = k.export_png(doc);
+  ByteBuffer png = k.exporters().export_png(doc);
   if (png.size() > kMaxBinBytes) {
     fail(StatusCode::OutOfBudget, "encoded PNG exceeds max_bin");
   }

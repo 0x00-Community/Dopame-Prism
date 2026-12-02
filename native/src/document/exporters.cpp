@@ -1,4 +1,4 @@
-#include "editor/document/kernel.hpp"
+#include "editor/document/exporters.hpp"
 
 #include "editor/assets/gif_codec.hpp"
 #include "editor/assets/image_codec.hpp"
@@ -94,10 +94,10 @@ IRect alpha_bounds(const std::vector<CompositeLayer> &layers, int width, int hei
 
 }
 
-ByteBuffer Kernel::export_png(const Document &doc) {
+ByteBuffer Exporters::export_png(const Document &doc) {
   IRect canvas{0, 0, doc.state.width, doc.state.height};
   Blob pixels = make_blob(static_cast<std::size_t>(doc.state.width) * static_cast<std::size_t>(doc.state.height) * 4);
-  composite_region(visible_layers(doc), canvas, pixels.bytes(), static_cast<std::size_t>(doc.state.width) * 4, pool_);
+  composite_region(composite_program(doc.state), canvas, pixels.bytes(), static_cast<std::size_t>(doc.state.width) * 4, pool_);
   ByteBuffer png = encode_png(pixels.bytes(), doc.state.width, doc.state.height,
                               static_cast<std::size_t>(doc.state.width) * 4, &pool_);
   if (png.empty()) {
@@ -106,7 +106,7 @@ ByteBuffer Kernel::export_png(const Document &doc) {
   return png;
 }
 
-void Kernel::plan_export(const Document &doc, const std::string &solo, bool trim, ExportPlan &plan) {
+void Exporters::plan_export(const Document &doc, const std::string &solo, bool trim, ExportPlan &plan) {
   if (!solo.empty()) {
     plan.solo_state = solo_layer(doc.state, solo);
   }
@@ -122,7 +122,7 @@ void Kernel::plan_export(const Document &doc, const std::string &solo, bool trim
                       : canvas;
 }
 
-ExportResult Kernel::export_asset(const Document &doc, const ExportPlan &plan, const ExportOptions &options) {
+ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan, const ExportOptions &options) {
   const ExportFormat format = options.format;
   const std::vector<CompositeLayer> &layers = plan.layers;
   const int ox = plan.area.x;

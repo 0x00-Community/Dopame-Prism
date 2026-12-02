@@ -7,6 +7,7 @@
 #include "editor/base/name_table.hpp"
 #include "editor/base/parsed.hpp"
 #include "editor/document/document.hpp"
+#include "editor/document/exporters.hpp"
 #include "editor/document/readers.hpp"
 #include "editor/document/transaction.hpp"
 #include "editor/operators/raster_ops.hpp"
@@ -49,33 +50,6 @@ struct StagedOpen {
   std::optional<Json> import_report;
   Json profile_report;
   std::string kind;
-};
-
-enum class ExportFormat : std::uint8_t { Png, Jpeg, Gif, Tiff, Bmp, Psd };
-
-struct ExportPlan {
-  DocState solo_state;
-  std::vector<CompositeLayer> layers;
-  IRect area;
-};
-
-struct ExportOptions {
-  ExportFormat format = ExportFormat::Png;
-  int quality = 90;
-  int width = 0;
-  int height = 0;
-  std::optional<Rgba8> matte;
-  std::string name;
-  bool convert_srgb = false;
-  bool embed_profile = true;
-  Parsed<bool> dither;
-  Parsed<std::int64_t> colors;
-};
-
-struct ExportResult {
-  AssetInfo info;
-  std::optional<std::string> profile;
-  std::optional<Json> report;
 };
 
 struct JournalSummary {
@@ -191,9 +165,6 @@ public:
   const Document &adopt(StagedOpen &staged);
   AssetProfile asset_profile(const std::string &asset_id);
   void close_document(const std::string &id);
-  ByteBuffer export_png(const Document &doc);
-  void plan_export(const Document &doc, const std::string &solo, bool trim, ExportPlan &plan);
-  ExportResult export_asset(const Document &doc, const ExportPlan &plan, const ExportOptions &options);
   const Layer &find_layer(const Document &doc, const std::string &layer_id) const;
   std::vector<std::string> validate(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
   CommitJob begin_commit(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
@@ -220,6 +191,7 @@ public:
   AssetStore &assets() { return assets_; }
   TextEngine &typeset() { return typeset_; }
   Readers &readers() { return readers_; }
+  Exporters &exporters() { return exporters_; }
   void set_memory(std::uint64_t physical, std::uint64_t (*footprint)()) {
     physical_ = physical;
     footprint_ = footprint;
@@ -265,8 +237,9 @@ private:
   std::uint64_t (*footprint_)() = process_footprint;
   double compact_ratio_ = 3.0;
   std::uint64_t next_layer_id_ = 0;
-  Readers readers_;
   TextEngine typeset_;
+  Readers readers_;
+  Exporters exporters_;
 };
 
 }
