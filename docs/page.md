@@ -566,3 +566,16 @@ M397 之前只有点文档标签会先结束模态编辑，而且只结束一个
 ### 23.4 界面只经 `actions/index.ts` 调命令
 
 `ui/` 里的文件只从 `actions/index.ts` 引入命令，`tools/check-layers.ts` 的例外表 `BARREL_BYPASS` 从 M397 起是空的。以前有 36 处直接引入具体模块（参考线、动作、恢复、导出、文字样式、工具预设等），现在这些函数和类型都由 `actions/index.ts` 转出；动作面板用的整组函数以命名空间 `macros` 转出。动作播放器 `actions/macros.ts` 反过来要调用几十个命令，它直接从各个模块引入这些命令而不经 `index.ts`，否则 `index.ts`、`batch.ts`、`macros.ts` 会互相引用成环。
+
+### 23.5 要栅格化的图层在对话框打开前就拒绝（`actions/pixelDialogs.ts`）
+
+Match Color、Apply Image、Filter Gallery 和由 Worker 预览的滤镜对话框都改写当前图层的像素。文字图层、形状图层、填充图层没有可改的像素，Worker 收到这些命令时回 `INVALID_ARGUMENT … rasterize the type layer first`。以前对话框照常打开，预览发出后状态栏才显示这条原始错误。现在菜单项调用 `openPixelDialog(dialog)`，它先用 `guardLayer` 检查当前图层，不合格就给出与模糊画廊相同的拒绝提示（例如 “This type layer must be rasterized before using Match Color (Layer > Rasterize Type).”），对话框不打开。Photoshop 也是先拦下，再打开对话框。
+
+| 命令 | 拒绝的图层 | 智能对象 |
+|---|---|---|
+| Match Color、Apply Image | 文字、形状、填充、智能对象 | 拒绝，因为 Worker 只改像素图层 |
+| Filter Gallery 与 22 个 Worker 预览的滤镜对话框 | 文字、形状、填充 | 放行，滤镜成为智能滤镜（`guardLayer` 的 `smartFilters`） |
+
+22 个滤镜对话框是 Camera Raw Filter、Lens Correction、Color Lookup、Shadows/Highlights、HDR Toning、Lens Blur、Radial Blur、Shape Blur、Smart Blur、Displace、Shear、Reduce Noise、Color Halftone、Mezzotint、Lighting Effects、Flame、Picture Frame、Tree、Smart Sharpen、Extrude、Oil Paint 和 De-Interlace，名单在 `pixelDialogs.ts` 的 `FILTERS` 里。Displace 在智能对象上仍由 Worker 拒绝（它还不能作为智能滤镜），这一条没有挪到页面上。编辑图层蒙版时（`maskTarget`）不拒绝，因为改的是蒙版。
+
+Calculations 和 Focus Area 不在名单里。它们读通道或合成图，不改当前图层，在文字图层上也能正常预览和完成；以前在它们的对话框里看到的 Worker 错误，是前一个对话框留在状态栏里的。
