@@ -52,11 +52,11 @@ flowchart TB
 
 图里实线是 `import`，虚线是经接口的调用。
 
-### 1.1 `DocGpu` 和它的部件（里程碑 404、412）
+### 1.1 `DocGpu` 和它的部件（里程碑 404、412、414）
 
-`DocGpu` 自己只保留各部件共用的东西：两个页图集、级别 uniform、槽表、合成纹理与合成区域、选区纹理和图层的变换。它还负责每一帧的顺序（`frame`），并在构造时把各部件接起来。其余状态连同用到它的方法分在几个部件里，`DocGpu` 持有每个部件的一个实例，并把相应的公开方法转发过去。
+`DocGpu` 自己只保留各部件共用的东西：两个页图集、级别 uniform、槽表、合成纹理与合成区域、选区纹理（M414 起由 `SelectionTexture` 持有）和图层的变换。它还负责每一帧的顺序（`frame`），并在构造时把各部件接起来。其余状态连同用到它的方法分在几个部件里，`DocGpu` 持有每个部件的一个实例，并把相应的公开方法转发过去。
 
-部件不直接读 `DocGpu` 的私有字段。每个部件在构造时拿到一个由闭包组成的宿主接口（`ResidencyHost`、`CompositeHost`、`AdjustHost`、`DisplayHost`、`StrokeHost`、`PrefixHost`、`VerifyHost`），通过它读图集、选区和合成区域，调用合成 pass，提交命令编码器，并把用完的缓冲交给 `DocGpu` 回收。`PageStreamer` 由 `Residency` 持有，它的宿主 `PageHost` 也由 `Residency` 提供。部件之间不互相持有。例如笔迹要让合成失效时调用宿主的 `markLayer`，由 `DocGpu` 转给 `PrefixPass`；`PrefixPass`、`Verifier`、`StrokePipeline` 要合成时调用宿主的 `compositePass`，由 `DocGpu` 转给 `CompositeProgram`。
+部件不直接读 `DocGpu` 的私有字段。每个部件在构造时拿到一个由闭包组成的宿主接口（`ResidencyHost`、`CompositeHost`、`AdjustHost`、`DisplayHost`、`StrokeHost`、`PrefixHost`、`VerifyHost`），通过它读图集、选区和合成区域，调用合成 pass，提交命令编码器，并把用完的缓冲交给 `DocGpu` 回收。M414 起构造函数先建一个共用的宿主对象，放进几个部件都要的成员（图集、槽、图层顺序、合成区域、选区、合成 pass、提交与回收等），再把它展开进每个部件的宿主接口，只另写这个部件独有的成员。同名成员在各部件里本来就是同一个闭包，所以部件拿到的行为不变。`PageStreamer` 由 `Residency` 持有，它的宿主 `PageHost` 也由 `Residency` 提供。部件之间不互相持有。例如笔迹要让合成失效时调用宿主的 `markLayer`，由 `DocGpu` 转给 `PrefixPass`；`PrefixPass`、`Verifier`、`StrokePipeline` 要合成时调用宿主的 `compositePass`，由 `DocGpu` 转给 `CompositeProgram`。
 
 下图是 `render/gpu/` 里文件之间的 `import` 关系。“部件”到“共用基础”的箭头表示部件各自引用其中几个模块。
 
@@ -76,6 +76,7 @@ flowchart TB
     verify["Verifier<br/>verify.ts"]
     timer["PassTimer<br/>timers.ts"]
     filter["FilterPass<br/>filter.ts"]
+    selection["SelectionTexture<br/>selection.ts"]
   end
   subgraph helpers["部件的辅助模块"]
     streamer["PageStreamer<br/>pageStreamer.ts"]
@@ -112,7 +113,8 @@ flowchart TB
 
 | 部件 | 文件 | 持有的状态 | 负责 | 行数 |
 |---|---|---|---|---:|
-| `DocGpu` | `engine.ts` | 页图集、级别 uniform、槽、合成纹理与区域、选区、图层变换、浮动移动、调整预览 | 实现 `DisplayBackend`，安排每帧的顺序，接起各部件 | 664 |
+| `DocGpu` | `engine.ts` | 页图集、级别 uniform、槽、合成纹理与区域、图层变换、浮动移动、调整预览 | 实现 `DisplayBackend`，安排每帧的顺序，接起各部件 | 580 |
+| `SelectionTexture` | `selection.ts` | 选区纹理、裁到画布内的选区边界 | `setSelection`，给各部件读选区纹理、边界与矩形，算 `memoryBytes` 里的选区字节 | 56 |
 | `Residency` | `residency.ts` | 帧号、`PageStreamer` | 每帧按可见区域请求缺页，`residentRects`，页上传，降采样 | 255 |
 | `CompositeProgram` | `compositeProgram.ts` | meta 缓冲 | 写每层的 meta，编码 `COMPOSITE` 与 `COMPOSITE_PREFIX` | 216 |
 | `AdjustLut` | `adjustLut.ts` | 调整 LUT 缓冲、各图层 LUT 的偏移 | 写调整预览与调整图层的 LUT，调整的本地 bake | 135 |
@@ -129,7 +131,7 @@ flowchart TB
 
 `StrokeBuffer` 由 `StrokePipeline` 持有，`PageStreamer` 由 `Residency` 持有，`DisplayTimer` 由 `DisplayPass` 持有，它们都不由 `DocGpu` 直接持有。`bakeStroke` 是函数，不是类，`StrokePipeline` 在笔画结束时调用它。`DocGpu.destroy()` 只在第一次调用时释放资源，它依次调用各部件的 `destroy()`。
 
-拆分前 `DocGpu` 是一个 2 154 行的类。里程碑 404 拆出笔迹、前缀缓存、颜色、自检和计时，降到 1 053 行；里程碑 412 再拆出驻留、合成 pass、调整 LUT 和显示 pass，降到 664 行。两次拆分都只搬移代码，不改每帧的 GPU 命令，核对方法见 [milestones.md](milestones.md) 的里程碑 404 和 412。
+拆分前 `DocGpu` 是一个 2 154 行的类。里程碑 404 拆出笔迹、前缀缓存、颜色、自检和计时，降到 1 053 行；里程碑 412 再拆出驻留、合成 pass、调整 LUT 和显示 pass，降到 664 行；里程碑 414 拆出选区纹理，并让各部件共用一个宿主对象，降到 580 行。三次拆分都只搬移代码，不改每帧的 GPU 命令，核对方法见 [milestones.md](milestones.md) 的里程碑 404、412 和 414。
 
 ### 1.2 每一帧的顺序
 

@@ -184,7 +184,7 @@ flowchart TB
 
 ### 2.3 会话（`session/`）
 
-一个 `DocumentSession` 对应 Worker 里的一个文档，再加上一个显示后端。它把命令交来的 op 排成串行的提交队列，收到回执后更新快照和显示。会话由一个主类和五个部件组成，部件各自持有自己的状态，主类把公开方法转给它们。
+一个 `DocumentSession` 对应 Worker 里的一个文档，再加上一个显示后端。它把命令交来的 op 排成串行的提交队列，收到回执后更新快照和显示。会话由一个主类和九个部件组成，部件各自持有自己的状态，主类把公开方法转给它们。
 
 ```mermaid
 flowchart TB
@@ -544,7 +544,7 @@ Worker 退出时，Backend 让所有在途请求以 “worker exited” 失败�
 
 功能上与 Photoshop 的差距按命令记在 [commands.md](commands.md) 每一行的第三列里，这里只列结构上的问题。
 
-页面还有十个文件超过 600 行，它们记在 `tools/check-rules.ts` 的 `LONG_FILES` 里，上限只许降低。最大的是 CPU 显示的 `render/cpu/display.ts`（1 008 行）、调整控件 `ui/widgets/adjustControls.tsx`（994 行）和通用控件 `ui/widgets/widgets.tsx`（933 行）；GPU 显示的 `render/gpu/engine.ts` 在 M412 之后是 664 行。`session/session.ts` 拆出五个部件以后仍有 778 行，提交队列和显示程序还在主类里。
+页面还有八个文件超过 600 行，它们记在 `tools/check-rules.ts` 的 `LONG_FILES` 里，上限只许降低。最大的是 CPU 显示的 `render/cpu/display.ts`（1 008 行）、调整控件 `ui/widgets/adjustControls.tsx`（994 行）和通用控件 `ui/widgets/widgets.tsx`（933 行）。GPU 显示的 `render/gpu/engine.ts`（580 行）和会话的 `session/session.ts`（579 行）在 M414 拆分后已不在表里。
 
 op 表在页面和 Worker 各有一份。`check-ops` 只对照 op 名，参数的形状要靠 `model/ops.ts` 里的类型和 [protocol.md](protocol.md) §4 人工保持一致。
 

@@ -310,7 +310,7 @@ flowchart TB
 
 ### 0.5 会话（`session/`）
 
-`DocumentSession` 是一个打开的文档：它持有 Worker 里那份文档的快照、一个显示后端和提交队列。M403 起它由五个部件组成，各部件的职责见 §1 开头的表。下图是 `session/` 里的引用关系。
+`DocumentSession` 是一个打开的文档：它持有 Worker 里那份文档的快照、一个显示后端和提交队列。M403 拆出五个部件，M414 又拆出四个，各部件的职责见 §1 开头的表。下图是 `session/` 里的引用关系。
 
 ```mermaid
 flowchart LR
@@ -319,10 +319,14 @@ flowchart LR
     session["session.ts<br/>DocumentSession"]
     subgraph parts["部件"]
       direction TB
+      queue["queue.ts"]
+      preview["preview.ts"]
+      program["displayProgram.ts"]
       receipt["receipt.ts"]
       history["history.ts"]
       thumbs["thumbs.ts"]
       channels["channels.ts"]
+      reads["reads.ts"]
       verify["verify.ts"]
     end
     util["sessionUtil.ts"]
@@ -335,11 +339,12 @@ flowchart LR
   actions --> temp
   actions --> assets
   session --> parts
+  queue --> tx
   receipt --> verify
   receipt --> util
   thumbs --> util
+  program --> util
   session --> util
-  session --> tx
   temp --> tx
   temp --> assets
   session --> rpc
@@ -347,11 +352,11 @@ flowchart LR
   assets --> rpc
 ```
 
-部件和会话之间还有几条只引用类型的边没有画出：`receipt.ts` 引用 `DocumentSession` 和 `SessionThumbs` 的类型，`tempDoc.ts` 和 `magnetic.ts` 引用 `DocumentSession` 的类型。
+部件和会话之间还有几条只引用类型的边没有画出：`receipt.ts`、`queue.ts` 和 `preview.ts` 引用 `CommitOptions` 等会话的类型，`receipt.ts` 还引用 `SessionThumbs`，`queue.ts` 引用 `ReceiptApplier`，`preview.ts` 引用 `CommitQueue`，`displayProgram.ts` 引用 `ChannelView`；`tempDoc.ts` 和 `magnetic.ts` 引用 `DocumentSession` 的类型。
 
 | 文件 | 负责 | 谁用 |
 |---|---|---|
-| `session/session.ts` | `DocumentSession` 与它的五个部件（§1） | 命令与界面 |
+| `session/session.ts` | `DocumentSession` 与它的九个部件（§1） | 命令与界面 |
 | `session/transaction.ts` | 拼出事务的请求体，生成事务 id | 会话与临时文档 |
 | `session/tempDoc.ts` | 没有视图的临时文档，用完即关（§7） | 批处理与合成类命令 |
 | `session/assets.ts` | 上传与下载资产 | 打开、置入、导出 |
@@ -414,11 +419,15 @@ flowchart TB
 
 一个会话对应 Worker 里的一个文档，加上一个显示后端（`DisplayBackend`，由启动时注入的 `DisplayFactory` 创建，见第 7 节）。
 
-M403 起 `DocumentSession` 由五个部件组成。每个部件是一个类或一组函数，私有字段跟着用到它们的方法一起搬了过去。`DocumentSession` 持有部件的实例，公开方法和字段原样保留，只是转给部件，所以调用点没有改。部件通过构造时传入的会话本身读写快照、显示后端和当前图层，会话的私有方法（`#pushLayers`、`#readPixels`、`#readTiles`、新建显示后端）以闭包的形式交给回执部件。
+`DocumentSession` 由九个部件组成：M403 拆出回执、历史、缩略图、通道视图和校验，M414 又拆出提交队列、预览、显示程序和读取。每个部件是一个类或一组函数，私有字段跟着用到它们的方法一起搬了过去。`DocumentSession` 持有部件的实例，公开方法和字段原样保留，只是转给部件，所以调用点没有改。部件通过构造时传入的会话本身读写快照、显示后端和当前图层。会话的私有方法以闭包的形式交给部件：`#readPixels` 交给回执和显示程序，`#readTiles`、新建显示后端交给回执，`#ensureOpen` 交给提交队列和预览。显示程序的 `push`（原来的 `#pushLayers`）和 `invalidateEffects` 也以闭包交给回执。
 
 | 文件 | 部件 | 负责什么 | 行数 |
 |---|---|---|---:|
-| `session/session.ts` | `DocumentSession` | 工厂方法、提交队列、预览、取消、显示程序 `#pushLayers`、移动残影、蒙版视图、多选、读取与导出、关闭 | 778 |
+| `session/session.ts` | `DocumentSession` | 工厂方法、显示后端与页面加载器、伪图层 id 的读取分派 `#readPixels`、多选、换显示后端、小的读取、关闭 | 579 |
+| `session/queue.ts` | `CommitQueue` | 提交队列 `#queue`、`commit`、撤销与重做、`idle`、可取消的在途事务与 `cancelRunning`、`amend` 用的上一次提交 | 99 |
+| `session/preview.ts` | `SessionPreview` | 对话框预览的事务与签名，`commitPreview`、`dropPreview`、`keepPreview` | 58 |
+| `session/displayProgram.ts` | `SessionProgram` | 显示程序 `push`（原 `#pushLayers`）、移动残影、效果伪图层集合、调整预览 `#adjusting`、蒙版视图的开关 | 131 |
+| `session/reads.ts` | 四个函数 | 取点下的图层 `layersAt`、校样 LUT、区域取色 `sampleArea`、导出 | 78 |
 | `session/history.ts` | `SessionHistory` | 历史列表与游标、`historyView`、历史画笔的源与伪图层、存盘点（`modified`、`markSaved`）、历史快照 | 115 |
 | `session/thumbs.ts` | `SessionThumbs` | 图层、蒙版、通道与颜色缩略图，两个防抖定时器，关闭时停掉它们 | 114 |
 | `session/channels.ts` | `ChannelView` | 当前通道、单通道显示、快速蒙版，以及灰度、双色调、通道视图和快速蒙版在显示程序末尾追加的伪图层 | 110 |
@@ -427,10 +436,10 @@ M403 起 `DocumentSession` 由五个部件组成。每个部件是一个类或�
 
 ### 1.1 提交队列
 
-- `commit`、`undo`、`redo` 都串在同一个 `#queue` 上，严格按调用顺序执行；前一个失败不影响后一个（`then(run, run)`），队列本身吞掉错误，调用者拿到的 promise 仍然会 reject。
+- `commit`、`undo`、`redo` 都串在 `CommitQueue`（`session/queue.ts`）的同一个 `#queue` 上，严格按调用顺序执行；前一个失败不影响后一个（`then(run, run)`），队列本身吞掉错误，调用者拿到的 promise 仍然会 reject。
 - `expected_revision` 在**轮到它执行时**才取 `snapshot.revision`，所以排队中的提交总是基于前一个回执之后的版本。
 - `transaction_id` 同时用作幂等键和 trace id。`amend: true` 时会话把自己上一次同名提交的事务 id 发给 Worker（`amend: "<tx>"`），Worker 只在历史栈顶正是那一步时合并；中间撤销过或栈顶是别人的步骤就新开一步。
-- 对话框预览走 `commitPreview` / `dropPreview` / `keepPreview`：预览提交带 `preview: true`，Worker 把重做分支暂存在文档的预览槽里；取消调 `edit.preview.drop`（撤销预览并放回重做分支），确定调 `edit.preview.keep`（丢弃重做分支，和任何新编辑一样）。`history.list` 有预览时带 `preview`，`historyView` 据此显示对话框打开前的历史（历史面板只读 `historyView`，撤销逻辑仍用原始 `history` / `historyCursor`）。
+- 对话框预览走 `commitPreview` / `dropPreview` / `keepPreview`（`SessionPreview`，`session/preview.ts`）：预览提交带 `preview: true`，Worker 把重做分支暂存在文档的预览槽里；取消调 `edit.preview.drop`（撤销预览并放回重做分支），确定调 `edit.preview.keep`（丢弃重做分支，和任何新编辑一样）。`history.list` 有预览时带 `preview`，`historyView` 据此显示对话框打开前的历史（历史面板只读 `historyView`，撤销逻辑仍用原始 `history` / `historyCursor`）。
 - **取消长提交**：`commit` 带 `cancellable: true` 时（滤镜：`applyFilter` 的提交和 `previewWorkerFilter` 的预览提交），会话在 `edit.commit` 在途期间记下它的 `transaction_id`；`cancelRunning()` 发 `job.cancel {transaction_id}`（protocol §3），Worker 回 `CANCELLED`，这次提交像其他失败的提交一样 reject，文档、历史、回执和恢复都不受影响。`actions.cancelRunningJob()` 调它，并在没有菜单和对话框时由 Esc 触发；状态栏显示 Cancelled，不弹拒绝提示。`previewWorkerFilter` 每次被调用（参数变了或对话框关闭）先取消还在跑的旧预览；按了 OK 之后再按 Esc，`finishWorkerFilter` 发现预览已被取消就不再重新提交。
 - `idle()` 在队列里所有已排的提交、撤销、重做都应用完之后 resolve；动作播放每步之间等它。
 
@@ -439,7 +448,7 @@ M403 起 `DocumentSession` 由五个部件组成。每个部件是一个类或�
 1. 会话已关闭则直接返回；画布尺寸变了走 `#reshape`（新建显示后端、全部重载，旧后端无论成败都在 `finally` 里销毁）。
 2. **先取齐数据**：对回执里每个受影响的矩形，按显示后端当前驻留的级别（`residentRects`）读像素；同时读选区 mask 和图层蒙版（并发上限 `PARALLEL` = 6）。`channel` 为 `mask`、`fill` 的矩形不在这里读；效果通道（`shadow`、`stroke`、`glow`、`inner`、`inner_glow`、`satin`、`bevel_highlight`、`bevel_shadow`）换成效果伪图层 id。
 3. HUD 打开且带 `verify` 时做 golden 对照（[gpu.md](gpu.md) §8）。
-4. **在同一个同步块里一次换上**：替换快照；释放消失的图层的显示资源；修正当前图层（被删时取最上面一层，新建的图层成为当前图层）；保留仍存在的多选；调用 `onApply`；换选区 mask 和图层蒙版；校正 `maskTarget`；对新建和刷新的区域 `invalidate`、上传取到的像素；`#pushLayers` 生成新的显示程序。这样画面不会出现半应用的帧。
+4. **在同一个同步块里一次换上**：替换快照；释放消失的图层的显示资源；修正当前图层（被删时取最上面一层，新建的图层成为当前图层）；保留仍存在的多选；调用 `onApply`；换选区 mask 和图层蒙版；校正 `maskTarget`；对新建和刷新的区域 `invalidate`、上传取到的像素；`SessionProgram.push` 生成新的显示程序。这样画面不会出现半应用的帧。
 5. 之后刷新历史列表、请求缩略图、通知订阅者（`changed`）。
 
 ### 1.3 本地提交计数（`#local`）
@@ -458,7 +467,7 @@ M403 起 `DocumentSession` 由五个部件组成。每个部件是一个类或�
 
 - `historySourceId`：源步骤超过当前历史游标时退回 0；源也可以是快照（`historySnapshotSource`，伪图层 `<id>@s<index>@snapshot`，读 `layer.read {source_snapshot}`）；换源时释放上一个伪图层；新槽在被 `invalidate` 标为缺页之前读作空，之后按需加载。
 - 历史记录画笔的源以 Worker 为准：文档载入时 `setHistorySource({step: 0})`，面板里点哪一行（步骤或快照）就发 `history.configure {document_id, source_step | source_snapshot}`；`refreshHistory` 每次回执后从 `history.list` 取回 `source` 与 `memory`，所以裁剪把源换成 `History Brush Source` 快照时画笔图标跟着移过去（native §6.70）。`historyMemory` 给 History 面板菜单的“History: X of Y”与 Purge 对话框用；首选项 Performance 的 History Memory（MiB，0 = 自动）与 History States 一起经 `configureHistory` 发给 Worker。内存拒绝（`OUT_OF_BUDGET` 且 `details.reason = memory`）在拒绝提示里只显示 Worker 的消息，不带错误码前缀。
-- `#effects` 记上一次显示的效果伪图层，下一次 `#pushLayers` 时不再出现的那些归还槽位。
+- `SessionProgram` 的 `#effects` 记上一次显示的效果伪图层，下一次 `push` 时不再出现的那些归还槽位。
 - 有显示槽的节点（`#slotNodes`）：除组以外的全部——像素层，以及为了蒙版的调整图层。组只影响合成程序。
 - **均匀块不传像素。** 给显示用的读取都经 `#readTiles(method, payload, bpp)`，它加上 `uniform_ok: true`（协议 §3.0），用 `model/tileReply.ts` 解回复：`tileData` 在整块只有一个值时给 `{uniform: [...]}`，否则把紧排的片展开成完整矩形（`expandTiles`）。走这条路的有：页面加载器（图层、蒙版、快速蒙版；加载器的返回类型是 `PageData = Uint8Array | UniformPage`，GPU 后端把 `{uniform}` 交给共享页，见 [gpu.md](gpu.md) §2，CPU 后端用 `pageBytes` 展开）、回执后的重读（展开后 `uploadAt`，`write()` 自己认出均匀块；`[perf] receipt` 的 `bytes` 是实际传输的字节）、移动工具的画布外预览、图层蒙版和快速蒙版的分条读取、CPU 显示的 `composite.read`。golden 对照、复制、导出等其余读取不带 `uniform_ok`，回复与以前相同。
 
@@ -468,7 +477,7 @@ M403 起 `DocumentSession` 由五个部件组成。每个部件是一个类或�
 - **图层蒙版** 的代次记在 `ReceiptApplier` 的 `#layerMaskGen`。第一次读蒙版或通道时只读 Worker 实际存了值的区域（`stored`），其余是缺省值，由显示后端填（未加载的页取槽的填充值）；之后的整体刷新（撤销、缺省值改变）读全部（`session/sessionUtil.ts` `firstRegion`）。快速蒙版通道走同一条路径。
 - **`maskTarget`**：调整图层没有像素，选中它时总是以蒙版为目标（`setActive`）；当前图层没有蒙版时清掉。
 - **多选**：`selectedIds` 总是包含当前图层；`selectedTop` 是作为整体移动的那些（自上而下，所选组里面的图层不单独列出）。
-- **`#adjusting`**：Properties 面板编辑调整图层时的参数，`adjustment.update` 提交生效之前只用于显示（`previewAdjustment`）。
+- **`#adjusting`**（`SessionProgram`）：Properties 面板编辑调整图层时的参数，`adjustment.update` 提交生效之前只用于显示（`previewAdjustment`）。
 - **缩略图**：图层缩略图防抖 120 ms；通道缩略图（`requestChannelThumbs`）防抖 200 ms，在长边 ≤ 256 的级别上读合成和各通道，再用 `boxThumb` 盒式缩到 64 px；颜色缩略图是合成的 R、G、B 三张灰图加 RGB。`boxThumb` 把透明区域合到白底上，和 Photoshop 的通道缩略图一样。
 
 ### 1.6 关闭
@@ -479,7 +488,7 @@ M403 起 `DocumentSession` 由五个部件组成。每个部件是一个类或�
 
 ### 1.7 换显示后端（`replaceDisplay`）
 
-`replaceDisplay(factory)` 换掉会话的显示工厂，用新工厂建一个显示后端，再走与 `#reshape` 相同的全量重载（`ReceiptApplier.loadAll`：图层程序、各图层失效、选区、图层蒙版、历史、缩略图），旧后端在 `finally` 里销毁。它排在提交队列里，所以不会和在途的提交、撤销交错。只属于旧后端的显示状态在重建前清掉：历史画笔的伪图层、移动残影、效果图层集合，以及快速蒙版 / 通道视图 / 双色调“已显示”的标记（重建后由 `#pushLayers` 按当前状态重新放进程序）；蒙版视图在重载后重新失效一次。目前唯一的调用者是 GPU 设备丢失后的恢复（[gpu.md](gpu.md) §9）。
+`replaceDisplay(factory)` 换掉会话的显示工厂，用新工厂建一个显示后端，再走与 `#reshape` 相同的全量重载（`ReceiptApplier.loadAll`：图层程序、各图层失效、选区、图层蒙版、历史、缩略图），旧后端在 `finally` 里销毁。它排在提交队列里，所以不会和在途的提交、撤销交错。只属于旧后端的显示状态在重建前清掉：历史画笔的伪图层、移动残影、效果图层集合，以及快速蒙版 / 通道视图 / 双色调“已显示”的标记（重建后由 `SessionProgram.push` 按当前状态重新放进程序）；蒙版视图在重载后重新失效一次。目前唯一的调用者是 GPU 设备丢失后的恢复（[gpu.md](gpu.md) §9）。
 
 ## 2. 图层树：扁平顺序（`model/layerTree.ts`）
 
@@ -1079,7 +1088,7 @@ M401 做完了审计第 7 节的第 14、16 步。菜单表按顶层菜单拆成
 
 以前写在面板文件里的四个对话框也移进了 `ui/dialogs/`。New Action 在 `ui/dialogs/automate/newAction.tsx`，New Brush 和 Define Brush 在 `ui/dialogs/edit/brushPresets.tsx`，New Tool Preset 在 `ui/dialogs/edit/toolPreset.tsx`。因此 `ui/dialogs/registry.tsx` 不再引入 `ui/panels/` 和 `ui/app/`。
 
-GPU 显示引擎在 M404 拆开了：`render/gpu/engine.ts` 的 `DocGpu` 仍是唯一的入口，笔迹、前缀缓存、颜色与校样、自检、计时各搬进 `render/gpu/` 里的一个文件。M412 又把驻留、合成 pass、调整 LUT 和显示 pass 各搬进一个文件，`engine.ts` 从 1 053 行降到 664 行。各文件放什么、怎样和 `DocGpu` 交互，见 [gpu.md](gpu.md) §1.1。
+GPU 显示引擎在 M404 拆开了：`render/gpu/engine.ts` 的 `DocGpu` 仍是唯一的入口，笔迹、前缀缓存、颜色与校样、自检、计时各搬进 `render/gpu/` 里的一个文件。M412 又把驻留、合成 pass、调整 LUT 和显示 pass 各搬进一个文件，`engine.ts` 从 1 053 行降到 664 行；M414 拆出选区纹理并让各部件共用一个宿主对象，降到 580 行。各文件放什么、怎样和 `DocGpu` 交互，见 [gpu.md](gpu.md) §1.1。
 
 ## 25. 选项栏的工具组件、视口端口与命令的单元测试（M406）
 
