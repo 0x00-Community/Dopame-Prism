@@ -17,6 +17,18 @@ namespace editor {
 
 namespace ops {
 
+namespace {
+
+enum class ChannelTarget : std::uint8_t { Pixels, Mask, Alpha };
+
+constexpr NameEntry<ChannelTarget> kChannelTargets[] = {
+    {"pixels", ChannelTarget::Pixels}, {"mask", ChannelTarget::Mask}, {"alpha", ChannelTarget::Alpha}};
+
+constexpr NameEntry<ShapeKind> kSelectionShapes[] = {
+    {"rect", ShapeKind::Rect}, {"ellipse", ShapeKind::Ellipse}, {"polygon", ShapeKind::Polygon}, {"all", ShapeKind::All}};
+
+}
+
 std::size_t no_binary(const Json &) { return 0; }
 
 std::size_t one_binary(const Json &) { return 1; }
@@ -102,17 +114,11 @@ Mask channel_grid(const LayerMask &channel, ThreadPool &pool) {
 }
 
 bool mask_channel(const Json &args) {
-  std::string channel = get_string_or(args, "channel", "pixels");
-  if (channel == "pixels") {
-    return false;
-  }
-  if (channel == "alpha") {
+  const ChannelTarget channel = name_to_enum(get_string_or(args, "channel", "pixels"), kChannelTargets, "channel", true);
+  if (channel == ChannelTarget::Alpha) {
     fail(StatusCode::Unsupported, "this op does not work on alpha channels yet");
   }
-  if (channel != "mask") {
-    fail(StatusCode::InvalidArgument, "channel must be \"pixels\", \"mask\" or \"alpha\"");
-  }
-  return true;
+  return channel == ChannelTarget::Mask;
 }
 
 void pixels_only(const Json &args) {
@@ -354,14 +360,12 @@ double finite_coordinate(const Json &value, const char *key) {
 
 SelectionShape parse_selection_shape(const Json &args) {
   const Json &shape = require_object(args, "shape");
-  std::string kind = get_string(shape, "kind");
   SelectionShape out;
-  if (kind == "all") {
-    out.kind = ShapeKind::All;
+  out.kind = name_to_enum(get_string(shape, "kind"), kSelectionShapes, "shape.kind", true);
+  if (out.kind == ShapeKind::All) {
     return out;
   }
-  if (kind == "rect" || kind == "ellipse") {
-    out.kind = kind == "rect" ? ShapeKind::Rect : ShapeKind::Ellipse;
+  if (out.kind == ShapeKind::Rect || out.kind == ShapeKind::Ellipse) {
     out.x = finite_coordinate(require_field(shape, "x"), "x");
     out.y = finite_coordinate(require_field(shape, "y"), "y");
     out.w = finite_coordinate(require_field(shape, "w"), "w");
@@ -371,10 +375,6 @@ SelectionShape parse_selection_shape(const Json &args) {
     }
     return out;
   }
-  if (kind != "polygon") {
-    fail(StatusCode::InvalidArgument, "shape.kind must be \"rect\", \"ellipse\", \"polygon\" or \"all\"");
-  }
-  out.kind = ShapeKind::Polygon;
   const Json &points = require_field(shape, "points");
   if (!points.is_array() || points.size() % 2 != 0 || points.size() < 6) {
     fail(StatusCode::InvalidArgument, "shape.points must be [x0, y0, x1, y1, ...] with at least 3 points");
