@@ -147,8 +147,6 @@ bool same_pixels(unsigned bit, const LayerStyle &a, const LayerStyle &b) {
   }
 }
 
-int blur_of(int size, int choke) { return size - choke >= 1 ? blur_reach((size - choke) / 3.0) : 0; }
-
 int choke_reach(int choke) { return choke > 0 ? choke + 2 : 0; }
 
 int reach(unsigned bit, const LayerStyle &s) {
@@ -156,24 +154,14 @@ int reach(unsigned bit, const LayerStyle &s) {
   switch (bit) {
   case kStroke:
     return cast;
-  case kShadow: {
-    const int choke = static_cast<int>(std::lround(s.shadow.size * s.shadow.spread / 100.0));
-    return std::abs(s.shadow.distance) + cast + choke_reach(choke) + blur_of(s.shadow.size, choke);
+  case kShadow:
+  case kGlow:
+  case kInner:
+  case kInnerGlow:
+  case kSatin: {
+    const EffectShape e = effect_shape(bit, s);
+    return std::abs(e.distance) + (e.cast ? cast : 0) + choke_reach(e.choke) + (e.blurs() ? blur_reach(e.sigma()) : 0);
   }
-  case kGlow: {
-    const int choke = static_cast<int>(std::lround(s.glow.size * s.glow.spread / 100.0));
-    return cast + choke_reach(choke) + blur_of(s.glow.size, choke);
-  }
-  case kInner: {
-    const int choke = static_cast<int>(std::lround(s.inner.size * s.inner.choke / 100.0));
-    return std::abs(s.inner.distance) + choke_reach(choke) + blur_of(s.inner.size, choke);
-  }
-  case kInnerGlow: {
-    const int choke = static_cast<int>(std::lround(s.inner_glow.size * s.inner_glow.choke / 100.0));
-    return choke_reach(choke) + blur_of(s.inner_glow.size, choke);
-  }
-  case kSatin:
-    return std::abs(s.satin.distance) + blur_of(s.satin.size, 0);
   case kBevel: {
     const float size = static_cast<float>(std::max(s.bevel.size, 1));
     const double sigma = bevel_sigma(s.bevel);

@@ -661,6 +661,25 @@ int blur_reach(double sigma) {
   return reach;
 }
 
+static int choke_of(int size, int percent) { return static_cast<int>(std::lround(size * percent / 100.0)); }
+
+EffectShape effect_shape(unsigned bit, const LayerStyle &s) {
+  switch (bit) {
+  case kShadow:
+    return {s.shadow.distance, choke_of(s.shadow.size, s.shadow.spread), s.shadow.size, true};
+  case kGlow:
+    return {0, choke_of(s.glow.size, s.glow.spread), s.glow.size, true};
+  case kInner:
+    return {s.inner.distance, choke_of(s.inner.size, s.inner.choke), s.inner.size, false};
+  case kInnerGlow:
+    return {0, choke_of(s.inner_glow.size, s.inner_glow.choke), s.inner_glow.size, false};
+  case kSatin:
+    return {s.satin.distance, 0, s.satin.size, false};
+  default:
+    return {};
+  }
+}
+
 IRect effect_region(const IRect &bounds, const LayerStyle &style, int width, int height) {
   int margin = 2;
   if (style.glow.enabled) {
@@ -743,19 +762,22 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     }
     each(pool, n, 65536, [&](std::size_t i) { cast[i] = alpha[i] + cov[i] * (1.0f - alpha[i]); });
   }
-  if (style.shadow.enabled && (want & kShadow)) {
-    const DropShadow &s = style.shadow;
+  auto choke_blur = [&](const EffectShape &e) {
     std::vector<float> d = cast;
-    const int choke = static_cast<int>(std::lround(s.size * s.spread / 100.0));
-    if (choke > 0) {
+    if (e.choke > 0) {
       const std::vector<float> out = distances(cast, r.w, r.h, true, pool);
       each(pool, n, 65536, [&](std::size_t i) {
-        d[i] = std::max(d[i], std::clamp(static_cast<float>(choke) - out[i] + 1.0f, 0.0f, 1.0f));
+        d[i] = std::max(d[i], std::clamp(static_cast<float>(e.choke) - out[i] + 1.0f, 0.0f, 1.0f));
       });
     }
-    if (s.size - choke >= 1) {
-      gaussian_like_blur(d, r.w, r.h, (s.size - choke) / 3.0, pool);
+    if (e.blurs()) {
+      gaussian_like_blur(d, r.w, r.h, e.sigma(), pool);
     }
+    return d;
+  };
+  if (style.shadow.enabled && (want & kShadow)) {
+    const DropShadow &s = style.shadow;
+    std::vector<float> d = choke_blur(effect_shape(kShadow, style));
     shape_coverage(d, r, s.contour, s.anti_aliased, 0.0, 0, pool);
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
@@ -777,23 +799,15 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
   }
   if (style.glow.enabled && (want & kGlow)) {
     const OuterGlow &g = style.glow;
-    std::vector<float> d = cast;
-    const int choke = static_cast<int>(std::lround(g.size * g.spread / 100.0));
-    if (choke > 0) {
-      const std::vector<float> out = distances(cast, r.w, r.h, true, pool);
-      each(pool, n, 65536, [&](std::size_t i) {
-        d[i] = std::max(d[i], std::clamp(static_cast<float>(choke) - out[i] + 1.0f, 0.0f, 1.0f));
-      });
-    }
-    if (g.size - choke >= 1) {
-      gaussian_like_blur(d, r.w, r.h, (g.size - choke) / 3.0, pool);
-    }
+    std::vector<float> d = choke_blur(effect_shape(kGlow, style));
     glow_coverage(d, r, g.contour, g.anti_aliased, g.noise, g.range, 3, pool);
     fx->glow = g.gradient_fill ? glow_gradient_raster(d, nullptr, r, width, height, g, 3, pool)
                                : coverage_raster(d, r, width, height, g.color, pool);
     fx->has_glow = true;
   }
-  auto edge_light = [&](int size, int choke_px, int dx, int dy) {
+  auto edge_light = [&](const EffectShape &e, int dx, int dy) {
+    const int size = e.size;
+    const int choke_px = e.choke;
     std::vector<float> d(n);
     each(pool, n, 65536, [&](std::size_t i) { d[i] = 1.0f - alpha[i]; });
     if (choke_px > 0) {
@@ -811,8 +825,8 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
       std::copy_n(d.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w), r.w,
                   p.data() + static_cast<std::size_t>(y + pad) * static_cast<std::size_t>(pw) + pad);
     });
-    if (size - choke_px >= 1) {
-      gaussian_like_blur(p, pw, ph, (size - choke_px) / 3.0, pool);
+    if (e.blurs()) {
+      gaussian_like_blur(p, pw, ph, e.sigma(), pool);
     }
     std::vector<float> out(n, 0.0f);
     each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
@@ -830,7 +844,7 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
     const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
-    std::vector<float> cov = edge_light(s.size, static_cast<int>(std::lround(s.size * s.choke / 100.0)), dx, dy);
+    std::vector<float> cov = edge_light(effect_shape(kInner, style), dx, dy);
     shape_coverage(cov, r, s.contour, s.anti_aliased, s.noise, 2, pool);
     each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
     fx->inner = coverage_raster(cov, r, width, height, s.color, pool);
@@ -841,8 +855,9 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(std::cos(a) * s.distance));
     const int dy = static_cast<int>(std::lround(-std::sin(a) * s.distance));
-    std::vector<float> c1 = edge_light(s.size, 0, dx, dy);
-    const std::vector<float> c2 = edge_light(s.size, 0, -dx, -dy);
+    const EffectShape e = effect_shape(kSatin, style);
+    std::vector<float> c1 = edge_light(e, dx, dy);
+    const std::vector<float> c2 = edge_light(e, -dx, -dy);
     const ContourTable table = contour_table(s.contour, s.anti_aliased);
     each(pool, n, 65536, [&](std::size_t i) {
       const float d = table.identity ? std::fabs(c1[i] - c2[i]) : table(std::fabs(c1[i] - c2[i]));
@@ -854,7 +869,7 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
   }
   if (style.inner_glow.enabled && (want & kInnerGlow)) {
     const InnerGlow &g = style.inner_glow;
-    std::vector<float> cov = edge_light(g.size, static_cast<int>(std::lround(g.size * g.choke / 100.0)), 0, 0);
+    std::vector<float> cov = edge_light(effect_shape(kInnerGlow, style), 0, 0);
     if (g.source == GlowSource::Center) {
       each(pool, n, 65536, [&](std::size_t i) { cov[i] = 1.0f - cov[i]; });
     }

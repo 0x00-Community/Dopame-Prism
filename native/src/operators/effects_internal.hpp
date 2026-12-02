@@ -20,6 +20,16 @@ enum : unsigned {
   kEverything = kOverlays | kPlanes,
 };
 
+struct EffectShape {
+  int distance = 0;
+  int choke = 0;
+  int size = 0;
+  bool cast = false;
+  bool blurs() const { return size - choke >= 1; }
+  double sigma() const { return (size - choke) / 3.0; }
+};
+
+EffectShape effect_shape(unsigned bit, const LayerStyle &style);
 IRect effect_region(const IRect &bounds, const LayerStyle &style, int width, int height);
 bool has_plane_effects(const LayerStyle &style);
 int blur_reach(double sigma);
