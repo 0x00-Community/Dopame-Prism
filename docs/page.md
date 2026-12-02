@@ -528,6 +528,15 @@ M403 起 `AppState` 的字段按用途分在 `state/slices/` 的八个文件里�
 | `state/slices/view.ts` | `ViewState` | 标尺、参考线、网格、额外内容、吸附、校样、像素网格、测量与计数 | 26 |
 | `state/slices/presets.ts` | `PresetsState` | 画笔、形状、渐变、图案、文字样式、动作等预设，上一次滤镜，当前图层复合 | 13 |
 
+模态编辑的草稿属于文档（M413）。`state/slices/modal.ts` 的 `DOC_UI_KEYS` 列出这些字段：变换、变形、操控变形、透视变形、内容识别填充、移除工具的笔画、三个模糊画廊、裁剪与透视裁剪的框、文字编辑、选区草稿、钢笔的开放子路径和曲率钢笔的路径，以及跟着子路径走的 `activePath`、`pathAnchor`、`penDrag`、`pathPreview`。顶层的这些字段始终是活动文档的那一份，读写它们的代码和以前一样；其他文档的草稿停在 `docUi` 里，键是文档 id，值是同样这些字段（`DocUiState`）。没有草稿的文档不占条目。
+
+| 函数（`state/docUi.ts`） | 作用 |
+|---|---|
+| `switchDocUi(s, to, open)` | 切换时把顶层字段收进旧文档的条目，再用新文档的条目（没有时用初值）填回顶层；去掉已关闭文档的条目 |
+| `keepDocUi(s, open)` | 不切换时只去掉已关闭文档的条目 |
+| `patchDocUi(s, id, patch)` | 改指定文档的草稿：是活动文档就改顶层字段，否则改它的条目；异步提交返回时用，见 §23.2 |
+| `renameDocUi(map, from, to)` | Worker 重启后文档换了会话 id，条目跟着换键 |
+
 对话框 id 是 `state/slices/dialogs.ts` 里的常量数组 `DIALOG_IDS`，`DialogId` 由它推出。`ui/dialogs/registry.tsx` 的对话框表带 `satisfies Record<DialogId, ComponentType>`，少登记一个对话框时 `tsc` 报错。
 
 下表只列含义不明显的字段：
@@ -937,50 +946,65 @@ M397 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 10–13�
 
 模态编辑是一段还没提交的草稿，它开着的时候 Enter 提交、Esc 取消，画布上的拖动和选项栏也都归它。每个模态编辑在 `actions/core/modal.ts` 里登记一次，登记项有四个部分：`active(s)` 判断草稿是否开着，`commit` 和 `cancel` 是提交和取消命令，`tool` 只有裁剪和透视裁剪有，`keys: false` 只有文字编辑、选区草稿和钢笔有。
 
-裁剪和透视裁剪的草稿是工具自带的框，只要选着裁剪工具就一直存在。因此它们只在选着自己的工具时接 Enter 和 Esc；撤销不结束它们，而是由 `afterHistory` 把框复位。文字编辑、选区草稿和钢笔的按键由各自的输入处理（文字框、多边形套索的退格、钢笔的两种工具），所以它们不接 Enter 和 Esc，但撤销和切换文档会结束它们。
+裁剪和透视裁剪的草稿是工具自带的框，只要选着裁剪工具就一直存在。因此它们只在选着自己的工具时接 Enter 和 Esc；撤销不结束它们，而是由 `afterHistory` 把框复位。文字编辑、选区草稿和钢笔的按键由各自的输入处理（文字框、多边形套索的退格、钢笔的两种工具），所以它们不接 Enter 和 Esc，但撤销会结束它们。
 
 同一时刻通常只有一个草稿开着。万一有两个，所有地方都按同一张优先级表取第一个：
 
-| 优先级 | 模态编辑 | `AppState` 字段 | 接 Enter / Esc | 撤销时结束 |
-|---:|---|---|---|---|
-| 1 | 透视裁剪 | `perspCrop` | 选着透视裁剪工具时 | 否 |
-| 2 | 裁剪 | `crop` | 选着裁剪工具时 | 否 |
-| 3 | Field Blur | `fieldBlur` | 是 | 是 |
-| 4 | 移除工具的笔画 | `removeDraft`（不在画的时候） | 是 | 是 |
-| 5 | 内容识别填充 | `caFill` | 是 | 是 |
-| 6 | 透视变形 | `perspWarp` | 是 | 是 |
-| 7 | 操控变形 | `puppet` | 是 | 是 |
-| 8 | Iris Blur | `iris` | 是 | 是 |
-| 9 | Tilt-Shift | `tiltShift` | 是 | 是 |
-| 10 | 变形 | `warp` | 是 | 是 |
-| 11 | 自由变换 | `transform` | 是 | 是 |
-| 12 | 文字编辑 | `textEdit` | 否 | 是 |
-| 13 | 选区草稿 | `draft` | 否 | 是 |
-| 14 | 钢笔的开放子路径 | `penSubpath` | 否 | 是 |
+| 优先级 | 模态编辑 | `AppState` 字段 | 接 Enter / Esc | 撤销时结束 | 点另一个文档标签（M413） |
+|---:|---|---|---|---|---|
+| 1 | 透视裁剪 | `perspCrop` | 选着透视裁剪工具时 | 否 | 框留在文档上 |
+| 2 | 裁剪 | `crop` | 选着裁剪工具时 | 否 | 框留在文档上 |
+| 3 | Field Blur | `fieldBlur` | 是 | 是 | 拒绝切换 |
+| 4 | 移除工具的笔画 | `removeDraft`（不在画的时候） | 是 | 是 | 留在文档上 |
+| 5 | 内容识别填充 | `caFill` | 是 | 是 | 拒绝切换 |
+| 6 | 透视变形 | `perspWarp` | 是 | 是 | 留在文档上 |
+| 7 | 操控变形 | `puppet` | 是 | 是 | 留在文档上 |
+| 8 | Iris Blur | `iris` | 是 | 是 | 拒绝切换 |
+| 9 | Tilt-Shift | `tiltShift` | 是 | 是 | 拒绝切换 |
+| 10 | 变形 | `warp` | 是 | 是 | 留在文档上 |
+| 11 | 自由变换 | `transform` | 是 | 是 | 留在文档上 |
+| 12 | 文字编辑 | `textEdit` | 否 | 是 | 留在文档上 |
+| 13 | 选区草稿 | `draft` | 否 | 是 | 留在文档上 |
+| 14 | 钢笔的开放子路径 | `penSubpath` | 否 | 是 | 留在文档上 |
 
 表格的使用方有四个。`keyModal` 给 `ui/app/app.tsx` 的 Enter / Esc，`sessionModal` 给 `endSession`（撤销、重做、历史跳转前的 `historyBlocked`），`activeModal` 给手势分派（`ui/viewport/gestures/index.ts` 的 `MODAL_GESTURES`）和选项栏（`ui/options/modalOptions.tsx` 的 `MODAL_OPTIONS`）。手势和选项栏只登记了有自己手势或选项栏的那几项，查表时跳过其余各项。Select and Mask 不是模态编辑，它是对话框里的工作区；它开着时，手势和选项栏都先给它。
 
 M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换、变形、操控、透视变形、内容识别填充、移除、Iris、Tilt-Shift、Field Blur、文字、选区草稿、钢笔），Enter / Esc 从透视裁剪往下（就是上表的 1–11）；选项栏先看 Field Blur，再看 Select and Mask。现在三处都用上表，只有在两个草稿同时开着时才看得出差别。
 
-`endAllModals` 按上表取消所有开着的、不属于工具的模态编辑，再清掉裁剪和透视裁剪的框。关闭当前文档（`discardDocument`）和切换活动文档（23.2）都先调用它。以前关闭文档只清 `transform`、`crop`、`textEdit`、`draft` 等七个字段，变形、操控变形、模糊画廊的草稿会留到下一个文档上。
+`endAllModals` 按上表取消所有开着的、不属于工具的模态编辑，再清掉裁剪和透视裁剪的框。关闭当前文档（`discardDocument`）、批处理和从日志恢复切换文档时调用它（23.2）。以前关闭文档只清 `transform`、`crop`、`textEdit`、`draft` 等七个字段，变形、操控变形、模糊画廊的草稿会留到下一个文档上。
+
+登记项的 `blocksSwitch` 是拒绝切换时提示里的名字，只有三个模糊画廊和内容识别填充有。
 
 ### 23.2 活动文档（`actions/core/activeDocument.ts`）
 
-`setActiveDocument(id, patch?, options?)` 是改 `AppState.activeDoc` 的唯一入口。它在一次 `store.set` 里写入新的活动文档和调用方给的其他字段（例如新加入的文档列表）；如果活动文档真的变了，它先调用 `endAllModals`（23.1），这时 `store.doc` 还是旧文档，取消命令作用在草稿所属的文档上。
+`setActiveDocument(id, patch?, options?)` 是改 `AppState.activeDoc` 的唯一入口。它在一次 `store.set` 里写入新的活动文档和调用方给的其他字段（例如新加入的文档列表），同时按 §4 的 `switchDocUi` 换上新文档的草稿。`options.modals` 决定活动文档真的变了时怎样处理模态编辑：
 
-| 调用方 | 场合 | 结束模态编辑 |
+| `modals` | 旧文档的草稿 | 新文档停着的草稿 |
 |---|---|---|
-| `actions/core/view.ts` `adopt` | 新建、打开、复制、置入为新文档、编辑智能对象内容等加入一个文档 | 是 |
-| `actions/document/documents.ts` `askSaveChanges` | 关闭有改动的文档前，把它切到前台再问是否存储 | 是 |
-| `actions/document/documents.ts` `discardDocument` | 关闭文档；关的是活动文档时切到最后一个文档 | 是 |
-| `actions/automate/batch.ts` `runBatch` | 批处理已打开的文档时逐个切到前台 | 是 |
-| `actions/document/recovery.ts` `recoverJournals` | 从日志恢复文档 | 是 |
-| `actions/document/recovery.ts` `recoverOpenDocuments` | Worker 重启后用恢复出的会话替换同一个文档 | 否（`keepModals`） |
-| `ui/viewport/docTabs.tsx` | 点文档标签 | 是 |
+| `park`（默认） | 模糊画廊和内容识别填充按 Esc 取消，其余停进 `docUi` | 换回顶层，原样继续 |
+| `close` | 全部按 Esc 取消（文档要关了） | 换回顶层，原样继续 |
+| `end` | 全部按 Esc 取消 | 换回顶层后也全部取消 |
+| `keep` | 不动，顶层字段原样保留 | 不换 |
 
-M397 之前只有点文档标签会先结束模态编辑，而且只结束一个（`endSession`）。其他入口直接改 `activeDoc`，草稿留在 store 里，被当成新文档的草稿显示和提交。现在切换文档前所有草稿都按 Esc 的方式取消，裁剪和透视裁剪的框清空；这和 Photoshop 一致，它在变换或模糊画廊开着时不允许切换文档。Worker 重启后的替换不算切换：文档还是同一个，图层 id 也不变，所以草稿保留，用户可以继续提交或取消。
+取消在 `store.doc` 还是草稿所属的文档时执行，所以取消命令作用在正确的文档上；`end` 的第二次取消在切换之后执行，作用在新文档上。
 
-`actions/core/modal.ts` 在加载时用 `onDocumentSwitch(endAllModals)` 把结束函数交给 `activeDocument.ts`。之所以反过来登记，是因为 `adopt` 所在的 `view.ts` 被选区、裁剪等模态编辑的模块引用，直接引用 `modal.ts` 会成环。
+| 调用方 | 场合 | `modals` |
+|---|---|---|
+| `actions/core/view.ts` `adopt` | 新建、打开、复制、置入为新文档、编辑智能对象内容等加入一个文档 | `park` |
+| `actions/document/documents.ts` `askSaveChanges` | 关闭有改动的文档前，把它切到前台再问是否存储 | `park` |
+| `actions/document/documents.ts` `discardDocument` | 关闭文档；关的是活动文档时切到最后一个文档 | `close` |
+| `actions/automate/batch.ts` `runBatch` | 批处理已打开的文档时逐个切到前台 | `end` |
+| `actions/document/recovery.ts` `recoverJournals` | 从日志恢复文档 | `end` |
+| `actions/document/recovery.ts` `recoverOpenDocuments` | Worker 重启后用恢复出的会话替换同一个文档 | `keep`，`docUi` 的条目换到新会话 id |
+| `ui/viewport/docTabs.tsx` 经 `switchDocument`（`actions/core/modal.ts`） | 点文档标签 | 模糊画廊或内容识别填充开着时拒绝并提示，否则 `park` |
+
+M413 之前（M397 起）所有入口都先结束全部模态编辑。现在按 Photoshop 的做法分两类。自由变换和 Edit ▸ Transform 的各种模式、变形、操控变形、透视变形、移除工具攒着的笔画、裁剪框、文字编辑、多边形套索的未闭合草稿和钢笔的开放子路径在 Photoshop 里都是文档上的待定编辑：切到别的文档再切回来，编辑还开着，可以继续拖、提交或取消。模糊画廊（Iris、Tilt-Shift、Field）和内容识别填充是占住整个窗口的工作区，开着时 Photoshop 不能激活别的文档，所以点标签被拒绝，提示用户先应用或取消；从菜单新建、打开文档或关闭别的文档时 Photoshop 根本走不到这一步，这里沿用以前的做法把它们取消。关闭文档时它的模态编辑随之结束；没在前台的文档关闭时，它停着的草稿直接丢掉，草稿在显示后端上的预览随会话一起销毁。
+
+批处理要在每个文档上播放动作，动作里的命令看见开着的草稿会改变行为，所以批处理切到的文档两边的草稿都取消，和以前一样。Worker 重启后的替换不算切换：文档还是同一个，图层 id 也不变，所以草稿保留，用户可以继续提交或取消。
+
+草稿停着时，它在文档上的预览（`display` 上的变换、滤镜场、隐藏的文字图层）留在那个文档的显示后端上，不需要重做。异步提交返回时可能已经换了文档：移除工具的提交完成后用 `patchDocUi` 只从发起提交的那个文档的笔画里删掉已提交的几笔，不碰当前文档的草稿。其他模态编辑在提交时同步清掉自己的草稿，不受影响。
+
+`actions/core/modal.ts` 在加载时用 `onDocumentSwitch` 把结束函数交给 `activeDocument.ts`，参数说是结束全部还是只结束拒绝切换的那几个。之所以反过来登记，是因为 `adopt` 所在的 `view.ts` 被选区、裁剪等模态编辑的模块引用，直接引用 `modal.ts` 会成环。
 
 ### 23.3 命令表的缓存（`ui/app/menus.ts` `commands`，`ui/app/commandCache.ts`）
 
@@ -1138,7 +1162,8 @@ M406 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 18、21�
 | `actions/filters/contentAwareFill.test.ts` | `caFillEdit` 作为 `ModalEdit`：没有选区时拒绝、`activeModal` 取到同一个实例、自动与矩形取样范围、自定义蒙版与改动范围、只在预览过之后取消时丢掉预览 |
 | `actions/paint/remove.test.ts` | `removeEdit`：正在画的一笔不算模态编辑、画完的草稿算、每笔重画一次、少于两个点的笔画被丢掉、每笔后移除提交一次 `stroke.remove`、正在画时不提交、文字图层的拒绝 |
 | `actions/automate/documentParam.test.ts` | 带文档参数的命令作用在给定的文档上而不是前台文档；不带参数时仍作用在前台文档 |
-| `actions/core/activeDocument.test.ts`（补充） | 注册 `endAllModals` 后切换文档会取消内容识别填充和模糊画廊草稿、清掉裁剪框 |
+| `actions/core/activeDocument.test.ts`（M413 重写） | 每个可停放的模态编辑切走再切回原样恢复、不调用取消；两个文档各有自己的草稿；模糊画廊和内容识别填充拒绝点标签、其他切换取消它们；关闭活动文档取消它的草稿并恢复下一个文档的；关闭后台文档丢掉它的条目；批处理两边取消、Worker 恢复保留；切换后返回的移除提交只改自己文档的笔画 |
+| `state/docUi.test.ts`（M413） | `switchDocUi` 停放与恢复、空草稿不占条目、关闭的文档去掉条目，`patchDocUi`、`renameDocUi` |
 
 `actions/core/modal.test.ts` 和 `actions/core/pixelDialogs.test.ts` 在 M397 已有，没有重复。
 
