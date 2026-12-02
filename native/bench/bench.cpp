@@ -1834,7 +1834,7 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"emboss", FilterParams(FilterKind::Emboss, EmbossParams{135.0, 3, 1.0})});
   out.push_back({"find_edges", make(FilterKind::FindEdges, none)});
   out.push_back({"twirl 90deg", FilterParams(FilterKind::Twirl, DistortParams{IRect{}, 90.0})});
-  out.push_back({"clouds", make(FilterKind::Clouds, [](FilterParams &p) { p.seed = 1; })});
+  out.push_back({"clouds", FilterParams(FilterKind::Clouds, CloudsParams{1, {0, 0, 0}, {255, 255, 255}})});
   out.push_back({"radial_blur spin 10 good",
                  FilterParams(FilterKind::RadialBlur, RadialBlurParams{10.0, false, 1, 0.5, 0.5})});
   out.push_back({"radial_blur zoom 60 best",
@@ -1875,10 +1875,7 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"trace_contour 128", FilterParams(FilterKind::TraceContour, TraceContourParams{128, false})});
   out.push_back({"tiles", FilterParams(FilterKind::Tiles, TilesParams{100, 0.1, {255, 255, 255}})});
   out.push_back({"custom identity", make(FilterKind::Custom, [](FilterParams &p) { p.kernel[12] = 1; })});
-  out.push_back({"fibers", make(FilterKind::Fibers, [](FilterParams &p) {
-                   p.distance = 16;
-                   p.threshold = 4;
-                 })});
+  out.push_back({"fibers", FilterParams(FilterKind::Fibers, FibersParams{16, 4, 0, {0, 0, 0}, {255, 255, 255}})});
   out.push_back({"average", make(FilterKind::Average, none)});
   out.push_back({"hsb_hsl", make(FilterKind::HsbHsl, none)});
   return out;

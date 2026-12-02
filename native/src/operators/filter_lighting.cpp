@@ -107,7 +107,7 @@ IRect apply_lighting(Raster &raster, const FilterParams &params, ThreadPool &poo
   }
   const Raster source = raster;
   const IRect canvas = raster.canvas();
-  const LightingParams &light = params.lighting;
+  const LightingParams &light = params.as<LightingParams>();
   const int channel = light.texture;
   const float bump = static_cast<float>(std::clamp(light.height, 0.0, 100.0) / 100.0 * 20.0);
   auto heightAt = [&](int x, int y) {

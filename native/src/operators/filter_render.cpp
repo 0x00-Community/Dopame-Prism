@@ -60,6 +60,11 @@ IRect apply_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, 
 
 IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const bool difference = params.kind == FilterKind::DifferenceClouds;
+  const FibersParams *fibers = std::get_if<FibersParams>(&params.args);
+  const CloudsParams *clouds = std::get_if<CloudsParams>(&params.args);
+  const std::uint32_t seed = fibers ? fibers->seed : clouds->seed;
+  const std::array<std::uint8_t, 3> &foreground = fibers ? fibers->foreground : clouds->foreground;
+  const std::array<std::uint8_t, 3> &background = fibers ? fibers->background : clouds->background;
   IRect region = difference ? raster.bounds() : raster.canvas();
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -69,12 +74,11 @@ IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   return run_pixel_filter(
       raster, raster, region, pool, selection, [&](int x, int y, const std::uint8_t *orig, float *filtered) {
-        const float t = params.kind == FilterKind::Fibers
-                            ? fibers_value(params.seed, params.distance, params.threshold, x, y)
-                            : clouds_value(params.seed, x, y);
+        const float t =
+            fibers ? fibers_value(seed, fibers->variance, fibers->strength, x, y) : clouds_value(seed, x, y);
         for (int c = 0; c < 3; ++c) {
-          const float bg = static_cast<float>(params.background[c]);
-          const float v = std::floor(bg + (static_cast<float>(params.foreground[c]) - bg) * t + 0.5f);
+          const float bg = static_cast<float>(background[c]);
+          const float v = std::floor(bg + (static_cast<float>(foreground[c]) - bg) * t + 0.5f);
           filtered[c] = (difference ? std::fabs(static_cast<float>(orig[c]) - v) : v) / 255.0f;
         }
         filtered[3] = difference ? unorm8(orig[3]) : 1.0f;
@@ -83,7 +87,7 @@ IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool,
 
 }
 
-void lens_flare_value(const FilterParams &params, int width, int height, float px, float py, float *rgb) {
+void lens_flare_value(const LensFlareParams &flare, int width, int height, float px, float py, float *rgb) {
   struct Ghost {
     float t, r, cr, cg, cb, k;
   };
@@ -108,9 +112,9 @@ void lens_flare_value(const FilterParams &params, int width, int height, float p
                                        {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
                                        {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}}};
   const float s = std::sqrt(static_cast<float>(width) * width + static_cast<float>(height) * height) * 0.25f;
-  const float cx = static_cast<float>(params.flare_x);
-  const float cy = static_cast<float>(params.flare_y);
-  const float b = static_cast<float>(params.amount);
+  const float cx = static_cast<float>(flare.x);
+  const float cy = static_cast<float>(flare.y);
+  const float b = static_cast<float>(flare.brightness);
   const float dx = px - cx;
   const float dy = py - cy;
   const float d = std::sqrt(dx * dx + dy * dy);
@@ -123,7 +127,7 @@ void lens_flare_value(const FilterParams &params, int width, int height, float p
   float r = core + glow + 0.55f * halo;
   float g = core + 0.78f * glow + 0.8f * halo;
   float bl = core + 0.55f * glow + halo;
-  const int lens = std::clamp(params.distance, 0, 3);
+  const int lens = std::clamp(flare.lens, 0, 3);
   if (lens == 3) {
     const float ks = dy / (0.01f * s);
     const float streak = 0.5f * std::exp(-ks * ks) * std::exp(-std::fabs(dx) / (1.5f * s));
@@ -163,11 +167,12 @@ IRect apply_lens_flare(Raster &raster, const FilterParams &params, ThreadPool &p
   }
   const int width = raster.canvas().w;
   const int height = raster.canvas().h;
+  const LensFlareParams &flare = params.as<LensFlareParams>();
   const Raster source = raster;
   return run_pixel_filter(raster, source, region, pool, selection,
                           [&](int x, int y, const std::uint8_t *orig, float *filtered) {
                             float f[3];
-                            lens_flare_value(params, width, height, x + 0.5f, y + 0.5f, f);
+                            lens_flare_value(flare, width, height, x + 0.5f, y + 0.5f, f);
                             for (int c = 0; c < 3; ++c) {
                               const float v = unorm8(orig[c]);
                               filtered[c] = 1.0f - (1.0f - v) * (1.0f - std::clamp(f[c], 0.0f, 1.0f));

@@ -394,6 +394,123 @@ void parse_color_halftone(FilterParams &p, const Json &args, const ParseScope &)
   }
 }
 
+void parse_flame(FilterParams &p, const Json &args, const ParseScope &) {
+  FlameParams &f = p.args.emplace<FlameParams>();
+  static const NameEntry<FlameStyle> kStyles[] = {{"along", FlameStyle::Along},
+                                                 {"multiple", FlameStyle::Multiple},
+                                                 {"directed", FlameStyle::Directed},
+                                                 {"candle", FlameStyle::Candle}};
+  f.style = get_enum_or(args, "style", kStyles, FlameStyle::Multiple, true);
+  f.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+  f.length = get_number_in(args, "length", 1.0, 5000.0);
+  f.width = get_number_in(args, "width", 1.0, 2000.0);
+  f.interval = get_number_in(args, "interval", 2.0, 5000.0);
+  f.turbulence = get_number_in(args, "turbulence", 0.0, 100.0);
+  f.angle = get_number_in(args, "angle", -360.0, 360.0);
+  f.custom = has_field(args, "color");
+  if (f.custom) {
+    const Rgba8 c = parse_color(args["color"], 3, "color");
+    f.color = {c[0], c[1], c[2]};
+  }
+  const Json subpaths = parse_subpaths(require_field(args, "subpaths"));
+  f.path = flatten_path(subpaths);
+  if (f.path.empty()) {
+    fail(StatusCode::InvalidArgument, "Flame needs a path: subpaths is empty");
+  }
+}
+
+void parse_picture_frame(FilterParams &p, const Json &args, const ParseScope &) {
+  FrameParams &f = p.args.emplace<FrameParams>();
+  static const NameEntry<FrameStyle> kStyles[] = {
+      {"bevel", FrameStyle::Bevel}, {"vine", FrameStyle::Vine}, {"flowers", FrameStyle::Flowers}, {"dots", FrameStyle::Dots}};
+  f.style = get_enum_or(args, "style", kStyles, FrameStyle::Vine, true);
+  f.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+  f.margin = get_number_in(args, "margin", 0.0, 25.0);
+  f.size = get_number_in(args, "size", 25.0, 300.0);
+  f.density = get_number_in(args, "density", 0.0, 100.0);
+  const Rgba8 c = parse_color(require_field(args, "color"), 3, "color");
+  const Rgba8 a = parse_color(require_field(args, "accent"), 3, "accent");
+  f.color = {c[0], c[1], c[2]};
+  f.accent = {a[0], a[1], a[2]};
+}
+
+void parse_tree(FilterParams &p, const Json &args, const ParseScope &) {
+  TreeParams &t = p.args.emplace<TreeParams>();
+  static const NameEntry<TreeKind> kTrees[] = {{"oak", TreeKind::Oak},     {"maple", TreeKind::Maple},
+                                               {"birch", TreeKind::Birch}, {"pine", TreeKind::Pine},
+                                               {"cherry", TreeKind::Cherry}, {"bare", TreeKind::Bare}};
+  t.kind = get_enum_or(args, "tree", kTrees, TreeKind::Oak, true);
+  t.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+  t.light = get_number_in(args, "light", -360.0, 360.0);
+  t.leaves = get_number_in(args, "leaves", 0.0, 100.0);
+  t.leaf_size = get_number_in(args, "leaf_size", 25.0, 300.0);
+  t.height = get_number_in(args, "height", 25.0, 300.0);
+  t.thickness = get_number_in(args, "thickness", 25.0, 400.0);
+}
+
+void parse_lighting(FilterParams &p, const Json &args, const ParseScope &) {
+  LightingParams &l = p.args.emplace<LightingParams>();
+  static const NameEntry<LightType> kLights[] = {
+      {"spot", LightType::Spot}, {"point", LightType::Point}, {"infinite", LightType::Infinite}};
+  l.type = get_enum_or(args, "light", kLights, LightType::Spot, true);
+  static const NameEntry<int> kTextures[] = {
+      {"none", -1}, {"red", 0}, {"green", 1}, {"blue", 2}, {"transparency", 3}};
+  l.texture = get_enum_or(args, "texture", kTextures, -1, true);
+  auto num = [&](const char *key, double lo, double hi, double &into) {
+    if (has_field(args, key)) {
+      into = get_number_in(args, key, lo, hi);
+    }
+  };
+  num("x", -1.0, 2.0, l.x);
+  num("y", -1.0, 2.0, l.y);
+  num("angle", -360.0, 360.0, l.angle);
+  num("radius", 0.01, 2.0, l.radius);
+  num("intensity", -100.0, 100.0, l.intensity);
+  num("hotspot", 0.0, 100.0, l.hotspot);
+  num("exposure", -100.0, 100.0, l.exposure);
+  num("gloss", -100.0, 100.0, l.gloss);
+  num("metallic", -100.0, 100.0, l.metallic);
+  num("ambience", -100.0, 100.0, l.ambience);
+  num("height", 0.0, 100.0, l.height);
+  if (has_field(args, "color")) {
+    const Rgba8 c = parse_color(args.at("color"), 3, "color");
+    l.color = {c[0], c[1], c[2]};
+  }
+  if (has_field(args, "colorize")) {
+    const Rgba8 c = parse_color(args.at("colorize"), 3, "colorize");
+    l.colorize = {c[0], c[1], c[2]};
+  }
+}
+
+void parse_clouds(FilterParams &p, const Json &args, const ParseScope &) {
+  CloudsParams &c = p.args.emplace<CloudsParams>();
+  c.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+  const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");
+  const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
+  c.foreground = {fg[0], fg[1], fg[2]};
+  c.background = {bg[0], bg[1], bg[2]};
+}
+
+void parse_fibers(FilterParams &p, const Json &args, const ParseScope &) {
+  FibersParams &f = p.args.emplace<FibersParams>();
+  f.variance = static_cast<int>(get_int_in(args, "variance", 1, 64));
+  f.strength = static_cast<int>(get_int_in(args, "strength", 1, 64));
+  f.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+  const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");
+  const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
+  f.foreground = {fg[0], fg[1], fg[2]};
+  f.background = {bg[0], bg[1], bg[2]};
+}
+
+void parse_lens_flare(FilterParams &p, const Json &args, const ParseScope &) {
+  LensFlareParams &f = p.args.emplace<LensFlareParams>();
+  f.brightness = get_number_in(args, "brightness", 10.0, 300.0) / 100.0;
+  static const NameEntry<int> kLenses[] = {{"zoom", 0}, {"prime35", 1}, {"prime105", 2}, {"movie", 3}};
+  f.lens = get_enum_or(args, "lens", kLenses, 0);
+  f.x = get_number_in(args, "x", -1.0e5, 1.0e5);
+  f.y = get_number_in(args, "y", -1.0e5, 1.0e5);
+}
+
 const KindParse kKindParse[] = {
     {FilterKind::GaussianBlur, parse_gaussian},
     {FilterKind::HighPass, parse_gaussian},
@@ -446,6 +563,14 @@ const KindParse kKindParse[] = {
     {FilterKind::Fragment, parse_nothing},
     {FilterKind::Mezzotint, parse_mezzotint},
     {FilterKind::ColorHalftone, parse_color_halftone},
+    {FilterKind::Clouds, parse_clouds},
+    {FilterKind::DifferenceClouds, parse_clouds},
+    {FilterKind::Fibers, parse_fibers},
+    {FilterKind::LensFlare, parse_lens_flare},
+    {FilterKind::LightingEffects, parse_lighting},
+    {FilterKind::Tree, parse_tree},
+    {FilterKind::PictureFrame, parse_picture_frame},
+    {FilterKind::Flame, parse_flame},
 };
 
 void parse_legacy(FilterParams &p, const Json &args, const ParseScope &) {
@@ -619,13 +744,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &) {
       p.raw[static_cast<std::size_t>(i)] = has_field(args, kNames[i]) ? get_number_in(args, kNames[i], lo, hi) : 0.0;
     }
   }
-  if (p.kind == FilterKind::LensFlare) {
-    p.amount = get_number_in(args, "brightness", 10.0, 300.0) / 100.0;
-    static const NameEntry<int> kLenses[] = {{"zoom", 0}, {"prime35", 1}, {"prime105", 2}, {"movie", 3}};
-    p.distance = get_enum_or(args, "lens", kLenses, 0);
-    p.flare_x = get_number_in(args, "x", -1.0e5, 1.0e5);
-    p.flare_y = get_number_in(args, "y", -1.0e5, 1.0e5);
-  }
   if (p.kind == FilterKind::ShadowsHighlights) {
     p.shadow_amount = get_number_in(args, "shadows_amount", 0.0, 100.0) / 100.0;
     p.shadow_tone = get_number_in(args, "shadows_tone", 0.0, 100.0) / 100.0;
@@ -686,90 +804,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &) {
     static const NameEntry<double> kModes[] = {{"hsb", 0.0}, {"hsl", 1.0}};
     p.angle = get_enum_or(args, "mode", kModes, 0.0);
   }
-  if (p.kind == FilterKind::Flame) {
-    FlameParams &f = p.flame;
-    static const NameEntry<FlameStyle> kStyles[] = {{"along", FlameStyle::Along},
-                                                   {"multiple", FlameStyle::Multiple},
-                                                   {"directed", FlameStyle::Directed},
-                                                   {"candle", FlameStyle::Candle}};
-    f.style = get_enum_or(args, "style", kStyles, FlameStyle::Multiple, true);
-    f.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
-    f.length = get_number_in(args, "length", 1.0, 5000.0);
-    f.width = get_number_in(args, "width", 1.0, 2000.0);
-    f.interval = get_number_in(args, "interval", 2.0, 5000.0);
-    f.turbulence = get_number_in(args, "turbulence", 0.0, 100.0);
-    f.angle = get_number_in(args, "angle", -360.0, 360.0);
-    f.custom = has_field(args, "color");
-    if (f.custom) {
-      const Rgba8 c = parse_color(args["color"], 3, "color");
-      f.color = {c[0], c[1], c[2]};
-    }
-    const Json subpaths = parse_subpaths(require_field(args, "subpaths"));
-    f.path = flatten_path(subpaths);
-    if (f.path.empty()) {
-      fail(StatusCode::InvalidArgument, "Flame needs a path: subpaths is empty");
-    }
-  }
-  if (p.kind == FilterKind::PictureFrame) {
-    FrameParams &f = p.frame;
-    static const NameEntry<FrameStyle> kStyles[] = {
-        {"bevel", FrameStyle::Bevel}, {"vine", FrameStyle::Vine}, {"flowers", FrameStyle::Flowers}, {"dots", FrameStyle::Dots}};
-    f.style = get_enum_or(args, "style", kStyles, FrameStyle::Vine, true);
-    f.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
-    f.margin = get_number_in(args, "margin", 0.0, 25.0);
-    f.size = get_number_in(args, "size", 25.0, 300.0);
-    f.density = get_number_in(args, "density", 0.0, 100.0);
-    const Rgba8 c = parse_color(require_field(args, "color"), 3, "color");
-    const Rgba8 a = parse_color(require_field(args, "accent"), 3, "accent");
-    f.color = {c[0], c[1], c[2]};
-    f.accent = {a[0], a[1], a[2]};
-  }
-  if (p.kind == FilterKind::Tree) {
-    TreeParams &t = p.tree;
-    static const NameEntry<TreeKind> kTrees[] = {{"oak", TreeKind::Oak},     {"maple", TreeKind::Maple},
-                                                 {"birch", TreeKind::Birch}, {"pine", TreeKind::Pine},
-                                                 {"cherry", TreeKind::Cherry}, {"bare", TreeKind::Bare}};
-    t.kind = get_enum_or(args, "tree", kTrees, TreeKind::Oak, true);
-    t.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
-    t.light = get_number_in(args, "light", -360.0, 360.0);
-    t.leaves = get_number_in(args, "leaves", 0.0, 100.0);
-    t.leaf_size = get_number_in(args, "leaf_size", 25.0, 300.0);
-    t.height = get_number_in(args, "height", 25.0, 300.0);
-    t.thickness = get_number_in(args, "thickness", 25.0, 400.0);
-  }
-  if (p.kind == FilterKind::LightingEffects) {
-    LightingParams &l = p.lighting;
-    static const NameEntry<LightType> kLights[] = {
-        {"spot", LightType::Spot}, {"point", LightType::Point}, {"infinite", LightType::Infinite}};
-    l.type = get_enum_or(args, "light", kLights, LightType::Spot, true);
-    static const NameEntry<int> kTextures[] = {
-        {"none", -1}, {"red", 0}, {"green", 1}, {"blue", 2}, {"transparency", 3}};
-    l.texture = get_enum_or(args, "texture", kTextures, -1, true);
-    auto num = [&](const char *key, double lo, double hi, double &into) {
-      if (has_field(args, key)) {
-        into = get_number_in(args, key, lo, hi);
-      }
-    };
-    num("x", -1.0, 2.0, l.x);
-    num("y", -1.0, 2.0, l.y);
-    num("angle", -360.0, 360.0, l.angle);
-    num("radius", 0.01, 2.0, l.radius);
-    num("intensity", -100.0, 100.0, l.intensity);
-    num("hotspot", 0.0, 100.0, l.hotspot);
-    num("exposure", -100.0, 100.0, l.exposure);
-    num("gloss", -100.0, 100.0, l.gloss);
-    num("metallic", -100.0, 100.0, l.metallic);
-    num("ambience", -100.0, 100.0, l.ambience);
-    num("height", 0.0, 100.0, l.height);
-    if (has_field(args, "color")) {
-      const Rgba8 c = parse_color(args.at("color"), 3, "color");
-      l.color = {c[0], c[1], c[2]};
-    }
-    if (has_field(args, "colorize")) {
-      const Rgba8 c = parse_color(args.at("colorize"), 3, "colorize");
-      l.colorize = {c[0], c[1], c[2]};
-    }
-  }
   if (p.kind == FilterKind::DeInterlace) {
     const std::string eliminate = get_string_or(args, "eliminate", "odd");
     const std::string create = get_string_or(args, "create", "interpolation");
@@ -812,16 +846,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &) {
       p.kind == FilterKind::LightingEffects || p.kind == FilterKind::Displace || p.kind == FilterKind::ShapeBlur ||
       p.kind == FilterKind::Extrude || p.kind == FilterKind::Tree || p.kind == FilterKind::PictureFrame ||
       p.kind == FilterKind::Flame) {
-  } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
-    if (p.kind == FilterKind::Fibers) {
-      p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));
-      p.threshold = static_cast<int>(get_int_in(args, "strength", 1, 64));
-    }
-    p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
-    const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");
-    const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
-    p.foreground = {fg[0], fg[1], fg[2]};
-    p.background = {bg[0], bg[1], bg[2]};
   } else if (p.kind == FilterKind::FindEdges) {
   } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 500));

@@ -119,10 +119,10 @@ TEST(filter_lighting_spot_lights_the_centre_and_darkens_outside) {
   }
   Raster r(64, 64);
   write_pixels(r, 0, 0, px.data(), 64, 64, 256, vpool());
-  FilterParams p;
-  p.kind = FilterKind::LightingEffects;
-  p.lighting.type = LightType::Spot;
-  p.lighting.radius = 0.4;
+  LightingParams light;
+  light.type = LightType::Spot;
+  light.radius = 0.4;
+  FilterParams p(FilterKind::LightingEffects, light);
   apply_filter(r, p, vpool());
   const int centre = at(r, 32, 32)[0];
   const int corner = at(r, 1, 1)[0];
@@ -144,14 +144,14 @@ TEST(filter_lighting_infinite_light_is_uniform_and_texture_adds_relief) {
   Raster flat(32, 32);
   write_pixels(flat, 0, 0, px.data(), 32, 32, 128, vpool());
   Raster bumped = flat;
-  FilterParams p;
-  p.kind = FilterKind::LightingEffects;
-  p.lighting.type = LightType::Infinite;
-  p.lighting.angle = 0.0;
+  LightingParams light;
+  light.type = LightType::Infinite;
+  light.angle = 0.0;
+  FilterParams p(FilterKind::LightingEffects, light);
   apply_filter(flat, p, vpool());
   CHECK_EQ(static_cast<int>(at(flat, 4, 10)[1]), static_cast<int>(at(flat, 28, 20)[1]));
-  p.lighting.texture = 0;
-  p.lighting.height = 100.0;
+  p.as<LightingParams>().texture = 0;
+  p.as<LightingParams>().height = 100.0;
   apply_filter(bumped, p, vpool());
   CHECK(at(bumped, 15, 10)[1] != at(bumped, 4, 10)[1] || at(bumped, 16, 10)[1] != at(bumped, 28, 10)[1]);
   CHECK_EQ(static_cast<int>(at(bumped, 4, 10)[1]), static_cast<int>(at(flat, 4, 10)[1]));

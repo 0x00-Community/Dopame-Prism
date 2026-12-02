@@ -524,12 +524,7 @@ TEST(filter_lens_flare_brightens_the_centre_and_keeps_alpha) {
     img[i] = 200;
   }
   Raster r = raster_of(w, h, img);
-  FilterParams params;
-  params.kind = FilterKind::LensFlare;
-  params.amount = 1.0;
-  params.distance = 0;
-  params.flare_x = 20.0;
-  params.flare_y = 15.0;
+  FilterParams params(FilterKind::LensFlare, LensFlareParams{1.0, 0, 20.0, 15.0});
   apply_filter(r, params, fpool());
   const Bytes got = pixels_of(r);
   auto at = [&](int x, int y, int c) { return +got[(static_cast<std::size_t>(y) * w + x) * 4 + c]; };
@@ -1731,10 +1726,10 @@ TEST(filter_lens_blur_iris_depth_and_specular) {
 TEST(filter_tree_draws_a_seeded_tree_from_the_bottom_centre) {
   auto run = [](std::uint32_t seed, TreeKind kind) {
     Raster r(240, 200);
-    FilterParams p;
-    p.kind = FilterKind::Tree;
-    p.tree.kind = kind;
-    p.tree.seed = seed;
+    TreeParams tree;
+    tree.kind = kind;
+    tree.seed = seed;
+    FilterParams p(FilterKind::Tree, tree);
     apply_filter(r, p, fpool());
     std::vector<std::uint8_t> out(240 * 200 * 4);
     read_pixels(r, r.canvas(), out.data(), 240 * 4, fpool());
@@ -1765,9 +1760,9 @@ TEST(filter_tree_draws_a_seeded_tree_from_the_bottom_centre) {
     std::memset(left.data() + static_cast<std::size_t>(y) * 240, 255, 120);
   }
   SelectionPtr selection = selection_of(240, 200, left);
-  FilterParams p;
-  p.kind = FilterKind::Tree;
-  p.tree.seed = 7;
+  TreeParams tree;
+  tree.seed = 7;
+  FilterParams p(FilterKind::Tree, tree);
   apply_filter(sel_raster, p, fpool(), selection.get());
   CHECK_EQ(+sel_raster.pixel(200, 120)[3], 0);
 }
@@ -1775,10 +1770,10 @@ TEST(filter_tree_draws_a_seeded_tree_from_the_bottom_centre) {
 TEST(filter_picture_frame_draws_only_near_the_edges) {
   auto run = [](FrameStyle style, std::uint32_t seed) {
     Raster r(300, 200);
-    FilterParams p;
-    p.kind = FilterKind::PictureFrame;
-    p.frame.style = style;
-    p.frame.seed = seed;
+    FrameParams frame;
+    frame.style = style;
+    frame.seed = seed;
+    FilterParams p(FilterKind::PictureFrame, frame);
     apply_filter(r, p, fpool());
     std::vector<std::uint8_t> out(300 * 200 * 4);
     read_pixels(r, r.canvas(), out.data(), 300 * 4, fpool());

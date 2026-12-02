@@ -394,7 +394,7 @@ IRect apply_tree(Raster &raster, const FilterParams &params, ThreadPool &pool, c
   }
   const Raster source = raster;
   const IRect canvas = raster.canvas();
-  const TreeParams &tp = params.tree;
+  const TreeParams &tp = params.as<TreeParams>();
   Canvas cv{canvas.w, canvas.h, std::vector<float>(static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h) * 4, 0.0f)};
   const double light = tp.light * kPi / 180.0;
   Grower g{tp, style_of(tp.kind), Rng{tp.seed * 2654435761u + 0x9e3779b9u}, cv, {}, std::cos(light)};
@@ -453,7 +453,7 @@ IRect apply_frame(Raster &raster, const FilterParams &params, ThreadPool &pool, 
   }
   const Raster source = raster;
   const IRect canvas = raster.canvas();
-  const FrameParams &f = params.frame;
+  const FrameParams &f = params.as<FrameParams>();
   Canvas cv{canvas.w, canvas.h, std::vector<float>(static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h) * 4, 0.0f)};
   const double unit = std::min(canvas.w, canvas.h);
   const double m = unit * f.margin / 100.0;
@@ -473,7 +473,7 @@ IRect apply_flame(Raster &raster, const FilterParams &params, ThreadPool &pool, 
   }
   const Raster source = raster;
   const IRect canvas = raster.canvas();
-  const FlameParams &f = params.flame;
+  const FlameParams &f = params.as<FlameParams>();
   Canvas cv{canvas.w, canvas.h, std::vector<float>(static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h) * 4, 0.0f)};
   Rng rng{f.seed * 3266489917u + 0x27d4eb2fu};
   const double up = f.angle * kPi / 180.0;

@@ -137,6 +137,7 @@ enum class FilterKind : std::uint8_t {
   Flame
 };
 
+
 enum class FlameStyle : std::uint8_t { Along, Multiple, Directed, Candle };
 
 struct FlameParams {
@@ -396,12 +397,34 @@ struct ColorHalftoneParams {
   std::array<double, 4> angles{108.0, 162.0, 90.0, 45.0};
 };
 
+struct CloudsParams {
+  std::uint32_t seed = 0;
+  std::array<std::uint8_t, 3> foreground{0, 0, 0};
+  std::array<std::uint8_t, 3> background{255, 255, 255};
+};
+
+struct FibersParams {
+  int variance = 10;
+  int strength = 0;
+  std::uint32_t seed = 0;
+  std::array<std::uint8_t, 3> foreground{0, 0, 0};
+  std::array<std::uint8_t, 3> background{255, 255, 255};
+};
+
+struct LensFlareParams {
+  double brightness = 1.0;
+  int lens = 0;
+  double x = 0.0;
+  double y = 0.0;
+};
+
 using FilterArgs =
     std::variant<std::monostate, RadiusParams, UnsharpMaskParams, MotionBlurParams, SurfaceBlurParams, SmartBlurParams,
                  TiltShiftParams, IrisBlurParams, FieldBlurParams, LensBlurParams, RadialBlurParams, ShapeBlurParams,
                  SmartSharpenParams, AddNoiseParams, MedianParams, ReduceNoiseParams, DistortParams, ShearParams,
                  DisplaceParams, LensCorrectionParams, OffsetParams, EmbossParams, WindParams, TraceContourParams,
-                 TilesParams, ExtrudeParams, MosaicParams, CrystallizeParams, MezzotintParams, ColorHalftoneParams>;
+                 TilesParams, ExtrudeParams, MosaicParams, CrystallizeParams, MezzotintParams, ColorHalftoneParams,
+                 CloudsParams, FibersParams, LensFlareParams, LightingParams, TreeParams, FrameParams, FlameParams>;
 
 struct FilterParams {
   FilterParams() = default;
@@ -470,7 +493,7 @@ struct FilterParams {
   FlameParams flame;
 };
 
-void lens_flare_value(const FilterParams &params, int width, int height, float px, float py, float *rgb);
+void lens_flare_value(const LensFlareParams &flare, int width, int height, float px, float py, float *rgb);
 
 float clouds_value(std::uint32_t seed, int x, int y);
 
