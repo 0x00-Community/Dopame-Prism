@@ -4,10 +4,7 @@ import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
 import { isBrushTool } from './paint.ts'
-import { curvaturePen, editAnchor, pathSelect, pen } from './paths.ts'
 import { adjustPick, colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
-import { freeformPen } from './select.ts'
-import { drawCustomShape, drawShape } from './shapes.ts'
 import { countGesture, noteGesture } from './annotations.ts'
 import { perspectiveWarpGesture } from './perspectiveWarp.ts'
 import { sampleBrushGesture } from './contentAwareFill.ts'
@@ -50,12 +47,5 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'note') return noteGesture(ctx)
   if (active === 'count') return countGesture(ctx)
   if (active === 'eyedropper') return eyedropper(ctx)
-  if (active === 'pathSelect' || active === 'directSelect') return pathSelect(ctx)
-  if (active === 'addAnchor' || active === 'deleteAnchor' || active === 'convertPoint') return editAnchor(ctx)
-  if (active === 'pen') return pen(ctx)
-  if (active === 'freeformPen') return freeformPen(ctx)
-  if (active === 'curvaturePen') return curvaturePen(ctx)
-  if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'triangleShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
-  if (active === 'customShape') return drawCustomShape(ctx)
   return null
 }
