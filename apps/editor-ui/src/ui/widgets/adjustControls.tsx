@@ -18,7 +18,7 @@ import { hsvToRgb, rgbToHsv } from '../../model/color.ts'
 import { flip, gradientSwatch, resolveGradient } from '../../model/gradient.ts'
 import { useApp } from '../../state/store.ts'
 import type { Adjustment, ToneChannel, WireColorStop } from '../../model/types.ts'
-import { GradientEditor } from '../dialogs/gradientEditor.tsx'
+import { GradientEditor } from '../dialogs/edit/gradientEditor.tsx'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberField, Slider } from './widgets.tsx'
 import { dragSession } from './drag.ts'
 

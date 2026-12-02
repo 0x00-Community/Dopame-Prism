@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { GRADIENT_INTERPOLATIONS, gradientSwatch, isSimple, resolveGradient, type GradientDef, type GradientInterpolation } from '../../model/gradient.ts'
 import { useApp } from '../../state/store.ts'
 import type { GradientStops } from '../../model/types.ts'
-import { GradientEditor } from '../dialogs/gradientEditor.tsx'
+import { GradientEditor } from '../dialogs/edit/gradientEditor.tsx'
 import { Dropdown, ImageCanvas } from './widgets.tsx'
 
 function defOf(g: GradientStops): GradientDef {

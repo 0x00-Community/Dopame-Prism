@@ -1,0 +1,59 @@
+import { useRef } from 'react'
+import * as actions from '../../../actions/index.ts'
+import { op, type ChannelSourceWire, type EditOp } from '../../../model/ops.ts'
+import { useSticky } from '../../hooks/sticky.ts'
+import { useWorkerOpPreview } from '../../hooks/workerPreview.ts'
+import { store, useDoc } from '../../../state/store.ts'
+import { Dropdown, Field } from '../../widgets/widgets.tsx'
+import { BlendFields, blendArgs, ChannelSourceFields, DEFAULT_BLEND, normalizeSource, type BlendState } from './channelSource.tsx'
+import { DialogFrame, close } from '../frame.tsx'
+
+type Result = 'channel' | 'selection'
+
+export function CalculationsDialog() {
+  const doc = useDoc()
+  const s = useSticky()
+  const [raw1, setSource1] = s<ChannelSourceWire>({ source_id: 'merged', channel: 'gray', invert: false })
+  const [raw2, setSource2] = s<ChannelSourceWire>({ source_id: 'merged', channel: 'gray', invert: false })
+  const [blend, setBlend] = s<BlendState>(DEFAULT_BLEND)
+  const [result, setResult] = s<Result>('channel')
+  const [preview, setPreview] = s(true)
+  const source1 = normalizeSource(doc, raw1, 'gray')
+  const source2 = normalizeSource(doc, raw2, 'gray')
+  const args = { source1, source2, ...blendArgs(doc, blend) }
+  const shown: EditOp = op('image.calculations', '', { ...args, result: 'channel' })
+  const edit: EditOp = op('image.calculations', '', { ...args, result })
+  const before = useRef<{ ids: Set<string>; target: string | null } | null>(null)
+  if (!before.current && doc) before.current = { ids: new Set(doc.channels.map((c) => c.id)), target: doc.channelTarget }
+  const showMade = () => {
+    const made = store.doc?.channels.find((c) => !c.quick_mask && !before.current?.ids.has(c.id))
+    store.doc?.setChannelTarget(made?.id ?? before.current?.target ?? null)
+  }
+  const settle = useWorkerOpPreview('Calculations', shown, preview, showMade)
+  const ok = () => {
+    settle()
+    void actions.finishWorkerOp('Calculations', edit).then(showMade)
+    close()
+  }
+  return (
+    <DialogFrame title="Calculations" body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+      <span className="dialog-section">Source 1</span>
+      <ChannelSourceFields doc={doc} value={source1} first="gray" onChange={setSource1} />
+      <span className="dialog-section">Source 2</span>
+      <ChannelSourceFields doc={doc} value={source2} first="gray" onChange={setSource2} />
+      <span className="dialog-section">Blending</span>
+      <BlendFields doc={doc} value={blend} onChange={setBlend} />
+      <Field label="Result:">
+        <Dropdown<Result>
+          value={result}
+          options={[
+            { id: 'channel', label: 'New Channel' },
+            { id: 'selection', label: 'Selection' },
+          ]}
+          width={140}
+          onChange={setResult}
+        />
+      </Field>
+    </DialogFrame>
+  )
+}

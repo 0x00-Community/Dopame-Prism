@@ -241,7 +241,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
   - `?perf`：`cpu:frame` 是每帧 `frame()` 的时间，`cpu:painted` 是画了的帧里重画面积占画布的比例。
 - **画布叠加层只在输入变化时重画**（里程碑 373）：`ui/overlays/*` 的 `transform-overlay` 画布在 `useEffect`（不带依赖）里清空重画，`Viewport` 每次重新渲染都会跑一遍；指针移动时 `Viewport` 为状态栏坐标 `setDocPoint`，于是悬停的每一帧参考线、路径两张视口大小的画布各被清空一次、参考线画布再 `stroke` 一次（空路径），运行时每帧要重新合成这两层。现在这些叠加层由 `ui/viewport/canvasOverlays.tsx` 的 `CanvasOverlays`（`memo`，没有属性）挂载，只有它们自己订阅的东西变了才重新渲染：`useDoc()`（文档版本；视图的缩放、平移、旋转和视口尺寸变化都经 `doc.changed()`）和各自的 `useApp` 选择器。叠加层不读未订阅的 `store.state`（`ui/overlays/` 里只有事件处理函数读它），所以不靠父组件顺带重画。
 - **移除工具的洞图复用一张画布**（里程碑 373，O26 编辑器建议 1）：`ui/overlays/removeStrokes.tsx` 以前每次预览 `document.createElement('canvas')` 新建一张、按行带 `putImageData`。现在每个叠加层实例一张（`surface` ref），像素先在 JS 里按行带算完（仍每带让出一次），算完时与这张画布上次的像素逐带比较，只 `putImageData` 变了的行带；尺寸变了才改宽高（清空，全部非空的带重写）。写入都在算完的同一个任务里，叠加层不会画到写了一半的图。这张画布只被 `putImageData` 写，不叠矢量；每次预览后被 `drawImage` 到叠加层一次（借出），下一次写入时 O26 的运行时复制一次（洞图很小）。
-- **运行时不画原生复选框的勾**：`ui/dialogs/layerStyle.tsx` 用应用自己画的复选框。
+- **运行时不画原生复选框的勾**：`ui/dialogs/layer/layerStyle.tsx` 用应用自己画的复选框。
 
 ## 9. 协议说明
 
@@ -445,7 +445,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - **Artboard 工具**（`ui/viewport/gestures/artboard.ts`，和 Move 同组，V / ⇧V 轮换，`ToolId` `artboard`）：在空白处拖出新画板（虚线草稿，松开 `artboard.create`，背景取选项栏）；拖控制柄改大小（草稿框，松开 `artboard.set`）；拖画板本体或名字移动（画板与子图层都用 `display.setOffset` 预览，GPU 显示上内容、裁剪框和粘贴板一起动；松开 `layer.translate`；移动工具拖选中的画板也给画板 id 设偏移）；点 “+” 在那一侧加一个同尺寸、同背景的画板。点画板即选中它（成为当前图层）。
 - **叠加层**（`ui/overlays/artboard.tsx`）：文档有画板时总是画每个画板的名字（左上角上方）和细边框；Artboard 工具下当前画板是蓝框、8 个控制柄和四个 “+”。
 - **选项栏**（`ui/options/artboardOptions.tsx`）：Size 预设、W / H（改尺寸不移动内容）、宽高互换、Background（White / Black / Transparent / Other + 取色）、Add New Artboard（当前画板的尺寸，放在最右边）。
-- **菜单与对话框**（`ui/dialogs/artboards.tsx`）：Layer ▸ New ▸ Artboard…（名字、预设、宽高、背景）、Artboard from Group（当前图层是顶层普通组时）、Artboard from Layers（所选顶层图层）；File ▸ Export ▸ Artboards to Files…（文件名前缀，每个画板一个 PNG-24，`document.export` 带 `layer` = 画板 id，Worker 裁到画板矩形；只有画板自己的内容和背景，散图层不在内）。图层面板里画板是组，图标换成画板（lucide `frame`）；属性面板标题是 Artboard，W / H / X / Y 是画板矩形。
+- **菜单与对话框**（`ui/dialogs/layer/artboards.tsx`）：Layer ▸ New ▸ Artboard…（名字、预设、宽高、背景）、Artboard from Group（当前图层是顶层普通组时）、Artboard from Layers（所选顶层图层）；File ▸ Export ▸ Artboards to Files…（文件名前缀，每个画板一个 PNG-24，`document.export` 带 `layer` = 画板 id，Worker 裁到画板矩形；只有画板自己的内容和背景，散图层不在内）。图层面板里画板是组，图标换成画板（lucide `frame`）；属性面板标题是 Artboard，W / H / X / Y 是画板矩形。
 - **画布随画板长**（native.md §6.88）：画布向左 / 上长时 Worker 平移整个文档。会话的 `#reshape` 平常让画布中心不动；画板命令提交前把预计的平移量放进 `DocumentSession.reshapeShift`，`#reshape` 用它把 pan 反向移，屏幕上的内容不跳。`#reshape` 现在也和普通回执一样把新建的图层（`affected.created` 的最后一个）设为当前图层，所以让画布变大的新画板会被选中。
 - **粘贴板**：`ViewState.artboards` 不空时，GPU 显示只在画板矩形里画棋盘格（gpu.md §7.4）；CPU 显示（`render/cpu/display.ts` `#under`）先用粘贴板底色填，再在每个画板矩形（不旋转时取整到像素中心 `centres`，不开裁剪层；旋转 / 翻转时用矩形裁剪）里画棋盘格，帧缓存的键带上画板矩形。CPU 显示显示 Worker 的合成，所以裁剪和背景自动一致；拖动画板时 CPU 显示没有内容预览（`setOffset` 在 CPU 后端是空操作，与移动工具相同），松开后更新。
 - **没做的**：画板的参考线、Photoshop 的“自动嵌套到画板”（拖图层到画板上方时自动进画板）、画板内容的“剪切内容”开关（总是裁剪）、导出时的“包含重叠区域”、按画板的 Export As、画板背景在 PSD 之外的格式里单独存。改大小时 GPU 显示只画草稿框，松开后才重合成。

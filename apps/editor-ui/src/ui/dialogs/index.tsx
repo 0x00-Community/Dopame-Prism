@@ -14,9 +14,9 @@ export {
   PhotoFilterDialog,
   ChannelMixerDialog,
   SelectiveColorDialog,
-} from './adjust.tsx'
-export { FillDialog, FadeDialog, NewGuideDialog, NewGuideLayoutDialog, DefineShapeDialog } from './edit.tsx'
-export { TrimDialog, ImageSizeDialog, CanvasSizeDialog, RotateArbitraryDialog } from './image.tsx'
+} from './image/adjust.tsx'
+export { FillDialog, FadeDialog, NewGuideDialog, NewGuideLayoutDialog, DefineShapeDialog } from './edit/edit.tsx'
+export { TrimDialog, ImageSizeDialog, CanvasSizeDialog, RotateArbitraryDialog } from './image/image.tsx'
 export {
   FeatherDialog,
   SaveSelectionDialog,
@@ -25,7 +25,7 @@ export {
   StrokeSelectionDialog,
   ColorRangeDialog,
   ReplaceColorDialog,
-} from './selection.tsx'
+} from './select/selection.tsx'
 export { GaussianBlurDialog, BoxBlurDialog, MotionBlurDialog, SurfaceBlurDialog } from './filters/blur.tsx'
 export { WaveDialog, ZigZagDialog, TwirlDialog, PinchDialog, SpherizeDialog, PolarDialog, RippleDialog } from './filters/distort.tsx'
 export { MedianDialog, DustScratchesDialog, AddNoiseDialog } from './filters/noise.tsx'
@@ -34,10 +34,10 @@ export { FibersDialog, LensFlareDialog, LightingEffectsDialog, PictureFrameDialo
 export { UnsharpMaskDialog } from './filters/sharpen.tsx'
 export { EmbossDialog, TilesDialog, TraceContourDialog, WindDialog } from './filters/stylize.tsx'
 export { HighPassDialog, ExtremeDialog, OffsetDialog, HsbHslDialog, CustomFilterDialog } from './filters/other.tsx'
-export { CompatDialog, RecoverDialog } from './documents.tsx'
+export { CompatDialog, RecoverDialog } from './file/documents.tsx'
 export { ShadowsHighlightsDialog, CameraRawDialog, HdrToningDialog, LensCorrectionDialog } from './filters/tone.tsx'
 export { SmartSharpenDialog, ReduceNoiseDialog } from './filters/detail.tsx'
 export { DeInterlaceDialog, ShearDialog } from './filters/video.tsx'
-export { KeyboardShortcutsDialog } from './shortcuts.tsx'
-export { PreferencesDialog } from './preferences.tsx'
+export { KeyboardShortcutsDialog } from './prefs/shortcuts.tsx'
+export { PreferencesDialog } from './prefs/preferences.tsx'
 export { ColorHalftoneDialog, OilPaintDialog } from './filters/artistic.tsx'
