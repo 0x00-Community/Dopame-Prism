@@ -443,6 +443,50 @@ struct HdrToningParams {
   double saturation = 0.0;
 };
 
+struct CameraRawParams {
+  double temperature = 0.0;
+  double tint = 0.0;
+  double exposure = 0.0;
+  double contrast = 0.0;
+  double highlights = 0.0;
+  double shadows = 0.0;
+  double whites = 0.0;
+  double blacks = 0.0;
+  double clarity = 0.0;
+  double vibrance = 0.0;
+  double saturation = 0.0;
+};
+
+struct ShadowsHighlightsParams {
+  double shadow_amount = 0.35;
+  double shadow_tone = 0.5;
+  double shadow_radius = 30.0;
+  double highlight_amount = 0.0;
+  double highlight_tone = 0.5;
+  double highlight_radius = 30.0;
+};
+
+struct ColorLookupParams {
+  int size = 0;
+  std::vector<float> table;
+  std::array<float, 6> domain{0, 0, 0, 1, 1, 1};
+};
+
+struct CustomParams {
+  std::array<int, 25> kernel{};
+  int scale = 1;
+  int offset = 0;
+};
+
+struct HsbHslParams {
+  bool hsl = false;
+};
+
+struct DeInterlaceParams {
+  bool odd_field = true;
+  bool interpolate = true;
+};
+
 using FilterArgs =
     std::variant<std::monostate, RadiusParams, UnsharpMaskParams, MotionBlurParams, SurfaceBlurParams, SmartBlurParams,
                  TiltShiftParams, IrisBlurParams, FieldBlurParams, LensBlurParams, RadialBlurParams, ShapeBlurParams,
@@ -450,7 +494,8 @@ using FilterArgs =
                  DisplaceParams, LensCorrectionParams, OffsetParams, EmbossParams, WindParams, TraceContourParams,
                  TilesParams, ExtrudeParams, MosaicParams, CrystallizeParams, MezzotintParams, ColorHalftoneParams,
                  CloudsParams, FibersParams, LensFlareParams, LightingParams, TreeParams, FrameParams, FlameParams,
-                 GalleryParams, OilPaintParams, HdrToningParams>;
+                 GalleryParams, OilPaintParams, HdrToningParams, CameraRawParams, ShadowsHighlightsParams,
+                 ColorLookupParams, CustomParams, HsbHslParams, DeInterlaceParams>;
 
 struct FilterParams {
   FilterParams() = default;

@@ -24,7 +24,7 @@ IRect apply_hsb_hsl(Raster &raster, const FilterParams &params, ThreadPool &pool
   if (region.empty()) {
     return {};
   }
-  const bool hsl = params.angle != 0.0;
+  const bool hsl = params.as<HsbHslParams>().hsl;
   return run_pixel_filter(raster, raster, region, pool, selection,
                           [&](int, int, const std::uint8_t *orig, float *filtered) {
                             const float r = static_cast<float>(orig[0]);
@@ -56,6 +56,7 @@ IRect apply_hsb_hsl(Raster &raster, const FilterParams &params, ThreadPool &pool
 }
 
 IRect apply_custom(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const CustomParams &custom = params.as<CustomParams>();
   IRect region = raster.bounds();
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -63,14 +64,14 @@ IRect apply_custom(Raster &raster, const FilterParams &params, ThreadPool &pool,
   if (region.empty()) {
     return {};
   }
-  const float scale = static_cast<float>(params.scale);
-  const float offset = static_cast<float>(params.offset);
+  const float scale = static_cast<float>(custom.scale);
+  const float offset = static_cast<float>(custom.offset);
   return run_window_filter(raster, region, 2, pool, selection,
                            [&](int x, int y, const std::uint8_t *o, const PixelWindow &window, float *filtered) {
                              float sum[3] = {};
                              for (int j = -2; j <= 2; ++j) {
                                for (int i = -2; i <= 2; ++i) {
-                                 const int k = params.kernel[static_cast<std::size_t>((j + 2) * 5 + i + 2)];
+                                 const int k = custom.kernel[static_cast<std::size_t>((j + 2) * 5 + i + 2)];
                                  if (k == 0) {
                                    continue;
                                  }
@@ -89,17 +90,18 @@ IRect apply_custom(Raster &raster, const FilterParams &params, ThreadPool &pool,
 }
 
 IRect apply_color_lookup(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const ColorLookupParams &lookup = params.as<ColorLookupParams>();
   IRect region = raster.bounds();
   if (selection) {
     region = intersect(region, selection->bounds());
   }
-  if (region.empty() || params.lut_size < 2) {
+  if (region.empty() || lookup.size < 2) {
     return {};
   }
   const Raster source = raster;
-  const int n = params.lut_size;
+  const int n = lookup.size;
   const float top = static_cast<float>(n - 1);
-  const std::vector<float> &lut = params.lut;
+  const std::vector<float> &lut = lookup.table;
   auto entry = [&](int r, int g, int b) {
     return lut.data() +
            ((static_cast<std::size_t>(b) * n + static_cast<std::size_t>(g)) * n + static_cast<std::size_t>(r)) * 3;
@@ -110,8 +112,8 @@ IRect apply_color_lookup(Raster &raster, const FilterParams &params, ThreadPool 
         int lo[3];
         float t[3];
         for (int c = 0; c < 3; ++c) {
-          const float lo_d = params.lut_domain[static_cast<std::size_t>(c)];
-          const float hi_d = params.lut_domain[static_cast<std::size_t>(c) + 3];
+          const float lo_d = lookup.domain[static_cast<std::size_t>(c)];
+          const float hi_d = lookup.domain[static_cast<std::size_t>(c) + 3];
           const float v = std::clamp((unorm8(orig[c]) - lo_d) / (hi_d - lo_d), 0.0f, 1.0f);
           pos[c] = v * top;
           lo[c] = std::min(static_cast<int>(pos[c]), n - 2);

@@ -40,17 +40,14 @@ const std::uint8_t *at(const Raster &r, int x, int y) { return r.pixel(x, y); }
 
 TEST(filter_de_interlace_replaces_one_field) {
   Raster r = rows_raster(8, 8);
-  FilterParams p;
-  p.kind = FilterKind::DeInterlace;
-  p.odd_field = true;
-  p.interpolate = true;
+  FilterParams p(FilterKind::DeInterlace, DeInterlaceParams{true, true});
   apply_filter(r, p, vpool());
   CHECK_EQ(static_cast<int>(at(r, 3, 2)[0]), 40);
   CHECK_EQ(static_cast<int>(at(r, 3, 3)[0]), 60);
   CHECK_EQ(static_cast<int>(at(r, 3, 7)[0]), 120);
   Raster d = rows_raster(8, 8);
-  p.interpolate = false;
-  p.odd_field = false;
+  p.as<DeInterlaceParams>().interpolate = false;
+  p.as<DeInterlaceParams>().odd_field = false;
   apply_filter(d, p, vpool());
   CHECK_EQ(static_cast<int>(at(d, 3, 1)[0]), 20);
   CHECK_EQ(static_cast<int>(at(d, 3, 2)[0]), 20);

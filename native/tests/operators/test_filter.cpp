@@ -497,12 +497,12 @@ TEST(filter_shadows_highlights_lifts_darks_and_pulls_down_brights) {
   }
   auto run = [&](double sa, double ha) {
     Raster r = raster_of(w, h, img);
-    FilterParams params;
-    params.kind = FilterKind::ShadowsHighlights;
-    params.shadow_amount = sa;
-    params.highlight_amount = ha;
-    params.shadow_radius = 4;
-    params.highlight_radius = 4;
+    ShadowsHighlightsParams tones;
+    tones.shadow_amount = sa;
+    tones.highlight_amount = ha;
+    tones.shadow_radius = 4;
+    tones.highlight_radius = 4;
+    FilterParams params(FilterKind::ShadowsHighlights, tones);
     apply_filter(r, params, fpool());
     return pixels_of(r);
   };
@@ -613,9 +613,8 @@ TEST(filter_camera_raw_exposure_temperature_and_saturation) {
   }
   auto run = [&](std::array<double, 11> raw) {
     Raster r = raster_of(4, 4, img);
-    FilterParams params;
-    params.kind = FilterKind::CameraRaw;
-    params.raw = raw;
+    FilterParams params(FilterKind::CameraRaw, CameraRawParams{raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6],
+                                                               raw[7], raw[8], raw[9], raw[10]});
     apply_filter(r, params, fpool());
     return pixels_of(r);
   };
@@ -1125,11 +1124,7 @@ TEST(filter_color_lookup_interpolates_the_table) {
   };
   auto run = [&](int n, std::vector<float> lut, std::array<float, 6> domain) {
     Raster r = raster_of(s, s, ramp);
-    FilterParams p;
-    p.kind = FilterKind::ColorLookup;
-    p.lut_size = n;
-    p.lut = std::move(lut);
-    p.lut_domain = domain;
+    FilterParams p(FilterKind::ColorLookup, ColorLookupParams{n, std::move(lut), domain});
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };

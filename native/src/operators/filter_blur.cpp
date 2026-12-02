@@ -108,7 +108,7 @@ IRect apply_motion(Raster &raster, const FilterParams &params, ThreadPool &pool,
 }
 
 IRect apply_extreme(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
-  const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
+  const int r = std::max(1, static_cast<int>(std::lround(params.as<RadiusParams>().radius)));
   const bool maximum = params.kind == FilterKind::Maximum;
   const float neutral = maximum ? -1.0f : 2.0f;
   const IRect canvas = raster.canvas();

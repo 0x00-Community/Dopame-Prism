@@ -184,7 +184,9 @@ IRect apply_camera_raw(Raster &raster, const FilterParams &params, ThreadPool &p
   if (selection) {
     region = intersect(region, selection->bounds());
   }
-  const auto &r = params.raw;
+  const CameraRawParams &raw = params.as<CameraRawParams>();
+  const std::array<double, 11> r{raw.temperature, raw.tint,   raw.exposure, raw.contrast, raw.highlights, raw.shadows,
+                                 raw.whites,      raw.blacks, raw.clarity,  raw.vibrance, raw.saturation};
   if (region.empty() || std::all_of(r.begin(), r.end(), [](double v) { return v == 0.0; })) {
     return {};
   }
@@ -332,22 +334,23 @@ IRect apply_tilt_shift(Raster &raster, const FilterParams &params, ThreadPool &p
 }
 
 IRect apply_shadows_highlights(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const ShadowsHighlightsParams &tones = params.as<ShadowsHighlightsParams>();
   IRect region = raster.bounds();
   if (selection) {
     region = intersect(region, selection->bounds());
   }
-  if (region.empty() || (params.shadow_amount <= 0.0 && params.highlight_amount <= 0.0)) {
+  if (region.empty() || (tones.shadow_amount <= 0.0 && tones.highlight_amount <= 0.0)) {
     return {};
   }
   const int width = raster.canvas().w;
-  const std::vector<std::uint8_t> shadow_base = blurred_luma(raster, params.shadow_radius, pool);
-  const std::vector<std::uint8_t> highlight_base = params.highlight_radius == params.shadow_radius
+  const std::vector<std::uint8_t> shadow_base = blurred_luma(raster, tones.shadow_radius, pool);
+  const std::vector<std::uint8_t> highlight_base = tones.highlight_radius == tones.shadow_radius
                                                        ? shadow_base
-                                                       : blurred_luma(raster, params.highlight_radius, pool);
-  const float sa = static_cast<float>(params.shadow_amount);
-  const float st = static_cast<float>(params.shadow_tone);
-  const float ha = static_cast<float>(params.highlight_amount);
-  const float ht = static_cast<float>(params.highlight_tone);
+                                                       : blurred_luma(raster, tones.highlight_radius, pool);
+  const float sa = static_cast<float>(tones.shadow_amount);
+  const float st = static_cast<float>(tones.shadow_tone);
+  const float ha = static_cast<float>(tones.highlight_amount);
+  const float ht = static_cast<float>(tones.highlight_tone);
   const Raster source = raster;
   return run_pixel_filter(raster, source, region, pool, selection,
                           [&](int x, int y, const std::uint8_t *orig, float *filtered) {

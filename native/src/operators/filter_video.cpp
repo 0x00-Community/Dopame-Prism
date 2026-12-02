@@ -47,13 +47,14 @@ IRect sharpen_edges(Raster &raster, ThreadPool &pool, const Mask *selection) {
 }
 
 IRect de_interlace(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const DeInterlaceParams &fields = params.as<DeInterlaceParams>();
   const IRect region = filter_region(raster, selection);
   if (region.empty()) {
     return {};
   }
   const Raster source = raster;
   const int h = raster.canvas().h;
-  const int drop = params.odd_field ? 1 : 0;
+  const int drop = fields.odd_field ? 1 : 0;
   return run_pixel_filter(raster, source, region, pool, selection,
                           [&](int x, int y, const std::uint8_t *orig, float *filtered) {
                             if ((y & 1) != drop) {
@@ -69,7 +70,7 @@ IRect de_interlace(Raster &raster, const FilterParams &params, ThreadPool &pool,
                             float a[4];
                             float b[4];
                             load(source, x, has_above ? above : below, a);
-                            if (!params.interpolate || !has_above || !has_below) {
+                            if (!fields.interpolate || !has_above || !has_below) {
                               std::copy(a, a + 4, filtered);
                               return;
                             }

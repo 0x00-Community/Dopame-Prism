@@ -667,6 +667,104 @@ void parse_hdr_toning(FilterParams &p, const Json &args, const ParseScope &) {
   h.saturation = has_field(args, "saturation") ? get_number_in(args, "saturation", -100, 100) : 20.0;
 }
 
+void parse_extreme(FilterParams &p, const Json &args, const ParseScope &) {
+  p.args = RadiusParams{static_cast<double>(get_int_in(args, "radius", 1, 500))};
+}
+
+void parse_camera_raw(FilterParams &p, const Json &args, const ParseScope &) {
+  CameraRawParams &r = p.args.emplace<CameraRawParams>();
+  static const char *const kNames[11] = {"temperature", "tint",   "exposure", "contrast", "highlights", "shadows",
+                                         "whites",      "blacks", "clarity",  "vibrance", "saturation"};
+  static double CameraRawParams::*const kFields[11] = {
+      &CameraRawParams::temperature, &CameraRawParams::tint,       &CameraRawParams::exposure,
+      &CameraRawParams::contrast,    &CameraRawParams::highlights, &CameraRawParams::shadows,
+      &CameraRawParams::whites,      &CameraRawParams::blacks,     &CameraRawParams::clarity,
+      &CameraRawParams::vibrance,    &CameraRawParams::saturation};
+  for (int i = 0; i < 11; ++i) {
+    const double lo = i == 2 ? -5.0 : -100.0;
+    const double hi = i == 2 ? 5.0 : 100.0;
+    r.*kFields[i] = has_field(args, kNames[i]) ? get_number_in(args, kNames[i], lo, hi) : 0.0;
+  }
+}
+
+void parse_shadows_highlights(FilterParams &p, const Json &args, const ParseScope &) {
+  ShadowsHighlightsParams &s = p.args.emplace<ShadowsHighlightsParams>();
+  s.shadow_amount = get_number_in(args, "shadows_amount", 0.0, 100.0) / 100.0;
+  s.shadow_tone = get_number_in(args, "shadows_tone", 0.0, 100.0) / 100.0;
+  s.shadow_radius = get_number_in(args, "shadows_radius", 0.0, 250.0);
+  s.highlight_amount = get_number_in(args, "highlights_amount", 0.0, 100.0) / 100.0;
+  s.highlight_tone = get_number_in(args, "highlights_tone", 0.0, 100.0) / 100.0;
+  s.highlight_radius = get_number_in(args, "highlights_radius", 0.0, 250.0);
+}
+
+void parse_color_lookup(FilterParams &p, const Json &args, const ParseScope &) {
+  ColorLookupParams &l = p.args.emplace<ColorLookupParams>();
+  l.size = static_cast<int>(get_int_in(args, "size", 2, 65));
+  const Json &table = require_field(args, "table");
+  const std::size_t count = static_cast<std::size_t>(l.size) * l.size * l.size * 3;
+  if (!table.is_array() || table.size() != count) {
+    fail(StatusCode::InvalidArgument,
+         "table must hold size^3 [r, g, b] triples (" + std::to_string(count) + " numbers)");
+  }
+  l.table.resize(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    if (!table[i].is_number()) {
+      fail(StatusCode::InvalidArgument, "table values must be numbers");
+    }
+    l.table[i] = std::clamp(table[i].get<float>(), 0.0f, 1.0f);
+  }
+  for (const char *key : {"domain_min", "domain_max"}) {
+    if (has_field(args, key)) {
+      const Json &d = args[key];
+      if (!d.is_array() || d.size() != 3 || !d[0].is_number() || !d[1].is_number() || !d[2].is_number()) {
+        fail(StatusCode::InvalidArgument, std::string(key) + " must be [r, g, b]");
+      }
+      const std::size_t at = std::string(key) == "domain_min" ? 0 : 3;
+      for (std::size_t c = 0; c < 3; ++c) {
+        l.domain[at + c] = d[c].get<float>();
+      }
+    }
+  }
+  for (std::size_t c = 0; c < 3; ++c) {
+    if (!(l.domain[c + 3] > l.domain[c])) {
+      fail(StatusCode::InvalidArgument, "domain_max must be greater than domain_min");
+    }
+  }
+}
+
+void parse_custom(FilterParams &p, const Json &args, const ParseScope &) {
+  CustomParams &c = p.args.emplace<CustomParams>();
+  const Json &kernel = require_field(args, "kernel");
+  if (!kernel.is_array() || kernel.size() != 25) {
+    fail(StatusCode::InvalidArgument, "kernel must be 25 integers (5x5, row-major)");
+  }
+  for (std::size_t i = 0; i < 25; ++i) {
+    const std::int64_t v = as_int(kernel[i], "kernel");
+    if (v < -999 || v > 999) {
+      fail(StatusCode::InvalidArgument, "kernel values must be between -999 and 999");
+    }
+    c.kernel[i] = static_cast<int>(v);
+  }
+  c.scale = static_cast<int>(get_int_in(args, "scale", 1, 9999));
+  c.offset = static_cast<int>(get_int_in(args, "offset", -9999, 9999));
+}
+
+void parse_hsb_hsl(FilterParams &p, const Json &args, const ParseScope &) {
+  static const NameEntry<bool> kModes[] = {{"hsb", false}, {"hsl", true}};
+  p.args = HsbHslParams{get_enum_or(args, "mode", kModes, false)};
+}
+
+void parse_de_interlace(FilterParams &p, const Json &args, const ParseScope &) {
+  DeInterlaceParams &d = p.args.emplace<DeInterlaceParams>();
+  const std::string eliminate = get_string_or(args, "eliminate", "odd");
+  const std::string create = get_string_or(args, "create", "interpolation");
+  if ((eliminate != "odd" && eliminate != "even") || (create != "duplication" && create != "interpolation")) {
+    fail(StatusCode::InvalidArgument, "eliminate must be odd or even and create duplication or interpolation");
+  }
+  d.odd_field = eliminate == "odd";
+  d.interpolate = create == "interpolation";
+}
+
 const KindParse kKindParse[] = {
     {FilterKind::GaussianBlur, parse_gaussian},
     {FilterKind::HighPass, parse_gaussian},
@@ -776,127 +874,17 @@ const KindParse kKindParse[] = {
     {FilterKind::Texturizer, parse_gallery},
     {FilterKind::OilPaint, parse_oil_paint},
     {FilterKind::HdrToning, parse_hdr_toning},
+    {FilterKind::Minimum, parse_extreme},
+    {FilterKind::Maximum, parse_extreme},
+    {FilterKind::CameraRaw, parse_camera_raw},
+    {FilterKind::ShadowsHighlights, parse_shadows_highlights},
+    {FilterKind::ColorLookup, parse_color_lookup},
+    {FilterKind::Custom, parse_custom},
+    {FilterKind::HsbHsl, parse_hsb_hsl},
+    {FilterKind::DeInterlace, parse_de_interlace},
+    {FilterKind::NtscColors, parse_nothing},
 };
 
-void parse_legacy(FilterParams &p, const Json &args, const ParseScope &) {
-  if (p.kind == FilterKind::CameraRaw) {
-    static const char *const kNames[11] = {"temperature", "tint",   "exposure", "contrast", "highlights", "shadows",
-                                           "whites",      "blacks", "clarity",  "vibrance", "saturation"};
-    for (int i = 0; i < 11; ++i) {
-      const double lo = i == 2 ? -5.0 : -100.0;
-      const double hi = i == 2 ? 5.0 : 100.0;
-      p.raw[static_cast<std::size_t>(i)] = has_field(args, kNames[i]) ? get_number_in(args, kNames[i], lo, hi) : 0.0;
-    }
-  }
-  if (p.kind == FilterKind::ShadowsHighlights) {
-    p.shadow_amount = get_number_in(args, "shadows_amount", 0.0, 100.0) / 100.0;
-    p.shadow_tone = get_number_in(args, "shadows_tone", 0.0, 100.0) / 100.0;
-    p.shadow_radius = get_number_in(args, "shadows_radius", 0.0, 250.0);
-    p.highlight_amount = get_number_in(args, "highlights_amount", 0.0, 100.0) / 100.0;
-    p.highlight_tone = get_number_in(args, "highlights_tone", 0.0, 100.0) / 100.0;
-    p.highlight_radius = get_number_in(args, "highlights_radius", 0.0, 250.0);
-  }
-  if (p.kind == FilterKind::ColorLookup) {
-    p.lut_size = static_cast<int>(get_int_in(args, "size", 2, 65));
-    const Json &table = require_field(args, "table");
-    const std::size_t count = static_cast<std::size_t>(p.lut_size) * p.lut_size * p.lut_size * 3;
-    if (!table.is_array() || table.size() != count) {
-      fail(StatusCode::InvalidArgument,
-           "table must hold size^3 [r, g, b] triples (" + std::to_string(count) + " numbers)");
-    }
-    p.lut.resize(count);
-    for (std::size_t i = 0; i < count; ++i) {
-      if (!table[i].is_number()) {
-        fail(StatusCode::InvalidArgument, "table values must be numbers");
-      }
-      p.lut[i] = std::clamp(table[i].get<float>(), 0.0f, 1.0f);
-    }
-    for (const char *key : {"domain_min", "domain_max"}) {
-      if (has_field(args, key)) {
-        const Json &d = args[key];
-        if (!d.is_array() || d.size() != 3 || !d[0].is_number() || !d[1].is_number() || !d[2].is_number()) {
-          fail(StatusCode::InvalidArgument, std::string(key) + " must be [r, g, b]");
-        }
-        const std::size_t at = std::string(key) == "domain_min" ? 0 : 3;
-        for (std::size_t c = 0; c < 3; ++c) {
-          p.lut_domain[at + c] = d[c].get<float>();
-        }
-      }
-    }
-    for (std::size_t c = 0; c < 3; ++c) {
-      if (!(p.lut_domain[c + 3] > p.lut_domain[c])) {
-        fail(StatusCode::InvalidArgument, "domain_max must be greater than domain_min");
-      }
-    }
-  }
-  if (p.kind == FilterKind::Custom) {
-    const Json &kernel = require_field(args, "kernel");
-    if (!kernel.is_array() || kernel.size() != 25) {
-      fail(StatusCode::InvalidArgument, "kernel must be 25 integers (5x5, row-major)");
-    }
-    for (std::size_t i = 0; i < 25; ++i) {
-      const std::int64_t v = as_int(kernel[i], "kernel");
-      if (v < -999 || v > 999) {
-        fail(StatusCode::InvalidArgument, "kernel values must be between -999 and 999");
-      }
-      p.kernel[i] = static_cast<int>(v);
-    }
-    p.scale = static_cast<int>(get_int_in(args, "scale", 1, 9999));
-    p.offset = static_cast<int>(get_int_in(args, "offset", -9999, 9999));
-  }
-  if (p.kind == FilterKind::HsbHsl) {
-    static const NameEntry<double> kModes[] = {{"hsb", 0.0}, {"hsl", 1.0}};
-    p.angle = get_enum_or(args, "mode", kModes, 0.0);
-  }
-  if (p.kind == FilterKind::DeInterlace) {
-    const std::string eliminate = get_string_or(args, "eliminate", "odd");
-    const std::string create = get_string_or(args, "create", "interpolation");
-    if ((eliminate != "odd" && eliminate != "even") || (create != "duplication" && create != "interpolation")) {
-      fail(StatusCode::InvalidArgument, "eliminate must be odd or even and create duplication or interpolation");
-    }
-    p.odd_field = eliminate == "odd";
-    p.interpolate = create == "interpolation";
-  }
-  if (p.kind == FilterKind::Mosaic || p.kind == FilterKind::Solarize || p.kind == FilterKind::Crystallize ||
-      p.kind == FilterKind::Pointillize || p.kind == FilterKind::Blur || p.kind == FilterKind::BlurMore ||
-      p.kind == FilterKind::Sharpen || p.kind == FilterKind::SharpenMore || p.kind == FilterKind::Average ||
-      p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind ||
-      p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches || p.kind == FilterKind::TraceContour ||
-      p.kind == FilterKind::Tiles || p.kind == FilterKind::Custom || p.kind == FilterKind::Despeckle ||
-      p.kind == FilterKind::HsbHsl || p.kind == FilterKind::SurfaceBlur || p.kind == FilterKind::ShadowsHighlights ||
-      p.kind == FilterKind::LensFlare || p.kind == FilterKind::TiltShift || p.kind == FilterKind::IrisBlur ||
-      p.kind == FilterKind::FieldBlur || p.kind == FilterKind::CameraRaw || p.kind == FilterKind::SmartSharpen ||
-      p.kind == FilterKind::ReduceNoise || p.kind == FilterKind::ColorHalftone || p.kind == FilterKind::OilPaint ||
-      p.kind == FilterKind::HdrToning || p.kind == FilterKind::LensCorrection || p.kind == FilterKind::Cutout ||
-      p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges || p.kind == FilterKind::Photocopy ||
-      p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines || p.kind == FilterKind::RadialBlur ||
-      p.kind == FilterKind::LensBlur || p.kind == FilterKind::Facet || p.kind == FilterKind::Fragment ||
-      p.kind == FilterKind::Mezzotint || p.kind == FilterKind::SmartBlur || p.kind == FilterKind::Glass ||
-      p.kind == FilterKind::OceanRipple || p.kind == FilterKind::DiffuseGlow || p.kind == FilterKind::ColorLookup ||
-      p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges || p.kind == FilterKind::Reticulation ||
-      p.kind == FilterKind::NotePaper || p.kind == FilterKind::FilmGrain || p.kind == FilterKind::DryBrush ||
-      p.kind == FilterKind::PlasticWrap || p.kind == FilterKind::Watercolor || p.kind == FilterKind::AccentedEdges ||
-      p.kind == FilterKind::DarkStrokes || p.kind == FilterKind::Spatter || p.kind == FilterKind::Crosshatch ||
-      p.kind == FilterKind::StainedGlass || p.kind == FilterKind::Craquelure || p.kind == FilterKind::MosaicTiles ||
-      p.kind == FilterKind::Patchwork || p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal ||
-      p.kind == FilterKind::BasRelief || p.kind == FilterKind::Chrome || p.kind == FilterKind::PaintDaubs ||
-      p.kind == FilterKind::PaletteKnife || p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow ||
-      p.kind == FilterKind::GraphicPen || p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster ||
-      p.kind == FilterKind::WaterPaper || p.kind == FilterKind::ConteCrayon || p.kind == FilterKind::AngledStrokes ||
-      p.kind == FilterKind::SprayedStrokes || p.kind == FilterKind::SumiE || p.kind == FilterKind::ColoredPencil ||
-      p.kind == FilterKind::Fresco || p.kind == FilterKind::RoughPastels || p.kind == FilterKind::SmudgeStick ||
-      p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer || p.kind == FilterKind::SharpenEdges ||
-      p.kind == FilterKind::DeInterlace || p.kind == FilterKind::NtscColors || p.kind == FilterKind::Shear ||
-      p.kind == FilterKind::LightingEffects || p.kind == FilterKind::Displace || p.kind == FilterKind::ShapeBlur ||
-      p.kind == FilterKind::Extrude || p.kind == FilterKind::Tree || p.kind == FilterKind::PictureFrame ||
-      p.kind == FilterKind::Flame) {
-  } else if (p.kind == FilterKind::FindEdges) {
-  } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {
-    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 500));
-  } else {
-    p.radius = get_number_in(args, "radius", 0.1, kMaxFilterRadius);
-  }
-}
 
 }
 
@@ -910,7 +898,6 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       return p;
     }
   }
-  parse_legacy(p, args, scope);
   return p;
 }
 

@@ -1830,7 +1830,7 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"box_blur r10", FilterParams(FilterKind::BoxBlur, RadiusParams{10.0})});
   out.push_back({"motion_blur 30deg d20", FilterParams(FilterKind::MotionBlur, MotionBlurParams{30.0, 20})});
   out.push_back({"high_pass r10", FilterParams(FilterKind::HighPass, RadiusParams{10.0})});
-  out.push_back({"minimum r3", make(FilterKind::Minimum, [](FilterParams &p) { p.radius = 3.0; })});
+  out.push_back({"minimum r3", FilterParams(FilterKind::Minimum, RadiusParams{3.0})});
   out.push_back({"emboss", FilterParams(FilterKind::Emboss, EmbossParams{135.0, 3, 1.0})});
   out.push_back({"find_edges", make(FilterKind::FindEdges, none)});
   out.push_back({"twirl 90deg", FilterParams(FilterKind::Twirl, DistortParams{IRect{}, 90.0})});
@@ -1874,10 +1874,10 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"offset wrap", FilterParams(FilterKind::Offset, OffsetParams{100, 50, 2})});
   out.push_back({"trace_contour 128", FilterParams(FilterKind::TraceContour, TraceContourParams{128, false})});
   out.push_back({"tiles", FilterParams(FilterKind::Tiles, TilesParams{100, 0.1, {255, 255, 255}})});
-  out.push_back({"custom identity", make(FilterKind::Custom, [](FilterParams &p) { p.kernel[12] = 1; })});
+  out.push_back({"custom identity", FilterParams(FilterKind::Custom, CustomParams{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 1, 0})});
   out.push_back({"fibers", FilterParams(FilterKind::Fibers, FibersParams{16, 4, 0, {0, 0, 0}, {255, 255, 255}})});
   out.push_back({"average", make(FilterKind::Average, none)});
-  out.push_back({"hsb_hsl", make(FilterKind::HsbHsl, none)});
+  out.push_back({"hsb_hsl", FilterParams(FilterKind::HsbHsl, HsbHslParams{false})});
   return out;
 }
 

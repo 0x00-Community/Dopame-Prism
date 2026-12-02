@@ -1164,11 +1164,10 @@ IRect apply_hdr_toning(Raster &raster, const FilterParams &params, ThreadPool &p
         filtered[3] = unorm8(orig[3]);
       });
   if (hdr.vibrance != 0.0 || hdr.saturation != 0.0) {
-    FilterParams color;
-    color.kind = FilterKind::CameraRaw;
-    color.raw[9] = hdr.vibrance;
-    color.raw[10] = hdr.saturation;
-    apply_filter(raster, color, pool, selection);
+    CameraRawParams color;
+    color.vibrance = hdr.vibrance;
+    color.saturation = hdr.saturation;
+    apply_filter(raster, FilterParams(FilterKind::CameraRaw, color), pool, selection);
   }
   return region;
 }

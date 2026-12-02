@@ -601,9 +601,7 @@ TEST(filter_minimum_maximum_match_naive) {
   for (FilterKind kind : {FilterKind::Minimum, FilterKind::Maximum}) {
     for (int r : {1, 3}) {
       Raster img = from_pixels(w, h, pixels);
-      FilterParams p;
-      p.kind = kind;
-      p.radius = r;
+      FilterParams p(kind, RadiusParams{static_cast<double>(r)});
       apply_filter(img, p, pool());
       const std::vector<std::uint8_t> got = dump(img);
       const bool maximum = kind == FilterKind::Maximum;
