@@ -1,9 +1,9 @@
 import type { DocumentSession } from './session.ts'
 import { perf } from '../platform/perf.ts'
 import type { Rect } from '../model/types.ts'
+import { TILE } from '../model/display.ts'
 import { snapPoint, trace, wireSettings, type EdgeField, type FieldSource, type Point, type TraceResult } from '../model/liveWire.ts'
 
-const TILE = 256
 const MAX_TILES = 256
 const CONCURRENCY = 4
 

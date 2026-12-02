@@ -2,7 +2,8 @@ import type { PageKind, PageLoader } from '../../model/display.ts'
 import type { Rect } from '../../model/types.ts'
 import { isUniformPage } from '../../model/tileReply.ts'
 import { perf } from '../../platform/perf.ts'
-import { LEVELS, type PageAtlas, TILE } from './atlas.ts'
+import { LEVELS, type PageAtlas } from './atlas.ts'
+import { TILE } from '../../model/display.ts'
 import { type PageFocus, pickNext, UploadMeter } from './pageQueue.ts'
 
 const LOAD_LANES = 6

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { useDoc } from '../../state/store.ts'
+import { MAX_LEVEL } from '../../model/display.ts'
 import { Panel, Slider } from '../widgets/widgets.tsx'
 
 const BOX_W = 220
 const BOX_H = 150
-const MAX_LEVEL = 4
 
 export function NavigatorPanel() {
   const doc = useDoc()

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePointer } from '../hooks/pointer.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { Panel } from '../widgets/widgets.tsx'
+import { rgbToHex } from '../../model/color.ts'
 
 export function InfoPanel() {
   const doc = useDoc()
@@ -36,7 +37,7 @@ export function InfoPanel() {
   }, [doc, p?.x, p?.y, doc?.version])
   if (!doc) return <Panel id="info" tabs={['Info']} pages={[<div key="none" className="empty">No document</div>]} />
   const sel = doc.selection
-  const hex = rgb ? `#${rgb.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('')}` : ''
+  const hex = rgb ? rgbToHex(rgb.slice(0, 3)) : ''
   const page = (
     <div className="info-grid">
       <div className="info-cell">

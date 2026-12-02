@@ -4,9 +4,10 @@ import { store } from '../state/store.ts'
 import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { notify } from '../state/notify.ts'
+import { rgbToHex } from '../model/color.ts'
 
 function hex(c: Rgb3): string {
-  return `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`
+  return rgbToHex(c.map(Math.round))
 }
 
 function rgba(c: Rgb3, a: number): string {

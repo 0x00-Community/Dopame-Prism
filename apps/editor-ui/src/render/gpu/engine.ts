@@ -2,9 +2,9 @@ import type { ProofLut } from '../../model/proofLut.ts'
 import { type ColorProfileInfo, DISPLAY_XF_BYTES, type DisplaySpace, displaySpaceFor, displayTransformData, PROOF_BYTES, proofData, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
 import { sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
 import { perf } from '../../platform/perf.ts'
-import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, PrefixCheck, ViewState } from '../../model/display.ts'
+import { type DisplayBackend, displayLevel, type FloatMove, type LayerDisplayMeta, MAX_LEVEL, type PageKind, type PageLoader, type PrefixCheck, TILE, type ViewState } from '../../model/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../../model/types.ts'
-import { atlasBytes, cellOf, LEVELS, levelRect, MISSING, PageAtlas, pinnedBytes, shrinkAtlases, TILE, tilesOf } from './atlas.ts'
+import { atlasBytes, cellOf, LEVELS, levelRect, MISSING, PageAtlas, pinnedBytes, shrinkAtlases, tilesOf } from './atlas.ts'
 import type { BudgetAccount } from './budget.ts'
 import { COMPOSITE_PARAMS } from './layout.ts'
 import { adjustTable } from '../../model/adjustments.ts'
@@ -31,7 +31,6 @@ const PREFIX_MARGIN = 2
 const CHECK_WAITS = 120
 const CHECK_WAIT_MS = 16
 const PREVIEW_LUT = 3 * 4096
-const MAX_LEVEL = 4
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
 
 interface PendingStamp {
@@ -454,8 +453,7 @@ export class DocGpu implements DisplayBackend {
   }
 
   #updateRegion(view: ViewState, cw: number, ch: number): void {
-    const s = view.zoom * view.dpr
-    const level = Math.max(0, Math.min(MAX_LEVEL, Math.floor(Math.log2(1 / s) + 1e-9)))
+    const level = displayLevel(view.zoom, view.dpr, MAX_LEVEL)
     const n = 2 ** level
     const lw = Math.ceil(this.width / n)
     const lh = Math.ceil(this.height / n)

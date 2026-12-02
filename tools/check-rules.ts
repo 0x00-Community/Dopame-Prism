@@ -11,10 +11,10 @@ const TEST_FILE = /\.test\.tsx?$/
 const MAX_LINES = 600
 
 const LONG_FILES: Readonly<Record<string, number>> = {
-  'apps/editor-ui/src/render/gpu/engine.ts': 2156,
+  'apps/editor-ui/src/render/gpu/engine.ts': 2154,
   'apps/editor-ui/src/ui/options/optionsBar.tsx': 1254,
   'apps/editor-ui/src/session/session.ts': 1141,
-  'apps/editor-ui/src/render/cpu/display.ts': 1010,
+  'apps/editor-ui/src/render/cpu/display.ts': 1008,
   'apps/editor-ui/src/ui/widgets/adjustControls.tsx': 994,
   'apps/editor-ui/src/ui/widgets/widgets.tsx': 954,
   'apps/editor-ui/src/state/store.ts': 933,

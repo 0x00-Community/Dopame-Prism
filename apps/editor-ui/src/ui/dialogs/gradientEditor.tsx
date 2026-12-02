@@ -3,6 +3,7 @@ import { gradientSwatch, resolveGradient, sampleGradient, type ColorStop, type G
 import { addGradientPreset, removeGradientPreset } from '../../state/presets/gradientPresets.ts'
 import { store, useApp } from '../../state/store.ts'
 import type { Rgb3 } from '../../model/types.ts'
+import { rgbToHex } from '../../model/color.ts'
 import { GradientPresetGrid } from '../options/gradientPicker.tsx'
 import { ColorField, Dropdown, fieldKeys, ImageCanvas, NumberField } from '../widgets/widgets.tsx'
 import { DialogFrame, close } from './frame.tsx'
@@ -20,7 +21,6 @@ interface Selection {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const pct = (v: number) => String(Math.round(v * 100))
-const hex = (c: Rgb3) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`
 
 function neighbours<T extends { at: number }>(stops: readonly T[], index: number): { prev: number | null; next: number | null } {
   const order = stops.map((s, i) => [s.at, i] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1])
@@ -248,7 +248,7 @@ export function GradientEditor({
         <div className="gradient-stops-row color" title="Click to add a color stop" onPointerDown={(e) => addStop(e, 'color')}>
           {def.colors.map((s, i) => (
             <span key={i} onPointerDown={(e) => dragStop(e, 'color', i)}>
-              <Marker kind="color" fill={hex(colorOf(s.color))} selected={sel?.kind === 'color' && sel.index === i} left={PAD + s.at * BAR} />
+              <Marker kind="color" fill={rgbToHex(colorOf(s.color).map(Math.round))} selected={sel?.kind === 'color' && sel.index === i} left={PAD + s.at * BAR} />
             </span>
           ))}
           {mids('color')}

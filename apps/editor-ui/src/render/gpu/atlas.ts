@@ -1,11 +1,11 @@
 import type { Rect } from '../../model/types.ts'
 import { fillPixels } from '../../model/tileReply.ts'
+import { MAX_LEVEL, TILE } from '../../model/display.ts'
 
-export const TILE = 256
 export const SHEET = 2048
 export const CELLS = SHEET / TILE
 export const PAGES_PER_SHEET = CELLS * CELLS
-export const LEVELS = 5
+export const LEVELS = MAX_LEVEL + 1
 export const MISSING = 0xffffffff
 const SHARED_OWNER = -2
 

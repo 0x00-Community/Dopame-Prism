@@ -2,7 +2,7 @@ import { applyViewRotation, docToScreen, isRotated, isTransformed, sharpSampling
 import { type ColorProfileInfo, type DisplaySpace, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
 import { type ProofLut, proofPixels } from '../../model/proofLut.ts'
 import { perf } from '../../platform/perf.ts'
-import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../../model/display.ts'
+import { displayLevel, MAX_LEVEL, TILE, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../../model/display.ts'
 import type { Rect, StrokeStyle } from '../../model/types.ts'
 import { pageBytes } from '../../model/tileReply.ts'
 import { apply, invert, type Affine } from '../../model/geometry/affine.ts'
@@ -10,8 +10,6 @@ import { boxesArea, boxMinus, boxOf, centres, intersectBox, mergeBoxes, rectCorn
 import { extend, upscale } from './upscale.ts'
 import { chunkAt, type ChunkRect } from './plane.ts'
 
-const TILE = 256
-const MAX_LEVEL = 4
 const LANES = 4
 const MAX_TILES = 512
 const ANTS_MAX = 2048

@@ -1,6 +1,7 @@
 import * as actions from '../../actions/index.ts'
 import { ARTBOARD_BACKGROUNDS, ARTBOARD_PRESETS, artboardOf } from '../../model/artboard.ts'
 import type { ArtboardBackground } from '../../model/types.ts'
+import { rgbToHex } from '../../model/color.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import { Dropdown, Field, Icon, NumberField } from '../widgets/widgets.tsx'
 
@@ -56,7 +57,7 @@ export function ArtboardOptions() {
         <input
           type="color"
           aria-label="Artboard background colour"
-          value={`#${(board?.artboard.color ?? options.color).map((c) => c.toString(16).padStart(2, '0')).join('')}`}
+          value={rgbToHex(board?.artboard.color ?? options.color)}
           onChange={(e) => {
             const v = e.target.value
             const color = [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)) as unknown as readonly [number, number, number]

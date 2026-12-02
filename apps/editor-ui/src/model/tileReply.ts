@@ -1,6 +1,5 @@
 import type { Rect } from './types.ts'
-
-export const READ_TILE = 256
+import { TILE } from './display.ts'
 
 export type UniformMark = number | readonly number[] | null
 
@@ -22,9 +21,9 @@ export function isUniformPage(data: PageData): data is UniformPage {
 export function readPieces(rect: Rect): Rect[] {
   const out: Rect[] = []
   for (let y = rect.y; y < rect.y + rect.h; ) {
-    const y1 = Math.min(rect.y + rect.h, (Math.floor(y / READ_TILE) + 1) * READ_TILE)
+    const y1 = Math.min(rect.y + rect.h, (Math.floor(y / TILE) + 1) * TILE)
     for (let x = rect.x; x < rect.x + rect.w; ) {
-      const x1 = Math.min(rect.x + rect.w, (Math.floor(x / READ_TILE) + 1) * READ_TILE)
+      const x1 = Math.min(rect.x + rect.w, (Math.floor(x / TILE) + 1) * TILE)
       out.push({ x, y, w: x1 - x, h: y1 - y })
       x = x1
     }
