@@ -29,4 +29,13 @@ struct RecordedSession {
 RecordedSession record_session(unsigned seed, int ops);
 std::string replay_digest(const std::vector<std::uint8_t> &input);
 
+struct ReplayResult {
+  bool ok = false;
+  std::string digest;
+  std::uint64_t revision = 0;
+  std::uint64_t discarded = 0;
+};
+
+ReplayResult replay_journal(const std::vector<std::uint8_t> &input);
+
 }

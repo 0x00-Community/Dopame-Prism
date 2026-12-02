@@ -318,15 +318,15 @@ std::string composite_digest(Session &s, const std::string &doc, int w, int h) {
   return to_hex(sha256(composite.bytes(), composite.size));
 }
 
-std::string replay_in(const std::string &dir, const std::uint8_t *data, std::size_t size) {
+ReplayResult replay_in(const std::string &dir, const std::uint8_t *data, std::size_t size) {
+  ReplayResult out;
   if (size < 4) {
-    return {};
+    return out;
   }
   std::size_t wal = static_cast<std::size_t>(data[0]) | static_cast<std::size_t>(data[1]) << 8 |
                     static_cast<std::size_t>(data[2]) << 16 | static_cast<std::size_t>(data[3]) << 24;
   wal = std::min(wal, size - 4);
   clear_dir(dir);
-  std::string digest;
   {
     Session s(dir);
     const std::string id = "D900";
@@ -341,14 +341,17 @@ std::string replay_in(const std::string &dir, const std::uint8_t *data, std::siz
       const int w = r.value("width", 0);
       const int h = r.value("height", 0);
       const std::string doc = r.value("document_id", "");
+      out.ok = true;
+      out.revision = r["recovery"].value("restored_revision", std::uint64_t{0});
+      out.discarded = r["recovery"].value("discarded_bytes", std::uint64_t{0});
       if (fits(w, h)) {
-        digest = composite_digest(s, doc, w, h);
+        out.digest = composite_digest(s, doc, w, h);
       }
       s.call("document.close", {{"document_id", doc}});
     }
   }
   clear_dir(dir);
-  return digest;
+  return out;
 }
 
 void journal_replay(const std::uint8_t *data, std::size_t size) { replay_in(journal_root() + "/d", data, size); }
@@ -467,7 +470,9 @@ RecordedSession record_session(unsigned seed, int ops) {
   return out;
 }
 
-std::string replay_digest(const Bytes &input) { return replay_in(journal_root() + "/p", input.data(), input.size()); }
+std::string replay_digest(const Bytes &input) { return replay_journal(input).digest; }
+
+ReplayResult replay_journal(const Bytes &input) { return replay_in(journal_root() + "/p", input.data(), input.size()); }
 
 Bytes journal_input(const Bytes &wal, const Bytes &pack) {
   Bytes out;

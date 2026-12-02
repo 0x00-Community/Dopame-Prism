@@ -16,8 +16,10 @@
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
+#include <vector>
 #include <sys/stat.h>
 
 namespace editor {
@@ -89,6 +91,25 @@ void apply_tiles(TileMap &map, const Json &tiles) {
   }
 }
 
+bool numbers_fit_int(const Json &root) {
+  std::vector<const Json *> stack{&root};
+  while (!stack.empty()) {
+    const Json *j = stack.back();
+    stack.pop_back();
+    if (j->is_number_float()) {
+      const double v = j->get<double>();
+      if (!std::isfinite(v) || std::fabs(v) > 2147483647.0) {
+        return false;
+      }
+    } else if (j->is_structured()) {
+      for (const Json &e : *j) {
+        stack.push_back(&e);
+      }
+    }
+  }
+  return true;
+}
+
 Replay replay(const std::uint8_t *data, std::size_t size) {
   Replay r;
   std::size_t pos = 0;
@@ -101,7 +122,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
     const std::size_t end = static_cast<std::size_t>(static_cast<const char *>(found) - text);
     try {
       const Json rec = Json::parse(text + pos, text + end);
-      if (!rec.is_object() || !rec.contains("revision")) {
+      if (!rec.is_object() || !rec.contains("revision") || !numbers_fit_int(rec)) {
         break;
       }
       if (rec.contains("snapshot")) {
@@ -319,6 +340,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   const Replay r = replay(wal.data(), wal.size());
   if (r.records == 0 || r.width <= 0 || r.height <= 0) {
     fail(StatusCode::Interrupted, "journal " + old_id + " has no complete record");
+  }
+  if (r.width > kMaxCanvas || r.height > kMaxCanvas) {
+    fail(StatusCode::Interrupted, "journal " + old_id + " records a canvas larger than the editor supports");
   }
   MappedFile pack;
   if (file_exists(pack_path)) {
