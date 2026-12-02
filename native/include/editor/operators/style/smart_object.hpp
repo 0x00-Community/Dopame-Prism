@@ -1,6 +1,5 @@
 #pragma once
 
-#include "editor/base/json_types.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/base/tile_store.hpp"
 #include "editor/model/smart_object.hpp"

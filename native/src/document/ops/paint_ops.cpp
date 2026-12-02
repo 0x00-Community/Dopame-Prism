@@ -1167,10 +1167,11 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   if (c.state.layers[idx].smart) {
-    if (parse_filter(args, canvas_of(c.state), nullptr).kind == FilterKind::Displace) {
+    FilterParams smart = parse_filter_params(args);
+    if (smart.kind == FilterKind::Displace) {
       fail(StatusCode::InvalidArgument, "Displace cannot be a smart filter yet; rasterize the layer first");
     }
-    add_smart_filter(c, idx, args);
+    add_smart_filter(c, idx, args, std::move(smart));
     return;
   }
   FilterParams p = parse_filter(args, canvas_of(c.state), selection_of(c.state));

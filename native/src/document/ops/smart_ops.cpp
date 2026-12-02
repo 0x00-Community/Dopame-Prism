@@ -2,6 +2,7 @@
 
 #include "editor/document/args/args.hpp"
 #include "editor/document/args/filter_args.hpp"
+#include "editor/document/smart_filter.hpp"
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/filter/filter.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
@@ -135,10 +136,11 @@ void op_smart_filter_set(OpContext &c, const Json &op, const Json &args) {
     if (!replace.is_object()) {
       fail(StatusCode::InvalidArgument, "args must be an object");
     }
-    parse_filter(replace, canvas_of(c.state), nullptr);
+    FilterParams parsed = parse_filter_params(replace);
     Json stored = replace;
     stored.erase("channel");
-    next->filters[static_cast<std::size_t>(index)].args = std::move(stored);
+    SmartFilter &filter = next->filters[static_cast<std::size_t>(index)];
+    filter = make_smart_filter(std::move(parsed), std::move(stored), filter.enabled);
   }
   if (has_field(args, "enabled")) {
     const bool enabled = get_bool(args, "enabled");
@@ -200,7 +202,9 @@ void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObje
     Raster out = render_smart(local, frame.w, frame.h, c.pool);
     for (const SmartFilter &f : next->filters) {
       if (f.enabled) {
-        apply_filter(out, parse_filter(f.args, {0, 0, frame.w, frame.h}, nullptr), c.pool, nullptr);
+        FilterParams params = f.params.get();
+        scope_filter(params, {0, 0, frame.w, frame.h}, nullptr);
+        apply_filter(out, params, c.pool, nullptr);
       }
     }
     return out;
@@ -220,12 +224,12 @@ void set_smart(OpContext &c, std::size_t idx, const Projective &matrix) {
   render_smart_layer(c, idx, std::move(next));
 }
 
-void add_smart_filter(OpContext &c, std::size_t idx, const Json &args) {
+void add_smart_filter(OpContext &c, std::size_t idx, const Json &args, FilterParams params) {
   require_unlocked(c, idx);
   auto next = std::make_shared<SmartObject>(*c.state.layers[idx].smart);
   Json stored = args;
   stored.erase("channel");
-  next->filters.push_back({std::move(stored), true});
+  next->filters.push_back(make_smart_filter(std::move(params), std::move(stored), true));
   render_smart_layer(c, idx, std::move(next));
 }
 

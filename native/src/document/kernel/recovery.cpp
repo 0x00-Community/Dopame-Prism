@@ -8,8 +8,10 @@
 #include "editor/document/args/args.hpp"
 #include "editor/document/args/blend_if_args.hpp"
 #include "editor/document/args/fill_layer_args.hpp"
+#include "editor/document/args/filter_args.hpp"
 #include "editor/document/args/shape_args.hpp"
 #include "editor/document/args/style_args.hpp"
+#include "editor/document/smart_filter.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/filter/palette.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
@@ -579,7 +581,10 @@ struct JournalRestore {
       }
       if (sm.contains("filters") && sm.at("filters").is_array()) {
         for (const Json &f : sm.at("filters")) {
-          smart->filters.push_back({f.value("args", Json::object()), f.value("enabled", true)});
+          Json args = f.value("args", Json::object());
+          const bool enabled = f.value("enabled", true);
+          auto params = Parsed<FilterParams>::from([&] { return parse_filter_params(args); });
+          smart->filters.push_back(make_smart_filter(std::move(params), std::move(args), enabled));
         }
       }
       if (sm.contains("file") && sm.at("file").is_object()) {

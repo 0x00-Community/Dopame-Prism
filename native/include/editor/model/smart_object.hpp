@@ -1,8 +1,9 @@
 #pragma once
 
-#include "editor/base/json_types.hpp"
+#include "editor/base/parsed.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/base/tile_store.hpp"
+#include "editor/model/filter.hpp"
 #include "editor/model/transform.hpp"
 
 #include <cstdint>
@@ -12,8 +13,11 @@
 
 namespace editor {
 
+struct SmartFilterArgs;
+
 struct SmartFilter {
-  Json args;
+  Parsed<FilterParams> params;
+  std::shared_ptr<const SmartFilterArgs> args;
   bool enabled = true;
 };
 

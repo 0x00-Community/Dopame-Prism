@@ -10,6 +10,7 @@
 #include "editor/document/args/style_args.hpp"
 #include "editor/document/kernel/transaction.hpp"
 #include "editor/document/layer_tree.hpp"
+#include "editor/document/smart_filter.hpp"
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/selection.hpp"
@@ -645,7 +646,7 @@ Json layer_json(const DocState &state, std::size_t i) {
   if (layer.smart) {
     Json filters = Json::array();
     for (const SmartFilter &f : layer.smart->filters) {
-      filters.push_back({{"args", f.args}, {"enabled", f.enabled}});
+      filters.push_back({{"args", f.args->json}, {"enabled", f.enabled}});
     }
     out["smart"] =
         Json{{"w", layer.smart->source.width()},
