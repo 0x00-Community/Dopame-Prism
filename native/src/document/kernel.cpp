@@ -118,35 +118,13 @@ Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, Profil
 }
 
 Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
-    : pool_(pool), journal_(journal), assets_(assets), readers_(pool), exporters_(pool, assets, typeset_) {
-  reserve_journal_ids();
+    : pool_(pool), assets_(assets), persistence_(pool, journal), readers_(pool), exporters_(pool, assets, typeset_) {
+  persistence_.reserve_ids(documents_);
 }
 
 Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::string &kind) {
-  journal_document(*doc, kind);
+  persistence_.journal_document(*doc, kind);
   return documents_.install(std::move(doc));
-}
-
-void Kernel::journal_document(Document &doc, const std::string &kind) {
-  Affected all;
-  for (const Layer &l : doc.state.layers) {
-    all.created.push_back(l.id);
-  }
-  Json record{{"kind", kind},
-              {"document_id", doc.id},
-              {"journal_id", journal_id(doc.revision)},
-              {"revision", doc.revision},
-              {"time_ms", now_ms()},
-              {"tile_size", kTileSize},
-              {"snapshot", snapshot_json(doc)},
-              {"tiles", hash_tiles(changed_tiles(DocState{}, doc.state, all))}};
-  Json masks = mask_records(DocState{}, doc.state);
-  if (!masks.empty()) {
-    record["masks"] = std::move(masks);
-  }
-  record["profile"] = profile_record(doc.state);
-  persist(doc, DocState{}, doc.state, all);
-  journal_.append(doc.id, dump_line(record));
 }
 
 const Document &Kernel::adopt(StagedOpen &staged) { return documents_.install(std::move(staged.doc)); }
@@ -332,7 +310,7 @@ std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector
 void Kernel::close_document(const std::string &document_id) {
   Document &doc = documents_.find(document_id);
   std::string id = doc.id;
-  journal_.remove(id);
+  persistence_.remove(id);
   documents_.erase(id);
 }
 

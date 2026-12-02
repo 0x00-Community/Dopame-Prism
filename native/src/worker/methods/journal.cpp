@@ -7,7 +7,7 @@ namespace methods {
 
 Reply journal_list(Kernel &k, const Json &, const InFrame &) {
   Json out = Json::array();
-  for (const JournalSummary &j : k.journals()) {
+  for (const JournalSummary &j : k.persistence().journals(k.documents())) {
     out.push_back(Json{{"journal_id", j.journal_id},
                        {"name", j.name},
                        {"revision", j.revision},
@@ -22,12 +22,12 @@ Reply journal_list(Kernel &k, const Json &, const InFrame &) {
 }
 
 Reply journal_discard(Kernel &k, const Json &p, const InFrame &) {
-  k.discard_journal(get_string(p, "journal_id"));
+  k.persistence().discard(k.documents(), get_string(p, "journal_id"));
   return {Json::object(), {}};
 }
 
 Reply document_recover(Kernel &k, const Json &p, const InFrame &) {
-  const Recovery rs = k.recover(get_string(p, "journal_id"));
+  const Recovery rs = k.persistence().recover(k.documents(), get_string(p, "journal_id"));
   Json result = snapshot_json(*rs.doc);
   result["recovery"] = Json{{"journal_id", rs.journal_id},  {"restored_revision", rs.revision},
                             {"records", rs.records},        {"discarded_bytes", rs.discarded_bytes},

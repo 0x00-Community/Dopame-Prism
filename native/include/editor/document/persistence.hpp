@@ -1,0 +1,76 @@
+#pragma once
+
+#include "editor/assets/journal.hpp"
+#include "editor/base/json_types.hpp"
+#include "editor/document/document.hpp"
+#include "editor/document/document_table.hpp"
+#include "editor/document/transaction.hpp"
+
+#include <cstdint>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace editor {
+
+class ThreadPool;
+
+struct JournalSummary {
+  std::string journal_id;
+  std::string name;
+  std::uint64_t revision = 0;
+  int width = 0;
+  int height = 0;
+  std::int64_t time_ms = 0;
+  std::size_t records = 0;
+  std::size_t bytes = 0;
+  bool recoverable = false;
+};
+
+struct Recovery {
+  const Document *doc = nullptr;
+  std::string journal_id;
+  std::uint64_t revision = 0;
+  std::size_t records = 0;
+  std::uint64_t discarded_bytes = 0;
+  std::size_t tiles = 0;
+};
+
+class Persistence {
+public:
+  Persistence(ThreadPool &pool, Journal &journal) : pool_(pool), journal_(journal) {}
+
+  void set_compaction(std::uint64_t min_bytes, double ratio) {
+    compact_min_ = min_bytes;
+    compact_ratio_ = ratio;
+  }
+  void journal_document(Document &doc, const std::string &kind);
+  Json step_record(const Document &doc, const char *kind, std::uint64_t revision, const std::string &transaction_id,
+                   const DocState &target, const Affected &affected, const Json *transaction);
+  void persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected);
+  std::vector<PackBlob> collect_blobs(const DocState &from, const DocState &to, const Affected &affected,
+                                      const std::unordered_set<std::string> *skip, std::vector<std::string> &fresh);
+  void write(const std::string &document_id, const std::vector<PackBlob> &blobs, const Json &record);
+  void append(const std::string &document_id, const Json &record);
+  void remove(const std::string &document_id);
+  void checkpoint(Document &doc);
+  void checkpoint_quietly(Document &doc);
+
+  void reserve_ids(DocumentTable &documents);
+  std::vector<JournalSummary> journals(const DocumentTable &documents);
+  void discard(const DocumentTable &documents, const std::string &journal_id);
+  Recovery recover(DocumentTable &documents, const std::string &journal_id);
+
+private:
+  Json hash_tiles(const std::vector<TileChange> &changes);
+  Json selection_record(const DocState &from, const DocState &to);
+  Json mask_records(const DocState &from, const DocState &to);
+  void maybe_checkpoint(Document &doc);
+
+  ThreadPool &pool_;
+  Journal &journal_;
+  std::uint64_t compact_min_ = 64ull << 20;
+  double compact_ratio_ = 3.0;
+};
+
+}

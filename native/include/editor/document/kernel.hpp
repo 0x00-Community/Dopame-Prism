@@ -9,6 +9,7 @@
 #include "editor/document/document.hpp"
 #include "editor/document/document_table.hpp"
 #include "editor/document/exporters.hpp"
+#include "editor/document/persistence.hpp"
 #include "editor/document/readers.hpp"
 #include "editor/document/transaction.hpp"
 #include "editor/operators/raster_ops.hpp"
@@ -51,27 +52,6 @@ struct StagedOpen {
   std::optional<Json> import_report;
   Json profile_report;
   std::string kind;
-};
-
-struct JournalSummary {
-  std::string journal_id;
-  std::string name;
-  std::uint64_t revision = 0;
-  int width = 0;
-  int height = 0;
-  std::int64_t time_ms = 0;
-  std::size_t records = 0;
-  std::size_t bytes = 0;
-  bool recoverable = false;
-};
-
-struct Recovery {
-  const Document *doc = nullptr;
-  std::string journal_id;
-  std::uint64_t revision = 0;
-  std::size_t records = 0;
-  std::uint64_t discarded_bytes = 0;
-  std::size_t tiles = 0;
 };
 
 struct AssetProfile {
@@ -160,7 +140,6 @@ public:
   const Document &duplicate_document(const Document &source, std::uint64_t number, const std::string &name);
   StagedOpen stage_open_png(const std::vector<std::uint8_t> &binary, const OpenOptions &options);
   StagedOpen stage_open_asset(const std::string &asset_id, const OpenOptions &options);
-  void journal_document(Document &doc, const std::string &kind);
   const Document &adopt(StagedOpen &staged);
   AssetProfile asset_profile(const std::string &asset_id);
   void close_document(const std::string &id);
@@ -176,15 +155,9 @@ public:
   void take_snapshot(Document &doc, const Parsed<std::string> &name);
   HistoryPurge purge_history(Document &doc);
   HistoryLimits configure_history(Document *target, const HistorySettings &settings);
-  std::vector<JournalSummary> journals();
-  void discard_journal(const std::string &journal_id);
-  Recovery recover(const std::string &journal_id);
 
-  void set_compaction(std::uint64_t min_bytes, double ratio) {
-    compact_min_ = min_bytes;
-    compact_ratio_ = ratio;
-  }
   DocumentTable &documents() { return documents_; }
+  Persistence &persistence() { return persistence_; }
   const DocumentTable &documents() const { return documents_; }
   ThreadPool &pool() { return pool_; }
   AssetStore &assets() { return assets_; }
@@ -200,17 +173,6 @@ public:
 
 private:
   Document &install_document(std::unique_ptr<Document> doc, const std::string &kind);
-  Json hash_tiles(const std::vector<TileChange> &changes);
-  Json selection_record(const DocState &from, const DocState &to);
-  Json mask_records(const DocState &from, const DocState &to);
-  Json step_record(const Document &doc, const char *kind, std::uint64_t revision, const std::string &transaction_id,
-                   const DocState &target, const Affected &affected, const Json *transaction);
-  void persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected);
-  std::vector<PackBlob> collect_blobs(const DocState &from, const DocState &to, const Affected &affected,
-                                      const std::unordered_set<std::string> *skip, std::vector<std::string> &fresh);
-  void checkpoint(Document &doc);
-  void maybe_checkpoint(Document &doc);
-  void checkpoint_quietly(Document &doc);
   void check_revision(const Document &doc, const TxHeader &header) const;
   StepReceipt step_history(Document &doc, std::int64_t expected, bool forward);
   std::size_t trim_history(Document &doc, std::size_t cap_max, std::size_t byte_max);
@@ -222,18 +184,15 @@ private:
   std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
   StagedOpen open_flat(const OpenOptions &options, const std::uint8_t *data, std::size_t size, int width, int height,
                        const char *kind);
-  void reserve_journal_ids();
 
   ThreadPool &pool_;
-  Journal &journal_;
   AssetStore &assets_;
   DocumentTable documents_;
-  std::uint64_t compact_min_ = 64ull << 20;
+  Persistence persistence_;
   std::size_t history_limit_ = 50;
   std::uint64_t history_budget_ = 0;
   std::uint64_t physical_ = physical_memory();
   std::uint64_t (*footprint_)() = process_footprint;
-  double compact_ratio_ = 3.0;
   TextEngine typeset_;
   Readers readers_;
   Exporters exporters_;

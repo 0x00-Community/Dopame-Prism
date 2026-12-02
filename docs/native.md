@@ -128,7 +128,7 @@ graph TD
 | `src/document/ops/*_ops.cpp` | document | 按功能分的 136 种 op（16 个文件：`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`calc`、`path`、`color`、`smart`、`deep`、`object`），每个文件一个 `add_*_ops(table)`，每个 op 的名字、实现、允许键与二进制槽数写在同一行 `OpSpec` 里（§1.3） |
 | `include/editor/document/kernel.hpp`、`src/document/kernel.cpp` | document | 文档表、ID 分配、建 / 开 / 复制 / 关文档 |
 | `include/editor/document/read_cache.hpp`、`src/document/read_cache.cpp` | document | `ReadCache`：`layer.read` 的画布外像素（按蒙版遮罩、缩放到画布）与灰度蒙版视图的单份缓存，`Kernel` 只持有它 |
-| `src/document/kernel_persist.cpp`、`kernel_history.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
+| `src/document/persistence.cpp`、`kernel_history.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
 | `include/editor/worker/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法表（每个方法带 heavy / side-effecting 标志）、`worker_ms`；`handle` 不抛异常（§6.36） |
 | `src/worker/main.cpp` | worker | 参数、`ReaderThread`（读帧线程 + 有界队列，析构时 join）、请求循环、退出码 |
 | `tests/<模块>/*.cpp`、`tests/support/`（`harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp`） | — | 单元测试 + 端到端测试；`TempDir`（析构时删除目录）与 `WorkerProcess`（管道带 `FD_CLOEXEC`，析构时关管道、杀掉未等待的子进程并 `waitpid`）由测试、e2e 与 bench 共用 |
@@ -657,7 +657,7 @@ filter.apply 的 args（JSON）
 
 ### 6.21 Journal 恢复（protocol §7，SPEC-10）
 
-- **写入顺序**：`persist`（`kernel_persist.cpp`）找出这一步引用、而本文档的 pack 里还没有的瓦片（图层瓦片、选区和蒙版瓦片），一次追加并 `fsync`；然后 `journal_.append` 写记录并 `fsync`；最后回执。崩溃只会落在三个位置：pack 写到一半（对应的记录不存在）、pack 已落盘但记录没写（多出孤立的 blob）、记录写到一半（没有换行，或 JSON 解析失败）。三种情况重放结果都是完整的旧版本。
+- **写入顺序**：`persist`（`persistence.cpp`）找出这一步引用、而本文档的 pack 里还没有的瓦片（图层瓦片、选区和蒙版瓦片），一次追加并 `fsync`；然后 `journal_.append` 写记录并 `fsync`；最后回执。崩溃只会落在三个位置：pack 写到一半（对应的记录不存在）、pack 已落盘但记录没写（多出孤立的 blob）、记录写到一半（没有换行，或 JSON 解析失败）。三种情况重放结果都是完整的旧版本。
 - **记录**：在原有的瓦片摘要之外，新增 `nodes`（这一步之后的图层列表：`nodes_json`，含组节点与 `parent_id`），安装记录（create / open）新增 `masks`（PSD 打开时带的蒙版）。
 - **恢复**（recovery.cpp）：`replay` 逐行解析，维护每个图层、蒙版、选区的“位置 → sha”表，遇到第一条不完整的记录就停。`index_pack` 顺序扫描 pack，并行校验每个 blob 的 SHA-256，遇到第一个坏的就停。重建时瓦片从 pack 里复制，图层瓦片经 `update_tile_bounds` 去掉空瓦片，蒙版瓦片经 `finish_mask_tile` 按缺省值处理。缺瓦片时报错，不改动文件；成功则把两个文件截到有效长度，再改名为新的文档 id。
 - **id**：`Kernel` 构造时 `reserve_journal_ids` 让 `next_document_id_` 从现有最大的 journal id 往后数，重启后的 Worker 不会覆盖崩溃前的文件。
@@ -936,7 +936,7 @@ ShadowFields（enabled、global、color、opacity、mode、angle、distance、si
 - **编辑 > 粘贴**：新栅格图层，在 `rect` 处放二进制像素（页面剪贴板，直通 RGBA8），放置规则同 `layer.create`。
 - **复制文档**（图像 > 复制，§4）：新文档带源文档当前的状态（图层、蒙版、样式、通道、路径和选区；瓦片写时复制共享），历史独立。
 
-### 6.39 持久化顺序与历史（`journal.cpp`、`kernel_persist.cpp`、`kernel_history.cpp`、`recovery.cpp`）
+### 6.39 持久化顺序与历史（`journal.cpp`、`persistence.cpp`、`kernel_history.cpp`、`recovery.cpp`）
 
 - **检查点的写入顺序**：新 WAL 与新瓦片包都先写成临时文件并 `fsync`，再**先**改名 WAL：中途崩溃留下的是“新 WAL + 旧包”，旧包含有新 WAL 引用的每块瓦片，所以恢复看到的是旧的或新的 journal，不会混合。临时文件由 `TempFile` 持有：任何一步失败都会删除没有提交的临时文件；包的改名失败时删除新包，保留旧包（仍完整）。
 - **检查点的内容**：一条记录装下整个当前状态（和文档的第一条记录一样）加清单，瓦片包只含活着的瓦片。**触发**：一步之后，包超过 `compact_min_` 且大于活瓦片的 `compact_ratio_` 倍；活瓦片大小只在包又长了 `compact_min_` 之后重算（`compact_checked`）。检查点只是优化：失败时这一步已经写进 journal。

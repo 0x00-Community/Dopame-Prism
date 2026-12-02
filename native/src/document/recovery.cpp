@@ -1,4 +1,4 @@
-#include "editor/document/kernel.hpp"
+#include "editor/document/persistence.hpp"
 
 #include "editor/assets/journal.hpp"
 #include "editor/base/mapped_file.hpp"
@@ -744,16 +744,16 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
 
 }
 
-void Kernel::reserve_journal_ids() {
+void Persistence::reserve_ids(DocumentTable &documents) {
   for (const std::string &id : journal_.list()) {
-    documents_.raise_number(numeric_id(id, 'D'));
+    documents.raise_number(numeric_id(id, 'D'));
   }
 }
 
-std::vector<JournalSummary> Kernel::journals() {
+std::vector<JournalSummary> Persistence::journals(const DocumentTable &documents) {
   std::vector<JournalSummary> out;
   for (const std::string &id : journal_.list()) {
-    if (documents_.contains(id)) {
+    if (documents.contains(id)) {
       continue;
     }
     MappedFile wal(journal_.path_for(id));
@@ -767,8 +767,8 @@ std::vector<JournalSummary> Kernel::journals() {
   return out;
 }
 
-void Kernel::discard_journal(const std::string &id) {
-  if (documents_.contains(id)) {
+void Persistence::discard(const DocumentTable &documents, const std::string &id) {
+  if (documents.contains(id)) {
     fail(StatusCode::InvalidArgument, "journal " + id + " belongs to an open document");
   }
   if (!file_exists(journal_.path_for(id))) {
@@ -777,8 +777,8 @@ void Kernel::discard_journal(const std::string &id) {
   journal_.remove(id);
 }
 
-Recovery Kernel::recover(const std::string &old_id) {
-  if (documents_.contains(old_id)) {
+Recovery Persistence::recover(DocumentTable &documents, const std::string &old_id) {
+  if (documents.contains(old_id)) {
     fail(StatusCode::InvalidArgument, "journal " + old_id + " belongs to an open document");
   }
   if (!file_exists(journal_.path_for(old_id))) {
@@ -787,7 +787,7 @@ Recovery Kernel::recover(const std::string &old_id) {
   Restored rs = restore_journal(old_id, journal_.path_for(old_id), journal_.pack_path(old_id), pool_);
   journal_.truncate(old_id, rs.valid_bytes, rs.pack_valid);
   auto doc = std::make_unique<Document>();
-  doc->id = "D" + std::to_string(documents_.reserve_number());
+  doc->id = "D" + std::to_string(documents.reserve_number());
   doc->name = rs.name;
   doc->revision = rs.revision;
   doc->generation_clock = rs.clock;
@@ -796,11 +796,11 @@ Recovery Kernel::recover(const std::string &old_id) {
     doc->packed.insert(sha);
   }
   for (const Layer &l : doc->state.layers) {
-    documents_.raise_layer_counter(numeric_id(l.id, 'L'));
+    documents.raise_layer_counter(numeric_id(l.id, 'L'));
   }
   const std::string new_id = doc->id;
   journal_.rename(old_id, new_id);
-  Document &ref = documents_.install(std::move(doc));
+  Document &ref = documents.install(std::move(doc));
   return Recovery{&ref, old_id, rs.revision, rs.records, rs.discarded, rs.restored};
 }
 

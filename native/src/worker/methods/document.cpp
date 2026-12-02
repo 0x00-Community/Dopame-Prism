@@ -50,7 +50,7 @@ JobWork open_job(Kernel &k, const Json &p, const InFrame &in, bool png) {
               pending->result = open_result(pending->staged);
               Interrupt::check();
             }
-            k.journal_document(*pending->staged.doc, pending->staged.kind);
+            k.persistence().journal_document(*pending->staged.doc, pending->staged.kind);
           },
           [&k, pending] {
             k.adopt(pending->staged);

@@ -31,12 +31,6 @@ using namespace kernel_internal;
 
 namespace {
 
-void add_canvas(Json &record, const DocState &from, const DocState &to) {
-  if (canvas_changed(from, to)) {
-    record["canvas"] = Json{{"width", to.width}, {"height", to.height}};
-  }
-}
-
 void merge_rects(PixelRects &into, const PixelRects &from) {
   for (const auto &[id, rect] : from) {
     auto it = into.find(id);
@@ -68,64 +62,6 @@ void clear_preview(Document &doc) {
 constexpr std::size_t kMaxSnapshots = 64;
 constexpr const char *kSourceSnapshotName = "History Brush Source";
 
-}
-
-Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t revision,
-                         const std::string &transaction_id, const DocState &target, const Affected &affected,
-                         const Json *transaction) {
-  Json record{{"kind", kind},
-              {"document_id", doc.id},
-              {"journal_id", journal_id(revision)},
-              {"revision", revision},
-              {"transaction_id", transaction_id},
-              {"time_ms", now_ms()},
-              {"tiles", hash_tiles(changed_tiles(doc.state, target, affected))}};
-  if (transaction) {
-    record["transaction"] = *transaction;
-  }
-  add_canvas(record, doc.state, target);
-  if (profile_changed(doc.state, target)) {
-    record["profile"] = profile_record(target);
-  }
-  if (affected.selection) {
-    record["selection"] = selection_record(doc.state, target);
-  }
-  Json masks = mask_records(doc.state, target);
-  if (!masks.empty()) {
-    record["masks"] = std::move(masks);
-  }
-  if (affected.channels) {
-    record["channels"] = channels_json(target);
-  }
-  if (affected.paths) {
-    record["paths"] = paths_json(target);
-  }
-  if (doc.state.comps != target.comps) {
-    record["comps"] = target.comps;
-  }
-  if (doc.state.light_angle != target.light_angle || doc.state.light_altitude != target.light_altitude) {
-    record["global_light"] = {{"angle", target.light_angle}, {"altitude", target.light_altitude}};
-  }
-  if (doc.state.annotations != target.annotations) {
-    record["annotations"] = target.annotations;
-  }
-  if (doc.state.depth != target.depth) {
-    record["bit_depth"] = target.depth;
-  }
-  if (doc.state.gray != target.gray || doc.state.palette != target.palette || doc.state.duotone != target.duotone ||
-      doc.state.bitmap != target.bitmap) {
-    record["color_mode"] = color_mode_name(target);
-    record["palette"] = palette_json(target);
-    record["duotone"] = duotone_inks_json(target.duotone);
-  }
-  if (doc.state.guides != target.guides) {
-    record["guides"] = guides_json(target.guides);
-  }
-  if (doc.state.info != target.info) {
-    record["info"] = target.info;
-  }
-  record["nodes"] = nodes_json(target);
-  return record;
 }
 
 void Kernel::check_revision(const Document &doc, const TxHeader &header) const {
@@ -192,10 +128,9 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   job.entry.mask_rects = std::move(job.outcome.mask_rects);
   job.entry.touched = std::move(job.outcome.touched);
   const Json record =
-      step_record(doc, "commit", job.revision, job.header.transaction_id, job.outcome.state, job.affected, job.tx);
-  std::vector<PackBlob> blobs = collect_blobs(doc.state, job.outcome.state, job.affected, &doc.packed, job.fresh);
-  journal_.store(doc.id, blobs);
-  journal_.append(doc.id, dump_line(record));
+      persistence_.step_record(doc, "commit", job.revision, job.header.transaction_id, job.outcome.state, job.affected, job.tx);
+  std::vector<PackBlob> blobs = persistence_.collect_blobs(doc.state, job.outcome.state, job.affected, &doc.packed, job.fresh);
+  persistence_.write(doc.id, blobs, record);
 }
 
 CommitReceipt Kernel::finish_commit(CommitJob &job) {
@@ -244,7 +179,7 @@ CommitReceipt Kernel::finish_commit(CommitJob &job) {
   }
   const std::size_t trimmed = trim_history(doc, doc.cursor, doc.cursor - 1);
 
-  checkpoint_quietly(doc);
+  persistence_.checkpoint_quietly(doc);
   return CommitReceipt{job.header.transaction_id, job.amend, trimmed, job.revision, journal_id(job.revision)};
 }
 
@@ -262,14 +197,14 @@ StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forw
   std::uint64_t clock = assign_generations(target, affected, doc.generation_clock);
   std::uint64_t revision = doc.revision + 1;
   const Json record =
-      step_record(doc, forward ? "redo" : "undo", revision, entry.transaction_id, target, affected, nullptr);
-  persist(doc, doc.state, target, affected);
-  journal_.append(doc.id, dump_line(record));
+      persistence_.step_record(doc, forward ? "redo" : "undo", revision, entry.transaction_id, target, affected, nullptr);
+  persistence_.persist(doc, doc.state, target, affected);
+  persistence_.append(doc.id, record);
   doc.state = std::move(target);
   doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;
   doc.revision = revision;
   doc.generation_clock = clock;
-  checkpoint_quietly(doc);
+  persistence_.checkpoint_quietly(doc);
   return StepReceipt{entry.transaction_id, revision, journal_id(revision), std::move(affected)};
 }
 
@@ -347,7 +282,7 @@ HistoryPurge Kernel::purge_history(Document &doc) {
   const HistoryBytes after = measure_history(doc);
   const std::uint64_t held = before.document + before.snapshots + before.history();
   const std::uint64_t kept = after.document + after.snapshots + after.history();
-  checkpoint(doc);
+  persistence_.checkpoint(doc);
   return HistoryPurge{purged, held > kept ? held - kept : 0};
 }
 

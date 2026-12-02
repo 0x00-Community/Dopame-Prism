@@ -440,7 +440,7 @@ std::vector<Json> wal_records(const std::string &path) {
 
 TEST(recovery_checkpoint_compacts_the_journal_and_recovers_after_it) {
   Env env;
-  env.kernel.set_compaction(1 << 20, 1.5);
+  env.kernel.persistence().set_compaction(1 << 20, 1.5);
   Json snap = env.create(512, 512);
   std::string doc = snap["document_id"];
   std::uint64_t rev = 0;
@@ -524,7 +524,7 @@ TEST(recovery_checkpoint_crash_between_renames_keeps_a_complete_journal) {
   const std::string saved = pack + ".old";
   env.journal.close(doc);
   std::filesystem::copy_file(pack, saved);
-  env.kernel.set_compaction(1, 0.0);
+  env.kernel.persistence().set_compaction(1, 0.0);
   REQUIRE(commit({random_stroke(layer, 99)}));
   CHECK_EQ(wal_records(env.journal.path_for(doc)).size(), static_cast<std::size_t>(1));
   Expected before = capture(env, doc);

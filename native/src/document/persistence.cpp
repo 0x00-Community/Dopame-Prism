@@ -1,4 +1,4 @@
-#include "editor/document/kernel.hpp"
+#include "editor/document/persistence.hpp"
 
 #include "editor/assets/image_codec.hpp"
 #include "editor/assets/png_codec.hpp"
@@ -26,7 +26,17 @@ namespace editor {
 
 using namespace kernel_internal;
 
-Json Kernel::hash_tiles(const std::vector<TileChange> &changes) {
+namespace {
+
+void add_canvas(Json &record, const DocState &from, const DocState &to) {
+  if (canvas_changed(from, to)) {
+    record["canvas"] = Json{{"width", to.width}, {"height", to.height}};
+  }
+}
+
+}
+
+Json Persistence::hash_tiles(const std::vector<TileChange> &changes) {
   std::vector<const Tile *> unique;
   std::unordered_map<const Tile *, std::size_t> slot;
   for (const TileChange &c : changes) {
@@ -52,7 +62,7 @@ Json Kernel::hash_tiles(const std::vector<TileChange> &changes) {
   return out;
 }
 
-Json Kernel::selection_record(const DocState &from, const DocState &to) {
+Json Persistence::selection_record(const DocState &from, const DocState &to) {
   if (!to.selection) {
     return nullptr;
   }
@@ -81,7 +91,7 @@ Json Kernel::selection_record(const DocState &from, const DocState &to) {
               {"tiles", std::move(tiles)}};
 }
 
-Json Kernel::mask_records(const DocState &from, const DocState &to) {
+Json Persistence::mask_records(const DocState &from, const DocState &to) {
   const std::vector<MaskPlaneChange> pending = changed_mask_planes(from, to);
   std::vector<const MaskTile *> unique;
   for (const MaskPlaneChange &p : pending) {
@@ -119,7 +129,7 @@ Json Kernel::mask_records(const DocState &from, const DocState &to) {
   return out;
 }
 
-void Kernel::persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected) {
+void Persistence::persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected) {
   std::vector<std::string> fresh;
   std::vector<PackBlob> blobs = collect_blobs(from, to, affected, &doc.packed, fresh);
   journal_.store(doc.id, blobs);
@@ -128,7 +138,7 @@ void Kernel::persist(Document &doc, const DocState &from, const DocState &to, co
   }
 }
 
-std::vector<PackBlob> Kernel::collect_blobs(const DocState &from, const DocState &to, const Affected &affected,
+std::vector<PackBlob> Persistence::collect_blobs(const DocState &from, const DocState &to, const Affected &affected,
                                             const std::unordered_set<std::string> *skip,
                                             std::vector<std::string> &fresh) {
   std::vector<PackBlob> blobs;
@@ -181,7 +191,7 @@ std::vector<PackBlob> Kernel::collect_blobs(const DocState &from, const DocState
   return blobs;
 }
 
-void Kernel::checkpoint(Document &doc) {
+void Persistence::checkpoint(Document &doc) {
   Affected all;
   for (const Layer &l : doc.state.layers) {
     all.created.push_back(l.id);
@@ -221,7 +231,7 @@ void Kernel::checkpoint(Document &doc) {
   doc.compact_checked = bytes;
 }
 
-void Kernel::maybe_checkpoint(Document &doc) {
+void Persistence::maybe_checkpoint(Document &doc) {
   struct stat st{};
   if (::stat(journal_.pack_path(doc.id).c_str(), &st) != 0) {
     return;
@@ -248,7 +258,7 @@ void Kernel::maybe_checkpoint(Document &doc) {
   }
 }
 
-void Kernel::checkpoint_quietly(Document &doc) {
+void Persistence::checkpoint_quietly(Document &doc) {
   try {
     maybe_checkpoint(doc);
   } catch (const std::exception &e) {
@@ -256,4 +266,95 @@ void Kernel::checkpoint_quietly(Document &doc) {
   }
 }
 
+
+void Persistence::journal_document(Document &doc, const std::string &kind) {
+  Affected all;
+  for (const Layer &l : doc.state.layers) {
+    all.created.push_back(l.id);
+  }
+  Json record{{"kind", kind},
+              {"document_id", doc.id},
+              {"journal_id", journal_id(doc.revision)},
+              {"revision", doc.revision},
+              {"time_ms", now_ms()},
+              {"tile_size", kTileSize},
+              {"snapshot", snapshot_json(doc)},
+              {"tiles", hash_tiles(changed_tiles(DocState{}, doc.state, all))}};
+  Json masks = mask_records(DocState{}, doc.state);
+  if (!masks.empty()) {
+    record["masks"] = std::move(masks);
+  }
+  record["profile"] = profile_record(doc.state);
+  persist(doc, DocState{}, doc.state, all);
+  journal_.append(doc.id, dump_line(record));
+}
+
+Json Persistence::step_record(const Document &doc, const char *kind, std::uint64_t revision,
+                         const std::string &transaction_id, const DocState &target, const Affected &affected,
+                         const Json *transaction) {
+  Json record{{"kind", kind},
+              {"document_id", doc.id},
+              {"journal_id", journal_id(revision)},
+              {"revision", revision},
+              {"transaction_id", transaction_id},
+              {"time_ms", now_ms()},
+              {"tiles", hash_tiles(changed_tiles(doc.state, target, affected))}};
+  if (transaction) {
+    record["transaction"] = *transaction;
+  }
+  add_canvas(record, doc.state, target);
+  if (profile_changed(doc.state, target)) {
+    record["profile"] = profile_record(target);
+  }
+  if (affected.selection) {
+    record["selection"] = selection_record(doc.state, target);
+  }
+  Json masks = mask_records(doc.state, target);
+  if (!masks.empty()) {
+    record["masks"] = std::move(masks);
+  }
+  if (affected.channels) {
+    record["channels"] = channels_json(target);
+  }
+  if (affected.paths) {
+    record["paths"] = paths_json(target);
+  }
+  if (doc.state.comps != target.comps) {
+    record["comps"] = target.comps;
+  }
+  if (doc.state.light_angle != target.light_angle || doc.state.light_altitude != target.light_altitude) {
+    record["global_light"] = {{"angle", target.light_angle}, {"altitude", target.light_altitude}};
+  }
+  if (doc.state.annotations != target.annotations) {
+    record["annotations"] = target.annotations;
+  }
+  if (doc.state.depth != target.depth) {
+    record["bit_depth"] = target.depth;
+  }
+  if (doc.state.gray != target.gray || doc.state.palette != target.palette || doc.state.duotone != target.duotone ||
+      doc.state.bitmap != target.bitmap) {
+    record["color_mode"] = color_mode_name(target);
+    record["palette"] = palette_json(target);
+    record["duotone"] = duotone_inks_json(target.duotone);
+  }
+  if (doc.state.guides != target.guides) {
+    record["guides"] = guides_json(target.guides);
+  }
+  if (doc.state.info != target.info) {
+    record["info"] = target.info;
+  }
+  record["nodes"] = nodes_json(target);
+  return record;
+}
+
+void Persistence::write(const std::string &document_id, const std::vector<PackBlob> &blobs, const Json &record) {
+  journal_.store(document_id, blobs);
+  journal_.append(document_id, dump_line(record));
+}
+
+void Persistence::append(const std::string &document_id, const Json &record) {
+  journal_.append(document_id, dump_line(record));
+}
+
+void Persistence::remove(const std::string &document_id) { journal_.remove(document_id); }
 }

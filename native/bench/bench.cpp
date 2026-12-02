@@ -3125,7 +3125,7 @@ int run(int argc, char **argv) {
     return adjust_bench(b, iterations, loop, seconds);
   }
   if (loop == "journal-growth-off") {
-    b.kernel.set_compaction(~0ull, 1e18);
+    b.kernel.persistence().set_compaction(~0ull, 1e18);
     std::printf("editor-bench journal (no compaction): %d x %d, %u threads\n", size, size, b.pool.threads());
     return journal_bench(b, size, iterations, history_budget, history_limit, hold);
   }
