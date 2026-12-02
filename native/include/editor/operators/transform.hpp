@@ -1,20 +1,12 @@
 #pragma once
 
 #include "editor/base/tile_store.hpp"
+#include "editor/model/transform.hpp"
 #include "editor/operators/resize.hpp"
 
 namespace editor {
 
 class ThreadPool;
-
-struct Affine {
-  double a = 1.0;
-  double b = 0.0;
-  double c = 0.0;
-  double d = 1.0;
-  double e = 0.0;
-  double f = 0.0;
-};
 
 struct InverseAffine {
   double xx = 1.0;
@@ -25,10 +17,6 @@ struct InverseAffine {
   double ty = 0.0;
   double widen_x = 1.0;
   double widen_y = 1.0;
-};
-
-struct Projective {
-  double m[9] = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
 };
 
 bool affine_singular(const Affine &m);
