@@ -926,15 +926,7 @@ int next_level(int k) {
   return 1;
 }
 
-void refine_level(const RgbaReader &read, const IRect &win, int from, int to, const std::vector<std::uint8_t> &low,
-                  int lw, int lh, const std::vector<std::uint8_t> *region, const Model &model, const GrabCutTuning &t,
-                  ThreadPool &pool, TileStore &tiles, std::vector<std::uint8_t> &fine, SegmentStats *stats) {
-  const int step = from / to;
-  const int w = (win.w + to - 1) / to;
-  const int h = (win.h + to - 1) / to;
-  const std::size_t n = static_cast<std::size_t>(w) * h;
-  fine.assign(n, 0);
-  std::vector<std::uint8_t> band(n, 0);
+std::vector<std::uint8_t> mixed_cells(const std::vector<std::uint8_t> &low, int lw, int lh) {
   std::vector<std::uint8_t> mixed(static_cast<std::size_t>(lw) * lh, 0);
   for (int cy = 0; cy < lh; ++cy) {
     for (int cx = 0; cx < lw; ++cx) {
@@ -950,6 +942,12 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
       }
     }
   }
+  return mixed;
+}
+
+void upsample_level(const std::vector<std::uint8_t> &low, int lw, int lh, int step, int w, int h, ThreadPool &pool,
+                    std::vector<std::uint8_t> &fine, std::vector<std::uint8_t> &band) {
+  const std::vector<std::uint8_t> mixed = mixed_cells(low, lw, lh);
   const float sf = static_cast<float>(step);
   auto at = [&](int x, int y) -> float {
     x = std::clamp(x, 0, lw - 1);
@@ -983,23 +981,25 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
       }
     }
   });
-  dilate_sparse(band, w, h, t.band, pool);
-  if (region) {
-    const std::vector<std::uint8_t> inside = to == 1 ? std::vector<std::uint8_t>() : coarse_inside(*region, win, to, w, h, pool);
-    const std::vector<std::uint8_t> &in = to == 1 ? *region : inside;
-    const std::uint8_t on = to == 1 ? 128 : 1;
-    rows_parallel(pool, h, [&](int y0, int y1) {
-      for (std::size_t i = static_cast<std::size_t>(y0) * w; i < static_cast<std::size_t>(y1) * w; ++i) {
-        if (in[i] < on) {
-          fine[i] = 0;
-          band[i] = 0;
-        }
+}
+
+void clip_to_region(const std::vector<std::uint8_t> *region, const IRect &win, int to, int w, int h, ThreadPool &pool,
+                    std::vector<std::uint8_t> &fine, std::vector<std::uint8_t> &band) {
+  const std::vector<std::uint8_t> inside = to == 1 ? std::vector<std::uint8_t>() : coarse_inside(*region, win, to, w, h, pool);
+  const std::vector<std::uint8_t> &in = to == 1 ? *region : inside;
+  const std::uint8_t on = to == 1 ? 128 : 1;
+  rows_parallel(pool, h, [&](int y0, int y1) {
+    for (std::size_t i = static_cast<std::size_t>(y0) * w; i < static_cast<std::size_t>(y1) * w; ++i) {
+      if (in[i] < on) {
+        fine[i] = 0;
+        band[i] = 0;
       }
-    });
-  }
-  if (!t.refine) {
-    return;
-  }
+    }
+  });
+}
+
+std::vector<std::vector<std::uint32_t>> band_strips(const std::vector<std::uint8_t> &band, int w, int h,
+                                                    ThreadPool &pool) {
   std::vector<std::vector<std::uint32_t>> strips(static_cast<std::size_t>((h + kRows - 1) / kRows));
   rows_parallel(pool, h, [&](int y0, int y1) {
     std::vector<std::uint32_t> &out = strips[static_cast<std::size_t>(y0 / kRows)];
@@ -1022,8 +1022,29 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
       }
     }
   });
+  return strips;
+}
+
+struct BandNodes {
+  BandNodes(int width, int height, int scale) : w(width), h(height), to(scale), index(width, height) {}
+
+  int w;
+  int h;
+  int to;
   std::vector<std::uint32_t> members;
-  SparseIndex index(w, h);
+  SparseIndex index;
+  std::vector<float> rgb;
+  std::vector<float> src;
+  std::vector<float> snk;
+  double beta = 0.0;
+};
+
+void collect_members(const std::vector<std::vector<std::uint32_t>> &strips, const IRect &win, TileStore &tiles,
+                     BandNodes &bn) {
+  const int w = bn.w;
+  const int to = bn.to;
+  std::vector<std::uint32_t> &members = bn.members;
+  SparseIndex &index = bn.index;
   std::vector<std::uint8_t> need(static_cast<std::size_t>(tiles.tx) * tiles.ty, 0);
   for (const std::vector<std::uint32_t> &strip : strips) {
     for (std::uint32_t m : strip) {
@@ -1043,17 +1064,14 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
     }
   }
   tiles.mark(need);
-  if (members.empty()) {
-    return;
-  }
-  auto tl = std::chrono::steady_clock::now();
-  tiles.load(read, pool);
-  if (stats) {
-    stats->band_tiles = tiles.rgb.size();
-    stats->band_nodes += members.size();
-    stats->tile_ms += ms_since(tl);
-  }
-  std::vector<float> rgb(members.size() * 3);
+}
+
+void band_colours(BandNodes &bn, const TileStore &tiles, ThreadPool &pool) {
+  const int w = bn.w;
+  const int to = bn.to;
+  const std::vector<std::uint32_t> &members = bn.members;
+  std::vector<float> &rgb = bn.rgb;
+  rgb.resize(members.size() * 3);
   pool.parallel_for((members.size() + 4095) / 4096, [&](std::size_t c) {
     const std::size_t end = std::min(members.size(), (c + 1) * 4096);
     for (std::size_t f = c * 4096; f < end; ++f) {
@@ -1061,6 +1079,14 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
                    static_cast<int>(members[f] / static_cast<std::uint32_t>(w)), to, rgb.data() + f * 3);
     }
   });
+}
+
+double band_beta(const BandNodes &bn, ThreadPool &pool) {
+  const int w = bn.w;
+  const int h = bn.h;
+  const std::vector<std::uint32_t> &members = bn.members;
+  const SparseIndex &index = bn.index;
+  const std::vector<float> &rgb = bn.rgb;
   const std::size_t chunks = (members.size() + 4095) / 4096;
   std::vector<double> sums(chunks, 0.0);
   std::vector<double> counts(chunks, 0.0);
@@ -1091,8 +1117,17 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
     count += counts[c];
   }
   const double beta = sum > 0.0 ? count / (2.0 * sum) : 0.0;
-  std::vector<float> src(members.size());
-  std::vector<float> snk(members.size());
+  return beta;
+}
+
+void terminal_costs(BandNodes &bn, const Model &model, ThreadPool &pool) {
+  const std::vector<std::uint32_t> &members = bn.members;
+  const std::vector<float> &rgb = bn.rgb;
+  std::vector<float> &src = bn.src;
+  std::vector<float> &snk = bn.snk;
+  const std::size_t chunks = (members.size() + 4095) / 4096;
+  src.resize(members.size());
+  snk.resize(members.size());
   pool.parallel_for(chunks, [&](std::size_t c) {
     const std::size_t end = std::min(members.size(), (c + 1) * 4096);
     for (std::size_t f = c * 4096; f < end; ++f) {
@@ -1103,21 +1138,42 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
       snk[f] = dfg - m;
     }
   });
-  const int bw = (w + kBlock - 1) / kBlock;
-  const int bh = (h + kBlock - 1) / kBlock;
-  std::vector<std::vector<std::uint32_t>> bucket(static_cast<std::size_t>(bw) * bh);
+}
+
+struct Piece {
+  int bx = 0;
+  int by = 0;
+};
+
+struct PiecePlan {
+  int bw = 0;
+  int bh = 0;
+  int span = 0;
+  int reach = 0;
+  std::vector<std::vector<std::uint32_t>> bucket;
+  std::vector<Piece> pieces;
+};
+
+PiecePlan plan_pieces(const BandNodes &bn, const GrabCutTuning &t) {
+  const int w = bn.w;
+  const int h = bn.h;
+  const std::vector<std::uint32_t> &members = bn.members;
+  PiecePlan plan;
+  std::vector<std::vector<std::uint32_t>> &bucket = plan.bucket;
+  std::vector<Piece> &pieces = plan.pieces;
+  plan.bw = (w + kBlock - 1) / kBlock;
+  plan.bh = (h + kBlock - 1) / kBlock;
+  const int bw = plan.bw;
+  const int bh = plan.bh;
+  bucket.resize(static_cast<std::size_t>(bw) * bh);
   for (std::size_t f = 0; f < members.size(); ++f) {
     const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
     const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
     bucket[static_cast<std::size_t>(y / kBlock) * bw + x / kBlock].push_back(static_cast<std::uint32_t>(f));
   }
   const bool whole = t.cut_block <= 0 || (w <= t.cut_block && h <= t.cut_block);
-  const int span = whole ? std::max(bw, bh) : std::max(1, (t.cut_block + kBlock - 1) / kBlock);
-  struct Piece {
-    int bx = 0;
-    int by = 0;
-  };
-  std::vector<Piece> pieces;
+  plan.span = whole ? std::max(bw, bh) : std::max(1, (t.cut_block + kBlock - 1) / kBlock);
+  const int span = plan.span;
   for (int by = 0; by < bh; by += span) {
     for (int bx = 0; bx < bw; bx += span) {
       bool any = false;
@@ -1131,100 +1187,195 @@ void refine_level(const RgbaReader &read, const IRect &win, int from, int to, co
       }
     }
   }
-  const int reach = pieces.size() > 1 ? (t.cut_overlap + kBlock - 1) / kBlock : 0;
-  std::vector<std::uint8_t> result(members.size(), 0);
-  Interrupt *interrupt = Interrupt::current();
-  tl = std::chrono::steady_clock::now();
-  pool.parallel_for(pieces.size(), [&](std::size_t p) {
-    const int bx0 = std::max(0, pieces[p].bx - reach);
-    const int by0 = std::max(0, pieces[p].by - reach);
-    const int bx1 = std::min(bw, pieces[p].bx + span + reach);
-    const int by1 = std::min(bh, pieces[p].by + span + reach);
-    const int ox = bx0 * kBlock;
-    const int oy = by0 * kBlock;
-    const int lw2 = std::min(w, bx1 * kBlock) - ox;
-    const int lh2 = std::min(h, by1 * kBlock) - oy;
-    std::vector<std::uint32_t> local;
-    for (int y = by0; y < by1; ++y) {
-      for (int x = bx0; x < bx1; ++x) {
-        const std::vector<std::uint32_t> &b = bucket[static_cast<std::size_t>(y) * bw + x];
-        local.insert(local.end(), b.begin(), b.end());
-      }
+  plan.reach = pieces.size() > 1 ? (t.cut_overlap + kBlock - 1) / kBlock : 0;
+  return plan;
+}
+
+struct PieceWindow {
+  int ox = 0;
+  int oy = 0;
+  int lw2 = 0;
+  int lh2 = 0;
+  std::vector<std::uint32_t> local;
+  std::vector<std::uint32_t> at;
+};
+
+PieceWindow piece_window(const BandNodes &bn, const PiecePlan &plan, std::size_t p) {
+  const int w = bn.w;
+  const int h = bn.h;
+  const std::vector<std::uint32_t> &members = bn.members;
+  const int bw = plan.bw;
+  const int bh = plan.bh;
+  const int span = plan.span;
+  const int reach = plan.reach;
+  const std::vector<std::vector<std::uint32_t>> &bucket = plan.bucket;
+  const std::vector<Piece> &pieces = plan.pieces;
+  PieceWindow win;
+  std::vector<std::uint32_t> &local = win.local;
+  std::vector<std::uint32_t> &at = win.at;
+  const int bx0 = std::max(0, pieces[p].bx - reach);
+  const int by0 = std::max(0, pieces[p].by - reach);
+  const int bx1 = std::min(bw, pieces[p].bx + span + reach);
+  const int by1 = std::min(bh, pieces[p].by + span + reach);
+  win.ox = bx0 * kBlock;
+  win.oy = by0 * kBlock;
+  const int ox = win.ox;
+  const int oy = win.oy;
+  win.lw2 = std::min(w, bx1 * kBlock) - ox;
+  win.lh2 = std::min(h, by1 * kBlock) - oy;
+  const int lw2 = win.lw2;
+  const int lh2 = win.lh2;
+  for (int y = by0; y < by1; ++y) {
+    for (int x = bx0; x < bx1; ++x) {
+      const std::vector<std::uint32_t> &b = bucket[static_cast<std::size_t>(y) * bw + x];
+      local.insert(local.end(), b.begin(), b.end());
     }
-    std::vector<std::uint32_t> at(static_cast<std::size_t>(lw2) * lh2, kNoNode);
-    for (std::size_t l = 0; l < local.size(); ++l) {
-      const std::uint32_t m = members[local[l]];
-      const int x = static_cast<int>(m % static_cast<std::uint32_t>(w)) - ox;
-      const int y = static_cast<int>(m / static_cast<std::uint32_t>(w)) - oy;
-      at[static_cast<std::size_t>(y) * lw2 + x] = static_cast<std::uint32_t>(l);
-    }
-    FlowGraph g(local.size(), local.size() * 4);
-    for (std::size_t l = 0; l < local.size(); ++l) {
-      const std::uint32_t f = local[l];
-      const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
-      const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
-      float s = src[f];
-      float k_snk = snk[f];
-      for (int k = 0; k < 4; ++k) {
-        for (int dir = 0; dir < 2; ++dir) {
-          const int nx = dir == 0 ? x + kNb[k][0] : x - kNb[k][0];
-          const int ny = dir == 0 ? y + kNb[k][1] : y - kNb[k][1];
-          if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
-            continue;
-          }
-          const std::size_t jn = static_cast<std::size_t>(ny) * w + nx;
-          const bool inside = nx >= ox && nx < ox + lw2 && ny >= oy && ny < oy + lh2;
-          const std::uint32_t lj = inside ? at[static_cast<std::size_t>(ny - oy) * lw2 + (nx - ox)] : kNoNode;
-          if (lj != kNoNode && dir != 0) {
-            continue;
-          }
-          float other[3];
-          const std::uint32_t j = lj != kNoNode ? local[lj] : index.get(nx, ny);
-          if (j != kNoNode) {
-            std::memcpy(other, rgb.data() + static_cast<std::size_t>(j) * 3, sizeof(other));
-          } else {
-            tiles.colour(nx, ny, to, other);
-          }
-          const float wt =
-              t.gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * dist2(rgb.data() + f * 3, other)));
-          if (lj != kNoNode) {
-            g.add_edge(static_cast<std::uint32_t>(l), lj, wt, wt);
-          } else if (fine[jn]) {
-            s += wt;
-          } else {
-            k_snk += wt;
-          }
+  }
+  at.assign(static_cast<std::size_t>(lw2) * lh2, kNoNode);
+  for (std::size_t l = 0; l < local.size(); ++l) {
+    const std::uint32_t m = members[local[l]];
+    const int x = static_cast<int>(m % static_cast<std::uint32_t>(w)) - ox;
+    const int y = static_cast<int>(m / static_cast<std::uint32_t>(w)) - oy;
+    at[static_cast<std::size_t>(y) * lw2 + x] = static_cast<std::uint32_t>(l);
+  }
+  return win;
+}
+
+void add_piece_edges(const BandNodes &bn, const PieceWindow &win, const GrabCutTuning &t, const TileStore &tiles,
+                     const std::vector<std::uint8_t> &fine, FlowGraph &g) {
+  const int w = bn.w;
+  const int h = bn.h;
+  const int to = bn.to;
+  const std::vector<std::uint32_t> &members = bn.members;
+  const SparseIndex &index = bn.index;
+  const std::vector<float> &rgb = bn.rgb;
+  const std::vector<float> &src = bn.src;
+  const std::vector<float> &snk = bn.snk;
+  const double beta = bn.beta;
+  const int ox = win.ox;
+  const int oy = win.oy;
+  const int lw2 = win.lw2;
+  const int lh2 = win.lh2;
+  const std::vector<std::uint32_t> &local = win.local;
+  const std::vector<std::uint32_t> &at = win.at;
+  for (std::size_t l = 0; l < local.size(); ++l) {
+    const std::uint32_t f = local[l];
+    const int x = static_cast<int>(members[f] % static_cast<std::uint32_t>(w));
+    const int y = static_cast<int>(members[f] / static_cast<std::uint32_t>(w));
+    float s = src[f];
+    float k_snk = snk[f];
+    for (int k = 0; k < 4; ++k) {
+      for (int dir = 0; dir < 2; ++dir) {
+        const int nx = dir == 0 ? x + kNb[k][0] : x - kNb[k][0];
+        const int ny = dir == 0 ? y + kNb[k][1] : y - kNb[k][1];
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
+          continue;
+        }
+        const std::size_t jn = static_cast<std::size_t>(ny) * w + nx;
+        const bool inside = nx >= ox && nx < ox + lw2 && ny >= oy && ny < oy + lh2;
+        const std::uint32_t lj = inside ? at[static_cast<std::size_t>(ny - oy) * lw2 + (nx - ox)] : kNoNode;
+        if (lj != kNoNode && dir != 0) {
+          continue;
+        }
+        float other[3];
+        const std::uint32_t j = lj != kNoNode ? local[lj] : index.get(nx, ny);
+        if (j != kNoNode) {
+          std::memcpy(other, rgb.data() + static_cast<std::size_t>(j) * 3, sizeof(other));
+        } else {
+          tiles.colour(nx, ny, to, other);
+        }
+        const float wt =
+            t.gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * dist2(rgb.data() + f * 3, other)));
+        if (lj != kNoNode) {
+          g.add_edge(static_cast<std::uint32_t>(l), lj, wt, wt);
+        } else if (fine[jn]) {
+          s += wt;
+        } else {
+          k_snk += wt;
         }
       }
-      g.add_terminal(static_cast<std::uint32_t>(l), s, k_snk);
     }
-    if (interrupt) {
-      g.set_cancel([interrupt] { return interrupt->requested(); });
+    g.add_terminal(static_cast<std::uint32_t>(l), s, k_snk);
+  }
+}
+
+void cut_piece(const BandNodes &bn, const PiecePlan &plan, std::size_t p, const GrabCutTuning &t,
+               const TileStore &tiles, const std::vector<std::uint8_t> &fine, Interrupt *interrupt,
+               std::vector<std::uint8_t> &result) {
+  const int w = bn.w;
+  const std::vector<std::uint32_t> &members = bn.members;
+  const int span = plan.span;
+  const std::vector<Piece> &pieces = plan.pieces;
+  const PieceWindow win = piece_window(bn, plan, p);
+  const std::vector<std::uint32_t> &local = win.local;
+  FlowGraph g(local.size(), local.size() * 4);
+  add_piece_edges(bn, win, t, tiles, fine, g);
+  if (interrupt) {
+    g.set_cancel([interrupt] { return interrupt->requested(); });
+  }
+  g.solve(FlowGraph::Solver::BoykovKolmogorov);
+  if (g.cancelled()) {
+    return;
+  }
+  const int cx0 = pieces[p].bx * kBlock;
+  const int cy0 = pieces[p].by * kBlock;
+  const int cx1 = (pieces[p].bx + span) * kBlock;
+  const int cy1 = (pieces[p].by + span) * kBlock;
+  for (std::size_t l = 0; l < local.size(); ++l) {
+    const std::uint32_t m = members[local[l]];
+    const int x = static_cast<int>(m % static_cast<std::uint32_t>(w));
+    const int y = static_cast<int>(m / static_cast<std::uint32_t>(w));
+    if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) {
+      result[local[l]] = g.source_side(static_cast<std::uint32_t>(l)) ? 1 : 0;
     }
-    g.solve(FlowGraph::Solver::BoykovKolmogorov);
-    if (g.cancelled()) {
-      return;
-    }
-    const int cx0 = pieces[p].bx * kBlock;
-    const int cy0 = pieces[p].by * kBlock;
-    const int cx1 = (pieces[p].bx + span) * kBlock;
-    const int cy1 = (pieces[p].by + span) * kBlock;
-    for (std::size_t l = 0; l < local.size(); ++l) {
-      const std::uint32_t m = members[local[l]];
-      const int x = static_cast<int>(m % static_cast<std::uint32_t>(w));
-      const int y = static_cast<int>(m / static_cast<std::uint32_t>(w));
-      if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) {
-        result[local[l]] = g.source_side(static_cast<std::uint32_t>(l)) ? 1 : 0;
-      }
-    }
-  });
+  }
+}
+
+void refine_level(const RgbaReader &read, const IRect &win, int from, int to, const std::vector<std::uint8_t> &low,
+                  int lw, int lh, const std::vector<std::uint8_t> *region, const Model &model, const GrabCutTuning &t,
+                  ThreadPool &pool, TileStore &tiles, std::vector<std::uint8_t> &fine, SegmentStats *stats) {
+  const int step = from / to;
+  const int w = (win.w + to - 1) / to;
+  const int h = (win.h + to - 1) / to;
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  fine.assign(n, 0);
+  std::vector<std::uint8_t> band(n, 0);
+  upsample_level(low, lw, lh, step, w, h, pool, fine, band);
+  dilate_sparse(band, w, h, t.band, pool);
+  if (region) {
+    clip_to_region(region, win, to, w, h, pool, fine, band);
+  }
+  if (!t.refine) {
+    return;
+  }
+  BandNodes bn(w, h, to);
+  collect_members(band_strips(band, w, h, pool), win, tiles, bn);
+  if (bn.members.empty()) {
+    return;
+  }
+  auto tl = std::chrono::steady_clock::now();
+  tiles.load(read, pool);
+  if (stats) {
+    stats->band_tiles = tiles.rgb.size();
+    stats->band_nodes += bn.members.size();
+    stats->tile_ms += ms_since(tl);
+  }
+  band_colours(bn, tiles, pool);
+  bn.beta = band_beta(bn, pool);
+  terminal_costs(bn, model, pool);
+  const PiecePlan plan = plan_pieces(bn, t);
+  std::vector<std::uint8_t> result(bn.members.size(), 0);
+  Interrupt *interrupt = Interrupt::current();
+  tl = std::chrono::steady_clock::now();
+  pool.parallel_for(plan.pieces.size(),
+                    [&](std::size_t p) { cut_piece(bn, plan, p, t, tiles, fine, interrupt, result); });
   if (stats) {
     stats->band_cut_ms += ms_since(tl);
-    stats->band_pieces += pieces.size();
+    stats->band_pieces += plan.pieces.size();
   }
   Interrupt::check();
-  for (std::size_t f = 0; f < members.size(); ++f) {
-    fine[members[f]] = result[f];
+  for (std::size_t f = 0; f < bn.members.size(); ++f) {
+    fine[bn.members[f]] = result[f];
   }
 }
 
