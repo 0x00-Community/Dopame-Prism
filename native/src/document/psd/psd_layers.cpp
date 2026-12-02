@@ -1,4 +1,4 @@
-#include "editor/document/psd_layers.hpp"
+#include "editor/document/psd/psd_layers.hpp"
 
 #include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/base/endian.hpp"

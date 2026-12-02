@@ -4,7 +4,7 @@
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
-#include "editor/document/psd_smart.hpp"
+#include "editor/document/psd/psd_smart.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

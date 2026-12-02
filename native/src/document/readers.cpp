@@ -11,7 +11,7 @@
 #include "editor/base/sha256.hpp"
 #include "editor/document/args/args.hpp"
 #include "editor/document/layer_tree.hpp"
-#include "editor/document/psd_document.hpp"
+#include "editor/document/psd/psd_document.hpp"
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/segment/edge_map.hpp"

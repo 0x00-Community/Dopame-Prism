@@ -121,7 +121,7 @@ graph TD
 | `include/editor/document/history_memory.hpp`、`src/document/history_memory.cpp` | document | 历史的字节账：`measure_history`（当前状态、快照、预览停放分支、各条历史各自独占的瓦片字节，按指针去重）、`drop_for_budget`、`default_history_budget`（§6.70） |
 | `include/editor/document/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
 | `include/editor/document/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
-| `include/editor/document/psd_document.hpp`、`src/document/psd_document.cpp` | document | PSD ↔ `DocState`、报告；流式读入的像素行直接写进图层瓦片，条带解码失败抛 `PsdDecodeError`（§6.82） |
+| `include/editor/document/psd/psd_document.hpp`、`src/document/psd/psd_document.cpp` | document | PSD ↔ `DocState`、报告；流式读入的像素行直接写进图层瓦片，条带解码失败抛 `PsdDecodeError`（§6.82） |
 | `include/editor/document/transaction.hpp`、`src/document/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
 | `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`op_arg_keys`、`is_binary_op()` / `op_takes_binary` / `op_binary_slots`（都从 `OpSpec::binary_slots` 算）、“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）、`apply_operations`；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再按 `OpSpec::keys` 查 `args`，多出的键 → `INVALID_ARGUMENT` |
 | `tests/document/test_op_sweep.cpp` | 测试 | 对注册表里每个 op 喂对抗参数：缺参数、错类型（对象）、-1、±1e9、7 万元素的数组、空串、`true`（经服务端提交，失败时 revision 不变、错误码不能是 `INTERNAL_ERROR`），再直接调 `apply_operations` 喂 NaN / ±∞，并把错误消息里列出的每个枚举值（如 `filter.apply` 的全部 `kind`）配上这些坏值各跑一遍；约 4,150 次调用、9 s，最慢一次不得超过 10 s |
@@ -1803,7 +1803,7 @@ read_psd(Streamed)                       import_psd
 - **合并图通道不够**：RGB 文件的合并图少于 3 个通道（或灰度 0 个）时，以前按空平面下标读（未定义行为），流式路径直接报 `PSD composite image has fewer channels than its color mode needs`。
 - **估算**（§6.70）：`estimate_psd` 不再加 `w·h·4`（16 位 ×2）解码缓冲，只算瓦片网格。
 
-**对照**（`tests/document/test_psd_stream.cpp`）：同一文件分别用 `Buffers` 与 `Streamed` 读入并 `import_psd`，比较每个图层的瓦片（逐块 SHA-256 与 `bounds`，空指针也要一致）、低平面、画布外像素与它的框、蒙版、alpha 通道和导入报告。合成文件 30 个：8 / 16 位 × raw / RLE / ZIP / ZIP 预测 × PSD / PSB，每个 517 × 301（不是 256 的倍数），7 个图层（铺满、无 alpha 且下边出画布、带蒙版且上边出画布、空图层、整个在 32768 px 之外、1 × 1 带一个多余通道、2 × 300 竖条）；灰度图层文件；无图层的 RGB / RGBA / 灰度 + alpha 合并图（raw、RLE、8 / 16 位）；Bitmap；带透明索引的 Indexed。另有坏 RLE 行与坏 ZIP 流两个文件：两条路径都失败，消息相同。真实文件：`tests/fixtures` 的 4 个和 psd-tools 语料（`PSD_CORPUS` 或 `~/.cache/dopame/psd-tools-96eb134`，在时）309 个，能导入的 273 个全部相同。变异检验：把流式路径的 16 位低字节改一个像素、把合并图透明度改成不四舍五入，30 个合成文件里 12 个报不同。
+**对照**（`tests/document/psd/test_psd_stream.cpp`）：同一文件分别用 `Buffers` 与 `Streamed` 读入并 `import_psd`，比较每个图层的瓦片（逐块 SHA-256 与 `bounds`，空指针也要一致）、低平面、画布外像素与它的框、蒙版、alpha 通道和导入报告。合成文件 30 个：8 / 16 位 × raw / RLE / ZIP / ZIP 预测 × PSD / PSB，每个 517 × 301（不是 256 的倍数），7 个图层（铺满、无 alpha 且下边出画布、带蒙版且上边出画布、空图层、整个在 32768 px 之外、1 × 1 带一个多余通道、2 × 300 竖条）；灰度图层文件；无图层的 RGB / RGBA / 灰度 + alpha 合并图（raw、RLE、8 / 16 位）；Bitmap；带透明索引的 Indexed。另有坏 RLE 行与坏 ZIP 流两个文件：两条路径都失败，消息相同。真实文件：`tests/fixtures` 的 4 个和 psd-tools 语料（`PSD_CORPUS` 或 `~/.cache/dopame/psd-tools-96eb134`，在时）309 个，能导入的 273 个全部相同。变异检验：把流式路径的 16 位低字节改一个像素、把合并图透明度改成不四舍五入，30 个合成文件里 12 个报不同。
 
 **测量**（Apple M4 10 核 16 GB，同机另有一个 Dopame OS 剖析任务，1 分钟负载 4.9–8.2；`tools/measure-open.py --export '' --vmmap`，上传后 `document.open` 的 `worker_ms`，峰值是 `vmmap` 的 `Physical footprint (peak)`；main 0391c2c 与本分支交替三轮，原始输出 `docs/measurements/2026-12-01_psd-stream-ab.txt`；测试文件由 `tools/make-layered-psd.py` 生成）：
 

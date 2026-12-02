@@ -267,11 +267,11 @@ add_library(editor_document STATIC
   src/document/kernel_history.cpp
   src/document/layer_tree.cpp
   src/document/path.cpp
-  src/document/psd_document.cpp
+  src/document/psd/psd_document.cpp
   src/document/psd_kept.cpp
-  src/document/psd_smart.cpp
-  src/document/psd_text.cpp
-  src/document/psd_layers.cpp
+  src/document/psd/psd_smart.cpp
+  src/document/psd/psd_text.cpp
+  src/document/psd/psd_layers.cpp
   src/document/read_cache.cpp
   src/document/readers.cpp
   src/document/readers_proof.cpp
@@ -397,12 +397,12 @@ add_executable(editor_tests
   tests/assets/codecs/test_orientation.cpp
   tests/operators/filter/test_filter.cpp
   tests/assets/psd/test_psd.cpp
-  tests/document/test_psd_layers.cpp
-  tests/document/test_psd_masks.cpp
-  tests/document/test_psd_kept.cpp
-  tests/document/test_psd_smart.cpp
-  tests/document/test_psd_text.cpp
-  tests/document/test_psd_stream.cpp
+  tests/document/psd/test_psd_layers.cpp
+  tests/document/psd/test_psd_masks.cpp
+  tests/document/psd/test_psd_kept.cpp
+  tests/document/psd/test_psd_smart.cpp
+  tests/document/psd/test_psd_text.cpp
+  tests/document/psd/test_psd_stream.cpp
   tests/document/test_recovery.cpp
   tests/document/test_adjust_layers.cpp
   tests/document/test_styles.cpp

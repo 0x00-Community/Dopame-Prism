@@ -1,8 +1,8 @@
-#include "editor/document/psd_text.hpp"
+#include "editor/document/psd/psd_text.hpp"
 
 #include "editor/base/endian.hpp"
-#include "editor/base/status.hpp"
 #include "editor/base/hex.hpp"
+#include "editor/base/status.hpp"
 #include "editor/base/text_encoding.hpp"
 #include "editor/text/text_layout.hpp"
 

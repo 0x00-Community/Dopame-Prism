@@ -1,4 +1,4 @@
-#include "editor/document/psd_document.hpp"
+#include "editor/document/psd/psd_document.hpp"
 #include "editor/document/transaction.hpp"
 
 #include "editor/assets/psd/psd_descriptor.hpp"
@@ -6,9 +6,9 @@
 #include "editor/document/args/blend_if_args.hpp"
 #include "editor/document/args/style_args.hpp"
 #include "editor/document/layer_tree.hpp"
-#include "editor/document/psd_layers.hpp"
-#include "editor/document/psd_smart.hpp"
-#include "editor/document/psd_text.hpp"
+#include "editor/document/psd/psd_layers.hpp"
+#include "editor/document/psd/psd_smart.hpp"
+#include "editor/document/psd/psd_text.hpp"
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/selection.hpp"

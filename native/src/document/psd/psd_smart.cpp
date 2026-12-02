@@ -1,4 +1,4 @@
-#include "editor/document/psd_smart.hpp"
+#include "editor/document/psd/psd_smart.hpp"
 
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
@@ -8,7 +8,7 @@
 #include "editor/base/status.hpp"
 #include "editor/base/text_encoding.hpp"
 #include "editor/document/layer_tree.hpp"
-#include "editor/document/psd_document.hpp"
+#include "editor/document/psd/psd_document.hpp"
 #include "editor/document/transaction.hpp"
 #include "editor/operators/composite/composite.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

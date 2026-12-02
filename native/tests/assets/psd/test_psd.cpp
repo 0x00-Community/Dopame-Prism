@@ -6,7 +6,7 @@
 #include "editor/assets/store/asset_store.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/layer_tree.hpp"
-#include "editor/document/psd_document.hpp"
+#include "editor/document/psd/psd_document.hpp"
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

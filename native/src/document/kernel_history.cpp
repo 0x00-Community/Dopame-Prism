@@ -7,7 +7,7 @@
 #include "editor/document/args/args.hpp"
 #include "editor/document/history_memory.hpp"
 #include "editor/document/layer_tree.hpp"
-#include "editor/document/psd_document.hpp"
+#include "editor/document/psd/psd_document.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/scheduler/interrupt.hpp"

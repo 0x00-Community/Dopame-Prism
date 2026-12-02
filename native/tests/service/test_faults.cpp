@@ -8,8 +8,8 @@
 #include "editor/base/sha256.hpp"
 #include "editor/color/color_profile.hpp"
 #include "editor/color/proof_lut.hpp"
-#include "editor/document/psd_layers.hpp"
-#include "editor/document/psd_text.hpp"
+#include "editor/document/psd/psd_layers.hpp"
+#include "editor/document/psd/psd_text.hpp"
 
 #include <algorithm>
 #include <fstream>

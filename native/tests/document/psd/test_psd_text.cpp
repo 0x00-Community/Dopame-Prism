@@ -4,7 +4,7 @@
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/hex.hpp"
 #include "editor/base/sha256.hpp"
-#include "editor/document/psd_text.hpp"
+#include "editor/document/psd/psd_text.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/text/text_layout.hpp"
 
