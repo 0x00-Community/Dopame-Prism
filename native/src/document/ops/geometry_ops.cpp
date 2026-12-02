@@ -336,17 +336,9 @@ void op_canvas_crop(OpContext &c, const Json &args) {
 }
 
 Resample parse_resample(const Json &args) {
-  std::string name = get_string(args, "resample");
-  if (name == "nearest") {
-    return Resample::Nearest;
-  }
-  if (name == "bilinear") {
-    return Resample::Bilinear;
-  }
-  if (name != "bicubic") {
-    fail(StatusCode::InvalidArgument, "resample must be \"nearest\", \"bilinear\" or \"bicubic\"");
-  }
-  return Resample::Bicubic;
+  static constexpr NameEntry<Resample> kResamples[] = {
+      {"nearest", Resample::Nearest}, {"bilinear", Resample::Bilinear}, {"bicubic", Resample::Bicubic}};
+  return get_enum(args, "resample", kResamples, true);
 }
 
 void op_image_resize(OpContext &c, const Json &args) {
