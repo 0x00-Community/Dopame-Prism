@@ -1,4 +1,4 @@
-#include "editor/operators/blend_stack.hpp"
+#include "editor/operators/filter/blend_stack.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

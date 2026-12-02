@@ -9,7 +9,7 @@
 #include "editor/operators/adjust.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/edge_map.hpp"
-#include "editor/operators/filter.hpp"
+#include "editor/operators/filter/filter.hpp"
 #include "editor/operators/grabcut.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/layer_style.hpp"

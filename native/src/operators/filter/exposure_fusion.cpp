@@ -1,4 +1,4 @@
-#include "editor/operators/exposure_fusion.hpp"
+#include "editor/operators/filter/exposure_fusion.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

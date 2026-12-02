@@ -1,4 +1,4 @@
-#include "editor/operators/filter.hpp"
+#include "editor/operators/filter/filter.hpp"
 #include "harness.hpp"
 #include "service_env.hpp"
 

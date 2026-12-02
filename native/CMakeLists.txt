@@ -90,30 +90,30 @@ add_library(editor_ops STATIC
   src/operators/effects_update.cpp
   src/operators/paint/erase.cpp
   src/operators/fill_layer.cpp
-  src/operators/filter.cpp
-  src/operators/filter_blur.cpp
-  src/operators/filter_tone.cpp
-  src/operators/filter_art.cpp
-  src/operators/filter_pixelate.cpp
-  src/operators/filter_lens.cpp
-  src/operators/focus_area.cpp
-  src/operators/filter_distort.cpp
-  src/operators/filter_other.cpp
-  src/operators/filter_render.cpp
-  src/operators/filter_stylize.cpp
-  src/operators/filter_video.cpp
-  src/operators/filter_lighting.cpp
-  src/operators/filter_extra.cpp
+  src/operators/filter/filter.cpp
+  src/operators/filter/filter_blur.cpp
+  src/operators/filter/filter_tone.cpp
+  src/operators/filter/filter_art.cpp
+  src/operators/filter/filter_pixelate.cpp
+  src/operators/filter/filter_lens.cpp
+  src/operators/filter/focus_area.cpp
+  src/operators/filter/filter_distort.cpp
+  src/operators/filter/filter_other.cpp
+  src/operators/filter/filter_render.cpp
+  src/operators/filter/filter_stylize.cpp
+  src/operators/filter/filter_video.cpp
+  src/operators/filter/filter_lighting.cpp
+  src/operators/filter/filter_extra.cpp
   src/operators/perspective_warp.cpp
   src/operators/align.cpp
-  src/operators/blend_stack.cpp
-  src/operators/stack_mode.cpp
-  src/operators/palette.cpp
-  src/operators/bitmap_mode.cpp
-  src/operators/composite/render_tree.cpp
+  src/operators/filter/blend_stack.cpp
+  src/operators/filter/stack_mode.cpp
+  src/operators/filter/palette.cpp
+  src/operators/filter/bitmap_mode.cpp
+  src/operators/filter/render_tree.cpp
   src/operators/find_photos.cpp
   src/operators/edge_map.cpp
-  src/operators/exposure_fusion.cpp
+  src/operators/filter/exposure_fusion.cpp
   src/operators/paint/flood.cpp
   src/operators/paint/gradient.cpp
   src/operators/layer_mask.cpp
@@ -395,7 +395,7 @@ add_executable(editor_tests
   tests/assets/test_png.cpp
   tests/assets/test_assets.cpp
   tests/assets/test_orientation.cpp
-  tests/operators/test_filter.cpp
+  tests/operators/filter/test_filter.cpp
   tests/assets/test_psd.cpp
   tests/document/test_psd_layers.cpp
   tests/document/test_psd_masks.cpp
@@ -426,8 +426,8 @@ add_executable(editor_tests
   tests/document/test_uniform_reads.cpp
   tests/document/test_op_keys.cpp
   tests/document/test_op_sweep.cpp
-  tests/operators/test_filter_video.cpp
-  tests/operators/test_filter_extra.cpp
+  tests/operators/filter/test_filter_video.cpp
+  tests/operators/filter/test_filter_extra.cpp
   tests/operators/test_perspective_warp.cpp
   tests/operators/test_find_photos.cpp
   tests/support/test_worker_process.cpp

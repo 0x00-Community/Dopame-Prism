@@ -1,4 +1,4 @@
-#include "editor/operators/focus_area.hpp"
+#include "editor/operators/filter/focus_area.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/operators/kernels/box_blur.hpp"

@@ -105,7 +105,7 @@ graph TD
 | `include/editor/operators/mask_lut.hpp`、`src/operators/mask_lut.cpp` | ops | 蒙版上的填充 / 调整：`(k, n)` 查表 `apply_mask_lut` |
 | `include/editor/operators/paint/move_pixels.hpp`、`src/operators/paint/move_pixels.cpp` | ops | §5.9 `pixels.move` |
 | `include/editor/operators/adjust.hpp`、`src/operators/adjust.cpp`、`adjust_auto.cpp` | ops | §5.7 调整（逐通道查表、SoA 浮点行、选区遮罩、共享瓦片分组）、`AdjustMap`（调整图层）；自动色调 / 对比度 / 颜色与色调均化（`adjust_auto.cpp`） |
-| `include/editor/operators/filter.hpp`、`src/operators/filter*.cpp`、`filter_internal.hpp` | ops | §5.11 滤镜：`filter.cpp`（名字表、分发、高斯 / USM / 高反差 / 方框核心）、`filter_blur.cpp`（动感、3×3 / 5×5、中间值、最小 / 最大值）、`filter_stylize.cpp`（浮雕 / 查找边缘、扩散 / 风、等高线、拼贴、马赛克 / 曝光过度、晶格化 / 点状化）、`filter_distort.cpp`（扭曲、位移）、`filter_render.cpp`（添加杂色、云彩、纤维）、`filter_other.cpp`（自定、平均、HSB/HSL）；共用的 `run_pixel_filter` / `run_window_filter` 骨架（§6.30.1） |
+| `include/editor/operators/filter/filter.hpp`、`src/operators/filter*.cpp`、`filter_internal.hpp` | ops | §5.11 滤镜：`filter.cpp`（名字表、分发、高斯 / USM / 高反差 / 方框核心）、`filter_blur.cpp`（动感、3×3 / 5×5、中间值、最小 / 最大值）、`filter_stylize.cpp`（浮雕 / 查找边缘、扩散 / 风、等高线、拼贴、马赛克 / 曝光过度、晶格化 / 点状化）、`filter_distort.cpp`（扭曲、位移）、`filter_render.cpp`（添加杂色、云彩、纤维）、`filter_other.cpp`（自定、平均、HSB/HSL）；共用的 `run_pixel_filter` / `run_window_filter` 骨架（§6.30.1） |
 | `include/editor/operators/layer_style.hpp`、`src/operators/effects.cpp` | ops | §5.12 图层样式与派生栅格 `render_effects`、距离变换、类高斯模糊；效果通道表 `kEffectsBelow` / `kEffectsAbove` / `kEffectChannels`（§6.31） |
 | `include/editor/operators/shape.hpp`、`src/operators/shape.cpp` | ops | §5.13 形状图层的光栅化 |
 | `include/editor/operators/fill_layer.hpp`、`src/operators/fill_layer.cpp` | ops | §5.17 填充图层的光栅化 `render_fill_layer` |

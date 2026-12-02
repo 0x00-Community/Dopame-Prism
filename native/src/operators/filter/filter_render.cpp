@@ -1,4 +1,4 @@
-#include "editor/operators/filter.hpp"
+#include "editor/operators/filter/filter.hpp"
 
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

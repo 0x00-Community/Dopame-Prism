@@ -6,13 +6,13 @@
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/style_args.hpp"
 #include "editor/operators/align.hpp"
-#include "editor/operators/blend_stack.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/exposure_fusion.hpp"
+#include "editor/operators/filter/blend_stack.hpp"
+#include "editor/operators/filter/exposure_fusion.hpp"
+#include "editor/operators/filter/stack_mode.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/selection.hpp"
-#include "editor/operators/stack_mode.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

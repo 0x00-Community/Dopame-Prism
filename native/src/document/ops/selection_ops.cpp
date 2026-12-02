@@ -9,7 +9,7 @@
 #include "editor/document/args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/focus_area.hpp"
+#include "editor/operators/filter/focus_area.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/paint/flood.hpp"
 #include "editor/operators/selection.hpp"

@@ -2,7 +2,7 @@
 
 #include "editor/base/geometry.hpp"
 #include "editor/document/args.hpp"
-#include "editor/operators/filter.hpp"
+#include "editor/operators/filter/filter.hpp"
 
 #include <vector>
 

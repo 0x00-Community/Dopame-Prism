@@ -1,4 +1,4 @@
-#include "editor/operators/bitmap_mode.hpp"
+#include "editor/operators/filter/bitmap_mode.hpp"
 
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"

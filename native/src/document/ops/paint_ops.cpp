@@ -8,7 +8,7 @@
 #include "editor/operators/composite/composite.hpp"
 #include "editor/operators/composite/plane.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/filter.hpp"
+#include "editor/operators/filter/filter.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/liquify.hpp"
 #include "editor/operators/mask_lut.hpp"

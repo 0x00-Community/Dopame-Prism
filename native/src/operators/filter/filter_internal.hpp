@@ -2,7 +2,7 @@
 
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/filter.hpp"
+#include "editor/operators/filter/filter.hpp"
 #include "editor/operators/kernels/hash.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
