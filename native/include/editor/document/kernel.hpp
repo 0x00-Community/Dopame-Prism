@@ -6,6 +6,7 @@
 #include "editor/base/memory.hpp"
 #include "editor/base/name_table.hpp"
 #include "editor/base/parsed.hpp"
+#include "editor/base/proof_lut.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/read_cache.hpp"
 #include "editor/document/transaction.hpp"
@@ -115,6 +116,14 @@ struct Recovery {
   std::size_t tiles = 0;
 };
 
+enum class ProofDisplay : std::uint8_t { Srgb, DisplayP3 };
+
+struct ProofResult {
+  ProofLut lut;
+  std::string name;
+  bool reused = false;
+};
+
 struct AssetProfile {
   bool embedded = false;
   bool supported = false;
@@ -222,8 +231,8 @@ public:
   FoundPhotos find_photos(const Document &doc, int threshold);
   std::vector<std::uint8_t> thumbnail(const Layer &layer, ThumbnailChannel channel, int max, int &width, int &height);
   Json trace_alpha(const std::uint8_t *rgba, int width, int height, double tolerance);
-  Reply proof_profiles(const Json &payload);
-  Reply proof_lut(const Json &payload);
+  ProofResult proof_lut(const Document &doc, ProofSettings settings, ProofDisplay display, int size,
+                        const std::string &profile_path);
   std::vector<std::string> validate(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
   CommitJob begin_commit(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
   void run_commit(CommitJob &job, Interrupt *interrupt);

@@ -305,6 +305,7 @@ add_library(editor_service STATIC
   src/worker/methods/edit.cpp
   src/worker/methods/export.cpp
   src/worker/methods/journal.cpp
+  src/worker/methods/proof.cpp
   src/worker/methods/read.cpp
 )
 target_link_libraries(editor_service PUBLIC editor_document)
