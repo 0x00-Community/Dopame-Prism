@@ -8,14 +8,13 @@ import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../../model/t
 import { atlasBytes, PageAtlas, pinnedBytes, shrinkAtlases } from './atlas.ts'
 import type { BudgetAccount } from './budget.ts'
 import { COMPOSITE_PARAMS } from './layout.ts'
-import { adjustTable } from '../../model/adjustments.ts'
 import { FilterPass } from './filter.ts'
 import { clipRect, intersect } from '../../model/rect.ts'
 import type { GpuEngine } from './device.ts'
-import { adjustUniform } from './uniforms.ts'
 import { logProbe, readAtlas, readTexture } from './readback.ts'
 import { Residency } from './residency.ts'
 import { CompositeProgram } from './compositeProgram.ts'
+import { AdjustLut } from './adjustLut.ts'
 import { StrokePipeline } from './stroke.ts'
 import { programDepth } from '../../model/layerTree.ts'
 import { GROUP_STACK } from './shaders/composite.ts'
@@ -28,7 +27,6 @@ import { nextRegion, type Region } from './region.ts'
 
 export { GpuEngine } from './device.ts'
 
-const PREVIEW_LUT = 3 * 4096
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
 
 export class DocGpu implements DisplayBackend {
@@ -49,9 +47,8 @@ export class DocGpu implements DisplayBackend {
   #region: Region | null = null
   #visible: Rect = { x: 0, y: 0, w: 1, h: 1 }
   readonly #stroke: StrokePipeline
-  #lut: GPUBuffer
+  readonly #adjustLut: AdjustLut
   #disposed = false
-  #layerLuts = new Map<string, number>()
   #selection: GPUTexture
   #selBounds: Rect | null = null
   readonly #program: CompositeProgram
@@ -115,7 +112,23 @@ export class DocGpu implements DisplayBackend {
     this.#composite = this.#createComposite(1, 1)
     this.#filter = new FilterPass(device, engine.filterPipelines)
     this.#selection = this.#createSelection(1, 1)
-    this.#lut = device.createBuffer({ label: 'adjust lut', size: PREVIEW_LUT * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC })
+    this.#adjustLut = new AdjustLut({
+      engine,
+      width,
+      height,
+      layers: this.#layers,
+      levels: this.#levels,
+      slot: (id) => this.#slots.get(id),
+      selBounds: () => this.#selBounds,
+      selRect: () => this.#selRect(),
+      selection: () => this.#selection,
+      scratch: (rect, format) => this.#scratch(rect, format),
+      copyRegion: (encoder, atlas, slot, rect, dst) => this.#copyRegion(encoder, atlas, slot, rect, dst),
+      downsample: (encoder, kind, slot, rect) => this.#residency.downsample(encoder, kind, slot, rect),
+      markLayer: (rect, id) => this.#pass.markLayer(rect, id),
+      submit: (encoder) => this.#submit(encoder),
+      retire: (buffer) => this.#retired.push(buffer),
+    })
     this.#stroke = new StrokePipeline(engine, width, height, {
       layers: this.#layers,
       masks: this.#masks,
@@ -154,8 +167,8 @@ export class DocGpu implements DisplayBackend {
       slot: (id) => this.#slots.get(id),
       slotOf: (id) => this.slotOf(id),
       transform: (id) => this.#transforms.get(id),
-      lutBase: (id) => this.#layerLuts.get(id),
-      lut: () => this.#lut,
+      lutBase: (id) => this.#adjustLut.base(id),
+      lut: () => this.#adjustLut.buffer,
       selBounds: () => this.#selBounds,
       selRect: () => this.#selRect(),
       selection: () => this.#selection,
@@ -348,7 +361,7 @@ export class DocGpu implements DisplayBackend {
     this.#disposed = true
     this.engine.memory.unregister(this.#account)
     this.#residency.dispose()
-    this.#lut.destroy()
+    this.#adjustLut.destroy()
     this.#pass.destroy()
     this.#timer.destroy()
     this.#displayTimer.destroy()
@@ -447,37 +460,11 @@ export class DocGpu implements DisplayBackend {
       console.log(`[gpu] groups nest ${depth} deep, deeper than the ${GROUP_STACK} the display shader holds: the canvas preview will differ from the document`)
     }
     for (const meta of order) if ((meta.op ?? 'layer') === 'layer' || meta.op === 'adjust' || meta.op === 'quickmask' || (meta.op === 'end' && meta.mask)) this.slotOf(meta.id)
-    if (changed) this.#writeLayerLuts()
+    if (changed) this.#adjustLut.writeLayers(this.#order)
     this.#pass.layersChanged(changed, kept)
   }
 
   #warnedDepth = 0
-
-  #writeLayerLuts(): void {
-    const tables: Array<{ id: string; table: readonly number[] }> = []
-    for (const m of this.#order) {
-      const table = m.op === 'adjust' && m.adjust ? adjustTable(m.adjust) : null
-      if (table) tables.push({ id: m.id, table })
-      if (m.gradient?.table) tables.push({ id: `${m.id}#gradient`, table: m.gradient.table })
-    }
-    this.#layerLuts.clear()
-    if (tables.length === 0) return
-    const bytes = (PREVIEW_LUT + tables.reduce((n, t) => n + t.table.length, 0)) * 4
-    if (this.#lut.size < bytes) {
-      const old = this.#lut
-      this.#lut = this.engine.device.createBuffer({ label: 'adjust lut', size: bytes * 2, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC })
-      const encoder = this.engine.device.createCommandEncoder({ label: 'lut grow' })
-      encoder.copyBufferToBuffer(old, 0, this.#lut, 0, PREVIEW_LUT * 4)
-      this.#submit(encoder)
-      this.#retired.push(old)
-    }
-    let base = PREVIEW_LUT
-    for (const { id, table } of tables) {
-      this.#layerLuts.set(id, base)
-      this.engine.device.queue.writeBuffer(this.#lut, base * 4, new Float32Array(table))
-      base += table.length
-    }
-  }
 
   setOffset(id: string, dx: number, dy: number): void {
     if (dx === 0 && dy === 0) this.setTransform(id, null)
@@ -535,15 +522,14 @@ export class DocGpu implements DisplayBackend {
     return b ? [b.x, b.y, b.w, b.h] : [0, 0, 0, 0]
   }
 
-  #writeLut(adj: Adjustment | null): void {
-    const table = adj ? adjustTable(adj) : null
-    if (table) this.engine.device.queue.writeBuffer(this.#lut, 0, new Float32Array(table))
-  }
-
   setAdjust(id: string | null, adj: Adjustment | null): void {
-    this.#writeLut(adj)
+    this.#adjustLut.writePreview(adj)
     this.#adjust = id && adj ? { id, adj } : null
     this.#pass.markAbove({ x: 0, y: 0, w: this.width, h: this.height })
+  }
+
+  bakeAdjust(id: string, rect: Rect, adj: Adjustment): void {
+    this.#adjustLut.bake(id, rect, adj)
   }
 
   setFilter(id: string | null, params: FilterPreview | null): void {
@@ -565,56 +551,6 @@ export class DocGpu implements DisplayBackend {
     const target = this.#filter.target
     const slot = target && target.id === this.#activeId ? this.#slots.get(target.id) : undefined
     return slot === undefined ? null : { layers: this.#layers, levels: this.#levels, slot }
-  }
-
-  bakeAdjust(id: string, rect: Rect, adj: Adjustment): void {
-    const slot = this.#slots.get(id)
-    let r = clipRect(rect, this.width, this.height)
-    if (r && this.#selBounds) r = clipRect(intersect(r, this.#selBounds), this.width, this.height)
-    if (slot === undefined || !r) return
-    const device = this.engine.device
-    this.#writeLut(adj)
-    this.#layers.unshare(slot, r)
-    this.#layers.assertPrivate(slot, r)
-    this.#layers.sync()
-    const scratch = this.#scratch(r, 'rgba8unorm')
-    const encoder = device.createCommandEncoder({ label: 'adjust' })
-    this.#copyRegion(encoder, this.#layers, slot, r, scratch)
-    const u = adjustUniform(adj)
-    const data = new ArrayBuffer(96)
-    const ui = new Uint32Array(data)
-    const f = new Float32Array(data)
-    const i32 = new Int32Array(data)
-    ui.set([r.x, r.y, r.w, r.h, u.code, this.#selBounds ? 1 : 0, slot, 0, this.width, this.height, 0, 0], 0)
-    f.set(u.a, 12)
-    f.set(u.b, 16)
-    i32.set(this.#selRect(), 20)
-    const uniform = device.createBuffer({ label: 'adjust', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
-    device.queue.writeBuffer(uniform, 0, data)
-    const pass = encoder.beginComputePass({ label: 'adjust' })
-    pass.setPipeline(this.engine.adjustPipeline)
-    pass.setBindGroup(
-      0,
-      device.createBindGroup({
-        layout: this.engine.adjustPipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: scratch.createView() },
-          { binding: 1, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
-          { binding: 2, resource: { buffer: uniform } },
-          { binding: 3, resource: this.#selection.createView() },
-          { binding: 4, resource: { buffer: this.#layers.table } },
-          { binding: 5, resource: { buffer: this.#levels } },
-          { binding: 7, resource: { buffer: this.#lut } },
-        ],
-      }),
-    )
-    pass.dispatchWorkgroups(Math.ceil(r.w / 8), Math.ceil(r.h / 8))
-    pass.end()
-    this.#residency.downsample(encoder, 'pixels', slot, r)
-    this.#submit(encoder)
-    uniform.destroy()
-    scratch.destroy()
-    this.#pass.markLayer(r, id)
   }
 
   markDirty(rect: Rect): void {
