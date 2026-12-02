@@ -31,6 +31,8 @@ export function beginOverlay(canvas: OverlaySurface, size: OverlaySize, dpr: num
   return { ctx, dpr, w, h }
 }
 
-export function docToOverlay(view: { readonly zoom: number; readonly panX: number; readonly panY: number }, dpr: number): (x: number, y: number) => [number, number] {
+export type DocToOverlay = (x: number, y: number) => [number, number]
+
+export function docToOverlay(view: { readonly zoom: number; readonly panX: number; readonly panY: number }, dpr: number): DocToOverlay {
   return (x, y) => [x * view.zoom * dpr + view.panX, y * view.zoom * dpr + view.panY]
 }

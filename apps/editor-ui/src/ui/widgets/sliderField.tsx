@@ -20,7 +20,15 @@ export function sliderText(unit = ''): (v: number) => string {
 export function SliderField({ label, name, value, min, max, step, unit, format, width, onChange }: SliderFieldProps) {
   return (
     <Field label={label} {...(name ? { name } : {})}>
-      <Slider value={value} min={min} max={max} {...(step !== undefined ? { step } : {})} format={format ?? sliderText(unit)} onChange={onChange} width={width} />
+      <Slider
+        value={value}
+        min={min}
+        max={max}
+        {...(step !== undefined ? { step } : {})}
+        format={format ?? sliderText(unit)}
+        onChange={onChange}
+        width={width}
+      />
     </Field>
   )
 }

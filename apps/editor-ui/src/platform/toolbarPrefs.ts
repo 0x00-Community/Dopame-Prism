@@ -5,7 +5,11 @@ export const DEFAULT_EXTRAS: readonly string[] = ['historyBrush', 'blur', 'dodge
 
 const EXTRAS_KEY = 'dopame.toolbar.extras'
 
-const extrasStore = persisted<readonly string[]>(EXTRAS_KEY, (v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : DEFAULT_EXTRAS), () => DEFAULT_EXTRAS)
+const extrasStore = persisted<readonly string[]>(
+  EXTRAS_KEY,
+  (v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : DEFAULT_EXTRAS),
+  () => DEFAULT_EXTRAS,
+)
 
 export function loadExtras(): readonly string[] {
   return extrasStore.load()

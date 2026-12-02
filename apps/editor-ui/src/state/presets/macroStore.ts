@@ -49,7 +49,11 @@ function defaultSets(): MacroSet[] {
   ]
 }
 
-const macroSets = persisted<MacroSet[] | null, readonly MacroSet[]>([STORAGE_KEY, LEGACY_KEY], (parsed) => (Array.isArray(parsed) ? (parsed as MacroSet[]) : null), () => null)
+const macroSets = persisted<MacroSet[] | null, readonly MacroSet[]>(
+  [STORAGE_KEY, LEGACY_KEY],
+  (parsed) => (Array.isArray(parsed) ? (parsed as MacroSet[]) : null),
+  () => null,
+)
 
 export function loadMacros(): void {
   store.set({ macros: macroSets.load() ?? defaultSets() })

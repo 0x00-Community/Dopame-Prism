@@ -248,7 +248,12 @@ export function GradientEditor({
         <div className="gradient-stops-row color" title="Click to add a color stop" onPointerDown={(e) => addStop(e, 'color')}>
           {def.colors.map((s, i) => (
             <span key={i} onPointerDown={(e) => dragStop(e, 'color', i)}>
-              <Marker kind="color" fill={rgbToHex(colorOf(s.color).map(Math.round))} selected={sel?.kind === 'color' && sel.index === i} left={PAD + s.at * BAR} />
+              <Marker
+                kind="color"
+                fill={rgbToHex(colorOf(s.color).map(Math.round))}
+                selected={sel?.kind === 'color' && sel.index === i}
+                left={PAD + s.at * BAR}
+              />
             </span>
           ))}
           {mids('color')}

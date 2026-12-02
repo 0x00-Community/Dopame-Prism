@@ -41,7 +41,16 @@ export function OilPaintDialog() {
   const filter: FilterPreview = { kind: 'oil_paint', radius: 1, oil: { stylization, cleanliness, shine, angle } }
   const ok = useWorkerPreview(filter, preview, true, 300)
   const row = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, unit = '') => (
-    <SliderField label={label} value={value} min={min} max={max} step={step} format={(v) => `${step < 1 ? v.toFixed(1) : v}${unit}`} onChange={set} width={200} />
+    <SliderField
+      label={label}
+      value={value}
+      min={min}
+      max={max}
+      step={step}
+      format={(v) => `${step < 1 ? v.toFixed(1) : v}${unit}`}
+      onChange={set}
+      width={200}
+    />
   )
   return (
     <FilterDialog title="Oil Paint" preview={preview} setPreview={setPreview} ok={ok}>
