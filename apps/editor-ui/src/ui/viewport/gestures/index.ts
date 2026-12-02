@@ -2,7 +2,7 @@ import * as actions from '../../../actions/index.ts'
 import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
-import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture } from './navigate.ts'
+import { fieldBlurGesture, irisGesture, puppetGesture, tiltShiftGesture, transformGesture, warpGesture } from './navigate.ts'
 import { isBrushTool } from './paint.ts'
 import { adjustPick, sampleColorRange } from './sample.ts'
 import { perspectiveWarpGesture } from './perspectiveWarp.ts'
@@ -32,11 +32,12 @@ export function begin(input: GestureInput): Gesture | null {
   const ctx: GestureContext = { ...input, active, start }
   if (store.state.adjustPick) return adjustPick(ctx)
   if (store.state.dialog === 'colorRange' || store.state.dialog === 'replaceColor') return sampleColorRange(ctx)
-  if (active === 'hand' || e.button === 1) return pan(ctx)
+  const lead = TOOL_DESCRIPTORS[e.button === 1 ? 'hand' : active]
+  if (lead.priority === 'beforeSelectMask') return lead.gesture(ctx)
   const selectMask = store.state.selectMask
   if (selectMask && active !== 'zoom') return selectMaskStroke(ctx, selectMask)
-  if (active === 'rotateView') return rotateViewGesture(ctx)
+  if (lead.priority === 'beforeModal') return lead.gesture(ctx)
   const modal = actions.activeModal(store.state, (m) => m.id in MODAL_GESTURES)
   if (modal) return MODAL_GESTURES[modal.id]!(ctx)
-  return TOOL_DESCRIPTORS[active].gesture(ctx)
+  return lead.gesture(ctx)
 }

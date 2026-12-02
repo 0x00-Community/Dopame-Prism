@@ -6,12 +6,15 @@ import type { GestureContext } from '../viewport/gestures/context.ts'
 
 export type ToolGesture = (ctx: GestureContext) => Gesture | null
 
+export type ToolPriority = 'beforeSelectMask' | 'beforeModal' | 'normal'
+
 export interface ToolDescriptor {
   readonly id: ToolId
   readonly gesture: ToolGesture
   readonly Options: ComponentType<ToolOptionsProps>
   readonly settings: readonly ToolKey[]
   readonly presetColor: boolean
+  readonly priority: ToolPriority
 }
 
 export type ToolGroup<K extends ToolId> = { readonly [I in K]: ToolDescriptor & { readonly id: I } }
@@ -22,6 +25,7 @@ export function tools<K extends ToolId>(
   Options: ComponentType<ToolOptionsProps>,
   settings: readonly ToolKey[],
   presetColor = false,
+  priority: ToolPriority = 'normal',
 ): ToolGroup<K> {
-  return Object.fromEntries(ids.map((id) => [id, { id, gesture, Options, settings, presetColor }])) as unknown as ToolGroup<K>
+  return Object.fromEntries(ids.map((id) => [id, { id, gesture, Options, settings, presetColor, priority }])) as unknown as ToolGroup<K>
 }

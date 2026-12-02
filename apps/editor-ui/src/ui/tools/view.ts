@@ -3,7 +3,7 @@ import { pan, rotateViewGesture, zoomClick } from '../viewport/gestures/navigate
 import { tools } from './descriptor.ts'
 
 export const VIEW_TOOLS = {
-  ...tools(['hand'], pan, HandOptions, ['brush']),
-  ...tools(['rotateView'], rotateViewGesture, RotateViewOptions, ['brush']),
+  ...tools(['hand'], pan, HandOptions, ['brush'], false, 'beforeSelectMask'),
+  ...tools(['rotateView'], rotateViewGesture, RotateViewOptions, ['brush'], false, 'beforeModal'),
   ...tools(['zoom'], zoomClick, ZoomOptions, ['zoomOut']),
 }

@@ -4,7 +4,9 @@ import type { DocumentSession } from '../../session/session.ts'
 import { setViewport, viewportPort } from '../../platform/viewport.ts'
 import { store, type AppState, type ToolId } from '../../state/store.ts'
 import type { GestureContext } from '../viewport/gestures/context.ts'
-import type { InputMeter } from '../viewport/input.ts'
+import { begin } from '../viewport/gestures/index.ts'
+import type { Gesture, InputMeter } from '../viewport/input.ts'
+import type { ToolGesture } from './descriptor.ts'
 import { TOOL_DESCRIPTORS } from './index.ts'
 
 function fakeDoc(over: Record<string, unknown> = {}): DocumentSession {
@@ -89,6 +91,105 @@ describe('tool descriptor gestures', () => {
       store.set({ zoomOut: true })
       TOOL_DESCRIPTORS.zoom.gesture(ctx(d, 'zoom'))
       assert.equal(d.view.zoom, 0.5)
+    } finally {
+      setViewport(port)
+    }
+  })
+})
+
+describe('gesture precedence', () => {
+  const table = TOOL_DESCRIPTORS as unknown as Record<ToolId, { gesture: ToolGesture }>
+  const real = Object.fromEntries(Object.entries(table).map(([id, t]) => [id, t.gesture])) as Record<ToolId, ToolGesture>
+  const marks = new Map<Gesture, ToolId>()
+  const kept = (({ tool, selectMask, transform, crop, adjustPick, dialog }: AppState) => ({ tool, selectMask, transform, crop, adjustPick, dialog }))(store.state)
+  const selectMask = { tool: 'brush', mode: 'add', size: 10, strokes: [], live: null, pending: null } as const
+  const transform = { layerId: 'L1', bounds: { x: 0, y: 0, w: 100, h: 100 }, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0 }
+
+  function stub(): void {
+    for (const id of Object.keys(table) as ToolId[]) {
+      const mark: Gesture = { move: () => undefined, up: () => undefined }
+      marks.set(mark, id)
+      table[id].gesture = () => mark
+    }
+  }
+
+  function press(tool: ToolId, state: Partial<AppState>, input: { space?: boolean; button?: number } = {}): string {
+    const d = fakeDoc()
+    open(d)
+    store.set({ tool, selectMask: null, transform: null, crop: null, adjustPick: null, dialog: null, ...state })
+    const e = { altKey: false, shiftKey: false, metaKey: false, ctrlKey: false, button: input.button ?? 0, buttons: 1, pointerType: 'mouse', clientX: 50, clientY: 50 }
+    const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 100 }) }
+    const g = begin({
+      e: e as unknown as PointerEvent,
+      d,
+      canvas: canvas as unknown as HTMLCanvasElement,
+      spaceDown: { current: input.space ?? false },
+      guide: { current: null },
+      lastDown: { current: { x: 0, y: 0, t: 0 } },
+      meter: { current: {} as InputMeter },
+    })
+    if (g && marks.has(g)) return marks.get(g)!
+    if (store.state.selectMask?.live) return 'selectMask'
+    return g ? 'modal' : 'none'
+  }
+
+  afterEach(() => {
+    for (const id of Object.keys(table) as ToolId[]) table[id].gesture = real[id]
+    marks.clear()
+    store.set({ ...saved, ...kept })
+  })
+
+  test('only Hand and Rotate View come before the other rules', () => {
+    const early = Object.values(TOOL_DESCRIPTORS).filter((t) => t.priority !== 'normal')
+    assert.deepEqual(
+      early.map((t) => [t.id, t.priority]),
+      [
+        ['hand', 'beforeSelectMask'],
+        ['rotateView', 'beforeModal'],
+      ],
+    )
+  })
+
+  test('Hand, Space and the middle button pan ahead of Select and Mask and of modal edits', () => {
+    const port = viewportPort()
+    setViewport({ width: 200, height: 100, dpr: 1, invalidate: () => undefined })
+    try {
+      stub()
+      for (const state of [{ selectMask }, { transform }] as Partial<AppState>[]) {
+        assert.equal(press('hand', state), 'hand')
+        assert.equal(press('brush', state, { space: true }), 'hand')
+        assert.equal(press('brush', state, { button: 1 }), 'hand')
+        assert.equal(press('rotateView', state, { button: 1 }), 'hand')
+      }
+      assert.equal(press('brush', { selectMask }), 'selectMask')
+      assert.equal(press('brush', { transform }), 'modal')
+    } finally {
+      setViewport(port)
+    }
+  })
+
+  test('Rotate View comes after Select and Mask and ahead of modal edits', () => {
+    const port = viewportPort()
+    setViewport({ width: 200, height: 100, dpr: 1, invalidate: () => undefined })
+    try {
+      stub()
+      assert.equal(press('rotateView', { transform }), 'rotateView')
+      assert.equal(press('rotateView', { crop: { x: 0, y: 0, w: 50, h: 50 } }), 'rotateView')
+      assert.equal(press('rotateView', { selectMask }), 'selectMask')
+      assert.equal(press('zoom', { selectMask }), 'zoom')
+      assert.equal(press('zoom', { transform }), 'modal')
+      assert.equal(press('crop', { crop: { x: 0, y: 0, w: 50, h: 50 } }), 'crop')
+    } finally {
+      setViewport(port)
+    }
+  })
+
+  test('the eyedropper pick for an adjustment comes before Space', () => {
+    const port = viewportPort()
+    setViewport({ width: 200, height: 100, dpr: 1, invalidate: () => undefined })
+    try {
+      stub()
+      assert.notEqual(press('brush', { adjustPick: 'gray' }, { space: true }), 'hand')
     } finally {
       setViewport(port)
     }
