@@ -1,0 +1,48 @@
+M392 (R2) localStorage key literals in apps/editor-ui/src (before: all files incl. unit tests; after: non-test files only, so the counts differ).
+before = c078be9e, after = r2-page-shared; count = occurrences in source.
+
+== before
+   1 'dopame-prism.actions.v1'
+   1 'dopame-prism.legacy-storage'
+   3 'dopame-ps.actions.v1'
+   1 'dopame.brush.presets'
+   1 'dopame.brush.tips'
+   1 'dopame.customShapes'
+   1 'dopame.dialog.'
+   1 'dopame.dialogPlaces'
+   1 'dopame.glyphs.recent'
+   1 'dopame.gradients'
+   1 'dopame.panels.folded'
+   1 'dopame.panels.size'
+   3 'dopame.prefs'
+   1 'dopame.shortcuts'
+   1 'dopame.textStyles'
+   1 'dopame.toolPresets'
+   1 'dopame.toolbar.extras'
+   3 'dopame.toolbar.memory'
+   1 'dopame.workspace'
+   1 'dopame.workspaces'
+
+== after (non-test sources)
+   1 'dopame-prism.actions.v1'
+   1 'dopame-prism.legacy-storage'
+   1 'dopame-ps.actions.v1'
+   1 'dopame.brush.presets'
+   1 'dopame.brush.tips'
+   1 'dopame.customShapes'
+   1 'dopame.dialog.'
+   1 'dopame.dialogPlaces'
+   1 'dopame.glyphs.recent'
+   1 'dopame.gradients'
+   1 'dopame.panels.folded'
+   1 'dopame.panels.size'
+   1 'dopame.prefs'
+   1 'dopame.shortcuts'
+   1 'dopame.textStyles'
+   1 'dopame.toolPresets'
+   1 'dopame.toolbar.extras'
+   1 'dopame.toolbar.memory'
+   1 'dopame.workspace'
+   1 'dopame.workspaces'
+
+Runtime: Object.keys(localStorage) on the dopame-prism-r2 page was [dopame-prism.legacy-storage, dopame.workspace] in the before session and the same in the after session, which read the storage the before session had written.

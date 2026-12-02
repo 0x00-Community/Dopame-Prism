@@ -23,7 +23,7 @@
 
 ## 2. 页图集与页表
 
-常量在 `atlas.ts`：瓦片 `TILE` = 256，一张纸 `SHEET` = 2048²，每张纸 `PAGES_PER_SHEET` = 64 页，级别 `LEVELS` = 5（0–4 级，第 L 级是 1/2^L）。
+常量在 `atlas.ts`：一张纸 `SHEET` = 2048²，每张纸 `PAGES_PER_SHEET` = 64 页，级别 `LEVELS` = `MAX_LEVEL + 1` = 5（0–4 级，第 L 级是 1/2^L）；瓦片 `TILE` = 256 和 `MAX_LEVEL` = 4 定义在 `model/display.ts`，GPU、CPU 显示和 Worker 读回共用（M392）。
 
 - **两个页池。** 每个 `PageAtlas` 有 0 级池（图层为 `rgba8unorm`，蒙版为 `r8unorm`）和 1–4 级池（一律 `rgba8unorm`，带 `STORAGE_BINDING`，由 GPU 降采样写入）。池从 0 张纸开始（只有一个 1×1 的占位纹理，空文档不占页内存），按纸增长（`PagePool.#growFor`：先向全局预算申请多长 1/4 的纸，不批准就只申请刚好够的；`#grow` 整体拷贝到更大的纹理数组），预算不批准时先淘汰本文档最久没用的页（本帧用过的、钉住的不淘汰），实在腾不出就照样增长并打印一次 “exceed the GPU budget”。
 - **页表。** 一个 `u32` 数组，按“槽 × 级别 × 瓦片”排：`entryIndex(slot, l, q) = slot * Lv.stride + lvOffset(l) + ty * lvTx(l) + tx`（`shaders/common.ts` 的 `LEVEL_LOOKUP`；偏移和每行瓦片数来自 `levelGeometry`，经 `LEVELS_STRUCT` 的 `Levels` uniform 传入，4 级单独放在 `offset4` / `tx4`）。条目取值：`0` = 空（图层透明，蒙版取槽的填充值），`MISSING`（`0xffffffff`）= 在 Worker 里但不在显存，其他 = 页号 + 1。
@@ -171,7 +171,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 
 | 导出（模块） | 入口 | 作用 |
 |---|---|---|
-| `PAGES`、`LEVEL_LOOKUP`、`LEVELS_STRUCT`、`LAYER_AT`（`shaders/common.ts`） | — | 页表查找片段，拼进各程序（第 2 节）；`LAYER_AT` 另有 `focusBlurAt`：Blur / Sharpen 预览用的、显示级别上的 5×5 模糊（100% 时精确，缩小时是显示像素上的模糊） |
+| `PAGES`、`LEVEL_LOOKUP`、`LEVELS_STRUCT`、`LAYER_AT`、`selAt(uniform, enabled)`（`shaders/common.ts`） | — | 页表查找片段，拼进各程序（第 2 节）；`selAt` 生成选区取样函数（选区关时为 1，选区纹理外为 0），bake、adjust、composite、smudge、maskBake 只差 uniform 名和开关字段名，M392 起由同一模板生成，生成的 WGSL 与之前逐字节相同；`LAYER_AT` 另有 `focusBlurAt`：Blur / Sharpen 预览用的、显示级别上的 5×5 模糊（100% 时精确，缩小时是显示像素上的模糊） |
 | `BLEND`（`common.ts`） | — | 27 种混合模式：可分离的 `blend1`，整像素的 `blend3`（深色 / 浅色比较 `lumOf`，HSL 四种用 `setSat` / `setLum` / `clipColor`）；`overFill`（特殊八种的 Fill，protocol §6）、`over`（Fill = 1）、`overAt`（溶解：`dissolveNoise` 与 Worker 的 `coord_hash` 同一哈希，坐标为文档坐标 `o · n`）；以及笔迹函数 `applyStroke`、`paintStroke`（带坐标，供溶解）、`toneStroke`、`focusStroke` |
 | `ADJUST_FN`（`common.ts`） | — | `adjustRgb` 与 HSL 辅助函数：Hue/Saturation 对应 Worker 的 `hue_saturation`；Color Range 的权重（取样色 `a.xyz`、Fuzziness `a.w`，按 8 位像素算），像素按权重移向它的 Hue/Saturation 结果 `b.xyz`；Photo Filter（乘滤色，按 Density 混合）；Selective Color 对应 Worker `adjust.cpp` 的 `selective_color`（先算各范围的权重，每种油墨按 权重 ×（自身改变量 + 黑色改变量）移动，Relative 时再乘油墨量） |
 | `STAMP`（`stamp.ts`） | `main` | 把一批印点画进分页的笔迹 mask；乘积形式，与印点顺序无关；椭圆笔尖：u 沿长轴，v 垂直于长轴再除以圆度（Worker 的椭圆笔尖） |
@@ -343,8 +343,8 @@ PSD 往返的差异（Worker 内，与 GPU 无关）：`masks` 最大差 64—�
 
 `GpuEngine` 的 `device.lost` 兑现时（驱动重置、切换显卡、`device.destroy()`），`ui/app/gpuDevice.ts` 的 `installGpu` 注册的回调重建显示：
 
-1. 状态栏提示正在重建；`GpuEngine.create()` 新建适配器、设备和全部管线，失败时隔 0.25 s、1 s、4 s 再试；
-2. 成功后沿用旧引擎的预算总额（`memory.total`）与 `probe`，把显示工厂换成新引擎的 `DocGpu`，对每个打开的文档调 `DocumentSession.replaceDisplay`（[page.md](page.md) §1.7），与改画布尺寸时的 `#reshape` 是同一条全量重载路径。画布元素不变，新 `DocGpu` 在下一帧 `attach` 时用新设备重新 `configure` 同一个 `webgpu` 上下文；
+1. 状态栏提示正在重建；`GpuEngine.create(debugFlags().gpu)` 新建适配器、设备和全部管线，带上与启动时相同的调试参数（`?probe` 等，`platform/flags.ts`），失败时隔 0.25 s、1 s、4 s 再试；
+2. 成功后沿用旧引擎的预算总额（`memory.total`），把显示工厂换成新引擎的 `DocGpu`，对每个打开的文档调 `DocumentSession.replaceDisplay`（[page.md](page.md) §1.7），与改画布尺寸时的 `#reshape` 是同一条全量重载路径。画布元素不变，新 `DocGpu` 在下一帧 `attach` 时用新设备重新 `configure` 同一个 `webgpu` 上下文；
 3. 四次都失败时设 `gpuError`，并以拒绝提示告诉用户先保存再重载编辑器（文档的真值在 Worker，保存不受影响）。
 
 为什么重建 GPU 而不是退回 `CpuDisplay`：一个 canvas 只能有一种上下文，已经拿过 `webgpu` 的视口画布拿不到 `2d`，退回 CPU 得重新挂载视口；CPU 显示也没有笔刷、滤镜、调整的即时预览。设备丢失通常是暂时的，像素的真值在 Worker，重建只是重新取页，实测 1920×1080 一层的文档 33 ms 恢复画面。

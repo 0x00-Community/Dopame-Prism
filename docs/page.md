@@ -193,7 +193,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 
 | 资源 | 所有者 | 释放 |
 |---|---|---|
-| `GpuEngine`（设备、各程序的管线） | 启动流程（`ui/app/app.tsx` `boot`，唯一的组合根）：创建引擎，用 `setDisplayFactory`（`session/displayFactory.ts`）注入 `DisplayFactory`，自己保留引擎引用做 `?probe`，并在拿到 Worker 握手里的内存大小后设页预算总额（`ui/app/gpuDevice.ts` `applyGpuBudget`：偏好 `gpuMemory` 或 `?budget`，gpu.md §2.1）；store 只存适配器名字符串 `gpuAdapter`。`session/`、`state/`、`actions/` 只依赖 `model/display.ts` 的 `DisplayBackend` 接口，不 import `render/`（`tools/check-layers.ts` 检查） | 页面生命周期 |
+| `GpuEngine`（设备、各程序的管线） | 启动流程（`ui/app/app.tsx` `boot`，唯一的组合根）：创建引擎，用 `setDisplayFactory`（`session/displayFactory.ts`）注入 `DisplayFactory`，把调试参数（`platform/flags.ts` 的 `GpuDebugFlags`：`?probe`、`?prefix=0`、`?prefixverify`、`?pagedelay`，§22）在创建时交给引擎，并在拿到 Worker 握手里的内存大小后设页预算总额（`ui/app/gpuDevice.ts` `applyGpuBudget`：偏好 `gpuMemory` 或 `?budget`，gpu.md §2.1）；store 只存适配器名字符串 `gpuAdapter`。`session/`、`state/`、`actions/` 只依赖 `model/display.ts` 的 `DisplayBackend` 接口，不 import `render/`（`tools/check-layers.ts` 检查） | 页面生命周期 |
 | 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`render/gpu/engine.ts`）；笔迹页、页表和 `accum` 由它持有的 `StrokeBuffer`（`render/gpu/strokeBuffer.ts`）管 | `destroy()` 幂等，全部释放（笔迹部分经 `StrokeBuffer.dispose()`；同时 `PageStreamer.dispose()`，之后不再发起页面加载，已排队的仍会兑现）。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`render/gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
 | CPU 显示的瓦片缓存与重试定时器 | `CpuDisplay`（`render/cpu/display.ts`） | `destroy()`；重试定时器同一时间只有一个，销毁时取消 |
 | 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 和 `replaceDisplay` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
@@ -468,3 +468,27 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - **localStorage**（`apps/editor-backend/legacy.ts` `legacyStorage`，`GET /legacy-storage`；页面 `platform/legacyStorage.ts`，`main.tsx` 调用）：页面没有标记 `dopame-prism.legacy-storage` 时先向后端要旧应用的条目；后端把旧的 `localstorage.sqlite3`（和 `-wal`）复制到临时目录再用 `bun:sqlite` 读（键和值是 UTF-16LE），不打开原文件；更早的运行时的 `~/.local/share/acde/storage/app-dopame-ps.json` 也认。页面只写入自己还没有的键，写完设标记；复制了条目就 `location.reload()` 一次，让在导入时读 localStorage 的各个 store 看到它们。请求失败（3 s 超时）不设标记，下次启动再试。
 - **动作**（`state/presets/macroStore.ts`）：存储键改为 `dopame-prism.actions.v1`，新键不存在时读旧键 `dopame-ps.actions.v1`。
 - **手动迁移**（自动迁移没做时，例如旧 id 的会话当时还开着）：先退出编辑器，再执行 `mv ~/.local/share/acde/apps/dopame-ps/* ~/.local/share/acde/apps/dopame-prism/`；localStorage 会在下一次启动时自动导入。
+
+## 22. 共用的小抽象（M392）
+
+M392 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md)（第 7 节第 4–9 步）把重复了多份的代码收成一份。都是等价替换，行为不变。
+
+- **显示常量**（`model/display.ts`）：`TILE`（瓦片边长 256）、`MAX_LEVEL`（金字塔最粗级别 4）与 `displayLevel` 放在一起；GPU 图集的 `LEVELS` 是 `MAX_LEVEL + 1`，GPU 引擎、CPU 显示、Navigator、磁性套索、`model/tileReply.ts` 都从这里取，改级别上限只改一处。十六进制颜色统一用 `model/color.ts` `rgbToHex`（要先取整的调用方自己 `map(Math.round)`）。
+- **叠加层画布**（`ui/overlays/overlayFrame.ts` `beginOverlay`、`docToOverlay`；`ui/hooks/overlayCanvas.ts` `useOverlayCanvas(ref, draw)`）：画布的设备尺寸取 `Math.round(视口 × dpr)`，不同才改尺寸（改尺寸会清空画布），复位变换、清空，再按视图旋转 / 翻转（`applyViewRotation`）。`draw(begin)` 里先做自己的判断，再调 `begin(view)` 拿 `{ ctx, dpr, w, h }`；`begin()` 不带视图时不旋转（Select and Mask 先清空，有内容时才旋转）；Type 工具传入渲染时的 `dpr`。Remove Strokes 的判断还要取消分片任务，所以保留自己的 effect、直接调 `beginOverlay`。
+- **Worker 预览防抖**（`ui/hooks/workerPreview.ts`）：`useDebouncedPreview(deps, show, revert, delay)` 在依赖变化后延迟 `delay` 调 `show`；卸载时若没有提交就调 `revert`；返回的 `settle()` 取消计时并标记已提交（之后调用方自己提交、关闭）。`useWorkerOpPreview(label, op, preview, after?)` 是 `previewWorkerOp` 的 250 ms 版本（Apply Image、Match Color、Focus Area、Calculations；Calculations 用 `after` 切换通道目标）；滤镜对话框的 `useWorkerPreview`（200 ms，卸载时还取消滤镜编辑）和 Filter Gallery（300 ms，`previewWorkerFilters`）也建在它上面。
+- **滑块行**（`ui/widgets/sliderField.tsx` `SliderField`）：`Field` + `Slider`，`unit` 拼在数字后（或给 `format`），宽度照各处原值传入。
+- **持久化**（`platform/storage.ts` `persisted(key, parse, fallback, encode?)`）：除了 `platform/legacyStorage.ts`（整体导入旧存储），所有 localStorage 读写都经它：键不存在、JSON 坏、解析函数抛错时取 `fallback()`；`save` 存 `encode(value)` 并返回是否写成功；键可以是列表，只有前面的键不存在时才读后面的（动作的旧键 `dopame-ps.actions.v1`）。键名一个没改（`docs/measurements/2026-12-02_r2-storage-keys.txt`）。新键用 `dopame.<功能>` 或 `dopame.<功能>.<子项>`；内容格式要变时在键尾加 `.v2` 并把旧键放进键列表，不改写旧键。
+- **调试参数**（`platform/flags.ts`）：页面地址的查询参数只在这里解析一次（`debugFlags()`，只读的 `DebugFlags`）。GPU 相关的一组（`GpuDebugFlags`）在 `GpuEngine.create(flags.gpu)` 时交给引擎，成为只读字段；设备丢失重建时用同一组。
+
+  | 参数 | 作用 |
+  |---|---|
+  | `?cpu` | 不建 WebGPU 引擎，用 CPU 显示（`render/cpu/display.ts`） |
+  | `?perf` | 打开 `[perf]` 日志与 HUD，启动时打印协议核对结果 |
+  | `?budget=<MiB>` | GPU 页预算总额（> 0 时优先于偏好，最少 16 MiB，[gpu.md](gpu.md) §2.1） |
+  | `?probe=x,y` | 每帧读回合成纹理在文档坐标 (x, y) 的像素并打印 `[probe]` |
+  | `?prefix=0` | 关掉合成前缀缓存（[gpu.md](gpu.md) §6） |
+  | `?prefixverify` | 每次用到前缀时与整栈合成比较并打印差异 |
+  | `?pagedelay=a-b` | 每次页加载人为延迟 a–b ms（只给一个数时 a = b；空值为 0） |
+  | `?new=WxH` | 启动后新建一个 W × H、白色背景的 `Untitled-1`（缺的边取 1920 / 1080），给自动化与测量用 |
+
+- **模糊画廊**（`actions/blurGallery.ts` `blurGallery({ key, name, init, filterOf })`）：Iris Blur、Tilt-Shift、Field Blur 各自只给 store 里的键、名字、初值和滤镜；开始（图层检查，拒绝提示按名字拼出）、更新、250 ms 防抖的 Worker 预览、提交、取消都在工厂里。`filterOf` 可以返回空（Field Blur 所有图钉为 0 时），这时提交等于撤掉预览。叠加层的把手、虚线和描边色在 `ui/overlays/blurGallery.ts`。
