@@ -3,7 +3,6 @@ import { isTypeMaskTool, isTypeTool, isVerticalTypeTool, store } from '../../../
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
 import { crop, perspectiveCrop } from './crop.ts'
-import { bucket, gradient, magicEraser } from './fill.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
 import { isBrushTool } from './paint.ts'
 import { curvaturePen, editAnchor, pathSelect, pen } from './paths.ts'
@@ -63,8 +62,5 @@ export function begin(input: GestureInput): Gesture | null {
   if (isTypeTool(active)) return typeTool(ctx, isTypeMaskTool(active), isVerticalTypeTool(active))
   if (active === 'crop') return crop(ctx)
   if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
-  if (active === 'bucket') return bucket(ctx)
-  if (active === 'magicEraser') return magicEraser(ctx)
-  if (active === 'gradient') return gradient(ctx)
   return null
 }
