@@ -30,12 +30,15 @@ using namespace kernel_internal;
 
 namespace {
 
-std::string profile_policy(const Json &payload) {
-  const std::string policy = get_string_or(payload, "profile_policy", "keep");
-  if (policy != "keep" && policy != "convert" && policy != "discard") {
-    fail(StatusCode::InvalidArgument, "profile_policy must be \"keep\", \"convert\" or \"discard\"");
-  }
-  return policy;
+enum class ProfilePolicy : std::uint8_t { Keep, Convert, Discard };
+
+constexpr NameEntry<ProfilePolicy> kProfilePolicies[] = {
+    {"keep", ProfilePolicy::Keep}, {"convert", ProfilePolicy::Convert}, {"discard", ProfilePolicy::Discard}};
+
+constexpr NameEntry<Rgba8> kBackgrounds[] = {{"white", {{255, 255, 255, 255}}}, {"transparent", {{0, 0, 0, 0}}}};
+
+ProfilePolicy profile_policy(const Json &payload) {
+  return get_enum_or(payload, "profile_policy", kProfilePolicies, ProfilePolicy::Keep, true);
 }
 
 void import_xmp(DocState &state, const std::string &xmp) {
@@ -88,8 +91,8 @@ void decode_background(const std::uint8_t *data, std::size_t size, Layer &layer,
   }
 }
 
-Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, const std::string &policy, ThreadPool &pool) {
-  Json report{{"embedded", nullptr}, {"action", "none"}, {"policy", policy}};
+Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, ProfilePolicy policy, ThreadPool &pool) {
+  Json report{{"embedded", nullptr}, {"action", "none"}, {"policy", name_of(kProfilePolicies, policy)}};
   if (icc.empty()) {
     return report;
   }
@@ -101,11 +104,11 @@ Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, const 
     return report;
   }
   report["embedded"] = embedded->name;
-  if (policy == "discard") {
+  if (policy == ProfilePolicy::Discard) {
     report["action"] = "discarded";
     return report;
   }
-  if (policy == "convert" && !is_srgb(embedded.get())) {
+  if (policy == ProfilePolicy::Convert && !is_srgb(embedded.get())) {
     const ColorTransform t(*embedded, *srgb_profile());
     for (Layer &layer : state.layers) {
       if (!layer.group && !layer.adjust) {
@@ -191,10 +194,7 @@ Reply Kernel::create_document(const Json &payload) {
   if (has_field(payload, "background")) {
     const Json &bg = payload["background"];
     if (bg.is_string()) {
-      std::string s = bg.get<std::string>();
-      if (s == "transparent") {
-        background = {{0, 0, 0, 0}};
-      } else if (s != "white") {
+      if (!find_name(kBackgrounds, bg.get<std::string>(), background)) {
         fail(StatusCode::InvalidArgument, "background must be \"white\", \"transparent\" or [r,g,b,a]");
       }
     } else {
@@ -326,7 +326,7 @@ StagedOpen Kernel::stage_open_asset(const Json &payload) {
       return file.read(offset, size, dst);
     };
     auto doc = new_document(get_string_or(payload, "name", ""), psd.width, psd.height);
-    const std::string policy = profile_policy(payload);
+    const ProfilePolicy policy = profile_policy(payload);
     Json report = import_psd(psd, doc->state, next_layer_id_, doc->generation_clock, pool_, typeset_);
     if (psd.depth == 16) {
       complete_low_planes(doc->state);
