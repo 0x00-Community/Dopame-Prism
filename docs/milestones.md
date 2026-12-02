@@ -6,6 +6,58 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 415：最后九个长文件降到 600 行以内（R13）**（2026-12-03；[page.md](page.md) §24 的新文件表、资源表里 CPU 显示一行、§8 里 CPU 显示部件的名字；[gpu.md](gpu.md) §1.3 的文件表与程序表、§2 开头的常量；[commands.md](commands.md) 两处源码位置；[architecture.md](architecture.md) §2.4 的图与 CPU 显示一段、§7 的长文件段）。M414 之后 `tools/check-rules.ts` 的 `LONG_FILES` 还有九个文件，这一批把它们全部拆到 600 行以内，表变成空表。每个文件一个提交，都只搬移代码，不改行为，每个提交前 `bun run check` 11 步通过。
+
+拆法沿用 R5 和 R12：按职责把代码搬进同目录的新模块，私有状态跟着用它的方法一起走，原文件的导出不变。被很多文件引用的两个文件改为转出搬走的名字：`ui/widgets/widgets.tsx` 有 124 个引用方，转出 `Icon`、`IconName`、`Dropdown`、`Panel` 和 `Section`；`model/ops.ts` 转出参数类型，`tools/check-ops.ts` 读的 op 表仍在它里面。`render/gpu/` 里只用到瓦片几何的七个模块改为直接从 `atlasGeometry.ts` 引入，`atlas.ts` 不转出。
+
+| 原文件 | 改前 | 改后 | 新文件 |
+|---|---:|---:|---|
+| `render/cpu/display.ts` | 1 008 | 511 | `chunkPlane.ts`（237）、`strokes.ts`（148）、`marks.ts`（155）、`checker.ts`（66） |
+| `ui/widgets/adjustControls.tsx` | 994 | 62 | `adjustShared.tsx`（115）、`adjustCurves.tsx`（255）、`adjustLevels.tsx`（128）、`adjustHue.tsx`（191）、`adjustColor.tsx`（262） |
+| `ui/widgets/widgets.tsx` | 933 | 513 | `icons.tsx`（131）、`dropdown.tsx`（139）、`panel.tsx`（159）、`fieldLabel.ts`（3） |
+| `render/gpu/atlas.ts` | 873 | 551 | `pagePool.ts`（258）、`atlasGeometry.ts`（71） |
+| `render/gpu/shaders/filter.ts` | 766 | 576 | `filterDistort.ts`（192） |
+| `ui/dialogs/layer/layerStyle.tsx` | 722 | 508 | `styleFields.tsx`（124）、`blendIfSection.tsx`（99） |
+| `e2e/parity-cases.ts` | 706 | 577 | `e2e/lib/parityDoc.ts`（131） |
+| `ui/panels/layers.tsx` | 695 | 563 | `layerLocks.tsx`（62）、`layerSubRows.tsx`（83） |
+| `model/ops.ts` | 692 | 158 | `opArgs.ts`（537） |
+
+几处需要说明的搬法如下。
+
+- **CPU 显示**：`CpuDisplay` 保留瓦片队列、损坏区和每帧的顺序。`ChunkPlane` 构造时拿到瓦片表和读帧号的闭包，`StrokePreview` 拿到一个宿主对象（文档尺寸、记损坏区、判断瓦片是否已刷新、唤醒渲染循环），`CpuMarks` 只管自己的选区图。`destroy()` 里取消重试定时器、清空瓦片、释放块画布的先后与改前相同。棋盘格在没有旋转时用到的画布尺寸改为由调用方传入，两处调用传的都是同一张画布的宽高，所以取到的值不变。
+- **`Field` 的标签上下文**：`Dropdown` 读 `Field` 提供的标签做无障碍名称。上下文对象原来是 `widgets.tsx` 的私有常量，搬进 `fieldLabel.ts` 后两边引用同一个对象，这样 `dropdown.tsx` 不必反过来引入 `widgets.tsx`，模块之间没有环。
+- **滤镜着色器**：`filterDistort.ts` 的 `FILTER_DISTORT` 不带首尾换行，插在原来那段文字的位置，所以生成的 WGSL 与改前逐字节相同。
+- **`opArgs.ts`**：只有类型，没有运行时代码。
+
+| 量 | 改前（`078e4d97`） | 改后 |
+|---|---:|---:|
+| `LONG_FILES` 条目 | 9 | 0 |
+| 超过 600 行的 TypeScript 文件 | 9 | 0 |
+| 页面源文件（`check-layers` 的计数，含 66 个单元测试） | 522 | 543 |
+
+运行中的编辑器里按文件分组核对。改前是 `078e4d97` 的页面，改后是这一批的分支；每一轮都清空应用数据后新开会话，依次跑同样三段脚本（`?cpu` 显示、调整、界面），每步截图并读出状态栏、图层、History 面板和控件的文字与值。改后跑了两轮，用来区分改动和每次运行本来就有的差别。
+
+| 核对 | 方法 | 改前 | 改后 |
+|---|---|---|---|
+| 门禁 | 每个提交前 `bun run check` | — | 11 个提交都是 11 步通过 |
+| CPU 显示 | `?cpu&new=1200x800`：适合窗口、画一笔、新建图层再画并隐藏背景（棋盘格）、矩形选区（蚂蚁线）、100 %、放大到 400 % 并旋转 38°、平移、适合窗口、旋转视图下再画一笔，共 9 张截图 | 9 步的记录 | 文字逐项相同；画布区域 6 张逐像素相同 |
+| CPU 显示的笔迹帧 | 同上，画完 1.5 s 内截的 3 张 | 存档 | 差 1 的像素 63、25、17 个，都在刚画的笔迹上；改后两轮之间也有 63、4、11 个，改前与改后第二轮的第一张逐像素相同，是笔迹覆盖层换成瓦片的时机 |
+| `e2e/parity.ts` | 默认预算与 16 MiB，打开与切回 | — | 56 次通过，maxDiff ≤ 1；前缀自检 168 次（72 次有缓存）maxDiff 0 |
+| 调整对话框 | Image ▸ Adjustments 下 14 个对话框各开一次截图，改第一个数字框（Curves 拖曲线，Gradient Map 勾 Reverse）后再截图，按 OK 后读 History，最后 Invert | 43 步的记录 | 文字与 History 步骤名逐项相同；截图只有右侧面板里孤立的差 1 的像素 |
+| 属性面板 | Layer ▸ New Adjustment Layer 下 15 种各建一层，截 Properties 面板，改一个值后再截，读 History | 30 步的记录 | 文字与 History 步骤名（New … Layer、Modify … Layer）逐项相同；面板区域只有孤立的差 1 的像素，例外见下一行 |
+| 属性面板的焦点 | 黑白改完 Reds 按 Tab 后，Yellows 框里的文字改前那一轮是全选，改后两轮是光标 | 另开会话重复 4 次：全是光标 | 另开会话重复 4 次：3 次光标、1 次全选，是提交回执到达与 Tab 选中之间的先后，改前同样会这样 |
+| 界面 | 图层面板、锁按钮、混合模式下拉框、折叠面板、折叠 Properties 的 Transform 段、Layer Style 对话框的 13 页与 Blending Options（Blend If）、OK 后的效果行、转为智能对象并加高斯模糊后的智能滤镜行，共 21 张 | 21 步的记录 | 文字逐项相同；截图只有孤立的差 1 的像素，打开 Layer Style 后的第一张另有画布上差 ≤ 2 的像素（对话框刚出现时画布的预览还在更新） |
+| `e2e/parity-cases.ts` | 拆分前后各跑一次 | 14 个 PSD | 14 个 PSD 的 SHA-1、清单和输出逐字节相同 |
+| 滤镜着色器 | Bun 里同时引入旧模块和新模块，两种临时格式各生成一次 | 33 094 字符 | 逐字节相同 |
+| `e2e/runtime-smoke.ts` | 新开会话，清空应用数据 | — | 10 步通过 |
+| `e2e/a11y.ts` | 新开会话，清空应用数据 | — | 14 项通过 |
+
+调整一组的整窗截图里还有几千个差 1 到 4 的像素，位置在画布右缘被浮动 History 面板盖住的那一条和图层面板的缩略图里；改后两轮之间同样有，画布其余部分逐像素相同，所以不是改动造成的。
+
+核对在 `acdev-o22`（Bun 1.4.5，Apple M4 16 GB，worker 0.1.0，这一批分支上构建）上做，应用 id 是 `dopame-prism-r13` 的 rsync 副本，机器负载 4 到 6。
+
+- **没做**：`LONG_FILES` 已经空了，但 `opArgs.ts`（537 行）、`parity-cases.ts`（577 行）和 `filter.ts`（576 行）离上限不远，再加内容时要按同样的办法拆。`widgets.tsx` 和 `model/ops.ts` 现在靠转出保持引用方不变，没有把 124 个和 63 个引用方改成直接引入新模块。
+
 **里程碑 414：`DocumentSession` 与 `DocGpu` 降到 600 行以内（R12）**（2026-12-03；[page.md](page.md) §0.5 的图与文件表、§1 的部件表和 §1.1–1.7 里私有字段的归属；[gpu.md](gpu.md) §1.1 的部件表、图与共用宿主对象一段；[architecture.md](architecture.md) §7 的长文件段）。这一批收尾里程碑 403（R5）和 412（R10）各自留下的一个长文件，两件都只搬移代码，不改行为，每个提交前 `bun run check` 11 步通过。
 
 第一件是 `session/session.ts`。R5 之后它还有 778 行，提交队列、对话框预览和显示程序仍在主类里。这一批按 R5 的做法，把私有字段连同用到它们的方法一起搬进新部件，`DocumentSession` 持有实例并转发，公开方法和字段不变。`commit` 仍在入队之前同步调用 `ReceiptApplier.queueLocal`，所以 `#local` 计数和回执的应用顺序（page.md §1.2、§1.3）都没有变。只搬前三个部件时文件还有 629 行，所以把四个较长的读取方法也搬成了函数。
