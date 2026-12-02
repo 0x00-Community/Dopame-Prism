@@ -389,6 +389,36 @@ TEST(pencil_is_aliased_and_color_replace_keeps_luminance) {
   CHECK(px(img2, 25, 30) == (std::array<int, 4>{200, 30, 30, 255}));
 }
 
+TEST(color_replace_luminosity_of_black_on_grey_gives_black) {
+  const int w = 40;
+  for (const std::uint8_t v : {125, 154, 180, 232, 251}) {
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(w) * w * 4);
+    for (std::size_t i = 0; i < bytes.size(); i += 4) {
+      bytes[i] = bytes[i + 1] = bytes[i + 2] = v;
+      bytes[i + 3] = 255;
+    }
+    Raster img(w, w);
+    write_pixels(img, 0, 0, bytes.data(), w, w, static_cast<std::size_t>(w) * 4, pool());
+    StrokeParams rep;
+    rep.replace = true;
+    rep.replace_mode = ReplaceMode::Luminosity;
+    rep.color = {{0, 0, 0}};
+    rep.size = 20.0f;
+    rep.hardness = 1.0f;
+    rep.dabs = {20.0f, 20.0f};
+    apply_stroke(img, rep, pool());
+    CHECK(px(img, 20, 20) == (std::array<int, 4>{0, 0, 0, 255}));
+    CHECK(px(img, 1, 1) == (std::array<int, 4>{v, v, v, 255}));
+    Raster half(w, w);
+    write_pixels(half, 0, 0, bytes.data(), w, w, static_cast<std::size_t>(w) * 4, pool());
+    rep.opacity = 0.5f;
+    apply_stroke(half, rep, pool());
+    const auto mid = px(half, 20, 20);
+    CHECK(std::abs(mid[0] - v / 2) <= 1);
+    CHECK(mid[0] == mid[1] && mid[1] == mid[2]);
+  }
+}
+
 TEST(brush_texture_modulates_each_dab_by_canvas_position) {
   auto paint = [](float depth, bool subtract, float scale) {
     Raster r(32, 32);

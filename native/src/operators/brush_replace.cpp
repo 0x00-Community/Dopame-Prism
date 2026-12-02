@@ -21,59 +21,29 @@ struct Rgb {
   float r, g, b;
 };
 
-float lum(const Rgb &c) { return 0.3f * c.r + 0.59f * c.g + 0.11f * c.b; }
-
-Rgb clip_color(Rgb c) {
-  const float l = lum(c);
-  const float n = std::min({c.r, c.g, c.b});
-  const float x = std::max({c.r, c.g, c.b});
-  if (n < 0.0f) {
-    c = {l + (c.r - l) * l / (l - n), l + (c.g - l) * l / (l - n), l + (c.b - l) * l / (l - n)};
-  }
-  if (x > 1.0f) {
-    c = {l + (c.r - l) * (1.0f - l) / (x - l), l + (c.g - l) * (1.0f - l) / (x - l),
-         l + (c.b - l) * (1.0f - l) / (x - l)};
-  }
-  return c;
-}
-
-Rgb set_lum(const Rgb &c, float l) {
-  const float d = l - lum(c);
-  return clip_color({c.r + d, c.g + d, c.b + d});
-}
-
-float sat(const Rgb &c) { return std::max({c.r, c.g, c.b}) - std::min({c.r, c.g, c.b}); }
-
-Rgb set_sat(const Rgb &c, float s) {
-  float v[3] = {c.r, c.g, c.b};
-  int lo = 0;
-  int hi = 0;
-  for (int i = 1; i < 3; ++i) {
-    lo = v[i] < v[lo] ? i : lo;
-    hi = v[i] > v[hi] ? i : hi;
-  }
-  if (lo == hi) {
-    return {0.0f, 0.0f, 0.0f};
-  }
-  const int mid = 3 - lo - hi;
-  float out[3] = {0.0f, 0.0f, 0.0f};
-  out[mid] = (v[mid] - v[lo]) * s / (v[hi] - v[lo]);
-  out[hi] = s;
-  return {out[0], out[1], out[2]};
-}
-
 Rgb blend(ReplaceMode mode, const Rgb &base, const Rgb &paint) {
+  const float b[3] = {base.r, base.g, base.b};
+  const float p[3] = {paint.r, paint.g, paint.b};
+  float s[3];
+  float out[3];
   switch (mode) {
   case ReplaceMode::Hue:
-    return set_lum(set_sat(paint, sat(base)), lum(base));
+    blend_set_sat(p, blend_sat(b), s);
+    blend_set_lum(s, blend_lum(b), out);
+    break;
   case ReplaceMode::Saturation:
-    return set_lum(set_sat(base, sat(paint)), lum(base));
+    blend_set_sat(b, blend_sat(p), s);
+    blend_set_lum(s, blend_lum(b), out);
+    break;
   case ReplaceMode::Luminosity:
-    return set_lum(base, lum(paint));
+    blend_set_lum(b, blend_lum(p), out);
+    break;
   case ReplaceMode::Color:
+  default:
+    blend_set_lum(p, blend_lum(b), out);
     break;
   }
-  return set_lum(paint, lum(base));
+  return {out[0], out[1], out[2]};
 }
 
 }
