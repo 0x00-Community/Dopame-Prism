@@ -30,6 +30,14 @@ CMakeUserPresets.json
 *.log
 !docs/measurements/**
 
+# Measurement screenshots and charts stay local; the logs and tables above stay tracked
+docs/measurements/**/*.png
+docs/measurements/**/*.jpg
+docs/measurements/**/*.jpeg
+docs/measurements/**/*.gif
+docs/measurements/**/*.webp
+docs/measurements/**/*.svg
+
 # Agent and editor state
 .claude/
 .vscode/

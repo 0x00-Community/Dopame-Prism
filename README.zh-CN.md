@@ -30,7 +30,7 @@
 
 <p align="center"><sub>
   上面的海报是在 Dopame Prism 里只用键盘和鼠标输入做的。
-  分层源文件是 <a href="docs/readme/poster/poster.psd.zip">poster.psd</a>，制作方法见<a href="#用-dopame-prism-做的">用 Dopame Prism 做的</a>。
+  分层源文件 <a href="https://wwaou.lanzouv.com/ics1o4i7418d">poster.psd</a> 放在蓝奏云，提取密码是 5240，制作方法见<a href="#用-dopame-prism-做的">用 Dopame Prism 做的</a>。
 </sub></p>
 
 > 状态：开发中，私有仓库。里程碑记到 M405（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 的 10 步都要通过。
@@ -227,7 +227,7 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 
 整张图共用一个透视。地平线在 y = 600，两个灭点在 (2900, 600) 和 (−841, 600)，地面网格、标题、棱镜和玻璃面板都用 编辑 ▸ 变换 ▸ 扭曲 对到这个透视上。标题的厚度是 32 个副本朝灭点一步步缩进去，越远越暗。玻璃面板的磨砂来自合并拷贝、高斯模糊和剪贴到玻璃上的杂色，光则用了 Perceptual 渐变、动感模糊和滤色、线性减淡两种混合模式。完成的文件顶层有 36 个组和图层。
 
-源文件是 [docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip)，PSD 有 60.4 MB，所以压缩了。[layers.jpg](docs/readme/poster/layers.jpg) 是它在编辑器里重新打开的样子。这份中文 README 顶部用的是 [poster.zh-CN.png](docs/readme/poster.zh-CN.png)，同一个 PSD 把标签换成苹方重新打字。[social-preview.png](docs/readme/social-preview.png) 要在仓库设置里上传，因为 GitHub 不从仓库里读它。架构图由 `tools/readme-architecture.py` 生成。
+分层源文件是一个 60.4 MB 的 PSD，所以没有放进仓库，压缩包可以从[蓝奏云](https://wwaou.lanzouv.com/ics1o4i7418d)下载，提取密码是 5240。[layers.jpg](docs/readme/poster/layers.jpg) 是它在编辑器里重新打开的样子。这份中文 README 顶部用的是 [poster.zh-CN.png](docs/readme/poster.zh-CN.png)，同一个 PSD 把标签换成苹方重新打字。[social-preview.png](docs/readme/social-preview.png) 要在仓库设置里上传，因为 GitHub 不从仓库里读它。架构图由 `tools/readme-architecture.py` 生成。
 
 ## 许可
 
