@@ -2,6 +2,7 @@
 
 #include "editor/base/color_math.hpp"
 #include "editor/operators/kernels/box_blur.hpp"
+#include "editor/operators/kernels/otsu.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
@@ -38,38 +39,6 @@ void smooth(std::vector<float> &plane, int w, int h, int r, ThreadPool &pool) {
   }
 }
 
-float otsu(const std::vector<float> &values) {
-  std::array<double, 256> hist{};
-  for (const float v : values) {
-    hist[static_cast<std::size_t>(std::clamp(static_cast<int>(v * 255.0f), 0, 255))] += 1.0;
-  }
-  double total = 0.0;
-  double weighted = 0.0;
-  for (std::size_t i = 0; i < 256; ++i) {
-    total += hist[i];
-    weighted += static_cast<double>(i) * hist[i];
-  }
-  double below = 0.0;
-  double below_sum = 0.0;
-  double best = -1.0;
-  std::size_t split = 128;
-  for (std::size_t i = 0; i < 255; ++i) {
-    below += hist[i];
-    below_sum += static_cast<double>(i) * hist[i];
-    const double above = total - below;
-    if (below == 0.0 || above == 0.0) {
-      continue;
-    }
-    const double m0 = below_sum / below;
-    const double m1 = (weighted - below_sum) / above;
-    const double between = below * above * (m0 - m1) * (m0 - m1);
-    if (between > best) {
-      best = between;
-      split = i;
-    }
-  }
-  return (static_cast<float>(split) + 0.5f) / 255.0f;
-}
 
 }
 
@@ -119,7 +88,7 @@ std::vector<std::uint8_t> focus_area_mask(const std::uint8_t *rgba, int width, i
     for (std::size_t i = 0; i < n; i += 16) {
       scaled.push_back(energy[i]);
     }
-    threshold = otsu(scaled);
+    threshold = otsu_threshold(scaled, 1.0f);
   } else {
     threshold = 0.02f + 0.9f * static_cast<float>(1.0 - spec.range / 100.0);
   }

@@ -2,6 +2,7 @@
 
 #include "segment_internal.hpp"
 
+#include "editor/operators/kernels/otsu.hpp"
 #include "editor/operators/max_flow.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/interrupt.hpp"
@@ -1337,36 +1338,7 @@ float otsu(const std::vector<float> &score) {
   if (hi <= 0.0f) {
     return 1.0f;
   }
-  constexpr int kBins = 256;
-  std::vector<double> hist(kBins, 0.0);
-  for (float s : score) {
-    hist[static_cast<std::size_t>(std::min(kBins - 1, static_cast<int>(s / hi * (kBins - 1))))] += 1.0;
-  }
-  const double total = static_cast<double>(score.size());
-  double sum_all = 0.0;
-  for (int b = 0; b < kBins; ++b) {
-    sum_all += b * hist[static_cast<std::size_t>(b)];
-  }
-  double w0 = 0.0;
-  double sum0 = 0.0;
-  double best = -1.0;
-  int cut = kBins / 2;
-  for (int b = 0; b < kBins - 1; ++b) {
-    w0 += hist[static_cast<std::size_t>(b)];
-    sum0 += b * hist[static_cast<std::size_t>(b)];
-    const double w1 = total - w0;
-    if (w0 <= 0.0 || w1 <= 0.0) {
-      continue;
-    }
-    const double m0 = sum0 / w0;
-    const double m1 = (sum_all - sum0) / w1;
-    const double between = w0 * w1 * (m0 - m1) * (m0 - m1);
-    if (between > best) {
-      best = between;
-      cut = b;
-    }
-  }
-  return (static_cast<float>(cut) + 0.5f) / (kBins - 1) * hi;
+  return otsu_threshold(score, hi);
 }
 
 std::vector<float> border_barrier(const WorkImage &img, const std::vector<std::uint8_t> &border_side) {
