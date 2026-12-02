@@ -1,6 +1,406 @@
-# 页面架构说明（`apps/editor-ui/src`）
+# 页面（`apps/editor-ui/src`）
 
-页面这一侧的不变量、数据表示和资源归属。各层之间的关系见 [architecture.md](architecture.md) §2，GPU 内部见 [gpu.md](gpu.md)，用户命令见 [commands.md](commands.md)。文件路径相对 `apps/editor-ui/src`（后端在 `apps/editor-backend`）。
+页面是编辑器的界面，用 React 19 和 TypeScript 写成，跑在 Dopame 运行时里。菜单、面板、对话框和画布上的交互都在这里。每次编辑写成一个事务，经 App Backend 发给 Worker，页面再按回执更新显示。笔迹、调整和滤镜先在 GPU 上即时预览，提交之后由 Worker 算出的像素替换，所以文档的真值不在页面上。
+
+本文写页面内部的结构、不变量、数据表示和资源归属。进程之间怎样协作见 [architecture.md](architecture.md)，GPU 显示引擎的内部见 [gpu.md](gpu.md)，用户命令见 [commands.md](commands.md)，线协议以 [protocol.md](protocol.md) 为准。文中的文件路径都相对 `apps/editor-ui/src`，后端的代码在 `apps/editor-backend/`。
+
+## 怎样读这份文档
+
+§0 描述现在的结构，改动目录、层或注入点时应当同时更新它。§1 到 §10 按主题写现在的不变量、数据表示和约定，其中注明里程碑的段落记录的是当时的测量。§11 以后是按里程碑累积的工程记录，每一节写于标题里的里程碑，里面的行数、文件名和前后对比反映当时的状态，后来的重构不回头改写。
+
+所以要找某个功能现在在哪个文件，应当以 §0 为准。要知道某个做法的来由和测量，再去读对应的里程碑小节。结构一节编为 §0，是为了不改动别的文档已经引用的 §1 到 §25。
+
+| 节 | 内容 | 什么时候读 |
+|---|---|---|
+| §0 结构 | 八层与依赖、两个注入点、`actions/`、`ui/`、`session/` 与 `state/` 的内部 | 第一次读代码，或者要加文件、命令、对话框 |
+| §1 `DocumentSession` | 提交队列、回执的应用顺序、本地提交计数、伪图层 id、关闭、换显示后端 | 改会话或回执处理 |
+| §2 图层树 | 扁平顺序、面板行、拖放与显示程序 | 改图层面板或合成程序 |
+| §3 显示接口 | `model/display.ts` 的字段、校样的数据流、视图坐标 | 改显示后端或视图变换 |
+| §4 应用状态 | `AppState` 的八个切片与含义不明显的字段 | 加状态字段 |
+| §5 线上类型 | `model/wire/` 里的类型说明 | 对照协议 |
+| §6 辅助模块 | 参考线、路径、透视变换、数字框、对话框外框等共用模块 | 改这些模块 |
+| §7 资源归属 | 每种资源的所有者与释放时机 | 加需要释放的资源 |
+| §8 平台缺口 | 运行时缺的能力，以及 CPU 显示为此做的事 | 在 Dopame 运行时上遇到行为差异 |
+| §9 协议说明 | 页面依赖的协议约定，已移到 protocol.md §10 | 查协议约定 |
+| §10 设计令牌 | 颜色、间距、控件尺寸的令牌与检查 | 改样式 |
+| §11 到 §25 | 工程记录，见下表 | 想知道某个做法的来由 |
+
+工程记录各节的主题如下。
+
+| 节 | 里程碑 | 主题 |
+|---|---|---|
+| §11 | M372、M376 | 界面亮度、字号、临时工具、选项栏溢出、键盘可达、对话框下的画布导航 |
+| §12 | M377 | 渐变插值方法 |
+| §13 | M377 | 三角形工具 |
+| §14 | M377 | 湿边 |
+| §15 | M377 | 曲率钢笔 |
+| §16 | M377 | 导入 .abr |
+| §17 | M381 | 竖排文字工具与竖排文字蒙版 |
+| §18 | M382 | ⌘S 写到哪里 |
+| §19 | M383 | 画板 |
+| §20 | M388 | 图层次序、文字图层与组变换的 Photoshop 规则 |
+| §21 | M390 | 改名后的应用数据迁移 |
+| §22 | M392 | 共用的小抽象 |
+| §23 | M397 | 模态编辑、活动文档与命令表 |
+| §24 | M401 | 页面源码的目录搬移 |
+| §25 | M406 | 选项栏的工具组件、视口端口与命令的单元测试 |
+
+§24 记的是 M401 搬移时的目录表，现在的目录以 §0 为准。
+
+## 0. 结构
+
+页面的源码分成八层，每层是 `apps/editor-ui/src` 下的一个或两个顶层目录。一个文件只能引用自己目录树里的文件和更低的层，不能向上或向旁边引用，任何两个模块之间也不能在运行时互相引用。这一节先看层与层之间的依赖（§0.1），再看上层交给下层的两个接口（§0.2），然后依次看命令（§0.3）、界面（§0.4）、会话（§0.5）和应用状态（§0.6）的内部。§1 以后各节再展开其中的不变量。
+
+### 0.1 层与依赖
+
+下图是八层和它们之间的主要依赖。实线表示至少有一处值引用，虚线表示只引用类型。图里只画出相邻两层之间的边和三条跨层的边，其余跨层的引用列在图后的表里。
+
+```mermaid
+flowchart TB
+  main["7 main.tsx<br/>入口"]
+  ui["6 ui/<br/>React 界面"]
+  subgraph L5["5 actions/"]
+    barrel["index.ts<br/>命令的出口"]
+    cmds["十个功能目录"]
+  end
+  state["4 state/<br/>store 与切片"]
+  subgraph L3["第 3 层"]
+    session["session/<br/>文档会话"]
+    render["render/<br/>GPU 与 CPU 显示"]
+  end
+  paint["2 paint/<br/>笔迹数学"]
+  subgraph L1["第 1 层"]
+    formats["formats/<br/>文件格式"]
+    platform["platform/<br/>运行时服务"]
+  end
+  model["0 model/<br/>数据与数学"]
+  main --> ui
+  ui --> barrel
+  barrel --> cmds
+  cmds --> state
+  cmds --> session
+  state -. 类型 .-> session
+  ui -- 组合根 --> render
+  render --> paint
+  session --> formats
+  session --> platform
+  paint --> platform
+  formats -. 类型 .-> model
+  platform --> model
+```
+
+每层负责的事情如下。
+
+| 层 | 目录 | 负责 |
+|---:|---|---|
+| 0 | `model/` | 纯数据与数学：线上类型、op 表、颜色、渐变、路径、图层树、显示接口、几何 |
+| 1 | `platform/` | 运行时服务：`rpc`、`perf`、偏好、存储、文件访问、调试参数、视口端口 |
+| 1 | `formats/` | 不需要文档的文件格式：PDF 封装、.abr 解析、文件名、字节拼接 |
+| 2 | `paint/` | 页面上的笔迹数学：印点、对称、双重画笔、颜色动态、笔尖纹理、文字栅格化 |
+| 3 | `render/` | 显示引擎：`render/gpu/` 是 WebGPU 引擎，`render/cpu/` 是没有 WebGPU 时的 CPU 显示 |
+| 3 | `session/` | 一个打开的文档与 Worker 的对话，临时文档，资产通道，协议核对 |
+| 4 | `state/` | 应用 store、按切片分的字段与初值、预设、对话框记忆 |
+| 5 | `actions/` | 所有用户命令，菜单、快捷键、面板和动作播放都调用同一批函数 |
+| 6 | `ui/` | React 组件：外壳与菜单、选项栏、面板、对话框、视口、叠加层、共用控件 |
+| 7 | `main.tsx` | 入口，先导入改名前的旧存储，再挂载 `ui/app/app.tsx` 的 `App` |
+
+完整的跨层引用如下。“值”表示至少有一处值引用，“类型”表示只引用类型，空格表示没有引用。
+
+| 引用方 | `model/` | `platform/` | `formats/` | `paint/` | `render/` | `session/` | `state/` | `actions/` |
+|---|---|---|---|---|---|---|---|---|
+| `main.tsx` | | 值 | | | | | | |
+| `ui/` | 值 | 值 | 值 | 值 | 值 | 值 | 值 | 值 |
+| `actions/` | 值 | 值 | 值 | 值 | | 值 | 值 | |
+| `state/` | 值 | 值 | | 值 | | 类型 | | |
+| `session/` | 值 | 值 | 值 | | | | | |
+| `render/` | 值 | 值 | | 值 | | | | |
+| `paint/` | 值 | 值 | | | | | | |
+| `platform/` | 值 | | | | | | | |
+| `formats/` | 类型 | | | | | | | |
+
+`render/` 和 `session/` 在同一层，但彼此不引用。会话只认识 `model/display.ts` 里的 `DisplayBackend` 接口，显示引擎实现这个接口，两者在启动时由界面接起来（§0.2）。
+
+这些规则由 `tools/check-layers.ts` 检查，它在 `bun run check` 里运行。除了层的顺序，它还检查三件事。
+
+| 规则 | 例外表 |
+|---|---|
+| `ui/` 只经 `actions/index.ts` 引入命令 | `BARREL_BYPASS`，M397 起为空 |
+| `ui/` 只从 `render/` 和 `session/` 引入类型 | `UI_VALUE_IMPORTS`，现有九项 |
+| 非测试文件不能引用 `*.test.ts` | 无 |
+
+`UI_VALUE_IMPORTS` 里的九项分在四个文件。`ui/app/app.tsx` 和 `ui/app/gpuDevice.ts` 是组合根，要新建 `GpuEngine`、`DocGpu` 和 `CpuDisplay`，也要在启动时核对协议。`ui/dialogs/prefs/preferences.tsx` 读会话的自动历史预算 `DocumentSession.automaticHistoryBudget`。`ui/viewport/gestures/select.ts` 调用磁性套索的边缘跟踪。
+
+### 0.2 注入点：显示后端与视口端口
+
+下层不能引用上层，但会话要用显示引擎，命令也要知道视口的尺寸并请求重画。这两处都由下层定义接口和注入函数，由界面在启动或挂载时注入实现。所以下层只依赖接口，测试也能换上假的实现（§25.5）。
+
+```mermaid
+flowchart TB
+  subgraph uiL["ui/"]
+    boot["app/app.tsx<br/>app/gpuDevice.ts"]
+    loop["viewport/renderLoop.ts"]
+  end
+  subgraph actL["actions/"]
+    barrel["index.ts"]
+    cmds["各命令"]
+  end
+  factory["session/displayFactory.ts<br/>DisplayFactory"]
+  sess["session/session.ts<br/>DocumentSession"]
+  subgraph renderL["render/"]
+    gpu["gpu/engine.ts<br/>DocGpu"]
+    cpu["cpu/display.ts<br/>CpuDisplay"]
+  end
+  iface["model/display.ts<br/>DisplayBackend"]
+  port["platform/viewport.ts<br/>ViewportPort"]
+  boot -- new --> gpu
+  boot -- new --> cpu
+  boot -- setDisplayFactory --> barrel
+  barrel -- 转出 --> factory
+  cmds -- displayFactory --> factory
+  cmds -- 传入工厂 --> sess
+  sess -. 调用 .-> iface
+  gpu -. 实现 .-> iface
+  cpu -. 实现 .-> iface
+  loop -- setViewport --> port
+  cmds -- invalidate --> port
+```
+
+| 角色 | 显示后端 | 视口端口 |
+|---|---|---|
+| 接口 | `DisplayBackend`（`model/display.ts`） | `ViewportPort`（`platform/viewport.ts`） |
+| 注入函数 | `setDisplayFactory`（`session/displayFactory.ts`） | `setViewport` |
+| 界面怎样拿到注入函数 | 经 `actions/index.ts` 转出 | 直接引用 `platform/` |
+| 注入方 | `ui/app/gpuDevice.ts` 注入 GPU 工厂 | `ui/viewport/renderLoop.ts` |
+| 另一个注入方 | `ui/app/app.tsx` 在没有 WebGPU 时注入 CPU 工厂 | 无 |
+| 实现 | `DocGpu` 与 `CpuDisplay` | 渲染循环的端口对象 |
+| 谁取用 | 新建、打开、复制文档的命令取工厂，传给 `DocumentSession` | 命令与界面经 `viewport` 转发对象 |
+
+会话自己不调用 `displayFactory()`。工厂由命令在新建会话时传入（`DocumentSession.create`、`openAsset`、`duplicate`、`fromSnapshot`），会话再用它建显示后端。换后端时调用 `replaceDisplay`（§1.7）。视口端口的细节见 §25.2。
+
+### 0.3 命令（`actions/`）
+
+`actions/` 有十个目录和一个出口文件 `actions/index.ts`。界面只经这个文件调用命令，所以目录内部可以重新划分而不影响界面。动作面板用的整组函数以命名空间 `macros` 转出。
+
+```mermaid
+flowchart TB
+  ui["ui/"]
+  barrel["actions/index.ts"]
+  subgraph dirs["actions/ 的十个目录"]
+    automate["automate/<br/>动作与批处理"]
+    subgraph plain["没有模态编辑"]
+      document["document/"]
+      layers["layers/"]
+      export["export/"]
+    end
+    subgraph modal["有模态编辑"]
+      transform["transform/"]
+      paint["paint/"]
+      filters["filters/"]
+      image["image/"]
+      select["select/"]
+    end
+    core["core/<br/>共用基础"]
+  end
+  ui --> barrel
+  barrel -- 转出 --> dirs
+  automate --> plain
+  automate --> modal
+  document --> layers
+  transform --> paint
+  plain --> core
+  modal --> core
+  core -- 模态注册表 --> modal
+```
+
+功能目录都引用 `actions/core/`。`actions/core/` 反过来引用五个功能目录，因为模态注册表 `actions/core/modal.ts` 要登记各模态编辑的提交和取消命令（§23.1）。目录之间的这个环不是模块之间的环，`check-layers` 只禁止文件级的运行时环。`actions/automate/` 的动作播放器要调用几十个命令，它直接引用各功能目录，不经 `index.ts`，否则 `index.ts` 与播放器会互相引用（§23.4）。
+
+| 目录 | 放什么 |
+|---|---|
+| `actions/core/` | 命令共用的内部函数、图层检查 `guard.ts`、模态注册表、活动文档、视图与新文档的接管、历史 |
+| `actions/document/` | 新建、打开、保存、恢复整个文档，配置文件与校样，清理内存 |
+| `actions/layers/` | 图层、蒙版、图层样式、智能对象与智能滤镜、画板、图层复合、剪贴板 |
+| `actions/export/` | SVG、CSS、图像资源与颜色查找表的导出 |
+| `actions/select/` | 选区、路径、参考线、标尺与注释 |
+| `actions/paint/` | 绘画、画笔、颜色、填充、移除与修复、形状、文字与文字样式、工具预设 |
+| `actions/image/` | 图像菜单的命令、调整、裁剪与拉直 |
+| `actions/filters/` | 滤镜命令、内容识别填充、液化、模糊画廊 |
+| `actions/transform/` | 自由变换、变形、操控变形、透视变形 |
+| `actions/automate/` | 动作播放器、批处理、图像处理器、联系表、载入堆栈、Photomerge、合并到 HDR、数据组 |
+
+### 0.4 界面（`ui/`）
+
+`ui/` 按界面的部位分成八个目录。`ui/app/app.tsx` 是唯一的组合根：它建显示引擎、注入显示工厂、读入偏好与预设，再画出菜单栏、工具栏、选项栏、面板、视口和当前对话框。下图画出从入口往下的组装关系，以及各部位对共用控件的引用。
+
+```mermaid
+flowchart TB
+  main["main.tsx"]
+  subgraph app["app/"]
+    apptsx["app.tsx<br/>组合根"]
+    chrome["chrome.tsx<br/>菜单栏与工具栏"]
+    menus["menus.ts<br/>菜单树兼命令表"]
+    menufiles["menus/<br/>每个顶层菜单一个文件"]
+  end
+  subgraph options["options/"]
+    bar["optionsBar.tsx"]
+    tools["tools/<br/>按工具分的组件"]
+  end
+  panels["panels/<br/>面板"]
+  dialogs["dialogs/<br/>按菜单分目录"]
+  subgraph vp["viewport/"]
+    viewport["viewport.tsx"]
+    gestures["gestures/<br/>画布手势"]
+  end
+  overlays["overlays/<br/>画布叠加层"]
+  widgets["widgets/<br/>共用控件"]
+  hooks["hooks/<br/>共用 hook"]
+  main --> apptsx
+  apptsx --> chrome
+  apptsx --> menus
+  menus --> menufiles
+  chrome --> bar
+  bar --> tools
+  apptsx --> panels
+  apptsx --> dialogs
+  apptsx --> viewport
+  viewport --> gestures
+  viewport --> overlays
+  options --> widgets
+  panels --> widgets
+  dialogs --> widgets
+  dialogs --> hooks
+  vp --> widgets
+  overlays --> hooks
+```
+
+| 目录 | 放什么 | 入口 |
+|---|---|---|
+| `ui/app/` | 外壳、菜单栏、工具栏、工具表、快捷键、右键菜单、浮动面板、GPU 设备 | `app.tsx` |
+| `ui/app/menus/` | 每个顶层菜单一个文件，`types.ts` 放菜单项类型与共用状态 | `ui/app/menus.ts` |
+| `ui/options/` | 选项栏、溢出菜单、画笔与渐变选择器 | `optionsBar.tsx` |
+| `ui/options/tools/` | 每个工具或工具组一个选项组件，表 `TOOL_OPTIONS`（§25.1） | `index.tsx` |
+| `ui/panels/` | Layers、Channels、History、Properties 等面板 | `index.tsx` |
+| `ui/dialogs/` | 按菜单分的九个子目录，外框 `frame.tsx`，对话框表 `registry.tsx` | `index.tsx` |
+| `ui/viewport/` | 画布、文档标签、渲染循环、开始屏幕 | `viewport.tsx` |
+| `ui/viewport/gestures/` | 每种工具在画布上的指针手势 | `index.ts` |
+| `ui/overlays/` | 画在画布上方的选区、变换框、参考线、路径、标尺等 | 由视口挂载 |
+| `ui/widgets/` | 数字框、滑块、色块、弹出菜单、拖动等共用控件 | 无 |
+| `ui/hooks/` | 对话框导航、叠加层画布、指针、记忆值、Worker 预览防抖 | 无 |
+
+图里省略了几条反向的引用，它们都只取一个共用的定义。
+
+| 引用方 | 被引用的文件 | 取什么 |
+|---|---|---|
+| `ui/options/`、`ui/panels/`、`ui/dialogs/` | `ui/app/toolDefs.ts` | 工具表 |
+| `ui/dialogs/prefs/` | `ui/app/menus.ts`、`ui/app/shortcuts.ts` | 快捷键对话框要的命令表 |
+| `ui/dialogs/prefs/preferences.tsx` | `ui/app/gpuDevice.ts` | 改 GPU 页预算 |
+| `ui/viewport/docTabs.tsx` | `ui/app/canvasMenu.tsx` | 标签上的右键菜单 |
+| `ui/widgets/` | `ui/dialogs/edit/gradientEditor.tsx` | 渐变编辑器 |
+| `ui/widgets/` | `ui/panels/color.tsx`、`ui/panels/thumb.tsx` | 色块与缩略图 |
+| `ui/options/` | `ui/panels/` 的画笔、工具预设与文字面板 | 选择器的内容 |
+| `ui/overlays/rulers.tsx` | `ui/viewport/gestures/guide.ts` | 从标尺拖出参考线 |
+| `ui/hooks/overlayCanvas.ts` | `ui/overlays/overlayFrame.ts` | 叠加层画布的准备 |
+
+### 0.5 会话（`session/`）
+
+`DocumentSession` 是一个打开的文档：它持有 Worker 里那份文档的快照、一个显示后端和提交队列。M403 起它由五个部件组成，各部件的职责见 §1 开头的表。下图是 `session/` 里的引用关系。
+
+```mermaid
+flowchart LR
+  actions["actions/"]
+  subgraph s["session/"]
+    session["session.ts<br/>DocumentSession"]
+    subgraph parts["部件"]
+      direction TB
+      receipt["receipt.ts"]
+      history["history.ts"]
+      thumbs["thumbs.ts"]
+      channels["channels.ts"]
+      verify["verify.ts"]
+    end
+    util["sessionUtil.ts"]
+    tx["transaction.ts"]
+    temp["tempDoc.ts<br/>临时文档"]
+    assets["assets.ts<br/>资产通道"]
+  end
+  rpc["platform/rpc.ts"]
+  actions --> session
+  actions --> temp
+  actions --> assets
+  session --> parts
+  receipt --> verify
+  receipt --> util
+  thumbs --> util
+  session --> util
+  session --> tx
+  temp --> tx
+  temp --> assets
+  session --> rpc
+  tx --> rpc
+  assets --> rpc
+```
+
+部件和会话之间还有几条只引用类型的边没有画出：`receipt.ts` 引用 `DocumentSession` 和 `SessionThumbs` 的类型，`tempDoc.ts` 和 `magnetic.ts` 引用 `DocumentSession` 的类型。
+
+| 文件 | 负责 | 谁用 |
+|---|---|---|
+| `session/session.ts` | `DocumentSession` 与它的五个部件（§1） | 命令与界面 |
+| `session/transaction.ts` | 拼出事务的请求体，生成事务 id | 会话与临时文档 |
+| `session/tempDoc.ts` | 没有视图的临时文档，用完即关（§7） | 批处理与合成类命令 |
+| `session/assets.ts` | 上传与下载资产 | 打开、置入、导出 |
+| `session/displayFactory.ts` | 显示工厂的注入点（§0.2） | 启动流程与命令 |
+| `session/protocol.ts` | 启动时对照 Worker 的 `capabilities.list` | `ui/app/app.tsx` |
+| `session/magnetic.ts` | 磁性套索的边缘图与路径跟踪 | `ui/viewport/gestures/select.ts` |
+
+### 0.6 应用状态（`state/`）
+
+`state/store.ts` 定义 store、`useApp` 和 `AppState`。`AppState` 由 `state/slices/` 的八个接口拼成，每个切片文件导出接口和初值（§4）。切片之间只有类型引用，图里画成虚线。
+
+```mermaid
+flowchart TB
+  users["actions/ 与 ui/"]
+  helpers["notify.ts、extras.ts<br/>panels.ts、cloneSource.ts"]
+  stored["presets/<br/>存进 localStorage 的预设"]
+  store["store.ts<br/>store、useApp、AppState"]
+  subgraph slices["slices/"]
+    docs["docs.ts"]
+    ui["ui.ts"]
+    dialogs["dialogs.ts"]
+    tools["tools.ts"]
+    paint["paint.ts"]
+    modal["modal.ts"]
+    view["view.ts"]
+    presets["presets.ts"]
+  end
+  types["types.ts<br/>值类型"]
+  session["session/session.ts"]
+  users --> store
+  users --> helpers
+  users --> stored
+  helpers --> store
+  stored --> store
+  store --> slices
+  modal -.-> tools
+  ui -.-> tools
+  dialogs -.-> types
+  modal -.-> types
+  view -.-> types
+  presets -.-> stored
+  docs -.-> session
+```
+
+`docs.ts` 只引用 `DocumentSession` 的类型。store 里放着会话对象，但 `state/` 不依赖会话的实现。`state/` 对 `paint/` 只有一处值引用：`state/slices/paint.ts` 从 `paint/symmetry.ts` 取对称设置的初值 `NO_SYMMETRY`，其余都只引用类型。
+
+| 文件 | 负责 |
+|---|---|
+| `state/store.ts` | store、订阅、`AppState` 与初值的拼装 |
+| `state/slices/` | 八个切片的接口与初值（§4） |
+| `state/types.ts` | 切片共用的值类型 |
+| `state/notify.ts` | 拒绝提示、信息提示与状态栏文字 |
+| `state/presets/` | 画笔、笔尖、渐变、自定形状、动作与工作区的预设，存在 localStorage |
+| `state/dialogMemory.ts` | 对话框记住的上一次设置 |
+| `state/extras.ts` | View ▸ Show 里各项额外内容的开关 |
+| `state/panels.ts` | 浮动面板的开关 |
+| `state/cloneSource.ts` | 仿制源的槽与变换 |
 
 ## 1. `DocumentSession`（`session/session.ts`）
 
@@ -150,7 +550,7 @@ M403 起 `AppState` 的字段按用途分在 `state/slices/` 的八个文件里�
 
 线上类型按主题放在 `model/wire/` 的六个文件里：图层与混合模式在 `layer.ts`，图层样式、描边与渐变在 `style.ts`，调整与滤镜参数在 `filter.ts`，文字在 `text.ts`，快照、历史、通道与路径在 `snapshot.ts`，动作在 `macro.ts`。`model/types.ts` 把它们全部转出，调用点照旧从 `model/types.ts` 引入。
 
-- `LayerNode.mask.stored`：Worker 实际存了值的区域，区域外蒙版取 `default`（protocol §3）。`clipped`：剪贴到下一层（protocol §6.3）。`fill_layer`：kind 为 `fill` 时的填充规格（protocol §5.17）。`adjustment`：kind 为 `adjustment` 时线上的调整，扁平的 `{kind, ...params, lut?}`（protocol §5.7）。
+- `LayerNode.mask.stored`：Worker 实际存了值的区域，区域外蒙版取 `default`（protocol §3）。`clipped`：剪贴到下一层（protocol §6 的剪贴蒙版一段）。`fill_layer`：kind 为 `fill` 时的填充规格（protocol §5.17）。`adjustment`：kind 为 `adjustment` 时线上的调整，扁平的 `{kind, ...params, lut?}`（protocol §5.7）。
 - `LayerLocks`：Photoshop 的四把锁（protocol §5.14）。`ShapeSpecWire`：形状图层的几何，文档像素（protocol §5.13）。`FillLayerWire`、`LayerStyleSpec`：线上的填充层与图层样式（protocol §5.17、§5.12）。
 - `PathAnchor`：`[x, y, in_x, in_y, out_x, out_y]`（protocol §5.16）。`ChannelInfo`：Alpha 通道，快速蒙版是带 `quick_mask` 的那个（protocol §5.15）。
 - `StrokeStyle`：`finger` 涂抹的 Finger Painting 从 `color` 开始；`cloneId` 仿制 / 历史记录画笔取源像素的显示图层（默认是图层自己）；`toneRange` Dodge / Burn 的 0 阴影、1 中间调、2 高光；`cloneOffset` 绘制点 (x, y) 复制图层在 (x − dx, y − dy) 处的像素；`angle` / `roundness` 笔尖；`lockAlpha` 透明像素被锁，画笔保留每个像素的 alpha（protocol §5.14）。
