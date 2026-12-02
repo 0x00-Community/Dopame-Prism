@@ -6,6 +6,28 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 411：稳定命令 id 与快捷键覆盖的迁移（R9）**（2026-12-03；[page.md](page.md) §27，§23.3 的补充，§0.4 的反向引用表；[commands.md](commands.md) 的 Edit ▸ Keyboard Shortcuts 行与右键菜单一段）。按 TypeScript 审计（`docs/audit/2026-12-02_ts-audit.md`）§2.5 第 3 步与第 7 节第 24 步，给 441 条菜单命令各一个与标签无关的 id，用户改过的快捷键从按标签路径存改为按 id 存。第一个提交只加 id 并把右键菜单与对话框下的缩放命令改为按 id 查，不改行为；第二个提交改快捷键覆盖的存储格式并迁移旧数据，是行为改动。两个提交前 `bun run check`（11 步）都通过。
+
+| 提交 | 内容 |
+|---|---|
+| 命令 id | 菜单项旁边写 id，`MenuItem` 的类型要求有 `run` 就有 `id`；命令缓存同时存 id 表；`menuCommand`、右键菜单的 40 处 `fromMenu`、`VIEW_COMMANDS` 按 id 查 |
+| 覆盖迁移 | `store.state.shortcuts` 按 id；新键 `dopame.shortcuts.v2`，旧键 `dopame.shortcuts` 只读并保留；对不上的条目写控制台并在键盘快捷键对话框顶部列出，Dismiss 清除 |
+
+迁移按现在的路径、改名表、换了上级菜单名的子菜单、标签里带变量的命令、上次滤镜的顺序对 id。旧做法下标签随状态变化的命令（例如 `Edit>Fade Select All…`、`Layer>Align Layers to Selection>Left Edges`）只在标签恰好相同时生效，迁移后在任何状态下都生效。动作、Search 对话框、工具栏自定义和工作区都不按菜单路径存数据，不需要迁移。
+
+| 验证 | 方法 | 结果 |
+|---|---|---|
+| 单元测试 | `ui/app/menus.test.ts`、`ui/app/canvasMenu.test.ts`、`ui/app/shortcutOverrides.test.ts` | 441 个 id 互不相同；右键菜单的 id 都对得上；15 条旧覆盖得到预期的 12 个 id 与 3 条对不上的条目 |
+| 命令表 | R3 的导出脚本在十种状态下导出路径、标签、快捷键、禁用与勾选 | 第一个提交前后逐字节相同 |
+| 旧版本设下的覆盖 | 在 main 的副本 `dopame-prism-r9` 里用键盘快捷键对话框改 10 条命令的快捷键，包括去掉 Free Transform 的 ⌘T；换成分支的副本、保留应用数据后逐条按新组合键，读 History 面板、模态对话框标题和标尺 | 10 条全部迁移；与 main 的结果逐条相同，只有 Fade 在上一步不是 Select All 时也生效；控制台一条 `[shortcuts] moved 10` |
+| 命令前后对照 | 同一份旧覆盖分别交给 main 和分支的命令表，导出路径、id、标签、快捷键 | 只有 Fade 与 Align Left Edges 两条不同，正是上一条说的标签随状态变化的命令 |
+| 对不上的条目 | 往旧键里加入改过名、移动过、重复与已删除的四条，删掉新键后重新载入 | 改名与移动的两条对上；另两条写进控制台并显示在对话框顶部，Dismiss 后新键的 `unmapped` 为空 |
+| 动作 | 在 main 里录一个动作（Invert、Gaussian Blur），在分支上播放 | History 面板加上同样两步 |
+| 运行时冒烟 | `e2e/runtime-smoke.ts`，清空应用数据后的新会话 | 10 步通过 |
+| GPU 对照 | `e2e/parity.ts`，清空应用数据后的新会话 | 56 次运行（14 个用例 × 2 种预算 × 打开与重访）通过，maxDiff ≤ 1；前缀缓存 168 次检查 maxDiff 0 |
+
+用对话框设下的 ⌃⌥G（Gaussian Blur）在 main 和分支上都不起作用，因为 `ui/app/app.tsx` 的 `shortcut` 在查菜单之前把 ⌃⌥G 留给了合成自检；对话框仍允许选这个组合，这一条没有改。截图和记录留在本地，没有提交。
+
 **里程碑 408：工具描述对象（R8）**（2026-12-03；[page.md](page.md) §26，§0.4 的目录表与图，§25.1；[architecture.md](architecture.md) §2.1；`AGENTS.md` 的 `ui/` 行）。按 TypeScript 审计（`docs/audit/2026-12-02_ts-audit.md`）§2.3 与第 7 节第 23 步，给 65 个工具各建一个描述对象，放在 `ui/tools/`。描述对象带手势、选项组件、Reset Tool 与工具预设用的设置键，以及新建预设能否包含颜色。`ui/viewport/gestures/index.ts` 先查表、查不到再落到 if 链，然后按组迁移，每组一个提交，最后一个提交删掉落空的 if 链、`TOOL_OPTIONS` 表和 `toolSettingKeys` 的正则兜底。全部改动不改行为，每个提交前 `bun run check` 通过（变基到 N11 之后是 11 步）。
 
 | 提交 | 迁入描述对象的工具 |

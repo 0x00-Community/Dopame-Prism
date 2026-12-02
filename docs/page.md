@@ -44,6 +44,8 @@
 | §23 | M397 | 模态编辑、活动文档与命令表 |
 | §24 | M401 | 页面源码的目录搬移 |
 | §25 | M406 | 选项栏的工具组件、视口端口与命令的单元测试 |
+| §26 | M408 | 工具描述对象 |
+| §27 | M411 | 稳定命令 id 与快捷键覆盖的迁移 |
 
 §24 记的是 M401 搬移时的目录表，现在的目录以 §0 为准。
 
@@ -296,8 +298,9 @@ flowchart TB
 | 引用方 | 被引用的文件 | 取什么 |
 |---|---|---|
 | `ui/options/`、`ui/panels/`、`ui/dialogs/` | `ui/app/toolDefs.ts` | 工具表 |
-| `ui/dialogs/prefs/` | `ui/app/menus.ts`、`ui/app/shortcuts.ts` | 快捷键对话框要的命令表 |
+| `ui/dialogs/prefs/` | `ui/app/menus.ts`、`ui/app/shortcuts.ts`、`ui/app/shortcutOverrides.ts` | 快捷键对话框要的命令表、组合键格式与覆盖的存储 |
 | `ui/dialogs/prefs/preferences.tsx` | `ui/app/gpuDevice.ts` | 改 GPU 页预算 |
+| `ui/panels/layerMenus.tsx` | `ui/app/menus/types.ts` | 菜单项类型，样式管理项与 Layer ▸ Layer Style 共用并带命令 id |
 | `ui/viewport/docTabs.tsx` | `ui/app/canvasMenu.tsx` | 标签上的右键菜单 |
 | `ui/widgets/` | `ui/dialogs/edit/gradientEditor.tsx` | 渐变编辑器 |
 | `ui/widgets/` | `ui/panels/color.tsx`、`ui/panels/thumb.tsx` | 色块与缩略图 |
@@ -996,6 +999,8 @@ M397 之前只有点文档标签会先结束模态编辑，而且只结束一个
 
 菜单栏和 Search 对话框用的 `menus()` 不缓存，它们每次打开菜单才调用一次。以后菜单里读到新的模块级状态时，要把它加进 `commandCache.ts` 的 `commandInputs`，否则菜单项会停在旧状态。
 
+M411 起缓存的值除了命令列表，还有一张从命令 id 到命令的表，`menuCommand(id)` 直接查这张表，不再按路径逐条比较。命令 id 与快捷键覆盖见 §27。
+
 ### 23.4 界面只经 `actions/index.ts` 调命令
 
 `ui/` 里的文件只从 `actions/index.ts` 引入命令，`tools/check-layers.ts` 的例外表 `BARREL_BYPASS` 从 M397 起是空的。以前有 36 处直接引入具体模块（参考线、动作、恢复、导出、文字样式、工具预设等），现在这些函数和类型都由 `actions/index.ts` 转出；动作面板用的整组函数以命名空间 `macros` 转出。动作播放器 `actions/automate/macros.ts` 反过来要调用几十个命令，它直接从各个模块引入这些命令而不经 `index.ts`，否则 `index.ts`、`batch.ts`、`macros.ts` 会互相引用成环。
@@ -1227,3 +1232,86 @@ flowchart TB
 |---|---|
 | `ui/tools/index.test.ts` | 65 个工具每个都有描述对象且登记在自己的 id 下；设置键、选项组件和 Include Color 规则与迁移前的 `toolSettingKeys`、`TOOL_OPTIONS`、对话框名单逐个相同 |
 | `ui/tools/gestures.test.ts` | 用假会话和假 `ViewportPort` 跑描述对象的手势：仿制图章 Option 点按设置取样点、没有取样点时仿制图章与修复画笔拒绝、调色类工具与混合器画笔在蒙版上拒绝、缩放工具点按放大、Option 点按与 Zoom Out 设置缩小 |
+
+## 27. 稳定命令 id 与快捷键覆盖的迁移（M411）
+
+M411 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) §2.5 第 3 步与第 7 节第 24 步，给每条菜单命令一个与文字无关的 id。以前命令的身份是标签路径，例如 `Edit>Transform>Scale`，右键菜单、对话框下的缩放快捷键和用户改过的快捷键都按路径找命令。菜单改一个字、换一个位置，或者标签随状态变化，这些引用就静默失效。
+
+### 27.1 id 的写法
+
+id 写在菜单项旁边，由顶层菜单、子菜单和命令三段组成，每段是 camelCase。id 定下以后不随标签改动，菜单改名时只改 `label`。
+
+| 情况 | 例子 | 规则 |
+|---|---|---|
+| 固定标签 | `edit.transform.scale`、`filter.blur.gaussianBlur` | 按 M411 时的路径逐段转成 camelCase，`…` 去掉，`%` 写作 `Percent`，`&` 写作 `and` |
+| 顶层的 Panel Menus | `panels.channels.red` | 顶层一段写作 `panels` |
+| 标签随状态变化 | `edit.fade`、`layer.mergeDown`、`filter.lastFilter`、`layer.layerMask.toggleEnabled` | 一条命令一个 id，取默认状态下的标签或命令的作用 |
+| 由数据生成的一组 | `layer.newAdjustmentLayer.hue_saturation`、`view.show.grid`、`window.layers`、`window.workspace.apply.Painting` | 最后一段是数据里的键：调整种类、样式页、扩展项、面板 id、工作区名 |
+| 产品名 | `help.about` | 不把会改的名字写进 id |
+
+`MenuItem` 的类型规定有 `run` 的菜单项必须有 `id`，没有 `run` 的子菜单不能有，所以漏写 id 时 `tsc` 报错。图层面板菜单与 Layer ▸ Layer Style 共用的样式管理项在 `ui/panels/layerMenus.tsx` 里，它们也带 id。
+
+### 27.2 查找
+
+```mermaid
+flowchart TB
+  files["ui/app/menus/*.ts<br/>菜单项带 id"]
+  cache["commandCache.ts<br/>列表与 id 表"]
+  keys["menuShortcut<br/>viewShortcut"]
+  canvas["canvasMenu.tsx<br/>menuCommand(id)"]
+  dialog["快捷键对话框"]
+  files --> cache
+  cache --> keys
+  cache --> canvas
+  cache --> dialog
+```
+
+| 使用方 | 以前按什么找 | 现在按什么找 |
+|---|---|---|
+| 右键菜单的 40 处 `fromMenu` | 标签路径 | 命令 id |
+| 对话框下的四条缩放命令 `VIEW_COMMANDS`（`ui/hooks/dialogNav.ts`） | 标签路径 | 命令 id |
+| 用户改过的快捷键（`store.state.shortcuts`） | 标签路径 | 命令 id |
+| 键盘快捷键对话框的行与草稿 | 标签路径 | 命令 id |
+
+### 27.3 快捷键覆盖的存储
+
+| 键 | 格式 | 谁写 |
+|---|---|---|
+| `dopame.shortcuts.v2` | `{ "version": 2, "keys": { id: 组合键 }, "unmapped": { 旧路径: 组合键 } }` | M411 起的版本 |
+| `dopame.shortcuts` | `{ 标签路径: 组合键 }` | M411 以前的版本；M411 起只读，不改也不删 |
+
+组合键为空字符串表示用户去掉了这条命令的默认快捷键，迁移照原样保留。`ui/app/shortcutOverrides.ts` 的 `loadShortcutOverrides` 先读新键，有就直接用；没有新键而旧键在时迁移一次，写出新键，以后的启动不再读旧键。旧键至少保留一个版本，像动作的旧键 `dopame-ps.actions.v1` 一样，所以回到旧版本时旧的覆盖仍在，只是看不到之后改的内容。
+
+### 27.4 旧路径怎样对上 id
+
+`migrateShortcuts(legacy, ids)` 按下面的顺序给每条旧路径找 id，第一条命中的生效。`ids` 是启动时 `commands()` 给出的路径到 id 的表，那时没有打开的文档，所以标签都是默认状态下的写法。
+
+| 顺序 | 规则 | 例子 |
+|---|---|---|
+| 1 | 现在的路径 | `File>New…` → `file.new` |
+| 2 | 改过名的路径与随状态变化的标签，`RENAMED` 表 | `Help>About Dopame PS` → `help.about`；`View>Snap to Grid` → `view.snapTo.grid`；`Layer>Merge Layers` → `layer.mergeDown` |
+| 3 | 换了上级菜单名的子菜单，`MOVED` 表 | `Layer>Align Layers to Selection>Left Edges` → `layer.align.leftEdges` |
+| 4 | 标签里带变量的命令，`PREFIXES` 表 | `Edit>Fade Select All…` → `edit.fade`；`Window>Workspace>Reset Painting` → `window.workspace.reset` |
+| 5 | Filter 顶部的上次滤镜，标签是某个滤镜名 | `Filter>Gaussian Blur` → `filter.lastFilter` |
+
+两条旧路径对上同一个 id 时，现在的路径优先，另一条不应用。以前同一条命令在不同状态下可以各有一个组合键（例如 Merge Down 与 Merge Layers），id 只能有一个，所以这种情况也算对不上。
+
+对不上的条目不丢：它们存进新键的 `unmapped`，每次启动在控制台写一条 `[shortcuts]` 警告，键盘快捷键对话框顶部也用警告色列出它们和原来的组合键。点 Dismiss 清空 `unmapped`，同时去掉 `keys` 里已经没有对应命令的 id。
+
+### 27.5 其他按路径存的数据
+
+| 数据 | 存储键 | 是否引用菜单路径 |
+|---|---|---|
+| 动作 | `dopame-prism.actions.v1` | 否：动作的每一步存的是命令种类和参数（`MacroCommand`），不是菜单路径，无需迁移 |
+| Search 对话框 | 无 | 不存历史，每次打开从 `menus()` 现取 |
+| 工具栏自定义 | `dopame.toolbar.extras` | 否：存工具 id |
+| 工作区 | `dopame.workspaces`、`dopame.workspace` | 否：存面板开关与标签页 |
+
+### 27.6 单元测试
+
+| 测试文件 | 测什么 |
+|---|---|
+| `ui/app/menus.test.ts` | 441 条命令都有 id，id 合乎写法且互不相同；`menuCommand` 按 id 找到每一条命令，旧路径找不到 |
+| `ui/app/canvasMenu.test.ts` | 右键菜单里每个 `fromMenu` 的 id 都对得上命令 |
+| `ui/app/shortcutOverrides.test.ts` | 一份 15 条的旧 `dopame.shortcuts`（含改名、移动、标签带变量、上次滤镜、重复和已删除的命令）迁移后得到预期的 id 表和 3 条对不上的条目；载入写出新键、保留旧键、只警告一次，第二次启动只读新键；保存保留 `unmapped` 直到 Dismiss；按 id 的覆盖出现在命令列表和菜单栏 |
+

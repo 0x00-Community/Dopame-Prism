@@ -14,6 +14,7 @@
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
 | Edit ▸ Preferences…（⌘K）▸ Interface | Color Theme 四个色块（立即生效）、UI Font Size（Tiny / Small / Medium / Large，重启后生效）、Standard Screen Mode 的画布底色跟随主题 | Interface 是第一页，打开时就在这一页。四个主题色块点下立即换主题（Cancel 换回打开时的主题）；UI Font Size 只做 Small / Medium / Large，立即生效，不用重启，不影响画布缩放。主题和字号写进 `dopame.prefs`；画布周围的 Default 底色和标尺颜色在 OK 后跟随主题（对话框开着时预览的只有界面颜色）。色块、复选框、单选可用 Tab 聚焦（见 page.md §11） | `ui/dialogs/prefs/preferences.tsx`；`platform/prefs.ts` `applyAppearance` |
+| Edit ▸ Keyboard Shortcuts…（⌥⇧⌘K） | 按应用程序菜单列出命令，点一条命令再按新组合键；与别的命令冲突时提示并取消那条命令的快捷键；Use Default 恢复默认 | 同，只做应用程序菜单这一组，不做面板菜单和工具这两组，也不能存成快捷键组。覆盖按命令 id 存在 `dopame.shortcuts.v2`，菜单改名或移动不影响已改的快捷键。早期版本按菜单路径存在 `dopame.shortcuts`，启动时迁移一次；对不上任何命令的条目写进控制台，并在对话框顶部列出，直到点 Dismiss（[page.md](page.md) §27） | `ui/dialogs/prefs/shortcuts.tsx`；`ui/app/shortcutOverrides.ts` |
 | Edit ▸ Copy（⌘C）/ Copy Merged（⇧⌘C）/ Cut（⌘X） | 复制选区内容（Copy Merged 取合成） | 页面内的剪贴板，所有打开的文档共用，存直通 RGBA。有选区时取选区边界内的像素，alpha 乘以选区覆盖率；没有选区时取整个图层（Copy Merged 取整个画布的合成）。protocol §5.18 | `actions/layers/clipboard.ts`：`copySelection`、`cutSelection`、`selectedPixels` |
 | Edit ▸ Paste（⌘V） | 贴到新图层 | 在当前图层上面新建图层，放回复制时的位置 | `paste` |
 | Edit ▸ Paste Special ▸ Paste in Place（⇧⌘V）/ Paste Into（⌥⇧⌘V）/ Paste Outside | 原位粘贴；贴入：以选区为图层蒙版、内容居中在选区里；外部粘贴：以反选为蒙版 | 同；贴入 / 外部粘贴把剪贴板矩形移到选区外接矩形的中心，`pixels.paste` 的 `mask`，选区随后取消（可 Reselect）。⌘V 本身仍是原位粘贴（Photoshop 是贴到视图中心） | `paste(kind)` |
@@ -199,7 +200,7 @@
 
 ### 画布右键菜单
 
-右键（或 ⌃ 单击）只打开菜单，不画、不提交；打开时记下指针处的目标（文档坐标、是否在画布内、命中的参考线、⌘ 或移动工具时的图层列表），菜单内容由纯函数 `canvasMenuFor(target, tool, state, doc)`（`ui/app/canvasMenu.tsx`）按下面的顺序决定，第一条命中的生效。行尽量直接取菜单栏的同一命令（`menuCommand('Edit>Transform>Skew')`），标签和禁用状态与菜单栏一致。切换文档时菜单关闭（`endSession`）。
+右键（或 ⌃ 单击）只打开菜单，不画、不提交；打开时记下指针处的目标（文档坐标、是否在画布内、命中的参考线、⌘ 或移动工具时的图层列表），菜单内容由纯函数 `canvasMenuFor(target, tool, state, doc)`（`ui/app/canvasMenu.tsx`）按下面的顺序决定，第一条命中的生效。行尽量直接按命令 id 取菜单栏的同一命令（`menuCommand('edit.transform.skew')`），标签和禁用状态与菜单栏一致。切换文档时菜单关闭（`endSession`）。
 
 | 顺序 | 目标 | 菜单 | 入口 |
 |---|---|---|---|
