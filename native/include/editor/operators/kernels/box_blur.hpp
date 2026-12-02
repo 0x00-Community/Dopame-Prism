@@ -23,8 +23,10 @@ template <class Norm, class Acc> float box_norm(Acc sum, [[maybe_unused]] int co
 
 template <class Edge, class Norm, class Acc, int Lanes = 0>
 void box_line(const float *in, std::size_t in_pitch, float *out, std::size_t out_pitch, int n, int left, int right,
-              Acc *sum, int lanes = Lanes) {
+              Acc *scratch, int lanes = Lanes) {
   const int m = Lanes > 0 ? Lanes : lanes;
+  Acc local[Lanes > 0 ? Lanes : 1];
+  Acc *const sum = Lanes > 0 ? local : scratch;
   const int count = left + right + 1;
   const float inv = 1.0f / static_cast<float>(count);
   auto at = [&](int i) { return in + static_cast<std::size_t>(i) * in_pitch; };
@@ -45,10 +47,17 @@ void box_line(const float *in, std::size_t in_pitch, float *out, std::size_t out
       }
     }
     auto step = [&](int i, const float *add, const float *sub) {
-      float *o = out + static_cast<std::size_t>(i) * out_pitch;
-      for (int k = 0; k < m; ++k) {
-        o[k] = box_norm<Norm>(sum[k], count, inv);
-        sum[k] += add[k] - sub[k];
+      if constexpr (Lanes > 0) {
+        put(i, sum, count);
+        for (int k = 0; k < m; ++k) {
+          sum[k] += add[k] - sub[k];
+        }
+      } else {
+        float *o = out + static_cast<std::size_t>(i) * out_pitch;
+        for (int k = 0; k < m; ++k) {
+          o[k] = box_norm<Norm>(sum[k], count, inv);
+          sum[k] += add[k] - sub[k];
+        }
       }
     };
     auto clamped = [&](int i) { step(i, at(std::min(i + right + 1, n - 1)), at(std::max(i - left, 0))); };
