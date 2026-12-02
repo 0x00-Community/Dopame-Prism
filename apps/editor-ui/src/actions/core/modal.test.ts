@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { store, type AppState } from '../state/store.ts'
+import { store, type AppState } from '../../state/store.ts'
 import { activeModal, keyModal, sessionModal } from './modal.ts'
 
 function state(patch: Record<string, unknown>): AppState {

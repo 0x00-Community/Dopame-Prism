@@ -1,10 +1,10 @@
 import { op, type EditOp } from '../model/ops.ts'
 import { store } from '../state/store.ts'
 import type { LayerNode, Rect } from '../model/types.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 import { buildStack } from './loadStack.ts'
 import { pickImages } from '../platform/fileAccess.ts'
-import { fit } from './view.ts'
+import { fit } from './core/view.ts'
 import { notify } from '../state/notify.ts'
 
 const SEAM = 200

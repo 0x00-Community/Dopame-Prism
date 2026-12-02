@@ -1,5 +1,5 @@
-import { perf } from '../platform/perf.ts'
-import { store } from '../state/store.ts'
+import { perf } from '../../platform/perf.ts'
+import { store } from '../../state/store.ts'
 import { viewport, guarded } from './internal.ts'
 
 export function benchmarkReload(runs = 10, trace = false): Promise<void> {

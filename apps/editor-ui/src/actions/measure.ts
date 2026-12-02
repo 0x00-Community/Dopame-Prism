@@ -1,6 +1,6 @@
 import type { Measurement, MeasureScale } from '../state/types.ts'
 import { store } from '../state/store.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 import { notify } from '../state/notify.ts'
 

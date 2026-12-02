@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { store } from '../state/store.ts'
+import { store } from '../../state/store.ts'
 import { onDocumentSwitch, setActiveDocument } from './activeDocument.ts'
 
 describe('setActiveDocument', () => {

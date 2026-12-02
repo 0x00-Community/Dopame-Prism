@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import type { DocumentSession } from '../session/session.ts'
-import { store, type AppState } from '../state/store.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store, type AppState } from '../../state/store.ts'
 import { openPixelDialog } from './pixelDialogs.ts'
 
 function withLayer(kind: string, patch: Record<string, unknown> = {}): void {

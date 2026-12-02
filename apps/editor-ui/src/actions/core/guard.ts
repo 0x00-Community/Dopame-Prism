@@ -1,11 +1,11 @@
-import { isAdjustment, isGroup, QUICK_MASK_LAYER } from '../model/layerTree.ts'
-import type { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import { op } from '../model/ops.ts'
-import type { LayerNode, LockName, Rect, Rgb } from '../model/types.ts'
+import { isAdjustment, isGroup, QUICK_MASK_LAYER } from '../../model/layerTree.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import { op } from '../../model/ops.ts'
+import type { LayerNode, LockName, Rect, Rgb } from '../../model/types.ts'
 import { lockRefusal, commitLocal, guarded, channelArg } from './internal.ts'
-import type { ReplaceMode, SpotHealType } from '../model/ops.ts'
-import { notify } from '../state/notify.ts'
+import type { ReplaceMode, SpotHealType } from '../../model/ops.ts'
+import { notify } from '../../state/notify.ts'
 
 export interface LayerGuard {
   readonly group?: string

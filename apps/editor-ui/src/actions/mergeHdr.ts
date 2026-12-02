@@ -1,6 +1,6 @@
 import { op } from '../model/ops.ts'
 import { store } from '../state/store.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 import { buildStack } from './loadStack.ts'
 import { pickImages } from '../platform/fileAccess.ts'
 import { notify } from '../state/notify.ts'

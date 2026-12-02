@@ -3,8 +3,8 @@ import { store } from '../state/store.ts'
 import { op, type EditOp } from '../model/ops.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { finishWorkerOp, previewWorkerOp } from './filters.ts'
-import { guardLayer } from './guard.ts'
-import { viewport } from './internal.ts'
+import { guardLayer } from './core/guard.ts'
+import { viewport } from './core/internal.ts'
 import { notify } from '../state/notify.ts'
 
 let custom: Uint8Array | null = null

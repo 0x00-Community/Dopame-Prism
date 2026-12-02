@@ -1,5 +1,5 @@
-import { store } from '../state/store.ts'
-import { cancelCrop } from './image.ts'
+import { store } from '../../state/store.ts'
+import { cancelCrop } from '../image.ts'
 import { sessionModal } from './modal.ts'
 
 export function endSession(): boolean {

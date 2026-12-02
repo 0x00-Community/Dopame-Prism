@@ -1,8 +1,8 @@
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
 import type { LiquifyField } from '../model/liquify.ts'
-import { guarded } from './internal.ts'
-import { guardLayer, type LayerGuard } from './guard.ts'
+import { guarded } from './core/internal.ts'
+import { guardLayer, type LayerGuard } from './core/guard.ts'
 
 const PREVIEW_MAX = 1400
 

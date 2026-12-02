@@ -2,7 +2,7 @@ import { appliedSettings, saveUserPresets, type BrushPreset } from '../state/pre
 import { coverageFrom, saveBrushTips, type BrushTip } from '../state/presets/brushTips.ts'
 import { intersect } from '../model/rect.ts'
 import { store, type BrushSettings } from '../state/store.ts'
-import { viewport } from './internal.ts'
+import { viewport } from './core/internal.ts'
 import { parseAbr } from '../formats/abr.ts'
 import { pickFile } from '../platform/fileAccess.ts'
 import { notify } from '../state/notify.ts'

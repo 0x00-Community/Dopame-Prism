@@ -9,8 +9,8 @@ import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
 import type { LayerNode, LockName } from '../model/types.ts'
-import { viewport, guarded, backgroundFill, lockRefusal } from './internal.ts'
-import { guardLayer } from './guard.ts'
+import { viewport, guarded, backgroundFill, lockRefusal } from './core/internal.ts'
+import { guardLayer } from './core/guard.ts'
 import { notify } from '../state/notify.ts'
 
 let lastTransform: { readonly matrix: readonly number[]; readonly label: string } | null = null

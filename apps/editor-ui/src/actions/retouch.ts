@@ -1,6 +1,6 @@
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
-import { guarded, lockBlocks, viewport } from './internal.ts'
+import { guarded, lockBlocks, viewport } from './core/internal.ts'
 import { notify } from '../state/notify.ts'
 
 function pixelTarget(what: string): NonNullable<typeof store.doc> | null {

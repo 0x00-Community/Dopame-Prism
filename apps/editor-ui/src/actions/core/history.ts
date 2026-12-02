@@ -1,8 +1,8 @@
-import { store } from '../state/store.ts'
-import { op } from '../model/ops.ts'
-import type { BlendMode } from '../model/types.ts'
-import type { HistorySourceRef } from '../model/memory.ts'
-import type { DocumentSession } from '../session/session.ts'
+import { store } from '../../state/store.ts'
+import { op } from '../../model/ops.ts'
+import type { BlendMode } from '../../model/types.ts'
+import type { HistorySourceRef } from '../../model/memory.ts'
+import type { DocumentSession } from '../../session/session.ts'
 import { viewport, guarded } from './internal.ts'
 import { afterHistory, historyBlocked } from './sessions.ts'
 

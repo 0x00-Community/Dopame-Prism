@@ -5,8 +5,8 @@ import { effectiveLocks } from '../model/layerTree.ts'
 import { store, type SelectionMode } from '../state/store.ts'
 import { op } from '../model/ops.ts'
 import type { LockName, Rect, Rgb, Subpath } from '../model/types.ts'
-import { viewport, guarded, channelArg, backgroundFill } from './internal.ts'
-import { guardLayer } from './guard.ts'
+import { viewport, guarded, channelArg, backgroundFill } from './core/internal.ts'
+import { guardLayer } from './core/guard.ts'
 import { selectionOp } from './selection.ts'
 
 export function penAnchor(x: number, y: number, handle: { x: number; y: number } | null, close: boolean): void {

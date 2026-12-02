@@ -1,6 +1,6 @@
-import { alignPan, rotateDelta, unrotateScreen } from '../model/viewXf.ts'
-import type { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
+import { alignPan, rotateDelta, unrotateScreen } from '../../model/viewXf.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
 import { viewport } from './internal.ts'
 import { setActiveDocument } from './activeDocument.ts'
 

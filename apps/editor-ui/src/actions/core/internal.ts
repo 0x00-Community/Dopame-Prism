@@ -1,10 +1,10 @@
-import { effectiveLocks, positionLocked } from '../model/layerTree.ts'
-import { DocumentClosed, type DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import type { EditOp } from '../model/ops.ts'
-import type { LayerNode, LockName } from '../model/types.ts'
-import { notify } from '../state/notify.ts'
-import { RpcError } from '../platform/rpc.ts'
+import { effectiveLocks, positionLocked } from '../../model/layerTree.ts'
+import { DocumentClosed, type DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import type { EditOp } from '../../model/ops.ts'
+import type { LayerNode, LockName } from '../../model/types.ts'
+import { notify } from '../../state/notify.ts'
+import { RpcError } from '../../platform/rpc.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 

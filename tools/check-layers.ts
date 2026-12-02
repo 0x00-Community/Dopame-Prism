@@ -16,7 +16,7 @@ const LAYERS: readonly (readonly string[])[] = [
 ]
 
 const FORBIDDEN: readonly { readonly from: string; readonly to: string; readonly why: string }[] = [
-  { from: 'ui/', to: 'actions/internal.ts', why: 'the UI goes through actions/index.ts, not the commands\' shared internals' },
+  { from: 'ui/', to: 'actions/core/internal.ts', why: 'the UI goes through actions/index.ts, not the commands\' shared internals' },
 ]
 
 const RANK = new Map<string, number>(LAYERS.flatMap((names, rank) => names.map((n) => [n, rank] as const)))
@@ -90,7 +90,7 @@ const seen = new Set<string>()
 for (const e of all.flat()) {
   if (!e.from.startsWith('ui/')) continue
   const edge = `${e.from} -> ${e.to}`
-  if (e.to.startsWith('actions/') && e.to !== 'actions/index.ts' && e.to !== 'actions/internal.ts') {
+  if (e.to.startsWith('actions/') && e.to !== 'actions/index.ts' && e.to !== 'actions/core/internal.ts') {
     if (BARREL_BYPASS.has(edge)) seen.add(`barrel ${edge}`)
     else bad.push(`${edge} (forbidden: the UI imports commands only through actions/index.ts; BARREL_BYPASS only shrinks)`)
   }

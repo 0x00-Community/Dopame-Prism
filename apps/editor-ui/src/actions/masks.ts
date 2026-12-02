@@ -1,7 +1,7 @@
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
-import { viewport, guarded } from './internal.ts'
-import { guardLayer } from './guard.ts'
+import { viewport, guarded } from './core/internal.ts'
+import { guardLayer } from './core/guard.ts'
 import { notify } from '../state/notify.ts'
 
 export type MaskSource = 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse'

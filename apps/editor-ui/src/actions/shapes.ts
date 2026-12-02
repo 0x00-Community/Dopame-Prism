@@ -5,7 +5,7 @@ import { allShapes, fitShape, saveUserShapes, shapeFromSubpaths, type CustomShap
 import { pathOf } from '../model/paths.ts'
 import { isSimple, resolveGradient, type GradientDef } from '../model/gradient.ts'
 import type { Pattern } from '../model/patterns.ts'
-import { guarded, layerIndex } from './internal.ts'
+import { guarded, layerIndex } from './core/internal.ts'
 import { notify } from '../state/notify.ts'
 
 export function newFillLayer(kind: 'solid' | 'gradient' | 'pattern'): void {

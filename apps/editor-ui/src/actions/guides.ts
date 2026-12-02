@@ -1,4 +1,4 @@
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 import { op } from '../model/ops.ts'
 import { store } from '../state/store.ts'
 import { extraShown } from '../state/extras.ts'

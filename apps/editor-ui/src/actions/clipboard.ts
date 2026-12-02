@@ -5,7 +5,7 @@ import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
 import type { Rect } from '../model/types.ts'
-import { lockBlocks, guarded, layerIndex, backgroundFill } from './internal.ts'
+import { lockBlocks, guarded, layerIndex, backgroundFill } from './core/internal.ts'
 import { duplicateLayer } from './layers.ts'
 import { notify } from '../state/notify.ts'
 

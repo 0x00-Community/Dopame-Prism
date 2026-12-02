@@ -2,7 +2,7 @@ import type { ProfilePolicy } from '../model/colorProfile.ts'
 import { recordStep } from '../state/presets/macroStore.ts'
 import { op } from '../model/ops.ts'
 import { store } from '../state/store.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 
 export function assignProfile(profile: string): Promise<void> {
   const doc = store.doc

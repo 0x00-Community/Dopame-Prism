@@ -25,7 +25,7 @@
 
 ### 1.3 本地提交计数（`#local`）
 
-`commitLocal`（`actions/internal.ts`）先在 GPU 上把结果 bake 进图层，再提交，提交带 `localLayer`。`#local` 记每个图层还在排队的本地提交数：入队时加一，回执应用后减一，减到 0 时 `display.unpin(layer)`（笔画期间钉住的页可以淘汰了）。回执应用时若该层还有更新的本地提交在排队（计数 > 1），就**不重读**这一层的像素（画面上已经是更新的状态，重读会闪回旧值），`localMask` 时也不重读它的蒙版，golden 也只对最后一个做。提交失败时 `commitLocal` 报错并 `reloadLayers` 整体重读。
+`commitLocal`（`actions/core/internal.ts`）先在 GPU 上把结果 bake 进图层，再提交，提交带 `localLayer`。`#local` 记每个图层还在排队的本地提交数：入队时加一，回执应用后减一，减到 0 时 `display.unpin(layer)`（笔画期间钉住的页可以淘汰了）。回执应用时若该层还有更新的本地提交在排队（计数 > 1），就**不重读**这一层的像素（画面上已经是更新的状态，重读会闪回旧值），`localMask` 时也不重读它的蒙版，golden 也只对最后一个做。提交失败时 `commitLocal` 报错并 `reloadLayers` 整体重读。
 
 ### 1.4 显示用的伪图层 id
 
@@ -55,7 +55,7 @@
 ### 1.6 关闭
 
 - `close(notifyWorker = true)`：置 `#closed`，清掉缩略图和通道缩略图的定时器，等队列排空后发 `document.close`（失败忽略），销毁显示后端。恢复流程（`actions/recovery.ts`）用 `close(false)`：重启后的 Worker 已经没有这个文档。
-- 关闭之后才轮到执行的提交 / 撤销抛 `DocumentClosed`；`actions/internal.ts` 的 `report` 只记日志、不在状态栏提示它（关闭文档不应看起来像出错）。已在途的回执到达时 `#apply` 直接返回。
+- 关闭之后才轮到执行的提交 / 撤销抛 `DocumentClosed`；`actions/core/internal.ts` 的 `report` 只记日志、不在状态栏提示它（关闭文档不应看起来像出错）。已在途的回执到达时 `#apply` 直接返回。
 - 工厂方法（`create`、`duplicate`、`fromSnapshot`、`openAsset`）首次加载失败时关闭会话再抛出，不泄漏显示资源和 Worker 文档。
 
 ### 1.7 换显示后端（`replaceDisplay`）
@@ -76,7 +76,7 @@
   - **剪贴组**：一个不剪贴的基底层加上紧挨在它上面的剪贴兄弟层，作为一个隔离组合成，用基底层的模式和不透明度；基底层本身以 Normal、不透明度 1 画，剪贴层以 source-atop 画（`atop`）。
   - **图层样式**：Worker 为每个带样式的图层算出各效果的栅格（protocol §5.12），显示成伪图层 `<id>::shadow` 等；颜色叠加和渐变叠加不出栅格，在着色器里直接作用到图层像素（`overlay`、`gradient`，渐变参数见 `gradientMeta`）。图层上方的效果按 Photoshop 的顺序：Satin、Inner Glow、Inner Shadow、Bevel、Stroke。
   - `effectLayers`：每个效果伪图层的像素可能出现的范围 = 图层边界按效果的延伸外扩。
-- `actions/internal.ts` `topLevel`：顶层节点，自上而下（组代表它的内容）。
+- `actions/core/internal.ts` `topLevel`：顶层节点，自上而下（组代表它的内容）。
 
 ## 3. 显示接口里的字段（`model/display.ts`）
 
@@ -198,7 +198,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | CPU 显示的瓦片缓存与重试定时器 | `CpuDisplay`（`render/cpu/display.ts`） | `destroy()`；重试定时器同一时间只有一个，销毁时取消 |
 | 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 和 `replaceDisplay` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
 | Worker 里的文档、会话的定时器 | `DocumentSession` | `close()`（见 §1.6）；工厂方法首次加载失败时也会 `close()` |
-| 新会话在交给 store 之前的第一批编辑（拉直裁剪的副本、编辑内容的子文档） | `actions/view.ts` `adoptWhenReady` | 编辑抛错时 `close()` 会话再抛出，成功后才 `adopt`；`DocumentSession.duplicate` 先等源文档 `idle()` |
+| 新会话在交给 store 之前的第一批编辑（拉直裁剪的副本、编辑内容的子文档） | `actions/core/view.ts` `adoptWhenReady` | 编辑抛错时 `close()` 会话再抛出，成功后才 `adopt`；`DocumentSession.duplicate` 先等源文档 `idle()` |
 | 跟着文档走的缓存（磁性套索的边缘图、生成图像资源的定时器） | `DocumentSession.own(release)` 登记 | 会话 `close()` 时执行（会话自己的 `Disposer`）；数据组变量按会话对象放在 `WeakMap` 里 |
 | 批处理类命令的临时 Worker 文档（联系表、载入堆栈、数据组、LUT、图层复合、图像处理器） | `actions/tempDoc.ts` `TempDoc` | 只能由 `TempDoc.duplicate`（先等源 `idle()`）或 `TempDoc.openFile`（上传后立即释放上传）得到；`TempDoc.use` 在 `finally` 里 `close()`（幂等） |
 | 写文件的流 | `platform/fileAccess.ts` `writeFile` | 成功时 `close()`，任何错误先 `abort()` 再抛出；资产写盘走 `session/assets.ts` `saveAsset` / `writeAsset` |
@@ -309,7 +309,7 @@ Photoshop 的 Interface ▸ Color Theme 四档（photocraft 研究 01 §P2-2）�
 
 - **画布底色**：首选项里的 pasteboard 为 Default 时 `pasteboardOf` 取当前主题的底色（PS 同样），选了 Black / Dark Gray / Custom 等则不随主题变。
 - **标尺**：标尺是 `<canvas>`，颜色来自 `THEMES[].ruler`（`rulerColors`），主题变了按新颜色重画一次。两条刻度画布只在需要时重画（里程碑 364 起，光标位置是另一个 1 px 元素）：`ui/overlays/rulerRedraw.ts` 的 `rulerKeys` 把视口宽 / 高、缩放、平移、dpr、水平翻转和主题拼成每条标尺的键，`rulerStale` 在键变了**或画布元素换了**时为真，画完记下 `{ canvas, key }`。没有文档时 `Rulers` 不渲染画布，新文档会挂上两张新画布（HTML 默认 300 × 150、什么都没画）；里程碑 379 之前只比较键（外加“画布宽为 0”，而新画布宽是 300），关掉全部文档再新建同样大小的文档时视图键不变，两条标尺一直是空的，直到视图变化。切换文档标签不换画布，视图不同时键不同，相同时画布上已是同样的刻度。
-- **快捷键**：⇧F1 变暗、⇧F2 变亮（`actions/appearance.ts` `stepInterfaceTheme`），两端不循环。
+- **快捷键**：⇧F1 变暗、⇧F2 变亮（`actions/core/appearance.ts` `stepInterfaceTheme`），两端不循环。
 - **首选项**：Edit ▸ Preferences ▸ Interface 的四个色块点下立即换主题（不等 OK），Cancel 换回；画布底色和标尺在 OK 后才跟上，因为它们读的是 store 里的首选项。
 
 ### 11.2 界面字号
@@ -497,9 +497,9 @@ M392 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md)（第 7 节第 4–9 
 
 M397 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 10–13、15 步整理了三个枢纽：模态编辑、活动文档和菜单命令表。
 
-### 23.1 模态编辑（`actions/modal.ts`）
+### 23.1 模态编辑（`actions/core/modal.ts`）
 
-模态编辑是一段还没提交的草稿，它开着的时候 Enter 提交、Esc 取消，画布上的拖动和选项栏也都归它。每个模态编辑在 `actions/modal.ts` 里登记一次，登记项有四个部分：`active(s)` 判断草稿是否开着，`commit` 和 `cancel` 是提交和取消命令，`tool` 只有裁剪和透视裁剪有，`keys: false` 只有文字编辑、选区草稿和钢笔有。
+模态编辑是一段还没提交的草稿，它开着的时候 Enter 提交、Esc 取消，画布上的拖动和选项栏也都归它。每个模态编辑在 `actions/core/modal.ts` 里登记一次，登记项有四个部分：`active(s)` 判断草稿是否开着，`commit` 和 `cancel` 是提交和取消命令，`tool` 只有裁剪和透视裁剪有，`keys: false` 只有文字编辑、选区草稿和钢笔有。
 
 裁剪和透视裁剪的草稿是工具自带的框，只要选着裁剪工具就一直存在。因此它们只在选着自己的工具时接 Enter 和 Esc；撤销不结束它们，而是由 `afterHistory` 把框复位。文字编辑、选区草稿和钢笔的按键由各自的输入处理（文字框、多边形套索的退格、钢笔的两种工具），所以它们不接 Enter 和 Esc，但撤销和切换文档会结束它们。
 
@@ -528,13 +528,13 @@ M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换�
 
 `endAllModals` 按上表取消所有开着的、不属于工具的模态编辑，再清掉裁剪和透视裁剪的框。关闭当前文档（`discardDocument`）和切换活动文档（23.2）都先调用它。以前关闭文档只清 `transform`、`crop`、`textEdit`、`draft` 等七个字段，变形、操控变形、模糊画廊的草稿会留到下一个文档上。
 
-### 23.2 活动文档（`actions/activeDocument.ts`）
+### 23.2 活动文档（`actions/core/activeDocument.ts`）
 
 `setActiveDocument(id, patch?, options?)` 是改 `AppState.activeDoc` 的唯一入口。它在一次 `store.set` 里写入新的活动文档和调用方给的其他字段（例如新加入的文档列表）；如果活动文档真的变了，它先调用 `endAllModals`（23.1），这时 `store.doc` 还是旧文档，取消命令作用在草稿所属的文档上。
 
 | 调用方 | 场合 | 结束模态编辑 |
 |---|---|---|
-| `actions/view.ts` `adopt` | 新建、打开、复制、置入为新文档、编辑智能对象内容等加入一个文档 | 是 |
+| `actions/core/view.ts` `adopt` | 新建、打开、复制、置入为新文档、编辑智能对象内容等加入一个文档 | 是 |
 | `actions/documents.ts` `askSaveChanges` | 关闭有改动的文档前，把它切到前台再问是否存储 | 是 |
 | `actions/documents.ts` `discardDocument` | 关闭文档；关的是活动文档时切到最后一个文档 | 是 |
 | `actions/batch.ts` `runBatch` | 批处理已打开的文档时逐个切到前台 | 是 |
@@ -544,7 +544,7 @@ M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换�
 
 M397 之前只有点文档标签会先结束模态编辑，而且只结束一个（`endSession`）。其他入口直接改 `activeDoc`，草稿留在 store 里，被当成新文档的草稿显示和提交。现在切换文档前所有草稿都按 Esc 的方式取消，裁剪和透视裁剪的框清空；这和 Photoshop 一致，它在变换或模糊画廊开着时不允许切换文档。Worker 重启后的替换不算切换：文档还是同一个，图层 id 也不变，所以草稿保留，用户可以继续提交或取消。
 
-`actions/modal.ts` 在加载时用 `onDocumentSwitch(endAllModals)` 把结束函数交给 `activeDocument.ts`。之所以反过来登记，是因为 `adopt` 所在的 `view.ts` 被选区、裁剪等模态编辑的模块引用，直接引用 `modal.ts` 会成环。
+`actions/core/modal.ts` 在加载时用 `onDocumentSwitch(endAllModals)` 把结束函数交给 `activeDocument.ts`。之所以反过来登记，是因为 `adopt` 所在的 `view.ts` 被选区、裁剪等模态编辑的模块引用，直接引用 `modal.ts` 会成环。
 
 ### 23.3 命令表的缓存（`ui/app/menus.ts` `commands`，`ui/app/commandCache.ts`）
 
@@ -567,7 +567,7 @@ M397 之前只有点文档标签会先结束模态编辑，而且只结束一个
 
 `ui/` 里的文件只从 `actions/index.ts` 引入命令，`tools/check-layers.ts` 的例外表 `BARREL_BYPASS` 从 M397 起是空的。以前有 36 处直接引入具体模块（参考线、动作、恢复、导出、文字样式、工具预设等），现在这些函数和类型都由 `actions/index.ts` 转出；动作面板用的整组函数以命名空间 `macros` 转出。动作播放器 `actions/macros.ts` 反过来要调用几十个命令，它直接从各个模块引入这些命令而不经 `index.ts`，否则 `index.ts`、`batch.ts`、`macros.ts` 会互相引用成环。
 
-### 23.5 要栅格化的图层在对话框打开前就拒绝（`actions/pixelDialogs.ts`）
+### 23.5 要栅格化的图层在对话框打开前就拒绝（`actions/core/pixelDialogs.ts`）
 
 Match Color、Apply Image、Filter Gallery 和由 Worker 预览的滤镜对话框都改写当前图层的像素。文字图层、形状图层、填充图层没有可改的像素，Worker 收到这些命令时回 `INVALID_ARGUMENT … rasterize the type layer first`。以前对话框照常打开，预览发出后状态栏才显示这条原始错误。现在菜单项调用 `openPixelDialog(dialog)`，它先用 `guardLayer` 检查当前图层，不合格就给出与模糊画廊相同的拒绝提示（例如 “This type layer must be rasterized before using Match Color (Layer > Rasterize Type).”），对话框不打开。Photoshop 也是先拦下，再打开对话框。
 

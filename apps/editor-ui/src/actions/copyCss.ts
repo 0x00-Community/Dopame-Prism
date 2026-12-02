@@ -2,7 +2,7 @@ import { knownLayout, layoutText, parseFont, rememberLayout, render, type TextSp
 import { triangleOutline } from '../model/shapeOutline.ts'
 import { store } from '../state/store.ts'
 import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../model/types.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 import { notify } from '../state/notify.ts'
 import { rgbToHex } from '../model/color.ts'
 

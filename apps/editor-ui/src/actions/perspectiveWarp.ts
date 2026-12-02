@@ -1,8 +1,8 @@
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
 import { rectQuad8, warped, warpField, type Quad8, type WarpPlane } from '../model/geometry/perspectiveWarp.ts'
-import { guardLayer } from './guard.ts'
-import { guarded, viewport } from './internal.ts'
+import { guardLayer } from './core/guard.ts'
+import { guarded, viewport } from './core/internal.ts'
 import { notify } from '../state/notify.ts'
 
 const SNAP = 12

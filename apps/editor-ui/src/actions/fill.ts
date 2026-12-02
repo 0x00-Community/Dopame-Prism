@@ -2,7 +2,7 @@ import { intersect } from '../model/rect.ts'
 import { store } from '../state/store.ts'
 import { recordStep } from '../state/presets/macroStore.ts'
 import { op } from '../model/ops.ts'
-import { lockBlocks, guarded, channelArg } from './internal.ts'
+import { lockBlocks, guarded, channelArg } from './core/internal.ts'
 import { notify } from '../state/notify.ts'
 
 export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern' | 'content', opacity: number, patternId?: string): void {

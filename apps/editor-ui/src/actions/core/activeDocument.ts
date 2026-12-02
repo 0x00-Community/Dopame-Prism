@@ -1,4 +1,4 @@
-import { store, type AppState } from '../state/store.ts'
+import { store, type AppState } from '../../state/store.ts'
 
 let endModals: () => void = () => undefined
 

@@ -5,7 +5,7 @@ import { store } from '../state/store.ts'
 import { recordStep } from '../state/presets/macroStore.ts'
 import { op, type EditOp } from '../model/ops.ts'
 import type { Adjustment, BlendIfWire, BlendMode, LayerNode, LayerStyleSpec, LockName, Rect } from '../model/types.ts'
-import { viewport, lockBlocks, guarded, layerIndex, topLevel } from './internal.ts'
+import { viewport, lockBlocks, guarded, layerIndex, topLevel } from './core/internal.ts'
 import { notify } from '../state/notify.ts'
 import { stylePixels } from './stylePixels.ts'
 

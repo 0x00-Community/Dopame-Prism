@@ -3,8 +3,8 @@ import { call } from '../platform/rpc.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { displayFactory } from '../session/displayFactory.ts'
-import { guarded } from './internal.ts'
-import { adoptWhenReady } from './view.ts'
+import { guarded } from './core/internal.ts'
+import { adoptWhenReady } from './core/view.ts'
 import { notify } from '../state/notify.ts'
 
 export interface FoundPhoto {

@@ -4,8 +4,8 @@ import { store } from '../state/store.ts'
 import { recordStep } from '../state/presets/macroStore.ts'
 import { op } from '../model/ops.ts'
 import type { Adjustment } from '../model/types.ts'
-import { viewport, commitLocal, guarded, channelArg } from './internal.ts'
-import { guardLayer } from './guard.ts'
+import { viewport, commitLocal, guarded, channelArg } from './core/internal.ts'
+import { guardLayer } from './core/guard.ts'
 
 export function previewAdjust(adj: Adjustment | null): void {
   const doc = store.doc

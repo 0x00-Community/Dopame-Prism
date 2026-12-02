@@ -1,6 +1,6 @@
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 
 export function setSmartFilter(layerId: string, index: number, enabled: boolean): void {
   const doc = store.doc

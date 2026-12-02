@@ -1,7 +1,7 @@
 import { op } from '../model/ops.ts'
 import { store } from '../state/store.ts'
 import type { LayerNode } from '../model/types.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 
 function empty(n: LayerNode): boolean {
   const c = n.content_bounds ?? n.bounds

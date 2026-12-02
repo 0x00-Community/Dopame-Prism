@@ -1,6 +1,6 @@
 import { op, type OpArgs } from '../model/ops.ts'
 import { store } from '../state/store.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 import { panoramaSeamOps } from './photomerge.ts'
 import { notify } from '../state/notify.ts'
 

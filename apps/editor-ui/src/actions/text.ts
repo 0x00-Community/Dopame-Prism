@@ -4,7 +4,7 @@ import type { TextWarp } from '../model/geometry/warpStyles.ts'
 
 import { isTypeMaskTool, isTypeTool, store, type ToolId } from '../state/store.ts'
 import { op, type EditOp } from '../model/ops.ts'
-import { viewport, guarded } from './internal.ts'
+import { viewport, guarded } from './core/internal.ts'
 import { call } from '../platform/rpc.ts'
 import type { Subpath } from '../model/types.ts'
 import { notify } from '../state/notify.ts'

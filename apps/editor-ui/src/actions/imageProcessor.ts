@@ -1,7 +1,7 @@
 import { op } from '../model/ops.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { pickFolder, pickImages } from '../platform/fileAccess.ts'
 import { safeStem, uniqueNamer } from '../formats/fileNames.ts'

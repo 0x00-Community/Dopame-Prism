@@ -1,7 +1,7 @@
 import { invert3, apply3, type Homography } from '../model/geometry/projective.ts'
 import { op } from '../model/ops.ts'
 import { store } from '../state/store.ts'
-import { guarded } from './internal.ts'
+import { guarded } from './core/internal.ts'
 import { pickFile, pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 import { notify } from '../state/notify.ts'
 

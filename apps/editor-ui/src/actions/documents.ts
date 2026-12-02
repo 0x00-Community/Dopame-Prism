@@ -1,11 +1,11 @@
 import { displayFactory } from '../session/displayFactory.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
-import { guarded } from './internal.ts'
-import { setActiveDocument } from './activeDocument.ts'
+import { guarded } from './core/internal.ts'
+import { setActiveDocument } from './core/activeDocument.ts'
 import { op, type OpArgs } from '../model/ops.ts'
 import { savePsd } from './files.ts'
-import { adopt, adoptWhenReady } from './view.ts'
+import { adopt, adoptWhenReady } from './core/view.ts'
 import { notify } from '../state/notify.ts'
 
 let untitled = 0
