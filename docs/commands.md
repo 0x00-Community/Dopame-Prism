@@ -224,7 +224,7 @@
 | History ▸ Create new snapshot（相机按钮）；点快照 | 快照：保存当前状态，之后随时点回去 | 快照列在打开时状态的下面，名称 Snapshot N；点快照把整个文档换成那时的状态，作为一步可撤销的历史（PS 直接跳过去，不加步骤）。快照不写入日志，页面重载 / 恢复后没有了，同 PS 关闭文档后的行为；不能作为历史画笔的源 | `ui/panels/history.tsx`；`DocumentSession.takeSnapshot` |
 | Window ▸ Layer Comps | 图层复合：记录各图层的可见性、位置、外观（不透明度、混合模式、图层样式），一键切换版本 | 面板列出 Last Document State 和各复合；底栏 上一个 / 下一个、更新、新建、删除。新建时记录全部图层的可见性、不透明度、混合模式、样式和边界左上角；应用时只对变化的图层发 `layer.visibility.set` / `opacity` / `blend` / `style` / `translate`，一步 “Apply Layer Comp”。复合存于文档（`document.comps.set`），随日志恢复；不写进 PSD；没有改名、注释、选择要记录的属性 | `ui/panels/layerComps.tsx`；`actions/layers/comps.ts` |
 | Window ▸ Actions | 动作面板（History 的第二个标签）：组 → 动作 → 步骤，勾选列开关步骤，展开的步骤列出参数；底栏 Stop、Record、Play、New Set、New Action、Delete | 同 Photoshop 的布局；播放时把选中行（正在播放的步骤）滚动到可见 | `ui/panels/actions.tsx` |
-| Actions ▸ 勾选列 | 开关一个步骤；对动作或组是其全部步骤 | 同 | `actions/macros.ts` `toggleEnabled` |
+| Actions ▸ 勾选列 | 开关一个步骤；对动作或组是其全部步骤 | 同 | `actions/automate/macros.ts` `toggleEnabled` |
 | Actions ▸ New Action… | 命名后立即开始录制 | 加到选中的组（没有组时新建一个），立即开始录制 | `newMacro`；`NewActionDialog` |
 | Actions ▸ Play | 播放选中的动作，或从选中步骤播到动作末尾 | 用同样的命令函数逐条执行（关闭录制：`setReplaying`），每步等它的提交生效（先让一个宏任务过去，因为命令可能同步或在微任务里排队提交，再等 `DocumentSession.idle()`）；某一步没让文档变化就停下并提示“不可用”，和 Photoshop 一样 | `play` |
 | Actions 默认组 | Photoshop 自带 Default Actions | 两个只用本编辑器能录制的命令组成的动作（`defaultSets`） | `state/presets/macroStore.ts` |

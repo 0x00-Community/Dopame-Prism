@@ -128,7 +128,7 @@
 - `StrokeStyle`：`finger` 涂抹的 Finger Painting 从 `color` 开始；`cloneId` 仿制 / 历史记录画笔取源像素的显示图层（默认是图层自己）；`toneRange` Dodge / Burn 的 0 阴影、1 中间调、2 高光；`cloneOffset` 绘制点 (x, y) 复制图层在 (x − dx, y − dy) 处的像素；`angle` / `roundness` 笔尖；`lockAlpha` 透明像素被锁，画笔保留每个像素的 alpha（protocol §5.14）。
 - `Adjustment.points`：曲线的控制点（`lut` 由它算出）。
 - `FilterPreview`：各滤镜的参数（protocol §5.11）。`hsMode` HSB/HSL 写入 R、G、B 的顺序；`variance` / `strength` Fibers（1..64）；`kernel` / `scale` / `offset` Custom 的 5×5 核（行优先）；`tileCount` / `maxOffset` Tiles 的块数（沿短边）与最大偏移（%）；`edge` Trace Contour 描哪一侧（`threshold` 是色阶）；`offsetX` / `offsetY` / `undefinedAreas` Offset；`windMethod` / `windFrom` Wind（8 px）或 Blast（24 px），从左或右；`amplitude` / `waveType` Wave，`ridges` / `zigStyle` ZigZag（`amount` 是它的 Amount）；`cell` Mosaic 的格子尺寸；`foreground` / `background` Clouds 在背景（0）和前景（1）之间；`mode` Polar Coordinates 的方向，`wavelength` Ripple 的波长（Size）；`height` Emboss；`distribution` / `monochromatic` Add Noise；`angle` / `distance` Motion Blur。`box` / `canvas` 由页面为预览填写：效果作用的框和画布尺寸（录制动作时去掉，播放时重算）。
-- `MacroCommand`：动作里录下的一条命令及其设置，播放时调用同一个命令（`actions/macros.ts`）。代码里叫 “Macro”，以免和 `actions/index.ts` 重名。`MacroSelection`：动作面板选中的组、组里的动作，或动作里的一步。
+- `MacroCommand`：动作里录下的一条命令及其设置，播放时调用同一个命令（`actions/automate/macros.ts`）。代码里叫 “Macro”，以免和 `actions/index.ts` 重名。`MacroSelection`：动作面板选中的组、组里的动作，或动作里的一步。
 - `Guides`：水平参考线在文档 y，竖直参考线在文档 x；每个打开的文档一份，只在页面里（v1 不存盘、不恢复）。
 
 ## 6. 辅助模块
@@ -537,7 +537,7 @@ M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换�
 | `actions/core/view.ts` `adopt` | 新建、打开、复制、置入为新文档、编辑智能对象内容等加入一个文档 | 是 |
 | `actions/document/documents.ts` `askSaveChanges` | 关闭有改动的文档前，把它切到前台再问是否存储 | 是 |
 | `actions/document/documents.ts` `discardDocument` | 关闭文档；关的是活动文档时切到最后一个文档 | 是 |
-| `actions/batch.ts` `runBatch` | 批处理已打开的文档时逐个切到前台 | 是 |
+| `actions/automate/batch.ts` `runBatch` | 批处理已打开的文档时逐个切到前台 | 是 |
 | `actions/document/recovery.ts` `recoverJournals` | 从日志恢复文档 | 是 |
 | `actions/document/recovery.ts` `recoverOpenDocuments` | Worker 重启后用恢复出的会话替换同一个文档 | 否（`keepModals`） |
 | `ui/viewport/docTabs.tsx` | 点文档标签 | 是 |
@@ -565,7 +565,7 @@ M397 之前只有点文档标签会先结束模态编辑，而且只结束一个
 
 ### 23.4 界面只经 `actions/index.ts` 调命令
 
-`ui/` 里的文件只从 `actions/index.ts` 引入命令，`tools/check-layers.ts` 的例外表 `BARREL_BYPASS` 从 M397 起是空的。以前有 36 处直接引入具体模块（参考线、动作、恢复、导出、文字样式、工具预设等），现在这些函数和类型都由 `actions/index.ts` 转出；动作面板用的整组函数以命名空间 `macros` 转出。动作播放器 `actions/macros.ts` 反过来要调用几十个命令，它直接从各个模块引入这些命令而不经 `index.ts`，否则 `index.ts`、`batch.ts`、`macros.ts` 会互相引用成环。
+`ui/` 里的文件只从 `actions/index.ts` 引入命令，`tools/check-layers.ts` 的例外表 `BARREL_BYPASS` 从 M397 起是空的。以前有 36 处直接引入具体模块（参考线、动作、恢复、导出、文字样式、工具预设等），现在这些函数和类型都由 `actions/index.ts` 转出；动作面板用的整组函数以命名空间 `macros` 转出。动作播放器 `actions/automate/macros.ts` 反过来要调用几十个命令，它直接从各个模块引入这些命令而不经 `index.ts`，否则 `index.ts`、`batch.ts`、`macros.ts` 会互相引用成环。
 
 ### 23.5 要栅格化的图层在对话框打开前就拒绝（`actions/core/pixelDialogs.ts`）
 

@@ -1,8 +1,8 @@
-import { op, type OpArgs } from '../model/ops.ts'
-import { store } from '../state/store.ts'
-import { guarded } from './core/internal.ts'
+import { op, type OpArgs } from '../../model/ops.ts'
+import { store } from '../../state/store.ts'
+import { guarded } from '../core/internal.ts'
 import { panoramaSeamOps } from './photomerge.ts'
-import { notify } from '../state/notify.ts'
+import { notify } from '../../state/notify.ts'
 
 export function autoAlignLayers(ids: readonly string[], mode: 'reposition' | 'sequence'): void {
   const d = store.doc

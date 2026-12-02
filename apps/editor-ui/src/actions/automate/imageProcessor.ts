@@ -1,11 +1,11 @@
-import { op } from '../model/ops.ts'
-import type { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import { guarded } from './core/internal.ts'
-import { TempDoc } from './tempDoc.ts'
-import { pickFolder, pickImages } from '../platform/fileAccess.ts'
-import { safeStem, uniqueNamer } from '../formats/fileNames.ts'
-import { notify } from '../state/notify.ts'
+import { op } from '../../model/ops.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import { guarded } from '../core/internal.ts'
+import { TempDoc } from '../tempDoc.ts'
+import { pickFolder, pickImages } from '../../platform/fileAccess.ts'
+import { safeStem, uniqueNamer } from '../../formats/fileNames.ts'
+import { notify } from '../../state/notify.ts'
 
 export function fitSize(w: number, h: number, maxW: number, maxH: number, enlarge: boolean): { width: number; height: number } {
   let k = Math.min(maxW / w, maxH / h)
