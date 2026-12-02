@@ -4,6 +4,7 @@
 #include "editor/document/args/filter_args.hpp"
 #include "editor/document/smart_filter.hpp"
 #include "editor/operators/composite/overflow.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter/filter.hpp"
 #include "editor/operators/geometry/transform.hpp"
 #include "editor/operators/selection/layer_mask.hpp"

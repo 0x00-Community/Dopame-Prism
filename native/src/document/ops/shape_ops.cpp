@@ -3,6 +3,7 @@
 #include "editor/document/args/fill_layer_args.hpp"
 #include "editor/document/args/shape_args.hpp"
 #include "editor/document/layer_tree.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/style/fill_layer.hpp"
 #include "editor/operators/style/shape.hpp"

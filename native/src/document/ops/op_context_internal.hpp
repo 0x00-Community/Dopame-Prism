@@ -2,11 +2,7 @@
 
 #include "editor/document/document.hpp"
 #include "editor/document/kernel/transaction.hpp"
-#include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/geometry/resize.hpp"
-#include "editor/operators/geometry/rotate.hpp"
-#include "editor/operators/selection/selection.hpp"
-#include "editor/operators/style/smart_object.hpp"
+#include "editor/model/transform.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -22,7 +18,11 @@ namespace editor {
 class Mask;
 class TextEngine;
 class ThreadPool;
+struct CompositeLayer;
 struct LayerMask;
+struct SelectionShape;
+enum class Resample;
+enum class Rotation : std::uint8_t;
 
 namespace ops {
 
