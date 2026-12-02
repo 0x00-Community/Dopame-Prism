@@ -783,18 +783,14 @@ TEST(filter_lens_correction_vignette_and_distortion) {
     grey[i] = 255;
   }
   Raster r = raster_of(w, h, grey);
-  FilterParams v;
-  v.kind = FilterKind::LensCorrection;
-  v.lens = {0.0, 0.0, 0.0, -100.0, 0.0, 100.0};
+  FilterParams v(FilterKind::LensCorrection, LensCorrectionParams{0.0, 0.0, 0.0, -100.0, 0.0, 100.0, 0.0});
   apply_filter(r, v, fpool());
   const Bytes vig = pixels_of(r);
   auto at = [&](const Bytes &px, int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * w + x) * 4 + c]; };
   CHECK(std::abs(at(vig, 40, 30, 0) - 160) <= 2);
   CHECK(at(vig, 1, 1, 0) < 40);
   Raster d = raster_of(w, h, grey);
-  FilterParams dist;
-  dist.kind = FilterKind::LensCorrection;
-  dist.lens = {100.0, 0.0, 0.0, 0.0, 50.0, 100.0};
+  FilterParams dist(FilterKind::LensCorrection, LensCorrectionParams{100.0, 0.0, 0.0, 0.0, 50.0, 100.0, 0.0});
   apply_filter(d, dist, fpool());
   const Bytes out = pixels_of(d);
   CHECK_EQ(at(out, 40, 30, 3), 255);

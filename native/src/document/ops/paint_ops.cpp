@@ -1110,6 +1110,7 @@ void load_displace_map(OpContext &c, FilterParams &p, const Json &args) {
   if (p.kind != FilterKind::Displace) {
     return;
   }
+  DisplaceParams &d = p.as<DisplaceParams>();
   const std::string id = get_string(args, "map_id");
   const int at = find_layer(c.state, id);
   if (at < 0) {
@@ -1141,15 +1142,15 @@ void load_displace_map(OpContext &c, FilterParams &p, const Json &args) {
   if (x1 < 0) {
     fail(StatusCode::InvalidArgument, "the displacement map layer is empty");
   }
-  p.map_w = x1 - x0 + 1;
-  p.map_h = y1 - y0 + 1;
-  auto crop = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(p.map_w) * p.map_h * 4);
-  for (int y = 0; y < p.map_h; ++y) {
-    std::memcpy(crop->data() + static_cast<std::size_t>(y) * p.map_w * 4,
+  d.map_w = x1 - x0 + 1;
+  d.map_h = y1 - y0 + 1;
+  auto crop = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(d.map_w) * d.map_h * 4);
+  for (int y = 0; y < d.map_h; ++y) {
+    std::memcpy(crop->data() + static_cast<std::size_t>(y) * d.map_w * 4,
                 px.data() + static_cast<std::size_t>(y + y0) * stride + static_cast<std::size_t>(x0) * 4,
-                static_cast<std::size_t>(p.map_w) * 4);
+                static_cast<std::size_t>(d.map_w) * 4);
   }
-  p.displace_map = std::move(crop);
+  d.map = std::move(crop);
 }
 
 void op_filter_apply(OpContext &c, const Json &op, const Json &args) {

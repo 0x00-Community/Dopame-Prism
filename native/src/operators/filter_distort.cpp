@@ -19,6 +19,7 @@ using namespace filter_internal;
 namespace filter_internal {
 
 IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const OffsetParams &offset = params.as<OffsetParams>();
   const IRect canvas = raster.canvas();
   IRect region = canvas;
   if (selection) {
@@ -28,9 +29,9 @@ IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool,
     return {};
   }
   const Raster source = raster;
-  const int dx = params.distance;
-  const int dy = params.threshold;
-  const int mode = static_cast<int>(params.angle);
+  const int dx = offset.horizontal;
+  const int dy = offset.vertical;
+  const int mode = offset.undefined;
   auto wrap = [](int v, int n) { return ((v % n) + n) % n; };
   return run_pixel_filter(raster, source, region, pool, selection,
                           [&](int x, int y, const std::uint8_t *, float *filtered) {
@@ -55,6 +56,7 @@ IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool,
 }
 
 IRect apply_lens_correction(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const LensCorrectionParams &lens = params.as<LensCorrectionParams>();
   const IRect canvas = raster.canvas();
   IRect region = canvas;
   if (selection) {
@@ -67,13 +69,13 @@ IRect apply_lens_correction(Raster &raster, const FilterParams &params, ThreadPo
   const float cx = static_cast<float>(canvas.w) * 0.5f;
   const float cy = static_cast<float>(canvas.h) * 0.5f;
   const float norm = std::hypot(cx, cy);
-  const float k = static_cast<float>(params.lens[0] / 100.0) * 0.3f;
-  const float scales[3] = {1.0f + static_cast<float>(params.lens[1] / 100.0) * 0.01f, 1.0f,
-                           1.0f + static_cast<float>(params.lens[2] / 100.0) * 0.01f};
-  const float vignette = static_cast<float>(params.lens[3] / 100.0);
-  const float mid = static_cast<float>(params.lens[4] / 100.0);
-  const float zoom = static_cast<float>(params.lens[5] / 100.0);
-  const float a = static_cast<float>(params.angle) * 3.14159265358979323846f / 180.0f;
+  const float k = static_cast<float>(lens.distortion / 100.0) * 0.3f;
+  const float scales[3] = {1.0f + static_cast<float>(lens.red_cyan / 100.0) * 0.01f, 1.0f,
+                           1.0f + static_cast<float>(lens.blue_yellow / 100.0) * 0.01f};
+  const float vignette = static_cast<float>(lens.vignette / 100.0);
+  const float mid = static_cast<float>(lens.midpoint / 100.0);
+  const float zoom = static_cast<float>(lens.scale / 100.0);
+  const float a = static_cast<float>(lens.angle) * 3.14159265358979323846f / 180.0f;
   const float ca = std::cos(a);
   const float sa = std::sin(a);
   auto texel = [&](int x, int y, float *out) {
@@ -205,8 +207,9 @@ IRect apply_radial_blur(Raster &raster, const FilterParams &params, ThreadPool &
 }
 
 IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const DistortParams &distort = params.as<DistortParams>();
   const IRect canvas = raster.canvas();
-  IRect region = intersect(params.box, canvas);
+  IRect region = intersect(distort.box, canvas);
   if (selection) {
     region = intersect(region, selection->bounds());
   }
@@ -221,7 +224,8 @@ IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool
                           [&](int x, int y, const std::uint8_t *, float *filtered) {
                             float sx;
                             float sy;
-                            distort_source(params, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, sx, sy);
+                            distort_source(params.kind, distort, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, sx,
+                                           sy);
                             float acc[4];
                             bilinear_premul(texel, sx - 0.5f, sy - 0.5f, acc);
                             if (acc[3] > 0.0f) {
@@ -237,8 +241,8 @@ IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool
 
 }
 
-void distort_source(const FilterParams &params, float px, float py, float &sx, float &sy) {
-  const IRect &b = params.box;
+void distort_source(FilterKind kind, const DistortParams &distort, float px, float py, float &sx, float &sy) {
+  const IRect &b = distort.box;
   const float hw = static_cast<float>(b.w) * 0.5f;
   const float hh = static_cast<float>(b.h) * 0.5f;
   const float cx = static_cast<float>(b.x) + hw;
@@ -248,10 +252,10 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   const float d = std::sqrt(u * u + v * v);
   sx = px;
   sy = py;
-  switch (params.kind) {
+  switch (kind) {
   case FilterKind::Twirl: {
     if (d < 1.0f) {
-      const float t = static_cast<float>(params.angle) * kPiF / 180.0f * (1.0f - d) * (1.0f - d);
+      const float t = static_cast<float>(distort.angle) * kPiF / 180.0f * (1.0f - d) * (1.0f - d);
       const float su = u * std::cos(t) - v * std::sin(t);
       const float sv = u * std::sin(t) + v * std::cos(t);
       sx = cx + su * hw;
@@ -261,7 +265,7 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   }
   case FilterKind::Pinch: {
     if (d < 1.0f && d > 0.0f) {
-      const float f = std::pow(std::sin(kPiF * 0.5f * d), -static_cast<float>(params.amount));
+      const float f = std::pow(std::sin(kPiF * 0.5f * d), -static_cast<float>(distort.amount));
       sx = cx + u * f * hw;
       sy = cy + v * f * hh;
     }
@@ -269,7 +273,7 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   }
   case FilterKind::Spherize: {
     if (d < 1.0f && d > 0.0f) {
-      const float a = static_cast<float>(params.amount);
+      const float a = static_cast<float>(distort.amount);
       const float e = a >= 0.0f ? 1.0f + a : 1.0f / (1.0f - a);
       const float f = std::pow(d, e) / d;
       sx = cx + u * f * hw;
@@ -278,7 +282,7 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
     break;
   }
   case FilterKind::Polar: {
-    if (params.distance == 0) {
+    if (distort.polar_mode == 0) {
       float t = std::atan2(u, -v) / (2.0f * kPiF);
       t = t < 0.0f ? t + 1.0f : t;
       sx = static_cast<float>(b.x) + t * static_cast<float>(b.w);
@@ -293,16 +297,16 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
     break;
   }
   case FilterKind::Ripple: {
-    const float lambda = static_cast<float>(std::max(1, params.distance));
-    const float amp = static_cast<float>(params.amount) * lambda * 0.25f;
+    const float lambda = static_cast<float>(std::max(1, distort.wavelength));
+    const float amp = static_cast<float>(distort.amount) * lambda * 0.25f;
     sx = px + amp * std::sin(2.0f * kPiF * py / lambda);
     sy = py + amp * std::sin(2.0f * kPiF * px / lambda);
     break;
   }
   case FilterKind::Wave: {
-    const float lambda = static_cast<float>(std::max(1, params.distance));
-    const float amp = static_cast<float>(params.amount);
-    const int type = static_cast<int>(params.angle);
+    const float lambda = static_cast<float>(std::max(1, distort.wavelength));
+    const float amp = static_cast<float>(distort.amplitude);
+    const int type = distort.wave_type;
     auto wave = [&](float t) {
       if (type == 1) {
         const float f = t + 0.25f - std::floor(t + 0.25f);
@@ -317,9 +321,9 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   }
   case FilterKind::ZigZag: {
     if (d < 1.0f && d > 0.0f) {
-      const float a = static_cast<float>(params.amount);
-      const float w = std::sin(2.0f * kPiF * static_cast<float>(params.distance) * d) * (1.0f - d);
-      const int style = static_cast<int>(params.angle);
+      const float a = static_cast<float>(distort.amount);
+      const float w = std::sin(2.0f * kPiF * static_cast<float>(distort.ridges) * d) * (1.0f - d);
+      const int style = distort.zigzag_style;
       float su = u;
       float sv = v;
       if (style != 0) {

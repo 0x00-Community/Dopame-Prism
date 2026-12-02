@@ -33,14 +33,15 @@ int wrap_index(int v, int n) {
   return m < 0 ? m + n : m;
 }
 
-IRect displace(Raster &raster, const FilterParams &p, ThreadPool &pool, const Mask *selection) {
+IRect displace(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const DisplaceParams &p = params.as<DisplaceParams>();
   const IRect region = filter_region(raster, selection);
-  if (region.empty() || !p.displace_map || p.map_w <= 0 || p.map_h <= 0) {
+  if (region.empty() || !p.map || p.map_w <= 0 || p.map_h <= 0) {
     return {};
   }
   const Raster source = raster;
   const IRect canvas = raster.canvas();
-  const std::vector<std::uint8_t> &map = *p.displace_map;
+  const std::vector<std::uint8_t> &map = *p.map;
   const int mw = p.map_w;
   const int mh = p.map_h;
   auto map_value = [&](int x, int y, int c) {
@@ -56,8 +57,8 @@ IRect displace(Raster &raster, const FilterParams &p, ThreadPool &pool, const Ma
     premul_texel(s, out);
   };
   return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *, float *filtered) {
-    const float dx = (map_value(x, y, 0) - 128.0f) * static_cast<float>(p.displace[0]) / 100.0f;
-    const float dy = (map_value(x, y, 1) - 128.0f) * static_cast<float>(p.displace[1]) / 100.0f;
+    const float dx = (map_value(x, y, 0) - 128.0f) * static_cast<float>(p.horizontal) / 100.0f;
+    const float dy = (map_value(x, y, 1) - 128.0f) * static_cast<float>(p.vertical) / 100.0f;
     const float fx = static_cast<float>(x) + dx;
     const float fy = static_cast<float>(y) + dy;
     float acc[4];

@@ -1837,7 +1837,7 @@ std::vector<FilterCase> filter_cases() {
                    p.amount = 1.0;
                  })});
   out.push_back({"find_edges", make(FilterKind::FindEdges, none)});
-  out.push_back({"twirl 90deg", make(FilterKind::Twirl, [](FilterParams &p) { p.angle = 90.0; })});
+  out.push_back({"twirl 90deg", FilterParams(FilterKind::Twirl, DistortParams{IRect{}, 90.0})});
   out.push_back({"clouds", make(FilterKind::Clouds, [](FilterParams &p) { p.seed = 1; })});
   out.push_back({"radial_blur spin 10 good",
                  FilterParams(FilterKind::RadialBlur, RadialBlurParams{10.0, false, 1, 0.5, 0.5})});
@@ -1875,11 +1875,7 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"sharpen", make(FilterKind::Sharpen, none)});
   out.push_back({"median r3", FilterParams(FilterKind::Median, MedianParams{3.0, 0})});
   out.push_back({"diffuse", make(FilterKind::Diffuse, none)});
-  out.push_back({"offset wrap", make(FilterKind::Offset, [](FilterParams &p) {
-                   p.distance = 100;
-                   p.threshold = 50;
-                   p.angle = 2.0;
-                 })});
+  out.push_back({"offset wrap", FilterParams(FilterKind::Offset, OffsetParams{100, 50, 2})});
   out.push_back({"trace_contour 128", make(FilterKind::TraceContour, [](FilterParams &p) { p.threshold = 128; })});
   out.push_back({"tiles", make(FilterKind::Tiles, [](FilterParams &p) {
                    p.distance = 100;
@@ -2064,7 +2060,7 @@ int filter_bench(Bench &b, int iterations) {
   std::vector<FilterCase> cases = filter_cases();
   for (FilterCase &c : cases) {
     if (c.params.kind == FilterKind::Twirl) {
-      c.params.box = {0, 0, w, h};
+      c.params.as<DistortParams>().box = {0, 0, w, h};
     }
   }
   for (const FilterCase &c : cases) {

@@ -80,15 +80,12 @@ TEST(filter_shear_follows_the_curve_and_wraps) {
   CHECK(std::abs(shear_offset({{0.0, 0.25}, {1.0, 0.25}}, 0.3) - 0.25) < 1e-12);
   CHECK(std::abs(shear_offset({{0.0, 0.0}, {0.5, 0.1}, {1.0, 0.0}}, 0.5) - 0.1) < 1e-12);
   Raster r = rows_raster(8, 4);
-  FilterParams p;
-  p.kind = FilterKind::Shear;
-  p.curve = {{0.0, 0.25}, {1.0, 0.25}};
-  p.wrap = true;
+  FilterParams p(FilterKind::Shear, ShearParams{{{0.0, 0.25}, {1.0, 0.25}}, true});
   apply_filter(r, p, vpool());
   CHECK_EQ(static_cast<int>(at(r, 2, 1)[1]), 0);
   CHECK_EQ(static_cast<int>(at(r, 0, 1)[1]), 60);
   Raster e = rows_raster(8, 4);
-  p.wrap = false;
+  p.as<ShearParams>().wrap = false;
   apply_filter(e, p, vpool());
   CHECK_EQ(static_cast<int>(at(e, 0, 1)[1]), 0);
 }

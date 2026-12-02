@@ -155,15 +155,16 @@ IRect apply_video(Raster &raster, const FilterParams &params, ThreadPool &pool, 
   const IRect canvas = raster.canvas();
   const int w = canvas.w;
   const double top = std::max(1, canvas.h - 1);
+  const ShearParams &shear = params.as<ShearParams>();
   std::vector<float> shift(static_cast<std::size_t>(canvas.h));
   for (int y = 0; y < canvas.h; ++y) {
-    shift[static_cast<std::size_t>(y)] = static_cast<float>(shear_offset(params.curve, y / top) * w);
+    shift[static_cast<std::size_t>(y)] = static_cast<float>(shear_offset(shear.curve, y / top) * w);
   }
   auto column = [&](int x) {
     if (x >= 0 && x < w) {
       return x;
     }
-    return params.wrap ? ((x % w) + w) % w : std::clamp(x, 0, w - 1);
+    return shear.wrap ? ((x % w) + w) % w : std::clamp(x, 0, w - 1);
   };
   return run_pixel_filter(raster, source, region, pool, selection,
                           [&](int x, int y, const std::uint8_t *, float *filtered) {

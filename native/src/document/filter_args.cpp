@@ -215,6 +215,95 @@ void parse_reduce_noise(FilterParams &p, const Json &args, const ParseScope &) {
   r.sharpen = static_cast<int>(get_int_in(args, "sharpen", 0, 100));
 }
 
+void parse_distort(FilterParams &p, const Json &args, const ParseScope &scope) {
+  DistortParams &d = p.args.emplace<DistortParams>();
+  d.box = scope.selection ? intersect(scope.selection->bounds(), scope.canvas) : scope.canvas;
+  if (p.kind == FilterKind::Twirl) {
+    d.angle = get_number_in(args, "angle", -999.0, 999.0);
+  } else if (p.kind == FilterKind::Polar) {
+    static const NameEntry<int> kModes[] = {{"rect_to_polar", 0}, {"polar_to_rect", 1}};
+    d.polar_mode = get_enum_or(args, "mode", kModes, 0);
+  } else if (p.kind == FilterKind::Wave) {
+    d.wavelength = static_cast<int>(get_int_in(args, "wavelength", 1, 999));
+    d.amplitude = static_cast<double>(get_int_in(args, "amplitude", 0, 999));
+    static const NameEntry<int> kTypes[] = {{"sine", 0}, {"triangle", 1}, {"square", 2}};
+    d.wave_type = get_enum_or(args, "type", kTypes, 0);
+  } else if (p.kind == FilterKind::ZigZag) {
+    d.amount = get_number_in(args, "amount", -1.0, 1.0);
+    d.ridges = static_cast<int>(get_int_in(args, "ridges", 0, 20));
+    static const NameEntry<int> kStyles[] = {{"around_center", 0}, {"out_from_center", 1}, {"pond_ripples", 2}};
+    d.zigzag_style = get_enum_or(args, "style", kStyles, 2);
+  } else if (p.kind == FilterKind::Ripple) {
+    d.amount = get_number_in(args, "amount", -2.0, 2.0);
+    d.wavelength = static_cast<int>(get_int_in(args, "wavelength", 2, 1000));
+  } else {
+    d.amount = get_number_in(args, "amount", -1.0, 1.0);
+  }
+}
+
+void parse_shear(FilterParams &p, const Json &args, const ParseScope &) {
+  ShearParams &s = p.args.emplace<ShearParams>();
+  const Json &points = require_field(args, "points");
+  if (!points.is_array() || points.size() < 2 || points.size() > 32) {
+    fail(StatusCode::InvalidArgument, "points must be 2 to 32 [y, offset] pairs");
+  }
+  for (const Json &pt : points) {
+    if (!pt.is_array() || pt.size() != 2 || !pt[0].is_number() || !pt[1].is_number()) {
+      fail(StatusCode::InvalidArgument, "points must be [y, offset] number pairs");
+    }
+    const double y = pt[0].get<double>();
+    const double dx = pt[1].get<double>();
+    if (!(y >= 0.0 && y <= 1.0) || !(dx >= -0.5 && dx <= 0.5)) {
+      fail(StatusCode::InvalidArgument, "point y must be in [0, 1] and offset in [-0.5, 0.5]");
+    }
+    s.curve.push_back({y, dx});
+  }
+  std::sort(s.curve.begin(), s.curve.end(), [](const auto &a, const auto &b) { return a[0] < b[0]; });
+  const std::string undefined = get_string_or(args, "undefined", "wrap");
+  if (undefined != "wrap" && undefined != "repeat") {
+    fail(StatusCode::InvalidArgument, "undefined must be wrap or repeat");
+  }
+  s.wrap = undefined == "wrap";
+}
+
+void parse_displace(FilterParams &p, const Json &args, const ParseScope &) {
+  DisplaceParams &d = p.args.emplace<DisplaceParams>();
+  d.horizontal = get_number_in(args, "horizontal", -999, 999);
+  d.vertical = get_number_in(args, "vertical", -999, 999);
+  const std::string map = get_string_or(args, "map", "stretch");
+  const std::string undefined = get_string_or(args, "undefined", "repeat");
+  if ((map != "stretch" && map != "tile") || (undefined != "wrap" && undefined != "repeat")) {
+    fail(StatusCode::InvalidArgument, "map must be stretch or tile and undefined wrap or repeat");
+  }
+  d.tile = map == "tile";
+  d.wrap = undefined == "wrap";
+  get_string(args, "map_id");
+}
+
+void parse_lens_correction(FilterParams &p, const Json &args, const ParseScope &) {
+  LensCorrectionParams &l = p.args.emplace<LensCorrectionParams>();
+  static const char *kKeys[6] = {"distortion", "red_cyan", "blue_yellow", "vignette", "midpoint", "scale"};
+  static double LensCorrectionParams::*const kFields[6] = {
+      &LensCorrectionParams::distortion, &LensCorrectionParams::red_cyan, &LensCorrectionParams::blue_yellow,
+      &LensCorrectionParams::vignette,   &LensCorrectionParams::midpoint, &LensCorrectionParams::scale};
+  static const double kLo[6] = {-100, -100, -100, -100, 0, 50};
+  static const double kHi[6] = {100, 100, 100, 100, 100, 150};
+  for (std::size_t i = 0; i < 6; ++i) {
+    if (has_field(args, kKeys[i])) {
+      l.*kFields[i] = get_number_in(args, kKeys[i], kLo[i], kHi[i]);
+    }
+  }
+  l.angle = has_field(args, "angle") ? get_number_in(args, "angle", -360, 360) : 0.0;
+}
+
+void parse_offset(FilterParams &p, const Json &args, const ParseScope &) {
+  OffsetParams &o = p.args.emplace<OffsetParams>();
+  o.horizontal = static_cast<int>(get_int_in(args, "horizontal", -30000, 30000));
+  o.vertical = static_cast<int>(get_int_in(args, "vertical", -30000, 30000));
+  static const NameEntry<int> kUndefined[] = {{"transparent", 0}, {"repeat", 1}, {"wrap", 2}};
+  o.undefined = get_enum_or(args, "undefined", kUndefined, 2);
+}
+
 const KindParse kKindParse[] = {
     {FilterKind::GaussianBlur, parse_gaussian},
     {FilterKind::HighPass, parse_gaussian},
@@ -241,11 +330,21 @@ const KindParse kKindParse[] = {
     {FilterKind::Median, parse_median},
     {FilterKind::DustScratches, parse_dust_scratches},
     {FilterKind::ReduceNoise, parse_reduce_noise},
+    {FilterKind::Twirl, parse_distort},
+    {FilterKind::Pinch, parse_distort},
+    {FilterKind::Spherize, parse_distort},
+    {FilterKind::Polar, parse_distort},
+    {FilterKind::Ripple, parse_distort},
+    {FilterKind::Wave, parse_distort},
+    {FilterKind::ZigZag, parse_distort},
+    {FilterKind::Shear, parse_shear},
+    {FilterKind::Displace, parse_displace},
+    {FilterKind::LensCorrection, parse_lens_correction},
+    {FilterKind::Offset, parse_offset},
 };
 
 void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
   const IRect &canvas = scope.canvas;
-  const Mask *selection = scope.selection;
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
   }
@@ -411,17 +510,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
     }
     p.mezzotint = static_cast<int>(it - std::begin(kTypes));
     p.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
-  }
-  if (p.kind == FilterKind::LensCorrection) {
-    static const char *kKeys[6] = {"distortion", "red_cyan", "blue_yellow", "vignette", "midpoint", "scale"};
-    static const double kLo[6] = {-100, -100, -100, -100, 0, 50};
-    static const double kHi[6] = {100, 100, 100, 100, 100, 150};
-    for (std::size_t i = 0; i < 6; ++i) {
-      if (has_field(args, kKeys[i])) {
-        p.lens[i] = get_number_in(args, kKeys[i], kLo[i], kHi[i]);
-      }
-    }
-    p.angle = has_field(args, "angle") ? get_number_in(args, "angle", -360, 360) : 0.0;
   }
   if (p.kind == FilterKind::HdrToning) {
     static const char *kKeys[7] = {"radius", "strength", "gamma", "exposure", "detail", "shadow", "highlight"};
@@ -613,18 +701,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
       l.colorize = {c[0], c[1], c[2]};
     }
   }
-  if (p.kind == FilterKind::Displace) {
-    p.displace[0] = get_number_in(args, "horizontal", -999, 999);
-    p.displace[1] = get_number_in(args, "vertical", -999, 999);
-    const std::string map = get_string_or(args, "map", "stretch");
-    const std::string undefined = get_string_or(args, "undefined", "repeat");
-    if ((map != "stretch" && map != "tile") || (undefined != "wrap" && undefined != "repeat")) {
-      fail(StatusCode::InvalidArgument, "map must be stretch or tile and undefined wrap or repeat");
-    }
-    p.tile = map == "tile";
-    p.wrap = undefined == "wrap";
-    get_string(args, "map_id");
-  }
   if (p.kind == FilterKind::Extrude) {
     ExtrudeParams &e = p.extrude;
     const std::string type = get_string_or(args, "type", "blocks");
@@ -648,35 +724,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
     }
     p.odd_field = eliminate == "odd";
     p.interpolate = create == "interpolation";
-  }
-  if (p.kind == FilterKind::Shear) {
-    const Json &points = require_field(args, "points");
-    if (!points.is_array() || points.size() < 2 || points.size() > 32) {
-      fail(StatusCode::InvalidArgument, "points must be 2 to 32 [y, offset] pairs");
-    }
-    for (const Json &pt : points) {
-      if (!pt.is_array() || pt.size() != 2 || !pt[0].is_number() || !pt[1].is_number()) {
-        fail(StatusCode::InvalidArgument, "points must be [y, offset] number pairs");
-      }
-      const double y = pt[0].get<double>();
-      const double dx = pt[1].get<double>();
-      if (!(y >= 0.0 && y <= 1.0) || !(dx >= -0.5 && dx <= 0.5)) {
-        fail(StatusCode::InvalidArgument, "point y must be in [0, 1] and offset in [-0.5, 0.5]");
-      }
-      p.curve.push_back({y, dx});
-    }
-    std::sort(p.curve.begin(), p.curve.end(), [](const auto &a, const auto &b) { return a[0] < b[0]; });
-    const std::string undefined = get_string_or(args, "undefined", "wrap");
-    if (undefined != "wrap" && undefined != "repeat") {
-      fail(StatusCode::InvalidArgument, "undefined must be wrap or repeat");
-    }
-    p.wrap = undefined == "wrap";
-  }
-  if (p.kind == FilterKind::Offset) {
-    p.distance = static_cast<int>(get_int_in(args, "horizontal", -30000, 30000));
-    p.threshold = static_cast<int>(get_int_in(args, "vertical", -30000, 30000));
-    static const NameEntry<double> kUndefined[] = {{"transparent", 0.0}, {"repeat", 1.0}, {"wrap", 2.0}};
-    p.angle = get_enum_or(args, "undefined", kUndefined, 2.0);
   }
   if (p.kind == FilterKind::Wind) {
     const std::string method = get_string_or(args, "method", "wind");
@@ -743,32 +790,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
     p.amount = get_number(args, "amount");
     if (!(p.amount >= 0.01 && p.amount <= 5.0)) {
       fail(StatusCode::InvalidArgument, "amount must be between 0.01 and 5 (1 % to 500 %)");
-    }
-  } else if (p.kind == FilterKind::Twirl || p.kind == FilterKind::Pinch || p.kind == FilterKind::Spherize ||
-             p.kind == FilterKind::Polar || p.kind == FilterKind::Ripple || p.kind == FilterKind::Wave ||
-             p.kind == FilterKind::ZigZag) {
-    p.box = selection ? intersect(selection->bounds(), canvas) : canvas;
-    if (p.kind == FilterKind::Twirl) {
-      p.angle = get_number_in(args, "angle", -999.0, 999.0);
-    } else if (p.kind == FilterKind::Polar) {
-      static const NameEntry<int> kModes[] = {{"rect_to_polar", 0}, {"polar_to_rect", 1}};
-      p.distance = get_enum_or(args, "mode", kModes, 0);
-    } else if (p.kind == FilterKind::Wave) {
-      p.distance = static_cast<int>(get_int_in(args, "wavelength", 1, 999));
-      p.amount = static_cast<double>(get_int_in(args, "amplitude", 0, 999));
-      static const NameEntry<double> kTypes[] = {{"sine", 0.0}, {"triangle", 1.0}, {"square", 2.0}};
-      p.angle = get_enum_or(args, "type", kTypes, 0.0);
-    } else if (p.kind == FilterKind::ZigZag) {
-      p.amount = get_number_in(args, "amount", -1.0, 1.0);
-      p.distance = static_cast<int>(get_int_in(args, "ridges", 0, 20));
-      static const NameEntry<double> kStyles[] = {
-          {"around_center", 0.0}, {"out_from_center", 1.0}, {"pond_ripples", 2.0}};
-      p.angle = get_enum_or(args, "style", kStyles, 2.0);
-    } else if (p.kind == FilterKind::Ripple) {
-      p.amount = get_number_in(args, "amount", -2.0, 2.0);
-      p.distance = static_cast<int>(get_int_in(args, "wavelength", 2, 1000));
-    } else {
-      p.amount = get_number_in(args, "amount", -1.0, 1.0);
     }
   } else if (p.kind == FilterKind::FindEdges) {
   } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {

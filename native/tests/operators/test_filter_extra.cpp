@@ -52,14 +52,14 @@ Raster flat_raster(int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b)
 int green(const Raster &r, int x, int y) { return r.pixel(x, y)[1]; }
 
 FilterParams displace_by(std::uint8_t value, std::uint8_t alpha, bool wrap) {
-  FilterParams p;
-  p.kind = FilterKind::Displace;
-  p.displace_map = std::make_shared<const Bytes>(Bytes{value, 128, 128, alpha});
-  p.map_w = 1;
-  p.map_h = 1;
-  p.displace = {300.0 / 127.0, 0.0};
-  p.wrap = wrap;
-  return p;
+  DisplaceParams d;
+  d.map = std::make_shared<const Bytes>(Bytes{value, 128, 128, alpha});
+  d.map_w = 1;
+  d.map_h = 1;
+  d.horizontal = 300.0 / 127.0;
+  d.vertical = 0.0;
+  d.wrap = wrap;
+  return FilterParams(FilterKind::Displace, d);
 }
 
 }

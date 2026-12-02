@@ -311,10 +311,54 @@ struct ReduceNoiseParams {
   int sharpen = 0;
 };
 
+struct DistortParams {
+  IRect box;
+  double angle = 0.0;
+  double amount = 1.0;
+  int wavelength = 10;
+  double amplitude = 1.0;
+  int ridges = 10;
+  int polar_mode = 0;
+  int wave_type = 0;
+  int zigzag_style = 0;
+};
+
+struct ShearParams {
+  std::vector<std::array<double, 2>> curve;
+  bool wrap = true;
+};
+
+struct DisplaceParams {
+  double horizontal = 10.0;
+  double vertical = 10.0;
+  bool tile = false;
+  bool wrap = true;
+  std::shared_ptr<const std::vector<std::uint8_t>> map;
+  int map_w = 0;
+  int map_h = 0;
+};
+
+struct LensCorrectionParams {
+  double distortion = 0.0;
+  double red_cyan = 0.0;
+  double blue_yellow = 0.0;
+  double vignette = 0.0;
+  double midpoint = 50.0;
+  double scale = 100.0;
+  double angle = 0.0;
+};
+
+struct OffsetParams {
+  int horizontal = 10;
+  int vertical = 0;
+  int undefined = 0;
+};
+
 using FilterArgs =
     std::variant<std::monostate, RadiusParams, UnsharpMaskParams, MotionBlurParams, SurfaceBlurParams, SmartBlurParams,
                  TiltShiftParams, IrisBlurParams, FieldBlurParams, LensBlurParams, RadialBlurParams, ShapeBlurParams,
-                 SmartSharpenParams, AddNoiseParams, MedianParams, ReduceNoiseParams>;
+                 SmartSharpenParams, AddNoiseParams, MedianParams, ReduceNoiseParams, DistortParams, ShearParams,
+                 DisplaceParams, LensCorrectionParams, OffsetParams>;
 
 struct FilterParams {
   FilterParams() = default;
@@ -393,7 +437,7 @@ float fibers_value(std::uint32_t seed, int variance, int strength, int x, int y)
 
 void crystal_seed(int cell, int x, int y, float &sx, float &sy, float &d2);
 
-void distort_source(const FilterParams &params, float px, float py, float &sx, float &sy);
+void distort_source(FilterKind kind, const DistortParams &distort, float px, float py, float &sx, float &sy);
 
 std::pair<int, int> emboss_offset(double angle, int height);
 
