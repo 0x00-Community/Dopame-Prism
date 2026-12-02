@@ -449,3 +449,13 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - **画布随画板长**（native.md §6.88）：画布向左 / 上长时 Worker 平移整个文档。会话的 `#reshape` 平常让画布中心不动；画板命令提交前把预计的平移量放进 `DocumentSession.reshapeShift`，`#reshape` 用它把 pan 反向移，屏幕上的内容不跳。`#reshape` 现在也和普通回执一样把新建的图层（`affected.created` 的最后一个）设为当前图层，所以让画布变大的新画板会被选中。
 - **粘贴板**：`ViewState.artboards` 不空时，GPU 显示只在画板矩形里画棋盘格（gpu.md §7.4）；CPU 显示（`render/cpu/display.ts` `#under`）先用粘贴板底色填，再在每个画板矩形（不旋转时取整到像素中心 `centres`，不开裁剪层；旋转 / 翻转时用矩形裁剪）里画棋盘格，帧缓存的键带上画板矩形。CPU 显示显示 Worker 的合成，所以裁剪和背景自动一致；拖动画板时 CPU 显示没有内容预览（`setOffset` 在 CPU 后端是空操作，与移动工具相同），松开后更新。
 - **没做的**：画板的参考线、Photoshop 的“自动嵌套到画板”（拖图层到画板上方时自动进画板）、画板内容的“剪切内容”开关（总是裁剪）、导出时的“包含重叠区域”、按画板的 Export As、画板背景在 PSD 之外的格式里单独存。改大小时 GPU 显示只画草稿框，松开后才重合成。
+
+## 20. 图层次序、文字图层与组变换的 Photoshop 规则（M388）
+
+- **活动图层的接替**（`session/session.ts` 回执处理，纯函数 `model/layerTree.ts` `nextActive`）：回执删掉活动图层时（Merge Down、Delete Layer、删组），活动图层改为它原位置下面最近的留存图层，没有时取上面最近的，再没有才取最上层。Merge Down 后因此选中结果（下面那层），再按 ⌘E 合并的是结果与它下面的层；以前取最上层，第二次 ⌘E 合并了错误的两层。回执带新建图层时仍选新建的。
+- **新文字图层的位置**（`actions/text.ts` `commitText`，纯函数 `insertSlot`）：在活动图层正上方、同一父级；活动图层是组时进组、在组内最上面（`text.create` 的 `parent`，protocol §5.10，空组也对）。以前总放在整个图层栈最上面。
+- **文字工具点中已有文字图层**（`ui/viewport/gestures/text.ts`，纯函数 `typeLayerAt` / `effectivelyVisible`）：从上往下找第一个可见（自己和所有祖先组都可见）的文字图层，按文字框判定（段落文字是框，点文字是已排版的字形框；还没在页面排过版的用图层像素范围）。其他图层的范围不参与，隐藏组里的文字图层不会被点中。
+- **选项栏的字体、字形、大小、行距、字距、对齐、消除锯齿**（`ui/options/typeOptions.tsx`，纯函数 `ui/options/typePatch.ts` `textPatch`）：编辑中改编辑中的文字（有选中范围时只改范围）；没在编辑时改所有选中的文字图层（`actions/text.ts` `restyleSelectedText`，一个事务，历史 “Character”），同时仍记作下一次的默认值。没在编辑、活动图层是文字图层时，选项栏显示这个图层的值。
+- **⌘[ / ⌘]**（`actions/layers.ts` `arrangeLayer`，纯函数 `arrangeStep`）：一次一格，遇到组就进组（向下时成为组的最上层，向上时成为组的最下层），在组的边上再走一步就出组（到组的正下 / 正上方）。画板不进组；Background 上面是底线。⇧⌘[ / ⇧⌘] 仍在兄弟之间到底 / 到顶。
+- **组的 Free Transform**（`actions/transform.ts` `beginGroupTransform`、`commitTransform`）：目标是组里所有拥有像素的后代（像素、形状、文字、智能对象、填充图层；调整图层和空图层不算），外接框是它们内容范围的并集；预览与提交走多层变换的同一条路（`layerId` + `also`）。文字图层不能发 `layer.transform`，改用 `text.update`：`model/textRuns.ts` `scaleText` 把等比缩放加平移换算成字号、行距、段落框、各段字号与基线偏移和锚点；旋转、斜切、翻转、非等比与透视都返回 null，整个提交拒绝并说出是哪个文字图层（不部分提交）。组有选区时拒绝；Warp、Content-Aware Scale 对组仍拒绝。形状图层带蒙版时 Worker 的 `layer.transform` 本来就要求先栅格化，这会作为错误报出。
+- **Canvas Size 的锚点格**（`styles/app.css` `.anchor-grid`）：改成 `grid-template-columns: repeat(3, 24px)`，格子 `box-sizing: border-box`。以前是 78 px 宽的 flex 换行，格子 24 px 加 1 px 边框是 26 px，三格加两个间距 86 px 放不下，排成两列。四个界面亮度、三种字号下都核对过 3×3（截图 `measurements/2026-12-02_m388-8-canvas-size-after-themes-fonts.jpg`）。

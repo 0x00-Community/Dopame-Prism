@@ -2465,7 +2465,7 @@ UB 不可恢复，第一处就中止，所以任何报告都会让测试失败�
 
 Apple clang 不带 libFuzzer 运行时（`-fsanitize=fuzzer` 链接时找不到 `libclang_rt.fuzzer_osx.a`），本机也没有 Homebrew LLVM，所以 fuzz 引擎是自带的 `native/tests/fuzz/fuzz_main.cpp`，只依赖 clang 的 SanitizerCoverage：
 
-- **构建**：CMake 选项 `EDITOR_FUZZ=ON`（要求 `EDITOR_SANITIZE=ON` 和 clang）给全部目标加 `-fsanitize-coverage=inline-8bit-counters`，并多出一个可执行文件 `editor-fuzz`。普通构建、`editor_tests` 不受影响。`tools/fuzz.sh build` 在 `native/build-fuzz/`（已被 `.gitignore` 的 `native/build-*/` 覆盖）里构建。
+- **构建**：CMake 选项 `EDITOR_FUZZ=ON`（要求 `EDITOR_SANITIZE=ON` 和 clang）给全部目标加 `-fsanitize-coverage=inline-8bit-counters`，并多出一个可执行文件 `editor-fuzz`。普通构建、`editor_tests` 不受影响。`tools/fuzz.sh build` 在 `native/build-fuzz/`（`.gitignore` 忽略 native 下所有以 `build-` 开头的目录）里构建。
 - **覆盖反馈**：每个编译单元的模块构造函数都会用同一段计数器区间调用 `__sanitizer_cov_8bit_counters_init`，引擎按起止地址去重（否则约 6600 万个计数器、每秒只能跑几次）；Worker 全部插桩后约 40.9 万个计数器。每次执行前清零，执行后把每个计数器的值按 libFuzzer 的 8 档（1、2、3、4–7、8–15、16–31、32–127、128+）记为特征，出现新特征的输入进语料并写盘。
 - **变异**：单比特翻转、随机字节、“有趣的整数”（0、1、255、256、32767、65535、0x7fffffff、0xffffffff、16384、30000 等，大端 / 小端，1 / 2 / 4 字节）、整数加减 ±16、删除 / 插入 / 区内复制、与另一条语料拼接、截断、0x00 / 0xff 填充、找 `8BIM` / `8B64` 块改写其长度字段，以及一份 PSD 块键 / 描述符类型 / PNG 块 / ICC 标签 / EngineData 关键字 / 日志 JSON 键的词典。每次叠加 1–4 个变异；一半概率从最近四分之一的语料里挑。
 - **崩溃**：ASan / UBSan 的死亡回调（`__sanitizer_set_death_callback`）和每次执行的 `setitimer` 超时（默认 20 s）把当前输入写进 `crashes/`；进程随后退出，`tools/fuzz.sh run` 在预算内重启（语料在盘上，不丢）。`ASAN_OPTIONS` 默认 `max_allocation_size_mb=3072:hard_rss_limit_mb=6144`，所以“小文件让解码器分配几 GB”也算发现。`--minimize` 每次尝试 fork 一个子进程，按二分块大小删字节，保留“仍然崩溃”的最短输入。
