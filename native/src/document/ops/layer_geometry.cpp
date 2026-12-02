@@ -1,6 +1,7 @@
 #include "op_context_internal.hpp"
 
 #include "editor/operators/composite/overflow.hpp"
+#include "editor/operators/composite/plane.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 
 #include <cmath>

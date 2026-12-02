@@ -1,10 +1,10 @@
 #pragma once
 
 #include "editor/model/overflow.hpp"
-#include "editor/operators/composite/plane.hpp"
 
 namespace editor {
 
+class ThreadPool;
 struct LayerMask;
 
 IRect overflow_bounds(const Overflow &outside);

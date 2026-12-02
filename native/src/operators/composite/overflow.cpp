@@ -1,5 +1,6 @@
 #include "editor/operators/composite/overflow.hpp"
 
+#include "editor/operators/composite/plane.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/geometry/transform.hpp"
 #include "editor/operators/selection/layer_mask.hpp"

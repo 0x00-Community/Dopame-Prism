@@ -2,6 +2,7 @@
 
 #include "editor/base/color_math.hpp"
 #include "editor/color/color_profile.hpp"
+#include "editor/operators/composite/plane.hpp"
 #include "editor/operators/segment/find_photos.hpp"
 
 #include "editor/assets/codecs/image_codec.hpp"
