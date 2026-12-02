@@ -1,4 +1,4 @@
-#include "editor/document/kernel.hpp"
+#include "editor/document/readers.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/base/color_profile.hpp"
@@ -33,25 +33,17 @@
 
 namespace editor {
 
-const Layer &Kernel::find_layer(const Document &doc, const std::string &layer_id) const {
-  int idx = editor::find_layer(doc.state, layer_id);
-  if (idx < 0) {
-    fail(StatusCode::NotFound, "layer " + layer_id + " not found");
-  }
-  return doc.state.layers[static_cast<std::size_t>(idx)];
-}
-
-const Raster *Kernel::mask_gray(const Document &doc, const LayerMask &mask) {
+const Raster *Readers::mask_gray(const Document &doc, const LayerMask &mask) {
   return read_cache_.mask_gray(mask, doc.state.width, doc.state.height, pool_);
 }
 
-const Raster *Kernel::fitted_outside(const Document &doc, const Layer &layer) {
+const Raster *Readers::fitted_outside(const Document &doc, const Layer &layer) {
   return read_cache_.fitted_outside(layer, doc.state.width, doc.state.height, pool_);
 }
 
-OverflowPtr Kernel::outside(const Layer &layer) { return read_cache_.outside(layer, pool_); }
+OverflowPtr Readers::outside(const Layer &layer) { return read_cache_.outside(layer, pool_); }
 
-Raster Kernel::outside_ghost(const Document &doc, const Overflow &o, const IRect &rect, int level, int dx, int dy) {
+Raster Readers::outside_ghost(const Document &doc, const Overflow &o, const IRect &rect, int level, int dx, int dy) {
   const IRect whole{0, 0, doc.state.width, doc.state.height};
   const IRect want = intersect({rect.x << level, rect.y << level, rect.w << level, rect.h << level}, whole);
   Raster ghost(doc.state.width, doc.state.height);
@@ -62,13 +54,13 @@ Raster Kernel::outside_ghost(const Document &doc, const Overflow &o, const IRect
   return ghost;
 }
 
-FoundPhotos Kernel::find_photos(const Document &doc, int threshold) {
+FoundPhotos Readers::find_photos(const Document &doc, int threshold) {
   const int w = doc.state.width;
   const int h = doc.state.height;
   const int step = std::max(1, (std::max(w, h) + 1023) / 1024);
   const int sw = (w + step - 1) / step;
   const int sh = (h + step - 1) / step;
-  const std::vector<CompositeLayer> layers = visible_layers(doc);
+  const std::vector<CompositeLayer> layers = composite_program(doc.state);
   std::vector<std::uint8_t> small(static_cast<std::size_t>(sw) * static_cast<std::size_t>(sh) * 4);
   std::vector<std::uint8_t> band(static_cast<std::size_t>(w) * 4 * static_cast<std::size_t>(step));
   for (int sy = 0; sy < sh; ++sy) {
@@ -95,13 +87,13 @@ FoundPhotos Kernel::find_photos(const Document &doc, int threshold) {
   return FoundPhotos{editor::find_photos(small.data(), sw, sh, threshold), step};
 }
 
-std::array<std::uint32_t, 1024> Kernel::histogram(const Document &doc) {
+std::array<std::uint32_t, 1024> Readers::histogram(const Document &doc) {
   const int w = doc.state.width;
   const int h = doc.state.height;
   constexpr int kBand = 512;
   constexpr int kChunkRows = 16;
   const int bands = (h + kBand - 1) / kBand;
-  const std::vector<CompositeLayer> layers = visible_layers(doc);
+  const std::vector<CompositeLayer> layers = composite_program(doc.state);
   std::vector<std::array<std::uint32_t, 1024>> bins;
   std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * kBand * 4);
   for (int b = 0; b < bands; ++b) {
@@ -138,11 +130,11 @@ std::array<std::uint32_t, 1024> Kernel::histogram(const Document &doc) {
   return total;
 }
 
-Blob Kernel::composite(const Document &doc, const IRect &rect, int level) {
+Blob Readers::composite(const Document &doc, const IRect &rect, int level) {
   const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
   Blob blob = make_blob(stride * static_cast<std::size_t>(rect.h));
   if (level == 0) {
-    composite_region(visible_layers(doc), rect, blob.bytes(), stride, pool_);
+    composite_region(composite_program(doc.state), rect, blob.bytes(), stride, pool_);
   } else {
     std::vector<CompositeLayer> layers = composite_program(doc.state);
     std::vector<Raster> rasters;
@@ -181,24 +173,24 @@ Blob Kernel::composite(const Document &doc, const IRect &rect, int level) {
   return blob;
 }
 
-void Kernel::composite_to_srgb(const Document &doc, const IRect &rect, Blob &blob) {
+void Readers::composite_to_srgb(const Document &doc, const IRect &rect, Blob &blob) {
   if (doc.state.profile) {
     transform_rgba(ColorTransform(*doc.state.profile, *srgb_profile()), blob.bytes(),
                    static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h), &pool_);
   }
 }
 
-Blob Kernel::edges(const Document &doc, const IRect &rect) {
+Blob Readers::edges(const Document &doc, const IRect &rect) {
   const IRect canvas{0, 0, doc.state.width, doc.state.height};
   const IRect source = edge_source_rect(rect, canvas);
   std::vector<std::uint8_t> rgba(static_cast<std::size_t>(source.w) * static_cast<std::size_t>(source.h) * 4);
-  composite_region(visible_layers(doc), source, rgba.data(), static_cast<std::size_t>(source.w) * 4, pool_);
+  composite_region(composite_program(doc.state), source, rgba.data(), static_cast<std::size_t>(source.w) * 4, pool_);
   Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
   edge_features(rgba.data(), source, rect, blob.bytes(), pool_);
   return blob;
 }
 
-std::vector<std::uint8_t> Kernel::thumbnail(const Layer &layer, ThumbnailChannel channel, int max, int &w, int &h) {
+std::vector<std::uint8_t> Readers::thumbnail(const Layer &layer, ThumbnailChannel channel, int max, int &w, int &h) {
   if (channel == ThumbnailChannel::Mask) {
     if (!layer.mask) {
       fail(StatusCode::NotFound, "layer " + layer.id + " has no mask");
@@ -208,7 +200,7 @@ std::vector<std::uint8_t> Kernel::thumbnail(const Layer &layer, ThumbnailChannel
   return editor::thumbnail(layer.raster, max, w, h, pool_);
 }
 
-Json Kernel::trace_alpha(const std::uint8_t *rgba, int w, int h, double tolerance) {
+Json Readers::trace_alpha(const std::uint8_t *rgba, int w, int h, double tolerance) {
   std::vector<std::uint8_t> alpha(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
   for (std::size_t i = 0; i < alpha.size(); ++i) {
     alpha[i] = rgba[i * 4 + 3];

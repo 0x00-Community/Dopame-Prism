@@ -118,7 +118,7 @@ Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, Profil
 }
 
 Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
-    : pool_(pool), journal_(journal), assets_(assets) {
+    : pool_(pool), journal_(journal), assets_(assets), readers_(pool) {
   reserve_journal_ids();
 }
 
@@ -133,6 +133,14 @@ Document &Kernel::find_document(const std::string &id) {
     fail(StatusCode::NotFound, "document " + id + " not found");
   }
   return *it->second;
+}
+
+const Layer &Kernel::find_layer(const Document &doc, const std::string &layer_id) const {
+  int idx = editor::find_layer(doc.state, layer_id);
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "layer " + layer_id + " not found");
+  }
+  return doc.state.layers[static_cast<std::size_t>(idx)];
 }
 
 std::uint64_t Kernel::reserve_document_number() { return ++next_document_id_; }

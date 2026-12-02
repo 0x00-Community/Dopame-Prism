@@ -128,7 +128,7 @@ graph TD
 | `src/document/ops/*_ops.cpp` | document | 按功能分的 136 种 op（16 个文件：`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`calc`、`path`、`color`、`smart`、`deep`、`object`），每个文件一个 `add_*_ops(table)`，每个 op 的名字、实现、允许键与二进制槽数写在同一行 `OpSpec` 里（§1.3） |
 | `include/editor/document/kernel.hpp`、`src/document/kernel.cpp` | document | 文档表、ID 分配、建 / 开 / 复制 / 关文档 |
 | `include/editor/document/read_cache.hpp`、`src/document/read_cache.cpp` | document | `ReadCache`：`layer.read` 的画布外像素（按蒙版遮罩、缩放到画布）与灰度蒙版视图的单份缓存，`Kernel` 只持有它 |
-| `src/document/kernel_persist.cpp`、`kernel_history.cpp`、`kernel_read.cpp`、`kernel_export.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
+| `src/document/kernel_persist.cpp`、`kernel_history.cpp`、`kernel_export.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
 | `include/editor/worker/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法表（每个方法带 heavy / side-effecting 标志）、`worker_ms`；`handle` 不抛异常（§6.36） |
 | `src/worker/main.cpp` | worker | 参数、`ReaderThread`（读帧线程 + 有界队列，析构时 join）、请求循环、退出码 |
 | `tests/<模块>/*.cpp`、`tests/support/`（`harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp`） | — | 单元测试 + 端到端测试；`TempDir`（析构时删除目录）与 `WorkerProcess`（管道带 `FD_CLOEXEC`，析构时关管道、杀掉未等待的子进程并 `waitpid`）由测试、e2e 与 bench 共用 |
@@ -573,7 +573,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 页面只取当前显示级别需要的瓦片（ARCH §6.4）。L 级像素 = 0 级 2^L×2^L 块（只算画布内的像素，n 个）的盒式平均：颜色按预乘求和 `c = round(Σ(c·a) / Σa)`，`a = round(Σa / n)`，`Σa = 0` 时为 `(0,0,0,0)`；蒙版 `round(Σm / n)`。256 是 2^L 的倍数，所以一个块总在同一块瓦片里：`read_level_rgba` 按输出行并行，每个输出像素直接在瓦片里累加（空瓦片直接写 0），不逐像素查找；蒙版按 64 个输出行一段先读出 0 级条带再归约。与朴素实现逐字节一致（`service_level_reads_box_filter_premultiplied`，1000×700 随机 alpha，1–4 级）。GPU 的 `DOWNSAMPLE` 用同一公式（浮点，±1）。
 
-带 `uniform_ok` 时（`kernel_read.cpp` 的 `read_tiles`）：先把结果矩形按该级的 256 网格切片，逐片问 `raster_uniform` / `mask_uniform`（只看瓦片，不读像素）；有均匀片时只读其余片，按片顺序紧排进二进制，均匀片只在 JSON 的 `uniform` 数组里给一个值。测试 `test_uniform_reads.cpp`：白底各级、混合瓦片、画布边缘的部分矩形、alpha 为 0 的填充色、16 位文档、蒙版与 alpha 通道、合成，每次都把展开结果与不带 `uniform_ok` 的回复逐字节比较。
+带 `uniform_ok` 时（`src/worker/methods/read.cpp` 的 `read_tiles`）：先把结果矩形按该级的 256 网格切片，逐片问 `raster_uniform` / `mask_uniform`（只看瓦片，不读像素）；有均匀片时只读其余片，按片顺序紧排进二进制，均匀片只在 JSON 的 `uniform` 数组里给一个值。测试 `test_uniform_reads.cpp`：白底各级、混合瓦片、画布边缘的部分矩形、alpha 为 0 的填充色、16 位文档、蒙版与 alpha 通道、合成，每次都把展开结果与不带 `uniform_ok` 的回复逐字节比较。
 
 ### 6.18 内存归还（为什么不用 malloc 放大块）
 
@@ -1852,7 +1852,7 @@ GPU：印章着色器累积 m 到描边缓冲 → composite.strokeAt / bake 读 
 - **形状图层**（§5.13）：矩形、圆角矩形或椭圆（文档像素），单色填充；圆角半径钳制到短边的一半；像素是填充色、抗锯齿覆盖率作为 alpha（矩形对齐整像素，同 Photoshop 的缺省）。
 - **合成条目**（`composite.hpp`）：`Layer` 合成一个栅格；`Begin` / `End` 括起一个组；`Adjust` 对到此为止合成的全部内容应用调整图层；`atop` 标记剪贴图层的条目。
 
-### 6.84 CMYK 软校样 LUT（`proof_lut.cpp`、`kernel_proof.cpp`，里程碑 378）
+### 6.84 CMYK 软校样 LUT（`proof_lut.cpp`、`readers_proof.cpp`，里程碑 378）
 
 - **lcms2**：Little CMS 2.16 原样放在 `native/third_party/lcms2`（MIT，`LICENSE` 在同一目录，NOTICE 有记录），CMake 目标 `editor_lcms2`（C99，`-w`，所以 `-Werror` 不作用于它），只由 `editor_base` 私有链接；头文件只在 `proof_lut.cpp` 里出现，其余代码看不到 lcms 类型。macOS 与 Linux（GCC）都只是普通 C，无额外依赖。矩阵 / TRC 的 RGB 转换（§6.42）仍是我们自己的精确路径，lcms2 只用于校样。
 - **链**：`build_proof_lut` 每次调用建一个 lcms 上下文（闹钟码是上下文级的，所以不同请求互不影响），打开文档、校样、显示三个配置文件，用 `cmsCreateExtendedTransform` 建 4 个配置文件的链（意图与 BPC 见 protocol §3.3.1），再建一条带 `cmsFLAGS_GAMUTCHECK` 的同样的链，在 `size³` 个格点（输入 `round(i · 65535 / (size − 1))`，r 变化最快）上各跑一遍。色域标志 = 色域链返回闹钟码 `(0x0101, 0xFEFE, 0x0303)` 而普通链没有返回它。

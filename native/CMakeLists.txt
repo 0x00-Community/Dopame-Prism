@@ -261,8 +261,6 @@ add_library(editor_document STATIC
   src/document/kernel_export.cpp
   src/document/kernel_history.cpp
   src/document/kernel_persist.cpp
-  src/document/kernel_read.cpp
-  src/document/kernel_proof.cpp
   src/document/layer_tree.cpp
   src/document/path.cpp
   src/document/psd_document.cpp
@@ -271,6 +269,8 @@ add_library(editor_document STATIC
   src/document/psd_text.cpp
   src/document/psd_layers.cpp
   src/document/read_cache.cpp
+  src/document/readers.cpp
+  src/document/readers_proof.cpp
   src/document/recovery.cpp
   src/document/shape_args.cpp
   src/document/style_args.cpp

@@ -2,7 +2,7 @@
 #include "editor/base/color_profile.hpp"
 #include "editor/base/proof_lut.hpp"
 #include "editor/document/args.hpp"
-#include "editor/document/kernel.hpp"
+#include "editor/document/readers.hpp"
 
 #include <deque>
 #include <mutex>
@@ -15,8 +15,8 @@ constexpr std::size_t kGamutCacheEntries = 8;
 
 }
 
-ProofResult Kernel::proof_lut(const Document &doc, ProofSettings settings, ProofDisplay display, int size,
-                              const std::string &path) {
+ProofResult Readers::proof_lut(const Document &doc, ProofSettings settings, ProofDisplay display, int size,
+                               const std::string &path) {
   std::string reason;
   if (!load_proof_profile(path, system_profile_dirs(), settings.proof_icc, reason)) {
     fail(StatusCode::NotFound, reason);

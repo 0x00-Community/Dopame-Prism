@@ -224,17 +224,17 @@ Reply layer_read(Kernel &k, const Json &payload, const InFrame &) {
   if (channel == ReadChannel::Effect) {
     source = effect_channel_raster(fx, name);
   } else if (channel == ReadChannel::MaskGray) {
-    source = layer.mask ? k.mask_gray(doc, *layer.mask) : nullptr;
+    source = layer.mask ? k.readers().mask_gray(doc, *layer.mask) : nullptr;
   } else if (channel == ReadChannel::Outside && has_field(payload, "fit")) {
-    source = k.fitted_outside(doc, layer);
+    source = k.readers().fitted_outside(doc, layer);
   } else if (channel == ReadChannel::Outside) {
     source = nullptr;
-    if (const OverflowPtr outside = k.outside(layer)) {
+    if (const OverflowPtr outside = k.readers().outside(layer)) {
       const int dx =
           static_cast<int>(get_int_in(payload, "dx", -kMaxCanvas - kMaxOffCanvas, kMaxCanvas + kMaxOffCanvas));
       const int dy =
           static_cast<int>(get_int_in(payload, "dy", -kMaxCanvas - kMaxOffCanvas, kMaxCanvas + kMaxOffCanvas));
-      ghost = k.outside_ghost(doc, *outside, rect, level, dx, dy);
+      ghost = k.readers().outside_ghost(doc, *outside, rect, level, dx, dy);
       source = &ghost;
     }
   } else if (channel != ReadChannel::Pixels) {
@@ -254,7 +254,7 @@ Reply find_photos(Kernel &k, const Json &payload, const InFrame &) {
   if (threshold < 1 || threshold > 200) {
     fail(StatusCode::InvalidArgument, "threshold must be 1..200");
   }
-  const FoundPhotos found = k.find_photos(doc, static_cast<int>(threshold));
+  const FoundPhotos found = k.readers().find_photos(doc, static_cast<int>(threshold));
   const int step = found.step;
   Json photos = Json::array();
   for (const FoundPhoto &f : found.photos) {
@@ -269,7 +269,7 @@ Reply find_photos(Kernel &k, const Json &payload, const InFrame &) {
 }
 
 Reply composite_histogram(Kernel &k, const Json &payload, const InFrame &) {
-  const std::array<std::uint32_t, 1024> total = k.histogram(document_of(k, payload));
+  const std::array<std::uint32_t, 1024> total = k.readers().histogram(document_of(k, payload));
   const auto slice = [&](std::size_t from) {
     return Json(std::vector<std::uint32_t>(total.begin() + static_cast<std::ptrdiff_t>(from),
                                            total.begin() + static_cast<std::ptrdiff_t>(from + 256)));
@@ -284,9 +284,9 @@ Reply composite_read(Kernel &k, const Json &payload, const InFrame &) {
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   check_output_size(rect);
   const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
-  Blob blob = k.composite(doc, rect, level);
+  Blob blob = k.readers().composite(doc, rect, level);
   if (get_bool_or(payload, "to_srgb", false)) {
-    k.composite_to_srgb(doc, rect, blob);
+    k.readers().composite_to_srgb(doc, rect, blob);
   }
   Json result = read_result(rect);
   result["level"] = level;
@@ -319,7 +319,7 @@ Reply edges_read(Kernel &k, const Json &payload, const InFrame &) {
   if (rect.empty()) {
     return {std::move(result), Blob()};
   }
-  return {std::move(result), k.edges(doc, rect)};
+  return {std::move(result), k.readers().edges(doc, rect)};
 }
 
 Reply layer_thumbnail(Kernel &k, const Json &payload, const InFrame &) {
@@ -331,7 +331,7 @@ Reply layer_thumbnail(Kernel &k, const Json &payload, const InFrame &) {
       get_enum_or(payload, "channel", kThumbnailChannels, ThumbnailChannel::Pixels, true);
   int w = 0;
   int h = 0;
-  std::vector<std::uint8_t> pixels = k.thumbnail(layer, channel, max, w, h);
+  std::vector<std::uint8_t> pixels = k.readers().thumbnail(layer, channel, max, w, h);
   return {Json{{"width", w}, {"height", h}}, blob_from(std::move(pixels))};
 }
 
@@ -350,7 +350,7 @@ Reply path_trace(Kernel &k, const Json &payload, const InFrame &in) {
   if (!(tolerance >= 0.2 && tolerance <= 10.0)) {
     fail(StatusCode::InvalidArgument, "tolerance must be in [0.2, 10]");
   }
-  Json subpaths = k.trace_alpha(binary.data(), w, h, tolerance);
+  Json subpaths = k.readers().trace_alpha(binary.data(), w, h, tolerance);
   for (Json &sp : subpaths) {
     for (Json &a : sp["anchors"]) {
       for (std::size_t i = 0; i < 6; i += 2) {

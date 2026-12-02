@@ -50,7 +50,7 @@ Reply proof_lut(Kernel &k, const Json &payload, const InFrame &) {
     fail(StatusCode::InvalidArgument, "size must be 17, 33 or 65");
   }
   const std::string path = get_string(payload, "profile");
-  ProofResult proof = k.proof_lut(doc, settings, display, size, path);
+  ProofResult proof = k.readers().proof_lut(doc, settings, display, size, path);
   Blob blob = make_blob(proof.lut.nodes.size() * 2);
   std::memcpy(blob.bytes(), proof.lut.nodes.data(), blob.size);
   const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();

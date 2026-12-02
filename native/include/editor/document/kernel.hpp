@@ -6,15 +6,12 @@
 #include "editor/base/memory.hpp"
 #include "editor/base/name_table.hpp"
 #include "editor/base/parsed.hpp"
-#include "editor/base/proof_lut.hpp"
 #include "editor/document/document.hpp"
-#include "editor/document/read_cache.hpp"
+#include "editor/document/readers.hpp"
 #include "editor/document/transaction.hpp"
-#include "editor/operators/find_photos.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/text/text_layout.hpp"
 
-#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -52,13 +49,6 @@ struct StagedOpen {
   std::optional<Json> import_report;
   Json profile_report;
   std::string kind;
-};
-
-enum class ThumbnailChannel : std::uint8_t { Pixels, Mask };
-
-struct FoundPhotos {
-  std::vector<FoundPhoto> photos;
-  int step = 1;
 };
 
 enum class ExportFormat : std::uint8_t { Png, Jpeg, Gif, Tiff, Bmp, Psd };
@@ -107,14 +97,6 @@ struct Recovery {
   std::size_t records = 0;
   std::uint64_t discarded_bytes = 0;
   std::size_t tiles = 0;
-};
-
-enum class ProofDisplay : std::uint8_t { Srgb, DisplayP3 };
-
-struct ProofResult {
-  ProofLut lut;
-  std::string name;
-  bool reused = false;
 };
 
 struct AssetProfile {
@@ -213,19 +195,6 @@ public:
   void plan_export(const Document &doc, const std::string &solo, bool trim, ExportPlan &plan);
   ExportResult export_asset(const Document &doc, const ExportPlan &plan, const ExportOptions &options);
   const Layer &find_layer(const Document &doc, const std::string &layer_id) const;
-  const Raster *mask_gray(const Document &doc, const LayerMask &mask);
-  const Raster *fitted_outside(const Document &doc, const Layer &layer);
-  OverflowPtr outside(const Layer &layer);
-  Raster outside_ghost(const Document &doc, const Overflow &outside, const IRect &rect, int level, int dx, int dy);
-  Blob composite(const Document &doc, const IRect &rect, int level);
-  void composite_to_srgb(const Document &doc, const IRect &rect, Blob &pixels);
-  Blob edges(const Document &doc, const IRect &rect);
-  std::array<std::uint32_t, 1024> histogram(const Document &doc);
-  FoundPhotos find_photos(const Document &doc, int threshold);
-  std::vector<std::uint8_t> thumbnail(const Layer &layer, ThumbnailChannel channel, int max, int &width, int &height);
-  Json trace_alpha(const std::uint8_t *rgba, int width, int height, double tolerance);
-  ProofResult proof_lut(const Document &doc, ProofSettings settings, ProofDisplay display, int size,
-                        const std::string &profile_path);
   std::vector<std::string> validate(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
   CommitJob begin_commit(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
   void run_commit(CommitJob &job, Interrupt *interrupt);
@@ -250,6 +219,7 @@ public:
   ThreadPool &pool() { return pool_; }
   AssetStore &assets() { return assets_; }
   TextEngine &typeset() { return typeset_; }
+  Readers &readers() { return readers_; }
   void set_memory(std::uint64_t physical, std::uint64_t (*footprint)()) {
     physical_ = physical;
     footprint_ = footprint;
@@ -295,7 +265,7 @@ private:
   std::uint64_t (*footprint_)() = process_footprint;
   double compact_ratio_ = 3.0;
   std::uint64_t next_layer_id_ = 0;
-  ReadCache read_cache_;
+  Readers readers_;
   TextEngine typeset_;
 };
 
