@@ -609,6 +609,40 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
   界面里在 8K 照片上实测：高斯 r = 40 提交 703 ms，USM r = 3 / 300% 326 ms。
 
+#### 6.19.1 参数结构与两张表（里程碑 399）
+
+`FilterParams`（`filter.hpp`）只有两个成员：`kind` 和 `args`。`args` 的类型 `FilterArgs` 是一个 `std::variant`，每个备选是一种滤镜的参数结构，字段按含义命名（例如智能模糊的 `quality`、`mode`，镜头模糊的 `blades`、`invert`，波浪的 `wavelength`、`amplitude`、`wave_type`）；只有几种滤镜真正共用同一组含义时才共用一个结构，没有参数的种类是 `std::monostate`。改前所有滤镜共用一个 58 个字段的结构，字段按种类换含义（`distance` 在镜头光晕里是镜头编号，`smart_blur[1]` 是品质），`parse_filter` 与执行函数靠两边的隐含约定对上；现在两边都按种类查表，执行函数用 `params.as<T>()` 取自己的结构，类型对不上时 `std::get` 直接抛出，而不是读到别的滤镜留下的值。
+
+```
+filter.apply 的 args（JSON）
+ └── parse_filter（filter_args.cpp）
+      └── kKindParse：每个 FilterKind 一行 → parse_<名字>(p, args, {canvas, selection})
+           └── FilterParams { kind, args: FilterArgs }
+                └── apply_filter（filter.cpp）
+                     └── kKindApply：每个 FilterKind 一行 → apply_<族>(raster, params, pool, selection)
+                          └── params.as<T>()
+```
+
+共用结构的种类：
+
+| 结构 | 种类 |
+|---|---|
+| `RadiusParams` | 高斯模糊、高反差保留、方框模糊、最小值、最大值 |
+| `MedianParams` | 中间值、蒙尘与划痕 |
+| `DistortParams` | 旋转扭曲、挤压、球面化、极坐标、波纹、波浪、锯齿波 |
+| `CloudsParams` | 云彩、分层云彩 |
+| `CrystallizeParams` | 晶格化、点状化 |
+| `GalleryParams` | 滤镜库的 47 种（木刻到纹理化） |
+| `std::monostate` | 模糊、进一步模糊、平均、锐化、进一步锐化、锐化边缘、去斑、查找边缘、曝光过度、扩散、彩块化、碎片、NTSC 颜色 |
+
+其余 39 种各有自己的结构，名字是种类名加 `Params`（`SmartSharpenParams`、`LensBlurParams`、`CameraRawParams` …）；光照效果、树、画框和火焰原来就有的 `LightingParams`、`TreeParams`、`FrameParams`、`FlameParams` 成了备选，挤出也一样（`ExtrudeParams` 现在带着自己的 `seed`）。`GalleryParams` 是唯一按下标取值的结构：47 种滤镜各有三个滑块，`sliders[i]` 的含义由 `parse_gallery` 里这一种的那一行（键名、范围、缺省值）决定，`gallery_<名字>` 各阶段从 `Gallery::art` 读，不再经过 `params`。
+
+解析：每个解析函数按改前的顺序读键，所以一组坏参数报的第一个错误（错误码与消息）与改前相同；扭曲一族的 `box`（选区包围盒与画布求交）和拼贴的边长（按画布短边换算）从 `ParseScope` 取画布和选区。没有参数的种类解析成 `std::monostate`。
+
+执行：几种滤镜共用一个执行函数时，各自取自己的结构，例如 `apply_tilt_shift` 用 `std::get_if` 区分移轴、光圈、场景模糊三种结构，`apply_surface_blur` 对表面模糊用 `SmartBlurParams` 的缺省值补齐智能模糊才有的字段，扩散与查找边缘分别用 `WindParams{}`、`EmbossParams{}`。内部调用（智能锐化与减少杂色里的模糊、阴影 / 高光的亮度模糊、HDR 色调后的 Camera Raw 一遍、锐化边缘的 USM）直接构造 `FilterParams(kind, T{...})`。结构的缺省值与改前 `FilterParams` 对应字段的缺省值相同，缺省构造的 `FilterParams` 仍是半径 1 的高斯模糊。
+
+不变的部分：`filter.apply` 的键表 `filter_arg_keys()`（§1.3）、错误消息、智能滤镜存的 `SmartFilter::args`（仍是 JSON，每次渲染重新 `parse_filter`）都没变；页面的预览不读 Worker 的参数结构，Worker 也不把 `FilterParams` 写回 JSON，所以线上格式没有变化。`sizeof(FilterParams)` 从 1216 字节降到 128 字节。
+
 ### 6.20 PSD（protocol §3.2）
 
 - **读**：`Reader` 是带边界检查的大端读取器，越界抛 `PsdError`（`read_psd` 内部捕获后转成错误消息，不会越过 Worker 的帧循环）。图层记录先全部解析，记下每个通道的偏移，再按（图层 × 通道）并行解码（`decode_channel`：raw / PackBits 逐行 / zlib 整块 / zlib + 逐行差分，16 位四舍五入到 8 位），最后按画布裁剪组装成 RGBA。这是 `PsdPixels::Buffers` 的做法；打开文件用的 `PsdPixels::Streamed` 按条带解码、直接写瓦片，见 §6.82。PSB 的节长度和部分块长度是 8 字节（`wide_block` 列出这些键），RLE 行长度是 4 字节。
@@ -746,31 +780,31 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 ### 6.30 滤镜逐项（§5.11，`filter_*.cpp`）
 
-`FilterParams` 的字段按种类复用，含义如下（角度一律是度，从 +x 逆时针）：
+每种滤镜的参数在自己的结构里（§6.19.1），字段如下（角度一律是度，从 +x 逆时针）：
 
 | 种类 | 参数 | 算法 |
 |---|---|---|
-| 高斯模糊 / USM / 高反差保留 | `radius`；USM 另有 `amount`（0..5）、`threshold` | σ < 2 用精确核，σ ≥ 2 用三次方框近似（`box_plan`）；高反差保留 = 中灰 128 + 模糊去掉的细节 |
-| 方框模糊 | `radius` 取整 | 每个方向一个半径 r 的方框 |
-| 添加杂色 | `amount` 为比例（1 = 100 %），`gaussian`、`monochromatic`、`seed` | 每像素按 (x, y, 通道, seed) 做 PCG 哈希（`unit_hash` 取 24 位，正好能用 float 精确表示，和 WGSL 一致）；高斯分布用 Irwin-Hall（四个均匀数相加，只要加乘，页面预览算出同一个值）；`noise_offset` 是加到 8 位值上、钳制前的量；单色时三个通道都用通道 0；完全透明的像素原样复制 |
-| 动感模糊 | `angle`、`distance`（长度；`radius` 不用） | 两端点 (±round(d/2·cos), ∓round(d/2·sin)) 之间的 Bresenham 直线（`motion_offsets`，页面用同一张表），沿线取样的预乘平均（边缘钳制），反预乘后按高斯模糊的方式存 |
-| 最小值 / 最大值 | `radius` 取整 | 正方形 (2r+1)² 窗口；颜色只在 alpha > 0 的样本上取极值（直通色），alpha 在全部样本上取；先行后列，van Herk / Gil-Werman 滑动极值（每块的前缀与后缀极值），边缘复制 |
-| 浮雕 / 查找边缘 | 浮雕：光源 `angle`、`distance` 为高度、`amount`（1 = 100 %） | 直通 8 位色的小邻域（边缘钳制），alpha 保持；浮雕的采样偏移 `emboss_offset` = (round(h·cos a), round(−h·sin a))，朝光源方向变亮；查找边缘用 Sobel |
-| 扭曲（旋转扭曲、挤压、球面化、极坐标、波纹、波浪、锯齿波） | 作用在 `box` 上（选区包围盒，否则画布，同 Photoshop）。旋转扭曲 `angle`；挤压 / 球面化 `amount`（−1..1）；极坐标 `distance` 0 = 平面到极坐标、1 = 反向；波纹 `amount`（−2..2）与 `distance`（波长）；波浪 `distance` 波长、`amount` 振幅（px）、`angle` 类型（0 正弦、1 三角、2 方波）；锯齿波 `amount`（−1..1）、`distance` 起伏数、`angle` 样式（0 围绕中心、1 从中心向外、2 水池波纹） | 输出像素中心经 `distort_source`（与页面着色器同样的 float 公式）找到源点，双线性预乘采样、边缘重复，选区混合；平面到极坐标时源的顶行变成圆心、宽度绕成一圈 |
-| 云彩 / 分层云彩 | `seed`、`background`（0）→ `foreground`（1） | 8 个倍频的值噪声（格子 256 px 到 2 px，每层权重减半，格点间 smoothstep），`fbm_value` 归一到 0..1；fBm 集中在 0.5 附近，所以拉伸 ×2 后钳制，云才能到两种颜色；云彩覆盖整个画布（选区内），分层云彩逐通道取 \|像素 − 云\|，作用在图层像素上 |
-| 纤维 | `distance` 为差异、`threshold` 为强度（都是 1..64） | 噪声沿竖直方向按强度拉长，差异决定对比度（`fibers_value`） |
-| 马赛克 | `distance` 为格子大小，格子从画布原点开始 | 每个格子（画布内）的预乘平均；只写图层在格子里有像素的地方，经选区混合；按格子行缓存 |
+| 高斯模糊 / USM / 高反差保留 | `RadiusParams::radius`；USM 是 `UnsharpMaskParams`（`radius`、`amount` 0..5、`threshold`） | σ < 2 用精确核，σ ≥ 2 用三次方框近似（`box_plan`）；高反差保留 = 中灰 128 + 模糊去掉的细节 |
+| 方框模糊 | `RadiusParams::radius` 取整 | 每个方向一个半径 r 的方框 |
+| 添加杂色 | `AddNoiseParams`：`amount` 为比例（1 = 100 %），`gaussian`、`monochromatic`、`seed` | 每像素按 (x, y, 通道, seed) 做 PCG 哈希（`unit_hash` 取 24 位，正好能用 float 精确表示，和 WGSL 一致）；高斯分布用 Irwin-Hall（四个均匀数相加，只要加乘，页面预览算出同一个值）；`noise_offset` 是加到 8 位值上、钳制前的量；单色时三个通道都用通道 0；完全透明的像素原样复制 |
+| 动感模糊 | `MotionBlurParams`：`angle`、`distance`（长度） | 两端点 (±round(d/2·cos), ∓round(d/2·sin)) 之间的 Bresenham 直线（`motion_offsets`，页面用同一张表），沿线取样的预乘平均（边缘钳制），反预乘后按高斯模糊的方式存 |
+| 最小值 / 最大值 | `RadiusParams::radius` 取整 | 正方形 (2r+1)² 窗口；颜色只在 alpha > 0 的样本上取极值（直通色），alpha 在全部样本上取；先行后列，van Herk / Gil-Werman 滑动极值（每块的前缀与后缀极值），边缘复制 |
+| 浮雕 / 查找边缘 | 浮雕 `EmbossParams`：光源 `angle`、`height`、`amount`（1 = 100 %）；查找边缘没有参数 | 直通 8 位色的小邻域（边缘钳制），alpha 保持；浮雕的采样偏移 `emboss_offset` = (round(h·cos a), round(−h·sin a))，朝光源方向变亮；查找边缘用 Sobel |
+| 扭曲（旋转扭曲、挤压、球面化、极坐标、波纹、波浪、锯齿波） | `DistortParams`，作用在 `box` 上（选区包围盒，否则画布，同 Photoshop）。旋转扭曲 `angle`；挤压 / 球面化 `amount`（−1..1）；极坐标 `polar_mode` 0 = 平面到极坐标、1 = 反向；波纹 `amount`（−2..2）与 `wavelength`；波浪 `wavelength`、`amplitude`（px）、`wave_type`（0 正弦、1 三角、2 方波）；锯齿波 `amount`（−1..1）、`ridges` 起伏数、`zigzag_style`（0 围绕中心、1 从中心向外、2 水池波纹） | 输出像素中心经 `distort_source`（与页面着色器同样的 float 公式）找到源点，双线性预乘采样、边缘重复，选区混合；平面到极坐标时源的顶行变成圆心、宽度绕成一圈 |
+| 云彩 / 分层云彩 | `CloudsParams`：`seed`、`background`（0）→ `foreground`（1） | 8 个倍频的值噪声（格子 256 px 到 2 px，每层权重减半，格点间 smoothstep），`fbm_value` 归一到 0..1；fBm 集中在 0.5 附近，所以拉伸 ×2 后钳制，云才能到两种颜色；云彩覆盖整个画布（选区内），分层云彩逐通道取 \|像素 − 云\|，作用在图层像素上 |
+| 纤维 | `FibersParams`：`variance` 差异、`strength` 强度（都是 1..64），另有 `seed` 与两种颜色 | 噪声沿竖直方向按强度拉长，差异决定对比度（`fibers_value`） |
+| 马赛克 | `MosaicParams::cell`，格子从画布原点开始 | 每个格子（画布内）的预乘平均；只写图层在格子里有像素的地方，经选区混合；按格子行缓存 |
 | 曝光过度 | — | 每个通道大于 127 的值取反 |
-| 晶格化 / 点状化 | `distance` 为格子大小；点状化用 `background` 填空隙 | 在抖动网格上找离像素中心最近的种子（`crystal_seed`，页面着色器一致）：晶格化取种子处的颜色（Voronoi）；点状化在 0.45 格以内取种子颜色（先合成到背景色上，使点落在不透明底上），其余是不透明背景色；作用于画布、限于选区 |
+| 晶格化 / 点状化 | `CrystallizeParams`：`cell`；点状化用 `background` 填空隙 | 在抖动网格上找离像素中心最近的种子（`crystal_seed`，页面着色器一致）：晶格化取种子处的颜色（Voronoi）；点状化在 0.45 格以内取种子颜色（先合成到背景色上，使点落在不透明底上），其余是不透明背景色；作用于画布、限于选区 |
 | 模糊 / 进一步模糊 / 锐化 / 进一步锐化 / 去斑 | — | 预乘的二项式 3×3 / 5×5，边缘重复，模糊类的区域按半径外扩；锐化 = p + a(p − blur3×3)，a = 1/3（进一步锐化 a = 1），钳制；去斑 = 3×3 模糊，但亮度 Sobel 幅值 / 4 ≥ 16 的边缘处不动 |
-| 中间值 / 蒙尘与划痕 | `radius` 取整；蒙尘与划痕另有 `threshold` | 每个通道（直通色与 alpha）取 (2r+1)² 正方形的中位数（第 (n−1)/2+1 小），边缘重复，沿行滑动 256 档直方图；中位数按 Huang 的办法跟踪：每个通道记住上一个中位数 m 和窗口里小于 m 的个数，进出一列时顺手更新这个计数，再把 m 上下挪到“累计 ≥ 目标”刚好成立的位置（结果与从 0 开始扫完全相同，相邻像素的中位数通常只差几档）。一行的整条窗口带（行 ± r、列 ± r）里某个通道全是同一个值时（例如不透明图层的 alpha 全是 255），这一行跳过该通道的直方图，中位数就是这个值；蒙尘与划痕只在中位数与原值相差超过阈值处替换 |
-| 扩散 / 风 | 风：`distance` 为最长条纹（风 8、大风 24），`angle` +1 从左吹（条纹向右）/ −1 从右 | 扩散（正常）：取每轴 −1..1 哈希偏移处的像素（边缘重复）；风：逐通道取本像素与上风方向 L 个像素中最亮的，每个按 k·255/(L+1) 变暗，L = round(distance·(0.5 + u/2))，u 是逐行的哈希；alpha 同样处理 |
-| 位移 | (`distance`, `threshold`) px；`angle` 为未定义区（0 透明、1 重复边缘像素、2 折回） | 画布内（选区内）每个像素取它后面 (dx, dy) 处的像素 |
-| 等高线 | `threshold` 为色阶，`angle` 为边缘（0 较低、1 较高） | 逐通道：与右边或下边的邻居跨过色阶（较低：本像素低于色阶而邻居不低于；较高相反）处为 0，其余 255；alpha 不变，边缘重复 |
-| 拼贴 | `distance` 拼贴边长 px（由参数“块数”按画布短边换算），`amount` 最大位移（拼贴的比例，参数是 %），空隙填 `background` | 从画布原点起的正方形拼贴，(i, j) 块按哈希偏移最多 `amount` 块；按行再按列，后面的块盖住前面的；没有块落到的地方是不透明背景色 |
-| 自定 | 5×5 `kernel`（行优先，中心下标 12）、`scale`、`offset` | 每个颜色通道 floor(Σ k·v / scale + offset + 0.5)，邻域是直通字节（边缘重复），钳制；alpha 不变 |
+| 中间值 / 蒙尘与划痕 | `MedianParams`：`radius` 取整；`threshold` 只有蒙尘与划痕用 | 每个通道（直通色与 alpha）取 (2r+1)² 正方形的中位数（第 (n−1)/2+1 小），边缘重复，沿行滑动 256 档直方图；中位数按 Huang 的办法跟踪：每个通道记住上一个中位数 m 和窗口里小于 m 的个数，进出一列时顺手更新这个计数，再把 m 上下挪到“累计 ≥ 目标”刚好成立的位置（结果与从 0 开始扫完全相同，相邻像素的中位数通常只差几档）。一行的整条窗口带（行 ± r、列 ± r）里某个通道全是同一个值时（例如不透明图层的 alpha 全是 255），这一行跳过该通道的直方图，中位数就是这个值；蒙尘与划痕只在中位数与原值相差超过阈值处替换 |
+| 扩散 / 风 | 风 `WindParams`：`length` 最长条纹（风 8、大风 24），`direction` +1 从左吹（条纹向右）/ −1 从右；扩散用它的缺省值 | 扩散（正常）：取每轴 −1..1 哈希偏移处的像素（边缘重复）；风：逐通道取本像素与上风方向 L 个像素中最亮的，每个按 k·255/(L+1) 变暗，L = round(length·(0.5 + u/2))，u 是逐行的哈希；alpha 同样处理 |
+| 位移 | `OffsetParams`：(`horizontal`, `vertical`) px；`undefined`（0 透明、1 重复边缘像素、2 折回） | 画布内（选区内）每个像素取它后面 (dx, dy) 处的像素 |
+| 等高线 | `TraceContourParams`：`level` 色阶，`upper` 边缘（false 较低、true 较高） | 逐通道：与右边或下边的邻居跨过色阶（较低：本像素低于色阶而邻居不低于；较高相反）处为 0，其余 255；alpha 不变，边缘重复 |
+| 拼贴 | `TilesParams`：`size` 拼贴边长 px（由参数“块数”按画布短边换算），`max_offset` 最大位移（拼贴的比例，参数是 %），空隙填 `background` | 从画布原点起的正方形拼贴，(i, j) 块按哈希偏移最多 `max_offset` 块；按行再按列，后面的块盖住前面的；没有块落到的地方是不透明背景色 |
+| 自定 | `CustomParams`：5×5 `kernel`（行优先，中心下标 12）、`scale`、`offset` | 每个颜色通道 floor(Σ k·v / scale + offset + 0.5)，邻域是直通字节（边缘重复），钳制；alpha 不变 |
 | 平均 | — | 选区内（按覆盖率加权）或整画布的预乘平均，经选区写回 |
-| HSB/HSL | `angle` 0 = HSB、1 = HSL | 色相（0..360 → 0..255）、饱和度、亮度（HSB）或明度（HSL）分别写进 R、G、B；alpha 不变 |
+| HSB/HSL | `HsbHslParams::hsl`（false = HSB、true = HSL） | 色相（0..360 → 0..255）、饱和度、亮度（HSB）或明度（HSL）分别写进 R、G、B；alpha 不变 |
 
 #### 6.30.1 逐像素骨架
 
@@ -1893,7 +1927,7 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 
 ### 6.90 长函数按阶段拆分（`filter_art.cpp`、`selection_refine.cpp`、`effects.cpp`、`grabcut.cpp`、`psd_document.cpp`、`psd_write.cpp`、`recovery.cpp`，里程碑 396）
 
-原生审计（2026-12-02）§3.3 列出的九个 300 行以上的函数里，八个按阶段拆成了具名函数，只移动代码、不改行为；`parse_filter` 留给按滤镜的参数结构那一步（审计计划第 19 步后半），所以 `FilterParams` 也没动。拆法统一：函数体逐字搬进新函数，原来闭包按引用捕获的局部变量变成一个文件内结构体的成员（或新函数的参数），原函数只按原来的顺序调用各阶段。因为顺序不变，导入导出报告的条目顺序、generation 编号、恢复时取瓦片的计数都与拆分前一样。
+原生审计（2026-12-02）§3.3 列出的九个 300 行以上的函数里，八个按阶段拆成了具名函数，只移动代码、不改行为；`parse_filter` 的拆分是后来按滤镜的参数结构做的（审计计划第 19 步后半，§6.19.1）。拆法统一：函数体逐字搬进新函数，原来闭包按引用捕获的局部变量变成一个文件内结构体的成员（或新函数的参数），原函数只按原来的顺序调用各阶段。因为顺序不变，导入导出报告的条目顺序、generation 编号、恢复时取瓦片的计数都与拆分前一样。
 
 | 原函数 | 共享状态放在 | 拆出的阶段 |
 |---|---|---|
