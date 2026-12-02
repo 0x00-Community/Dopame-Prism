@@ -1,12 +1,12 @@
-import { ADJUST_LABELS, adjustArgs, defaultAdjustment } from '../model/adjustments.ts'
-import { arrangeStep, isGroup, NO_LOCKS, ownsPixels } from '../model/layerTree.ts'
-import { hasEffects, type StylePage } from '../model/styles.ts'
-import { store } from '../state/store.ts'
-import { recordStep } from '../state/presets/macroStore.ts'
-import { op, type EditOp } from '../model/ops.ts'
-import type { Adjustment, BlendIfWire, BlendMode, LayerNode, LayerStyleSpec, LockName, Rect } from '../model/types.ts'
-import { viewport, lockBlocks, guarded, layerIndex, topLevel } from './core/internal.ts'
-import { notify } from '../state/notify.ts'
+import { ADJUST_LABELS, adjustArgs, defaultAdjustment } from '../../model/adjustments.ts'
+import { arrangeStep, isGroup, NO_LOCKS, ownsPixels } from '../../model/layerTree.ts'
+import { hasEffects, type StylePage } from '../../model/styles.ts'
+import { store } from '../../state/store.ts'
+import { recordStep } from '../../state/presets/macroStore.ts'
+import { op, type EditOp } from '../../model/ops.ts'
+import type { Adjustment, BlendIfWire, BlendMode, LayerNode, LayerStyleSpec, LockName, Rect } from '../../model/types.ts'
+import { viewport, lockBlocks, guarded, layerIndex, topLevel } from '../core/internal.ts'
+import { notify } from '../../state/notify.ts'
 import { stylePixels } from './stylePixels.ts'
 
 export function newLayer(): void {
@@ -500,7 +500,7 @@ export function isolateLayers(): void {
   })
 }
 
-export function setLayerColor(ids: readonly string[], color: import('../model/types.ts').LayerColor): void {
+export function setLayerColor(ids: readonly string[], color: import('../../model/types.ts').LayerColor): void {
   const doc = store.doc
   if (!doc || ids.length === 0) return
   void guarded(() => doc.commit('Layer Color', ids.map((id) => op('layer.color.set', id, { color }))))

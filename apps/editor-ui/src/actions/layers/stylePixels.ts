@@ -1,6 +1,6 @@
-import type { Pattern } from '../model/patterns.ts'
-import type { LayerStyleSpec } from '../model/types.ts'
-import { store } from '../state/store.ts'
+import type { Pattern } from '../../model/patterns.ts'
+import type { LayerStyleSpec } from '../../model/types.ts'
+import { store } from '../../state/store.ts'
 
 export interface StyleWire {
   readonly spec: LayerStyleSpec

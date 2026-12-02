@@ -1,13 +1,13 @@
-import { intersect } from '../model/rect.ts'
-import { isGroup, ownsPixels } from '../model/layerTree.ts'
-import { viaCopyPlan } from '../model/viaCopy.ts'
-import type { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import { op } from '../model/ops.ts'
-import type { Rect } from '../model/types.ts'
-import { lockBlocks, guarded, layerIndex, backgroundFill } from './core/internal.ts'
+import { intersect } from '../../model/rect.ts'
+import { isGroup, ownsPixels } from '../../model/layerTree.ts'
+import { viaCopyPlan } from '../../model/viaCopy.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import { op } from '../../model/ops.ts'
+import type { Rect } from '../../model/types.ts'
+import { lockBlocks, guarded, layerIndex, backgroundFill } from '../core/internal.ts'
 import { duplicateLayer } from './layers.ts'
-import { notify } from '../state/notify.ts'
+import { notify } from '../../state/notify.ts'
 
 let clipboard: { readonly rect: Rect; readonly rgba: Uint8Array } | null = null
 

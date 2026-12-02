@@ -1,13 +1,13 @@
-import { artboardOf, artboardRects, besideArtboard, isArtboard, nextArtboardRect, type ArtboardSide } from '../model/artboard.ts'
-import { op, type OpArgs } from '../model/ops.ts'
-import type { ArtboardBackground, Rect } from '../model/types.ts'
-import type { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import { notify } from '../state/notify.ts'
-import { releaseAsset, writeAsset } from '../session/assets.ts'
-import { fileSafe } from '../formats/fileNames.ts'
-import { pickFolder } from '../platform/fileAccess.ts'
-import { guarded, viewport } from './core/internal.ts'
+import { artboardOf, artboardRects, besideArtboard, isArtboard, nextArtboardRect, type ArtboardSide } from '../../model/artboard.ts'
+import { op, type OpArgs } from '../../model/ops.ts'
+import type { ArtboardBackground, Rect } from '../../model/types.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import { notify } from '../../state/notify.ts'
+import { releaseAsset, writeAsset } from '../../session/assets.ts'
+import { fileSafe } from '../../formats/fileNames.ts'
+import { pickFolder } from '../../platform/fileAccess.ts'
+import { guarded, viewport } from '../core/internal.ts'
 
 export interface ArtboardSpec {
   readonly name?: string

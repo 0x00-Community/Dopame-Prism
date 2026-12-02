@@ -16,7 +16,7 @@ export { undo, redo, stepHistory, toggleLastState, revert, fadeTarget, previewFa
 export { endSession } from './core/sessions.ts'
 export { activeModal, keyModal, type ModalId } from './core/modal.ts'
 export { setActiveDocument } from './core/activeDocument.ts'
-export { copySelection, cutSelection, paste, layerViaCopy } from './clipboard.ts'
+export { copySelection, cutSelection, paste, layerViaCopy } from './layers/clipboard.ts'
 export {
   newLayer,
   duplicateLayer,
@@ -56,7 +56,7 @@ export {
   toggleClippingMask,
   nudge,
   placeLayer,
-} from './layers.ts'
+} from './layers/layers.ts'
 export { fillWith, definePattern, fillSelection } from './fill.ts'
 export { patchSelection, contentAwareMove, fixRedEye, matting } from './retouch.ts'
 export { addRemoveDabs, beginRemoveStroke, cancelRemove, commitRemove, endRemoveStroke } from './remove.ts'
@@ -99,8 +99,8 @@ export {
   vectorMaskPathId,
   vectorMaskTargeted,
   linkMask,
-} from './masks.ts'
-export type { MaskSource, VectorMaskSource } from './masks.ts'
+} from './layers/masks.ts'
+export type { MaskSource, VectorMaskSource } from './layers/masks.ts'
 export {
   moveSelectedPixels,
   clearSelection,
@@ -159,8 +159,8 @@ export {
 } from './paths.ts'
 export { setTool, beginText, editTextLayer, updateText, cancelText, commitText, restyleSelectedText, rasterizeType, convertToSmartObject } from './text.ts'
 export { restyleTextLayer, styleText, setTextSelection, warpTextEdit, updateAllTextLayers, pasteLoremIpsum, toggleTextOrientation } from './text.ts'
-export { deleteHiddenLayers, findLayers, isolateLayers, setLayerColor } from './layers.ts'
-export { newSmartObjectViaCopy, resetSmartTransform, replaceSmartContents, exportSmartContents } from './smartObjects.ts'
+export { deleteHiddenLayers, findLayers, isolateLayers, setLayerColor } from './layers/layers.ts'
+export { newSmartObjectViaCopy, resetSmartTransform, replaceSmartContents, exportSmartContents } from './layers/smartObjects.ts'
 export { gradientFill, patternFill, newPresetFillLayer, placeCustomShape } from './shapes.ts'
 export { newFillLayer, updateFillLayer, createShape, updateShape, createCustomShape, defineCustomShape, deleteCustomShape } from './shapes.ts'
 export { currentCustomShape } from './shapes.ts'
@@ -187,8 +187,8 @@ export {
 } from './filters.ts'
 export { openLiquify, readLiquifySource, commitLiquify } from './liquify.ts'
 export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './warp.ts'
-export { setSmartFilter, deleteSmartFilter } from './smartFilters.ts'
-export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp, layerCompsToFiles, type CompsToFilesOptions } from './comps.ts'
+export { setSmartFilter, deleteSmartFilter } from './layers/smartFilters.ts'
+export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp, layerCompsToFiles, type CompsToFilesOptions } from './layers/comps.ts'
 export { beginTiltShift, updateTiltShift, previewTiltShift, commitTiltShift, cancelTiltShift } from './tiltShift.ts'
 export { beginIrisBlur, updateIrisBlur, previewIrisBlur, commitIrisBlur, cancelIrisBlur } from './irisBlur.ts'
 export {
@@ -224,22 +224,22 @@ export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPr
 export { benchmarkReload } from './core/debug.ts'
 export { addPerspectivePlane, beginPerspectiveWarp, cancelPerspectiveWarp, commitPerspectiveWarp, movePerspectiveVertex } from './perspectiveWarp.ts'
 export { perspectiveVertexAt, setPerspectiveWarpMode } from './perspectiveWarp.ts'
-export { linkLayers, reverseLayers, selectLinkedLayers } from './layers.ts'
+export { linkLayers, reverseLayers, selectLinkedLayers } from './layers/layers.ts'
 export { convertTextToShape, createWorkPathFromText } from './text.ts'
 export * as annotations from './annotations.ts'
-export { anyEffectsShown, createEffectLayers, clearLayerStyle, copyLayerStyle, pasteLayerStyle, scaleEffects, setAllEffectsVisible } from './styleClipboard.ts'
-export { setEffectsVisible, setGlobalLight, styleClipboardFull } from './styleClipboard.ts'
+export { anyEffectsShown, createEffectLayers, clearLayerStyle, copyLayerStyle, pasteLayerStyle, scaleEffects, setAllEffectsVisible } from './layers/styleClipboard.ts'
+export { setEffectsVisible, setGlobalLight, styleClipboardFull } from './layers/styleClipboard.ts'
 export { beginContentAwareFill, cancelContentAwareFill, commitContentAwareFill, paintSample, previewContentAwareFill, sampleMask } from './contentAwareFill.ts'
 export { takeSampleDirty, updateContentAwareFill } from './contentAwareFill.ts'
 export { deleteMeasurements, exportMeasurements, measurementColumns, recordMeasurements } from './measure.ts'
 export { askPurge, configureHistory, purge } from './document/purge.ts'
-export { clipboardFull } from './clipboard.ts'
+export { clipboardFull } from './layers/clipboard.ts'
 export { autoAlignLayers, autoBlendLayers, stackStatistics } from './stacks.ts'
-export { createArtboard, newArtboard, setArtboard, moveArtboard, addArtboardBeside, artboardFromGroup, artboardFromLayers, artboardCount } from './artboards.ts'
-export { exportArtboardsToFiles, selectedArtboard, type ArtboardSpec } from './artboards.ts'
+export { createArtboard, newArtboard, setArtboard, moveArtboard, addArtboardBeside, artboardFromGroup, artboardFromLayers, artboardCount } from './layers/artboards.ts'
+export { exportArtboardsToFiles, selectedArtboard, type ArtboardSpec } from './layers/artboards.ts'
 export { generatingFor } from './export/imageAssets.ts'
 export { runBatch, type BatchOptions } from './batch.ts'
-export { deleteEmptyLayers, flattenAllLayerEffects, flattenAllMasks } from './cleanup.ts'
+export { deleteEmptyLayers, flattenAllLayerEffects, flattenAllMasks } from './layers/cleanup.ts'
 export { contactSheet, sheetCells, type ContactSheetOptions } from './contactSheet.ts'
 export { copyCss, copySvg } from './export/copyCss.ts'
 export { applyDataSet, exportDataSets, parseCsv, saveVariables, savedVariables } from './dataSets.ts'

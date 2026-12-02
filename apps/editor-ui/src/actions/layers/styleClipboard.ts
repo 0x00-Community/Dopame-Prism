@@ -1,9 +1,9 @@
-import { store } from '../state/store.ts'
-import { op, type EditOp } from '../model/ops.ts'
-import { hasEffects } from '../model/styles.ts'
-import { ownsPixels } from '../model/layerTree.ts'
-import type { LayerStyleSpec } from '../model/types.ts'
-import { guarded, viewport } from './core/internal.ts'
+import { store } from '../../state/store.ts'
+import { op, type EditOp } from '../../model/ops.ts'
+import { hasEffects } from '../../model/styles.ts'
+import { ownsPixels } from '../../model/layerTree.ts'
+import type { LayerStyleSpec } from '../../model/types.ts'
+import { guarded, viewport } from '../core/internal.ts'
 import { stylePixels } from './stylePixels.ts'
 
 let clipboard: { readonly style: LayerStyleSpec | null; readonly fill: number } | null = null
