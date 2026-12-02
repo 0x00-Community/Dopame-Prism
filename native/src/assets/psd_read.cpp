@@ -35,99 +35,6 @@ bool wide_block(const std::string &key) {
   return std::any_of(std::begin(kWide), std::end(kWide), [&](const char *k) { return key == k; });
 }
 
-std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t len, int w, int h, int depth,
-                                         bool wide, std::vector<std::uint8_t> *low = nullptr) {
-  const std::size_t bpc = depth == 16 ? 2 : 1;
-  const std::size_t row = static_cast<std::size_t>(w) * bpc;
-  const std::size_t total = row * static_cast<std::size_t>(h);
-  if (total == 0) {
-    return {};
-  }
-  if (len < 2) {
-    throw PsdError("PSD channel has no compression field");
-  }
-  const int compression = load_be16(src);
-  const std::uint8_t *p = src + 2;
-  const std::size_t avail = static_cast<std::size_t>(len - 2);
-  std::vector<std::uint8_t> raw;
-  if (compression == 0) {
-    if (avail < total) {
-      throw PsdError("PSD raw channel is truncated");
-    }
-    raw.assign(p, p + total);
-  } else if (compression == 1) {
-    const std::size_t width = wide ? 4 : 2;
-    const std::size_t counts = static_cast<std::size_t>(h) * width;
-    if (avail < counts) {
-      throw PsdError("PSD RLE channel is truncated");
-    }
-    const auto row_count = [&](int y) {
-      const std::uint8_t *c = p + static_cast<std::size_t>(y) * width;
-      return wide ? static_cast<std::size_t>(load_be32(c)) : static_cast<std::size_t>(load_be16(c));
-    };
-    const std::size_t shortest = 2 * ((row + 127) / 128);
-    std::size_t packed = counts;
-    for (int y = 0; y < h; ++y) {
-      const std::size_t n = row_count(y);
-      if (n < shortest || n > avail - packed) {
-        throw PsdError("PSD RLE channel is truncated");
-      }
-      packed += n;
-    }
-    raw.resize(total);
-    std::size_t off = counts;
-    for (int y = 0; y < h; ++y) {
-      const std::size_t n = row_count(y);
-      if (!packbits_decode(p + off, n, raw.data() + static_cast<std::size_t>(y) * row, row)) {
-        throw PsdError("PSD RLE row is shorter than the layer width");
-      }
-      off += n;
-    }
-  } else if (compression == 2 || compression == 3) {
-    if (!inflate_fits(avail, total)) {
-      throw PsdError("PSD ZIP channel is truncated");
-    }
-    raw.resize(total);
-    if (!inflate_exact(p, avail, raw.data(), total)) {
-      throw PsdError("PSD ZIP channel data is corrupt");
-    }
-    if (compression == 3) {
-      for (int y = 0; y < h; ++y) {
-        std::uint8_t *r = raw.data() + static_cast<std::size_t>(y) * row;
-        if (bpc == 1) {
-          for (std::size_t x = 1; x < row; ++x) {
-            r[x] = static_cast<std::uint8_t>(r[x] + r[x - 1]);
-          }
-        } else {
-          for (int x = 1; x < w; ++x) {
-            const unsigned v = (load_be16(r + (x - 1) * 2) + load_be16(r + x * 2)) & 0xffffu;
-            store_be16(r + x * 2, static_cast<std::uint16_t>(v));
-          }
-        }
-      }
-    }
-  } else {
-    throw PsdError("PSD channel uses unknown compression " + std::to_string(compression));
-  }
-  if (bpc == 1) {
-    return raw;
-  }
-  std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
-  if (low) {
-    low->resize(out.size());
-    for (std::size_t i = 0; i < out.size(); ++i) {
-      out[i] = raw[i * 2];
-      (*low)[i] = raw[i * 2 + 1];
-    }
-    return out;
-  }
-  for (std::size_t i = 0; i < out.size(); ++i) {
-    const unsigned v = load_be16(raw.data() + i * 2);
-    out[i] = static_cast<std::uint8_t>((v * 255u + 32767u) / 65535u);
-  }
-  return out;
-}
-
 struct ChannelPlan {
   int compression = 0;
   int h = 0;
@@ -270,6 +177,36 @@ void decode_rows(ChannelPlan &p, int y0, int n, std::uint8_t *dst, std::vector<s
     }
   }
 }
+
+std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t len, int w, int h, int depth,
+                                         bool wide, std::vector<std::uint8_t> *low = nullptr) {
+  ChannelPlan plan = plan_channel(src, len, w, h, depth, wide);
+  if (plan.empty()) {
+    return {};
+  }
+  const std::size_t bpc = plan.bpc;
+  std::vector<std::uint8_t> raw(plan.row * static_cast<std::size_t>(h));
+  std::vector<std::uint8_t> packed;
+  decode_rows(plan, 0, h, raw.data(), packed);
+  if (bpc == 1) {
+    return raw;
+  }
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+  if (low) {
+    low->resize(out.size());
+    for (std::size_t i = 0; i < out.size(); ++i) {
+      out[i] = raw[i * 2];
+      (*low)[i] = raw[i * 2 + 1];
+    }
+    return out;
+  }
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    const unsigned v = load_be16(raw.data() + i * 2);
+    out[i] = static_cast<std::uint8_t>((v * 255u + 32767u) / 65535u);
+  }
+  return out;
+}
+
 
 using Strips = std::vector<std::vector<std::uint8_t>>;
 using StripFn = std::function<void(int y, int n, const Strips &strips)>;
