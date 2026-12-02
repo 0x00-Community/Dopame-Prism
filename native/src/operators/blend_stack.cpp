@@ -1,6 +1,7 @@
 #include "editor/operators/blend_stack.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/operators/kernels/box_blur.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
@@ -17,27 +18,14 @@ void box_blur(std::vector<float> &v, int w, int h, int r, ThreadPool &pool) {
   }
   std::vector<float> tmp(v.size());
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
-    const float *row = v.data() + y * static_cast<std::size_t>(w);
-    float *out = tmp.data() + y * static_cast<std::size_t>(w);
-    double sum = 0;
-    for (int x = -r; x <= r; ++x) {
-      sum += row[std::clamp(x, 0, w - 1)];
-    }
-    for (int x = 0; x < w; ++x) {
-      out[x] = static_cast<float>(sum / (2 * r + 1));
-      sum += row[std::min(x + r + 1, w - 1)] - row[std::max(x - r, 0)];
-    }
+    double sum;
+    box_line<BoxClamp, BoxDivide, double, 1>(v.data() + y * static_cast<std::size_t>(w), 1,
+                                             tmp.data() + y * static_cast<std::size_t>(w), 1, w, r, r, &sum);
   });
   pool.parallel_for(static_cast<std::size_t>(w), [&](std::size_t x) {
-    double sum = 0;
-    for (int y = -r; y <= r; ++y) {
-      sum += tmp[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * static_cast<std::size_t>(w) + x];
-    }
-    for (int y = 0; y < h; ++y) {
-      v[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x] = static_cast<float>(sum / (2 * r + 1));
-      sum += tmp[static_cast<std::size_t>(std::min(y + r + 1, h - 1)) * static_cast<std::size_t>(w) + x] -
-             tmp[static_cast<std::size_t>(std::max(y - r, 0)) * static_cast<std::size_t>(w) + x];
-    }
+    double sum;
+    box_line<BoxClamp, BoxDivide, double, 1>(tmp.data() + x, static_cast<std::size_t>(w), v.data() + x,
+                                             static_cast<std::size_t>(w), h, r, r, &sum);
   });
 }
 
