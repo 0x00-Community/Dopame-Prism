@@ -1,9 +1,9 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/assets/asset_store.hpp"
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
+#include "editor/assets/store/asset_store.hpp"
 #include "editor/base/durable.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/base/temp_file.hpp"

@@ -148,13 +148,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 add_library(editor_io STATIC
-  src/assets/asset_store.cpp
+  src/assets/store/asset_store.cpp
   src/assets/codecs/compression.cpp
   src/assets/codecs/gif_write.cpp
   src/assets/codecs/raster_formats.cpp
   src/assets/codecs/tiff_read.cpp
   src/assets/codecs/image_codec.cpp
-  src/assets/journal.cpp
+  src/assets/store/journal.cpp
   src/assets/codecs/png_codec.cpp
   src/assets/psd/psd_descriptor.cpp
   src/assets/psd/psd_read.cpp
@@ -393,7 +393,7 @@ add_executable(editor_tests
   tests/document/test_text.cpp
   tests/text/test_text_layout.cpp
   tests/assets/codecs/test_png.cpp
-  tests/assets/test_assets.cpp
+  tests/assets/store/test_assets.cpp
   tests/assets/codecs/test_orientation.cpp
   tests/operators/filter/test_filter.cpp
   tests/assets/psd/test_psd.cpp

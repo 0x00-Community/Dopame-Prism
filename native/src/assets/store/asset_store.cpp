@@ -1,4 +1,4 @@
-#include "editor/assets/asset_store.hpp"
+#include "editor/assets/store/asset_store.hpp"
 
 #include "editor/base/durable.hpp"
 #include "editor/base/status.hpp"

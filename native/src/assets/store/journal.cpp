@@ -1,4 +1,4 @@
-#include "editor/assets/journal.hpp"
+#include "editor/assets/store/journal.hpp"
 
 #include "editor/base/c_handle.hpp"
 #include "editor/base/durable.hpp"

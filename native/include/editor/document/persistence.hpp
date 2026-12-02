@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/assets/journal.hpp"
+#include "editor/assets/store/journal.hpp"
 #include "editor/base/json_types.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/document_table.hpp"

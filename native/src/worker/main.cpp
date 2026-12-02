@@ -1,4 +1,4 @@
-#include "editor/assets/journal.hpp"
+#include "editor/assets/store/journal.hpp"
 #include "editor/base/unique_fd.hpp"
 #include "editor/document/kernel.hpp"
 #include "editor/host/frame.hpp"

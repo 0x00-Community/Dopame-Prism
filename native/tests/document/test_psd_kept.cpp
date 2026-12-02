@@ -1,8 +1,8 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/assets/asset_store.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
+#include "editor/assets/store/asset_store.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

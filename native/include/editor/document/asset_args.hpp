@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/assets/asset_store.hpp"
+#include "editor/assets/store/asset_store.hpp"
 #include "editor/base/blob.hpp"
 #include "editor/document/args.hpp"
 

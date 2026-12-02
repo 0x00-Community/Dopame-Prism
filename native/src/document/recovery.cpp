@@ -1,6 +1,6 @@
 #include "editor/document/persistence.hpp"
 
-#include "editor/assets/journal.hpp"
+#include "editor/assets/store/journal.hpp"
 #include "editor/base/mapped_file.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/base/tile_grid.hpp"
