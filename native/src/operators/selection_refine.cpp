@@ -1,5 +1,6 @@
 #include "editor/operators/selection_refine.hpp"
 
+#include "editor/operators/kernels/box_blur.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
@@ -16,38 +17,12 @@ std::vector<float> box_mean(const std::vector<float> &src, int w, int h, int r) 
   std::vector<float> tmp(src.size());
   std::vector<float> out(src.size());
   for (int y = 0; y < h; ++y) {
-    const float *row = src.data() + static_cast<std::size_t>(y) * w;
-    float *dst = tmp.data() + static_cast<std::size_t>(y) * w;
-    double sum = 0;
-    int lo = 0;
-    int hi = -1;
-    for (int x = 0; x < w; ++x) {
-      const int want_hi = std::min(w - 1, x + r);
-      const int want_lo = std::max(0, x - r);
-      while (hi < want_hi) {
-        sum += row[++hi];
-      }
-      while (lo < want_lo) {
-        sum -= row[lo++];
-      }
-      dst[x] = static_cast<float>(sum / (hi - lo + 1));
-    }
+    box_line<BoxShrink, BoxDivide, double, 1>(src.data() + static_cast<std::size_t>(y) * w, 1,
+                                              tmp.data() + static_cast<std::size_t>(y) * w, 1, w, r, r, nullptr);
   }
   for (int x = 0; x < w; ++x) {
-    double sum = 0;
-    int lo = 0;
-    int hi = -1;
-    for (int y = 0; y < h; ++y) {
-      const int want_hi = std::min(h - 1, y + r);
-      const int want_lo = std::max(0, y - r);
-      while (hi < want_hi) {
-        sum += tmp[static_cast<std::size_t>(++hi) * w + x];
-      }
-      while (lo < want_lo) {
-        sum -= tmp[static_cast<std::size_t>(lo++) * w + x];
-      }
-      out[static_cast<std::size_t>(y) * w + x] = static_cast<float>(sum / (hi - lo + 1));
-    }
+    box_line<BoxShrink, BoxDivide, double, 1>(tmp.data() + x, static_cast<std::size_t>(w), out.data() + x,
+                                              static_cast<std::size_t>(w), h, r, r, nullptr);
   }
   return out;
 }
