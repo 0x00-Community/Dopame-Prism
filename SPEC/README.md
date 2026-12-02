@@ -1,28 +1,28 @@
-# Dopame-PS 规格包
+# Dopame-Prism 规格包
 
 C++17 设计基线 · ARCH-EDIT-001 **v1.2.6** · 整理日期 2026-11-20 · 平台修订 2026-11-21–22（含上游差分，见 [CHANGELOG](CHANGELOG.md)）
 
-> **v1.1 说明**：Markdown 源文件（`architecture/*.md`、`specs/*.md`）已按平台源码与实测修订，平台事实统一记在 [PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)。**派生文件尚未重新生成**，仍是 v1.0 内容：`Dopame-PS-Atlas.html`、`Dopame-PS-Overview.pdf`、`architecture/Dopame-PS-Architecture.drawio`、`indexes/Dopame-PS-Relations.xlsx`。具体过时之处见 CHANGELOG「派生文件待同步」。两者冲突时以 Markdown 为准。
+> **v1.1 说明**：Markdown 源文件（`architecture/*.md`、`specs/*.md`）已按平台源码与实测修订，平台事实统一记在 [PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)。**派生文件尚未重新生成**，仍是 v1.0 内容：`Dopame-Prism-Atlas.html`、`Dopame-Prism-Overview.pdf`、`architecture/Dopame-Prism-Architecture.drawio`、`indexes/Dopame-Prism-Relations.xlsx`。具体过时之处见 CHANGELOG「派生文件待同步」。两者冲突时以 Markdown 为准。
 
-**先打开 [全量架构、组件与功能图](Dopame-PS-Atlas.html)。** 点击“复用矩阵”中的一个方格，看到功能域、组件归属及其主要规范。点击“功能树”，可从 25 个域展开到每个原始 ID。HTML 的数据、图形和导航都在文件内，可下载到本地离线使用。
+**先打开 [全量架构、组件与功能图](Dopame-Prism-Atlas.html)。** 点击“复用矩阵”中的一个方格，看到功能域、组件归属及其主要规范。点击“功能树”，可从 25 个域展开到每个原始 ID。HTML 的数据、图形和导航都在文件内，可下载到本地离线使用。
 
 | 我想做什么 | 阅读入口 |
 |---|---|
-| 在评审会上讲清系统、组件和功能的关系 | [9 页架构图册](Dopame-PS-Overview.pdf)。第 2 页看系统与 Agent，第 3–4 页看组件，第 5–6 页看完整复用矩阵，第 7 页看规范依赖 |
-| 按真实功能走一遍 | [灰阶绘制](Dopame-PS-Atlas.html#f/PS28-07-00760)、[生成候选](Dopame-PS-Atlas.html#f/PS28-17-02088)、[PSB 大文件](Dopame-PS-Atlas.html#f/PS28-20-02361) |
-| 修改节点图 | [可编辑架构图](architecture/Dopame-PS-Architecture.drawio)。在 diagrams.net 桌面程序打开，第一页是可点选的矩阵，另有 25 页按域展开的全量功能树 |
-| 确定一个组件需要遵守的条款 | [20 个组件目录](Dopame-PS-Atlas.html#components) → 组件 → 主要／协作 SPEC → 验收用例；[规范索引与旧标准衔接](specs/README.md)链接全部规范原文 |
+| 在评审会上讲清系统、组件和功能的关系 | [9 页架构图册](Dopame-Prism-Overview.pdf)。第 2 页看系统与 Agent，第 3–4 页看组件，第 5–6 页看完整复用矩阵，第 7 页看规范依赖 |
+| 按真实功能走一遍 | [灰阶绘制](Dopame-Prism-Atlas.html#f/PS28-07-00760)、[生成候选](Dopame-Prism-Atlas.html#f/PS28-17-02088)、[PSB 大文件](Dopame-Prism-Atlas.html#f/PS28-20-02361) |
+| 修改节点图 | [可编辑架构图](architecture/Dopame-Prism-Architecture.drawio)。在 diagrams.net 桌面程序打开，第一页是可点选的矩阵，另有 25 页按域展开的全量功能树 |
+| 确定一个组件需要遵守的条款 | [20 个组件目录](Dopame-Prism-Atlas.html#components) → 组件 → 主要／协作 SPEC → 验收用例；[规范索引与旧标准衔接](specs/README.md)链接全部规范原文 |
 | 查看架构决策、进程边界、平台与部署假设 | [架构基线 ARCH-EDIT-001](architecture/ARCH-EDIT-001.md) |
 | 查 Dopame 平台实际提供什么、限制与实测数据 | [平台能力基线 PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md) |
 | 查某条 SPEC 条款在 Dopame 上能否满足、怎么适配、哪些功能被平台阻塞 | [条款级适配 PLATFORM-ADAPTATION](architecture/PLATFORM-ADAPTATION.md) |
 | 核对 C++、TypeScript 与 wire 协议 | [契约对照与可运行的类型检查示例](kernel-contract/README.md) |
-| 用表格筛选全部记录、交接给各领域负责人 | [关系索引工作簿](indexes/Dopame-PS-Relations.xlsx)。含末级 ID、规则、源状态、Agent 能力、宿主接口和旧标准 |
+| 用表格筛选全部记录、交接给各领域负责人 | [关系索引工作簿](indexes/Dopame-Prism-Relations.xlsx)。含末级 ID、规则、源状态、Agent 能力、宿主接口和旧标准 |
 
 ## 一笔灰阶蒙版如何读
 
 在 **M07 蒙版 → 像素蒙版 → 图层蒙版 → 灰阶绘制** 找到 `PS28-07-00760`。原表将这条功能归给 S4。M07 的共享组合登记了 P06 蒙版、P05 合成、P09 色彩和 P01 文档图。具体到用笔涂一笔，笔迹覆盖率还来自绘画域同样使用的 P07，P04 调度脏瓦片，P17 显示预览，P02 在 S3 提交。通过这个例子可以分别核对算法负责人、跨域协作和文档写入边界。
 
-在 [P06 蒙版引擎](Dopame-PS-Atlas.html#p/P06) 反向可查到 7 个登记复用的功能域及其完整功能树。25 个域各有一条针对具体叶子的设计示例；其余末级行保留原表证据粒度。
+在 [P06 蒙版引擎](Dopame-Prism-Atlas.html#p/P06) 反向可查到 7 个登记复用的功能域及其完整功能树。25 个域各有一条针对具体叶子的设计示例；其余末级行保留原表证据粒度。
 
 ## 覆盖范围与关系定义
 

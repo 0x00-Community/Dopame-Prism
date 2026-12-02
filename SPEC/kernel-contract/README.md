@@ -25,7 +25,7 @@ SPEC-03/04/05/07/10/11/12/13 中还有仅以规范表达的模型，例如 Buffe
 
 ## 运行原版类型示例
 
-在解压后的 `Dopame-PS` 目录执行以下命令。
+在规格包根目录（本仓库的 `SPEC/`）执行以下命令。
 
 ```bash
 cmake -S kernel-contract -B build-contract
@@ -36,8 +36,8 @@ ctest --test-dir build-contract -C Release --output-on-failure
 在已有 C++17 编译器的 Linux 或 macOS 环境，也可直接执行。
 
 ```bash
-c++ -std=c++17 -Ikernel-contract/contracts kernel-contract/tests/contracts_smoke.cpp -o /tmp/dopame-ps-contract-smoke
-/tmp/dopame-ps-contract-smoke
+c++ -std=c++17 -Ikernel-contract/contracts kernel-contract/tests/contracts_smoke.cpp -o /tmp/dopame-prism-contract-smoke
+/tmp/dopame-prism-contract-smoke
 ```
 
 这次整理在 Linux 上运行了 C++17 类型示例，并按 Draft 2020-12 检查三份 Schema。宿主启动、GPU、消息互通、格式往返和 Agent 端到端编辑需要单独的运行时与样本。

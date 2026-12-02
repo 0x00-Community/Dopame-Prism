@@ -61,8 +61,8 @@ SPEC-08、SPEC-09 升到 1.2.1：清单不声明 `desk`、`store`，声明 `assi
 
 | C++20 旧文档 | C++17 查阅位置和取舍 |
 |---|---|
-| SPEC-001 系统架构与组件边界 | [ARCH-EDIT-001](../architecture/ARCH-EDIT-001.md)、[架构职责与旧图别名](../Dopame-PS-Atlas.html#roles)。保留逻辑分层，使用 C++17 Worker |
-| SPEC-002 Dopame 接口清点与证据等级 | [接口工作簿](../indexes/Dopame-PS-Relations.xlsx)中「宿主接口基线」与「宿主方法历史」，配合 SPEC-08 和 SPEC-13 |
+| SPEC-001 系统架构与组件边界 | [ARCH-EDIT-001](../architecture/ARCH-EDIT-001.md)、[架构职责与旧图别名](../Dopame-Prism-Atlas.html#roles)。保留逻辑分层，使用 C++17 Worker |
+| SPEC-002 Dopame 接口清点与证据等级 | [接口工作簿](../indexes/Dopame-Prism-Relations.xlsx)中「宿主接口基线」与「宿主方法历史」，配合 SPEC-08 和 SPEC-13 |
 | SPEC-003 Agent Runtime 与系统介入契约 | SPEC-02 / 08 / 09。旧 A4 Model Executor 对应 S6 的 P16 ModelProvider，预算在 A2，修改文档经过 A3 与 S3 |
 | SPEC-004 C++20 内核、GPU 与跨平台工程 | SPEC-03 / 04 / 05 / 11 / 13。C++17 统一内核，目标平台原生构建；旧版 ABI 示例另行评审后才能启用 |
 | SPEC-005 底层协议、安全、可靠性与测试 | SPEC-01 / 02 / 06 / 07 / 08 / 10 / 11 / 12。区分控制消息、像素数据、事务恢复和测试责任 |
@@ -70,7 +70,7 @@ SPEC-08、SPEC-09 升到 1.2.1：清单不声明 `desk`、`store`，声明 `assi
 
 ## 28 项旧标准逐项衔接
 
-“主体承接”描述规范主题有明确归口。“部分承接”和“专项保留”保留更窄的测试约束。“调整后承接”记录语言基线变化。原责任方、优先级、必须实现、原约束和原验收完整保存在[关系索引](../indexes/Dopame-PS-Relations.xlsx)及[旧标准视图](../Dopame-PS-Atlas.html#legacy)。
+“主体承接”描述规范主题有明确归口。“部分承接”和“专项保留”保留更窄的测试约束。“调整后承接”记录语言基线变化。原责任方、优先级、必须实现、原约束和原验收完整保存在[关系索引](../indexes/Dopame-Prism-Relations.xlsx)及[旧标准视图](../Dopame-Prism-Atlas.html#legacy)。
 | 旧 ID / 主题 | 关联现行规范 | 衔接程度 | 保留事项 |
 |---|---|---|---|
 | STD-001 系统能力与授权 | [SPEC-08](SPEC-08.md) | 主体承接 | 授权、撤权和审计由宿主代理承担。 |

@@ -1,4 +1,4 @@
-# Dopame-PS 规格包开发入口
+# Dopame-Prism 规格包开发入口
 
 使用 [README](README.md) 找到功能 ID、相关组件与规范原文。产品架构基线为 [ARCH-EDIT-001](architecture/ARCH-EDIT-001.md)，当前文件契约在 [kernel-contract](kernel-contract/README.md)。
 

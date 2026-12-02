@@ -134,10 +134,10 @@
 
 | 文件 | 过时内容 |
 |---|---|
-| `Dopame-PS-Atlas.html` | 组件 P13 的说明“原生后端以 Metal、D3D12、Vulkan 为设计目标”（应改为 WebGPU/WGSL 为交互后端，原生 GPU 离线可选）；P17 的输出“WebGL2 预览画面”（应改为 WebGPU，回退 WebGL2）；内嵌的 SPEC 正文（尤其 SPEC-05 MUST 3、4、6，SPEC-07 MUST 1、5，SPEC-08 MUST 4，SPEC-13 MUST 1、2、4）；旧标准 STD-006 的“Vulkan/Metal/D3D12/CPU 统一执行计划” |
-| `Dopame-PS-Overview.pdf` | 涉及 GPU 后端（Metal/D3D12/Vulkan）与 WebGL2 视口的图示，以及模式 B 的适用范围（未逐页核对，重出时一并检查）；规范依赖关系不变 |
-| `architecture/Dopame-PS-Architecture.drawio` | 进程节点与 GPU 节点同上 |
-| `indexes/Dopame-PS-Relations.xlsx` | 「宿主接口基线」表的状态需要按 PLATFORM-BASELINE §3 改为会话 / 宿主两列 |
+| `Dopame-Prism-Atlas.html` | 组件 P13 的说明“原生后端以 Metal、D3D12、Vulkan 为设计目标”（应改为 WebGPU/WGSL 为交互后端，原生 GPU 离线可选）；P17 的输出“WebGL2 预览画面”（应改为 WebGPU，回退 WebGL2）；内嵌的 SPEC 正文（尤其 SPEC-05 MUST 3、4、6，SPEC-07 MUST 1、5，SPEC-08 MUST 4，SPEC-13 MUST 1、2、4）；旧标准 STD-006 的“Vulkan/Metal/D3D12/CPU 统一执行计划” |
+| `Dopame-Prism-Overview.pdf` | 涉及 GPU 后端（Metal/D3D12/Vulkan）与 WebGL2 视口的图示，以及模式 B 的适用范围（未逐页核对，重出时一并检查）；规范依赖关系不变 |
+| `architecture/Dopame-Prism-Architecture.drawio` | 进程节点与 GPU 节点同上 |
+| `indexes/Dopame-Prism-Relations.xlsx` | 「宿主接口基线」表的状态需要按 PLATFORM-BASELINE §3 改为会话 / 宿主两列 |
 
 ### 未改动
 - `kernel-contract/`（C++/TS 契约与 Schema 不涉及平台假设）。

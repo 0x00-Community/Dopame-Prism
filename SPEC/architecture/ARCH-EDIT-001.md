@@ -86,7 +86,7 @@
 
 ## 2. 分层规范：S0–S7，另设 A0–A3 Agent 控制平面
 
-[系统分层架构](../Dopame-PS-Atlas.html#home)
+[系统分层架构](../Dopame-Prism-Atlas.html#home)
 
 **图 1 — 逻辑层次**。层数不等于进程数，也不等于单向函数调用链；S3 文档内核调用 S4/S5 提交执行，图中由上到下仅展示职责归属。
 
@@ -129,11 +129,11 @@ Dopame App 进程（acdes runtime app / acdev 单 App 启动器）
 **（取消）模式 C：slots 嵌入原生视口**。`launch.embed` 在会话里也返回 501，合成器的嵌入槽位只是占位 [S]；待平台缺口 G3 解决后再评估。  
 **模式 N（已评估，未采用）：原生 Wayland 应用**。只在 Dopame OS：C++ 整个应用（含 UI）作为原生客户端运行，直接用 Vulkan，并通过 linux-dmabuf 把画面交给合成器。性能上限最高，但没有 tablet、色彩管理、presentation-time（G4、G10、G13），不能嵌入 acde 窗口（G3），跨宿主开发要另做一套，也失去了 acde UI 与 Agent 语义入口。只作为远期性能备选。
 
-[进程拓扑](../Dopame-PS-Atlas.html#home)
+[进程拓扑](../Dopame-Prism-Atlas.html#home)
 
 ## 3. Photoshop 功能树到共享 C++17 原语的映射
 
-[复用图](../Dopame-PS-Atlas.html#components)
+[复用图](../Dopame-Prism-Atlas.html#components)
 
 **核心规则**：PS 功能树是产品能力树，C++17 内核是**原语与数据依赖树**。两个编辑工具只要共享相同数学计算或资源生命周期，就不应重复实现整个算子。每个末级功能应标 `owner_layer`, `shared_primitive`, `agent_operation`, `priority`, `availability_status`, `acceptance_test`。
 
@@ -148,7 +148,7 @@ Dopame App 进程（acdes runtime app / acdev 单 App 启动器）
 | 文本、矢量路径、图层蒙版 | TextShaper + PathKernel + Rasterizer | 文本/路径保留可编辑实体 | 基础 P1；特殊印前 P3 |
 | 生成移除、扩图、局部重绘 | ModelProvider + Mask + NewLayer | 模型只产资产/区域，不直接覆写原图 | Agent P0，模型能力按需 P1 |
 
-**附表**：[关系索引工作簿的「末级功能」表](../indexes/Dopame-PS-Relations.xlsx) 保留原规划中的 2,720 条叶子，追加 C++17 组件候选与审查标记。绝大多数继承上一轮按模块/规则得出的 Owner 映射，**不是逐项人工架构验收的结果**。
+**附表**：[关系索引工作簿的「末级功能」表](../indexes/Dopame-Prism-Relations.xlsx) 保留原规划中的 2,720 条叶子，追加 C++17 组件候选与审查标记。绝大多数继承上一轮按模块/规则得出的 Owner 映射，**不是逐项人工架构验收的结果**。
 
 ## 4. Agent 控制平面：A0–A3 是独立层，不是外挂 MCP
 
