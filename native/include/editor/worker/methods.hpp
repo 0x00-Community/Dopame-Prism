@@ -31,6 +31,17 @@ Reply asset_read(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply asset_release(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply asset_profile(Kernel &kernel, const Json &payload, const InFrame &in);
 
+Reply layer_read(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply composite_read(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply edges_read(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply composite_histogram(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply find_photos(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply layer_thumbnail(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply selection_read(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply mask_read(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply channel_read(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply path_trace(Kernel &kernel, const Json &payload, const InFrame &in);
+
 }
 
 }

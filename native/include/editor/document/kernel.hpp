@@ -9,9 +9,11 @@
 #include "editor/document/document.hpp"
 #include "editor/document/read_cache.hpp"
 #include "editor/document/transaction.hpp"
+#include "editor/operators/find_photos.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/text/text_layout.hpp"
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -56,6 +58,13 @@ struct StagedOpen {
   std::optional<Json> import_report;
   Json profile_report;
   std::string kind;
+};
+
+enum class ThumbnailChannel : std::uint8_t { Pixels, Mask };
+
+struct FoundPhotos {
+  std::vector<FoundPhoto> photos;
+  int step = 1;
 };
 
 struct AssetProfile {
@@ -104,18 +113,20 @@ public:
   void close_document(const std::string &id);
   Reply export_png(const Json &payload);
   Reply export_asset(const Json &payload);
-  Reply layer_read(const Json &payload);
-  Reply composite_read(const Json &payload);
-  Reply edges_read(const Json &payload);
-  Reply composite_histogram(const Json &payload);
+  const Layer &find_layer(const Document &doc, const std::string &layer_id) const;
+  const Raster *mask_gray(const Document &doc, const LayerMask &mask);
+  const Raster *fitted_outside(const Document &doc, const Layer &layer);
+  OverflowPtr outside(const Layer &layer);
+  Raster outside_ghost(const Document &doc, const Overflow &outside, const IRect &rect, int level, int dx, int dy);
+  Blob composite(const Document &doc, const IRect &rect, int level);
+  void composite_to_srgb(const Document &doc, const IRect &rect, Blob &pixels);
+  Blob edges(const Document &doc, const IRect &rect);
+  std::array<std::uint32_t, 1024> histogram(const Document &doc);
+  FoundPhotos find_photos(const Document &doc, int threshold);
+  std::vector<std::uint8_t> thumbnail(const Layer &layer, ThumbnailChannel channel, int max, int &width, int &height);
+  Json trace_alpha(const std::uint8_t *rgba, int width, int height, double tolerance);
   Reply proof_profiles(const Json &payload);
   Reply proof_lut(const Json &payload);
-  Reply find_photos(const Json &payload);
-  Reply layer_thumbnail(const Json &payload);
-  Reply selection_read(const Json &payload);
-  Reply mask_read(const Json &payload);
-  Reply trace_bitmap(const Json &payload, const std::vector<std::uint8_t> &binary);
-  Reply channel_read(const Json &payload);
   Reply validate(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply commit(const Json &payload, const std::vector<std::uint8_t> &binary);
   CommitJob begin_commit(const Json &payload, const std::vector<std::uint8_t> &binary);

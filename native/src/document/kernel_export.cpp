@@ -144,7 +144,7 @@ Reply Kernel::export_asset(const Json &payload) {
   const DocState solo_state = solo.empty() ? DocState{} : solo_layer(doc.state, solo);
   const DocState &source_state = solo.empty() ? doc.state : solo_state;
   const std::vector<CompositeLayer> layers = composite_program(source_state);
-  const int solo_at = solo.empty() ? -1 : find_layer(doc.state, solo);
+  const int solo_at = solo.empty() ? -1 : editor::find_layer(doc.state, solo);
   const Layer *board = solo_at >= 0 && doc.state.layers[static_cast<std::size_t>(solo_at)].artboard
                            ? &doc.state.layers[static_cast<std::size_t>(solo_at)]
                            : nullptr;
