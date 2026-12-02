@@ -458,7 +458,8 @@ void gallery_film_grain(const Gallery &g, int x, int y, float *filtered) {
                       (1.0f - lum * lum);
   const float edge0 = 1.0f - static_cast<float>(art.sliders[1]) / 20.0f * 0.5f;
   const float t = std::clamp((lum - edge0) / std::max(0.05f, 1.0f - edge0), 0.0f, 1.0f);
-  const float glow = art.sliders[1] > 0.0 ? t * t * (3.0f - 2.0f * t) * static_cast<float>(art.sliders[2]) / 10.0f : 0.0f;
+  const float glow =
+      art.sliders[1] > 0.0 ? t * t * (3.0f - 2.0f * t) * static_cast<float>(art.sliders[2]) / 10.0f : 0.0f;
   for (int c = 0; c < 3; ++c) {
     const float v = g.at(x, y, c) + grain;
     filtered[c] = std::clamp(v + (1.0f - v) * glow, 0.0f, 1.0f);
@@ -1077,9 +1078,9 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
   const bool surface = gallery_surface(params);
   const double soften = gallery_soften(params);
   if (soften > 0.0) {
-    const FilterParams blur = surface
-                                  ? FilterParams(FilterKind::SurfaceBlur, SurfaceBlurParams{std::max(1.0, std::round(soften)), 40})
-                                  : FilterParams(FilterKind::GaussianBlur, RadiusParams{soften});
+    const FilterParams blur =
+        surface ? FilterParams(FilterKind::SurfaceBlur, SurfaceBlurParams{std::max(1.0, std::round(soften)), 40})
+                : FilterParams(FilterKind::GaussianBlur, RadiusParams{soften});
     apply_filter(smooth, blur, pool, nullptr);
   }
   Gallery g(params, canvas.w, canvas.h, canvas_rgba(smooth, pool));

@@ -24,7 +24,7 @@ struct KindParse {
   KindParser parse;
 };
 
-void parse_nothing(FilterParams &, const Json &, const ParseScope &) {}
+void parse_nothing(FilterParams &p, const Json &, const ParseScope &) { p.args = std::monostate{}; }
 
 void parse_gaussian(FilterParams &p, const Json &args, const ParseScope &) {
   p.args = RadiusParams{get_number_in(args, "radius", 0.1, kMaxFilterRadius)};
@@ -115,7 +115,8 @@ void parse_field_blur(FilterParams &p, const Json &args, const ParseScope &) {
 
 void parse_lens_blur(FilterParams &p, const Json &args, const ParseScope &) {
   LensBlurParams &l = p.args.emplace<LensBlurParams>();
-  static const char *kKeys[8] = {"radius", "blades", "curvature", "rotation", "brightness", "threshold", "noise", "focal"};
+  static const char *kKeys[8] = {"radius",     "blades",    "curvature", "rotation",
+                                 "brightness", "threshold", "noise",     "focal"};
   static double LensBlurParams::*const kFields[8] = {
       &LensBlurParams::radius,     &LensBlurParams::blades,    &LensBlurParams::curvature, &LensBlurParams::rotation,
       &LensBlurParams::brightness, &LensBlurParams::threshold, &LensBlurParams::noise,     &LensBlurParams::focal};
@@ -884,7 +885,6 @@ const KindParse kKindParse[] = {
     {FilterKind::DeInterlace, parse_de_interlace},
     {FilterKind::NtscColors, parse_nothing},
 };
-
 
 }
 

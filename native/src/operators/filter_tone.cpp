@@ -88,8 +88,8 @@ IRect apply_smart_sharpen(Raster &raster, const FilterParams &params, ThreadPool
   if (sharpen.remove == 1) {
     blur = FilterParams(FilterKind::BoxBlur, RadiusParams{std::max(1.0, std::round(sharpen.radius))});
   } else if (sharpen.remove == 2) {
-    blur = FilterParams(FilterKind::MotionBlur,
-                        MotionBlurParams{sharpen.angle, std::max(1, static_cast<int>(std::lround(sharpen.radius * 2.0)))});
+    const int distance = std::max(1, static_cast<int>(std::lround(sharpen.radius * 2.0)));
+    blur = FilterParams(FilterKind::MotionBlur, MotionBlurParams{sharpen.angle, distance});
   } else {
     blur = FilterParams(FilterKind::GaussianBlur, RadiusParams{sharpen.radius});
   }
@@ -137,10 +137,10 @@ IRect apply_reduce_noise(Raster &raster, const FilterParams &params, ThreadPool 
   }
   Raster ly = raster_from(luma, canvas.w, canvas.h, pool);
   if (noise.strength > 0.0) {
-    const FilterParams denoise(
-        FilterKind::SurfaceBlur,
-        SurfaceBlurParams{std::max(1.0, std::round(1.0 + noise.strength / 2.0)),
-                          std::max(2, static_cast<int>(std::lround(noise.strength * (1.0 - noise.preserve / 100.0) * 6.0)))});
+    const double radius = std::max(1.0, std::round(1.0 + noise.strength / 2.0));
+    const int threshold =
+        std::max(2, static_cast<int>(std::lround(noise.strength * (1.0 - noise.preserve / 100.0) * 6.0)));
+    const FilterParams denoise(FilterKind::SurfaceBlur, SurfaceBlurParams{radius, threshold});
     apply_filter(ly, denoise, pool, nullptr);
   }
   if (noise.sharpen > 0) {
@@ -270,9 +270,8 @@ IRect apply_tilt_shift(Raster &raster, const FilterParams &params, ThreadPool &p
   for (int k = 0; k < kLevels; ++k) {
     Raster copy = raster;
     if (k > 0) {
-      apply_filter(copy,
-                   FilterParams(FilterKind::GaussianBlur, RadiusParams{std::min(blur * k / (kLevels - 1), kMaxFilterRadius)}),
-                   pool, nullptr);
+      const double radius = std::min(blur * k / (kLevels - 1), kMaxFilterRadius);
+      apply_filter(copy, FilterParams(FilterKind::GaussianBlur, RadiusParams{radius}), pool, nullptr);
     }
     levels[static_cast<std::size_t>(k)].resize(stride * static_cast<std::size_t>(canvas.h));
     read_pixels(copy, canvas, levels[static_cast<std::size_t>(k)].data(), stride, pool);

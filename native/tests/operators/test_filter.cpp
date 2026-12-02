@@ -946,7 +946,8 @@ TEST(filter_facet_fragment_mezzotint) {
   dot[centre] = dot[centre + 1] = dot[centre + 2] = 255;
   auto run = [&](const Bytes &src, FilterKind kind, int type) {
     Raster r = raster_of(s, s, src);
-    const FilterParams p = kind == FilterKind::Mezzotint ? FilterParams(kind, MezzotintParams{type, 7u}) : FilterParams(kind, {});
+    const FilterParams p =
+        kind == FilterKind::Mezzotint ? FilterParams(kind, MezzotintParams{type, 7u}) : FilterParams(kind, {});
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };

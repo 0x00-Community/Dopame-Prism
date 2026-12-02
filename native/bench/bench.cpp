@@ -1816,13 +1816,6 @@ struct FilterCase {
 };
 
 std::vector<FilterCase> filter_cases() {
-  auto make = [](FilterKind kind, auto &&tweak) {
-    FilterParams p;
-    p.kind = kind;
-    tweak(p);
-    return p;
-  };
-  auto none = [](FilterParams &) {};
   std::vector<FilterCase> out;
   out.push_back({"gaussian_blur r8", FilterParams(FilterKind::GaussianBlur, RadiusParams{8.0})});
   out.push_back({"unsharp_mask r3", FilterParams(FilterKind::UnsharpMask, UnsharpMaskParams{3.0, 1.0, 0})});
@@ -1832,7 +1825,7 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"high_pass r10", FilterParams(FilterKind::HighPass, RadiusParams{10.0})});
   out.push_back({"minimum r3", FilterParams(FilterKind::Minimum, RadiusParams{3.0})});
   out.push_back({"emboss", FilterParams(FilterKind::Emboss, EmbossParams{135.0, 3, 1.0})});
-  out.push_back({"find_edges", make(FilterKind::FindEdges, none)});
+  out.push_back({"find_edges", FilterParams(FilterKind::FindEdges, {})});
   out.push_back({"twirl 90deg", FilterParams(FilterKind::Twirl, DistortParams{IRect{}, 90.0})});
   out.push_back({"clouds", FilterParams(FilterKind::Clouds, CloudsParams{1, {0, 0, 0}, {255, 255, 255}})});
   out.push_back({"radial_blur spin 10 good",
@@ -1840,7 +1833,7 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"radial_blur zoom 60 best",
                  FilterParams(FilterKind::RadialBlur, RadialBlurParams{60.0, true, 2, 0.3, 0.35})});
   out.push_back({"mosaic 16", FilterParams(FilterKind::Mosaic, MosaicParams{16})});
-  out.push_back({"facet", make(FilterKind::Facet, none)});
+  out.push_back({"facet", FilterParams(FilterKind::Facet, {})});
   out.push_back({"lens_blur r15 hex",
                  FilterParams(FilterKind::LensBlur, LensBlurParams{15, 6, 0, 0, 30, 200, 0, 0, false, 0, nullptr})});
   out.push_back({"lens_blur r100 hex",
@@ -1865,18 +1858,20 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"smart_blur r10 t25 high", FilterParams(FilterKind::SmartBlur, SmartBlurParams{10.0, 25.0, 2, 0})});
   out.push_back({"smart_blur r10 t25 low", FilterParams(FilterKind::SmartBlur, SmartBlurParams{10.0, 25.0, 0, 0})});
   out.push_back({"surface_blur r10 t25", FilterParams(FilterKind::SurfaceBlur, SurfaceBlurParams{10.0, 25})});
-  out.push_back({"fragment", make(FilterKind::Fragment, none)});
+  out.push_back({"fragment", FilterParams(FilterKind::Fragment, {})});
   out.push_back({"mezzotint long strokes", FilterParams(FilterKind::Mezzotint, MezzotintParams{9, 0})});
   out.push_back({"crystallize 20", FilterParams(FilterKind::Crystallize, CrystallizeParams{20, {255, 255, 255}})});
-  out.push_back({"sharpen", make(FilterKind::Sharpen, none)});
+  out.push_back({"sharpen", FilterParams(FilterKind::Sharpen, {})});
   out.push_back({"median r3", FilterParams(FilterKind::Median, MedianParams{3.0, 0})});
-  out.push_back({"diffuse", make(FilterKind::Diffuse, none)});
+  out.push_back({"diffuse", FilterParams(FilterKind::Diffuse, {})});
   out.push_back({"offset wrap", FilterParams(FilterKind::Offset, OffsetParams{100, 50, 2})});
   out.push_back({"trace_contour 128", FilterParams(FilterKind::TraceContour, TraceContourParams{128, false})});
   out.push_back({"tiles", FilterParams(FilterKind::Tiles, TilesParams{100, 0.1, {255, 255, 255}})});
-  out.push_back({"custom identity", FilterParams(FilterKind::Custom, CustomParams{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 1, 0})});
+  CustomParams identity;
+  identity.kernel[12] = 1;
+  out.push_back({"custom identity", FilterParams(FilterKind::Custom, identity)});
   out.push_back({"fibers", FilterParams(FilterKind::Fibers, FibersParams{16, 4, 0, {0, 0, 0}, {255, 255, 255}})});
-  out.push_back({"average", make(FilterKind::Average, none)});
+  out.push_back({"average", FilterParams(FilterKind::Average, {})});
   out.push_back({"hsb_hsl", FilterParams(FilterKind::HsbHsl, HsbHslParams{false})});
   return out;
 }

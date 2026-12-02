@@ -224,8 +224,8 @@ IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool
                           [&](int x, int y, const std::uint8_t *, float *filtered) {
                             float sx;
                             float sy;
-                            distort_source(params.kind, distort, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, sx,
-                                           sy);
+                            distort_source(params.kind, distort, static_cast<float>(x) + 0.5f,
+                                           static_cast<float>(y) + 0.5f, sx, sy);
                             float acc[4];
                             bilinear_premul(texel, sx - 0.5f, sy - 0.5f, acc);
                             if (acc[3] > 0.0f) {
