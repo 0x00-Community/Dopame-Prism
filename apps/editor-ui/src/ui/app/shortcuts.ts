@@ -1,5 +1,3 @@
-import { persisted } from '../../platform/storage.ts'
-
 export interface Combo {
   readonly meta: boolean
   readonly ctrl: boolean
@@ -75,23 +73,4 @@ export function formatCombo(e: { metaKey: boolean; ctrlKey: boolean; altKey: boo
 
 export function needsModifier(c: Combo): boolean {
   return !c.meta && !c.ctrl && !c.alt && !/^F([1-9]|1[0-2])$/.test(c.code)
-}
-
-const STORE_KEY = 'dopame.shortcuts'
-
-const overrides = persisted<Record<string, string>, Readonly<Record<string, string>>>(
-  STORE_KEY,
-  (v) => {
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
-    return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string'))
-  },
-  () => ({}),
-)
-
-export function loadShortcutOverrides(): Record<string, string> {
-  return overrides.load()
-}
-
-export function saveShortcutOverrides(next: Readonly<Record<string, string>>): void {
-  overrides.save(next)
 }

@@ -2823,6 +2823,13 @@ button.small {
   gap: var(--s4);
 }
 
+.shortcuts-unmapped {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s4);
+  color: var(--warning);
+}
+
 .shortcuts-head {
   display: flex;
   align-items: center;

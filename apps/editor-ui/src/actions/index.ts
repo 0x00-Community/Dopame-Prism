@@ -174,6 +174,7 @@ export {
   applyFilterNow,
   renderClouds,
   filterLabel,
+  isFilterLabel,
   editSmartFilter,
   cancelFilterEdit,
   applyLastFilter,

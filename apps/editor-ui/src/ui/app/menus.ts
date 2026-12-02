@@ -29,18 +29,17 @@ export interface Command {
   readonly item: MenuItem
 }
 
-function overrideKeys(entries: readonly MenuEntry[], prefix: string, overrides: Readonly<Record<string, string>>): MenuEntry[] {
+function overrideKeys(entries: readonly MenuEntry[], overrides: Readonly<Record<string, string>>): MenuEntry[] {
   return entries.map((e) => {
     if (e === 'separator') return e
-    const path = `${prefix}>${e.label}`
-    if (e.items) return { ...e, items: overrideKeys(e.items, path, overrides) }
-    return path in overrides ? { ...e, keys: overrides[path] || undefined } : e
+    if (e.items) return { ...e, items: overrideKeys(e.items, overrides) }
+    return e.id !== undefined && e.id in overrides ? { ...e, keys: overrides[e.id] || undefined } : e
   })
 }
 
 export function menus(): Array<[string, MenuEntry[]]> {
   const overrides = store.state.shortcuts
-  return baseMenus().map(([title, items]) => [title, overrideKeys(items, title, overrides)])
+  return baseMenus().map(([title, items]) => [title, overrideKeys(items, overrides)])
 }
 
 interface CommandTable {

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { store, useApp } from '../../../state/store.ts'
 import { commands, type Command } from '../../app/menus.ts'
-import { formatCombo, parseKeys, saveShortcutOverrides } from '../../app/shortcuts.ts'
+import { formatCombo, parseKeys } from '../../app/shortcuts.ts'
+import { describeUnmapped, dismissUnmappedShortcuts, saveShortcutOverrides, UNMAPPED_REASON, unmappedShortcuts } from '../../app/shortcutOverrides.ts'
 import { Dropdown } from '../../widgets/widgets.tsx'
 import { DialogFrame } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
@@ -16,25 +17,43 @@ export function KeyboardShortcutsDialog() {
   const [editing, setEditing] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const all = useMemo(() => commands(), [])
-  const keysOf = (c: Command) => (c.path in draft ? draft[c.path] || undefined : c.defaultKeys)
+  const [unmapped, setUnmapped] = useState(() => ({ ...unmappedShortcuts(), ...Object.fromEntries(Object.entries(saved).filter(([id]) => !all.some((c) => c.id === id))) }))
+  const keysOf = (c: Command) => (c.id in draft ? draft[c.id] || undefined : c.defaultKeys)
   const titles = [...new Set(all.map((c) => c.title))]
   const rows = all.filter((c) => c.title === menu)
   const assign = (target: Command, keys: string) => {
     const next = { ...draft }
-    const clash = all.find((c) => c.path !== target.path && keysOf(c) === keys)
-    if (clash) next[clash.path] = ''
-    if (keys === target.defaultKeys) delete next[target.path]
-    else next[target.path] = keys
+    const clash = all.find((c) => c.id !== target.id && keysOf(c) === keys)
+    if (clash) next[clash.id] = ''
+    if (keys === target.defaultKeys) delete next[target.id]
+    else next[target.id] = keys
     setDraft(next)
     setNote(clash ? `${keys} was used by ${clash.title} > ${clash.label}; that command now has no shortcut.` : '')
   }
   const accept = () => {
-    const clean = Object.fromEntries(Object.entries(draft).filter(([path, keys]) => all.find((c) => c.path === path)?.defaultKeys !== keys))
+    const clean = Object.fromEntries(Object.entries(draft).filter(([id, keys]) => all.find((c) => c.id === id)?.defaultKeys !== keys))
     saveShortcutOverrides(clean)
     store.set({ shortcuts: clean, dialog: null })
   }
+  const dismiss = () => {
+    const keep = Object.fromEntries(Object.entries(saved).filter(([id]) => all.some((c) => c.id === id)))
+    dismissUnmappedShortcuts(keep)
+    store.set({ shortcuts: keep })
+    setDraft(Object.fromEntries(Object.entries(draft).filter(([id]) => all.some((c) => c.id === id))))
+    setUnmapped({})
+  }
   return (
     <DialogFrame title="Keyboard Shortcuts" className="shortcuts-dialog" body="dialog-body shortcuts-body" buttons={{ ok: accept }}>
+      {Object.keys(unmapped).length ? (
+        <div className="shortcuts-unmapped" role="status">
+          <span>
+            {`${Object.keys(unmapped).length} shortcut${Object.keys(unmapped).length === 1 ? ' from an earlier version is' : 's from an earlier version are'} not in use (${UNMAPPED_REASON}): ${describeUnmapped(unmapped)}.`}
+          </span>
+          <button className="small" onClick={dismiss}>
+            Dismiss
+          </button>
+        </div>
+      ) : null}
       <div className="shortcuts-head">
         <span className="muted">Application Menu:</span>
         <Dropdown value={menu} options={titles.map((t) => ({ id: t, label: t }))} width={140} onChange={(t) => (setMenu(t), setEditing(null))} />
@@ -48,15 +67,15 @@ export function KeyboardShortcutsDialog() {
           const keys = keysOf(c)
           const changed = keys !== c.defaultKeys
           return (
-            <div key={c.path} className={editing === c.path ? 'shortcuts-row editing' : 'shortcuts-row'} role="row">
+            <div key={c.id} className={editing === c.id ? 'shortcuts-row editing' : 'shortcuts-row'} role="row">
               <span>{c.label}</span>
               <span className="shortcuts-keys">
                 <button
                   className={changed ? 'shortcut-key changed' : 'shortcut-key'}
                   aria-label={`Shortcut for ${c.label}`}
-                  onClick={() => setEditing(editing === c.path ? null : c.path)}
+                  onClick={() => setEditing(editing === c.id ? null : c.id)}
                   onKeyDown={(e) => {
-                    if (editing !== c.path || MODIFIERS.has(e.key)) return
+                    if (editing !== c.id || MODIFIERS.has(e.key)) return
                     e.preventDefault()
                     e.stopPropagation()
                     if (e.key === 'Escape') return setEditing(null)
@@ -68,7 +87,7 @@ export function KeyboardShortcutsDialog() {
                     setEditing(null)
                   }}
                 >
-                  {editing === c.path ? 'Press keys…' : (keys ?? '—')}
+                  {editing === c.id ? 'Press keys…' : (keys ?? '—')}
                 </button>
                 {changed ? (
                   <button className="small" onClick={() => assign(c, c.defaultKeys ?? '')}>
@@ -76,7 +95,7 @@ export function KeyboardShortcutsDialog() {
                   </button>
                 ) : null}
                 {keys ? (
-                  <button className="small" onClick={() => (setDraft({ ...draft, [c.path]: '' }), setNote(''))}>
+                  <button className="small" onClick={() => (setDraft({ ...draft, [c.id]: '' }), setNote(''))}>
                     Remove
                   </button>
                 ) : null}
