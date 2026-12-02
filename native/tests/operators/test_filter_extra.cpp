@@ -104,13 +104,13 @@ TEST(filter_shape_blur_averages_over_the_kernel_runs) {
 TEST(filter_extrude_draws_front_faces_and_shaded_sides) {
   for (const bool pyramids : {false, true}) {
     Raster r = flat_raster(40, 40, 200, 100, 50);
-    FilterParams p;
-    p.kind = FilterKind::Extrude;
-    p.extrude.pyramids = pyramids;
-    p.extrude.size = 10;
-    p.extrude.depth = 40;
-    p.extrude.solid = true;
-    p.seed = 3;
+    ExtrudeParams e;
+    e.pyramids = pyramids;
+    e.size = 10;
+    e.depth = 40;
+    e.solid = true;
+    e.seed = 3;
+    FilterParams p(FilterKind::Extrude, e);
     apply_filter(r, p, xpool());
     std::set<int> reds;
     for (int y = 0; y < 40; ++y) {

@@ -304,6 +304,96 @@ void parse_offset(FilterParams &p, const Json &args, const ParseScope &) {
   o.undefined = get_enum_or(args, "undefined", kUndefined, 2);
 }
 
+void parse_emboss(FilterParams &p, const Json &args, const ParseScope &) {
+  EmbossParams &e = p.args.emplace<EmbossParams>();
+  e.angle = get_number_in(args, "angle", -360.0, 360.0);
+  e.height = static_cast<int>(get_int_in(args, "height", 1, 10));
+  e.amount = get_number(args, "amount");
+  if (!(e.amount >= 0.01 && e.amount <= 5.0)) {
+    fail(StatusCode::InvalidArgument, "amount must be between 0.01 and 5 (1 % to 500 %)");
+  }
+}
+
+void parse_wind(FilterParams &p, const Json &args, const ParseScope &) {
+  WindParams &w = p.args.emplace<WindParams>();
+  const std::string method = get_string_or(args, "method", "wind");
+  const std::string from = get_string_or(args, "direction", "right");
+  if ((method != "wind" && method != "blast") || (from != "left" && from != "right")) {
+    fail(StatusCode::InvalidArgument, "method must be wind or blast and direction left or right");
+  }
+  w.length = method == "wind" ? 8 : 24;
+  w.direction = from == "left" ? 1 : -1;
+}
+
+void parse_trace_contour(FilterParams &p, const Json &args, const ParseScope &) {
+  TraceContourParams &t = p.args.emplace<TraceContourParams>();
+  t.level = static_cast<int>(get_int_in(args, "level", 0, 255));
+  static const NameEntry<bool> kEdges[] = {{"lower", false}, {"upper", true}};
+  t.upper = get_enum_or(args, "edge", kEdges, false);
+}
+
+void parse_tiles(FilterParams &p, const Json &args, const ParseScope &scope) {
+  TilesParams &t = p.args.emplace<TilesParams>();
+  const int count = static_cast<int>(get_int_in(args, "count", 1, 99));
+  t.size = std::max(1, std::min(scope.canvas.w, scope.canvas.h) / count);
+  t.max_offset = static_cast<double>(get_int_in(args, "max_offset", 1, 99)) / 100.0;
+  const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
+  t.background = {bg[0], bg[1], bg[2]};
+}
+
+void parse_extrude(FilterParams &p, const Json &args, const ParseScope &) {
+  ExtrudeParams &e = p.args.emplace<ExtrudeParams>();
+  const std::string type = get_string_or(args, "type", "blocks");
+  const std::string depth = get_string_or(args, "depth_mode", "random");
+  if ((type != "blocks" && type != "pyramids") || (depth != "random" && depth != "level")) {
+    fail(StatusCode::InvalidArgument, "type must be blocks or pyramids and depth_mode random or level");
+  }
+  e.pyramids = type == "pyramids";
+  e.level = depth == "level";
+  e.size = static_cast<int>(get_int_in(args, "size", 2, 255));
+  e.depth = static_cast<int>(get_int_in(args, "depth", 1, 255));
+  e.solid = get_bool_or(args, "solid", false);
+  e.mask_incomplete = get_bool_or(args, "mask_incomplete", false);
+  e.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
+}
+
+void parse_mosaic(FilterParams &p, const Json &args, const ParseScope &) {
+  p.args = MosaicParams{static_cast<int>(get_int_in(args, "cell", 2, 200))};
+}
+
+void parse_crystallize(FilterParams &p, const Json &args, const ParseScope &) {
+  CrystallizeParams &c = p.args.emplace<CrystallizeParams>();
+  c.cell = static_cast<int>(get_int_in(args, "cell", 3, 300));
+  if (p.kind == FilterKind::Pointillize) {
+    const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
+    c.background = {bg[0], bg[1], bg[2]};
+  }
+}
+
+void parse_mezzotint(FilterParams &p, const Json &args, const ParseScope &) {
+  MezzotintParams &m = p.args.emplace<MezzotintParams>();
+  static const char *kTypes[10] = {"fine_dots",    "medium_dots", "grainy_dots",   "coarse_dots",    "short_lines",
+                                   "medium_lines", "long_lines",  "short_strokes", "medium_strokes", "long_strokes"};
+  const std::string type = get_string_or(args, "type", "fine_dots");
+  const auto *it = std::find(std::begin(kTypes), std::end(kTypes), type);
+  if (it == std::end(kTypes)) {
+    fail(StatusCode::InvalidArgument, "type must be a mezzotint type such as fine_dots or long_strokes");
+  }
+  m.type = static_cast<int>(it - std::begin(kTypes));
+  m.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
+}
+
+void parse_color_halftone(FilterParams &p, const Json &args, const ParseScope &) {
+  ColorHalftoneParams &h = p.args.emplace<ColorHalftoneParams>();
+  h.radius = static_cast<double>(get_int_in(args, "radius", 4, 127));
+  static const char *kKeys[4] = {"channel1", "channel2", "channel3", "channel4"};
+  for (std::size_t i = 0; i < 4; ++i) {
+    if (has_field(args, kKeys[i])) {
+      h.angles[i] = get_number_in(args, kKeys[i], -360.0, 360.0);
+    }
+  }
+}
+
 const KindParse kKindParse[] = {
     {FilterKind::GaussianBlur, parse_gaussian},
     {FilterKind::HighPass, parse_gaussian},
@@ -341,22 +431,24 @@ const KindParse kKindParse[] = {
     {FilterKind::Displace, parse_displace},
     {FilterKind::LensCorrection, parse_lens_correction},
     {FilterKind::Offset, parse_offset},
+    {FilterKind::Emboss, parse_emboss},
+    {FilterKind::FindEdges, parse_nothing},
+    {FilterKind::Solarize, parse_nothing},
+    {FilterKind::Diffuse, parse_nothing},
+    {FilterKind::Wind, parse_wind},
+    {FilterKind::TraceContour, parse_trace_contour},
+    {FilterKind::Tiles, parse_tiles},
+    {FilterKind::Extrude, parse_extrude},
+    {FilterKind::Mosaic, parse_mosaic},
+    {FilterKind::Crystallize, parse_crystallize},
+    {FilterKind::Pointillize, parse_crystallize},
+    {FilterKind::Facet, parse_nothing},
+    {FilterKind::Fragment, parse_nothing},
+    {FilterKind::Mezzotint, parse_mezzotint},
+    {FilterKind::ColorHalftone, parse_color_halftone},
 };
 
-void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
-  const IRect &canvas = scope.canvas;
-  if (p.kind == FilterKind::Mosaic) {
-    p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
-  }
-  if (p.kind == FilterKind::ColorHalftone) {
-    p.radius = static_cast<double>(get_int_in(args, "radius", 4, 127));
-    static const char *kKeys[4] = {"channel1", "channel2", "channel3", "channel4"};
-    for (std::size_t i = 0; i < 4; ++i) {
-      if (has_field(args, kKeys[i])) {
-        p.screen[i] = get_number_in(args, kKeys[i], -360.0, 360.0);
-      }
-    }
-  }
+void parse_legacy(FilterParams &p, const Json &args, const ParseScope &) {
   if (p.kind == FilterKind::Cutout || p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges ||
       p.kind == FilterKind::Photocopy || p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines ||
       p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple || p.kind == FilterKind::DiffuseGlow ||
@@ -500,17 +592,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
       p.foreground = {fg[0], fg[1], fg[2]};
     }
   }
-  if (p.kind == FilterKind::Mezzotint) {
-    static const char *kTypes[10] = {"fine_dots",    "medium_dots", "grainy_dots",   "coarse_dots",    "short_lines",
-                                     "medium_lines", "long_lines",  "short_strokes", "medium_strokes", "long_strokes"};
-    const std::string type = get_string_or(args, "type", "fine_dots");
-    const auto *it = std::find(std::begin(kTypes), std::end(kTypes), type);
-    if (it == std::end(kTypes)) {
-      fail(StatusCode::InvalidArgument, "type must be a mezzotint type such as fine_dots or long_strokes");
-    }
-    p.mezzotint = static_cast<int>(it - std::begin(kTypes));
-    p.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
-  }
   if (p.kind == FilterKind::HdrToning) {
     static const char *kKeys[7] = {"radius", "strength", "gamma", "exposure", "detail", "shadow", "highlight"};
     static const double kLo[7] = {1, 0.1, 0.1, -5, -100, -100, -100};
@@ -605,18 +686,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
     static const NameEntry<double> kModes[] = {{"hsb", 0.0}, {"hsl", 1.0}};
     p.angle = get_enum_or(args, "mode", kModes, 0.0);
   }
-  if (p.kind == FilterKind::Tiles) {
-    const int count = static_cast<int>(get_int_in(args, "count", 1, 99));
-    p.distance = std::max(1, std::min(canvas.w, canvas.h) / count);
-    p.amount = static_cast<double>(get_int_in(args, "max_offset", 1, 99)) / 100.0;
-    const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
-    p.background = {bg[0], bg[1], bg[2]};
-  }
-  if (p.kind == FilterKind::TraceContour) {
-    p.threshold = static_cast<int>(get_int_in(args, "level", 0, 255));
-    static const NameEntry<double> kEdges[] = {{"lower", 0.0}, {"upper", 1.0}};
-    p.angle = get_enum_or(args, "edge", kEdges, 0.0);
-  }
   if (p.kind == FilterKind::Flame) {
     FlameParams &f = p.flame;
     static const NameEntry<FlameStyle> kStyles[] = {{"along", FlameStyle::Along},
@@ -701,21 +770,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
       l.colorize = {c[0], c[1], c[2]};
     }
   }
-  if (p.kind == FilterKind::Extrude) {
-    ExtrudeParams &e = p.extrude;
-    const std::string type = get_string_or(args, "type", "blocks");
-    const std::string depth = get_string_or(args, "depth_mode", "random");
-    if ((type != "blocks" && type != "pyramids") || (depth != "random" && depth != "level")) {
-      fail(StatusCode::InvalidArgument, "type must be blocks or pyramids and depth_mode random or level");
-    }
-    e.pyramids = type == "pyramids";
-    e.level = depth == "level";
-    e.size = static_cast<int>(get_int_in(args, "size", 2, 255));
-    e.depth = static_cast<int>(get_int_in(args, "depth", 1, 255));
-    e.solid = get_bool_or(args, "solid", false);
-    e.mask_incomplete = get_bool_or(args, "mask_incomplete", false);
-    p.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
-  }
   if (p.kind == FilterKind::DeInterlace) {
     const std::string eliminate = get_string_or(args, "eliminate", "odd");
     const std::string create = get_string_or(args, "create", "interpolation");
@@ -724,22 +778,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
     }
     p.odd_field = eliminate == "odd";
     p.interpolate = create == "interpolation";
-  }
-  if (p.kind == FilterKind::Wind) {
-    const std::string method = get_string_or(args, "method", "wind");
-    const std::string from = get_string_or(args, "direction", "right");
-    if ((method != "wind" && method != "blast") || (from != "left" && from != "right")) {
-      fail(StatusCode::InvalidArgument, "method must be wind or blast and direction left or right");
-    }
-    p.distance = method == "wind" ? 8 : 24;
-    p.angle = from == "left" ? 1.0 : -1.0;
-  }
-  if (p.kind == FilterKind::Crystallize || p.kind == FilterKind::Pointillize) {
-    p.distance = static_cast<int>(get_int_in(args, "cell", 3, 300));
-    if (p.kind == FilterKind::Pointillize) {
-      const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
-      p.background = {bg[0], bg[1], bg[2]};
-    }
   }
   if (p.kind == FilterKind::Mosaic || p.kind == FilterKind::Solarize || p.kind == FilterKind::Crystallize ||
       p.kind == FilterKind::Pointillize || p.kind == FilterKind::Blur || p.kind == FilterKind::BlurMore ||
@@ -784,13 +822,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
     const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
     p.foreground = {fg[0], fg[1], fg[2]};
     p.background = {bg[0], bg[1], bg[2]};
-  } else if (p.kind == FilterKind::Emboss) {
-    p.angle = get_number_in(args, "angle", -360.0, 360.0);
-    p.distance = static_cast<int>(get_int_in(args, "height", 1, 10));
-    p.amount = get_number(args, "amount");
-    if (!(p.amount >= 0.01 && p.amount <= 5.0)) {
-      fail(StatusCode::InvalidArgument, "amount must be between 0.01 and 5 (1 % to 500 %)");
-    }
   } else if (p.kind == FilterKind::FindEdges) {
   } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 500));

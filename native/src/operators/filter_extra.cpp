@@ -166,7 +166,7 @@ template <typename Shade> void fill_convex(const Pt *pts, int n, int w, int h, S
   }
 }
 
-IRect extrude(Raster &raster, const FilterParams &p, ThreadPool &pool, const Mask *selection) {
+IRect extrude(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect region = filter_region(raster, selection);
   if (region.empty()) {
     return {};
@@ -179,7 +179,7 @@ IRect extrude(Raster &raster, const FilterParams &p, ThreadPool &pool, const Mas
   std::vector<std::uint8_t> src(stride * static_cast<std::size_t>(h));
   read_pixels(source, canvas, src.data(), stride, pool);
   std::vector<std::uint8_t> out = src;
-  const ExtrudeParams &e = p.extrude;
+  const ExtrudeParams &e = params.as<ExtrudeParams>();
   const double cx = w / 2.0;
   const double cy = h / 2.0;
   const double focal = std::max(w, h);
@@ -209,7 +209,7 @@ IRect extrude(Raster &raster, const FilterParams &p, ThreadPool &pool, const Mas
       }
       b.color[3] = static_cast<float>(sum[3] / n / 255.0);
       const float lum = luma601(b.color[0], b.color[1], b.color[2]);
-      const float level = e.level ? lum : unit_hash(p.seed, bx, by, 0, 0x45787472u);
+      const float level = e.level ? lum : unit_hash(e.seed, bx, by, 0, 0x45787472u);
       b.depth = static_cast<float>(e.depth) * level;
       const double mx = rect.x + rect.w / 2.0 - cx;
       const double my = rect.y + rect.h / 2.0 - cy;

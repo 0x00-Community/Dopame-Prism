@@ -58,6 +58,7 @@ std::vector<std::uint8_t> canvas_rgba(const Raster &r, ThreadPool &pool) {
 }
 
 IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const ColorHalftoneParams &halftone = params.as<ColorHalftoneParams>();
   IRect region = raster.bounds();
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -69,7 +70,7 @@ IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPoo
   const int w = canvas.w;
   const int h = canvas.h;
   const std::vector<std::uint8_t> px = canvas_rgba(raster, pool);
-  const float rmax = static_cast<float>(params.radius);
+  const float rmax = static_cast<float>(halftone.radius);
   const float cell = 2.0f * rmax;
   const int blur = std::max(1, static_cast<int>(std::lround(rmax * 0.5)));
   std::vector<float> means[3];
@@ -83,7 +84,7 @@ IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPoo
   float cs[3];
   float sn[3];
   for (int c = 0; c < 3; ++c) {
-    const float a = static_cast<float>(params.screen[static_cast<std::size_t>(c)]) * kPiF / 180.0f;
+    const float a = static_cast<float>(halftone.angles[static_cast<std::size_t>(c)]) * kPiF / 180.0f;
     cs[c] = std::cos(a);
     sn[c] = std::sin(a);
   }

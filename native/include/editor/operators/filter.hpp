@@ -203,6 +203,7 @@ struct ExtrudeParams {
   bool level = false;
   bool solid = false;
   bool mask_incomplete = false;
+  std::uint32_t seed = 0;
 };
 
 struct RadiusParams {
@@ -354,11 +355,53 @@ struct OffsetParams {
   int undefined = 0;
 };
 
+struct EmbossParams {
+  double angle = 0.0;
+  int height = 10;
+  double amount = 1.0;
+};
+
+struct WindParams {
+  int length = 10;
+  int direction = 1;
+};
+
+struct TraceContourParams {
+  int level = 0;
+  bool upper = false;
+};
+
+struct TilesParams {
+  int size = 10;
+  double max_offset = 1.0;
+  std::array<std::uint8_t, 3> background{255, 255, 255};
+};
+
+struct MosaicParams {
+  int cell = 10;
+};
+
+struct CrystallizeParams {
+  int cell = 10;
+  std::array<std::uint8_t, 3> background{255, 255, 255};
+};
+
+struct MezzotintParams {
+  int type = 0;
+  std::uint32_t seed = 0;
+};
+
+struct ColorHalftoneParams {
+  double radius = 1.0;
+  std::array<double, 4> angles{108.0, 162.0, 90.0, 45.0};
+};
+
 using FilterArgs =
     std::variant<std::monostate, RadiusParams, UnsharpMaskParams, MotionBlurParams, SurfaceBlurParams, SmartBlurParams,
                  TiltShiftParams, IrisBlurParams, FieldBlurParams, LensBlurParams, RadialBlurParams, ShapeBlurParams,
                  SmartSharpenParams, AddNoiseParams, MedianParams, ReduceNoiseParams, DistortParams, ShearParams,
-                 DisplaceParams, LensCorrectionParams, OffsetParams>;
+                 DisplaceParams, LensCorrectionParams, OffsetParams, EmbossParams, WindParams, TraceContourParams,
+                 TilesParams, ExtrudeParams, MosaicParams, CrystallizeParams, MezzotintParams, ColorHalftoneParams>;
 
 struct FilterParams {
   FilterParams() = default;

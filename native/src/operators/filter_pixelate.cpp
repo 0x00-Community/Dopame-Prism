@@ -55,8 +55,9 @@ IRect apply_pixelate(Raster &raster, const FilterParams &params, ThreadPool &poo
   }
   const Raster source = raster;
   if (params.kind == FilterKind::Mezzotint) {
-    const int type = params.mezzotint;
-    const std::uint32_t seed = params.seed;
+    const MezzotintParams &mezzotint = params.as<MezzotintParams>();
+    const int type = mezzotint.type;
+    const std::uint32_t seed = mezzotint.seed;
     return run_pixel_filter(raster, source, region, pool, selection,
                             [&](int x, int y, const std::uint8_t *orig, float *filtered) {
                               for (int c = 0; c < 3; ++c) {

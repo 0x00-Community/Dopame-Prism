@@ -18,7 +18,8 @@ using namespace filter_internal;
 namespace filter_internal {
 
 IRect apply_local(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
-  const std::pair<int, int> off = emboss_offset(params.angle, params.distance);
+  const EmbossParams emboss = params.kind == FilterKind::Emboss ? params.as<EmbossParams>() : EmbossParams{};
+  const std::pair<int, int> off = emboss_offset(emboss.angle, emboss.height);
   const int reach = params.kind == FilterKind::Emboss ? std::max(std::abs(off.first), std::abs(off.second)) : 1;
   IRect region = raster.bounds();
   if (selection) {
@@ -28,7 +29,7 @@ IRect apply_local(Raster &raster, const FilterParams &params, ThreadPool &pool, 
     return {};
   }
   auto luma = [](const std::uint8_t *p) { return luma601(p[0], p[1], p[2]); };
-  const float amount = static_cast<float>(params.amount);
+  const float amount = static_cast<float>(emboss.amount);
   return run_window_filter(raster, region, reach, pool, selection,
                            [&](int x, int y, const std::uint8_t *orig, const PixelWindow &window, float *filtered) {
                              if (params.kind == FilterKind::Emboss) {
@@ -60,7 +61,7 @@ IRect apply_local(Raster &raster, const FilterParams &params, ThreadPool &pool, 
 IRect apply_mosaic_solarize(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   const bool mosaic = params.kind == FilterKind::Mosaic;
-  const int cell = std::max(1, params.distance);
+  const int cell = std::max(1, mosaic ? params.as<MosaicParams>().cell : MosaicParams{}.cell);
   IRect region = raster.bounds();
   if (mosaic && !region.empty()) {
     const int x0 = region.x / cell * cell;
@@ -155,9 +156,10 @@ IRect apply_mosaic_solarize(Raster &raster, const FilterParams &params, ThreadPo
 }
 
 IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const CrystallizeParams &crystal = params.as<CrystallizeParams>();
   const IRect canvas = raster.canvas();
   const bool dots = params.kind == FilterKind::Pointillize;
-  IRect region = dots ? canvas : intersect(expand(raster.bounds(), 2 * params.distance), canvas);
+  IRect region = dots ? canvas : intersect(expand(raster.bounds(), 2 * crystal.cell), canvas);
   if (selection) {
     region = intersect(region, selection->bounds());
   }
@@ -165,16 +167,16 @@ IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &
     return {};
   }
   const Raster source = raster;
-  const float radius = 0.45f * static_cast<float>(params.distance);
+  const float radius = 0.45f * static_cast<float>(crystal.cell);
   return run_pixel_filter(
       raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *, float *filtered) {
         float sx = 0.0f;
         float sy = 0.0f;
         float d2 = 0.0f;
-        crystal_seed(params.distance, x, y, sx, sy, d2);
+        crystal_seed(crystal.cell, x, y, sx, sy, d2);
         if (dots && d2 > radius * radius) {
           for (int c = 0; c < 3; ++c) {
-            filtered[c] = unorm8(params.background[static_cast<std::size_t>(c)]);
+            filtered[c] = unorm8(crystal.background[static_cast<std::size_t>(c)]);
           }
           filtered[3] = 1.0f;
         } else {
@@ -187,7 +189,7 @@ IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &
           if (dots && filtered[3] < 1.0f) {
             for (int c = 0; c < 3; ++c) {
               filtered[c] = filtered[c] * filtered[3] +
-                            unorm8(params.background[static_cast<std::size_t>(c)]) * (1.0f - filtered[3]);
+                            unorm8(crystal.background[static_cast<std::size_t>(c)]) * (1.0f - filtered[3]);
             }
             filtered[3] = 1.0f;
           }
@@ -196,10 +198,11 @@ IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &
 }
 
 IRect apply_diffuse_wind(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const WindParams wind_args = params.kind == FilterKind::Wind ? params.as<WindParams>() : WindParams{};
   const IRect canvas = raster.canvas();
   const bool wind = params.kind == FilterKind::Wind;
-  const int reach = wind ? params.distance : 1;
-  const int dir = params.angle < 0.0 ? -1 : 1;
+  const int reach = wind ? wind_args.length : 1;
+  const int dir = wind_args.direction < 0 ? -1 : 1;
   IRect region = raster.bounds();
   if (wind) {
     region = intersect(dir > 0 ? IRect{region.x, region.y, region.w + reach, region.h}
@@ -233,7 +236,7 @@ IRect apply_diffuse_wind(Raster &raster, const FilterParams &params, ThreadPool 
   pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
     const int y = region.y + static_cast<int>(ry);
     const float u = static_cast<float>(pcg_hash(static_cast<std::uint32_t>(y) + 0x51ed270bu) >> 8u) / 16777216.0f;
-    const int len = static_cast<int>(std::lround(static_cast<float>(params.distance) * (0.5f + u * 0.5f)));
+    const int len = static_cast<int>(std::lround(static_cast<float>(wind_args.length) * (0.5f + u * 0.5f)));
     for (int x = region.x; x < region.right(); ++x) {
       float filtered[4];
       if (wind) {
@@ -273,6 +276,7 @@ IRect apply_diffuse_wind(Raster &raster, const FilterParams &params, ThreadPool 
 }
 
 IRect apply_trace_contour(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const TraceContourParams &contour = params.as<TraceContourParams>();
   IRect region = raster.bounds();
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -280,8 +284,8 @@ IRect apply_trace_contour(Raster &raster, const FilterParams &params, ThreadPool
   if (region.empty()) {
     return {};
   }
-  const int level = params.threshold;
-  const bool upper = params.angle != 0.0;
+  const int level = contour.level;
+  const bool upper = contour.upper;
   return run_window_filter(raster, region, 1, pool, selection,
                            [&](int x, int y, const std::uint8_t *o, const PixelWindow &window, float *filtered) {
                              const std::uint8_t *r = window.at(x + 1, y);
@@ -297,6 +301,7 @@ IRect apply_trace_contour(Raster &raster, const FilterParams &params, ThreadPool
 }
 
 IRect apply_tiles(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const TilesParams &tiles = params.as<TilesParams>();
   const IRect canvas = raster.canvas();
   IRect region = canvas;
   if (selection) {
@@ -306,8 +311,8 @@ IRect apply_tiles(Raster &raster, const FilterParams &params, ThreadPool &pool, 
     return {};
   }
   const Raster source = raster;
-  const int size = std::max(1, params.distance);
-  const float reach = static_cast<float>(params.amount) * static_cast<float>(size);
+  const int size = std::max(1, tiles.size);
+  const float reach = static_cast<float>(tiles.max_offset) * static_cast<float>(size);
   return run_pixel_filter(
       raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *, float *filtered) {
         const int ti = x / size;
@@ -346,7 +351,7 @@ IRect apply_tiles(Raster &raster, const FilterParams &params, ThreadPool &pool, 
           }
         } else {
           for (int c = 0; c < 3; ++c) {
-            filtered[c] = unorm8(params.background[static_cast<std::size_t>(c)]);
+            filtered[c] = unorm8(tiles.background[static_cast<std::size_t>(c)]);
           }
           filtered[3] = 1.0f;
         }

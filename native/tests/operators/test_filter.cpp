@@ -684,9 +684,7 @@ TEST(filter_color_halftone_and_oil_paint) {
     grey[i] = 255;
   }
   Raster r = raster_of(w, h, grey);
-  FilterParams ht;
-  ht.kind = FilterKind::ColorHalftone;
-  ht.radius = 8;
+  FilterParams ht(FilterKind::ColorHalftone, ColorHalftoneParams{8, {108.0, 162.0, 90.0, 45.0}});
   apply_filter(r, ht, fpool());
   const Bytes dots = pixels_of(r);
   double sum = 0;
@@ -958,10 +956,7 @@ TEST(filter_facet_fragment_mezzotint) {
   dot[centre] = dot[centre + 1] = dot[centre + 2] = 255;
   auto run = [&](const Bytes &src, FilterKind kind, int type) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.mezzotint = type;
-    p.seed = 7;
+    const FilterParams p = kind == FilterKind::Mezzotint ? FilterParams(kind, MezzotintParams{type, 7u}) : FilterParams(kind, {});
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
