@@ -17,7 +17,6 @@ const LONG_FILES: Readonly<Record<string, number>> = {
   'apps/editor-ui/src/render/cpu/display.ts': 1008,
   'apps/editor-ui/src/ui/widgets/adjustControls.tsx': 994,
   'apps/editor-ui/src/ui/widgets/widgets.tsx': 933,
-  'apps/editor-ui/src/state/store.ts': 933,
   'apps/editor-ui/src/render/gpu/atlas.ts': 873,
   'apps/editor-ui/src/render/gpu/shaders/filter.ts': 766,
   'apps/editor-ui/src/ui/dialogs/layer/layerStyle.tsx': 722,
