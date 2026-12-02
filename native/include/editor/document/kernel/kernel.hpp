@@ -10,7 +10,6 @@
 #include "editor/document/kernel/persistence.hpp"
 #include "editor/document/kernel/readers.hpp"
 #include "editor/document/kernel/transaction.hpp"
-#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/text/text_layout.hpp"
 
 #include <cstdint>

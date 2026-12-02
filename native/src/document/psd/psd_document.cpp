@@ -11,8 +11,10 @@
 #include "editor/document/psd/psd_smart.hpp"
 #include "editor/document/psd/psd_text.hpp"
 #include "editor/operators/composite/overflow.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/selection.hpp"
+#include "editor/operators/style/fill_layer.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

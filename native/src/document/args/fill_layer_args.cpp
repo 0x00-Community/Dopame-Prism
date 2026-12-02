@@ -1,6 +1,7 @@
 #include "editor/document/args/fill_layer_args.hpp"
 
 #include "editor/document/args/gradient_args.hpp"
+#include "editor/operators/style/layer_style.hpp"
 
 namespace editor {
 

@@ -14,6 +14,7 @@
 #include "editor/operators/composite/composite.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/geometry/perspective_warp.hpp"
+#include "editor/operators/geometry/transform.hpp"
 
 #include <algorithm>
 #include <array>

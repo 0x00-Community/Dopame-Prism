@@ -2,9 +2,9 @@
 
 #include "editor/base/geometry.hpp"
 #include "editor/base/tile_store.hpp"
-#include "editor/operators/composite/blend.hpp"
-#include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/selection/selection.hpp"
+#include "editor/model/blend_mode.hpp"
+#include "editor/model/mask.hpp"
+#include "editor/operators/composite/composite.hpp"
 
 #include <vector>
 

@@ -1,6 +1,7 @@
 #include "editor/document/args/filter_args.hpp"
 
 #include "editor/document/path.hpp"
+#include "editor/operators/filter/filter.hpp"
 #include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

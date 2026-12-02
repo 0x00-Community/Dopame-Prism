@@ -5,6 +5,7 @@
 #include "editor/document/smart_filter.hpp"
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/filter/filter.hpp"
+#include "editor/operators/geometry/transform.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/mask_transform.hpp"
 #include "editor/operators/style/smart_object.hpp"

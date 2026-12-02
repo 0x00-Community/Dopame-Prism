@@ -4,6 +4,7 @@
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/document/args/adjust_args.hpp"
 #include "editor/operators/adjust/adjust.hpp"
+#include "editor/operators/composite/blend.hpp"
 
 #include <cmath>
 #include <cstdio>

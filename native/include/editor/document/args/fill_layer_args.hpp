@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/document/args/args.hpp"
-#include "editor/operators/style/fill_layer.hpp"
+#include "editor/model/fill_layer.hpp"
 
 namespace editor {
 

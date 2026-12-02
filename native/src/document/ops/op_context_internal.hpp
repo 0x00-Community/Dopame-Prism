@@ -3,6 +3,7 @@
 #include "editor/document/document.hpp"
 #include "editor/document/kernel/transaction.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/geometry/resize.hpp"
 #include "editor/operators/geometry/rotate.hpp"
 #include "editor/operators/selection/selection.hpp"
 #include "editor/operators/style/smart_object.hpp"

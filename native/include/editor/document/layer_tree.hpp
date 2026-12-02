@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/document/document.hpp"
-#include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/composite/composite.hpp"
 
 #include <cstddef>
 #include <string>

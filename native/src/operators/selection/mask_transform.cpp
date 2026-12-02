@@ -1,7 +1,9 @@
 #include "editor/operators/selection/mask_transform.hpp"
 
 #include "editor/base/tile_grid.hpp"
+#include "editor/operators/geometry/transform.hpp"
 #include "editor/operators/kernels/resample.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include "layer_mask_internal.hpp"

@@ -1,5 +1,6 @@
 #include "editor/operators/style/smart_object.hpp"
 
+#include "editor/operators/geometry/transform.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <cmath>

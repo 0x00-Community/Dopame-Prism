@@ -4,6 +4,7 @@
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/paint/gradient.hpp"
 #include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

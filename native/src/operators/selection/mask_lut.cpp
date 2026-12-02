@@ -3,6 +3,7 @@
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/blend.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include "layer_mask_internal.hpp"

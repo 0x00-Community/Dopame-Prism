@@ -1,6 +1,8 @@
 #include "editor/operators/style/fill_layer.hpp"
 
 #include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/paint/gradient.hpp"
+#include "editor/operators/style/layer_style.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <cmath>

@@ -3,6 +3,7 @@
 #include "editor/document/args/gradient_args.hpp"
 #include "editor/document/document.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
+#include "editor/operators/style/layer_style.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 namespace editor {

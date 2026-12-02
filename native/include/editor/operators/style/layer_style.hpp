@@ -3,9 +3,6 @@
 #include "editor/base/geometry.hpp"
 #include "editor/base/tile_store.hpp"
 #include "editor/model/layer_style.hpp"
-#include "editor/operators/composite/blend.hpp"
-#include "editor/operators/kernels/hash.hpp"
-#include "editor/operators/paint/gradient.hpp"
 
 #include <array>
 #include <cstdint>

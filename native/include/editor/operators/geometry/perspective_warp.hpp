@@ -2,7 +2,7 @@
 
 #include "editor/base/geometry.hpp"
 #include "editor/base/tile_store.hpp"
-#include "editor/operators/geometry/transform.hpp"
+#include "editor/model/transform.hpp"
 
 #include <array>
 #include <optional>

@@ -2,7 +2,6 @@
 
 #include "editor/base/tile_store.hpp"
 #include "editor/model/fill_layer.hpp"
-#include "editor/operators/style/layer_style.hpp"
 
 #include <array>
 #include <cstdint>

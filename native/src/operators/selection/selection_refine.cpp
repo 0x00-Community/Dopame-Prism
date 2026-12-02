@@ -2,6 +2,7 @@
 
 #include "editor/operators/kernels/box_blur.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

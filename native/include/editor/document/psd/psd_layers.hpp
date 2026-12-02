@@ -1,9 +1,9 @@
 #pragma once
 
 #include "editor/assets/psd/psd_codec.hpp"
-#include "editor/operators/adjust/adjust.hpp"
-#include "editor/operators/style/fill_layer.hpp"
-#include "editor/operators/style/layer_style.hpp"
+#include "editor/model/adjust.hpp"
+#include "editor/model/fill_layer.hpp"
+#include "editor/model/layer_style.hpp"
 
 #include <array>
 #include <cstdint>

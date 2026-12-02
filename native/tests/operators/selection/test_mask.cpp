@@ -3,6 +3,7 @@
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/geometry/transform.hpp"
 #include "editor/operators/paint/brush.hpp"
 #include "editor/operators/paint/gradient.hpp"
 #include "editor/operators/paint/move_pixels.hpp"

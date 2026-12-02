@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/base/geometry.hpp"
-#include "editor/operators/selection/selection.hpp"
+#include "editor/model/mask.hpp"
 
 #include <cstdint>
 #include <functional>

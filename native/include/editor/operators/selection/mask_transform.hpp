@@ -1,8 +1,8 @@
 #pragma once
 
+#include "editor/model/mask.hpp"
+#include "editor/model/transform.hpp"
 #include "editor/operators/geometry/resize.hpp"
-#include "editor/operators/geometry/transform.hpp"
-#include "editor/operators/selection/selection.hpp"
 
 #include <cstdint>
 

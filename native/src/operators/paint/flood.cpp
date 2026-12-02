@@ -4,6 +4,7 @@
 #include "editor/base/scratch.hpp"
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/composite/blend.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

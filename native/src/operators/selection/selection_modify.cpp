@@ -1,6 +1,7 @@
 #include "editor/operators/selection/selection_modify.hpp"
 
 #include "editor/operators/selection/layer_mask.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/operators/style/layer_style.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

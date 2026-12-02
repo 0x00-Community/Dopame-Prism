@@ -4,7 +4,7 @@
 #include "editor/base/json_types.hpp"
 #include "editor/base/parsed.hpp"
 #include "editor/document/document.hpp"
-#include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/composite/composite.hpp"
 
 #include <cstdint>
 #include <optional>

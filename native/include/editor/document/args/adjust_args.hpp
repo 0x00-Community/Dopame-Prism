@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/document/args/args.hpp"
-#include "editor/operators/adjust/adjust.hpp"
+#include "editor/model/adjust.hpp"
 
 #include <vector>
 

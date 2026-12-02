@@ -7,6 +7,7 @@
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/kernels/box_blur.hpp"
 #include "editor/operators/kernels/edt.hpp"
+#include "editor/operators/paint/gradient.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/style/fill_layer.hpp"
 #include "editor/scheduler/thread_pool.hpp"

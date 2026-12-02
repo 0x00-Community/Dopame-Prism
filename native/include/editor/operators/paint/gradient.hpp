@@ -2,9 +2,8 @@
 
 #include "editor/base/geometry.hpp"
 #include "editor/base/tile_store.hpp"
+#include "editor/model/blend_mode.hpp"
 #include "editor/model/gradient.hpp"
-#include "editor/operators/composite/blend.hpp"
-#include "editor/operators/composite/raster_ops.hpp"
 
 #include <string>
 #include <vector>

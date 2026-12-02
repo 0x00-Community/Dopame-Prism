@@ -5,7 +5,6 @@
 #include "editor/base/off_canvas.hpp"
 #include "editor/base/tile_store.hpp"
 #include "editor/model/layer_mask.hpp"
-#include "editor/operators/selection/selection.hpp"
 
 #include <array>
 #include <cstdint>
