@@ -6,6 +6,47 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 409：`model/` 编成 `editor_model`，包含收窄，JSON 边界进门禁（N11）**（2026-12-02；[native.md](native.md) §6.92，§6.91 的两处，§1.1 的库表、依赖图与检查说明，§1.2 的 `model/` 行，§13 的文件索引；`AGENTS.md` 的门禁段）。这一批收尾里程碑 400（N7）和 407（N10）留下的事。`model/` 里声明的函数仍实现在算子库里，模型不能单独链接；算子头之间、`document/` 头对算子头的包含没有收窄，测试也从算子头拿模型类型；JSON 只留在 `document/` 及以上这条边界靠检索维持；文字参数的校验还在 op 文件里。全部改动是搬移和等价的包含替换，一步一个提交，每个提交前 `bun run check` 通过（加入 JSON 检查之后是 11 步）。
+
+| 提交 | 内容 |
+|---|---|
+| `editor_model` | 名字表函数、`Mask` 的成员、`Contour::identity` 原样移进 `src/model/` 的 5 个源文件；`editor_layer_check_model` 改为链接检查 |
+| 算子头与 `document/` 头 | 只为模型类型包含的算子头换成模型头或去掉，用到算子函数的源文件自己包含 |
+| 测试 | 7 个只用模型类型的测试改为包含模型头 |
+| JSON 检查 | `tools/check-native-json.ts`，`bun run check` 的第 4 步 |
+| 文字校验 | `parse_text` 与它用的 `finite_coordinate` 移到 `document/args/` |
+
+改一个算子头之后要重编的目标文件数明显下降，完整的表在 native.md §6.92。改前是 `main` 的 `fec231a9`，共 258 个目标文件，改后 263 个（多出 `editor_model` 的 5 个）。
+
+| 算子头 | 改前 | 改后 |
+|---|---|---|
+| `composite/blend.hpp` | 163 | 103 |
+| `composite/blend_if.hpp` | 163 | 2 |
+| `composite/raster_ops.hpp` | 162 | 90 |
+| `selection/selection.hpp` | 91 | 75 |
+| `paint/gradient.hpp` | 46 | 10 |
+| `geometry/transform.hpp` | 37 | 10 |
+| `adjust/adjust.hpp` | 27 | 15 |
+| `style/layer_style.hpp` | 26 | 15 |
+
+JSON 检查从 `document/` 以下八个目录的每个文件出发，沿包含链找 `third_party/json.hpp`，允许的只有 `JSON_FILES` 里的三个文件。它在现在的树上没有找到别的文件。负向检查时，模型头里加一行 `json_types.hpp` 报出 3 个文件，算子源文件包含 `document/args/args.hpp` 报出 1 个，后者只看直接包含是查不到的。
+
+| 验证 | 方法 | 结果 |
+|---|---|---|
+| 回执 | N10 的回执 A/B 脚本（1237 条请求）对比 `main` 的 Worker，在第 1、2、5 个提交之后各跑一次 | 回执、像素摘要、导出字节与 journal 文件逐字节相同 |
+| Worker 二进制 | 第 1、2、3 个提交的 `editor-worker` 互相比较 | 逐字节相同，包含的改动没有改变任何代码生成；第 4 个提交不动原生代码 |
+| PSD 合成 | `tools/psd-oracle.py --json`，309 个语料文件，第 1 个提交之后与最后 | 与 `main` 的 JSON 相同 |
+| 滤镜输出 | `editor-bench --filter` 的 86 个摘要 | 全部相同 |
+| 性能门 | `bun run perf`（负载每核 0.96） | 通过，24 个摘要相同；PSD 打开一项判为快于容差，读不出方向 |
+| 负向检查 | `src/model/` 里临时调用 `blend_channel`；模型头与算子源文件里临时包含 JSON | `editor_layer_check_model` 报 `Undefined symbols`；JSON 检查分别报 3 个与 1 个文件 |
+| GCC 16.2.1 | Arch x86_64 容器（Rosetta，podman `n11-arch`，用完删除），Release，`-Werror`，Unix Makefiles | 构建 0 告警，`editor_layer_check_model` 链接通过，`editor_tests` 670 个测试通过 |
+| ASan 与 UBSan | `EDITOR_SANITIZE=ON` 的构建，`editor_tests` 与 `editor_e2e` | 没有报告；671 个测试与端到端测试全部通过 |
+| 泄漏 | `leaks --atExit -- native/build/editor_tests` | 671 个测试通过，0 泄漏 |
+| `bun run check` | 每个提交前；变基到 `main`（`6201ffcd`）之后再跑一次 | 前三个提交 10 步、之后 11 步全部通过 |
+
+- **测量环境**：Apple M4、Apple clang，负载每核约 1（R8、D4、D5 同时在跑）。
+- **没做**：`composite.hpp` 经 `kernel.hpp` 仍有 145 个依赖者，它现在只带模型头；`readers.hpp` 为 `FoundPhoto` 包含 `find_photos.hpp`，`overflow.hpp` 包含它不用的 `plane.hpp`，都不是模型类型，没有动；`document/ops/` 的私有头 `op_context_internal.hpp` 仍包含 5 个算子头，所以每个 op 文件依赖它们；`editor_layer_check_model` 只保证 `editor_model` 不向上引用，`model/` 的每个声明都有定义是这次用检索核对的；JSON 检查只看 `include/` 与 `src/`，不看测试和 bench。
+
 **里程碑 407：JSON 退回 document 及以上（N10，审计 C2）**（2026-12-02；[native.md](native.md) §6.91、§6.49、§1.2 的目录表、§13 的文件索引）。按原生审计（`docs/audit/2026-12-02_native-audit.md`）§2.2 的 C2 处理 JSON 渗到算子、IO 与文字三层的问题。智能滤镜在 `model/` 里存请求的 JSON 并在每次渲染时重新解析，文字引擎的公共接口收 `Json spec`，PSD 描述符类型声明在 `assets/` 的公共头里。现在三处都在 `document/` 的边界解析一次，下层只收结构体，`document/` 与 `worker/` 以外只剩 `Json` 别名本身、帧的字节上限和 PSD 内部的 `Descriptor`。全部改动不改行为，每个提交前 `bun run check` 10 步通过。
 
 | 提交 | 内容 |

@@ -66,7 +66,7 @@ Worker 的源码分成四层：入口与服务、文档、算子与格式、基�
 
 ### 1.1 库与层
 
-下图是 CMake 目标之间的链接关系。实线是 `target_link_libraries`，虚线是只有头文件的 `model/` 被包含的关系，标“私有”的外部库不会传给上层。
+下图是 CMake 目标之间的链接关系。箭头是 `target_link_libraries`，标“私有”的外部库不会传给上层。
 
 ```mermaid
 flowchart TB
@@ -80,17 +80,17 @@ flowchart TB
     io["editor_io<br/>assets/"]
     text["editor_text<br/>text/"]
   end
-  model["model/<br/>只有头文件的数据类型"]
+  model["editor_model<br/>数据类型：model/"]
   base["editor_base<br/>基础层：base/ scheduler/ host/"]
   lcms["Little CMS"]
   zlib["zlib"]
   hb["HarfBuzz<br/>FreeType"]
   exe --> service --> document
   document --> ops & color & io & text
-  document -.-> model
-  ops -.-> model
+  document --> model
+  ops --> model
   ops & color & io & text --> base
-  model -.-> base
+  model --> base
   color -- 私有 --> lcms
   io --> zlib
   text -- 私有 --> hb
@@ -108,15 +108,15 @@ flowchart TB
 | `editor_io` | 算子与格式 | `src/assets/` | 图像编解码、PSD 字节层、资产库与 journal 文件 |
 | `editor_text` | 算子与格式 | `src/text/` | 字体来源、排版、换行、栅格化 |
 | `editor_base` | 基础 | `src/base/`、`src/scheduler/`、`src/host/` | 错误码、瓦片与 `Raster`、内存、线程池、DPF1 帧 |
-| 无 | 只有头文件 | `include/editor/model/` | 文档数据的结构体、枚举与名字表声明 |
+| `editor_model` | 模型 | `src/model/` | 文档数据的结构体与枚举（头文件），名字表与 `Mask` 成员等少数函数的实现 |
 
 `EDITOR_TEXT=OFF` 时，`editor_text` 只编 `text_disabled.cpp`，不链接 HarfBuzz 和 FreeType。
 
-`model/` 不单独成库，原因是它服务于两层。文档层和算子层都要用图层蒙版、调整参数、图层样式这些类型。如果类型定义在算子头文件里，`document.hpp` 就得包含算子头，改任何一个算子头都会让文档层和服务层全部重编（审计 C1）。所以这些类型放进只有头文件的 `model/`，算子头只保留函数声明。`model/` 里声明的少数函数（名字表的 `parse_*` 与 `*_name`、`Mask` 的成员、`Contour::identity`）实现在 `editor_ops` 的源文件里。
+`model/` 服务于两层。文档层和算子层都要用图层蒙版、调整参数、图层样式这些类型。如果类型定义在算子头文件里，`document.hpp` 就得包含算子头，改任何一个算子头都会让文档层和服务层全部重编（审计 C1）。所以这些类型放进 `model/`，算子头只保留函数声明。`model/` 里声明的少数函数（名字表的 `parse_*` 与 `*_name`、`Mask` 的成员、`Contour::identity`）实现在 `src/model/`，编成只链接 `editor_base` 的 `editor_model`，`editor_ops` 与 `editor_document` 都链接它（§6.92）。
 
 “上层只能依赖下层”由构建检查，不靠约定。macOS 的 ld64 不按归档顺序解析静态库，任何一个归档里的符号都能被找到，所以链接顺序本身挡不住下层调用上层。为此每个库另有一个可执行目标 `editor_layer_check_<层>`。它用 `WHOLE_ARCHIVE` 装入这个库的全部目标文件，但只链接它下面的层，因此库里只要有向上的引用，链接就会报 `Undefined symbols`。
 
-`model/` 的边界由 `editor_layer_check_model` 检查。配置时，CMake 在构建目录里建一个包含目录，里面只有指向 `base`、`scheduler`、`host`、`color`、`model`、`document` 的六个符号链接。每个 `model/*.hpp` 和 `document/document.hpp` 各生成一个只包含它的源文件，编成对象库。这个包含目录里没有 `operators/`，所以这些头文件只要直接或间接包含了算子头，编译就会失败。所有检查目标都属于 `ALL`，普通构建就会运行它们。
+`model/` 的边界由 `editor_layer_check_model` 检查，它同时查包含和链接。配置时，CMake 在构建目录里建一个包含目录，里面只有指向 `base`、`scheduler`、`host`、`color`、`model`、`document` 的六个符号链接。每个 `model/*.hpp` 和 `document/document.hpp` 各生成一个只包含它的源文件，编成对象库 `editor_layer_check_model_headers`。这个包含目录里没有 `operators/`，所以这些头文件只要直接或间接包含了算子头，编译就会失败。这些对象再和用 `WHOLE_ARCHIVE` 装入的 `editor_model` 链成可执行文件，只链接 `editor_base`，所以 `src/model/` 里任何对算子的调用都会报 `Undefined symbols`。所有检查目标都属于 `ALL`，普通构建就会运行它们。
 
 除了 `editor-worker`，CMake 还有四个可执行目标，它们都链接 `editor_service`。
 
@@ -129,7 +129,7 @@ flowchart TB
 
 ### 1.2 目录
 
-`include/editor/` 与 `src/` 用同一组目录。公共头文件在 `include/editor/<目录>/`，实现在 `src/<目录>/`，大目录再按功能分子目录。所以 `#include "editor/operators/paint/brush.hpp"` 这条路径本身就说明它属于算子层的绘画组。只给同一目录几个文件共用的辅助函数放在私有头 `*_internal.hpp` 里，它和源文件放在一起，不进 `include/`。只有头文件、没有 `src/` 对应目录的有两处：`include/editor/model/` 和 `include/editor/operators/kernels/`。
+`include/editor/` 与 `src/` 用同一组目录。公共头文件在 `include/editor/<目录>/`，实现在 `src/<目录>/`，大目录再按功能分子目录。所以 `#include "editor/operators/paint/brush.hpp"` 这条路径本身就说明它属于算子层的绘画组。只给同一目录几个文件共用的辅助函数放在私有头 `*_internal.hpp` 里，它和源文件放在一起，不进 `include/`。只有头文件、没有 `src/` 对应目录的是 `include/editor/operators/kernels/`。
 
 `editor_document` 里有五块。下图画出它们之间的包含关系，以及每块主要用到的下层库。实线是 `#include`，虚线是函数调用。
 
@@ -211,7 +211,7 @@ flowchart LR
 | `scheduler/` | `editor_base` | 线程池与中断 | `interrupt`、`thread_pool` |
 | `host/` | `editor_base` | DPF1 帧读写 | `frame` |
 | `color/` | `editor_color` | ICC 配置文件、色彩转换、lcms2 校样 LUT | `color_convert`、`color_profile`、`proof_lut` |
-| `model/` | 无 | 文档数据的结构体、枚举与名字表声明 | `adjust`、`blend_if`、`blend_mode`、`fill_layer`、`filter`、`gradient`、`layer_mask`、`layer_style`、`mask`、`overflow`、`palette`、`shape`、`smart_object`、`transform` |
+| `model/` | `editor_model` | 文档数据的结构体与枚举，名字表与 `Mask` 成员的实现 | `adjust`、`blend_if`、`blend_mode`、`fill_layer`、`filter`、`gradient`、`layer_mask`、`layer_style`、`mask`、`overflow`、`palette`、`shape`、`smart_object`、`transform` |
 | `operators/composite/` | `editor_ops` | 混合模式、合成、像素读写、画布外像素平面 | `blend`、`blend_if`、`composite`、`overflow`、`plane`、`raster_internal`、`raster_ops` |
 | `operators/paint/` | `editor_ops` | 笔刷、修复、橡皮擦、油漆桶、渐变、移动像素、内容识别填充 | `brush`、`brush_heal`、`brush_internal`、`brush_replace`、`brush_smudge`、`content_aware`、`erase`、`flood`、`gradient`、`move_pixels`、`retouch` |
 | `operators/filter/` | `editor_ops` | 滤镜与它们共用的骨架、对焦区域、曝光融合、位图与索引颜色、堆栈 | `bitmap_mode`、`blend_stack`、`exposure_fusion`、`filter`、`filter_art`、`filter_blur`、`filter_distort`、`filter_extra`、`filter_internal`、`filter_lens`、`filter_lighting`、`filter_other`、`filter_pixelate`、`filter_render`、`filter_stylize`、`filter_tone`、`filter_video`、`focus_area`、`palette`、`render_tree`、`stack_mode` |
@@ -2189,7 +2189,7 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 | `antialias` | `antialias` | true，只有布尔值 false 才关 |
 | `aa` | `aa` | `smooth`，不认识的名字也按 `smooth` |
 
-校验仍由 `text_ops.cpp` 的 `parse_text` 完成，`text.create`、`text.update` 校验后转换，`text.layout` 的 `parse_text_spec` 直接返回 `TextSpec`。图层上保存的 `Layer::text` 仍是校验过的 JSON，它属于文档层，PSD 导出与图层回执都从它读。
+校验仍由 `parse_text` 完成（里程碑 409 起在 `text_args.cpp`，§6.92），`text.create`、`text.update` 校验后转换，`text.layout` 的 `parse_text_spec` 直接返回 `TextSpec`。图层上保存的 `Layer::text` 仍是校验过的 JSON，它属于文档层，PSD 导出与图层回执都从它读。
 
 **PSD 描述符**。`Descriptor` 是 PSD 描述符的内部表示，保留键顺序以便逐字节写回，只有 `assets/psd/` 与 `document/psd/` 用到。它的头文件移到 `src/assets/psd/psd_descriptor_internal.hpp`，`document/psd/` 的源文件用相对路径包含它；读写 EngineData 的两个函数从公共的 `psd_text.hpp` 移到同目录的 `psd_text_internal.hpp`。需要直接构造描述符的测试也用相对路径包含这两个私有头。
 
@@ -2201,7 +2201,87 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 | `include/editor/base/limits.hpp` | `kMaxJsonBytes` | 只是帧里 JSON 段的字节上限，不是 JSON 类型 |
 | `src/assets/psd/psd_descriptor_internal.hpp`、`psd_descriptor.cpp` | `Descriptor` 与描述符的读写 | PSD 字节层的内部表示，只给 `assets/psd/` 与 `document/psd/` |
 
-这条边界目前靠检索维持，没有链接期检查：`editor_layer_check_model` 的包含目录仍带 `third_party/`，因为它也检查包含 `Json` 的 `document/document.hpp`。
+这条边界原来靠检索维持：`editor_layer_check_model` 的包含目录仍带 `third_party/`，因为它也检查包含 `Json` 的 `document/document.hpp`。里程碑 409 起由 `tools/check-native-json.ts` 在 `bun run check` 里检查（§6.92）。
+
+### 6.92 `editor_model`、收窄的包含与 JSON 检查（里程碑 409）
+
+里程碑 400 把文档模型的类型移进了 `model/`，但留下三件事：`model/` 里声明的函数仍在 `editor_ops` 的源文件里实现，算子头之间和 `document/` 头对算子头的包含没有收窄，测试仍从算子头拿模型类型。里程碑 407 把 JSON 收回到 `document/` 及以上，这条边界却只靠检索维持。这一节记录它们的收尾。全部改动是搬移和等价的包含替换，回执、PSD 合成、滤镜与性能门的摘要都和改前相同（里程碑 409 的验证表）。
+
+**`editor_model`**。`model/` 里声明而在算子源文件里实现的函数原样移进 `src/model/`，编成静态库 `editor_model`。它只链接 `editor_base`，`editor_ops` 与 `editor_document` 都链接它。
+
+| 源文件 | 定义 | 原来在 |
+|---|---|---|
+| `src/model/blend_mode.cpp` | 混合模式名字表、`parse_blend_mode`、`blend_mode_name`、`blend_mode_names` | `src/operators/composite/blend.cpp` |
+| `src/model/adjust.cpp` | 调整种类名字表、`parse_adjust_kind`、`adjust_kind_name` | `src/operators/adjust/adjust.cpp` |
+| `src/model/gradient.cpp` | `parse_gradient_interpolation`、`gradient_interpolation_name` | `src/operators/paint/gradient.cpp` |
+| `src/model/mask.cpp` | `Mask` 的构造函数与 `tile_rect`、`empty`、`bounds`、`at` | `src/operators/selection/mask.cpp` |
+| `src/model/layer_style.cpp` | `Contour::identity` | `src/operators/style/effects.cpp` |
+
+`Mask::bounds` 与 `Mask::at` 用到两个读瓦片的内联函数 `mask_row` 和 `mask_tile_bounds`，它们只读 `MaskTile` 的字段，所以从 `operators/selection/selection.hpp` 移到 `model/mask.hpp`。`editor_layer_check_model` 原来只是一个对象库，只检查模型头文件不包含算子头；现在它把这些对象和整个 `editor_model` 链成可执行文件，只链接 `editor_base`（§1.1）。临时在 `src/model/blend_mode.cpp` 里调用算子函数 `blend_channel`，这个目标报 `Undefined symbols`。
+
+**收窄的包含**。一个头文件如果只为模型类型（或 `base/` 的 `Rgba8`）包含算子头，就改为包含模型头，或者直接去掉。原来经这些头间接拿到算子函数的源文件改为自己包含所需的算子头。
+
+| 头文件 | 原来包含的算子头 | 现在包含 |
+|---|---|---|
+| `operators/adjust/adjust.hpp` | `paint/gradient.hpp` | 只有 `model/adjust.hpp` |
+| `operators/paint/brush.hpp` | `composite/blend.hpp` | `model/blend_mode.hpp` |
+| `operators/paint/gradient.hpp` | `composite/blend.hpp`、`composite/raster_ops.hpp` | `model/blend_mode.hpp` |
+| `operators/paint/flood.hpp` | `composite/blend.hpp`、`composite/raster_ops.hpp`、`selection/selection.hpp` | `model/blend_mode.hpp`、`composite/composite.hpp`、`model/mask.hpp` |
+| `operators/paint/move_pixels.hpp` | `composite/raster_ops.hpp` | 只有 `base/` |
+| `operators/composite/composite.hpp` | `composite/blend.hpp`、`composite/blend_if.hpp` | `model/blend_mode.hpp`、`model/blend_if.hpp` |
+| `operators/composite/plane.hpp` | `geometry/transform.hpp`、`selection/selection.hpp` | `model/transform.hpp`、`model/mask.hpp` |
+| `operators/geometry/resize.hpp` | `composite/raster_ops.hpp` | 只有 `base/` |
+| `operators/geometry/rotate.hpp` | `selection/selection.hpp` | `model/mask.hpp` |
+| `operators/geometry/perspective_warp.hpp` | `geometry/transform.hpp` | `model/transform.hpp` |
+| `operators/segment/quick_select.hpp` | `selection/selection.hpp` | `model/mask.hpp` |
+| `operators/selection/layer_mask.hpp` | `selection/selection.hpp` | 只有 `model/layer_mask.hpp` |
+| `operators/selection/mask_lut.hpp` | `selection/layer_mask.hpp` | `model/layer_mask.hpp` |
+| `operators/selection/mask_transform.hpp` | `geometry/transform.hpp`、`selection/selection.hpp` | `model/transform.hpp`、`model/mask.hpp` |
+| `operators/selection/selection_modify.hpp`、`selection_refine.hpp` | `selection/selection.hpp` | `model/mask.hpp` |
+| `operators/style/layer_style.hpp` | `composite/blend.hpp`、`kernels/hash.hpp`、`paint/gradient.hpp` | 只有 `model/layer_style.hpp` |
+| `operators/style/fill_layer.hpp` | `style/layer_style.hpp` | 只有 `model/fill_layer.hpp` |
+| `operators/style/smart_object.hpp` | `geometry/transform.hpp` | 只有 `model/smart_object.hpp` |
+| `document/args/` 的七个 `*_args.hpp` | 调整、混合颜色带、填充图层、滤镜、渐变、形状、样式的算子头 | 对应的模型头 |
+| `document/psd/psd_layers.hpp` | `adjust/adjust.hpp`、`style/fill_layer.hpp`、`style/layer_style.hpp` | 三个对应的模型头 |
+| `document/psd/psd_smart.hpp` | `style/smart_object.hpp` | `model/smart_object.hpp` |
+| `document/kernel/kernel.hpp` | `composite/raster_ops.hpp` | 不再包含算子头 |
+| `document/kernel/exporters.hpp`、`document/layer_tree.hpp`、`document/psd/psd_document.hpp` | `composite/raster_ops.hpp` | `composite/composite.hpp`，只为 `CompositeLayer` |
+
+`document/` 的公共头里还包含算子头的只剩四个：`exporters.hpp`、`layer_tree.hpp`、`psd_document.hpp` 用 `composite.hpp` 的 `CompositeLayer`，`readers.hpp` 用 `find_photos.hpp` 的 `FoundPhoto`，它们都不是模型类型。七个测试原来只为 `BlendMode`、`Mask` 或 `AdjustParams` 包含算子头，现在包含模型头；一个替换只有在测试能编译、而且没有用到算子头里除前向声明以外的任何名字时才保留。`bench.cpp` 和其他测试都调用所含算子头里的函数，没有改。
+
+改一个算子头之后要重编的目标文件数如下，统计方法与里程碑 400 相同：`ninja -t deps` 里依赖含这个头的 `.o`，不计检查用的小文件。改前是 `main` 的 `fec231a9`，共 258 个目标文件；改后多出 `editor_model` 的 5 个，共 263 个。表里只列有变化的头。
+
+| 算子头 | 改前 | 改后 |
+|---|---|---|
+| `operators/composite/blend.hpp` | 163 | 103 |
+| `operators/composite/blend_if.hpp` | 163 | 2 |
+| `operators/kernels/hash.hpp` | 163 | 103 |
+| `operators/composite/composite.hpp` | 162 | 145 |
+| `operators/composite/raster_ops.hpp` | 162 | 90 |
+| `operators/selection/selection.hpp` | 91 | 75 |
+| `operators/paint/gradient.hpp` | 46 | 10 |
+| `operators/geometry/resize.hpp` | 42 | 38 |
+| `operators/geometry/transform.hpp` | 37 | 10 |
+| `operators/adjust/adjust.hpp` | 27 | 15 |
+| `operators/style/layer_style.hpp` | 26 | 15 |
+| `operators/style/smart_object.hpp` | 25 | 21 |
+| `operators/filter/filter.hpp` | 24 | 23 |
+| `operators/style/fill_layer.hpp` | 13 | 6 |
+| `operators/style/shape.hpp` | 9 | 6 |
+
+`composite.hpp` 仍有 145 个，因为 `kernel.hpp` 经 `exporters.hpp` 包含它，而它现在只带模型头，改它的代价接近改一个模型头。`blend.hpp` 剩下的 103 个是 50 个算子源文件、29 个 `document/` 源文件、`worker/methods/read.cpp`、22 个测试和 bench，它们自己包含 `blend.hpp` 或 `raster_ops.hpp`，调用混合公式或像素读写。
+
+**JSON 检查**。`tools/check-native-json.ts` 是 `bun run check` 的第 4 步。它从 `include/editor/` 与 `src/` 下 `base`、`model`、`operators`、`assets`、`text`、`color`、`scheduler`、`host` 的每个头文件和源文件出发，沿引号形式的 `#include` 走遍所有能到达的仓库内头文件。走到 `third_party/json.hpp`（`nlohmann` 的单头文件）就报错，并打印整条包含链。允许到达的文件列在 `JSON_FILES` 里，这个表只减不增。
+
+| `JSON_FILES` 里的文件 | 为什么允许 |
+|---|---|
+| `native/include/editor/base/json_types.hpp` | `Json` 别名的唯一定义 |
+| `native/src/assets/psd/psd_descriptor_internal.hpp` | PSD 描述符的内部表示 `Descriptor`（§6.91） |
+| `native/src/assets/psd/psd_descriptor.cpp` | 描述符的读写 |
+
+在现在的树上它没有找到 `JSON_FILES` 以外的文件，§6.91 末尾的检索结果因此成了门禁。临时让 `model/palette.hpp` 包含 `json_types.hpp`，它报出三个文件：模型头本身，经它到达的 `operators/filter/palette.hpp` 和 `palette.cpp`；临时让 `palette.cpp` 包含 `document/args/args.hpp`，它报出这一个文件。只看直接包含会漏掉后一种情况。
+
+**文字校验的位置**。`parse_text` 检查 `text.create`、`text.update` 与 `text.layout` 的 `text` 参数，属于参数解析，所以从 `document/ops/text_ops.cpp` 的匿名命名空间原样移到 `document/args/text_args.cpp`，在 `text_args.hpp` 里声明。它用到的 `finite_coordinate`（绘画与选区的 op 也用）同样原样从 `ops/op_context.cpp` 移到 `args/args.cpp`，放在 `as_number` 旁边；`editor::ops` 里的调用不加限定就能找到它，所以调用处没有改。
 
 ## 7. 测量
 
@@ -3001,7 +3081,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 
 ## 13. 文件索引
 
-下表按层列出每个源文件的职责与实现要点，是 §1.2 目录表的细目。“层”一列用库名的简写：base 是 `editor_base`，color 是 `editor_color`，model 是只有头文件的 `model/`，ops 是 `editor_ops`，io 是 `editor_io`，text 是 `editor_text`，document 是 `editor_document`，worker 是 `editor_service` 与 `editor-worker`。
+下表按层列出每个源文件的职责与实现要点，是 §1.2 目录表的细目。“层”一列用库名的简写：base 是 `editor_base`，color 是 `editor_color`，model 是 `editor_model`，ops 是 `editor_ops`，io 是 `editor_io`，text 是 `editor_text`，document 是 `editor_document`，worker 是 `editor_service` 与 `editor-worker`。
 
 | 文件 | 层 | 职责 |
 |---|---|---|
@@ -3026,17 +3106,17 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/color/color_profile.hpp`、`src/color/color_profile.cpp` | color | ICC 配置文件的解析、合成与描述（§6.42） |
 | `include/editor/color/color_convert.hpp`、`src/color/color_convert.cpp` | color | 矩阵 / TRC 色彩转换（§6.42） |
 | `include/editor/color/proof_lut.hpp`、`src/color/proof_lut.cpp` | color | lcms2 软校样 LUT（§6.84） |
-| `include/editor/model/blend_mode.hpp` | model | 混合模式 `BlendMode` 与它的名字表声明（`parse_blend_mode`、`blend_mode_name`、`blend_mode_names`） |
-| `include/editor/model/gradient.hpp` | model | 渐变色标 `GradientColorStop` / `GradientAlphaStop`、插值方式 `GradientInterpolation` 与它的名字函数 |
-| `include/editor/model/mask.hpp` | model | 不可变的 256² 8 位瓦片网格 `Mask`、`MaskTile`，指针别名 `MaskPtr` / `SelectionPtr` |
+| `include/editor/model/blend_mode.hpp`、`src/model/blend_mode.cpp` | model | 混合模式 `BlendMode` 与它的名字表（`parse_blend_mode`、`blend_mode_name`、`blend_mode_names`） |
+| `include/editor/model/gradient.hpp`、`src/model/gradient.cpp` | model | 渐变色标 `GradientColorStop` / `GradientAlphaStop`、插值方式 `GradientInterpolation` 与它的名字函数 |
+| `include/editor/model/mask.hpp`、`src/model/mask.cpp` | model | 不可变的 256² 8 位瓦片网格 `Mask` 与它的成员、`MaskTile`，指针别名 `MaskPtr` / `SelectionPtr`，瓦片内读行的 `mask_row` 与 `mask_tile_bounds` |
 | `include/editor/model/layer_mask.hpp` | model | `LayerMask`（网格、画布外部分、浓度与羽化、显示缓存）与读显示网格的内联函数 |
 | `include/editor/model/transform.hpp` | model | 变换矩阵 `Affine`、`Projective` |
 | `include/editor/model/palette.hpp` | model | 索引颜色的调色板 `PaletteColor` 与查找表指针 `PaletteLut` |
 | `include/editor/model/shape.hpp` | model | 形状图层 `ShapeSpec` 与它的枚举 |
 | `include/editor/model/blend_if.hpp` | model | 混合颜色带 `BlendRange`、`BlendIf` |
-| `include/editor/model/adjust.hpp` | model | 调整参数 `AdjustParams` 与它的成员类型、`AdjustKind` 的名字函数 |
+| `include/editor/model/adjust.hpp`、`src/model/adjust.cpp` | model | 调整参数 `AdjustParams` 与它的成员类型、`AdjustKind` 的名字函数 |
 | `include/editor/model/overflow.hpp` | model | 画布外像素的别名 `Overflow`、`MaskOverflow` |
-| `include/editor/model/layer_style.hpp` | model | `LayerStyle`、各效果的结构体与等高线 `Contour` |
+| `include/editor/model/layer_style.hpp`、`src/model/layer_style.cpp` | model | `LayerStyle`、各效果的结构体与等高线 `Contour`（`Contour::identity`） |
 | `include/editor/model/fill_layer.hpp` | model | 填充图层 `FillLayerSpec` |
 | `include/editor/model/filter.hpp` | model | 滤镜种类 `FilterKind`、各滤镜的参数结构与 `FilterParams`（§6.19.1） |
 | `include/editor/model/smart_object.hpp` | model | `SmartObject`、`SmartFile`、`SmartFilter`（已解析的 `Parsed<FilterParams>` 与指向原始参数的共享指针，§6.91） |
@@ -3079,8 +3159,8 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/assets/store/asset_store.hpp`、`src/assets/store/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/assets/store/journal.hpp`、`src/assets/store/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
 | `include/editor/text/text_spec.hpp` | text | 文字引擎的输入 `TextSpec`：内容、基本样式、逐 run 的可选样式、行距、原点、文本框、对齐、竖排与抗锯齿（§6.91） |
-| `include/editor/document/args/args.hpp`、`src/document/args/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum` 与 `name_to_enum`（后者收已取出的字符串和报错用的字段名，消息同样是“<字段> must be a, b or c”）、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
-| `include/editor/document/args/*_args.hpp`、`src/document/args/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter` = `parse_filter_params` + `scope_filter`）、文字（`text_spec_from_json`，§6.91）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
+| `include/editor/document/args/args.hpp`、`src/document/args/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum` 与 `name_to_enum`（后者收已取出的字符串和报错用的字段名，消息同样是“<字段> must be a, b or c”）、颜色、矩形、坐标 `finite_coordinate`），错误统一成 `INVALID_ARGUMENT` |
+| `include/editor/document/args/*_args.hpp`、`src/document/args/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter` = `parse_filter_params` + `scope_filter`）、文字（校验的 `parse_text` 与转换的 `text_spec_from_json`，§6.91、§6.92）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
 | `include/editor/document/smart_filter.hpp` | document | `SmartFilterArgs`（智能滤镜的原始参数，回执与 journal 原样输出）与 `make_smart_filter`（§6.91） |
 | `include/editor/document/document.hpp`、`src/document/document.cpp` | document | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分、generation 分配、变化瓦片枚举、快照 JSON |
 | `include/editor/document/history_memory.hpp`、`src/document/history_memory.cpp` | document | 历史的字节账：`measure_history`（当前状态、快照、预览停放分支、各条历史各自独占的瓦片字节，按指针去重）、`drop_for_budget`、`default_history_budget`（§6.70） |
