@@ -2162,13 +2162,15 @@ button.small {
 }
 
 .anchor-grid {
-  display: flex;
-  flex-wrap: wrap;
-  width: 78px;
+  display: grid;
+  grid-template-columns: repeat(3, 24px);
+  grid-auto-rows: 24px;
+  width: max-content;
   gap: var(--s2);
 }
 
 .anchor {
+  box-sizing: border-box;
   width: 24px;
   height: 24px;
   border: 1px solid var(--control-border);
