@@ -1,5 +1,6 @@
 #include "editor/operators/move_pixels.hpp"
 
+#include "editor/base/scratch.hpp"
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/operators/selection.hpp"
@@ -102,9 +103,12 @@ inline void move_pixel(const MoveJob &job, std::uint8_t *d, const std::uint8_t *
 }
 
 bool move_tile(const MoveJob &job, Raster &raster, int tx, int ty, const IRect &sub) {
-  thread_local std::vector<std::uint8_t> km;
-  thread_local std::vector<std::uint8_t> ks;
-  thread_local std::vector<std::uint8_t> px;
+  thread_local ScratchBuffer<std::uint8_t> km_buffer;
+  ScratchLease<std::uint8_t> km(km_buffer);
+  thread_local ScratchBuffer<std::uint8_t> ks_buffer;
+  ScratchLease<std::uint8_t> ks(ks_buffer);
+  thread_local ScratchBuffer<std::uint8_t> px_buffer;
+  ScratchLease<std::uint8_t> px(px_buffer);
   const std::size_t n = static_cast<std::size_t>(sub.w) * static_cast<std::size_t>(sub.h);
   km.resize(n);
   ks.resize(n);

@@ -1,6 +1,7 @@
 #include "editor/operators/selection.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/base/scratch.hpp"
 #include "editor/operators/raster_ops.hpp"
 
 #include "editor/base/sha256.hpp"
@@ -95,7 +96,8 @@ Coverage color_range_coverage(const Raster &raster, const std::vector<CompositeL
     const IRect rect = out.grid.tile_rect(tx, ty);
     const IRect local = local_of(rect, tx, ty);
     const std::uint8_t *src = nullptr;
-    thread_local std::vector<std::uint8_t> composed;
+    thread_local ScratchBuffer<std::uint8_t> composed_buffer;
+    ScratchLease<std::uint8_t> composed(composed_buffer);
     if (composite) {
       composed.assign(kTileBytes, 0);
       composite_tile(*composite, tx, ty, rect,

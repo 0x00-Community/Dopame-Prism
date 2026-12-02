@@ -1,6 +1,7 @@
 #include "editor/operators/flood.hpp"
 #include "editor/operators/selection.hpp"
 
+#include "editor/base/scratch.hpp"
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -158,7 +159,8 @@ void compute_tile(Flood &f, std::size_t index) {
   const std::size_t local =
       static_cast<std::size_t>(t.sub.y - oy) * kTileStride + static_cast<std::size_t>(t.sub.x - ox) * 4;
   const std::uint8_t *src = nullptr;
-  thread_local std::vector<std::uint8_t> composed;
+  thread_local ScratchBuffer<std::uint8_t> composed_buffer;
+  ScratchLease<std::uint8_t> composed(composed_buffer);
   if (f.composite) {
     composed.resize(kTileBytes);
     composite_tile(*f.composite, tx, ty, t.sub, composed.data() + local, kTileStride);
@@ -172,7 +174,8 @@ void compute_tile(Flood &f, std::size_t index) {
     t.kind = match ? all : Kind::Empty;
     return;
   }
-  thread_local std::vector<std::uint8_t> scratch;
+  thread_local ScratchBuffer<std::uint8_t> scratch_buffer;
+  ScratchLease<std::uint8_t> scratch(scratch_buffer);
   scratch.resize(kTilePixels);
   const std::uint8_t tol = static_cast<std::uint8_t>(f.tolerance);
   std::int64_t count = 0;
@@ -225,7 +228,8 @@ void scan_mixed(Flood &f, std::size_t index, const std::vector<Seed> &seeds, std
   int tx = static_cast<int>(index % static_cast<std::size_t>(f.tiles_x()));
   int ty = static_cast<int>(index / static_cast<std::size_t>(f.tiles_x()));
   std::uint8_t *s = t.state.get();
-  thread_local std::vector<std::uint32_t> stack;
+  thread_local ScratchBuffer<std::uint32_t> stack_buffer;
+  ScratchLease<std::uint32_t> stack(stack_buffer);
   stack.clear();
   auto push = [&](int x, int y) {
     stack.push_back((static_cast<std::uint32_t>(y) << 16) | static_cast<std::uint32_t>(x));

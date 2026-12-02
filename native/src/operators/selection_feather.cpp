@@ -1,5 +1,6 @@
 #include "editor/operators/selection.hpp"
 
+#include "editor/base/scratch.hpp"
 #include "editor/operators/raster_ops.hpp"
 
 #include "editor/base/sha256.hpp"
@@ -30,13 +31,20 @@ void blur_tile(const Mask &grid, const float *lut, int scale, const std::vector<
   const int th = tr.h;
   const int hrows = th + 2 * r;
   const int span = tw + 2 * r;
-  thread_local std::vector<float> hbuf;
-  thread_local std::vector<std::uint8_t> hkind;
-  thread_local std::vector<std::uint8_t> bytes;
-  thread_local std::vector<float> in;
-  thread_local std::vector<int> zp;
-  thread_local std::vector<int> op;
-  thread_local std::vector<std::uint8_t> need;
+  thread_local ScratchBuffer<float> hbuf_buffer;
+  ScratchLease<float> hbuf(hbuf_buffer);
+  thread_local ScratchBuffer<std::uint8_t> hkind_buffer;
+  ScratchLease<std::uint8_t> hkind(hkind_buffer);
+  thread_local ScratchBuffer<std::uint8_t> bytes_buffer;
+  ScratchLease<std::uint8_t> bytes(bytes_buffer);
+  thread_local ScratchBuffer<float> in_buffer;
+  ScratchLease<float> in(in_buffer);
+  thread_local ScratchBuffer<int> zp_buffer;
+  ScratchLease<int> zp(zp_buffer);
+  thread_local ScratchBuffer<int> op_buffer;
+  ScratchLease<int> op(op_buffer);
+  thread_local ScratchBuffer<std::uint8_t> need_buffer;
+  ScratchLease<std::uint8_t> need(need_buffer);
   hbuf.resize(static_cast<std::size_t>(hrows) * kTileSize);
   hkind.resize(static_cast<std::size_t>(hrows));
   bytes.resize(static_cast<std::size_t>(span));
@@ -119,8 +127,10 @@ void blur_tile(const Mask &grid, const float *lut, int scale, const std::vector<
       x = x1;
     }
   }
-  thread_local std::vector<int> zc;
-  thread_local std::vector<int> sc;
+  thread_local ScratchBuffer<int> zc_buffer;
+  ScratchLease<int> zc(zc_buffer);
+  thread_local ScratchBuffer<int> sc_buffer;
+  ScratchLease<int> sc(sc_buffer);
   zc.assign(static_cast<std::size_t>(tw), 0);
   sc.assign(static_cast<std::size_t>(tw), 0);
   int zrows = 0;
@@ -288,7 +298,8 @@ SelectionPtr apply_grid(const Mask *existing, const Mask &grid, int scale, doubl
     const IRect local = local_of(tr, tx, ty);
     static const MaskTilePtr kNone;
     const MaskTilePtr &e = existing ? existing->tile_ptr(tx, ty) : kNone;
-    thread_local std::vector<float> field_buf(kMaskTilePixels);
+    thread_local ScratchBuffer<float> field_buf_buffer;
+    ScratchLease<float> field_buf(field_buf_buffer, kMaskTilePixels);
     Field field = Field::Values;
     if (feather > 0.0) {
       if (intersect(tr, influence).empty()) {

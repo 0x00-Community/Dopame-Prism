@@ -1,6 +1,7 @@
 #include "editor/operators/brush.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/base/scratch.hpp"
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/operators/layer_mask.hpp"
@@ -176,8 +177,10 @@ void focus_row(const Raster &source, int x, int y, int n, float *out) {
   const int lo = std::max(0, x - 2);
   const int hi = std::min(w, x + n + 2);
   const int span = n + 4;
-  thread_local std::vector<std::uint8_t> raw;
-  thread_local std::vector<float> pre;
+  thread_local ScratchBuffer<std::uint8_t> raw_buffer;
+  ScratchLease<std::uint8_t> raw(raw_buffer);
+  thread_local ScratchBuffer<float> pre_buffer;
+  ScratchLease<float> pre(pre_buffer);
   raw.resize(static_cast<std::size_t>(w > 0 ? hi - lo : 0) * 4 + 4);
   pre.resize(static_cast<std::size_t>(span) * 4);
   std::fill(out, out + static_cast<std::size_t>(n) * 4, 0.0f);
@@ -301,7 +304,8 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
   if (cover.empty()) {
     return;
   }
-  thread_local std::vector<float> buffer(static_cast<std::size_t>(kTileSize) * kTileSize);
+  thread_local ScratchBuffer<float> buffer_buffer;
+  ScratchLease<float> buffer(buffer_buffer, static_cast<std::size_t>(kTileSize) * kTileSize);
   const int ox = tx * kTileSize;
   const int oy = ty * kTileSize;
   float *base = buffer.data();
@@ -310,8 +314,10 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     std::fill(row, row + cover.w, 1.0f);
   }
   const bool tinted = !params.dab_colors.empty();
-  thread_local std::vector<float> colors(static_cast<std::size_t>(kTileSize) * kTileSize * 3);
-  thread_local std::vector<float> before(static_cast<std::size_t>(kTileSize));
+  thread_local ScratchBuffer<float> colors_buffer;
+  ScratchLease<float> colors(colors_buffer, static_cast<std::size_t>(kTileSize) * kTileSize * 3);
+  thread_local ScratchBuffer<float> before_buffer;
+  ScratchLease<float> before(before_buffer, static_cast<std::size_t>(kTileSize));
   for (std::uint32_t i : list) {
     IRect b = intersect(job.boxes[i], trect);
     if (b.empty()) {
@@ -366,7 +372,8 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     }
   }
   if (params.has_dual) {
-    thread_local std::vector<float> dual_buffer(static_cast<std::size_t>(kTileSize) * kTileSize);
+    thread_local ScratchBuffer<float> dual_buffer_buffer;
+    ScratchLease<float> dual_buffer(dual_buffer_buffer, static_cast<std::size_t>(kTileSize) * kTileSize);
     float *dbase = dual_buffer.data();
     for (int y = cover.y; y < cover.bottom(); ++y) {
       float *row = dbase + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
@@ -458,11 +465,13 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     } else if (params.tone != ToneTool::None) {
       blend_tone_row(px, row, k, cover.w, params.opacity, params.tone, params.range);
     } else if (params.focus != FocusTool::None) {
-      thread_local std::vector<float> blurred(static_cast<std::size_t>(kTileSize) * 4);
+      thread_local ScratchBuffer<float> blurred_buffer;
+      ScratchLease<float> blurred(blurred_buffer, static_cast<std::size_t>(kTileSize) * 4);
       focus_row(*job.source, cover.x, y, cover.w, blurred.data());
       blend_focus_row(px, row, k, cover.w, params.opacity, params.focus, blurred.data(), params.protect_detail);
     } else if (job.source) {
-      thread_local std::vector<std::uint8_t> src(static_cast<std::size_t>(kTileSize) * 4);
+      thread_local ScratchBuffer<std::uint8_t> src_buffer;
+      ScratchLease<std::uint8_t> src(src_buffer, static_cast<std::size_t>(kTileSize) * 4);
       clone_row(*job.source, params, cover.x, y, cover.w, src.data());
       blend_clone_row(px, row, k, cover.w, params.opacity, src.data());
     } else if (tinted) {

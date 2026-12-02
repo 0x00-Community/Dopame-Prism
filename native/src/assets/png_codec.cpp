@@ -3,6 +3,7 @@
 #include "editor/assets/image_codec.hpp"
 #include "editor/base/endian.hpp"
 #include "editor/base/memory.hpp"
+#include "editor/base/scratch.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
@@ -324,8 +325,10 @@ std::uint64_t residual_cost(const std::uint8_t *r, std::size_t n) {
 
 void filter_row(const std::uint8_t *row, const std::uint8_t *prev, std::size_t n, std::uint8_t *out,
                 std::size_t bpp = 4) {
-  thread_local std::vector<std::uint8_t> scratch;
-  thread_local std::vector<std::uint8_t> zeros;
+  thread_local ScratchBuffer<std::uint8_t> scratch_buffer;
+  ScratchLease<std::uint8_t> scratch(scratch_buffer);
+  thread_local ScratchBuffer<std::uint8_t> zeros_buffer;
+  ScratchLease<std::uint8_t> zeros(zeros_buffer);
   if (scratch.size() < n * 4) {
     scratch.assign(n * 4, 0);
   }

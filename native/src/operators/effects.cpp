@@ -3,6 +3,7 @@
 #include "effects_internal.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/base/scratch.hpp"
 #include "editor/operators/fill_layer.hpp"
 #include "editor/operators/kernels/box_blur.hpp"
 #include "editor/operators/kernels/edt.hpp"
@@ -429,7 +430,8 @@ void squared_distance_transform(std::vector<float> &g, int w, int h, ThreadPool 
   const int strips = (w + kStrip - 1) / kStrip;
   pool.parallel_for(static_cast<std::size_t>(strips), [&](std::size_t sidx) {
     thread_local Scratch s;
-    thread_local std::vector<float> block;
+    thread_local ScratchBuffer<float> block_buffer;
+    ScratchLease<float> block(block_buffer);
     const int x0 = static_cast<int>(sidx) * kStrip;
     const int n = std::min(kStrip, w - x0);
     s.size(h);

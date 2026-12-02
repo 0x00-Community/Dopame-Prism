@@ -1,5 +1,6 @@
 #include "editor/operators/transform.hpp"
 
+#include "editor/base/scratch.hpp"
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/operators/kernels/resample.hpp"
@@ -307,7 +308,8 @@ void projective_block(const Job &job, const IRect &block, Tile &tile, const IRec
 void filter_block(const Job &job, const IRect &block, Tile &tile, const IRect &cell) {
   thread_local Taps tx;
   thread_local Taps ty;
-  thread_local std::vector<float> buf;
+  thread_local ScratchBuffer<float> buf_buffer;
+  ScratchLease<float> buf(buf_buffer);
   if (tx.w.size() < 4) {
     tx.w.resize(4);
     ty.w.resize(4);

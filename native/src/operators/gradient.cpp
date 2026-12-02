@@ -1,6 +1,7 @@
 #include "editor/operators/gradient.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/base/scratch.hpp"
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/operators/layer_mask.hpp"
@@ -321,8 +322,10 @@ struct MaskTarget {
 
 bool process_mask_tile(const GradientJob &job, const MaskTarget &target, int tx, int ty, const IRect &sub,
                        const MaskTile *mask) {
-  thread_local std::vector<float> tbuf(kTilePixels);
-  thread_local std::vector<float> sbuf(kTilePixels);
+  thread_local ScratchBuffer<float> tbuf_buffer;
+  ScratchLease<float> tbuf(tbuf_buffer, kTilePixels);
+  thread_local ScratchBuffer<float> sbuf_buffer;
+  ScratchLease<float> sbuf(sbuf_buffer, kTilePixels);
   if (!tile_coverage(job, tx, ty, sub, mask, tbuf.data(), sbuf.data())) {
     return false;
   }
@@ -351,8 +354,10 @@ bool process_mask_tile(const GradientJob &job, const MaskTarget &target, int tx,
 
 bool process_tile(const GradientJob &job, Raster &raster, Raster *low, int tx, int ty, const IRect &sub,
                   const MaskTile *mask) {
-  thread_local std::vector<float> tbuf(kTilePixels);
-  thread_local std::vector<float> sbuf(kTilePixels);
+  thread_local ScratchBuffer<float> tbuf_buffer;
+  ScratchLease<float> tbuf(tbuf_buffer, kTilePixels);
+  thread_local ScratchBuffer<float> sbuf_buffer;
+  ScratchLease<float> sbuf(sbuf_buffer, kTilePixels);
   if (!tile_coverage(job, tx, ty, sub, mask, tbuf.data(), sbuf.data())) {
     return false;
   }

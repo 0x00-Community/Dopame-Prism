@@ -1,5 +1,6 @@
 #include "editor/operators/resize.hpp"
 
+#include "editor/base/scratch.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
@@ -342,7 +343,8 @@ int axis_last(const ResampleAxis &ax, int x0, int x1) {
 
 void nearest_tile(const ResampleJob &job, const Raster &src, Tile &tile, const IRect &cell, const IRect &dest) {
   const int stiles = src.tiles_x();
-  thread_local std::vector<const std::uint8_t *> rows;
+  thread_local ScratchBuffer<const std::uint8_t *> rows_buffer;
+  ScratchLease<const std::uint8_t *> rows(rows_buffer);
   rows.assign(static_cast<std::size_t>(stiles), nullptr);
   for (int y = dest.y; y < dest.bottom(); ++y) {
     const int sy = job.ny[static_cast<std::size_t>(y)];
@@ -371,9 +373,12 @@ void filter_tile(const ResampleJob &job, const Raster &src, Tile &tile, const IR
                  int xmax, int ymin, int ymax) {
   const int tw = dest.w;
   const std::size_t row_floats = static_cast<std::size_t>(tw) * 4;
-  thread_local std::vector<float> acc;
-  thread_local std::vector<float> prow;
-  thread_local std::vector<float> hrow;
+  thread_local ScratchBuffer<float> acc_buffer;
+  ScratchLease<float> acc(acc_buffer);
+  thread_local ScratchBuffer<float> prow_buffer;
+  ScratchLease<float> prow(prow_buffer);
+  thread_local ScratchBuffer<float> hrow_buffer;
+  ScratchLease<float> hrow(hrow_buffer);
   acc.assign(row_floats * static_cast<std::size_t>(dest.h), 0.0f);
   prow.resize(static_cast<std::size_t>(xmax - xmin + 1) * 4);
   hrow.resize(row_floats);

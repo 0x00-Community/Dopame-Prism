@@ -1,5 +1,6 @@
 #include "editor/operators/composite.hpp"
 
+#include "editor/base/scratch.hpp"
 #include "editor/operators/adjust.hpp"
 #include "editor/operators/blend_if.hpp"
 #include "editor/operators/layer_mask.hpp"
@@ -322,10 +323,12 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
 
 void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect &sub, std::uint8_t *dst,
                         std::size_t stride, bool deep = false) {
-  thread_local std::vector<float> acc;
+  thread_local ScratchBuffer<float> acc_buffer;
+  ScratchLease<float> acc(acc_buffer);
   std::size_t plane = static_cast<std::size_t>(sub.w) * static_cast<std::size_t>(sub.h);
   acc.assign(plane * 4, 0.0f);
-  thread_local std::vector<std::vector<float>> stack;
+  thread_local ScratchBuffer<std::vector<float>> stack_buffer;
+  ScratchLease<std::vector<float>> stack(stack_buffer);
   std::size_t depth = 0;
   for (std::size_t li = 0; li < active.layers.size(); ++li) {
     const CompositeLayer &entry = active.layers[li];
@@ -403,7 +406,8 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       }
     }
     if (entry.atop) {
-      thread_local std::vector<float> keep;
+      thread_local ScratchBuffer<float> keep_buffer;
+      ScratchLease<float> keep(keep_buffer);
       keep.assign(acc.begin() + static_cast<std::ptrdiff_t>(3 * plane), acc.end());
       float *a = acc.data() + 3 * plane;
       for (std::size_t i = 0; i < plane; ++i) {
@@ -432,7 +436,8 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
     }
     return;
   }
-  thread_local std::vector<std::uint8_t> q;
+  thread_local ScratchBuffer<std::uint8_t> q_buffer;
+  ScratchLease<std::uint8_t> q(q_buffer);
   q.resize(static_cast<std::size_t>(kTileSize) * 4);
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::size_t row = static_cast<std::size_t>(y - sub.y) * static_cast<std::size_t>(sub.w);
