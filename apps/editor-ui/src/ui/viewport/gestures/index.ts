@@ -1,5 +1,5 @@
 import * as actions from '../../../actions/index.ts'
-import { isTypeMaskTool, isTypeTool, isVerticalTypeTool, store } from '../../../state/store.ts'
+import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
@@ -8,7 +8,6 @@ import { curvaturePen, editAnchor, pathSelect, pen } from './paths.ts'
 import { adjustPick, colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
 import { freeformPen } from './select.ts'
 import { drawCustomShape, drawShape } from './shapes.ts'
-import { typeTool } from './text.ts'
 import { countGesture, noteGesture } from './annotations.ts'
 import { perspectiveWarpGesture } from './perspectiveWarp.ts'
 import { sampleBrushGesture } from './contentAwareFill.ts'
@@ -58,6 +57,5 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'curvaturePen') return curvaturePen(ctx)
   if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'triangleShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
   if (active === 'customShape') return drawCustomShape(ctx)
-  if (isTypeTool(active)) return typeTool(ctx, isTypeMaskTool(active), isVerticalTypeTool(active))
   return null
 }
