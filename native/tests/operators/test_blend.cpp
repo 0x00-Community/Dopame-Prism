@@ -463,3 +463,19 @@ TEST(dissolve_is_a_deterministic_function_of_document_coordinates) {
   }
   CHECK_EQ(deep_wrong, 0);
 }
+
+TEST(hsl_clip_keeps_equal_channels_finite_outside_the_unit_range) {
+  for (const float v : {-0.25f, -1e-7f, 1.0f + 1e-6f, 1.25f}) {
+    float c[3] = {v, v, v};
+    blend_clip_color(c);
+    CHECK(std::isfinite(c[0]) && std::isfinite(c[1]) && std::isfinite(c[2]));
+    CHECK_EQ(c[0], c[1]);
+    CHECK_EQ(c[1], c[2]);
+  }
+  float out[3];
+  const float grey[3] = {0.5f, 0.5f, 0.5f};
+  blend_set_sat(grey, 0.75f, out);
+  CHECK_EQ(out[0], 0.0f);
+  CHECK_EQ(out[1], 0.0f);
+  CHECK_EQ(out[2], 0.0f);
+}
