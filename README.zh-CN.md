@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU 与 WGSL">
-  <img src="https://img.shields.io/badge/tests-671%20native%20%2B%20348%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 671 个、页面 348 个全部通过">
+  <img src="https://img.shields.io/badge/tests-671%20native%20%2B%20379%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 671 个、页面 348 个全部通过">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="许可：私有">
 </p>
 
@@ -33,7 +33,7 @@
   分层源文件 <a href="https://wwaou.lanzouv.com/ics1o4i7418d">poster.psd</a> 放在蓝奏云，提取密码是 5240，制作方法见<a href="#用-dopame-prism-做的">用 Dopame Prism 做的</a>。
 </sub></p>
 
-> 状态：开发中，私有仓库。里程碑记到 M405（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 的 10 步都要通过。
+> 状态：开发中。里程碑记到 M409（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 的 11 步都要通过。
 
 ## 亮点
 
@@ -89,7 +89,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 | 方面 | Dopame Prism | PhotoCraft |
 |---|---|---|
 | 代码量 | 约为 PhotoCraft 的六分之一 | 90.1 万行 Rust |
-| 测试 | 原生 671 个，页面 348 个 | 15,454 个 |
+| 测试 | 原生 671 个，页面 379 个 | 15,454 个 |
 | 文档模式 | RGB 文档，CMYK 只有软校样 | CMYK、Lab 和 32 位文档 |
 | 自动化 | 还没有 Agent 接口 | MCP 服务和 CLI |
 | 扩展 | 还没有插件接口 | wasm 插件 |
@@ -175,20 +175,21 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 
 ## 质量门禁
 
-每次提交前 `bun run check` 必须通过。它按顺序跑下面 10 步，遇到第一个失败就停。
+每次提交前 `bun run check` 必须通过。它按顺序跑下面 11 步，遇到第一个失败就停。
 
 | 步骤 | 检查 |
 |---|---|
 | 1 | `tsc --noEmit` |
 | 2 | 页面分层顺序和 import 规则 |
 | 3 | 文件长度、存储和路径规则 |
-| 4 | 没人用的导出 |
-| 5 | 设计令牌和对比度 |
-| 6 | 页面和 Backend 的单元测试 |
-| 7 | 原生构建和 `editor_tests` |
-| 8 | `docs/` 里写到的源码路径都存在 |
-| 9 | 页面的 op 表和 Worker 一致 |
-| 10 | PSD 合成图和文件里的合并图一致 |
+| 4 | Worker 里 `document/` 以下的代码碰不到 JSON 库 |
+| 5 | 没人用的导出 |
+| 6 | 设计令牌和对比度 |
+| 7 | 页面和 Backend 的单元测试 |
+| 8 | 原生构建和 `editor_tests` |
+| 9 | `docs/` 里写到的源码路径都存在 |
+| 10 | 页面的 op 表和 Worker 一致 |
+| 11 | PSD 合成图和文件里的合并图一致 |
 
 `bun run perf` 拿 24 个基准场景和基线比较，输出摘要必须一致，也不许任何场景变慢。`e2e/parity.ts` 在运行中的编辑器里比较 GPU 和 Worker 的合成。[AGENTS.md](AGENTS.md) 里的工作规则要求代码里不写注释，不许为了过检查改弱测试，移动代码和改行为分开提交。
 
@@ -231,4 +232,4 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 
 ## 许可
 
-私有项目，保留所有权利（`package.json` 写的是 `UNLICENSED`）。第三方材料和移植来源见 [NOTICE](NOTICE)。
+保留所有权利（`package.json` 写的是 `UNLICENSED`）。第三方材料和移植来源见 [NOTICE](NOTICE)。

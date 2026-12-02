@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU and WGSL">
-  <img src="https://img.shields.io/badge/tests-671%20native%20%2B%20348%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 671 native and 348 page tests passing">
+  <img src="https://img.shields.io/badge/tests-671%20native%20%2B%20379%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 671 native and 348 page tests passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -33,7 +33,7 @@
   Its layered source <a href="https://wwaou.lanzouv.com/ics1o4i7418d">poster.psd</a> can be downloaded from Lanzou Cloud with the password 5240, and <a href="#made-with-dopame-prism">Made with Dopame Prism</a> describes how it was built.
 </sub></p>
 
-> Status: in development, private repository. Milestones up to M405 are recorded in [docs/milestones.md](docs/milestones.md). Every commit passes the 10-step `bun run check` gate.
+> Status: in development. Milestones up to M409 are recorded in [docs/milestones.md](docs/milestones.md). Every commit passes the 11-step `bun run check` gate.
 
 ## Highlights
 
@@ -89,7 +89,7 @@ PhotoCraft leads in breadth. The table below lists where it is ahead of us today
 | Area | Dopame Prism | PhotoCraft |
 |---|---|---|
 | Code size | About one sixth of PhotoCraft | 901k lines of Rust |
-| Tests | 671 native and 348 page tests | 15,454 tests |
+| Tests | 671 native and 379 page tests | 15,454 tests |
 | Document modes | RGB documents, with CMYK only as soft proofing | CMYK, Lab and 32-bit documents |
 | Automation | No agent interface yet | MCP server and CLI |
 | Extensions | No plugin interface yet | wasm plugins |
@@ -175,20 +175,21 @@ The editor runs only in the Dopame runtime and not in a browser, because the pag
 
 ## Quality gates
 
-`bun run check` must pass before every commit. It runs these 10 steps in order and stops at the first failure.
+`bun run check` must pass before every commit. It runs these 11 steps in order and stops at the first failure.
 
 | Step | Check |
 |---|---|
 | 1 | `tsc --noEmit` |
 | 2 | Page layer order and import rules |
 | 3 | File length, storage and path rules |
-| 4 | Unused exports |
-| 5 | Design tokens and contrast |
-| 6 | Page and backend unit tests |
-| 7 | Native build and `editor_tests` |
-| 8 | Every source path named in `docs/` exists |
-| 9 | The page's op table matches the worker |
-| 10 | PSD composites match their merged images |
+| 4 | Worker code below `document/` never reaches the JSON library |
+| 5 | Unused exports |
+| 6 | Design tokens and contrast |
+| 7 | Page and backend unit tests |
+| 8 | Native build and `editor_tests` |
+| 9 | Every source path named in `docs/` exists |
+| 10 | The page's op table matches the worker |
+| 11 | PSD composites match their merged images |
 
 `bun run perf` compares 24 benchmark scenarios with a baseline. Their output digests must match, and no scenario may get slower. `e2e/parity.ts` compares GPU and worker composites in the running editor. The working rules in [AGENTS.md](AGENTS.md) keep comments out of the code, never weaken a test to pass a check, and keep moving code and changing behaviour in separate commits.
 
@@ -231,4 +232,4 @@ The layered source is a 60.4 MB PSD, so it is not kept in the repository. It can
 
 ## License
 
-This is a private project and all rights are reserved (`package.json` says `UNLICENSED`). Third-party material and ported code are listed in [NOTICE](NOTICE).
+All rights are reserved (`package.json` says `UNLICENSED`). Third-party material and ported code are listed in [NOTICE](NOTICE).
