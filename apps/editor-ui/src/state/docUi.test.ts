@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { store, type AppState } from './store.ts'
+import { keepDocUi, renameDocUi, switchDocUi } from './docUi.ts'
+import { DOC_UI_KEYS, MODAL_DEFAULTS, type DocUiState } from './slices/modal.ts'
+
+const DOC_UI_DEFAULTS = Object.fromEntries(DOC_UI_KEYS.map((k) => [k, MODAL_DEFAULTS[k]])) as unknown as DocUiState
+
+function state(patch: Record<string, unknown>): AppState {
+  return { ...store.state, ...patch } as AppState
+}
+
+const box = { x: 1, y: 2, w: 30, h: 40 }
+const transform = { layerId: 'L1', bounds: box, sx: 2, sy: 1, angle: 0, tx: 5, ty: 0 }
+const warp = { layerId: 'L2', box, points: [0, 1, 2], style: 'custom' as const, bend: 50 }
+
+describe('per-document drafts', () => {
+  test('a switch parks the outgoing drafts and restores the incoming ones', () => {
+    const s = state({ activeDoc: 'a', transform, docUi: { b: { ...DOC_UI_DEFAULTS, warp } } })
+    const out = switchDocUi(s, 'b', ['a', 'b'])
+    assert.equal(out.transform, null)
+    assert.equal(out.warp, warp)
+    assert.deepEqual(Object.keys(out.docUi), ['a'])
+    assert.equal(out.docUi.a?.transform, transform)
+    assert.equal(out.docUi.a?.warp, null)
+  })
+
+  test('an idle document leaves no entry and a document without one starts idle', () => {
+    const out = switchDocUi(state({ activeDoc: 'a', docUi: {} }), 'b', ['a', 'b'])
+    assert.deepEqual(out.docUi, {})
+    for (const k of DOC_UI_KEYS) assert.equal(out[k], MODAL_DEFAULTS[k])
+  })
+
+  test('entries of closed documents are dropped', () => {
+    const parked = { ...DOC_UI_DEFAULTS, transform }
+    const s = state({ activeDoc: 'a', textEdit: { layerId: null, spec: {} }, docUi: { c: parked, d: parked } })
+    assert.deepEqual(Object.keys(switchDocUi(s, 'd', ['d']).docUi), [])
+    assert.deepEqual(Object.keys(keepDocUi(s, ['a', 'c']).docUi), ['c'])
+  })
+
+  test('renameDocUi moves an entry to the replacement session id', () => {
+    const parked = { ...DOC_UI_DEFAULTS, warp }
+    assert.deepEqual(renameDocUi({ old: parked }, 'old', 'new'), { new: parked })
+    const map = { other: parked }
+    assert.equal(renameDocUi(map, 'old', 'new'), map)
+  })
+})

@@ -414,6 +414,7 @@
   },
   "showCount": true,
   "noteSelected": null,
+  "docUi": {},
   "countGroup": 0,
   "noteAuthor": "",
   "channelOptionsFor": null,

@@ -67,7 +67,30 @@ export interface ModalState {
   readonly activePath: string | null
   readonly penSubpath: number | null
   readonly noteSelected: number | null
+  readonly docUi: Readonly<Record<string, DocUiState>>
 }
+
+export const DOC_UI_KEYS = [
+  'transform',
+  'warp',
+  'puppet',
+  'perspWarp',
+  'caFill',
+  'removeDraft',
+  'iris',
+  'tiltShift',
+  'fieldBlur',
+  'crop',
+  'perspCrop',
+  'textEdit',
+  'draft',
+  'penSubpath',
+  'curvature',
+] as const satisfies readonly (keyof ModalState)[]
+
+export type DocUiKey = (typeof DOC_UI_KEYS)[number]
+
+export type DocUiState = Pick<ModalState, DocUiKey>
 
 export const MODAL_DEFAULTS: ModalState = {
   removeDraft: null,
@@ -103,4 +126,5 @@ export const MODAL_DEFAULTS: ModalState = {
   activePath: null,
   penSubpath: null,
   noteSelected: null,
+  docUi: {},
 }

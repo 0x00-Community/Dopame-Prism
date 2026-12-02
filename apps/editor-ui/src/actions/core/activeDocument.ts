@@ -1,4 +1,5 @@
 import { store, type AppState } from '../../state/store.ts'
+import { keepDocUi, switchDocUi } from '../../state/docUi.ts'
 
 let endModals: () => void = () => undefined
 
@@ -11,6 +12,12 @@ interface SwitchOptions {
 }
 
 export function setActiveDocument(id: string | null, patch: (s: AppState) => Partial<AppState> = () => ({}), options: SwitchOptions = {}): void {
-  if (store.state.activeDoc !== id && !options.keepModals) endModals()
-  store.set((s) => ({ ...patch(s), activeDoc: id }))
+  const switching = store.state.activeDoc !== id && !options.keepModals
+  if (switching) endModals()
+  store.set((s) => {
+    const changes = patch(s)
+    const next = { ...s, ...changes }
+    const open = next.docs.map((d) => d.id)
+    return { ...changes, ...(switching ? switchDocUi(next, id, open) : keepDocUi(next, open)), activeDoc: id }
+  })
 }

@@ -1,0 +1,44 @@
+import { DOC_UI_KEYS, MODAL_DEFAULTS, type DocUiKey, type DocUiState } from './slices/modal.ts'
+import type { AppState } from './store.ts'
+
+type DocUiMap = AppState['docUi']
+
+function pick(s: Pick<AppState, DocUiKey>): DocUiState {
+  return Object.fromEntries(DOC_UI_KEYS.map((k) => [k, s[k]])) as unknown as DocUiState
+}
+
+const DOC_UI_DEFAULTS: DocUiState = pick(MODAL_DEFAULTS)
+
+function idle(ui: DocUiState): boolean {
+  return DOC_UI_KEYS.every((k) => ui[k] === DOC_UI_DEFAULTS[k])
+}
+
+function only(map: DocUiMap, open: readonly string[]): DocUiMap {
+  return Object.fromEntries(Object.entries(map).filter(([id]) => open.includes(id)))
+}
+
+export function switchDocUi(s: AppState, to: string | null, open: readonly string[]): Pick<AppState, DocUiKey | 'docUi'> {
+  const from = s.activeDoc
+  const map: Record<string, DocUiState> = { ...s.docUi }
+  if (from !== null) {
+    const ui = pick(s)
+    if (idle(ui)) delete map[from]
+    else map[from] = ui
+  }
+  const incoming = to !== null ? map[to] : undefined
+  if (to !== null) delete map[to]
+  return { ...(incoming ?? DOC_UI_DEFAULTS), docUi: only(map, open) }
+}
+
+export function keepDocUi(s: AppState, open: readonly string[]): Pick<AppState, 'docUi'> {
+  return { docUi: only(s.docUi, open) }
+}
+
+export function renameDocUi(map: DocUiMap, from: string, to: string): DocUiMap {
+  const ui = map[from]
+  if (!ui) return map
+  const rest: Record<string, DocUiState> = { ...map }
+  delete rest[from]
+  rest[to] = ui
+  return rest
+}

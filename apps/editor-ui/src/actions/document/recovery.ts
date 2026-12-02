@@ -5,6 +5,7 @@ import { displayFactory } from '../../session/displayFactory.ts'
 import { call, onDocumentCheck, onWorkerLost } from '../../platform/rpc.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
+import { renameDocUi } from '../../state/docUi.ts'
 import type { JournalEntry, Snapshot } from '../../model/types.ts'
 import { notify } from '../../state/notify.ts'
 
@@ -33,7 +34,7 @@ export function recoverOpenDocuments(): Promise<void> {
         session.view = { ...old.view }
         session.fitted = true
         const active = store.state.activeDoc === old.id ? session.id : store.state.activeDoc
-        setActiveDocument(active, (s) => ({ docs: s.docs.map((d) => (d === old ? session : d)) }), { keepModals: true })
+        setActiveDocument(active, (s) => ({ docs: s.docs.map((d) => (d === old ? session : d)), docUi: renameDocUi(s.docUi, old.id, session.id) }), { keepModals: true })
         old.close(false)
         lines.push(`“${session.snapshot.name}” at revision ${revision}`)
         console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision}`)
