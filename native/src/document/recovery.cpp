@@ -750,8 +750,8 @@ void Kernel::reserve_journal_ids() {
   }
 }
 
-Reply Kernel::journal_list(const Json &) {
-  Json out = Json::array();
+std::vector<JournalSummary> Kernel::journals() {
+  std::vector<JournalSummary> out;
   for (const std::string &id : journal_.list()) {
     if (docs_.count(id) != 0) {
       continue;
@@ -761,21 +761,13 @@ Reply Kernel::journal_list(const Json &) {
     if (r.records == 0) {
       continue;
     }
-    out.push_back(Json{{"journal_id", id},
-                       {"name", r.name},
-                       {"revision", r.revision},
-                       {"width", r.width},
-                       {"height", r.height},
-                       {"time_ms", r.time_ms},
-                       {"records", r.records},
-                       {"bytes", wal.size()},
-                       {"recoverable", file_exists(journal_.pack_path(id))}});
+    out.push_back(JournalSummary{id, r.name, r.revision, r.width, r.height, r.time_ms, r.records, wal.size(),
+                                 file_exists(journal_.pack_path(id))});
   }
-  return {Json{{"journals", std::move(out)}}, {}};
+  return out;
 }
 
-Reply Kernel::journal_discard(const Json &payload) {
-  const std::string id = get_string(payload, "journal_id");
+void Kernel::discard_journal(const std::string &id) {
   if (docs_.count(id) != 0) {
     fail(StatusCode::InvalidArgument, "journal " + id + " belongs to an open document");
   }
@@ -783,11 +775,9 @@ Reply Kernel::journal_discard(const Json &payload) {
     fail(StatusCode::NotFound, "journal " + id + " not found");
   }
   journal_.remove(id);
-  return {Json::object(), {}};
 }
 
-Reply Kernel::recover(const Json &payload) {
-  const std::string old_id = get_string(payload, "journal_id");
+Recovery Kernel::recover(const std::string &old_id) {
   if (docs_.count(old_id) != 0) {
     fail(StatusCode::InvalidArgument, "journal " + old_id + " belongs to an open document");
   }
@@ -812,11 +802,7 @@ Reply Kernel::recover(const Json &payload) {
   journal_.rename(old_id, new_id);
   Document &ref = *doc;
   docs_[new_id] = std::move(doc);
-  Json result = snapshot_json(ref);
-  result["recovery"] = Json{{"journal_id", old_id},  {"restored_revision", rs.revision},
-                            {"records", rs.records}, {"discarded_bytes", rs.discarded},
-                            {"tiles", rs.restored},  {"history", "not restored"}};
-  return {std::move(result), {}};
+  return Recovery{&ref, old_id, rs.revision, rs.records, rs.discarded, rs.restored};
 }
 
 }

@@ -94,6 +94,27 @@ struct ExportResult {
   std::optional<Json> report;
 };
 
+struct JournalSummary {
+  std::string journal_id;
+  std::string name;
+  std::uint64_t revision = 0;
+  int width = 0;
+  int height = 0;
+  std::int64_t time_ms = 0;
+  std::size_t records = 0;
+  std::size_t bytes = 0;
+  bool recoverable = false;
+};
+
+struct Recovery {
+  const Document *doc = nullptr;
+  std::string journal_id;
+  std::uint64_t revision = 0;
+  std::size_t records = 0;
+  std::uint64_t discarded_bytes = 0;
+  std::size_t tiles = 0;
+};
+
 struct AssetProfile {
   bool embedded = false;
   bool supported = false;
@@ -215,9 +236,9 @@ public:
   void take_snapshot(Document &doc, const Parsed<std::string> &name);
   HistoryPurge purge_history(Document &doc);
   HistoryLimits configure_history(Document *target, const HistorySettings &settings);
-  Reply journal_list(const Json &payload);
-  Reply journal_discard(const Json &payload);
-  Reply recover(const Json &payload);
+  std::vector<JournalSummary> journals();
+  void discard_journal(const std::string &journal_id);
+  Recovery recover(const std::string &journal_id);
 
   const Document *document(const std::string &id) const;
   void set_compaction(std::uint64_t min_bytes, double ratio) {
