@@ -1,7 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/operators/adjust.hpp"
+#include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/selection.hpp"

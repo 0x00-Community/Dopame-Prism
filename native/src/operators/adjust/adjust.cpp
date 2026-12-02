@@ -1,4 +1,4 @@
-#include "editor/operators/adjust.hpp"
+#include "editor/operators/adjust/adjust.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/base/tile_grid.hpp"

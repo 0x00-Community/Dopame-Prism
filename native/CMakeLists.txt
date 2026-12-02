@@ -75,14 +75,14 @@ add_library(editor_color STATIC
 target_link_libraries(editor_color PUBLIC editor_base PRIVATE editor_lcms2)
 
 add_library(editor_ops STATIC
-  src/operators/adjust.cpp
-  src/operators/adjust_auto.cpp
+  src/operators/adjust/adjust.cpp
+  src/operators/adjust/adjust_auto.cpp
   src/operators/composite/blend.cpp
   src/operators/paint/brush.cpp
   src/operators/paint/brush_heal.cpp
   src/operators/paint/brush_replace.cpp
   src/operators/paint/retouch.cpp
-  src/operators/match_color.cpp
+  src/operators/adjust/match_color.cpp
   src/operators/paint/brush_smudge.cpp
   src/operators/composite/composite.cpp
   src/operators/paint/content_aware.cpp
@@ -386,8 +386,8 @@ add_executable(editor_tests
   tests/operators/test_grabcut.cpp
   tests/document/test_object_service.cpp
   tests/document/test_selection_service.cpp
-  tests/operators/test_adjust.cpp
-  tests/operators/test_adjust_channels.cpp
+  tests/operators/adjust/test_adjust.cpp
+  tests/operators/adjust/test_adjust_channels.cpp
   tests/operators/test_mask.cpp
   tests/document/test_mask_service.cpp
   tests/document/test_text.cpp

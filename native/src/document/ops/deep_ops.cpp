@@ -1,7 +1,7 @@
 #include "op_context.hpp"
 
 #include "editor/document/args.hpp"
-#include "editor/operators/adjust.hpp"
+#include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/composite.hpp"
 #include "editor/operators/filter/bitmap_mode.hpp"
 #include "editor/operators/filter/palette.hpp"

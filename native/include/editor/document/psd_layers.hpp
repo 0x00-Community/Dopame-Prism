@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/assets/psd_codec.hpp"
-#include "editor/operators/adjust.hpp"
+#include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/fill_layer.hpp"
 #include "editor/operators/layer_style.hpp"
 

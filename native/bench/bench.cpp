@@ -6,7 +6,7 @@
 #include "editor/base/sha256.hpp"
 #include "editor/document/kernel.hpp"
 #include "editor/document/style_args.hpp"
-#include "editor/operators/adjust.hpp"
+#include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/edge_map.hpp"
 #include "editor/operators/filter/filter.hpp"

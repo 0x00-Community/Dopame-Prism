@@ -3,7 +3,7 @@
 
 #include "editor/assets/png_codec.hpp"
 #include "editor/document/adjust_args.hpp"
-#include "editor/operators/adjust.hpp"
+#include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/blend.hpp"
 
 #include <cmath>

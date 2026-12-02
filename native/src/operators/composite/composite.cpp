@@ -1,7 +1,7 @@
 #include "editor/operators/composite/composite.hpp"
 
 #include "editor/base/scratch.hpp"
-#include "editor/operators/adjust.hpp"
+#include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/blend_if.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/selection.hpp"

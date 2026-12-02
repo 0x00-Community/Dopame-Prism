@@ -1,4 +1,4 @@
-#include "editor/operators/match_color.hpp"
+#include "editor/operators/adjust/match_color.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/operators/composite/blend.hpp"

@@ -1,6 +1,6 @@
 #include "editor/operators/composite/raster_ops.hpp"
 
-#include "editor/operators/adjust.hpp"
+#include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/kernels/thumbnail.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/selection.hpp"

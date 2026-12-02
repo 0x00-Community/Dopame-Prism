@@ -1,6 +1,6 @@
 #include "editor/document/layer_tree.hpp"
 
-#include "editor/operators/adjust.hpp"
+#include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/layer_style.hpp"
 
 #include <algorithm>
