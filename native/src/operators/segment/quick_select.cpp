@@ -2,11 +2,11 @@
 // Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors. MIT OR Apache-2.0; see NOTICE.
 
 #include "editor/operators/kernels/edt.hpp"
-#include "editor/operators/quick_select.hpp"
+#include "editor/operators/segment/quick_select.hpp"
 
 #include "segment_internal.hpp"
 
-#include "editor/operators/max_flow.hpp"
+#include "editor/operators/segment/max_flow.hpp"
 #include "editor/scheduler/interrupt.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

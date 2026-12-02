@@ -4,7 +4,7 @@
 #include "editor/document/layer_tree.hpp"
 #include "editor/operators/composite/composite.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/grabcut.hpp"
+#include "editor/operators/segment/grabcut.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"

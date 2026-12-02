@@ -1,4 +1,4 @@
-#include "editor/operators/find_photos.hpp"
+#include "editor/operators/segment/find_photos.hpp"
 
 #include "editor/base/color_math.hpp"
 

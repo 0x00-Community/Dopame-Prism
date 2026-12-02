@@ -1,6 +1,6 @@
 #include "harness.hpp"
 
-#include "editor/operators/grabcut.hpp"
+#include "editor/operators/segment/grabcut.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <array>

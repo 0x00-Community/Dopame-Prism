@@ -111,8 +111,8 @@ add_library(editor_ops STATIC
   src/operators/filter/palette.cpp
   src/operators/filter/bitmap_mode.cpp
   src/operators/filter/render_tree.cpp
-  src/operators/find_photos.cpp
-  src/operators/edge_map.cpp
+  src/operators/segment/find_photos.cpp
+  src/operators/segment/edge_map.cpp
   src/operators/filter/exposure_fusion.cpp
   src/operators/paint/flood.cpp
   src/operators/paint/gradient.cpp
@@ -122,11 +122,11 @@ add_library(editor_ops STATIC
   src/operators/selection/mask.cpp
   src/operators/selection/mask_lut.cpp
   src/operators/selection/mask_transform.cpp
-  src/operators/max_flow.cpp
+  src/operators/segment/max_flow.cpp
   src/operators/paint/move_pixels.cpp
   src/operators/composite/overflow.cpp
-  src/operators/quick_select.cpp
-  src/operators/grabcut.cpp
+  src/operators/segment/quick_select.cpp
+  src/operators/segment/grabcut.cpp
   src/operators/composite/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/rotate.cpp
@@ -382,8 +382,8 @@ add_executable(editor_tests
   tests/service/test_service.cpp
   tests/service/test_jobs.cpp
   tests/operators/selection/test_selection.cpp
-  tests/operators/test_quick_select.cpp
-  tests/operators/test_grabcut.cpp
+  tests/operators/segment/test_quick_select.cpp
+  tests/operators/segment/test_grabcut.cpp
   tests/document/test_object_service.cpp
   tests/document/test_selection_service.cpp
   tests/operators/adjust/test_adjust.cpp
@@ -429,7 +429,7 @@ add_executable(editor_tests
   tests/operators/filter/test_filter_video.cpp
   tests/operators/filter/test_filter_extra.cpp
   tests/operators/test_perspective_warp.cpp
-  tests/operators/test_find_photos.cpp
+  tests/operators/segment/test_find_photos.cpp
   tests/support/test_worker_process.cpp
   tests/assets/test_hostile.cpp
   tests/operators/composite/test_depth_props.cpp

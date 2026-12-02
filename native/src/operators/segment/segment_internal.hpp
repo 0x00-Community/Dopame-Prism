@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/base/geometry.hpp"
-#include "editor/operators/quick_select.hpp"
+#include "editor/operators/segment/quick_select.hpp"
 #include "editor/operators/selection/selection.hpp"
 
 #include <cstdint>

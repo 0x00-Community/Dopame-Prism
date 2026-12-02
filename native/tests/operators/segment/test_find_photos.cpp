@@ -1,7 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/operators/find_photos.hpp"
+#include "editor/operators/segment/find_photos.hpp"
 
 #include <cmath>
 #include <vector>

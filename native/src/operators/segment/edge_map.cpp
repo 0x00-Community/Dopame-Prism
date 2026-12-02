@@ -1,7 +1,7 @@
 // Ported from PhotoCraft crates/algo/src/magnetic.rs (e22facf45), Field::new.
 // Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors. MIT OR Apache-2.0; see NOTICE.
 
-#include "editor/operators/edge_map.hpp"
+#include "editor/operators/segment/edge_map.hpp"
 
 #include "editor/scheduler/thread_pool.hpp"
 

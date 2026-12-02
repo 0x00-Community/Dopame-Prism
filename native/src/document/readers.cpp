@@ -2,7 +2,7 @@
 
 #include "editor/base/color_math.hpp"
 #include "editor/color/color_profile.hpp"
-#include "editor/operators/find_photos.hpp"
+#include "editor/operators/segment/find_photos.hpp"
 
 #include "editor/assets/image_codec.hpp"
 #include "editor/assets/png_codec.hpp"
@@ -14,8 +14,8 @@
 #include "editor/document/psd_document.hpp"
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/edge_map.hpp"
 #include "editor/operators/layer_style.hpp"
+#include "editor/operators/segment/edge_map.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

@@ -1,4 +1,4 @@
-#include "editor/operators/max_flow.hpp"
+#include "editor/operators/segment/max_flow.hpp"
 
 #include <algorithm>
 #include <cmath>

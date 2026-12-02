@@ -2,7 +2,7 @@
 
 #include "editor/operators/composite/composite.hpp"
 
-#include "editor/operators/quick_select.hpp"
+#include "editor/operators/segment/quick_select.hpp"
 #include "editor/operators/selection/selection_refine.hpp"
 
 #include "editor/base/tile_grid.hpp"

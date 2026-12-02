@@ -1,8 +1,8 @@
 #include "harness.hpp"
 
-#include "editor/operators/edge_map.hpp"
-#include "editor/operators/max_flow.hpp"
-#include "editor/operators/quick_select.hpp"
+#include "editor/operators/segment/edge_map.hpp"
+#include "editor/operators/segment/max_flow.hpp"
+#include "editor/operators/segment/quick_select.hpp"
 #include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
