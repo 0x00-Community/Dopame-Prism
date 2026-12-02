@@ -18,8 +18,9 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/model/`（只有头文件） | 无 | `editor_base` 的头文件 | 文档数据：混合模式、渐变色标、蒙版网格与图层蒙版、变换矩阵、调色板、形状、Blend If、调整参数、画布外像素、图层样式、填充图层、智能对象 |
 | `src/operators/` | `editor_ops` | `editor_base` | CPU 算子（golden 参考实现）：合成、笔刷、滤镜、调整、选区、蒙版、变换、样式效果…… |
 | `src/assets/` | `editor_io` | `editor_base`、zlib | PNG / JPEG / PSD 编解码、资产库、journal 文件；仅头文件的 `zlib_stream`（只有这一层链接 zlib） |
-| `src/document/`、`src/document/ops/` | `editor_document` | `editor_ops`、`editor_io` | 文档模型、JSON 参数解析（`*_args`）、op 表与各 op、事务、`Kernel`（方法语义、journal 记录、恢复、导出、读像素） |
+| `src/document/`、`src/document/ops/` | `editor_document` | `editor_ops`、`editor_io` | 文档模型、JSON 参数解析（`*_args`）、op 表与各 op、事务、`Kernel` 与它组合的 `DocumentTable`、`History`、`Persistence`、`Readers`、`Exporters`（§1.5） |
 | `src/worker/service.cpp` | `editor_service` | `editor_document` | 信封、幂等缓存、方法表、`Dispatcher`（job 线程与排队） |
+| `src/worker/methods/` | `editor_service` | `editor_document` | 每组协议方法的 payload 解析与回执组装（§1.4） |
 | `src/worker/main.cpp` | `editor-worker`（可执行） | `editor_service` | 读帧线程、请求循环 |
 
 静态库在 macOS 的 ld64 上不按顺序解析（任何一个归档里的符号都能被找到），所以光靠链接顺序挡不住“下层调用上层”。每个库另有一个 `editor_layer_check_<层>` 可执行目标：用 `WHOLE_ARCHIVE` 强制装入这个库的全部目标文件，只链接它下面的层；有向上的引用就会在链接时报 `Undefined symbols`。这些目标属于 `ALL`，普通构建就会检查。
@@ -126,9 +127,16 @@ graph TD
 | `tests/document/test_op_sweep.cpp` | 测试 | 对注册表里每个 op 喂对抗参数：缺参数、错类型（对象）、-1、±1e9、7 万元素的数组、空串、`true`（经服务端提交，失败时 revision 不变、错误码不能是 `INTERNAL_ERROR`），再直接调 `apply_operations` 喂 NaN / ±∞，并把错误消息里列出的每个枚举值（如 `filter.apply` 的全部 `kind`）配上这些坏值各跑一遍；约 4,150 次调用、9 s，最慢一次不得超过 10 s |
 | `src/document/ops/op_context.{hpp,cpp}` | document | `OpContext`、`OpSpec`（§1.3）与适配模板 `adapt` / `adapt_op`、`no_binary` / `one_binary`、`with_keys`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
 | `src/document/ops/*_ops.cpp` | document | 按功能分的 136 种 op（16 个文件：`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`calc`、`path`、`color`、`smart`、`deep`、`object`），每个文件一个 `add_*_ops(table)`，每个 op 的名字、实现、允许键与二进制槽数写在同一行 `OpSpec` 里（§1.3） |
-| `include/editor/document/kernel.hpp`、`src/document/kernel.cpp` | document | 文档表、ID 分配、建 / 开 / 复制 / 关文档 |
+| `include/editor/document/kernel.hpp`、`src/document/kernel.cpp` | document | 组合根（§1.5）；建 / 开 / 复制 / 关文档、导入接收 |
+| `include/editor/document/document_table.hpp`、`src/document/document_table.cpp` | document | 打开的文档、文档与图层编号 |
+| `include/editor/document/history.hpp`、`src/document/history.cpp` | document | 历史的步数与字节预算、裁剪、快照、清空 |
+| `include/editor/document/persistence.hpp`、`src/document/persistence.cpp` | document | journal 记录、pack、检查点；`recovery.cpp` 里的列出、丢弃与恢复也属于它 |
+| `include/editor/document/readers.hpp`、`src/document/readers.cpp`、`src/document/readers_proof.cpp` | document | 读像素、缩略图、直方图、边缘、找照片、描 alpha、校样 LUT |
+| `include/editor/document/exporters.hpp`、`src/document/exporters.cpp` | document | 导出 |
 | `include/editor/document/read_cache.hpp`、`src/document/read_cache.cpp` | document | `ReadCache`：`layer.read` 的画布外像素（按蒙版遮罩、缩放到画布）与灰度蒙版视图的单份缓存，`Kernel` 只持有它 |
-| `src/document/persistence.cpp`、`kernel_history.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
+| `src/document/kernel_history.cpp`、`kernel_internal.hpp` | document | commit / undo / redo / 预览（记录由 `Persistence::step_record` 生成，两者共用） |
+| `include/editor/worker/methods.hpp`、`src/worker/methods/*.cpp` | worker | 协议方法适配（§1.4）；`Reply`、`JobWork` |
+| `include/editor/base/parsed.hpp` | base | `Parsed<T>`：提前解析、在第一次读取时才抛出的参数（§1.4） |
 | `include/editor/worker/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法表（每个方法带 heavy / side-effecting 标志）、`worker_ms`；`handle` 不抛异常（§6.36） |
 | `src/worker/main.cpp` | worker | 参数、`ReaderThread`（读帧线程 + 有界队列，析构时 join）、请求循环、退出码 |
 | `tests/<模块>/*.cpp`、`tests/support/`（`harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp`） | — | 单元测试 + 端到端测试；`TempDir`（析构时删除目录）与 `WorkerProcess`（管道带 `FD_CLOEXEC`，析构时关管道、杀掉未等待的子进程并 `waitpid`）由测试、e2e 与 bench 共用 |
@@ -150,6 +158,47 @@ CMake 目标：`editor_base`、`editor_ops`、`editor_io`、`editor_document`、
 只用 `args`、只用操作对象或只用上下文的实现函数经 `adapt<&f>()`、`adapt_op<&f>()` 生成 `OpFn`，不再手写适配 lambda。调整类 op 与 `filter.apply` 的键表是各 kind 键的并集，放在各自的解析器旁边（`adjust_args.cpp` 的 `adjust_arg_keys()`、`filter_args.cpp` 的 `filter_arg_keys()`），要追加键时用 `with_keys(base, {...})`；凡收 `channel` 的 op 也收 `channel_id`。
 
 `no_binary`、`one_binary` 是两种固定槽数；按参数决定的三个写在 op 自己的文件里：`stroke.apply` 有 `tip`、`texture` 或 `dual.tip` 时占 1 段，`fill.content_aware` 有 `sample` 时占 1 段，`layer.style.set` 数图案叠加、描边图案和斜面纹理里的 `binary_index`，至少 1 段。`is_binary_op(name)` 就是空 `args` 时槽数大于 0；`op_takes_binary(op)` 与 `op_binary_slots(op)` 遇到 `args` 不是对象的操作也按空 `args` 算，后者至少返回 1。页面的 `model/ops.ts` 是另一处 op 表，`check-ops` 只对照 op 名。
+
+### 1.4 协议方法适配（`worker/methods/`）
+
+一个协议方法分两半：`src/worker/methods/` 里的适配函数把 `payload` 解析成类型化参数、调 `Kernel` 或它的部件、再把结果拼成回执 JSON；`Kernel` 那一半只收结构体、ID 和已解析的值，返回文档、结构体或像素。方法表仍只在 `service.cpp` 一处（`method_table()`），每项是 `{适配函数, 标志}`，job 方法另给一个返回 `JobWork`（`run` 在 job 线程上跑，`finish` 回到主线程装回）的函数。适配函数的签名都是 `Reply f(Kernel &, const Json &payload, const InFrame &)`，声明在 `include/editor/worker/methods.hpp`，`Reply` 也从 `kernel.hpp` 移到了这里（审计 C3，里程碑 402）。
+
+```mermaid
+graph TD
+  service["service.cpp<br/>信封 · 方法表 · Dispatcher"] --> methods["worker/methods/*.cpp<br/>payload → 类型 · 结果 → 回执"]
+  methods --> kernel["Kernel<br/>组合根"]
+  methods --> parts["DocumentTable · History · Persistence<br/>Readers · Exporters"]
+  kernel --> parts
+```
+
+| 文件 | 协议方法 | 调用的类型化接口 |
+|---|---|---|
+| `document.cpp` | `document.create`、`document.duplicate`、`document.open_png`、`document.open`、`document.snapshot`、`document.close` | `Kernel::create_document`、`duplicate_document`、`stage_open_png`、`stage_open_asset`、`adopt`、`close_document` |
+| `assets.cpp` | `asset.begin`、`asset.chunk`、`asset.commit`、`asset.read`、`asset.release`、`asset.abort`、`asset.profile` | `asset_args.cpp` 的函数、`Kernel::asset_profile` |
+| `read.cpp` | `layer.read`、`composite.read`、`edges.read`、`composite.histogram`、`image.find_photos`、`layer.thumbnail`、`selection.read`、`mask.read`、`channel.read`、`path.trace` | `Readers` |
+| `export.cpp` | `document.export`、`document.export_png` | `Exporters` |
+| `edit.cpp` | `edit.validate`、`edit.commit`、`edit.undo`、`edit.redo`、`edit.preview.drop`、`edit.preview.keep`、`history.list`、`history.snapshot`、`history.configure`、`history.purge` | `Kernel` 的提交与撤销、`History` |
+| `journal.cpp` | `journal.list`、`journal.discard`、`document.recover` | `Persistence` |
+| `proof.cpp` | `proof.profiles`、`proof.lut` | `Readers::proof_lut` |
+| `text.cpp` | `text.layout` | `Kernel::typeset()`、`parse_text_spec` |
+
+`session.handshake`、`capabilities.list`、`system.memory` 与 `job.cancel` 不碰文档，留在 `service.cpp`。
+
+**检查顺序不变**：一个请求同时有几处错时，回执报的是原来先查到的那一处。适配函数按原来的顺序解析，需要文档状态的检查（文档或图层不存在、图层没有蒙版、`expected_revision`）在中间调用类型化接口完成。原来在领域步骤之后才读的参数（打开时的 `name` 与 `profile_policy`、GIF 导出的 `dither` 与 `colors`、事务的 `channel` 与 `preview`、`edit.preview.drop` 的 `expected_revision`、`edit.preview.keep` 的 `transaction_id`、`history.snapshot` 的 `name`）由适配函数提前解析成 `Parsed<T>`（`include/editor/base/parsed.hpp`）：解析失败时它保存异常，`Kernel` 在原来读这个参数的地方调 `get()` 才抛出。事务正文仍是 `Json`，它要原样写进 journal，op 表也按 JSON 解析各 op 的参数。
+
+### 1.5 `Kernel` 的组成
+
+`Kernel` 只做组合：它持有下面五个部件和 Worker 唯一的 `TextEngine`，自己只保留跨部件的步骤（建 / 开 / 复制 / 关文档、导入接收、commit 的三段、undo / redo、预览、`purge_history` 先清历史再写检查点）。部件按依赖顺序声明，`History` 引用 `Kernel` 的 `MemoryProbe`，`Exporters` 引用 `TextEngine`，所以 `TextEngine` 声明在 `Readers`、`Exporters` 之前。
+
+| 部件 | 文件 | 持有的字段 | 负责 |
+|---|---|---|---|
+| `DocumentTable` | `document_table.{hpp,cpp}` | 打开的文档表、文档编号计数、图层编号计数 | 按 ID 查文档与图层（`NOT_FOUND` 的消息）、装入与删除、分配编号 |
+| `History` | `history.{hpp,cpp}` | 全局步数上限、全局字节预算、`MemoryProbe` 的引用 | 预算与内存报告、裁剪历史（保住历史画笔的源）、快照、`history.configure`、清空历史 |
+| `Persistence` | `persistence.{hpp,cpp}`、`recovery.cpp` | `Journal`、线程池、压缩阈值 | 建文档记录、步骤记录、瓦片与蒙版摘要、写 pack 与 WAL、检查点、启动时预留 ID、列出 / 丢弃 / 恢复 journal |
+| `Readers` | `readers.{hpp,cpp}`、`readers_proof.cpp` | `ReadCache`、线程池 | 级别合成、转 sRGB、边缘、直方图、找照片、缩略图、画布外像素、灰度蒙版、描 alpha、校样 LUT |
+| `Exporters` | `exporters.{hpp,cpp}` | 线程池、资产库、`TextEngine` 的引用 | `export_png`、导出区域规划（单图层、裁透明、画板）、各格式导出 |
+
+`Kernel` 的公开成员函数从 49 个（其中 37 个收请求的 `payload`）变成 27 个：17 个类型化操作，10 个访问器与设置（`documents()` 两个、`history()`、`persistence()`、`readers()`、`exporters()`、`typeset()`、`pool()`、`assets()`、`set_memory`），没有一个收 `Json` 请求。类定义从 104 行缩到 57 行；`kernel.hpp` 仍是 163 行，多出的是开文档与提交用的请求 / 回执结构体，部件自己的结构体放在各自的头里。新增一个读或导出方法只改 `readers.hpp` 或 `exporters.hpp` 与对应的适配文件。
 
 ## 2. 数据结构
 
@@ -245,20 +294,20 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `capabilities.list` | `Service::capabilities` | 方法表、`supported_ops()`、`blend_mode_names()` |
 | `system.memory` | `memory_report`（`service.cpp`） | `physical_memory()` 与 `process_footprint()`（`base/memory.cpp`，同 §6.70 历史预算用的探测）加 `heap_state()`；握手的 `memory.physical_bytes` 也来自它 |
 | `job.cancel` | `Service` | 恒 `{cancelled:false}`（没有长任务） |
-| `document.create` | `Kernel::create_document` | 一个 `Background` 层；`white` / `transparent` / `[r,g,b,a]` 直写；尺寸 ≤ 0 → `INVALID_ARGUMENT`，> 16384 → `OUT_OF_BUDGET` |
-| `document.open_png` | `Kernel::open_png` | 先 `stbi_info` 查尺寸再解码；不是 PNG → `INVALID_ARGUMENT` |
-| `document.snapshot` / `document.close` | `Kernel::snapshot` / `close_document` | close 关闭 journal fd，文件保留 |
-| `document.export_png` | `Kernel::export_png` | 全画布 `composite_region` → `encode_png` |
-| `layer.read` | `Kernel::layer_read` → `read_pixels` | 不传 `rect` = 全画布；输出 > `max_bin` → `OUT_OF_BUDGET` |
-| `composite.read` | `Kernel::composite_read` → `composite_region` | 同上 |
-| `edges.read` | `Kernel::edges_read` → `composite_region` → `edge_features` | 同上 |
-| `layer.thumbnail` | `Kernel::layer_thumbnail` → `thumbnail` / `mask_thumbnail` | `max` 默认 64，范围 1..1024；`channel: "mask"` 返回蒙版的灰度 `(n, n, n, 255)`（盒式平均，四舍五入），没有蒙版 → `NOT_FOUND`；其他 `channel` → `INVALID_ARGUMENT` |
-| `mask.read` | `Kernel::mask_read` → `read_layer_mask` | 不传 `rect` = 整张画布；r8 行优先、`stride = w`，没有存储的区域写缺省值；`generation` 是 `mask.generation`；图层不存在或没有蒙版 → `NOT_FOUND`；`rect` 与画布不相交 → `rect {0,0,0,0}`、`stride 0`、空二进制；输出 > `max_bin` → `OUT_OF_BUDGET` |
-| `selection.read` | `Kernel::selection_read` → `read_selection` | 不传 `rect` = 选区的非零包围盒；r8 行优先、`stride = w`；没有选区 → `rect {0,0,0,0}`、`stride 0`、空二进制（§9 解读 40）；输出 > `max_bin` → `OUT_OF_BUDGET` |
-| `edit.validate` | `Kernel::validate` | 与 commit 完全相同的检查 + 在副本上真跑一遍，返回 `warnings`（例如某 op 没有影响任何像素），状态不变 |
-| `edit.commit` | `Kernel::commit` | 顺序：解析（`INVALID_ARGUMENT`）→ 策略（`PERMISSION_DENIED`）→ `expected_revision`（`REVISION_CONFLICT`）→ 拆分二进制 → 应用 op → 差分 → journal → 安装 |
-| `edit.undo` / `edit.redo` | `Kernel::step_history` | 没有可撤销 / 可重做的 → `INVALID_ARGUMENT` |
-| `history.list` | `Kernel::history` | 全部条目（含可 redo 的）+ `cursor` |
+| `document.create` | `methods::document_create` → `Kernel::create_document` | 一个 `Background` 层；`white` / `transparent` / `[r,g,b,a]` 直写；尺寸 ≤ 0 → `INVALID_ARGUMENT`，> 16384 → `OUT_OF_BUDGET` |
+| `document.open_png` | `methods::document_open_png` → `Kernel::stage_open_png` | 先 `stbi_info` 查尺寸再解码；不是 PNG → `INVALID_ARGUMENT` |
+| `document.snapshot` / `document.close` | `methods::document_snapshot` / `document_close` → `Kernel::close_document` | close 关闭 journal fd，文件保留 |
+| `document.export_png` | `methods::document_export_png` → `Exporters::export_png` | 全画布 `composite_region` → `encode_png` |
+| `layer.read` | `methods::layer_read` → `read_pixels` | 不传 `rect` = 全画布；输出 > `max_bin` → `OUT_OF_BUDGET` |
+| `composite.read` | `methods::composite_read` → `Readers::composite` → `composite_region` | 同上 |
+| `edges.read` | `methods::edges_read` → `Readers::edges` → `edge_features` | 同上 |
+| `layer.thumbnail` | `methods::layer_thumbnail` → `Readers::thumbnail` | `max` 默认 64，范围 1..1024；`channel: "mask"` 返回蒙版的灰度 `(n, n, n, 255)`（盒式平均，四舍五入），没有蒙版 → `NOT_FOUND`；其他 `channel` → `INVALID_ARGUMENT` |
+| `mask.read` | `methods::mask_read` → `read_layer_mask` | 不传 `rect` = 整张画布；r8 行优先、`stride = w`，没有存储的区域写缺省值；`generation` 是 `mask.generation`；图层不存在或没有蒙版 → `NOT_FOUND`；`rect` 与画布不相交 → `rect {0,0,0,0}`、`stride 0`、空二进制；输出 > `max_bin` → `OUT_OF_BUDGET` |
+| `selection.read` | `methods::selection_read` → `read_selection` | 不传 `rect` = 选区的非零包围盒；r8 行优先、`stride = w`；没有选区 → `rect {0,0,0,0}`、`stride 0`、空二进制（§9 解读 40）；输出 > `max_bin` → `OUT_OF_BUDGET` |
+| `edit.validate` | `methods::edit_validate` → `Kernel::validate` | 与 commit 完全相同的检查 + 在副本上真跑一遍，返回 `warnings`（例如某 op 没有影响任何像素），状态不变 |
+| `edit.commit` | `methods::edit_commit` → `Kernel::begin_commit` / `run_commit` / `finish_commit` | 顺序：解析（`INVALID_ARGUMENT`）→ 策略（`PERMISSION_DENIED`）→ `expected_revision`（`REVISION_CONFLICT`）→ 拆分二进制 → 应用 op → 差分 → journal → 安装 |
+| `edit.undo` / `edit.redo` | `methods::edit_undo` / `edit_redo` → `Kernel::step_history` | 没有可撤销 / 可重做的 → `INVALID_ARGUMENT` |
+| `history.list` | `methods::history_list` | 全部条目（含可 redo 的）+ `cursor` |
 
 op（`ops/registry.cpp` 的 `apply_one` 查注册表，实现在 `src/document/ops/*_ops.cpp`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`canvas.crop`（`resize_canvas` + `shift_mask`，§6.15）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.move` / `layer.group` / `layer.ungroup`（`move_subtree`，§6.22）、`adjustment.create` / `adjustment.update`（§6.23）、`layer.translate`（`translate_raster`，组 = 组内每个像素图层）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`、`adjust.apply`（`apply_adjustment`）、`mask.add`（`make_layer_mask`）、`mask.delete`、`mask.apply`（`apply_mask_to_alpha`）、`mask.enable`、`pixels.move`（`move_pixels` + `translate_selection`）、`filter.apply`（`apply_filter`）。`stroke.apply` / `gradient.apply` / `fill.apply` / `adjust.apply` 带 `channel: "mask"` 时分别走 `apply_stroke_mask` / `apply_gradient_mask` / `apply_mask_lut(fill_mask_lut)` / `apply_mask_lut(adjust_mask_lut)`；`layer.translate`、`layer.transform`、`canvas.resize`、`image.resize` 另外对蒙版调用 `shift_mask` / `transform_mask` / `resample_mask`；合成（`visible_layers`、事务里的 `composite_layers`）与 `layer.merge_down` 把启用的蒙版交给 `CompositeLayer` / `merge_onto`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear`、`adjust.apply` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；操作对象或 `args` 里有未声明的键 → `INVALID_ARGUMENT`（`args.<key>: unknown key`，见 `op_keys.cpp`）；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
 
@@ -722,9 +771,9 @@ filter.apply 的 args（JSON）
 ### 6.28 日志检查点与压缩（SPEC-10 MUST 2）
 
 - **问题**（`editor-bench --loop journal-growth-off --size 2048 --iterations 1000`，每次一笔 60 个印点的随机笔画）：瓦片包只增不减，1,000 步后 822 MiB（活着的瓦片不到 32 MiB），WAL 3.4 MiB / 1,002 条，恢复要 1,353 ms。撤销历史本来就不恢复，所以包里只需要当前状态的瓦片。
-- **检查点**（`Kernel::checkpoint`）：一条 `kind: "checkpoint"` 记录，和文档的第一条记录同样形状（`snapshot` + 全部 `tiles` / `masks`（含通道）/ `selection`），加 `schema_version`、`revision` 和 `manifest`（瓦片数、字节数、按顺序拼接的瓦片摘要的 SHA-256）。回放遇到带 `snapshot` 的记录本来就会重置，所以恢复代码不用改。
+- **检查点**（`Persistence::checkpoint`）：一条 `kind: "checkpoint"` 记录，和文档的第一条记录同样形状（`snapshot` + 全部 `tiles` / `masks`（含通道）/ `selection`），加 `schema_version`、`revision` 和 `manifest`（瓦片数、字节数、按顺序拼接的瓦片摘要的 SHA-256）。回放遇到带 `snapshot` 的记录本来就会重置，所以恢复代码不用改。
 - **压缩**（`Journal::compact`）：新 WAL（只有检查点一行）和新瓦片包（只有活着的瓦片）先写到 `.tmp` 并落盘，然后**先换 WAL、再换包**，每次 rename 后落盘目录。这里的“落盘”是 `Durability::Device`：macOS 上 `fcntl(F_FULLFSYNC)`（`fsync` 只把数据交给磁盘，磁盘自己的写缓存断电会丢），失败（如文件系统不支持）就退回 `fsync`；其他系统就是 `fsync`。中途崩溃时是“新 WAL + 旧包”：旧包包含新检查点引用的全部瓦片，仍能完整恢复（`recovery_checkpoint_crash_between_renames_keeps_a_complete_journal`）。压缩后 `Document::packed` 换成活着的瓦片；之后撤销回到更早的状态时，变化的瓦片照常补写进包。
-- **触发**（`maybe_checkpoint`，每次提交 / 撤销 / 重做之后）：包 ≥ 64 MiB 且 > 3 × 活着的瓦片字节；只在包又长了 64 MiB 之后才重新统计活着的瓦片。失败只记日志，不影响这一步（这一步已经写进 WAL）。测试可用 `Kernel::set_compaction` 调低阈值。
+- **触发**（`maybe_checkpoint`，每次提交 / 撤销 / 重做之后）：包 ≥ 64 MiB 且 > 3 × 活着的瓦片字节；只在包又长了 64 MiB 之后才重新统计活着的瓦片。失败只记日志，不影响这一步（这一步已经写进 WAL）。测试可用 `Persistence::set_compaction` 调低阈值。
 - **结果**（同一基准，`--loop journal-growth`）：1,000 步后包 66 MiB（峰值约 80 MiB），WAL 0.23 MiB / 64 条，恢复 11 ms。
 - **每次提交要不要也用 `F_FULLFSYNC`**（`Journal::set_commit_sync`，`editor-bench --loop commit --seconds 10 --commit-sync os|device`，4096² 文档，每轮 = 一笔提交 + 撤销 = 3 次落盘写：WAL 两行 + 瓦片包一次，两种模式交替各跑两次）：`os`（`fsync`）1070 / 1027 轮，每轮 9.3–9.7 ms；`device`（`F_FULLFSYNC`）549 / 454 轮，每轮 18.2–22.0 ms，即每次落盘多约 3–4 ms、每笔提交多约 7 ms，提交延迟翻倍。WAL 防的是 Worker 或页面崩溃，这时 `fsync` 交给内核的数据不会丢；`F_FULLFSYNC` 只多防断电 / 内核崩溃。所以每次提交仍默认 `Durability::Os`，只有检查点与压缩（低频，且会替换整份日志）用 `Device`。
 
@@ -940,7 +989,7 @@ ShadowFields（enabled、global、color、opacity、mode、angle、distance、si
 
 - **检查点的写入顺序**：新 WAL 与新瓦片包都先写成临时文件并 `fsync`，再**先**改名 WAL：中途崩溃留下的是“新 WAL + 旧包”，旧包含有新 WAL 引用的每块瓦片，所以恢复看到的是旧的或新的 journal，不会混合。临时文件由 `TempFile` 持有：任何一步失败都会删除没有提交的临时文件；包的改名失败时删除新包，保留旧包（仍完整）。
 - **检查点的内容**：一条记录装下整个当前状态（和文档的第一条记录一样）加清单，瓦片包只含活着的瓦片。**触发**：一步之后，包超过 `compact_min_` 且大于活瓦片的 `compact_ratio_` 倍；活瓦片大小只在包又长了 `compact_min_` 之后重算（`compact_checked`）。检查点只是优化：失败时这一步已经写进 journal。
-- **记录**：`Kernel::step_record` 生成 commit 与 undo / redo 共用的 WAL 记录（ids、revision、时间、瓦片摘要、画布、选区、蒙版、通道、路径、节点），commit 另带 `transaction`；`Json` 的键按字典序保存，所以记录逐字节不变。
+- **记录**：`Persistence::step_record` 生成 commit 与 undo / redo 共用的 WAL 记录（ids、revision、时间、瓦片摘要、画布、选区、蒙版、通道、路径、节点），commit 另带 `transaction`；`Json` 的键按字典序保存，所以记录逐字节不变。
 - **amend**（对话框通过多次提交预览）：上一步标签与来源相同时这一步替换它，一次撤销就回到第一次预览之前的状态；revision 仍然前进。被替换的步要在撤销 / 重做时报告两步的变化（矩形取并集）。
 - **恢复与改名**：恢复出的文档先放进文档表，再把 journal 改名为新 id；改名失败时从文档表中去掉。`Journal::rename` 检查瓦片包的改名：包不存在没关系，其他失败把 WAL 改回旧名并报 `INTERNAL_ERROR`，使旧 journal 仍可恢复（以前忽略这个错误时，新 id 的 WAL 引用的瓦片留在旧包里，下一次检查点跳过它们，下一次恢复报告瓦片缺失）。回放、建索引和还原在 `restore_journal` 里完成（逐层还原的各步是 `JournalRestore` 的成员函数，§6.90），WAL 与包的映射在它返回时释放，然后才截断。
 - **导出**：PSD / PNG 导出通过 `OutputAsset`：构造时打开输出资产，`close()` 提交，没提交就析构时释放并吞掉释放的错误，所以页面看到的总是使导出停止的那个错误。
@@ -1224,7 +1273,7 @@ oil_paint:      高斯(清洁度) ──▶ R,G,B,L,L² 的 box mean（一次）
 
 测试：`test_adjust_channels.cpp`（已知值：逐通道曲线 / 色阶先通道后复合、范围在边界处的权重与六段权重和为 1、范围的色相 / 饱和度 / 明度、着色、色调；8 位查表与逐像素公式、`AdjustMap` 逐位相同；16 位低字节平面结果与 8 位结果差 ≤ 1，另检查曲线插值与逐通道 γ 的 16 位精确值）；`test_adjust_matrix.cpp`（一个参数化测试：5 种调整 × 图层 / 调整图层 / 蒙版 / Alpha 通道 × 8 / 16 位 = 40 个组合，与逐像素公式（灰度目标用复合通道）最大差 ≤ 1）；`test_psd_layers.cpp` 的往返用例加了逐通道色阶 / 曲线、色彩范围、着色与色调，往返后快照 JSON 与合成逐字节相同。
 
-### 6.70 历史的字节预算与导入接收（`history_memory.cpp`、`kernel_history.cpp`、`kernel.cpp`）
+### 6.70 历史的字节预算与导入接收（`history_memory.cpp`、`history.cpp`、`kernel.cpp`）
 
 **字节账**（`measure_history`）。每个 `DocState` 都只是瓦片指针网格，同一块瓦片会同时出现在当前状态、几条历史的 `before` / `after` 与快照里，所以不能按 `use_count == 1` 数（相邻两条历史的 `after` / `before` 是同一组指针的两份拷贝，`use_count` 永远大于 1）。做法是按“新到旧”的顺序走一遍，每块瓦片归第一个碰到它的持有者：
 
@@ -1536,7 +1585,7 @@ TextSpec（原字段不变，是“基础样式”）
 | 用的地方 | 怎么拿到 |
 |---|---|
 | op（`text.create`、`text.update` 不带像素时） | `OpContext::typeset`，由 `apply_operations` 的参数传入 |
-| `text.layout` 方法 | `text_layout_reply(kernel.typeset(), payload)` |
+| `text.layout` 方法 | `methods::text_layout`（`src/worker/methods/text.cpp`）取 `kernel.typeset()` |
 | PSD 导入的字体名解析 | `import_psd` → `text_from_psd`，嵌套 PSD 智能对象经 `smart_from_psd` → `decode_nested` 再传给内层的 `import_psd` |
 | PSD 导出的 PostScript 名 | `export_psd` → `text_to_psd` |
 

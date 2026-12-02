@@ -6,6 +6,62 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 402：协议方法适配移到 `worker/methods/`，`Kernel` 拆成五个部件（N8）**（2026-12-02；[native.md](native.md) §1.1 的层表、§1.2 的文件表、新增的 §1.4 与 §1.5、§4 的入口列）。按原生审计（`docs/audit/2026-12-02_native-audit.md`）重构计划第 20 步处理 C3。`Kernel` 原来有 49 个公开成员函数，其中 37 个直接收请求的 `payload`，JSON 解析、领域逻辑与回执组装混在 8 个源文件里，新增任何方法都要改 `kernel.hpp`。这一批分两段做完，全部是搬移，没有行为变化：每个提交前 `bun run check` 10 步通过，每个提交之后回执与 journal 文件都和改前的 Worker 逐字节对照相同。
+
+第一段把每组协议方法的 payload 解析与回执组装移到 `src/worker/methods/`，一组一个提交；`Kernel` 换成收结构体、ID 与已解析值的类型化接口，方法表仍只在 `service.cpp`。
+
+| 提交 | 适配文件 | 协议方法 | `Kernel` 一侧的类型 |
+|---|---|---|---|
+| 文档与资产 | `document.cpp`、`assets.cpp` | `document.create` / `duplicate` / `open_png` / `open` / `snapshot` / `close`，`asset.*` | `NewDocument`、`OpenOptions`、`StagedOpen`、`AssetProfile` |
+| 读取 | `read.cpp` | `layer.read`、`composite.read`、`edges.read`、`composite.histogram`、`image.find_photos`、`layer.thumbnail`、`selection.read`、`mask.read`、`channel.read`、`path.trace` | `ThumbnailChannel`、`FoundPhotos` |
+| 导出 | `export.cpp` | `document.export`、`document.export_png` | `ExportPlan`、`ExportOptions`、`ExportResult` |
+| 编辑与历史 | `edit.cpp` | `edit.validate` / `commit` / `undo` / `redo` / `preview.drop` / `preview.keep`，`history.list` / `snapshot` / `configure` / `purge` | `TxRequest`、`CommitReceipt`、`StepReceipt`、`HistorySettings` 等 |
+| journal | `journal.cpp` | `journal.list`、`journal.discard`、`document.recover` | `JournalSummary`、`Recovery` |
+| 校样 | `proof.cpp` | `proof.profiles`、`proof.lut` | `ProofDisplay`、`ProofResult` |
+| 文字 | `text.cpp` | `text.layout` | `parse_text_spec`（op 表的文字解析）；`Reply` 移到 `methods.hpp` |
+
+难点是错误的先后。原来的代码边解析边做事，一个请求同时有几处错时先报哪一处取决于代码顺序，例如打开文件时 `profile_policy` 在解码之后才读，GIF 导出的 `colors` 在合成之后才查，`edit.preview.keep` 只在有预览时才读 `transaction_id`。适配函数照原顺序解析，需要文档状态的检查在中间调用类型化接口；在领域步骤之后才读的参数先解析成 `Parsed<T>`，失败时保存异常，`Kernel` 在原来读它的地方调 `get()` 才抛出（§1.4）。`document.create` 与 `document.duplicate` 在分配文档编号之后才解析 `name` 与 `profile`，所以编号由适配函数先向 `Kernel` 领取，名字有错时编号照旧被用掉，下一个文档的 ID 与改前相同。
+
+第二段把 `Kernel` 的字段与用到它们的方法一起搬进五个类，一类一个提交，文件随之改名（`kernel_read.cpp` → `readers.cpp`，`kernel_proof.cpp` → `readers_proof.cpp`，`kernel_export.cpp` → `exporters.cpp`，`kernel_persist.cpp` → `persistence.cpp`）。
+
+| 部件 | 搬进去的字段 | 搬进去的方法 |
+|---|---|---|
+| `Readers` | `ReadCache` | 级别合成、转 sRGB、边缘、直方图、找照片、缩略图、画布外像素、灰度蒙版、描 alpha、校样 LUT |
+| `Exporters` | 资产库与 `TextEngine` 的引用 | `export_png`、导出区域规划、各格式导出 |
+| `DocumentTable` | 文档表、文档编号、图层编号 | 查文档与图层、装入、删除、分配编号 |
+| `Persistence` | `Journal`、压缩阈值 | 建文档记录、步骤记录、摘要、写 pack 与 WAL、检查点、ID 预留、列出 / 丢弃 / 恢复 |
+| `History` | 步数上限、字节预算 | 预算与内存报告、裁剪、快照、`history.configure`、清空 |
+
+`Kernel` 留下跨部件的步骤（建 / 开 / 复制 / 关文档、导入接收、commit 三段、undo / redo、预览、清空历史后的检查点）和 Worker 唯一的 `TextEngine`。物理内存与占用探测原来是 `Kernel` 的两个字段，历史预算与导入接收都读它们，现在是 `Kernel` 持有、`History` 引用的 `MemoryProbe`。
+
+| 量 | 改前（`2de8598f`） | 改后 |
+|---|---|---|
+| `Kernel` 公开成员函数 | 49 | 27 |
+| 其中收请求 `payload` 的 | 37 | 0 |
+| `class Kernel` 定义 | 104 行 | 57 行 |
+| `kernel.hpp` | 164 行、15 个包含 | 163 行、17 个包含（五个部件头） |
+| `src/worker/` 的源文件 | 2 | 10 |
+
+对照用的是一个 Python 驱动（`workerlib.py` 的帧读写，沿用 N5 的脚本），同一串请求分别发给 `main` 的 Worker 和本分支的 Worker，记录每个回执（去掉 `time_ms`、`build_ms`、`worker_ms` 与 `system.memory` 的占用数字）、二进制的长度与 SHA-256，以及数据目录里每个文件的长度与 SHA-256（WAL 里的 `time_ms` 置 0）。同一个 Worker 跑两次结果逐字节相同，说明去掉的字段之外没有别的不确定量。
+
+| 对照 | 内容 | 结果 |
+|---|---|---|
+| 协议回执 | 45 个方法共 936 个请求，473 个是错误（缺字段、错类型、越界、不存在的文档 / 图层 / 通道 / journal、几处错同时出现），含建文档、提交、撤销、预览、历史、读取、校样、文字、9 种导出格式各 16 组选项（68 个导出文件按字节哈希）、PNG 与 3 个 PSD 的打开 | 每个提交之后与 `main` 相同 |
+| journal 文件 | 正常关闭后、`kill -9` 之后、逐个恢复之后三次快照数据目录（28–30 个文件） | 每个提交之后相同 |
+| 变基 | 变基到 `main`（`b6bc4f41`，含 N6 的 M399 与 R4 的 M401）后对 `b6bc4f41` 的 Worker 再对照一次 | 相同 |
+
+| 门禁与工具 | 结果 |
+|---|---|
+| `bun run check` | 每个提交前 10 步全过（含 `editor_e2e`、`test_recovery`）；DocumentTable 那次第一遍在 `check-ops` 等握手超时（load 18），单跑 `check-ops` 与重跑整个门禁都通过 |
+| `bun run perf` | 24 个摘要与基线相同（没有 output changed）；时间在 load 29–35（GCC 容器、ASan 构建和别的会话同时在跑）时 20 项判为“慢于容差”，读不出方向 |
+| GCC 16.2.1（Arch x86_64，Rosetta，podman `n8-arch`，用完删除） | 变基后：构建 0 告警；ctest 两项（`unit`、`e2e_worker`）通过；镜像里没有 Ninja，用 Unix Makefiles |
+| ASan + UBSan | 变基后：ctest 两项（`unit` 300 s、`e2e_worker`）通过，没有 ASan / UBSan 报告 |
+| `leaks --atExit -- editor_tests` | 671 个测试通过，0 泄漏 |
+| `e2e/runtime-smoke.ts`（`acdev-o22`，应用 id `dopame-prism-n8`，用完删除应用数据） | 10 步全过：PSD 图层、画笔、快速选择、选择并遮住、对象选择、智能对象 PSD 与编辑内容、文字输入与提交、快速导出 PNG |
+
+- **测试**：只改了直接调用 `Kernel` 旧接口的三处，断言不动：`test_jobs.cpp` 的取消测试改经 `methods::edit_commit` 拿 job；读文档的测试改用 `kernel.documents().get()`；调压缩阈值的测试与 `editor-bench` 改用 `kernel.persistence().set_compaction()`。
+- **没做**：事务正文仍是 `Json`（要原样写进 journal，op 表按 JSON 解析各 op）；`trace_alpha` 与 `import_psd` 的报告仍返回 `Json`，它们来自算子与 PSD 层（审计 C2 的一部分）；§4 目标结构里的 `document/kernel/` 目录重组属于第 18 步，没有做。
+
 **里程碑 399：滤镜参数按种类分结构（N6）**（2026-12-02；[native.md](native.md) §6.19.1，§6.30 的参数列与 §6.90 的一句）。按原生审计（`docs/audit/2026-12-02_native-audit.md`）重构计划第 19 步的后一半处理 C6 / D9：所有滤镜共用的 `FilterParams`（58 个字段，含义按种类换）变成 `kind` 加一个 `std::variant`，每种滤镜读自己按含义命名的结构；685 行的 `parse_filter` 拆成每种一个小解析函数，经 `kKindParse` 查表，`apply_filter` 的 40 个 `if` 也换成 `kKindApply` 表。整批只改结构、不改行为：每个提交前 `bun run check` 10 步通过，像素、错误码与消息、`filter_arg_keys()` 都与改前相同。
 
 | 提交 | 种类数 | 内容 |
