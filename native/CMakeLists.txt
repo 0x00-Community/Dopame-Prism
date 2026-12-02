@@ -424,8 +424,8 @@ add_executable(editor_tests
   tests/document/test_artboards.cpp
   tests/document/test_vector_mask.cpp
   tests/document/kernel/test_uniform_reads.cpp
-  tests/document/test_op_keys.cpp
-  tests/document/test_op_sweep.cpp
+  tests/document/ops/test_op_keys.cpp
+  tests/document/ops/test_op_sweep.cpp
   tests/operators/filter/test_filter_video.cpp
   tests/operators/filter/test_filter_extra.cpp
   tests/operators/geometry/test_perspective_warp.cpp
