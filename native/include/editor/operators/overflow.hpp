@@ -1,13 +1,9 @@
 #pragma once
 
+#include "editor/model/overflow.hpp"
 #include "editor/operators/plane.hpp"
 
 namespace editor {
-
-using Overflow = OffCanvas<Raster>;
-using OverflowPtr = OffCanvasPtr<Raster>;
-using MaskOverflow = OffCanvas<Mask>;
-using MaskOverflowPtr = OffCanvasPtr<Mask>;
 
 struct LayerMask;
 
