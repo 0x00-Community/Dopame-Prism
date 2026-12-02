@@ -24,9 +24,9 @@ void TextEngine::set_font_dir(const std::string &) {}
 
 std::string TextEngine::font_dir() { return {}; }
 
-TextLayout TextEngine::layout(const Json &, double) { unavailable(); }
+TextLayout TextEngine::layout(const TextSpec &, double) { unavailable(); }
 
-TextRaster TextEngine::rasterize(const Json &, const TextLayout &, const TextRect *) { unavailable(); }
+TextRaster TextEngine::rasterize(const TextSpec &, const TextLayout &, const TextRect *) { unavailable(); }
 
 bool TextEngine::font_from_postscript(const std::string &, std::string &, bool &, bool &) { return false; }
 

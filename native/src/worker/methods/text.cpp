@@ -10,7 +10,7 @@ namespace methods {
 Reply text_layout(Kernel &k, const Json &payload, const InFrame &) {
   TextEngine &typeset = k.typeset();
   Json probe{{"text", payload.contains("text") ? payload["text"] : Json()}};
-  Json text = parse_text_spec(probe);
+  const TextSpec text = parse_text_spec(probe);
   const double scale = has_field(payload, "scale") ? get_number_in(payload, "scale", 0.05, 16.0) : 1.0;
   const bool raster = has_field(payload, "raster") && get_bool(payload, "raster");
   TextLayout layout = typeset.layout(text, scale);

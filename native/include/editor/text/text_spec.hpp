@@ -1,0 +1,55 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace editor {
+
+enum class TextAlign : std::uint8_t { Left, Center, Right };
+
+enum class TextAntialias : std::uint8_t { Smooth, Sharp, Crisp, Strong };
+
+struct TextStyleSpec {
+  std::optional<std::string> font;
+  std::optional<double> size;
+  std::optional<std::array<std::uint8_t, 3>> color;
+  std::optional<double> tracking;
+  std::optional<double> baseline_shift;
+  std::optional<bool> faux_bold;
+  std::optional<bool> faux_italic;
+  std::optional<bool> underline;
+  std::optional<bool> strike;
+  std::optional<bool> upright_roman;
+  std::optional<bool> tcy;
+};
+
+struct TextRunSpec {
+  std::size_t length = 0;
+  TextStyleSpec style;
+};
+
+struct TextBoxSpec {
+  double w = 0.0;
+  double h = 0.0;
+};
+
+struct TextSpec {
+  std::string content;
+  TextStyleSpec style;
+  std::vector<TextRunSpec> runs;
+  std::optional<double> leading;
+  double x = 0.0;
+  double y = 0.0;
+  std::optional<TextBoxSpec> box;
+  bool justify = false;
+  TextAlign align = TextAlign::Left;
+  bool vertical = false;
+  bool antialias = true;
+  TextAntialias aa = TextAntialias::Smooth;
+};
+
+}

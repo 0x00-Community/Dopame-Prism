@@ -29,16 +29,6 @@ struct Style {
 
 namespace {
 
-double num(const Json &o, const char *key, double fallback) {
-  auto it = o.find(key);
-  return it != o.end() && it->is_number() ? it->get<double>() : fallback;
-}
-
-bool flag(const Json &o, const char *key, bool fallback) {
-  auto it = o.find(key);
-  return it != o.end() && it->is_boolean() ? it->get<bool>() : fallback;
-}
-
 void parse_font(const std::string &font, Style &s) {
   const std::size_t q = font.find('"');
   if (q == std::string::npos) {
@@ -53,27 +43,22 @@ void parse_font(const std::string &font, Style &s) {
   s.italic = prefix.find("italic") != std::string::npos;
 }
 
-void apply(const Json &o, Style &s) {
-  auto font = o.find("font");
-  if (font != o.end() && font->is_string()) {
-    parse_font(font->get<std::string>(), s);
+void apply(const TextStyleSpec &o, Style &s) {
+  if (o.font) {
+    parse_font(*o.font, s);
   }
-  s.size = num(o, "size", s.size);
-  auto color = o.find("color");
-  if (color != o.end() && color->is_array() && color->size() >= 3) {
-    for (int i = 0; i < 3; ++i) {
-      const double v = (*color)[static_cast<std::size_t>(i)].is_number() ? (*color)[static_cast<std::size_t>(i)].get<double>() : 0.0;
-      s.color[i] = static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L));
-    }
+  s.size = o.size.value_or(s.size);
+  if (o.color) {
+    std::copy(o.color->begin(), o.color->end(), s.color);
   }
-  s.tracking = num(o, "tracking", s.tracking);
-  s.shift = num(o, "baseline_shift", s.shift);
-  s.faux_bold = flag(o, "faux_bold", s.faux_bold);
-  s.faux_italic = flag(o, "faux_italic", s.faux_italic);
-  s.underline = flag(o, "underline", s.underline);
-  s.strike = flag(o, "strike", s.strike);
-  s.upright_roman = flag(o, "upright_roman", s.upright_roman);
-  s.tcy = flag(o, "tcy", s.tcy);
+  s.tracking = o.tracking.value_or(s.tracking);
+  s.shift = o.baseline_shift.value_or(s.shift);
+  s.faux_bold = o.faux_bold.value_or(s.faux_bold);
+  s.faux_italic = o.faux_italic.value_or(s.faux_italic);
+  s.underline = o.underline.value_or(s.underline);
+  s.strike = o.strike.value_or(s.strike);
+  s.upright_roman = o.upright_roman.value_or(s.upright_roman);
+  s.tcy = o.tcy.value_or(s.tcy);
 }
 
 void decode(const std::string &s, std::u32string &cps, std::vector<std::size_t> &u16) {
@@ -380,17 +365,17 @@ std::vector<LineSpan> wrap(const Paragraph &p, const std::u32string &cps, double
   return out;
 }
 
-void layout_vertical(FaceRegistry &reg, const Json &spec, double scale, const std::u32string &cps,
+void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, const std::u32string &cps,
                      const std::vector<std::size_t> &u16, const std::vector<std::size_t> &run_of,
                      std::vector<Style> &styles, std::vector<Paragraph> &paras, TextLayout &out) {
-  const double leading = num(spec, "leading", num(spec, "size", 12.0) * 1.2) * scale;
-  const double x0 = num(spec, "x", 0.0) * scale;
-  const double y0 = num(spec, "y", 0.0) * scale;
-  const bool boxed = spec.contains("box") && spec["box"].is_object();
-  const double box_w = boxed ? num(spec["box"], "w", 0.0) * scale : 0.0;
-  const double box_h = boxed ? num(spec["box"], "h", 0.0) * scale : 0.0;
-  const bool justify = boxed && flag(spec, "justify", false);
-  const std::string align = spec.value("align", std::string("left"));
+  const double leading = spec.leading.value_or(spec.style.size.value_or(12.0) * 1.2) * scale;
+  const double x0 = spec.x * scale;
+  const double y0 = spec.y * scale;
+  const bool boxed = spec.box.has_value();
+  const double box_w = boxed ? spec.box->w * scale : 0.0;
+  const double box_h = boxed ? spec.box->h * scale : 0.0;
+  const bool justify = boxed && spec.justify;
+  const TextAlign align = spec.align;
   auto style_at = [&](std::size_t cp) -> const Style & {
     return styles[cp < run_of.size() ? run_of[cp] : (run_of.empty() ? 0 : run_of.back())];
   };
@@ -438,9 +423,11 @@ void layout_vertical(FaceRegistry &reg, const Json &spec, double scale, const st
       const double span = spread ? box_h : natural;
       double top = y0;
       if (boxed) {
-        top = (align == "left" || spread) ? y0 : align == "center" ? y0 + (box_h - span) / 2.0 : y0 + box_h - span;
+        top = (align == TextAlign::Left || spread) ? y0
+              : align == TextAlign::Center       ? y0 + (box_h - span) / 2.0
+                                                 : y0 + box_h - span;
       } else {
-        top = align == "left" ? y0 : align == "center" ? y0 - span / 2.0 : y0 - span;
+        top = align == TextAlign::Left ? y0 : align == TextAlign::Center ? y0 - span / 2.0 : y0 - span;
       }
       line.baseline = top;
       line.width = span;
@@ -505,27 +492,26 @@ void layout_vertical(FaceRegistry &reg, const Json &spec, double scale, const st
 
 }
 
-TextLayout layout_impl(FaceRegistry &reg, const Json &spec, double scale, std::vector<Style> &styles) {
+TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, std::vector<Style> &styles) {
   TextLayout out;
   out.scale = scale;
-  out.vertical = flag(spec, "vertical", false);
+  out.vertical = spec.vertical;
   Style base;
-  apply(spec, base);
-  const std::string content = spec.value("content", std::string());
+  apply(spec.style, base);
+  const std::string &content = spec.content;
   std::u32string cps;
   std::vector<std::size_t> u16;
   decode(content, cps, u16);
   const std::size_t units = u16.back();
   std::vector<std::size_t> run_of(cps.size(), 0);
   styles.clear();
-  auto runs = spec.find("runs");
-  if (runs != spec.end() && runs->is_array() && !runs->empty()) {
+  if (!spec.runs.empty()) {
     std::size_t at = 0;
     std::size_t cp = 0;
-    for (const Json &r : *runs) {
+    for (const TextRunSpec &r : spec.runs) {
       Style s = base;
-      apply(r, s);
-      const std::size_t len = r.value("length", std::size_t{0});
+      apply(r.style, s);
+      const std::size_t len = r.length;
       const std::size_t idx = styles.size();
       styles.push_back(s);
       at += len;
@@ -548,9 +534,9 @@ TextLayout layout_impl(FaceRegistry &reg, const Json &spec, double scale, std::v
     out.paints.push_back(paint);
   }
   out.carets.assign(units + 1, 0.0);
-  const double leading = num(spec, "leading", base.size * 1.2) * scale;
-  const double x0 = num(spec, "x", 0.0) * scale;
-  const double y0 = num(spec, "y", 0.0) * scale;
+  const double leading = spec.leading.value_or(base.size * 1.2) * scale;
+  const double x0 = spec.x * scale;
+  const double y0 = spec.y * scale;
   std::vector<Paragraph> paras;
   std::size_t start = 0;
   for (std::size_t i = 0; i <= cps.size(); ++i) {
@@ -569,10 +555,10 @@ TextLayout layout_impl(FaceRegistry &reg, const Json &spec, double scale, std::v
     layout_vertical(reg, spec, scale, cps, u16, run_of, styles, paras, out);
     return out;
   }
-  const bool boxed = spec.contains("box") && spec["box"].is_object();
-  const double box_w = boxed ? num(spec["box"], "w", 0.0) * scale : 0.0;
-  const bool justify = boxed && flag(spec, "justify", false);
-  const std::string align = spec.value("align", std::string("left"));
+  const bool boxed = spec.box.has_value();
+  const double box_w = boxed ? spec.box->w * scale : 0.0;
+  const bool justify = boxed && spec.justify;
+  const TextAlign align = spec.align;
   double first_ascent = -1.0;
   std::size_t line_no = 0;
   for (Paragraph &p : paras) {
@@ -620,9 +606,11 @@ TextLayout layout_impl(FaceRegistry &reg, const Json &spec, double scale, std::v
       const double span = spread ? box_w : natural;
       double x = x0;
       if (boxed) {
-        x = (align == "left" || spread) ? x0 : align == "center" ? x0 + (box_w - span) / 2.0 : x0 + box_w - span;
+        x = (align == TextAlign::Left || spread) ? x0
+            : align == TextAlign::Center       ? x0 + (box_w - span) / 2.0
+                                               : x0 + box_w - span;
       } else {
-        x = align == "left" ? x0 : align == "center" ? x0 - span / 2.0 : x0 - span;
+        x = align == TextAlign::Left ? x0 : align == TextAlign::Center ? x0 - span / 2.0 : x0 - span;
       }
       line.x = x;
       line.width = span;
@@ -685,7 +673,7 @@ TextLayout layout_impl(FaceRegistry &reg, const Json &spec, double scale, std::v
 
 namespace text {
 
-TextLayout layout_entry(FaceRegistry &reg, const Json &spec, double scale) {
+TextLayout layout_entry(FaceRegistry &reg, const TextSpec &spec, double scale) {
   std::vector<Style> styles;
   return layout_impl(reg, spec, scale, styles);
 }

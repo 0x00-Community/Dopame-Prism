@@ -114,25 +114,20 @@ void decoration_cover(const TextDecoration &d, Bitmap &out) {
   }
 }
 
-std::uint8_t aa_curve(const std::string &mode, int i) {
+std::uint8_t aa_curve(TextAntialias mode, int i) {
   const double a = i / 255.0;
   double v = a;
-  if (mode == "sharp") {
+  if (mode == TextAntialias::Sharp) {
     v = (a - 0.5) * 1.7 + 0.5;
-  } else if (mode == "crisp") {
+  } else if (mode == TextAntialias::Crisp) {
     v = (a - 0.5) * 1.3 + 0.5;
-  } else if (mode == "strong") {
+  } else if (mode == TextAntialias::Strong) {
     v = 1.0 - std::pow(1.0 - a, 2.2);
   }
   if (i == 0) {
     return 0;
   }
   return static_cast<std::uint8_t>(std::floor(std::clamp(v, 0.0, 1.0) * 255.0 + 0.5));
-}
-
-double num(const Json &o, const char *key, double fallback) {
-  auto it = o.find(key);
-  return it != o.end() && it->is_number() ? it->get<double>() : fallback;
 }
 
 }
@@ -168,12 +163,12 @@ std::string TextEngine::font_postscript_name(const std::string &family, bool bol
   return state_->registry.postscript_name(family, bold, italic);
 }
 
-TextLayout TextEngine::layout(const Json &spec, double scale) {
+TextLayout TextEngine::layout(const TextSpec &spec, double scale) {
   std::lock_guard<std::mutex> lock(state_->mutex);
   return text::layout_entry(state_->registry, spec, scale);
 }
 
-TextRaster TextEngine::rasterize(const Json &spec, const TextLayout &layout, const TextRect *clip) {
+TextRaster TextEngine::rasterize(const TextSpec &spec, const TextLayout &layout, const TextRect *clip) {
   std::lock_guard<std::mutex> lock(state_->mutex);
   FaceRegistry &reg = state_->registry;
   std::vector<Bitmap> parts;
@@ -215,15 +210,14 @@ TextRaster TextEngine::rasterize(const Json &spec, const TextLayout &layout, con
     x1 = std::max(x1, b.x + b.w);
     y1 = std::max(y1, b.y + b.h);
   }
-  auto box = spec.find("box");
-  if (box != spec.end() && box->is_object()) {
+  if (spec.box) {
     const double s = layout.scale;
-    const double bx = num(spec, "x", 0.0) * s;
-    const double by = num(spec, "y", 0.0) * s;
+    const double bx = spec.x * s;
+    const double by = spec.y * s;
     x0 = std::max(x0, static_cast<std::int64_t>(std::floor(bx)));
     y0 = std::max(y0, static_cast<std::int64_t>(std::floor(by)));
-    x1 = std::min(x1, static_cast<std::int64_t>(std::ceil(bx + num(*box, "w", 0.0) * s)));
-    y1 = std::min(y1, static_cast<std::int64_t>(std::ceil(by + num(*box, "h", 0.0) * s)));
+    x1 = std::min(x1, static_cast<std::int64_t>(std::ceil(bx + spec.box->w * s)));
+    y1 = std::min(y1, static_cast<std::int64_t>(std::ceil(by + spec.box->h * s)));
   }
   if (clip) {
     x0 = std::max(x0, clip->x);
@@ -267,8 +261,8 @@ TextRaster TextEngine::rasterize(const Json &spec, const TextLayout &layout, con
       }
     }
   }
-  const bool binary = spec.contains("antialias") && spec["antialias"].is_boolean() && !spec["antialias"].get<bool>();
-  const std::string mode = spec.value("aa", std::string("smooth"));
+  const bool binary = !spec.antialias;
+  const TextAntialias mode = spec.aa;
   std::uint8_t lut[256];
   for (int i = 0; i < 256; ++i) {
     lut[i] = binary ? (i >= 128 ? 255 : 0) : aa_curve(mode, i);

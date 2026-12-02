@@ -280,6 +280,7 @@ add_library(editor_document STATIC
   src/document/kernel/recovery.cpp
   src/document/args/shape_args.cpp
   src/document/args/style_args.cpp
+  src/document/args/text_args.cpp
   src/document/kernel/transaction.cpp
   src/document/vector_mask.cpp
   src/document/ops/calc_ops.cpp

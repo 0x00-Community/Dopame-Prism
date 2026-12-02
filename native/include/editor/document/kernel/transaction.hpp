@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/document/document.hpp"
+#include "editor/text/text_spec.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -43,7 +44,7 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
                            std::uint64_t &next_layer_id, ThreadPool &pool, TextEngine &typeset,
                            int channel = -1);
 int parse_tx_channel(const Json &tx);
-Json parse_text_spec(const Json &args);
+TextSpec parse_text_spec(const Json &args);
 const std::vector<std::string> &supported_ops();
 const std::vector<const char *> *op_arg_keys(const std::string &op);
 const std::vector<std::string> &incomplete_arg_ops();

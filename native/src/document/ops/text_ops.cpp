@@ -4,6 +4,7 @@
 #include <iterator>
 
 #include "editor/document/args/args.hpp"
+#include "editor/document/args/text_args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
@@ -156,8 +157,9 @@ Raster engine_raster(OpContext &c, const Json &text) {
   if (warped(text)) {
     fail(StatusCode::InvalidArgument, "warped text needs the page's pixels (rect and binary_index)");
   }
-  TextLayout layout = c.typeset.layout(text, 1.0);
-  TextRaster r = c.typeset.rasterize(text, layout);
+  const TextSpec spec = text_spec_from_json(text);
+  TextLayout layout = c.typeset.layout(spec, 1.0);
+  TextRaster r = c.typeset.rasterize(spec, layout);
   Raster raster(c.state.width, c.state.height);
   IRect target = clip_rect64(r.rect.x, r.rect.y, r.rect.w, r.rect.h, canvas_of(c.state));
   if (!target.empty()) {
@@ -287,7 +289,7 @@ void op_layer_rasterize(OpContext &c, const Json &op) {
 
 }
 
-Json parse_text_spec(const Json &args) { return ops::parse_text(args); }
+TextSpec parse_text_spec(const Json &args) { return text_spec_from_json(ops::parse_text(args)); }
 
 namespace ops {
 

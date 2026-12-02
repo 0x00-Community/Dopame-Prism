@@ -92,7 +92,7 @@ private:
   std::unordered_map<std::string, std::size_t> fallbacks_;
 };
 
-TextLayout layout_entry(FaceRegistry &reg, const Json &spec, double scale);
+TextLayout layout_entry(FaceRegistry &reg, const TextSpec &spec, double scale);
 
 std::string lower(std::string s);
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/base/json_types.hpp"
+#include "editor/text/text_spec.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -75,8 +76,8 @@ public:
 
   void set_font_dir(const std::string &dir);
   std::string font_dir();
-  TextLayout layout(const Json &spec, double scale);
-  TextRaster rasterize(const Json &spec, const TextLayout &layout, const TextRect *clip = nullptr);
+  TextLayout layout(const TextSpec &spec, double scale);
+  TextRaster rasterize(const TextSpec &spec, const TextLayout &layout, const TextRect *clip = nullptr);
   bool font_from_postscript(const std::string &name, std::string &family, bool &bold, bool &italic);
   std::string font_postscript_name(const std::string &family, bool bold, bool italic);
 
