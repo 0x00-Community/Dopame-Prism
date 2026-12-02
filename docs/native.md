@@ -211,7 +211,7 @@ flowchart LR
 | `scheduler/` | `editor_base` | 线程池与中断 | `interrupt`、`thread_pool` |
 | `host/` | `editor_base` | DPF1 帧读写 | `frame` |
 | `color/` | `editor_color` | ICC 配置文件、色彩转换、lcms2 校样 LUT | `color_convert`、`color_profile`、`proof_lut` |
-| `model/` | 无 | 文档数据的结构体、枚举与名字表声明 | `adjust`、`blend_if`、`blend_mode`、`fill_layer`、`gradient`、`layer_mask`、`layer_style`、`mask`、`overflow`、`palette`、`shape`、`smart_object`、`transform` |
+| `model/` | 无 | 文档数据的结构体、枚举与名字表声明 | `adjust`、`blend_if`、`blend_mode`、`fill_layer`、`filter`、`gradient`、`layer_mask`、`layer_style`、`mask`、`overflow`、`palette`、`shape`、`smart_object`、`transform` |
 | `operators/composite/` | `editor_ops` | 混合模式、合成、像素读写、画布外像素平面 | `blend`、`blend_if`、`composite`、`overflow`、`plane`、`raster_internal`、`raster_ops` |
 | `operators/paint/` | `editor_ops` | 笔刷、修复、橡皮擦、油漆桶、渐变、移动像素、内容识别填充 | `brush`、`brush_heal`、`brush_internal`、`brush_replace`、`brush_smudge`、`content_aware`、`erase`、`flood`、`gradient`、`move_pixels`、`retouch` |
 | `operators/filter/` | `editor_ops` | 滤镜与它们共用的骨架、对焦区域、曝光融合、位图与索引颜色、堆栈 | `bitmap_mode`、`blend_stack`、`exposure_fusion`、`filter`、`filter_art`、`filter_blur`、`filter_distort`、`filter_extra`、`filter_internal`、`filter_lens`、`filter_lighting`、`filter_other`、`filter_pixelate`、`filter_render`、`filter_stylize`、`filter_tone`、`filter_video`、`focus_area`、`palette`、`render_tree`、`stack_mode` |
@@ -815,7 +815,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 #### 6.19.1 参数结构与两张表（里程碑 399）
 
-`FilterParams`（`filter.hpp`）只有两个成员：`kind` 和 `args`。`args` 的类型 `FilterArgs` 是一个 `std::variant`，每个备选是一种滤镜的参数结构，字段按含义命名（例如智能模糊的 `quality`、`mode`，镜头模糊的 `blades`、`invert`，波浪的 `wavelength`、`amplitude`、`wave_type`）；只有几种滤镜真正共用同一组含义时才共用一个结构，没有参数的种类是 `std::monostate`。改前所有滤镜共用一个 58 个字段的结构，字段按种类换含义（`distance` 在镜头光晕里是镜头编号，`smart_blur[1]` 是品质），`parse_filter` 与执行函数靠两边的隐含约定对上；现在两边都按种类查表，执行函数用 `params.as<T>()` 取自己的结构，类型对不上时 `std::get` 直接抛出，而不是读到别的滤镜留下的值。
+`FilterParams`（`model/filter.hpp`，原在 `filter.hpp`，里程碑 407 移入 `model/`）只有两个成员：`kind` 和 `args`。`args` 的类型 `FilterArgs` 是一个 `std::variant`，每个备选是一种滤镜的参数结构，字段按含义命名（例如智能模糊的 `quality`、`mode`，镜头模糊的 `blades`、`invert`，波浪的 `wavelength`、`amplitude`、`wave_type`）；只有几种滤镜真正共用同一组含义时才共用一个结构，没有参数的种类是 `std::monostate`。改前所有滤镜共用一个 58 个字段的结构，字段按种类换含义（`distance` 在镜头光晕里是镜头编号，`smart_blur[1]` 是品质），`parse_filter` 与执行函数靠两边的隐含约定对上；现在两边都按种类查表，执行函数用 `params.as<T>()` 取自己的结构，类型对不上时 `std::get` 直接抛出，而不是读到别的滤镜留下的值。
 
 ```
 filter.apply 的 args（JSON）
