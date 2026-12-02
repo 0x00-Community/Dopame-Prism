@@ -1,9 +1,9 @@
-import { store } from '../state/store.ts'
-import { op } from '../model/ops.ts'
-import { puppetField, sourcePoint, type Pin } from '../model/geometry/puppet.ts'
-import { guardLayer } from './core/guard.ts'
-import { guarded, viewport } from './core/internal.ts'
-import { notify } from '../state/notify.ts'
+import { store } from '../../state/store.ts'
+import { op } from '../../model/ops.ts'
+import { puppetField, sourcePoint, type Pin } from '../../model/geometry/puppet.ts'
+import { guardLayer } from '../core/guard.ts'
+import { guarded, viewport } from '../core/internal.ts'
+import { notify } from '../../state/notify.ts'
 
 function preview(): void {
   const doc = store.doc

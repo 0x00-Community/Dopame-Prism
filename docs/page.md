@@ -156,7 +156,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 - `displayInverse(m)`：显示用的逆 `[a, b, c, d, e, f, g, h, sign]`，`x = (a·X + c·Y + e) / w`，`w = g·X + h·Y + 1`；`w · sign > 0` 时点在地平线前面。
 - `dragQuad(q, handle, dx, dy, mode)`：从拖动开始时的四边形出发的一次手柄拖动，规则同 Photoshop（见 [commands.md](commands.md) 编辑一节）。Skew 时角点只沿它的边移动——沿水平边还是竖直边取决于拖动主要沿哪个方向；Perspective 的镜像角点：水平拖动时是共上 / 下边的那个，竖直拖动时是共左 / 右边的那个。
 
-`actions/transform.ts`：`transformHomography` 是自由变换的映射——有四边形时用它的单应矩阵（退化时 `null`），否则用各部分合成的仿射矩阵；`transformAffine` 在映射是仿射时（平行四边形或没有四边形）返回仿射矩阵。`outline` 模式下框的矩阵由显示每帧从 store 读取，不另外推给显示后端。
+`actions/transform/transform.ts`：`transformHomography` 是自由变换的映射——有四边形时用它的单应矩阵（退化时 `null`），否则用各部分合成的仿射矩阵；`transformAffine` 在映射是仿射时（平行四边形或没有四边形）返回仿射矩阵。`outline` 模式下框的矩阵由显示每帧从 store 读取，不另外推给显示后端。
 
 ### 6.4 其他
 
@@ -457,7 +457,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - **文字工具点中已有文字图层**（`ui/viewport/gestures/text.ts`，纯函数 `typeLayerAt` / `effectivelyVisible`）：从上往下找第一个可见（自己和所有祖先组都可见）的文字图层，按文字框判定（段落文字是框，点文字是已排版的字形框；还没在页面排过版的用图层像素范围）。其他图层的范围不参与，隐藏组里的文字图层不会被点中。
 - **选项栏的字体、字形、大小、行距、字距、对齐、消除锯齿**（`ui/options/typeOptions.tsx`，纯函数 `ui/options/typePatch.ts` `textPatch`）：编辑中改编辑中的文字（有选中范围时只改范围）；没在编辑时改所有选中的文字图层（`actions/paint/text.ts` `restyleSelectedText`，一个事务，历史 “Character”），同时仍记作下一次的默认值。没在编辑、活动图层是文字图层时，选项栏显示这个图层的值。
 - **⌘[ / ⌘]**（`actions/layers/layers.ts` `arrangeLayer`，纯函数 `arrangeStep`）：一次一格，遇到组就进组（向下时成为组的最上层，向上时成为组的最下层），在组的边上再走一步就出组（到组的正下 / 正上方）。画板不进组；Background 上面是底线。⇧⌘[ / ⇧⌘] 仍在兄弟之间到底 / 到顶。
-- **组的 Free Transform**（`actions/transform.ts` `beginGroupTransform`、`commitTransform`）：目标是组里所有拥有像素的后代（像素、形状、文字、智能对象、填充图层；调整图层和空图层不算），外接框是它们内容范围的并集；预览与提交走多层变换的同一条路（`layerId` + `also`）。文字图层不能发 `layer.transform`，改用 `text.update`：`model/textRuns.ts` `scaleText` 把等比缩放加平移换算成字号、行距、段落框、各段字号与基线偏移和锚点；旋转、斜切、翻转、非等比与透视都返回 null，整个提交拒绝并说出是哪个文字图层（不部分提交）。组有选区时拒绝；Warp、Content-Aware Scale 对组仍拒绝。形状图层带蒙版时 Worker 的 `layer.transform` 本来就要求先栅格化，这会作为错误报出。
+- **组的 Free Transform**（`actions/transform/transform.ts` `beginGroupTransform`、`commitTransform`）：目标是组里所有拥有像素的后代（像素、形状、文字、智能对象、填充图层；调整图层和空图层不算），外接框是它们内容范围的并集；预览与提交走多层变换的同一条路（`layerId` + `also`）。文字图层不能发 `layer.transform`，改用 `text.update`：`model/textRuns.ts` `scaleText` 把等比缩放加平移换算成字号、行距、段落框、各段字号与基线偏移和锚点；旋转、斜切、翻转、非等比与透视都返回 null，整个提交拒绝并说出是哪个文字图层（不部分提交）。组有选区时拒绝；Warp、Content-Aware Scale 对组仍拒绝。形状图层带蒙版时 Worker 的 `layer.transform` 本来就要求先栅格化，这会作为错误报出。
 - **Canvas Size 的锚点格**（`styles/app.css` `.anchor-grid`）：改成 `grid-template-columns: repeat(3, 24px)`，格子 `box-sizing: border-box`。以前是 78 px 宽的 flex 换行，格子 24 px 加 1 px 边框是 26 px，三格加两个间距 86 px 放不下，排成两列。四个界面亮度、三种字号下都核对过 3×3（截图 `measurements/2026-12-02_m388-8-canvas-size-after-themes-fonts.jpg`）。
 
 ## 21. 改名后的应用数据迁移（M390）

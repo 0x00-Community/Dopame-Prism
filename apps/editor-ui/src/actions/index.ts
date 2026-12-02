@@ -186,7 +186,7 @@ export {
   cancelRunningJob,
 } from './filters/filters.ts'
 export { openLiquify, readLiquifySource, commitLiquify } from './filters/liquify.ts'
-export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './warp.ts'
+export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './transform/warp.ts'
 export { setSmartFilter, deleteSmartFilter } from './layers/smartFilters.ts'
 export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp, layerCompsToFiles, type CompsToFilesOptions } from './layers/comps.ts'
 export { beginTiltShift, updateTiltShift, previewTiltShift, commitTiltShift, cancelTiltShift } from './filters/tiltShift.ts'
@@ -201,7 +201,7 @@ export {
   commitFieldBlur,
   cancelFieldBlur,
 } from './filters/fieldBlur.ts'
-export { beginPuppetWarp, addPuppetPin, movePuppetPin, removePuppetPin, commitPuppetWarp, cancelPuppetWarp } from './puppet.ts'
+export { beginPuppetWarp, addPuppetPin, movePuppetPin, removePuppetPin, commitPuppetWarp, cancelPuppetWarp } from './transform/puppet.ts'
 export type { LiquifySource } from './filters/liquify.ts'
 export {
   transformPreset,
@@ -219,11 +219,11 @@ export {
   straightenLayer,
   transformActiveLayer,
   beginContentAwareScale,
-} from './transform.ts'
+} from './transform/transform.ts'
 export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset, sampleBrushTip, defineBrushPreset, importBrushes } from './paint/brush.ts'
 export { benchmarkReload } from './core/debug.ts'
-export { addPerspectivePlane, beginPerspectiveWarp, cancelPerspectiveWarp, commitPerspectiveWarp, movePerspectiveVertex } from './perspectiveWarp.ts'
-export { perspectiveVertexAt, setPerspectiveWarpMode } from './perspectiveWarp.ts'
+export { addPerspectivePlane, beginPerspectiveWarp, cancelPerspectiveWarp, commitPerspectiveWarp, movePerspectiveVertex } from './transform/perspectiveWarp.ts'
+export { perspectiveVertexAt, setPerspectiveWarpMode } from './transform/perspectiveWarp.ts'
 export { linkLayers, reverseLayers, selectLinkedLayers } from './layers/layers.ts'
 export { convertTextToShape, createWorkPathFromText } from './paint/text.ts'
 export * as annotations from './select/annotations.ts'

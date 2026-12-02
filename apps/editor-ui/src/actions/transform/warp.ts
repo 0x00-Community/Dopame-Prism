@@ -1,11 +1,11 @@
-import { ownsPixels } from '../model/layerTree.ts'
-import type { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import { op } from '../model/ops.ts'
-import { isIdentity, warpPreset, type WarpStyle } from '../model/geometry/warp.ts'
-import { viewport, guarded } from './core/internal.ts'
-import { guardLayer } from './core/guard.ts'
-import { notify } from '../state/notify.ts'
+import { ownsPixels } from '../../model/layerTree.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import { op } from '../../model/ops.ts'
+import { isIdentity, warpPreset, type WarpStyle } from '../../model/geometry/warp.ts'
+import { viewport, guarded } from '../core/internal.ts'
+import { guardLayer } from '../core/guard.ts'
+import { notify } from '../../state/notify.ts'
 
 export function beginWarp(): void {
   const doc = store.doc
