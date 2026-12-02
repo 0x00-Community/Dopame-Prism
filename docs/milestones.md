@@ -6,6 +6,42 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 401：菜单表按顶层菜单拆文件，`actions/` 与 `ui/dialogs/` 分子目录（R4）**（2026-12-02；[page.md](page.md) §24）。按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节做完第 14、16 步。这两步是需要主线空档的大搬移，做的时候没有别的代理改 TypeScript。所有提交都是纯搬移，只改文件位置和 import 路径，每个提交前 `bun run check` 10 步通过。审计第 16 步里的 `boot.ts` 组装根不是纯搬移（要把 `ui/app/app.tsx` 的启动序列拆出来），没有做。
+
+| 搬了什么 | 提交 | 搬到哪里 |
+|---|---|---|
+| 菜单表 | `refactor(page): split the menu table into ui/app/menus/` | 11 个顶层菜单各一个文件，`ui/app/menus.ts` 按原顺序拼装 |
+| 命令 | `refactor(page): move … into actions/<dir>/`，共 10 个 | `actions/` 下 10 个子目录，`actions/index.ts` 不动 |
+| `TempDoc` | `refactor(page): move TempDoc into session/` | `session/tempDoc.ts` |
+| 对话框 | `refactor(ui): group ui/dialogs/ into folders by menu` | `ui/dialogs/` 下 8 个新子目录，液化进 `filters/` |
+| 面板文件里的对话框 | `refactor(ui): move the dialogs in panel files into ui/dialogs/` | `ui/dialogs/automate/`、`ui/dialogs/edit/` |
+| 滤镜库参数表 | `refactor(page): move the Filter Gallery table into model/` | `model/filterGallery.ts` |
+| 线上类型 | `refactor(page): split model/types.ts into model/wire/` | `model/wire/` 下 6 个文件，`model/types.ts` 只做转出 |
+
+菜单拆分时，原来 `baseMenus()` 开头算出的 17 个共用值（有没有文档、位深、蒙版状态、颜色模式等）收进 `ui/app/menus/types.ts` 的 `menuContext()`。每个菜单函数从这个对象里取自己用到的值，菜单项的表达式一个字没改，求值顺序也和以前一样。
+
+目录的变化如下，文件数含单元测试：
+
+| 目录 | 改前 | 改后 |
+|---|---:|---:|
+| `actions/` 顶层 | 73 | 1 |
+| `actions/` 的子目录 | 0 | 10 个，3 到 13 个文件 |
+| `ui/dialogs/` 顶层 | 58 | 3 |
+| `ui/dialogs/` 的子目录 | 1 个（`filters/`，14） | 9 个，4 到 15 个文件 |
+| `ui/app/menus/` | 无 | 12 |
+| `model/` 顶层 | 49 | 50 |
+| `model/wire/` | 无 | 6 |
+
+页面源码共 431 个文件、23 个目录，改后是 453 个文件、43 个目录。最大的目录从 `actions/`（73）变成 `model/`（50）。`LONG_FILES` 少了三项：`ui/app/menus.ts`（101 行）、`model/types.ts`（6 行）和 `ui/dialogs/filters/gallery.tsx`（174 行）；`ui/dialogs/layerStyle.tsx` 那一项跟着文件改成 `ui/dialogs/layer/layerStyle.tsx`，上限不变。
+
+- **验证环境**：Apple M4 16 GB，`build/acdev-o22`（`acdev-o22-latest`），Bun 1.4.5，worker 0.1.0，负载 15–27，另有两个原生代理在跑。改前是 `7115862f` 的 `git archive` 副本，应用 id `dopame-prism-r4b`；改后是 `7166d6cc` 的副本，应用 id `dopame-prism-r4`；这个提交 rebase 到 `2de8598f` 之后是 `305df2ce`，页面源码相同。每次启动前清空应用数据目录。
+- **命令表**：沿用 R3 的导出脚本，在 10 个状态下导出 441 个命令的路径、标签、快捷键、默认快捷键、禁用和勾选，另加完整的 `menus()` 树和 `menuShortcut`、`viewShortcut` 的结果。改前和每个提交之后的输出都逐字节相同。`ui/app/menus.test.ts`、`ui/app/canvasMenu.test.ts` 不变并通过。
+- **菜单截图**：在运行中的编辑器里逐个打开 10 个顶层菜单，没有文档和新建文档后各一遍，共 20 张，同时读出每个菜单的文字（勾选、标签、快捷键、禁用）。20 个菜单的文字改前改后完全相同。像素对比用的是两个同样新启动、走同样步骤的会话，20 张截图里差值大于 2 的像素都是 0，最大差 1。第一次对比时没文档那一遍有差异：打开的菜单右边的菜单标题低了 2 个设备像素。原因是改前那组截图是同一会话里第二次打开菜单，改后那组是第一次。把改前副本也在新会话里重拍一遍之后，两边一致。
+- **打包结果**：开发服务器打出的 JS 从 2 731 004 字节变成 2 730 956 字节，CSS 只差应用 id 一处。按模块比较（忽略打包器给标识符加的序号）：379 个模块里 372 个完全相同；其余 7 个是被拆的文件，它们的语句全部出现在新模块里。`model/types.ts`、滤镜库和面板对话框的语句逐行相同，菜单只多了每个菜单函数的外壳和 `menuContext()` 的调用。
+- **e2e**：改前、改后都跑了 `e2e/runtime-smoke.ts`（`ok: 10 steps`）、`e2e/save-target.ts`（9 / 9）和 `e2e/parity.ts`（改后 PASS，56 次运行，即 14 个用例 × 默认 / 16 MiB 预算 × 打开 / 重访，maxDiff ≤ 1；前缀缓存 168 次检查，72 次命中，maxDiff 0。这些结果与改前相同）。
+- **依赖图**：审计的 import 图脚本前后各跑一次。`check-layers` 没有运行时环。把只含类型的引用也算上时，改前改后都是两个强连通分量；`model/` 的那个从 11 个文件变成 17 个，多出的正是 `model/wire/` 的 6 个文件，它们代替 `model/types.ts` 处在原来的类型环上，没有形成新的环。
+- **没做**：`boot.ts` 组装根（审计 4.2，不是纯搬移）。`model/` 其余文件按 `color/`、`layers/`、`paths/` 分组（审计 4.1 的建议，不在本批次范围内）。审计 2.9 提到的 `actions/core/workerPreview.ts` 和 `actions/export/svg.ts` 要从现有文件里拆函数，属于等价重构，也没有做。
+
 **里程碑 400：文档模型类型移到 `include/editor/model/`（N7）**（2026-12-02；[native.md](native.md) §1 开头、§1.1 的层表与库图、§1.2 的 `model/` 行）。按原生审计（`docs/audit/2026-12-02_native-audit.md`）重构计划的第 14 步处理 C1。图层的字段类型原来定义在算子头文件里，与光栅化函数同文件，`document.hpp` 因此包含 11 个算子头。现在这些结构体、枚举与名字表声明移到 13 个只有头文件的 `model/*.hpp`，算子头只保留函数声明并包含对应的模型头，`document.hpp` 只包含 `base/`、`model/` 与 `document/` 里同样只含模型的 `duotone.hpp`、`path.hpp`、`vector_mask.hpp`。每个概念一个提交，声明逐字搬走，类型与字段都没有改名；每个提交前 `bun run check` 10 步通过。
 
 | 模型头 | 移进来的类型 | 留在算子头里的 |

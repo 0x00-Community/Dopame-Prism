@@ -120,7 +120,9 @@
 | `spot` | 污点修复画笔的类型（`content_aware` / `texture` / `proximity`）与对所有图层取样，提交时作为 `stroke.apply` 的 `type` / `sample_all` |
 | `remove` / `removeDraft` | 移除工具的选项（对所有图层取样、每笔后移除）；还没提交的笔画（每笔 `{size, dabs}`，文档像素）、是否正在画、版本号。正在画的那笔的 `dabs` 由 `actions/paint/remove.ts` 原地追加，版本号 +1 触发叠加层重画；提交成功后只删掉已提交的那几笔，提交期间新画的笔留下。`brush.size`、`spot`、`remove` 存进工具记忆（`dopame.toolbar.memory` 的 `options`），重载后恢复；`spot`、`remove` 也是工具设置键（工具预设、Reset Tool） |
 
-## 5. 类型说明（`model/types.ts`）
+## 5. 类型说明（`model/wire/`）
+
+线上类型按主题放在 `model/wire/` 的六个文件里：图层与混合模式在 `layer.ts`，图层样式、描边与渐变在 `style.ts`，调整与滤镜参数在 `filter.ts`，文字在 `text.ts`，快照、历史、通道与路径在 `snapshot.ts`，动作在 `macro.ts`。`model/types.ts` 把它们全部转出，调用点照旧从 `model/types.ts` 引入。
 
 - `LayerNode.mask.stored`：Worker 实际存了值的区域，区域外蒙版取 `default`（protocol §3）。`clipped`：剪贴到下一层（protocol §6.3）。`fill_layer`：kind 为 `fill` 时的填充规格（protocol §5.17）。`adjustment`：kind 为 `adjustment` 时线上的调整，扁平的 `{kind, ...params, lut?}`（protocol §5.7）。
 - `LayerLocks`：Photoshop 的四把锁（protocol §5.14）。`ShapeSpecWire`：形状图层的几何，文档像素（protocol §5.13）。`FillLayerWire`、`LayerStyleSpec`：线上的填充层与图层样式（protocol §5.17、§5.12）。
@@ -579,3 +581,40 @@ Match Color、Apply Image、Filter Gallery 和由 Worker 预览的滤镜对话�
 22 个滤镜对话框是 Camera Raw Filter、Lens Correction、Color Lookup、Shadows/Highlights、HDR Toning、Lens Blur、Radial Blur、Shape Blur、Smart Blur、Displace、Shear、Reduce Noise、Color Halftone、Mezzotint、Lighting Effects、Flame、Picture Frame、Tree、Smart Sharpen、Extrude、Oil Paint 和 De-Interlace，名单在 `pixelDialogs.ts` 的 `FILTERS` 里。Displace 在智能对象上仍由 Worker 拒绝（它还不能作为智能滤镜），这一条没有挪到页面上。编辑图层蒙版时（`maskTarget`）不拒绝，因为改的是蒙版。
 
 Calculations 和 Focus Area 不在名单里。它们读通道或合成图，不改当前图层，在文字图层上也能正常预览和完成；以前在它们的对话框里看到的 Worker 错误，是前一个对话框留在状态栏里的。
+
+## 24. 页面源码的目录（M401）
+
+M401 做完了审计第 7 节的第 14、16 步。菜单表按顶层菜单拆成文件，`actions/` 和 `ui/dialogs/` 按功能分子目录，`TempDoc` 移到会话层，滤镜库的参数表和线上类型移到 `model/`。这些提交都是纯搬移，命令、菜单和快捷键没有变化。
+
+`actions/index.ts` 仍是界面调用命令的唯一入口，`model/types.ts` 仍转出全部线上类型，所以界面和大部分调用点的 import 没有改。新目录如下，文件数不含单元测试：
+
+| 目录 | 放什么 | 文件 |
+|---|---|---:|
+| `ui/app/menus/` | 每个顶层菜单一个文件，从 `file.ts` 到 `help.ts` | 11 |
+| `ui/app/menus/types.ts` | `MenuItem`、`MenuEntry` 和各菜单共用的状态 `menuContext()` | 1 |
+| `actions/core/` | 命令共用的基础：`internal.ts`、`guard.ts`、模态注册表 `modal.ts`、`sessions.ts`、`activeDocument.ts`、视图 `view.ts`、`history.ts`、`appearance.ts`、`debug.ts`、`pixelDialogs.ts` | 10 |
+| `actions/document/` | 新建、打开、保存、恢复整个文档，配置文件与校样，清理内存 | 6 |
+| `actions/export/` | SVG、CSS、图像资源和颜色查找表的导出 | 4 |
+| `actions/layers/` | 图层、蒙版、图层样式、智能对象与智能滤镜、画板、图层复合、剪贴板 | 10 |
+| `actions/select/` | 选区、路径、参考线、标尺与注释 | 5 |
+| `actions/paint/` | 绘画、画笔、颜色、填充、移除与修复、形状、文字与文字样式、工具预设 | 10 |
+| `actions/image/` | 图像菜单的命令、调整、裁剪拉直 | 3 |
+| `actions/filters/` | 滤镜命令、内容识别填充、液化、模糊画廊与三种模糊 | 7 |
+| `actions/transform/` | 自由变换、变形、操控变形、透视变形 | 4 |
+| `actions/automate/` | 动作播放器 `macros.ts`、批处理、图像处理器、联系表、载入堆栈、Photomerge、合并到 HDR、堆栈、数据组 | 9 |
+| `session/tempDoc.ts` | 无界面的临时文档会话，批处理和合成类命令用它 | 1 |
+| `ui/dialogs/file/` | 新建、恢复、文件简介、保存提示、存储副本 | 4 |
+| `ui/dialogs/export/` | 导出为、导出图层、存储为 Web 所用格式、图层复合导出 | 4 |
+| `ui/dialogs/automate/` | 批处理、图像处理器、联系表、Photomerge、合并到 HDR 等自动化对话框，以及 New Action | 10 |
+| `ui/dialogs/edit/` | 填充、渐隐、配置文件、校样设置、清理、自动对齐、渐变编辑器、拾色器、搜索、画笔预设、工具预设 | 10 |
+| `ui/dialogs/prefs/` | 首选项、颜色设置、键盘快捷键、工具栏、工作区 | 5 |
+| `ui/dialogs/image/` | 调整、图像大小、模式转换、应用图像、计算、匹配颜色、分析 | 13 |
+| `ui/dialogs/layer/` | 图层样式、缩放效果、全局光、蒙版、画板、去边、文字变形 | 7 |
+| `ui/dialogs/select/` | 选区对话框、焦点区域、描边路径、通道选项 | 4 |
+| `ui/dialogs/filters/` | 各滤镜对话框，M401 起也包括液化 | 15 |
+| `model/filterGallery.ts` | 滤镜库 47 种效果的参数表 `EFFECTS`，纯数据 | 1 |
+| `model/wire/` | 线上类型按主题分的六个文件，见 §5 | 6 |
+
+`ui/dialogs/` 顶层只留三个共用文件：`frame.tsx` 是对话框外框，`index.tsx` 统一导出，`registry.tsx` 是对话框表。
+
+以前写在面板文件里的四个对话框也移进了 `ui/dialogs/`。New Action 在 `ui/dialogs/automate/newAction.tsx`，New Brush 和 Define Brush 在 `ui/dialogs/edit/brushPresets.tsx`，New Tool Preset 在 `ui/dialogs/edit/toolPreset.tsx`。因此 `ui/dialogs/registry.tsx` 不再引入 `ui/panels/` 和 `ui/app/`。
