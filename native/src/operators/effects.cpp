@@ -700,12 +700,41 @@ IRect effect_region(const IRect &bounds, const LayerStyle &style, int width, int
   return intersect(IRect{bounds.x - margin, bounds.y - margin, bounds.w + 2 * margin, bounds.h + 2 * margin}, canvas);
 }
 
-void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle &style, const IRect &r, unsigned want,
-                   LayerEffects &effects, ThreadPool &pool) {
-  LayerEffects *const fx = &effects;
-  const int width = pixels.width();
-  const int height = pixels.height();
-  const std::size_t n = static_cast<std::size_t>(r.w) * static_cast<std::size_t>(r.h);
+namespace {
+
+struct Planes {
+  Planes(const Raster &source, const IRect &rect, ThreadPool &threads)
+      : pixels(source), r(rect), width(source.width()), height(source.height()),
+        n(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h)), pool(threads) {}
+
+  const std::vector<float> &dist_in() {
+    if (to_outside.empty()) {
+      to_outside = distances(alpha, r.w, r.h, false, pool);
+    }
+    return to_outside;
+  }
+
+  const std::vector<float> &dist_out() {
+    if (to_inside.empty()) {
+      to_inside = distances(alpha, r.w, r.h, true, pool);
+    }
+    return to_inside;
+  }
+
+  const Raster &pixels;
+  const IRect &r;
+  int width;
+  int height;
+  std::size_t n;
+  ThreadPool &pool;
+  std::vector<float> alpha;
+  std::vector<float> cast;
+  std::vector<float> to_inside;
+  std::vector<float> to_outside;
+};
+
+std::vector<float> plane_alpha(const Raster &pixels, const LayerMask *mask, const IRect &r, std::size_t n,
+                               ThreadPool &pool) {
   std::vector<std::uint8_t> rgba(n * 4);
   read_pixels(pixels, r, rgba.data(), static_cast<std::size_t>(r.w) * 4, pool);
   std::vector<float> alpha(n);
@@ -717,287 +746,389 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
   }
   rgba.clear();
   rgba.shrink_to_fit();
+  return alpha;
+}
 
-  std::vector<float> to_inside;
-  std::vector<float> to_outside;
-  auto dist_in = [&]() -> const std::vector<float> & {
-    if (to_outside.empty()) {
-      to_outside = distances(alpha, r.w, r.h, false, pool);
+void render_stroke(Planes &p, const LayerStyle &style, unsigned want, LayerEffects *fx) {
+  const Raster &pixels = p.pixels;
+  const IRect &r = p.r;
+  const int width = p.width;
+  const int height = p.height;
+  const std::size_t n = p.n;
+  ThreadPool &pool = p.pool;
+  const std::vector<float> &alpha = p.alpha;
+  std::vector<float> &cast = p.cast;
+  const StrokeEffect &s = style.stroke;
+  const std::vector<float> &out = p.dist_out();
+  const std::vector<float> &in = p.dist_in();
+  const float outer = s.position == StrokePosition::Inside   ? 0.0f
+                      : s.position == StrokePosition::Center ? s.size / 2.0f
+                                                             : static_cast<float>(s.size);
+  const float inner = s.position == StrokePosition::Outside  ? 0.0f
+                      : s.position == StrokePosition::Center ? s.size / 2.0f
+                                                             : static_cast<float>(s.size);
+  std::vector<float> cov(n, 0.0f);
+  each(pool, n, 65536, [&](std::size_t i) {
+    const float a = alpha[i];
+    float c = 0.0f;
+    if (outer > 0.0f) {
+      c = a >= 0.5f ? 1.0f - a : std::clamp(outer - out[i] + 1.0f, 0.0f, 1.0f) * (1.0f - a);
     }
-    return to_outside;
-  };
-  auto dist_out = [&]() -> const std::vector<float> & {
-    if (to_inside.empty()) {
-      to_inside = distances(alpha, r.w, r.h, true, pool);
+    if (inner > 0.0f && a >= 0.5f) {
+      c = std::max(c, std::clamp(inner - in[i] + 1.0f, 0.0f, 1.0f) * a);
     }
-    return to_inside;
-  };
-  std::vector<float> cast = alpha;
-  if (style.stroke.enabled && (want & (kStroke | kShadow | kGlow))) {
-    const StrokeEffect &s = style.stroke;
-    const std::vector<float> &out = dist_out();
-    const std::vector<float> &in = dist_in();
-    const float outer = s.position == StrokePosition::Inside   ? 0.0f
-                        : s.position == StrokePosition::Center ? s.size / 2.0f
-                                                               : static_cast<float>(s.size);
-    const float inner = s.position == StrokePosition::Outside  ? 0.0f
-                        : s.position == StrokePosition::Center ? s.size / 2.0f
-                                                               : static_cast<float>(s.size);
-    std::vector<float> cov(n, 0.0f);
+    cov[i] = c;
+  });
+  if (want & kStroke) {
+    fx->stroke = s.fill == StrokeFill::Gradient ? gradient_raster(cov, r, width, height, s.gradient, pixels.bounds(), pool)
+                 : s.fill == StrokeFill::Pattern && s.pattern.pattern
+                     ? pattern_raster(cov, r, width, height, s.pattern, pool)
+                     : coverage_raster(cov, r, width, height, s.color, pool);
+    fx->has_stroke = true;
+  }
+  each(pool, n, 65536, [&](std::size_t i) { cast[i] = alpha[i] + cov[i] * (1.0f - alpha[i]); });
+}
+
+std::vector<float> choke_blur(const Planes &p, const EffectShape &e) {
+  const IRect &r = p.r;
+  const std::size_t n = p.n;
+  ThreadPool &pool = p.pool;
+  const std::vector<float> &cast = p.cast;
+  std::vector<float> d = cast;
+  if (e.choke > 0) {
+    const std::vector<float> out = distances(cast, r.w, r.h, true, pool);
     each(pool, n, 65536, [&](std::size_t i) {
-      const float a = alpha[i];
-      float c = 0.0f;
-      if (outer > 0.0f) {
-        c = a >= 0.5f ? 1.0f - a : std::clamp(outer - out[i] + 1.0f, 0.0f, 1.0f) * (1.0f - a);
-      }
-      if (inner > 0.0f && a >= 0.5f) {
-        c = std::max(c, std::clamp(inner - in[i] + 1.0f, 0.0f, 1.0f) * a);
-      }
-      cov[i] = c;
+      d[i] = std::max(d[i], std::clamp(static_cast<float>(e.choke) - out[i] + 1.0f, 0.0f, 1.0f));
     });
-    if (want & kStroke) {
-      fx->stroke = s.fill == StrokeFill::Gradient ? gradient_raster(cov, r, width, height, s.gradient, pixels.bounds(), pool)
-                   : s.fill == StrokeFill::Pattern && s.pattern.pattern
-                       ? pattern_raster(cov, r, width, height, s.pattern, pool)
-                       : coverage_raster(cov, r, width, height, s.color, pool);
-      fx->has_stroke = true;
-    }
-    each(pool, n, 65536, [&](std::size_t i) { cast[i] = alpha[i] + cov[i] * (1.0f - alpha[i]); });
   }
-  auto choke_blur = [&](const EffectShape &e) {
-    std::vector<float> d = cast;
-    if (e.choke > 0) {
-      const std::vector<float> out = distances(cast, r.w, r.h, true, pool);
-      each(pool, n, 65536, [&](std::size_t i) {
-        d[i] = std::max(d[i], std::clamp(static_cast<float>(e.choke) - out[i] + 1.0f, 0.0f, 1.0f));
-      });
-    }
-    if (e.blurs()) {
-      gaussian_like_blur(d, r.w, r.h, e.sigma(), pool);
-    }
-    return d;
-  };
-  if (style.shadow.enabled && (want & kShadow)) {
-    const DropShadow &s = style.shadow;
-    std::vector<float> d = choke_blur(effect_shape(kShadow, style));
-    shape_coverage(d, r, s.contour, s.anti_aliased, 0.0, 0, pool);
-    const double a = s.angle * kPi / 180.0;
-    const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
-    const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
-    each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
-      const int y = static_cast<int>(yy);
-      const int sy = y + dy;
-      for (int x = 0; x < r.w; ++x) {
-        const int sx = x + dx;
-        if (sx >= 0 && sy >= 0 && sx < r.w && sy < r.h) {
-          d[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)] *=
-              1.0f - cast[static_cast<std::size_t>(sy) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(sx)];
-        }
-      }
-    });
-    shape_coverage(d, IRect{r.x + dx, r.y + dy, r.w, r.h}, Contour{}, false, s.noise, 1, pool);
-    fx->shadow = coverage_raster(d, IRect{r.x + dx, r.y + dy, r.w, r.h}, width, height, s.color, pool);
-    fx->has_shadow = true;
+  if (e.blurs()) {
+    gaussian_like_blur(d, r.w, r.h, e.sigma(), pool);
   }
-  if (style.glow.enabled && (want & kGlow)) {
-    const OuterGlow &g = style.glow;
-    std::vector<float> d = choke_blur(effect_shape(kGlow, style));
-    glow_coverage(d, r, g.contour, g.anti_aliased, g.noise, g.range, 3, pool);
-    fx->glow = g.gradient_fill ? glow_gradient_raster(d, nullptr, r, width, height, g, 3, pool)
-                               : coverage_raster(d, r, width, height, g.color, pool);
-    fx->has_glow = true;
-  }
-  auto edge_light = [&](const EffectShape &e, int dx, int dy) {
-    const int size = e.size;
-    const int choke_px = e.choke;
-    std::vector<float> d(n);
-    each(pool, n, 65536, [&](std::size_t i) { d[i] = 1.0f - alpha[i]; });
-    if (choke_px > 0) {
-      const std::vector<float> &in = dist_in();
-      each(pool, n, 65536, [&](std::size_t i) {
-        d[i] = std::max(d[i], std::clamp(static_cast<float>(choke_px) - in[i] + 1.0f, 0.0f, 1.0f));
-      });
-    }
-    const int pad = size + std::max(std::abs(dx), std::abs(dy)) + 2;
-    const int pw = r.w + 2 * pad;
-    const int ph = r.h + 2 * pad;
-    std::vector<float> p(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph), 1.0f);
-    each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
-      const int y = static_cast<int>(yy);
-      std::copy_n(d.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w), r.w,
-                  p.data() + static_cast<std::size_t>(y + pad) * static_cast<std::size_t>(pw) + pad);
-    });
-    if (e.blurs()) {
-      gaussian_like_blur(p, pw, ph, e.sigma(), pool);
-    }
-    std::vector<float> out(n, 0.0f);
-    each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
-      const int y = static_cast<int>(yy);
-      for (int x = 0; x < r.w; ++x) {
-        out[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)] =
-            p[static_cast<std::size_t>(y + pad - dy) * static_cast<std::size_t>(pw) +
-              static_cast<std::size_t>(x + pad - dx)];
+  return d;
+}
+
+void render_shadow(const Planes &p, const LayerStyle &style, LayerEffects *fx) {
+  const IRect &r = p.r;
+  const int width = p.width;
+  const int height = p.height;
+  ThreadPool &pool = p.pool;
+  const std::vector<float> &cast = p.cast;
+  const DropShadow &s = style.shadow;
+  std::vector<float> d = choke_blur(p, effect_shape(kShadow, style));
+  shape_coverage(d, r, s.contour, s.anti_aliased, 0.0, 0, pool);
+  const double a = s.angle * kPi / 180.0;
+  const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
+  const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
+  each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
+    const int y = static_cast<int>(yy);
+    const int sy = y + dy;
+    for (int x = 0; x < r.w; ++x) {
+      const int sx = x + dx;
+      if (sx >= 0 && sy >= 0 && sx < r.w && sy < r.h) {
+        d[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)] *=
+            1.0f - cast[static_cast<std::size_t>(sy) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(sx)];
       }
+    }
+  });
+  shape_coverage(d, IRect{r.x + dx, r.y + dy, r.w, r.h}, Contour{}, false, s.noise, 1, pool);
+  fx->shadow = coverage_raster(d, IRect{r.x + dx, r.y + dy, r.w, r.h}, width, height, s.color, pool);
+  fx->has_shadow = true;
+}
+
+void render_glow(const Planes &p, const LayerStyle &style, LayerEffects *fx) {
+  const IRect &r = p.r;
+  const int width = p.width;
+  const int height = p.height;
+  ThreadPool &pool = p.pool;
+  const OuterGlow &g = style.glow;
+  std::vector<float> d = choke_blur(p, effect_shape(kGlow, style));
+  glow_coverage(d, r, g.contour, g.anti_aliased, g.noise, g.range, 3, pool);
+  fx->glow = g.gradient_fill ? glow_gradient_raster(d, nullptr, r, width, height, g, 3, pool)
+                             : coverage_raster(d, r, width, height, g.color, pool);
+  fx->has_glow = true;
+}
+
+std::vector<float> edge_light(Planes &planes, const EffectShape &e, int dx, int dy) {
+  const IRect &r = planes.r;
+  const std::size_t n = planes.n;
+  ThreadPool &pool = planes.pool;
+  const std::vector<float> &alpha = planes.alpha;
+  const int size = e.size;
+  const int choke_px = e.choke;
+  std::vector<float> d(n);
+  each(pool, n, 65536, [&](std::size_t i) { d[i] = 1.0f - alpha[i]; });
+  if (choke_px > 0) {
+    const std::vector<float> &in = planes.dist_in();
+    each(pool, n, 65536, [&](std::size_t i) {
+      d[i] = std::max(d[i], std::clamp(static_cast<float>(choke_px) - in[i] + 1.0f, 0.0f, 1.0f));
     });
-    return out;
-  };
-  if (style.inner.enabled && (want & kInner)) {
-    const InnerShadow &s = style.inner;
-    const double a = s.angle * kPi / 180.0;
-    const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
-    const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
-    std::vector<float> cov = edge_light(effect_shape(kInner, style), dx, dy);
-    shape_coverage(cov, r, s.contour, s.anti_aliased, s.noise, 2, pool);
+  }
+  const int pad = size + std::max(std::abs(dx), std::abs(dy)) + 2;
+  const int pw = r.w + 2 * pad;
+  const int ph = r.h + 2 * pad;
+  std::vector<float> p(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph), 1.0f);
+  each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
+    const int y = static_cast<int>(yy);
+    std::copy_n(d.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w), r.w,
+                p.data() + static_cast<std::size_t>(y + pad) * static_cast<std::size_t>(pw) + pad);
+  });
+  if (e.blurs()) {
+    gaussian_like_blur(p, pw, ph, e.sigma(), pool);
+  }
+  std::vector<float> out(n, 0.0f);
+  each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
+    const int y = static_cast<int>(yy);
+    for (int x = 0; x < r.w; ++x) {
+      out[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)] =
+          p[static_cast<std::size_t>(y + pad - dy) * static_cast<std::size_t>(pw) +
+            static_cast<std::size_t>(x + pad - dx)];
+    }
+  });
+  return out;
+}
+
+void render_inner(Planes &p, const LayerStyle &style, LayerEffects *fx) {
+  const IRect &r = p.r;
+  const int width = p.width;
+  const int height = p.height;
+  const std::size_t n = p.n;
+  ThreadPool &pool = p.pool;
+  const std::vector<float> &alpha = p.alpha;
+  const InnerShadow &s = style.inner;
+  const double a = s.angle * kPi / 180.0;
+  const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
+  const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
+  std::vector<float> cov = edge_light(p, effect_shape(kInner, style), dx, dy);
+  shape_coverage(cov, r, s.contour, s.anti_aliased, s.noise, 2, pool);
+  each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
+  fx->inner = coverage_raster(cov, r, width, height, s.color, pool);
+  fx->has_inner = true;
+}
+
+void render_satin(Planes &p, const LayerStyle &style, LayerEffects *fx) {
+  const IRect &r = p.r;
+  const int width = p.width;
+  const int height = p.height;
+  const std::size_t n = p.n;
+  ThreadPool &pool = p.pool;
+  const std::vector<float> &alpha = p.alpha;
+  const Satin &s = style.satin;
+  const double a = s.angle * kPi / 180.0;
+  const int dx = static_cast<int>(std::lround(std::cos(a) * s.distance));
+  const int dy = static_cast<int>(std::lround(-std::sin(a) * s.distance));
+  const EffectShape e = effect_shape(kSatin, style);
+  std::vector<float> c1 = edge_light(p, e, dx, dy);
+  const std::vector<float> c2 = edge_light(p, e, -dx, -dy);
+  const ContourTable table = contour_table(s.contour, s.anti_aliased);
+  each(pool, n, 65536, [&](std::size_t i) {
+    const float d = table.identity ? std::fabs(c1[i] - c2[i]) : table(std::fabs(c1[i] - c2[i]));
+    const float v = s.invert ? 1.0f - d : d;
+    c1[i] = alpha[i] > 0.0f ? v * alpha[i] : 0.0f;
+  });
+  fx->satin = coverage_raster(c1, r, width, height, s.color, pool);
+  fx->has_satin = true;
+}
+
+void render_inner_glow(Planes &p, const LayerStyle &style, LayerEffects *fx) {
+  const IRect &r = p.r;
+  const int width = p.width;
+  const int height = p.height;
+  const std::size_t n = p.n;
+  ThreadPool &pool = p.pool;
+  const std::vector<float> &alpha = p.alpha;
+  const InnerGlow &g = style.inner_glow;
+  std::vector<float> cov = edge_light(p, effect_shape(kInnerGlow, style), 0, 0);
+  if (g.source == GlowSource::Center) {
+    each(pool, n, 65536, [&](std::size_t i) { cov[i] = 1.0f - cov[i]; });
+  }
+  glow_coverage(cov, r, g.contour, g.anti_aliased, g.noise, g.range, 4, pool);
+  if (g.gradient_fill) {
+    fx->inner_glow = glow_gradient_raster(cov, &alpha, r, width, height, g, 4, pool);
+  } else {
     each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
-    fx->inner = coverage_raster(cov, r, width, height, s.color, pool);
-    fx->has_inner = true;
+    fx->inner_glow = coverage_raster(cov, r, width, height, g.color, pool);
   }
-  if (style.satin.enabled && (want & kSatin)) {
-    const Satin &s = style.satin;
-    const double a = s.angle * kPi / 180.0;
-    const int dx = static_cast<int>(std::lround(std::cos(a) * s.distance));
-    const int dy = static_cast<int>(std::lround(-std::sin(a) * s.distance));
-    const EffectShape e = effect_shape(kSatin, style);
-    std::vector<float> c1 = edge_light(e, dx, dy);
-    const std::vector<float> c2 = edge_light(e, -dx, -dy);
-    const ContourTable table = contour_table(s.contour, s.anti_aliased);
-    each(pool, n, 65536, [&](std::size_t i) {
-      const float d = table.identity ? std::fabs(c1[i] - c2[i]) : table(std::fabs(c1[i] - c2[i]));
-      const float v = s.invert ? 1.0f - d : d;
-      c1[i] = alpha[i] > 0.0f ? v * alpha[i] : 0.0f;
-    });
-    fx->satin = coverage_raster(c1, r, width, height, s.color, pool);
-    fx->has_satin = true;
-  }
-  if (style.inner_glow.enabled && (want & kInnerGlow)) {
-    const InnerGlow &g = style.inner_glow;
-    std::vector<float> cov = edge_light(effect_shape(kInnerGlow, style), 0, 0);
-    if (g.source == GlowSource::Center) {
-      each(pool, n, 65536, [&](std::size_t i) { cov[i] = 1.0f - cov[i]; });
-    }
-    glow_coverage(cov, r, g.contour, g.anti_aliased, g.noise, g.range, 4, pool);
-    if (g.gradient_fill) {
-      fx->inner_glow = glow_gradient_raster(cov, &alpha, r, width, height, g, 4, pool);
-    } else {
-      each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
-      fx->inner_glow = coverage_raster(cov, r, width, height, g.color, pool);
-    }
-    fx->has_inner_glow = true;
-  }
-  if (style.bevel.enabled && (want & kBevel)) {
-    const BevelEmboss &b = style.bevel;
-    const float size = static_cast<float>(std::max(b.size, 1));
-    const std::vector<float> &din = dist_in();
-    const std::vector<float> &dout = dist_out();
-    std::vector<float> h(n);
-    const ContourTable profile =
-        b.contour_enabled ? contour_table(b.contour, b.contour_anti_aliased) : contour_table(Contour{}, false);
-    const ContourTable gloss = contour_table(b.gloss, b.gloss_anti_aliased);
-    pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
-      const std::size_t end = (row + 1) * static_cast<std::size_t>(r.w);
-      for (std::size_t i = row * static_cast<std::size_t>(r.w); i < end; ++i) {
-        const float s = alpha[i] >= 0.5f ? din[i] - 0.5f : 0.5f - dout[i];
-        float v = 0.0f;
-        switch (b.style) {
-        case BevelStyle::Inner:
-          v = std::clamp(s / size, 0.0f, 1.0f);
-          break;
-        case BevelStyle::Outer:
-          v = std::clamp(1.0f + s / size, 0.0f, 1.0f);
-          break;
-        case BevelStyle::Emboss:
-          v = std::clamp(0.5f + s / size, 0.0f, 1.0f);
-          break;
-        case BevelStyle::Pillow:
-          v = std::min(std::fabs(s), size / 2.0f) / (size / 2.0f) - 1.0f;
-          break;
-        }
-        if (!profile.identity) {
-          v = b.style == BevelStyle::Pillow ? profile(v + 1.0f) - 1.0f : profile(v);
-        }
-        h[i] = v * size * static_cast<float>(b.depth) / 100.0f * (b.up ? 1.0f : -1.0f);
+  fx->has_inner_glow = true;
+}
+
+float sample_plane(const IRect &r, const std::vector<float> &v, int x, int y) {
+  x = std::clamp(x, 0, r.w - 1);
+  y = std::clamp(y, 0, r.h - 1);
+  return v[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)];
+}
+
+std::vector<float> bevel_height(Planes &p, const BevelEmboss &b) {
+  const IRect &r = p.r;
+  const std::size_t n = p.n;
+  ThreadPool &pool = p.pool;
+  const std::vector<float> &alpha = p.alpha;
+  const float size = static_cast<float>(std::max(b.size, 1));
+  const std::vector<float> &din = p.dist_in();
+  const std::vector<float> &dout = p.dist_out();
+  std::vector<float> h(n);
+  const ContourTable profile =
+      b.contour_enabled ? contour_table(b.contour, b.contour_anti_aliased) : contour_table(Contour{}, false);
+  pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
+    const std::size_t end = (row + 1) * static_cast<std::size_t>(r.w);
+    for (std::size_t i = row * static_cast<std::size_t>(r.w); i < end; ++i) {
+      const float s = alpha[i] >= 0.5f ? din[i] - 0.5f : 0.5f - dout[i];
+      float v = 0.0f;
+      switch (b.style) {
+      case BevelStyle::Inner:
+        v = std::clamp(s / size, 0.0f, 1.0f);
+        break;
+      case BevelStyle::Outer:
+        v = std::clamp(1.0f + s / size, 0.0f, 1.0f);
+        break;
+      case BevelStyle::Emboss:
+        v = std::clamp(0.5f + s / size, 0.0f, 1.0f);
+        break;
+      case BevelStyle::Pillow:
+        v = std::min(std::fabs(s), size / 2.0f) / (size / 2.0f) - 1.0f;
+        break;
       }
-    });
-    const double sigma = bevel_sigma(b);
-    if (sigma >= 0.5) {
-      gaussian_like_blur(h, r.w, r.h, sigma, pool);
+      if (!profile.identity) {
+        v = b.style == BevelStyle::Pillow ? profile(v + 1.0f) - 1.0f : profile(v);
+      }
+      h[i] = v * size * static_cast<float>(b.depth) / 100.0f * (b.up ? 1.0f : -1.0f);
     }
-    std::vector<float> tex;
-    if (b.texture_enabled && b.texture.pattern && b.texture_depth != 0) {
-      tex.assign(n, 0.0f);
-      add_bevel_texture(tex, alpha, dout, r, b, pixels.bounds(), pool);
-    }
-    auto sample = [&](const std::vector<float> &v, int x, int y) {
-      x = std::clamp(x, 0, r.w - 1);
-      y = std::clamp(y, 0, r.h - 1);
-      return v[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)];
-    };
-    std::vector<float> dir_x;
-    std::vector<float> dir_y;
-    const double dir_sigma = bevel_direction_sigma(b);
-    if (dir_sigma > 0.0) {
-      dir_x.resize(n);
-      dir_y.resize(n);
-      pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
-        const int y = static_cast<int>(row);
-        for (int x = 0; x < r.w; ++x) {
-          const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
-          dir_x[i] = (sample(h, x + 1, y) - sample(h, x - 1, y)) * 0.5f;
-          dir_y[i] = (sample(h, x, y + 1) - sample(h, x, y - 1)) * 0.5f;
-        }
-      });
-      gaussian_like_blur(dir_x, r.w, r.h, dir_sigma, pool);
-      gaussian_like_blur(dir_y, r.w, r.h, dir_sigma, pool);
-    }
-    const double th = b.angle * kPi / 180.0;
-    const double ph = b.altitude * kPi / 180.0;
-    const float lx = static_cast<float>(std::cos(ph) * std::cos(th));
-    const float ly = static_cast<float>(-std::cos(ph) * std::sin(th));
-    const float lz = static_cast<float>(std::sin(ph));
-    std::vector<float> hi(n, 0.0f);
-    std::vector<float> lo(n, 0.0f);
-    auto at = [&](int x, int y) { return sample(h, x, y); };
+  });
+  const double sigma = bevel_sigma(b);
+  if (sigma >= 0.5) {
+    gaussian_like_blur(h, r.w, r.h, sigma, pool);
+  }
+  return h;
+}
+
+void bevel_directions(const Planes &p, const BevelEmboss &b, const std::vector<float> &h, std::vector<float> &dir_x,
+                      std::vector<float> &dir_y) {
+  const IRect &r = p.r;
+  const std::size_t n = p.n;
+  ThreadPool &pool = p.pool;
+  const double dir_sigma = bevel_direction_sigma(b);
+  if (dir_sigma > 0.0) {
+    dir_x.resize(n);
+    dir_y.resize(n);
     pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
       const int y = static_cast<int>(row);
       for (int x = 0; x < r.w; ++x) {
         const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
-        const float region = b.style == BevelStyle::Inner   ? alpha[i]
-                             : b.style == BevelStyle::Outer ? 1.0f - alpha[i]
-                                                            : 1.0f;
-        if (region <= 0.0f) {
-          continue;
-        }
-        float gx = (at(x + 1, y) - at(x - 1, y)) * 0.5f;
-        float gy = (at(x, y + 1) - at(x, y - 1)) * 0.5f;
-        if (!dir_x.empty()) {
-          const float m = std::sqrt(gx * gx + gy * gy);
-          const float l = std::sqrt(dir_x[i] * dir_x[i] + dir_y[i] * dir_y[i]);
-          if (l > 1e-6f) {
-            gx = dir_x[i] / l * m;
-            gy = dir_y[i] / l * m;
-          }
-        }
-        if (!tex.empty()) {
-          gx += (sample(tex, x + 1, y) - sample(tex, x - 1, y)) * 0.5f;
-          gy += (sample(tex, x, y + 1) - sample(tex, x, y - 1)) * 0.5f;
-        }
-        const float len = std::sqrt(gx * gx + gy * gy + 1.0f);
-        const float shade = (-gx * lx - gy * ly + lz) / len;
-        float light = shade > lz ? std::clamp((shade - lz) / std::max(1.0f - lz, 1e-3f), 0.0f, 1.0f)
-                                 : -std::clamp((lz - shade) / std::max(lz, 1e-3f), 0.0f, 1.0f);
-        if (!gloss.identity) {
-          light = gloss((light + 1.0f) * 0.5f) * 2.0f - 1.0f;
-        }
-        if (light > 0.0f) {
-          hi[i] = light * region;
-        } else {
-          lo[i] = -light * region;
-        }
+        dir_x[i] = (sample_plane(r, h, x + 1, y) - sample_plane(r, h, x - 1, y)) * 0.5f;
+        dir_y[i] = (sample_plane(r, h, x, y + 1) - sample_plane(r, h, x, y - 1)) * 0.5f;
       }
     });
-    fx->bevel_highlight = coverage_raster(hi, r, width, height, b.highlight_color, pool);
-    fx->bevel_shadow = coverage_raster(lo, r, width, height, b.shadow_color, pool);
-    fx->has_bevel = true;
+    gaussian_like_blur(dir_x, r.w, r.h, dir_sigma, pool);
+    gaussian_like_blur(dir_y, r.w, r.h, dir_sigma, pool);
+  }
+}
+
+void bevel_shade(const Planes &p, const BevelEmboss &b, const std::vector<float> &h, const std::vector<float> &tex,
+                 const std::vector<float> &dir_x, const std::vector<float> &dir_y, std::vector<float> &hi,
+                 std::vector<float> &lo) {
+  const IRect &r = p.r;
+  ThreadPool &pool = p.pool;
+  const std::vector<float> &alpha = p.alpha;
+  const ContourTable gloss = contour_table(b.gloss, b.gloss_anti_aliased);
+  const double th = b.angle * kPi / 180.0;
+  const double ph = b.altitude * kPi / 180.0;
+  const float lx = static_cast<float>(std::cos(ph) * std::cos(th));
+  const float ly = static_cast<float>(-std::cos(ph) * std::sin(th));
+  const float lz = static_cast<float>(std::sin(ph));
+  auto at = [&](int x, int y) { return sample_plane(r, h, x, y); };
+  pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
+    const int y = static_cast<int>(row);
+    for (int x = 0; x < r.w; ++x) {
+      const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
+      const float region = b.style == BevelStyle::Inner   ? alpha[i]
+                           : b.style == BevelStyle::Outer ? 1.0f - alpha[i]
+                                                          : 1.0f;
+      if (region <= 0.0f) {
+        continue;
+      }
+      float gx = (at(x + 1, y) - at(x - 1, y)) * 0.5f;
+      float gy = (at(x, y + 1) - at(x, y - 1)) * 0.5f;
+      if (!dir_x.empty()) {
+        const float m = std::sqrt(gx * gx + gy * gy);
+        const float l = std::sqrt(dir_x[i] * dir_x[i] + dir_y[i] * dir_y[i]);
+        if (l > 1e-6f) {
+          gx = dir_x[i] / l * m;
+          gy = dir_y[i] / l * m;
+        }
+      }
+      if (!tex.empty()) {
+        gx += (sample_plane(r, tex, x + 1, y) - sample_plane(r, tex, x - 1, y)) * 0.5f;
+        gy += (sample_plane(r, tex, x, y + 1) - sample_plane(r, tex, x, y - 1)) * 0.5f;
+      }
+      const float len = std::sqrt(gx * gx + gy * gy + 1.0f);
+      const float shade = (-gx * lx - gy * ly + lz) / len;
+      float light = shade > lz ? std::clamp((shade - lz) / std::max(1.0f - lz, 1e-3f), 0.0f, 1.0f)
+                               : -std::clamp((lz - shade) / std::max(lz, 1e-3f), 0.0f, 1.0f);
+      if (!gloss.identity) {
+        light = gloss((light + 1.0f) * 0.5f) * 2.0f - 1.0f;
+      }
+      if (light > 0.0f) {
+        hi[i] = light * region;
+      } else {
+        lo[i] = -light * region;
+      }
+    }
+  });
+}
+
+void render_bevel(Planes &p, const LayerStyle &style, LayerEffects *fx) {
+  const Raster &pixels = p.pixels;
+  const IRect &r = p.r;
+  const int width = p.width;
+  const int height = p.height;
+  const std::size_t n = p.n;
+  ThreadPool &pool = p.pool;
+  const std::vector<float> &alpha = p.alpha;
+  const BevelEmboss &b = style.bevel;
+  const std::vector<float> h = bevel_height(p, b);
+  std::vector<float> tex;
+  if (b.texture_enabled && b.texture.pattern && b.texture_depth != 0) {
+    tex.assign(n, 0.0f);
+    add_bevel_texture(tex, alpha, p.dist_out(), r, b, pixels.bounds(), pool);
+  }
+  std::vector<float> dir_x;
+  std::vector<float> dir_y;
+  bevel_directions(p, b, h, dir_x, dir_y);
+  std::vector<float> hi(n, 0.0f);
+  std::vector<float> lo(n, 0.0f);
+  bevel_shade(p, b, h, tex, dir_x, dir_y, hi, lo);
+  fx->bevel_highlight = coverage_raster(hi, r, width, height, b.highlight_color, pool);
+  fx->bevel_shadow = coverage_raster(lo, r, width, height, b.shadow_color, pool);
+  fx->has_bevel = true;
+}
+
+}
+
+void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle &style, const IRect &r, unsigned want,
+                   LayerEffects &effects, ThreadPool &pool) {
+  LayerEffects *const fx = &effects;
+  Planes p(pixels, r, pool);
+  p.alpha = plane_alpha(pixels, mask, r, p.n, pool);
+  p.cast = p.alpha;
+  if (style.stroke.enabled && (want & (kStroke | kShadow | kGlow))) {
+    render_stroke(p, style, want, fx);
+  }
+  if (style.shadow.enabled && (want & kShadow)) {
+    render_shadow(p, style, fx);
+  }
+  if (style.glow.enabled && (want & kGlow)) {
+    render_glow(p, style, fx);
+  }
+  if (style.inner.enabled && (want & kInner)) {
+    render_inner(p, style, fx);
+  }
+  if (style.satin.enabled && (want & kSatin)) {
+    render_satin(p, style, fx);
+  }
+  if (style.inner_glow.enabled && (want & kInnerGlow)) {
+    render_inner_glow(p, style, fx);
+  }
+  if (style.bevel.enabled && (want & kBevel)) {
+    render_bevel(p, style, fx);
   }
 }
 
