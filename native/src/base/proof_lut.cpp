@@ -1,5 +1,7 @@
 #include "editor/base/proof_lut.hpp"
 
+#include "editor/base/c_handle.hpp"
+
 #include <lcms2.h>
 
 #include <algorithm>
@@ -17,41 +19,51 @@ namespace {
 
 constexpr cmsUInt16Number kAlarm[3] = {0x0101, 0xFEFE, 0x0303};
 
+using LcmsContext = CHandle<_cmsContext_struct, &cmsDeleteContext>;
+using LcmsProfile = CHandle<void, &cmsCloseProfile>;
+using LcmsTransform = CHandle<void, &cmsDeleteTransform>;
+using LcmsMlu = CHandle<cmsMLU, &cmsMLUfree>;
+using LcmsPipeline = CHandle<cmsPipeline, &cmsPipelineFree>;
+using LcmsStage = CHandle<cmsStage, &cmsStageFree>;
+
 struct Lcms {
-  cmsContext ctx = nullptr;
-  std::vector<cmsHPROFILE> profiles;
-  std::vector<cmsHTRANSFORM> transforms;
+  LcmsContext ctx;
+  std::vector<LcmsProfile> profiles;
+  std::vector<LcmsTransform> transforms;
 
   Lcms() : ctx(cmsCreateContext(nullptr, nullptr)) {
     cmsUInt16Number codes[cmsMAXCHANNELS] = {};
     std::copy(std::begin(kAlarm), std::end(kAlarm), codes);
-    cmsSetAlarmCodesTHR(ctx, codes);
-  }
-  Lcms(const Lcms &) = delete;
-  Lcms &operator=(const Lcms &) = delete;
-  ~Lcms() {
-    for (cmsHTRANSFORM t : transforms) {
-      cmsDeleteTransform(t);
-    }
-    for (cmsHPROFILE p : profiles) {
-      cmsCloseProfile(p);
-    }
-    cmsDeleteContext(ctx);
+    cmsSetAlarmCodesTHR(ctx.get(), codes);
   }
   cmsHPROFILE open(const std::vector<std::uint8_t> &icc) {
-    cmsHPROFILE p = cmsOpenProfileFromMemTHR(ctx, icc.data(), static_cast<cmsUInt32Number>(icc.size()));
-    if (p) {
-      profiles.push_back(p);
+    LcmsProfile p(cmsOpenProfileFromMemTHR(ctx.get(), icc.data(), static_cast<cmsUInt32Number>(icc.size())));
+    if (!p) {
+      return nullptr;
     }
-    return p;
+    profiles.push_back(std::move(p));
+    return profiles.back().get();
   }
   cmsHTRANSFORM keep(cmsHTRANSFORM t) {
-    if (t) {
-      transforms.push_back(t);
+    LcmsTransform owned(t);
+    if (!owned) {
+      return nullptr;
     }
-    return t;
+    transforms.push_back(std::move(owned));
+    return transforms.back().get();
   }
 };
+
+bool insert_clut(cmsPipeline *pipe, LcmsStage stage, cmsSAMPLER16 sampler) {
+  if (!stage || !cmsStageSampleCLut16bit(stage.get(), sampler, nullptr, 0)) {
+    return false;
+  }
+  if (!cmsPipelineInsertStage(pipe, cmsAT_END, stage.get())) {
+    return false;
+  }
+  stage.release();
+  return true;
+}
 
 struct Chain {
   cmsHTRANSFORM plain = nullptr;
@@ -86,11 +98,12 @@ bool make_chain(Lcms &lcms, const std::vector<std::uint8_t> &source_icc, const s
   cmsUInt32Number intents[4] = {intent, intent, INTENT_RELATIVE_COLORIMETRIC, proof_intent};
   cmsFloat64Number adaptation[4] = {1, 1, 1, 1};
   const cmsUInt32Number flags = cmsFLAGS_NOCACHE | cmsFLAGS_NOOPTIMIZE;
-  chain.plain = lcms.keep(cmsCreateExtendedTransform(lcms.ctx, 4, chain_profiles, chain_bpc, intents, adaptation,
-                                                     nullptr, 0, TYPE_RGB_16, TYPE_RGB_16, flags));
+  cmsContext ctx = lcms.ctx.get();
+  chain.plain = lcms.keep(cmsCreateExtendedTransform(ctx, 4, chain_profiles, chain_bpc, intents, adaptation, nullptr, 0,
+                                                     TYPE_RGB_16, TYPE_RGB_16, flags));
   if (with_gamut) {
-    chain.gamut = lcms.keep(cmsCreateExtendedTransform(lcms.ctx, 4, chain_profiles, chain_bpc, intents, adaptation,
-                                                       proof, 1, TYPE_RGB_16, TYPE_RGB_16, flags | cmsFLAGS_GAMUTCHECK));
+    chain.gamut = lcms.keep(cmsCreateExtendedTransform(ctx, 4, chain_profiles, chain_bpc, intents, adaptation, proof, 1,
+                                                       TYPE_RGB_16, TYPE_RGB_16, flags | cmsFLAGS_GAMUTCHECK));
   }
   if (!chain.plain || (with_gamut && !chain.gamut)) {
     reason = "lcms2 could not build the proof transform for this profile and intent";
@@ -203,50 +216,39 @@ cmsInt32Number inverse_sampler(const cmsUInt16Number in[], cmsUInt16Number out[]
 }
 
 std::vector<std::uint8_t> make_synthetic_cmyk() {
-  cmsContext ctx = cmsCreateContext(nullptr, nullptr);
-  cmsHPROFILE h = cmsCreateProfilePlaceholder(ctx);
+  const LcmsContext ctx(cmsCreateContext(nullptr, nullptr));
+  const LcmsProfile h(cmsCreateProfilePlaceholder(ctx.get()));
+  const LcmsMlu desc(cmsMLUalloc(ctx.get(), 1));
+  const LcmsMlu copyright(cmsMLUalloc(ctx.get(), 1));
+  const LcmsPipeline a2b(cmsPipelineAlloc(ctx.get(), 4, 3));
+  const LcmsPipeline b2a(cmsPipelineAlloc(ctx.get(), 3, 4));
   std::vector<std::uint8_t> bytes;
-  if (!h) {
-    cmsDeleteContext(ctx);
+  if (!h || !desc || !copyright || !a2b || !b2a ||
+      !insert_clut(a2b.get(), LcmsStage(cmsStageAllocCLut16bit(ctx.get(), 11, 4, 3, nullptr)), forward_sampler) ||
+      !insert_clut(b2a.get(), LcmsStage(cmsStageAllocCLut16bit(ctx.get(), 33, 3, 4, nullptr)), inverse_sampler)) {
     return bytes;
   }
-  cmsSetProfileVersion(h, 2.1);
-  cmsSetDeviceClass(h, cmsSigOutputClass);
-  cmsSetColorSpace(h, cmsSigCmykData);
-  cmsSetPCS(h, cmsSigLabData);
-  cmsMLU *desc = cmsMLUalloc(ctx, 1);
-  cmsMLUsetASCII(desc, "en", "US", "Dopame Synthetic CMYK");
-  cmsWriteTag(h, cmsSigProfileDescriptionTag, desc);
-  cmsMLU *copyright = cmsMLUalloc(ctx, 1);
-  cmsMLUsetASCII(copyright, "en", "US", "No copyright, use freely");
-  cmsWriteTag(h, cmsSigCopyrightTag, copyright);
+  cmsSetProfileVersion(h.get(), 2.1);
+  cmsSetDeviceClass(h.get(), cmsSigOutputClass);
+  cmsSetColorSpace(h.get(), cmsSigCmykData);
+  cmsSetPCS(h.get(), cmsSigLabData);
+  cmsMLUsetASCII(desc.get(), "en", "US", "Dopame Synthetic CMYK");
+  cmsWriteTag(h.get(), cmsSigProfileDescriptionTag, desc.get());
+  cmsMLUsetASCII(copyright.get(), "en", "US", "No copyright, use freely");
+  cmsWriteTag(h.get(), cmsSigCopyrightTag, copyright.get());
   double paper[3];
   mul3(kToXyz, kPaper, paper);
   cmsCIEXYZ white{paper[0], paper[1], paper[2]};
-  cmsWriteTag(h, cmsSigMediaWhitePointTag, &white);
-  cmsPipeline *a2b = cmsPipelineAlloc(ctx, 4, 3);
-  cmsStage *forward = cmsStageAllocCLut16bit(ctx, 11, 4, 3, nullptr);
-  cmsStageSampleCLut16bit(forward, forward_sampler, nullptr, 0);
-  cmsPipelineInsertStage(a2b, cmsAT_END, forward);
-  cmsWriteTag(h, cmsSigAToB0Tag, a2b);
-  cmsPipeline *b2a = cmsPipelineAlloc(ctx, 3, 4);
-  cmsStage *inverse = cmsStageAllocCLut16bit(ctx, 33, 3, 4, nullptr);
-  cmsStageSampleCLut16bit(inverse, inverse_sampler, nullptr, 0);
-  cmsPipelineInsertStage(b2a, cmsAT_END, inverse);
-  cmsWriteTag(h, cmsSigBToA0Tag, b2a);
+  cmsWriteTag(h.get(), cmsSigMediaWhitePointTag, &white);
+  cmsWriteTag(h.get(), cmsSigAToB0Tag, a2b.get());
+  cmsWriteTag(h.get(), cmsSigBToA0Tag, b2a.get());
   cmsUInt32Number size = 0;
-  if (cmsSaveProfileToMem(h, nullptr, &size) && size > 0) {
+  if (cmsSaveProfileToMem(h.get(), nullptr, &size) && size > 0) {
     bytes.resize(size);
-    if (!cmsSaveProfileToMem(h, bytes.data(), &size)) {
+    if (!cmsSaveProfileToMem(h.get(), bytes.data(), &size)) {
       bytes.clear();
     }
   }
-  cmsPipelineFree(a2b);
-  cmsPipelineFree(b2a);
-  cmsMLUfree(desc);
-  cmsMLUfree(copyright);
-  cmsCloseProfile(h);
-  cmsDeleteContext(ctx);
   return bytes;
 }
 
@@ -379,18 +381,13 @@ bool icc_is_cmyk_output(const std::uint8_t *data, std::size_t size) {
 }
 
 std::string icc_description(const std::vector<std::uint8_t> &icc) {
-  cmsContext ctx = cmsCreateContext(nullptr, nullptr);
-  cmsHPROFILE h = cmsOpenProfileFromMemTHR(ctx, icc.data(), static_cast<cmsUInt32Number>(icc.size()));
-  std::string name;
-  if (h) {
-    char buf[256] = {};
-    if (cmsGetProfileInfoASCII(h, cmsInfoDescription, "en", "US", buf, sizeof buf) > 0) {
-      name = buf;
-    }
-    cmsCloseProfile(h);
+  const LcmsContext ctx(cmsCreateContext(nullptr, nullptr));
+  const LcmsProfile h(cmsOpenProfileFromMemTHR(ctx.get(), icc.data(), static_cast<cmsUInt32Number>(icc.size())));
+  char buf[256] = {};
+  if (!h || cmsGetProfileInfoASCII(h.get(), cmsInfoDescription, "en", "US", buf, sizeof buf) == 0) {
+    return {};
   }
-  cmsDeleteContext(ctx);
-  return name;
+  return buf;
 }
 
 const std::vector<std::uint8_t> &synthetic_cmyk_profile() {
