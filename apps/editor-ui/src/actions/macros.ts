@@ -1,5 +1,6 @@
 import { applyAdjust, autoAdjust } from './adjust.ts'
-import { applyAdjustmentEdit, applyLayerStyle, deleteLayer, duplicateLayer, flattenImage, mergeDown, mergeVisible, newAdjustmentLayer, newLayer, stampSelected, stampVisible } from './layers.ts'
+import { applyAdjustmentEdit, applyLayerStyle, deleteLayer, duplicateLayer, flattenImage, mergeDown, mergeVisible, newAdjustmentLayer } from './layers.ts'
+import { newLayer, stampSelected, stampVisible } from './layers.ts'
 import { applyFilter } from './filters.ts'
 import { assignProfile, convertProfile } from './profiles.ts'
 import { cropToSelection, resizeCanvas, resizeImage, rotateImage, trimImage } from './image.ts'

@@ -12,7 +12,7 @@ const MAX_LINES = 600
 
 const LONG_FILES: Readonly<Record<string, number>> = {
   'apps/editor-ui/src/render/gpu/engine.ts': 2154,
-  'apps/editor-ui/src/ui/options/optionsBar.tsx': 984,
+  'apps/editor-ui/src/ui/options/optionsBar.tsx': 983,
   'apps/editor-ui/src/session/session.ts': 1141,
   'apps/editor-ui/src/render/cpu/display.ts': 1008,
   'apps/editor-ui/src/ui/widgets/adjustControls.tsx': 994,

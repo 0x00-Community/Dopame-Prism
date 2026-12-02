@@ -14,7 +14,21 @@ import { cancelTiltShift, commitTiltShift } from './tiltShift.ts'
 import { cancelTransform, commitTransform } from './transform.ts'
 import { cancelWarp, commitWarp } from './warp.ts'
 
-export type ModalId = 'transform' | 'warp' | 'puppet' | 'perspWarp' | 'caFill' | 'remove' | 'iris' | 'tiltShift' | 'fieldBlur' | 'crop' | 'perspCrop' | 'textEdit' | 'draft' | 'pen'
+export type ModalId =
+  | 'transform'
+  | 'warp'
+  | 'puppet'
+  | 'perspWarp'
+  | 'caFill'
+  | 'remove'
+  | 'iris'
+  | 'tiltShift'
+  | 'fieldBlur'
+  | 'crop'
+  | 'perspCrop'
+  | 'textEdit'
+  | 'draft'
+  | 'pen'
 
 export interface ModalEdit {
   readonly id: ModalId
@@ -42,7 +56,22 @@ const MODAL_EDITS: { readonly [K in ModalId]: ModalEdit } = {
   pen: { id: 'pen', active: (s) => s.penSubpath !== null, commit: penFinish, cancel: penFinish, keys: false },
 }
 
-const MODAL_ORDER: readonly ModalId[] = ['perspCrop', 'crop', 'fieldBlur', 'remove', 'caFill', 'perspWarp', 'puppet', 'iris', 'tiltShift', 'warp', 'transform', 'textEdit', 'draft', 'pen']
+const MODAL_ORDER: readonly ModalId[] = [
+  'perspCrop',
+  'crop',
+  'fieldBlur',
+  'remove',
+  'caFill',
+  'perspWarp',
+  'puppet',
+  'iris',
+  'tiltShift',
+  'warp',
+  'transform',
+  'textEdit',
+  'draft',
+  'pen',
+]
 
 export function activeModal(s: AppState = store.state, accept: (m: ModalEdit) => boolean = () => true): ModalEdit | null {
   for (const id of MODAL_ORDER) {

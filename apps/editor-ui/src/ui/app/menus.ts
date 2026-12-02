@@ -29,7 +29,7 @@ export type MenuEntry = MenuItem | 'separator'
 
 export const PANEL_MENUS = 'Panel Menus'
 
-const SNAP_ITEMS: ReadonlyArray<readonly [keyof SnapTargets, string]> = [['guides', 'Guides'], ['grid', 'Grid'], ['layers', 'Layers'], ['bounds', 'Document Bounds']]
+const SNAP_ITEMS: readonly [keyof SnapTargets, string][] = [['guides', 'Guides'], ['grid', 'Grid'], ['layers', 'Layers'], ['bounds', 'Document Bounds']]
 
 export interface Command {
   readonly path: string
