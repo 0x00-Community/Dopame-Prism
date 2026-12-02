@@ -330,6 +330,53 @@ Raster glow_gradient_raster(const std::vector<float> &cov, const std::vector<flo
   return out;
 }
 
+void add_bevel_texture(std::vector<float> &h, const std::vector<float> &alpha, const std::vector<float> &dout,
+                       const IRect &r, const BevelEmboss &b, const IRect &bounds, ThreadPool &pool) {
+  const Raster &pat = *b.texture.pattern;
+  const int pw = pat.width();
+  const int ph = pat.height();
+  std::vector<std::uint8_t> rgba(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph) * 4);
+  read_pixels(pat, IRect{0, 0, pw, ph}, rgba.data(), static_cast<std::size_t>(pw) * 4, pool);
+  std::vector<float> lum(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph));
+  for (std::size_t i = 0; i < lum.size(); ++i) {
+    const std::uint8_t *q = rgba.data() + i * 4;
+    lum[i] = (0.299f * q[0] + 0.587f * q[1] + 0.114f * q[2]) / 255.0f * unorm8(q[3]);
+  }
+  const double ox = b.texture_link ? bounds.x : 0.0;
+  const double oy = b.texture_link ? bounds.y : 0.0;
+  const double k = 100.0 / static_cast<double>(std::max(b.texture.scale, 1));
+  const float amp = static_cast<float>(b.texture_depth) / 100.0f * (b.texture_invert ? -1.0f : 1.0f) * (b.up ? 1.0f : -1.0f);
+  const float size = static_cast<float>(std::max(b.size, 1));
+  auto at = [&](int x, int y) {
+    x %= pw;
+    y %= ph;
+    x += x < 0 ? pw : 0;
+    y += y < 0 ? ph : 0;
+    return lum[static_cast<std::size_t>(y) * static_cast<std::size_t>(pw) + static_cast<std::size_t>(x)];
+  };
+  pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
+    const int y = static_cast<int>(row);
+    for (int x = 0; x < r.w; ++x) {
+      const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
+      const float weight = b.style == BevelStyle::Outer
+                               ? (1.0f - alpha[i]) * std::clamp(size - dout[i] + 1.0f, 0.0f, 1.0f)
+                               : alpha[i];
+      if (weight <= 0.0f) {
+        continue;
+      }
+      const double u = (r.x + x + 0.5 - ox) * k - 0.5;
+      const double v = (r.y + y + 0.5 - oy) * k - 0.5;
+      const int u0 = static_cast<int>(std::floor(u));
+      const int v0 = static_cast<int>(std::floor(v));
+      const float fu = static_cast<float>(u - u0);
+      const float fv = static_cast<float>(v - v0);
+      const float top = at(u0, v0) + (at(u0 + 1, v0) - at(u0, v0)) * fu;
+      const float bottom = at(u0, v0 + 1) + (at(u0 + 1, v0 + 1) - at(u0, v0 + 1)) * fu;
+      h[i] += amp * (top + (bottom - top) * fv) * weight;
+    }
+  });
+}
+
 }
 
 namespace effects_detail {
@@ -951,6 +998,9 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     const double sigma = bevel_sigma(b);
     if (sigma >= 0.5) {
       gaussian_like_blur(h, r.w, r.h, sigma, pool);
+    }
+    if (b.texture_enabled && b.texture.pattern && b.texture_depth != 0) {
+      add_bevel_texture(h, alpha, dout, r, b, pixels.bounds(), pool);
     }
     const double th = b.angle * kPi / 180.0;
     const double ph = b.altitude * kPi / 180.0;

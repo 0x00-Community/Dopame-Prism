@@ -1271,6 +1271,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
         if (layer.style->stroke.enabled && layer.style->stroke.fill == StrokeFill::Pattern) {
           report.degraded("pattern stroke of " + quoted(layer.name) + " saved as a colour stroke");
         }
+        if (layer.style->bevel.enabled && layer.style->bevel.texture_enabled) {
+          report.degraded("bevel texture of " + quoted(layer.name) + " not saved");
+        }
       }
       ++styled_layers;
     }

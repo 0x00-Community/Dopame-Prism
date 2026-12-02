@@ -146,34 +146,6 @@ struct Satin {
   bool anti_aliased = true;
 };
 
-enum class BevelStyle : std::uint8_t { Inner, Outer, Emboss, Pillow };
-enum class BevelTechnique : std::uint8_t { Smooth, ChiselHard, ChiselSoft };
-
-struct BevelEmboss {
-  bool enabled = false;
-  bool global = true;
-  BevelStyle style = BevelStyle::Inner;
-  BevelTechnique technique = BevelTechnique::Smooth;
-  int depth = 100;
-  bool up = true;
-  int size = 5;
-  int soften = 0;
-  double angle = 120.0;
-  double altitude = 30.0;
-  std::array<std::uint8_t, 3> highlight_color{255, 255, 255};
-  BlendMode highlight_mode = BlendMode::Screen;
-  double highlight_opacity = 0.75;
-  std::array<std::uint8_t, 3> shadow_color{0, 0, 0};
-  BlendMode shadow_mode = BlendMode::Multiply;
-  double shadow_opacity = 0.75;
-  Contour gloss;
-  bool gloss_anti_aliased = false;
-  bool contour_enabled = false;
-  Contour contour;
-  bool contour_anti_aliased = false;
-};
-
-double bevel_sigma(const BevelEmboss &b);
 
 struct GradientLine {
   GradientStyle style = GradientStyle::Linear;
@@ -206,6 +178,40 @@ struct PatternOverlay {
   BlendMode mode = BlendMode::Normal;
   std::shared_ptr<const Raster> pattern;
 };
+
+enum class BevelStyle : std::uint8_t { Inner, Outer, Emboss, Pillow };
+enum class BevelTechnique : std::uint8_t { Smooth, ChiselHard, ChiselSoft };
+
+struct BevelEmboss {
+  bool enabled = false;
+  bool global = true;
+  BevelStyle style = BevelStyle::Inner;
+  BevelTechnique technique = BevelTechnique::Smooth;
+  int depth = 100;
+  bool up = true;
+  int size = 5;
+  int soften = 0;
+  double angle = 120.0;
+  double altitude = 30.0;
+  std::array<std::uint8_t, 3> highlight_color{255, 255, 255};
+  BlendMode highlight_mode = BlendMode::Screen;
+  double highlight_opacity = 0.75;
+  std::array<std::uint8_t, 3> shadow_color{0, 0, 0};
+  BlendMode shadow_mode = BlendMode::Multiply;
+  double shadow_opacity = 0.75;
+  Contour gloss;
+  bool gloss_anti_aliased = false;
+  bool contour_enabled = false;
+  Contour contour;
+  bool contour_anti_aliased = false;
+  bool texture_enabled = false;
+  PatternOverlay texture;
+  int texture_depth = 100;
+  bool texture_invert = false;
+  bool texture_link = true;
+};
+
+double bevel_sigma(const BevelEmboss &b);
 
 enum class StrokePosition : std::uint8_t { Outside, Inside, Center };
 enum class StrokeFill : std::uint8_t { Color, Gradient, Pattern };

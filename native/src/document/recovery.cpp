@@ -245,7 +245,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
             kept[key] = std::move(it->second);
           }
         }
-        for (const std::string &key : {style_pattern_key(id), stroke_pattern_key(id)}) {
+        for (const std::string &key : {style_pattern_key(id), stroke_pattern_key(id), bevel_texture_key(id)}) {
           if (auto it = r.layers.find(key); it != r.layers.end() && node.contains("style")) {
             kept[key] = std::move(it->second);
           }
@@ -521,6 +521,12 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
         auto pattern = std::make_shared<Raster>(sp.w, sp.h);
         load_tiles(stroke_pattern_key(layer.id), *pattern);
         sp.pattern = std::move(pattern);
+      }
+      PatternOverlay &bt = layer.style->bevel.texture;
+      if (bt.w > 0 && bt.h > 0 && r.layers.count(bevel_texture_key(layer.id))) {
+        auto pattern = std::make_shared<Raster>(bt.w, bt.h);
+        load_tiles(bevel_texture_key(layer.id), *pattern);
+        bt.pattern = std::move(pattern);
       }
       layer.style_version = 1;
     }

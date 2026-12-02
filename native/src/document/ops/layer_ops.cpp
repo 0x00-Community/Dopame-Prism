@@ -227,6 +227,11 @@ void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {
   const Json *spat = stroke && has_field(*stroke, "pattern") ? &(*stroke)["pattern"] : nullptr;
   attach(style.stroke.pattern, spat, layer.style ? &layer.style->stroke.pattern : nullptr,
          style.stroke.enabled && style.stroke.fill == StrokeFill::Pattern, "stroke.pattern");
+  const Json *bevel =
+      spec.is_object() && has_field(spec, "bevel_emboss") && spec["bevel_emboss"].is_object() ? &spec["bevel_emboss"] : nullptr;
+  const Json *btex = bevel && has_field(*bevel, "texture") ? &(*bevel)["texture"] : nullptr;
+  attach(style.bevel.texture, btex, layer.style ? &layer.style->bevel.texture : nullptr,
+         style.bevel.enabled && style.bevel.texture_enabled, "bevel_emboss.texture");
   layer.style = std::move(style);
   ++layer.style_version;
 }

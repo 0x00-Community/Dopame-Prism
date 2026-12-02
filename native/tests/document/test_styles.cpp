@@ -1740,3 +1740,119 @@ TEST(styles_bevel_techniques) {
   CHECK(spread(soft, 1, 19) > spread(hard, 1, 19) + 8);
   CHECK(spread(soft, 1, 19) < spread(smooth, 1, 19));
 }
+
+TEST(styles_bevel_texture) {
+  ThreadPool pool(4);
+  auto square = [&](int x0) {
+    Raster r(120, 120);
+    std::vector<std::uint8_t> px(80 * 80 * 4, 0);
+    for (std::size_t i = 0; i < px.size(); i += 4) {
+      px[i] = px[i + 1] = px[i + 2] = 120;
+      px[i + 3] = 255;
+    }
+    write_pixels(r, x0, 20, px.data(), 80, 80, 80 * 4, pool);
+    return r;
+  };
+  auto checker = std::make_shared<Raster>(4, 4);
+  {
+    std::vector<std::uint8_t> px(4 * 4 * 4, 255);
+    for (int y = 0; y < 4; ++y) {
+      for (int x = 0; x < 4; ++x) {
+        const std::uint8_t v = ((x / 2) + (y / 2)) % 2 ? 255 : 0;
+        std::uint8_t *p = px.data() + static_cast<std::size_t>(y * 4 + x) * 4;
+        p[0] = p[1] = p[2] = v;
+      }
+    }
+    write_pixels(*checker, 0, 0, px.data(), 4, 4, 16, pool);
+  }
+  unsigned source = 100;
+  auto render = [&](const Raster &pixels, bool on, int scale, bool invert, bool link) {
+    LayerStyle s;
+    s.bevel.enabled = true;
+    s.bevel.size = 6;
+    s.bevel.texture_enabled = on;
+    s.bevel.texture.pattern_id = "checker";
+    s.bevel.texture.w = s.bevel.texture.h = 4;
+    s.bevel.texture.pattern = checker;
+    s.bevel.texture.scale = scale;
+    s.bevel.texture_depth = 300;
+    s.bevel.texture_invert = invert;
+    s.bevel.texture_link = link;
+    const auto fx = render_effects(pixels, nullptr, s, effects_source(pixels, nullptr, source++), pool);
+    return std::make_pair(raster_bytes(fx->bevel_highlight, pool), raster_bytes(fx->bevel_shadow, pool));
+  };
+  auto a = [](const Bytes &b, int x, int y) { return static_cast<int>(b[(static_cast<std::size_t>(y) * 120 + x) * 4 + 3]); };
+  const Raster base = square(20);
+  const auto [hi0, lo0] = render(base, false, 100, false, true);
+  const auto [hi, lo] = render(base, true, 100, false, true);
+  int max_hi0 = 0, max_hi = 0, max_lo = 0, periodic = 0, compared = 0, best_x = 0, best_y = 0;
+  for (int y = 40; y < 80; ++y) {
+    for (int x = 40; x < 80; ++x) {
+      max_hi0 = std::max({max_hi0, a(hi0, x, y), a(lo0, x, y)});
+      if (a(hi, x, y) > max_hi) {
+        max_hi = a(hi, x, y);
+        best_x = x;
+        best_y = y;
+      }
+      max_lo = std::max(max_lo, a(lo, x, y));
+      ++compared;
+      periodic += a(hi, x, y) == a(hi, x + 4, y) && a(lo, x, y) == a(lo, x, y + 4) ? 1 : 0;
+    }
+  }
+  CHECK(max_hi0 <= 8);
+  CHECK(max_hi > 40);
+  CHECK(max_lo > 40);
+  CHECK_EQ(periodic, compared);
+  const auto [hi2, lo2] = render(base, true, 200, false, true);
+  int period8 = 0, period4 = 0;
+  for (int y = 40; y < 80; ++y) {
+    for (int x = 40; x < 72; ++x) {
+      period8 += a(hi2, x, y) == a(hi2, x + 8, y) ? 1 : 0;
+      period4 += a(hi2, x, y) == a(hi2, x + 4, y) ? 1 : 0;
+    }
+  }
+  CHECK_EQ(period8, 40 * 32);
+  CHECK(period4 < 40 * 32 / 2);
+  const auto [hiv, lov] = render(base, true, 100, true, true);
+  CHECK(a(lov, best_x, best_y) > 40);
+  CHECK(a(hiv, best_x, best_y) < max_hi / 4);
+  const Raster moved = square(21);
+  const Bytes hil = render(moved, true, 100, false, true).first;
+  const Bytes hif = render(moved, true, 100, false, false).first;
+  const Bytes hib = render(base, true, 100, false, false).first;
+  int follows = 0, fixed = 0, n = 0;
+  for (int y = 40; y < 80; ++y) {
+    for (int x = 40; x < 80; ++x) {
+      ++n;
+      follows += a(hil, x + 1, y) == a(hi, x, y) ? 1 : 0;
+      fixed += a(hif, x, y) == a(hib, x, y) ? 1 : 0;
+    }
+  }
+  CHECK_EQ(follows, n);
+  CHECK_EQ(fixed, n);
+
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d);
+  std::vector<std::uint8_t> bin(4 * 4 * 4);
+  read_pixels(*checker, IRect{0, 0, 4, 4}, bin.data(), 16, pool);
+  const Json tex{{"pattern_id", "checker"}, {"w", 4}, {"h", 4}, {"depth", 300}};
+  CHECK_EQ(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 4}, {"texture", tex}}}})).code(),
+           std::string("INVALID_ARGUMENT"));
+  Json with_pixels = tex;
+  with_pixels["binary_index"] = 0;
+  Call made = env.commit(d.id, d.rev, style_op(sq, {{"bevel_emboss", {{"size", 4}, {"texture", with_pixels}}}}),
+                         Json::object(), bin);
+  REQUIRE(made.ok());
+  d.rev = made.result()["revision"];
+  const Json st = d.nodes()[1]["style"]["bevel_emboss"]["texture"];
+  CHECK(st["enabled"].get<bool>());
+  CHECK_EQ(st["depth"].get<int>(), 300);
+  CHECK(st["link"].get<bool>());
+  const Bytes textured = d.composite();
+  REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 4}, {"texture", tex}}}})).ok());
+  CHECK(max_diff(textured, d.composite()) == 0);
+  REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 4}}}})).ok());
+  CHECK(max_diff(textured, d.composite()) > 10);
+}

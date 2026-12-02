@@ -342,8 +342,10 @@ export function LayerStyleDialog() {
     store.set({ stylePage: p })
     const key = effectOfPage(p)
     if (p === 'bevel_contour') update({ ...style, bevel_emboss: { ...style.bevel_emboss, enabled: true, contour_enabled: true } })
+    else if (p === 'bevel_texture') update({ ...style, bevel_emboss: { ...style.bevel_emboss, enabled: true, texture: { ...texture, enabled: true } } })
     else if (key && !instancePage(p) && !style[key].enabled) update({ ...style, [key]: { ...style[key], enabled: true } })
   }
+  const texture = style.bevel_emboss.texture ?? DEFAULT_STYLE.bevel_emboss.texture!
   const s: LayerStyleSpec = inst ? ({ ...style, [inst.kind]: style[moreKey(inst.kind)]?.[inst.index] ?? DEFAULT_STYLE[inst.kind] } as LayerStyleSpec) : style
   const multi = isMultiKind(page) ? page : null
   const instanceRow = (k: MultiKind, at: number, label: string) => {
@@ -412,6 +414,18 @@ export function LayerStyleDialog() {
                 {on ? '✓' : ''}
               </span>
               <span>Contour</span>
+            </div>,
+            <div key="bevel_texture" className={page === 'bevel_texture' ? 'layer-style-item sub active' : 'layer-style-item sub'} onPointerDown={() => select('bevel_texture')}>
+              <span
+                className={texture.enabled ? 'check-box on' : 'check-box'}
+                role="checkbox"
+                aria-checked={texture.enabled}
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={() => set('bevel_emboss', texture.enabled ? { texture: { ...texture, enabled: false } } : { enabled: true, texture: { ...texture, enabled: true } })}
+              >
+                {texture.enabled ? '✓' : ''}
+              </span>
+              <span>Texture</span>
             </div>,
           ]
         })}
@@ -685,7 +699,19 @@ export function LayerStyleDialog() {
             />
           </>
         ) : null}
-        {page !== 'blending' && page !== 'bevel_contour' ? (
+        {page === 'bevel_texture' ? (
+          <>
+            <span className="muted">Elements</span>
+            <Field label="Pattern:">
+              <PatternPicker selected={texture.pattern_id} onPick={(p) => set('bevel_emboss', { texture: { ...texture, pattern_id: p.id, w: p.w, h: p.h } })} />
+            </Field>
+            <Pixels label="Scale:" value={texture.scale} min={1} max={1000} unit="%" onChange={(scale) => set('bevel_emboss', { texture: { ...texture, scale } })} />
+            <Pixels label="Depth:" value={texture.depth} min={-1000} max={1000} unit="%" onChange={(depth) => set('bevel_emboss', { texture: { ...texture, depth } })} />
+            <Check label="Invert" checked={texture.invert} onChange={(invert) => set('bevel_emboss', { texture: { ...texture, invert } })} />
+            <Check label="Link with Layer" checked={texture.link} onChange={(link) => set('bevel_emboss', { texture: { ...texture, link } })} />
+          </>
+        ) : null}
+        {page !== 'blending' && page !== 'bevel_contour' && page !== 'bevel_texture' ? (
           <div className="dialog-form">
             <button onPointerUp={() => set(page as EffectKey, { ...DEFAULT_STYLE[page as EffectKey], enabled: true })}>Reset to Default</button>
           </div>

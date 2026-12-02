@@ -26,12 +26,16 @@ export function stylePixels(style: LayerStyleSpec, effects = true): StyleWire {
   const overlay = effects && po.enabled ? find(po.pattern_id) : undefined
   const sp = style.stroke.pattern
   const stroke = effects && style.stroke.enabled && style.stroke.fill_type === 'pattern' && sp ? find(sp.pattern_id) : undefined
-  const parts = [overlay, stroke].filter((p): p is Pattern => !!p)
+  const tx = style.bevel_emboss.texture
+  const texture = effects && style.bevel_emboss.enabled && tx?.enabled ? find(tx.pattern_id) : undefined
+  const parts = [overlay, stroke, texture].filter((p): p is Pattern => !!p)
   if (parts.length === 0) return { spec: style }
+  const slot = (p: Pattern | undefined) => parts.indexOf(p!)
   const spec: LayerStyleSpec = {
     ...style,
-    ...(overlay ? { pattern_overlay: { ...po, w: overlay.w, h: overlay.h, binary_index: 0 } } : {}),
-    ...(stroke && sp ? { stroke: { ...style.stroke, pattern: { ...sp, w: stroke.w, h: stroke.h, binary_index: overlay ? 1 : 0 } } } : {}),
+    ...(overlay ? { pattern_overlay: { ...po, w: overlay.w, h: overlay.h, binary_index: slot(overlay) } } : {}),
+    ...(stroke && sp ? { stroke: { ...style.stroke, pattern: { ...sp, w: stroke.w, h: stroke.h, binary_index: slot(stroke) } } } : {}),
+    ...(texture && tx ? { bevel_emboss: { ...style.bevel_emboss, texture: { ...tx, w: texture.w, h: texture.h, binary_index: slot(texture) } } } : {}),
   }
   return { spec, bin: parts.length === 1 ? parts[0]!.rgba : container(parts.map((p) => p.rgba)) }
 }

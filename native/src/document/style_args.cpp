@@ -382,6 +382,24 @@ LayerStyle parse_style(const Json &style) {
   out.bevel.contour_enabled = get_bool_or(bevel, "contour_enabled", false);
   out.bevel.contour = contour_of(bevel, "contour", "bevel_emboss");
   out.bevel.contour_anti_aliased = get_bool_or(bevel, "contour_anti_aliased", false);
+  if (has_field(bevel, "texture")) {
+    const Json &tx = bevel["texture"];
+    if (!tx.is_object()) {
+      fail(StatusCode::InvalidArgument, "bevel_emboss.texture: must be an object");
+    }
+    out.bevel.texture_enabled = get_bool_or(tx, "enabled", true);
+    PatternOverlay &p = out.bevel.texture;
+    p.pattern_id = get_string_or(tx, "pattern_id", "");
+    p.w = int_in(tx, "w", 0, 4096, 0);
+    p.h = int_in(tx, "h", 0, 4096, 0);
+    p.scale = int_in(tx, "scale", 1, 1000, p.scale);
+    out.bevel.texture_depth = int_in(tx, "depth", -1000, 1000, out.bevel.texture_depth);
+    out.bevel.texture_invert = get_bool_or(tx, "invert", false);
+    out.bevel.texture_link = get_bool_or(tx, "link", true);
+    if (out.bevel.texture_enabled && (p.w <= 0 || p.h <= 0)) {
+      fail(StatusCode::InvalidArgument, "bevel_emboss.texture: w and h are required for a texture");
+    }
+  }
   out.bevel.highlight_color = color_of(bevel, "highlight_color", out.bevel.highlight_color);
   out.bevel.highlight_opacity = get_unit(bevel, "highlight_opacity", out.bevel.highlight_opacity, false);
   if (has_field(bevel, "highlight_mode")) {
@@ -554,7 +572,16 @@ Json style_json(const LayerStyle &s) {
              {"gloss_anti_aliased", s.bevel.gloss_anti_aliased},
              {"contour_enabled", s.bevel.contour_enabled},
              {"contour", contour_json(s.bevel.contour)},
-             {"contour_anti_aliased", s.bevel.contour_anti_aliased}}}};
+             {"contour_anti_aliased", s.bevel.contour_anti_aliased},
+             {"texture",
+              {{"enabled", s.bevel.texture_enabled},
+               {"pattern_id", s.bevel.texture.pattern_id},
+               {"w", s.bevel.texture.w},
+               {"h", s.bevel.texture.h},
+               {"scale", s.bevel.texture.scale},
+               {"depth", s.bevel.texture_depth},
+               {"invert", s.bevel.texture_invert},
+               {"link", s.bevel.texture_link}}}}}};
   put_glow_fill(out["outer_glow"], s.glow);
   put_glow_fill(out["inner_glow"], s.inner_glow);
   auto more = [&](const char *key, const char *single, const auto &list, auto put) {

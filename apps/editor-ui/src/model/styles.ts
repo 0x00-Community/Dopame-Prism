@@ -67,6 +67,7 @@ export const DEFAULT_STYLE: LayerStyleSpec = {
     contour_enabled: false,
     contour: LINEAR_CONTOUR,
     contour_anti_aliased: false,
+    texture: { enabled: false, pattern_id: 'checker', w: 16, h: 16, scale: 100, depth: 100, invert: false, link: true },
   },
   pattern_overlay: { enabled: false, pattern_id: 'checker', w: 16, h: 16, scale: 100, opacity: 1, mode: 'normal' },
   gradient_overlay: { enabled: false, from: [0, 0, 0], to: [255, 255, 255], from_opacity: 1, to_opacity: 1, opacity: 1, mode: 'normal', style: 'linear', angle: 90, scale: 100, reverse: false },
@@ -76,7 +77,7 @@ export type MultiKind = 'drop_shadow' | 'inner_shadow' | 'stroke' | 'color_overl
 export const MULTI_KINDS: readonly MultiKind[] = ['drop_shadow', 'inner_shadow', 'stroke', 'color_overlay', 'gradient_overlay']
 export const MAX_INSTANCES = 10
 export type EffectKey = Exclude<keyof LayerStyleSpec, `${MultiKind}_more`>
-export type StylePage = 'blending' | EffectKey | 'bevel_contour' | `${MultiKind}~${number}`
+export type StylePage = 'blending' | EffectKey | 'bevel_contour' | 'bevel_texture' | `${MultiKind}~${number}`
 
 export const moreKey = <K extends MultiKind>(k: K): `${K}_more` => `${k}_more`
 export const isMultiKind = (k: string): k is MultiKind => (MULTI_KINDS as readonly string[]).includes(k)
@@ -90,7 +91,7 @@ export function instancePage(p: StylePage): { readonly kind: MultiKind; readonly
 
 export const effectOfPage = (p: StylePage): EffectKey | null => {
   if (p === 'blending') return null
-  if (p === 'bevel_contour') return 'bevel_emboss'
+  if (p === 'bevel_contour' || p === 'bevel_texture') return 'bevel_emboss'
   return instancePage(p)?.kind ?? (p as EffectKey)
 }
 
@@ -146,7 +147,11 @@ export function styleOf(node: LayerNode | undefined): LayerStyleSpec {
       ...s.pattern_overlay,
       ...(s.pattern_overlay?.w ? {} : { pattern_id: DEFAULT_STYLE.pattern_overlay.pattern_id, w: DEFAULT_STYLE.pattern_overlay.w, h: DEFAULT_STYLE.pattern_overlay.h }),
     },
-    bevel_emboss: { ...DEFAULT_STYLE.bevel_emboss, ...s.bevel_emboss },
+    bevel_emboss: {
+      ...DEFAULT_STYLE.bevel_emboss,
+      ...s.bevel_emboss,
+      texture: s.bevel_emboss?.texture?.w ? s.bevel_emboss.texture : DEFAULT_STYLE.bevel_emboss.texture,
+    },
   }
 }
 

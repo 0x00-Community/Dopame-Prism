@@ -136,7 +136,12 @@ bool same_pixels(unsigned bit, const LayerStyle &a, const LayerStyle &b) {
            a.bevel.shadow_color == b.bevel.shadow_color && a.bevel.gloss == b.bevel.gloss &&
            a.bevel.gloss_anti_aliased == b.bevel.gloss_anti_aliased &&
            a.bevel.contour_enabled == b.bevel.contour_enabled && a.bevel.contour == b.bevel.contour &&
-           a.bevel.contour_anti_aliased == b.bevel.contour_anti_aliased;
+           a.bevel.contour_anti_aliased == b.bevel.contour_anti_aliased &&
+           a.bevel.texture_enabled == b.bevel.texture_enabled &&
+           (!a.bevel.texture_enabled ||
+            (a.bevel.texture.pattern == b.bevel.texture.pattern && a.bevel.texture.scale == b.bevel.texture.scale &&
+             a.bevel.texture_depth == b.bevel.texture_depth && a.bevel.texture_invert == b.bevel.texture_invert &&
+             a.bevel.texture_link == b.bevel.texture_link));
   default:
     return false;
   }

@@ -339,6 +339,17 @@ export interface LayerStyleSpec {
     readonly contour_enabled?: boolean
     readonly contour?: ContourWire
     readonly contour_anti_aliased?: boolean
+    readonly texture?: {
+      readonly enabled: boolean
+      readonly pattern_id: string
+      readonly w: number
+      readonly h: number
+      readonly scale: number
+      readonly depth: number
+      readonly invert: boolean
+      readonly link: boolean
+      readonly binary_index?: number
+    }
   }
   readonly pattern_overlay: {
     readonly enabled: boolean

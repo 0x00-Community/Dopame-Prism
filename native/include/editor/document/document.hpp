@@ -242,6 +242,7 @@ std::string smart_source_key(const std::string &id);
 std::string fill_pattern_key(const std::string &id);
 std::string style_pattern_key(const std::string &id);
 std::string stroke_pattern_key(const std::string &id);
+std::string bevel_texture_key(const std::string &id);
 std::string outside_key(const std::string &id);
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
 std::string mask_outside_key(const std::string &id);

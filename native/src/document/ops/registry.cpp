@@ -109,6 +109,10 @@ std::size_t op_binary_slots(const Json &op) {
         style["stroke"]["pattern"].is_object() && style["stroke"]["pattern"].contains("binary_index")) {
       ++n;
     }
+    if (style.contains("bevel_emboss") && style["bevel_emboss"].is_object() && style["bevel_emboss"].contains("texture") &&
+        style["bevel_emboss"]["texture"].is_object() && style["bevel_emboss"]["texture"].contains("binary_index")) {
+      ++n;
+    }
     return std::max<std::size_t>(n, 1);
   }
   return 1;
