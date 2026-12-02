@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/poster.png" alt="Dopame PS poster: the title, a glowing prism and four measured numbers, made in Dopame PS" width="100%">
+  <img src="docs/readme/poster.png" alt="Dopame PS poster: a glass prism splitting a beam into a spectrum, the title and four measured numbers, made in Dopame PS" width="100%">
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU">
-  <img src="https://img.shields.io/badge/tests-627%20native%20%2B%20251%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 627 native + 251 page passing">
+  <img src="https://img.shields.io/badge/tests-636%20native%20%2B%20280%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 636 native + 280 page passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -27,12 +27,12 @@
 
 <p align="center"><sub>
   The poster above was made in Dopame PS with keyboard and mouse input only.
-  Layered source: <a href="docs/readme/poster/poster.psd.zip">poster.psd</a> (9 groups) ·
+  Layered source: <a href="docs/readme/poster/poster.psd.zip">poster.psd</a> (12 top-level groups and layers) ·
   <a href="docs/readme/poster/layers.jpg">the PSD reopened in the editor</a> ·
   <a href="#made-with-dopame-ps">timelapse</a>
 </sub></p>
 
-> Status: in development, private. Milestones are recorded up to M382 in [docs/milestones.md](docs/milestones.md). Every commit passes the 8-step `bun run check` gate.
+> Status: in development, private. Milestones are recorded up to M386 in [docs/milestones.md](docs/milestones.md). Every commit passes the 8-step `bun run check` gate.
 
 ## Highlights
 
@@ -108,14 +108,14 @@ When the editor hits a platform limit, the fix goes into the runtime repositorie
 | Interface | Photoshop layout and shortcuts; 4 UI brightness themes and 3 font sizes; spring-loaded tools (hold a tool key ≥ 300 ms); menus, dropdowns and context menus work from the keyboard (F10 / ⌃F2); the canvas can be zoomed and panned while a dialog is open |
 | Painting | Brush (pressure, shape dynamics, scattering, dual brush, texture, colour dynamics, wet edges), eraser, clone stamp, healing, spot healing with content-aware fill, Remove tool, gradient (Perceptual / Linear / Classic), paint bucket; 27 blend modes; `.abr` brush import (sampled tips) |
 | Selection | Marquee, lasso, magnetic lasso with a sub-pixel live wire, Quick Selection (graph cut), Object Selection and Select Subject (GrabCut), Select and Mask (refine edge, smart radius, decontaminate colours) |
-| Layers | Groups, masks, clipping, adjustment layers (per-channel curves and levels, hue / saturation with 6 ranges…), Blend If, layer styles (contours, noise, gradient and pattern strokes, 5 gradient styles, up to 10 instances of 5 effects), smart objects |
+| Layers | Groups, masks, clipping, adjustment layers (per-channel curves and levels, hue / saturation with 6 ranges…), Blend If, layer styles (contours, noise, gradient and pattern strokes, 5 gradient styles, up to 10 instances of 5 effects), smart objects, artboards (clipped, with backgrounds, export to PNG, PSD round trip) |
 | Shapes and paths | Rectangle, rounded rectangle, ellipse, triangle (corner radius), polygon, line, custom shape; Pen and Curvature Pen |
 | Type | Shaped in the worker with HarfBuzz + FreeType; per-character styles; CJK line breaking; Vertical Type and Vertical Type Mask (HarfBuzz vertical shaping, tate-chū-yoko, upright roman); PSD type layers round-trip, vertical included |
 | Files | PSD / PSB read and write (unknown blocks written back unchanged; smart objects, type and layer styles round-trip), streamed strip decoding; ⌘S writes back to the file the document came from; PNG, JPEG (EXIF orientation); PDF export |
 | Colour | CMYK soft proofing: View ▸ Proof Setup with the system's CMYK profiles, Proof Colors (⌘Y) through a 33³ LUT built by Little CMS in the worker, Gamut Warning (⇧⌘Y); the same LUT on the GPU and CPU displays |
 | Display | WebGPU viewport with 256² pages streamed by view, a viewport prefix cache and sharp bilinear sampling; the CPU display repaints only what changed and draws without clip layers |
 
-Not yet: CMYK / Lab / 32-bit document modes (soft proofing exists, the modes do not), artboards (in progress), knockout, an agent interface (MCP / CLI).
+Not yet: CMYK / Lab / 32-bit document modes (soft proofing exists, the modes do not), knockout, an agent interface (MCP / CLI).
 
 ## Quick start
 
@@ -156,7 +156,7 @@ From the PhotoCraft comparison matrix (`docs/research/photocraft/README.md` §4 
 |---|---|
 | Agent interface | Headless `apps/editor-cli` with an MCP shell mapped 1:1 to validate / preview / commit / undo; `capabilities.list` with JSON Schema; declared read and write roots; principal and approval recorded in the journal |
 | Colour | LUT-based ICC profiles (CMYK soft proofing shipped in M378) |
-| Features | Artboards (in progress), Knockout, Photomerge with feature matching and multi-band blending, WebP |
+| Features | Knockout, Photomerge with feature matching and multi-band blending, WebP |
 | Engine | One command registry for menus, macros, search and agents; prefix cache inside groups; parser fuzzing and journal replay tests |
 | Extensions | wasm plugin ABI v1 in a page-side worker, with cancellation |
 
@@ -178,15 +178,15 @@ From the PhotoCraft comparison matrix (`docs/research/photocraft/README.md` §4 
   <img src="docs/readme/make-poster.gif" alt="Timelapse: building the poster in Dopame PS from an empty document" width="100%">
 </p>
 
-The poster at the top was built in the editor, from an empty 2400 × 1200 document, by scripted keyboard and mouse input through `acdev input` (19:53 for the build in the timelapse, then a refinement pass on the saved PSD). The only imported images are two crops of the editor's own UI on the floating cards. What it uses:
+The poster at the top was built in the editor, from an empty 2400 × 1200 document, by scripted keyboard and mouse input through `acdev input` (28:57 for the build in the timelapse, then a refinement pass on the saved PSD). The only imported images are three crops of the editor's own UI (Curves, Layers, histogram) on the floating cards. What it uses:
 
-- Perceptual radial and linear gradients, Add Noise, polygonal lasso fills for the prism faces, a perspective grid drawn with the brush
+- Perceptual radial and linear gradients, nebula haze painted with large soft brushes, Add Noise for grain, polygonal lasso fills for the prism faces and the seven spectral wedges, a perspective grid drawn with the brush
 - Layer styles: Bevel & Emboss, Stroke, Inner and Outer Glow, Inner Shadow, Gradient Overlay, Drop Shadow
-- Layer masks with gradients, blend modes (Screen, Linear Dodge, Multiply), Gaussian and Motion Blur
-- Place Embedded and Distort for the cards, Flip Vertical and Free Transform for the reflections, pen pressure for tapered edges, duplicate-and-nudge for the extruded title
-- 9 groups and about 30 layers
+- Layer masks with gradients, blend modes (Screen, Linear Dodge, Color, Soft Light, Multiply), Gaussian and Motion Blur for bloom, god rays and the anamorphic flare, offset red / cyan copies for chromatic aberration
+- Place Embedded, Distort and Color Overlay for the holographic cards, Flip Vertical and Free Transform for the reflections, pen pressure for tapered edges, duplicate-and-nudge for the extruded title
+- 12 top-level groups and layers, finished with a Soft Light colour grade
 
-Source: [docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip) (the PSD is 28.9 MB, so it is zipped). [The PSD reopened in Dopame PS](docs/readme/poster/layers.jpg).
+Source: [docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip) (the PSD is 41.5 MB, so it is zipped). [The PSD reopened in Dopame PS](docs/readme/poster/layers.jpg).
 
 ## License
 

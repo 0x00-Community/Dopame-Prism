@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/poster.png" alt="Dopame PS 海报：标题、玻璃棱镜和四个实测数字，在 Dopame PS 里做的" width="100%">
+  <img src="docs/readme/poster.png" alt="Dopame PS 海报：玻璃棱镜把一束光分成光谱、标题和四个实测数字，在 Dopame PS 里做的" width="100%">
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU">
-  <img src="https://img.shields.io/badge/tests-627%20native%20%2B%20251%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 627 native + 251 page passing">
+  <img src="https://img.shields.io/badge/tests-636%20native%20%2B%20280%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 636 native + 280 page passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -27,12 +27,12 @@
 
 <p align="center"><sub>
   上面的海报是在 Dopame PS 里只用键盘和鼠标输入做的。
-  分层源文件：<a href="docs/readme/poster/poster.psd.zip">poster.psd</a>（9 个组） ·
+  分层源文件：<a href="docs/readme/poster/poster.psd.zip">poster.psd</a>（顶层 12 个组和图层） ·
   <a href="docs/readme/poster/layers.jpg">在编辑器里重新打开的样子</a> ·
   <a href="#用-dopame-ps-做的">制作过程</a>
 </sub></p>
 
-> 状态：开发中，私有仓库。里程碑记到 M382（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 8 步全过。
+> 状态：开发中，私有仓库。里程碑记到 M386（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 8 步全过。
 
 ## 亮点
 
@@ -108,14 +108,14 @@
 | 界面 | Photoshop 布局与快捷键；四档界面亮度、三档字号；按住工具键 ≥ 300 ms 的临时工具；菜单、下拉、右键菜单都能用键盘（F10 / ⌃F2）；对话框开着时仍能缩放、平移画布 |
 | 绘画 | 画笔（压力、形状动态、散布、双重画笔、纹理、颜色动态、湿边）、橡皮、仿制图章、修复画笔、污点修复（含内容识别）、移除工具、渐变（Perceptual / Linear / Classic）、油漆桶；27 种混合模式；导入 `.abr` 取样笔尖 |
 | 选区 | 选框、套索、磁性套索（亚像素活线）、快速选择（图割）、对象选择与选择主体（GrabCut）、选择并遮住（调整边缘、智能半径、净化颜色） |
-| 图层 | 组、蒙版、剪贴、调整图层（分通道曲线 / 色阶、色相 / 饱和度六色域……）、Blend If、图层样式（等高线、杂色、渐变 / 图案描边、5 种渐变样式、5 种效果各最多 10 个实例）、智能对象 |
+| 图层 | 组、蒙版、剪贴、调整图层（分通道曲线 / 色阶、色相 / 饱和度六色域……）、Blend If、图层样式（等高线、杂色、渐变 / 图案描边、5 种渐变样式、5 种效果各最多 10 个实例）、智能对象、画板（裁剪、背景、导出 PNG、PSD 往返） |
 | 形状与路径 | 矩形、圆角矩形、椭圆、三角形（圆角）、多边形、直线、自定形状；钢笔与曲率钢笔 |
 | 文字 | Worker 里用 HarfBuzz + FreeType 排版；逐字符样式；中日韩断行；竖排文字工具和竖排文字蒙版（HarfBuzz 竖排整形、直排内横排、标准竖排罗马字对齐）；PSD 文字图层往返，竖排也一样 |
 | 文件 | PSD / PSB 读写（未知块原样写回；智能对象、文字、图层样式往返），按条带流式解码；⌘S 写回文档原来的文件；PNG、JPEG（EXIF 方向）；导出 PDF |
 | 色彩 | CMYK 软校样：视图 ▸ 校样设置，用系统里的 CMYK 配置文件；校样颜色（⌘Y）走 Worker 里 Little CMS 生成的 33³ LUT；色域警告（⇧⌘Y）；GPU 和 CPU 显示用同一张 LUT |
 | 显示 | WebGPU 视口，256² 页按视口流式加载，视口前缀缓存，锐利双线性；CPU 显示只重画变了的部分，不开裁剪层 |
 
-还没有：CMYK / Lab / 32 位文档模式（软校样有了，文档模式还没有）、画板（在做）、挖空（Knockout）、Agent 接口（MCP / CLI）。
+还没有：CMYK / Lab / 32 位文档模式（软校样有了，文档模式还没有）、挖空（Knockout）、Agent 接口（MCP / CLI）。
 
 ## 构建与运行
 
@@ -156,7 +156,7 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 |---|---|
 | Agent 接口 | 无头 `apps/editor-cli` 加 MCP 外壳，工具一一对应 validate / preview / commit / undo；`capabilities.list` 带 JSON Schema；只能访问声明过的读写根；日志记下 principal 和审批来源 |
 | 色彩 | LUT 型 ICC（CMYK 软校样已在 M378 完成） |
-| 功能 | 画板（在做）、挖空、Photomerge（特征点匹配、多频段融合）、WebP |
+| 功能 | 挖空、Photomerge（特征点匹配、多频段融合）、WebP |
 | 引擎 | 菜单、动作、搜索、Agent 共用一张命令表；组内的前缀缓存；解析器 fuzz 和日志回放测试 |
 | 扩展 | wasm 插件 ABI v1，跑在页面的 Web Worker 里，可取消 |
 
@@ -178,15 +178,15 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
   <img src="docs/readme/make-poster.gif" alt="延时录像：在 Dopame PS 里从空白文档做出海报" width="100%">
 </p>
 
-顶部的海报是在编辑器里从一张 2400 × 1200 的空白文档开始做的，全程由脚本经 `acdev input` 发键盘和鼠标事件（延时录像里的制作用了 19:53，之后在存好的 PSD 上又细修了一轮）。唯一导入的图片是悬浮卡片上的两张编辑器界面截图。用到的东西：
+顶部的海报是在编辑器里从一张 2400 × 1200 的空白文档开始做的，全程由脚本经 `acdev input` 发键盘和鼠标事件（延时录像里的制作用了 28:57，之后在存好的 PSD 上又细修了一轮）。唯一导入的图片是悬浮卡片上的三张编辑器界面截图（曲线、图层、直方图）。用到的东西：
 
-- Perceptual 径向 / 线性渐变、添加杂色、多边形套索填出棱镜的各个面、用画笔画的透视网格
+- Perceptual 径向 / 线性渐变、用大号软画笔画的星云雾气、添加杂色做颗粒、多边形套索填出棱镜各个面和七道光谱、用画笔画的透视网格
 - 图层样式：斜面和浮雕、描边、内发光 / 外发光、内阴影、渐变叠加、投影
-- 带渐变的图层蒙版，混合模式（滤色、线性减淡、正片叠底），高斯模糊和动感模糊
-- 置入嵌入对象 + 扭曲做卡片，垂直翻转 + 自由变换做倒影，压感画出粗细渐变的棱边，复制并逐像素挪动做出立体标题
-- 9 个组，约 30 个图层
+- 带渐变的图层蒙版，混合模式（滤色、线性减淡、颜色、柔光、正片叠底），高斯模糊和动感模糊做泛光、体积光和横向镜头光晕，红 / 青错位副本做色差
+- 置入嵌入对象 + 扭曲 + 颜色叠加做全息卡片，垂直翻转 + 自由变换做倒影，压感画出粗细渐变的棱边，复制并逐像素挪动做出立体标题
+- 顶层 12 个组和图层，最后用柔光调色
 
-源文件：[docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip)（PSD 28.9 MB，所以压缩了）。[在 Dopame PS 里重新打开的图层面板](docs/readme/poster/layers.jpg)。
+源文件：[docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip)（PSD 41.5 MB，所以压缩了）。[在 Dopame PS 里重新打开的图层面板](docs/readme/poster/layers.jpg)。
 
 ## 许可
 
