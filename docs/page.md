@@ -110,9 +110,9 @@
 | `penDrag` | 正在放置、手柄还在拖的锚点（文档像素） |
 | `pathPreview` / `pathAnchor` | 拖动编辑时活动路径的子路径；直接选择工具选中的锚点 |
 | `cloneSource` / `cloneOffset` | 仿制图章 ⌥ 点击的源点；（Aligned）从绘制点回到源点的偏移，由设源后的第一笔确定 |
-| `guides` / `guideDrag` | 每个文档 id 的参考线；正在拖的那条（移动已有参考线时带 `index`） |
+| `guideDrag` | 正在拖的参考线（移动已有参考线时 `from` 带原来的轴和 `index`）；参考线本身在文档快照里（见下文 `guidesOf`） |
 | `patterns` | Edit ▸ Define Pattern 加入的图案（页面上的预设，同 Photoshop） |
-| `showGrid` / `snapGrid` / `gridSpacing` / `gridSubdivisions` | View ▸ Show ▸ Grid、View ▸ Snap To ▸ Grid：每 `gridSpacing` 个文档像素一条网格线，`gridSubdivisions` 个细分（Photoshop 的 Preferences ▸ Guides, Grid） |
+| `showGrid` / `snapTo` / `gridSpacing` / `gridSubdivisions` | View ▸ Show ▸ Grid、View ▸ Snap To ▸ Guides / Grid / Layers / Document Bounds（`snapTo` 的四个布尔）：每 `gridSpacing` 个文档像素一条网格线，`gridSubdivisions` 个细分（Photoshop 的 Preferences ▸ Guides, Grid） |
 | `samplers` | 颜色取样器的点（最多四个，文档像素），显示在 Info 面板 |
 | `ruler` | 标尺工具的测量线（文档像素） |
 | `transform` | 自由变换：`selection` = 只变换选中的像素（protocol §5.5）；`outline` = Select ▸ Transform Selection（只动选区，不动像素）；`quad` = 角或边被当作任意四边形拖过（Skew / Distort / Perspective），`mode` 来自 Edit ▸ Transform 或 ⌘ 拖动 |

@@ -4,8 +4,6 @@ import { guarded } from './internal.ts'
 import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 import { notify } from '../state/notify.ts'
 
-export const DEFAULT_SCALE: MeasureScale = { pixels: 1, length: 1, units: 'pixels' }
-
 const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d
 
 function scaleOf(): MeasureScale {

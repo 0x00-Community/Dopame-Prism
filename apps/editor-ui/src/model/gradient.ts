@@ -18,8 +18,6 @@ export const GRADIENT_INTERPOLATIONS: ReadonlyArray<{ readonly id: GradientInter
   { id: 'classic', label: 'Classic' },
 ]
 
-export const isInterpolation = (v: unknown): v is GradientInterpolation => v === 'perceptual' || v === 'linear' || v === 'classic'
-
 const srgbDecode = (v: number): number => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
 
 function srgbEncode(v: number): number {

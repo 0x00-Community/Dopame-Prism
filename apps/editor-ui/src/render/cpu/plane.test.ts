@@ -1,6 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chunkLayout } from './plane.ts'
+import { chunkAt, type ChunkRect } from './plane.ts'
+
+function chunkLayout(width: number, height: number, step: number, apron: number): ChunkRect[] {
+  const out: ChunkRect[] = []
+  for (let j = 0; j * step < height; j++) {
+    for (let i = 0; i * step < width; i++) out.push(chunkAt(i, j, width, height, step, apron))
+  }
+  return out
+}
 
 test('chunks start on the grid, cover the plane once and reach the apron past their right and lower edges', () => {
   const chunks = chunkLayout(1000, 600, 512, 4)

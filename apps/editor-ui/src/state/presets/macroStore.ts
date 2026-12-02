@@ -13,10 +13,6 @@ export function setReplaying(on: boolean): void {
   replaying = on
 }
 
-export function isReplaying(): boolean {
-  return replaying
-}
-
 function step(label: string, cmd: MacroCommand): MacroStep {
   return { id: newId('s'), label, enabled: true, expanded: false, cmd }
 }

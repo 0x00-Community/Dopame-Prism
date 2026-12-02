@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { apply, corners, forward, IDENTITY, invert, multiply, type Affine } from './affine.ts'
+import { apply, corners, forward, invert, multiply, type Affine } from './affine.ts'
 import { rectQuad8, warped, warpField, warpMapper, type WarpPlane } from './perspectiveWarp.ts'
 import { apply3, homography, invert3, isAffine, rectQuad, toAffine, type Quad } from './projective.ts'
 import { forwardPoint, mlsRigid, puppetField, sourcePoint, type Pin } from './puppet.ts'
@@ -17,8 +17,8 @@ describe('affine', () => {
   test('multiplying by the inverse gives the identity both ways', () => {
     const inv = invert(m)
     assert.ok(inv)
-    near(multiply(m, inv), IDENTITY)
-    near(multiply(inv, m), IDENTITY)
+    near(multiply(m, inv), [1, 0, 0, 1, 0, 0])
+    near(multiply(inv, m), [1, 0, 0, 1, 0, 0])
   })
 
   test('apply then apply the inverse returns the point', () => {

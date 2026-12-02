@@ -24,10 +24,6 @@ export const EXTRA_ITEMS: readonly { readonly key: ExtraKey; readonly label: str
   { key: 'count', label: 'Count' },
 ]
 
-export function extraChecked(s: AppState, key: ExtraKey): boolean {
-  return s[FIELD[key]]
-}
-
 export function extraShown(s: AppState, key: ExtraKey): boolean {
   return s.extras && s[FIELD[key]]
 }

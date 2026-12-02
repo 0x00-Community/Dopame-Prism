@@ -3,7 +3,6 @@ export const MIN_BUDGET = 512 * MiB
 export const MAX_BUDGET = 8192 * MiB
 export const FALLBACK_BUDGET = 2048 * MiB
 export const MIN_OVERRIDE = 16 * MiB
-export const DEFAULT_SHARE = 25
 export const SLACK_PARTS = 16
 
 export function budgetBytes(ram: number, percent: number, overrideMiB: number | null = null): number {

@@ -14,11 +14,3 @@ export function chunkAt(i: number, j: number, width: number, height: number, ste
   const y1 = Math.min(height, y0 + step)
   return { x0, y0, x1, y1, cw: x1 - x0 + apron, ch: y1 - y0 + apron }
 }
-
-export function chunkLayout(width: number, height: number, step: number, apron: number): ChunkRect[] {
-  const out: ChunkRect[] = []
-  for (let j = 0; j * step < height; j++) {
-    for (let i = 0; i * step < width; i++) out.push(chunkAt(i, j, width, height, step, apron))
-  }
-  return out
-}

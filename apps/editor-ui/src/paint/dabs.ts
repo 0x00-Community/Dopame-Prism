@@ -242,12 +242,6 @@ export function hasDynamics(settings: DynamicsSettings): boolean {
   return shape || transfer || flips
 }
 
-export function usesPen(settings: DynamicsSettings): boolean {
-  const d = effectiveDynamics(settings)
-  const pen = (c: AngleControl) => c === 'pressure' || c === 'tilt'
-  return (d.dynamics && (pen(d.sizeControl) || pen(d.angleControl) || pen(d.roundnessControl))) || (d.transfer && (pen(d.opacityControl) || pen(d.flowControl)))
-}
-
 function tiltAmount(tiltX: number, tiltY: number): number {
   return Math.max(0, 1 - Math.min(90, Math.hypot(tiltX, tiltY)) / 90)
 }

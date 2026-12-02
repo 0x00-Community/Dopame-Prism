@@ -2,8 +2,6 @@ import type { Rect } from '../types.ts'
 
 export type Affine = readonly [number, number, number, number, number, number]
 
-export const IDENTITY: Affine = [1, 0, 0, 1, 0, 0]
-
 export function multiply(m: Affine, n: Affine): Affine {
   return [
     m[0] * n[0] + m[2] * n[1],
