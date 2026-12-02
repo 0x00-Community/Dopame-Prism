@@ -1,6 +1,7 @@
 #include "editor/operators/filter.hpp"
 
 #include "editor/operators/blend.hpp"
+#include "editor/operators/kernels/box_blur.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -27,64 +28,20 @@ std::vector<Box> box_plan(double sigma) {
 }
 
 void box_row(const float *in, float *out, int n, const Box &b) {
-  const float inv = 1.0f / static_cast<float>(b.left + b.right + 1);
-  float sum[4] = {0, 0, 0, 0};
-  for (int j = -b.left; j <= b.right; ++j) {
-    const float *p = in + static_cast<std::size_t>(std::min(std::max(j, 0), n - 1)) * 4;
-    for (int c = 0; c < 4; ++c) {
-      sum[c] += p[c];
-    }
-  }
-  auto step = [&](int i, const float *add, const float *sub) {
-    for (int c = 0; c < 4; ++c) {
-      out[static_cast<std::size_t>(i) * 4 + c] = sum[c] * inv;
-    }
-    for (int c = 0; c < 4; ++c) {
-      sum[c] += add[c] - sub[c];
-    }
-  };
-  auto clamped = [&](int i) {
-    step(i, in + static_cast<std::size_t>(std::min(i + b.right + 1, n - 1)) * 4,
-         in + static_cast<std::size_t>(std::max(i - b.left, 0)) * 4);
-  };
-  const int head = std::min(b.left, n);
-  const int tail = std::max(head, n - b.right - 1);
-  int i = 0;
-  for (; i < head; ++i) {
-    clamped(i);
-  }
-  for (; i < tail; ++i) {
-    step(i, in + static_cast<std::size_t>(i + b.right + 1) * 4, in + static_cast<std::size_t>(i - b.left) * 4);
-  }
-  for (; i < n; ++i) {
-    clamped(i);
-  }
+  float sum[4];
+  box_line<BoxClamp, BoxScale, float, 4>(in, 4, out, 4, n, b.left, b.right, sum);
 }
 
 void box_columns(const float *in, float *out, int width, int rows, const Box &b, ThreadPool &pool) {
   const std::size_t row = static_cast<std::size_t>(width) * 4;
-  const float inv = 1.0f / static_cast<float>(b.left + b.right + 1);
   constexpr int kStrip = 256;
   const int strips = (width + kStrip - 1) / kStrip;
   pool.parallel_for(static_cast<std::size_t>(strips), [&](std::size_t s) {
     const std::size_t x0 = s * kStrip * 4;
     const std::size_t x1 = std::min(row, x0 + kStrip * 4);
     std::vector<float> sum(x1 - x0, 0.0f);
-    for (int j = -b.left; j <= b.right; ++j) {
-      const float *p = in + static_cast<std::size_t>(std::min(std::max(j, 0), rows - 1)) * row;
-      for (std::size_t k = x0; k < x1; ++k) {
-        sum[k - x0] += p[k];
-      }
-    }
-    for (int i = 0; i < rows; ++i) {
-      float *o = out + static_cast<std::size_t>(i) * row;
-      const float *add = in + static_cast<std::size_t>(std::min(i + b.right + 1, rows - 1)) * row;
-      const float *sub = in + static_cast<std::size_t>(std::max(i - b.left, 0)) * row;
-      for (std::size_t k = x0; k < x1; ++k) {
-        o[k] = sum[k - x0] * inv;
-        sum[k - x0] += add[k] - sub[k];
-      }
-    }
+    box_line<BoxClamp, BoxScale, float>(in + x0, row, out + x0, row, rows, b.left, b.right, sum.data(),
+                                        static_cast<int>(x1 - x0));
   });
 }
 
