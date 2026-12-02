@@ -1,7 +1,7 @@
 #include "editor/document/kernel.hpp"
 
-#include "editor/assets/image_codec.hpp"
-#include "editor/assets/png_codec.hpp"
+#include "editor/assets/codecs/image_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/args.hpp"

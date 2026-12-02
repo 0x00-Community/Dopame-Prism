@@ -1,10 +1,10 @@
 #include "harness.hpp"
 
-#include "editor/assets/gif_codec.hpp"
-#include "editor/assets/image_codec.hpp"
-#include "editor/assets/png_codec.hpp"
-#include "editor/assets/raster_formats.hpp"
-#include "editor/assets/tiff_codec.hpp"
+#include "editor/assets/codecs/gif_codec.hpp"
+#include "editor/assets/codecs/image_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
+#include "editor/assets/codecs/raster_formats.hpp"
+#include "editor/assets/codecs/tiff_codec.hpp"
 #include "editor/base/status.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

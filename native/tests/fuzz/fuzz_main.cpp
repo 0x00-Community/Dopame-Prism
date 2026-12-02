@@ -1,9 +1,9 @@
 #include "fuzz_targets.hpp"
 
-#include "editor/assets/gif_codec.hpp"
-#include "editor/assets/png_codec.hpp"
+#include "editor/assets/codecs/gif_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
+#include "editor/assets/codecs/raster_formats.hpp"
 #include "editor/assets/psd_codec.hpp"
-#include "editor/assets/raster_formats.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/color/color_profile.hpp"
 #include "editor/color/proof_lut.hpp"

@@ -59,7 +59,7 @@ graph TD
 | `include/editor/base/sha256.hpp`、`src/base/sha256.cpp` | base | 自写 SHA-256：ARMv8 SHA2 指令路径 + 可移植路径 |
 | `include/editor/base/mapped_file.hpp`、`src/base/mapped_file.cpp` | base | 只读 `mmap` 的 RAII 封装（资产、WAL、瓦片包）；保留文件描述符，`read` 用 `pread` 读一段（流式 PSD 解码用它代替经映射读，§6.83） |
 | `include/editor/base/blob.hpp`、`unique_fd.hpp`、`temp_file.hpp` | base | RAII：响应二进制的共享所有权；只能移动的文件描述符；`TempFile`（析构时删除，`commit()` 后保留，`moved_to()` 跟随 rename） |
-| `include/editor/assets/zlib_stream.hpp` | io | 不可复制的 `InflateStream` / `DeflateStream`（zlib 在 `z_stream` 里存了回指，不能移动） |
+| `include/editor/assets/codecs/zlib_stream.hpp` | io | 不可复制的 `InflateStream` / `DeflateStream`（zlib 在 `z_stream` 里存了回指，不能移动） |
 | `include/editor/scheduler/thread_pool.hpp`、`src/scheduler/thread_pool.cpp` | base | 固定线程池，`parallel_for`（原子计数领取任务，调用线程也干活；嵌套调用在当前线程串行；领每个条目前查当前 `Interrupt`；`Redirect` 把本线程的调用转到另一个池或串行，§3） |
 | `include/editor/scheduler/interrupt.hpp` | base | `Interrupt`（原子取消标志）与 `InterruptScope`（线程局部的当前中断），实现在 `thread_pool.cpp`（§3） |
 | `include/editor/base/scratch.hpp`、`src/base/scratch.cpp` | base | 算子的线程局部暂存：`thread_local ScratchBuffer<T>` 加作用域内的 `ScratchLease<T>`（像 `std::vector<T>` 一样用，可给最小长度）；每个缓冲登记在一个全局链表里，`trim_scratch(keep)` 释放不在租用中、超过 `keep` 字节的缓冲，返回释放的字节数。租用中的缓冲不会被别的线程释放；同一线程里嵌套租用同一个缓冲时共用它（与原来的 `thread_local std::vector` 一样） |
@@ -109,8 +109,8 @@ graph TD
 | `include/editor/operators/style/layer_style.hpp`、`src/operators/style/effects.cpp` | ops | §5.12 图层样式与派生栅格 `render_effects`、距离变换、类高斯模糊；效果通道表 `kEffectsBelow` / `kEffectsAbove` / `kEffectChannels`（§6.31） |
 | `include/editor/operators/style/shape.hpp`、`src/operators/style/shape.cpp` | ops | §5.13 形状图层的光栅化 |
 | `include/editor/operators/style/fill_layer.hpp`、`src/operators/style/fill_layer.cpp` | ops | §5.17 填充图层的光栅化 `render_fill_layer` |
-| `include/editor/assets/png_codec.hpp`、`src/assets/png_codec.cpp` | io | PNG 编解码（并行编码：行滤波 + 分块 zlib）、JPEG 编码、`flatten_over_white` |
-| `include/editor/assets/image_codec.hpp`、`src/assets/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测、解码前的内存估算 `estimate_image` / `tile_grid_bytes`（§6.70）；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
+| `include/editor/assets/codecs/png_codec.hpp`、`src/assets/codecs/png_codec.cpp` | io | PNG 编解码（并行编码：行滤波 + 分块 zlib）、JPEG 编码、`flatten_over_white` |
+| `include/editor/assets/codecs/image_codec.hpp`、`src/assets/codecs/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测、解码前的内存估算 `estimate_image` / `tile_grid_bytes`（§6.70）；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
 | `include/editor/assets/psd_codec.hpp`、`src/assets/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版、alpha 通道由 `psd_mask_bytes` / `psd_alpha_bytes` 在导入时逐个解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
 | `src/assets/compression.{hpp,cpp}` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/asset_store.hpp`、`src/assets/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |

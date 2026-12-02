@@ -2,7 +2,7 @@
 #include "service_env.hpp"
 
 #include "editor/assets/asset_store.hpp"
-#include "editor/assets/png_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/layer_tree.hpp"
@@ -10,7 +10,7 @@
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
-#include "../../src/assets/compression.hpp"
+#include "../../src/assets/codecs/compression.hpp"
 
 #include <algorithm>
 #include <cstring>

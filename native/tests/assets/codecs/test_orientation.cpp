@@ -1,8 +1,8 @@
 #include "service_env.hpp"
 
-#include "editor/assets/image_codec.hpp"
-#include "editor/assets/png_codec.hpp"
-#include "editor/assets/tiff_codec.hpp"
+#include "editor/assets/codecs/image_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
+#include "editor/assets/codecs/tiff_codec.hpp"
 
 #include <array>
 #include <cstdlib>

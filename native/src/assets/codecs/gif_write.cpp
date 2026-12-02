@@ -1,4 +1,4 @@
-#include "editor/assets/gif_codec.hpp"
+#include "editor/assets/codecs/gif_codec.hpp"
 
 #include "editor/base/endian.hpp"
 #include "editor/base/status.hpp"

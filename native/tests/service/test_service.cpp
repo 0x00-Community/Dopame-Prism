@@ -1,8 +1,8 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/journal.hpp"
-#include "editor/assets/png_codec.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/kernel.hpp"
 #include "editor/scheduler/thread_pool.hpp"

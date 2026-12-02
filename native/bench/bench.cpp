@@ -1,5 +1,5 @@
+#include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/journal.hpp"
-#include "editor/assets/png_codec.hpp"
 #include "editor/assets/psd_codec.hpp"
 #include "editor/base/mapped_file.hpp"
 #include "editor/base/scratch.hpp"
@@ -29,7 +29,7 @@
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/service.hpp"
 
-#include "../src/assets/compression.hpp"
+#include "../src/assets/codecs/compression.hpp"
 #include "worker_process.hpp"
 
 #include <algorithm>

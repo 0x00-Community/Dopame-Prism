@@ -1,7 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/assets/png_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
 #include "editor/document/adjust_args.hpp"
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/blend.hpp"

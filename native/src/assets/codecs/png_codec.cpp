@@ -1,6 +1,6 @@
-#include "editor/assets/png_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
 
-#include "editor/assets/image_codec.hpp"
+#include "editor/assets/codecs/image_codec.hpp"
 #include "editor/base/endian.hpp"
 #include "editor/base/memory.hpp"
 #include "editor/base/scratch.hpp"
@@ -23,7 +23,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
-#include "editor/assets/zlib_stream.hpp"
+#include "editor/assets/codecs/zlib_stream.hpp"
 
 #include "codec_internal.hpp"
 

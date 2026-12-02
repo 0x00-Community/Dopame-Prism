@@ -1,6 +1,6 @@
 #include "editor/assets/psd_codec.hpp"
 
-#include "editor/assets/zlib_stream.hpp"
+#include "editor/assets/codecs/zlib_stream.hpp"
 #include "editor/base/endian.hpp"
 #include "editor/base/memory.hpp"
 #include "editor/base/status.hpp"

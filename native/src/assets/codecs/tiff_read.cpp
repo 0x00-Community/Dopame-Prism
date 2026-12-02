@@ -1,4 +1,4 @@
-#include "editor/assets/tiff_codec.hpp"
+#include "editor/assets/codecs/tiff_codec.hpp"
 
 #include "compression.hpp"
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/assets/image_codec.hpp"
+#include "editor/assets/codecs/image_codec.hpp"
 #include "editor/base/geometry.hpp"
 
 #include <array>

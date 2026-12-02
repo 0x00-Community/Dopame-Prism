@@ -1,5 +1,5 @@
-#include "editor/assets/image_codec.hpp"
-#include "editor/assets/tiff_codec.hpp"
+#include "editor/assets/codecs/image_codec.hpp"
+#include "editor/assets/codecs/tiff_codec.hpp"
 
 #include "editor/base/endian.hpp"
 #include "editor/base/memory.hpp"
@@ -24,7 +24,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 
-#include "editor/assets/zlib_stream.hpp"
+#include "editor/assets/codecs/zlib_stream.hpp"
 
 #include "codec_internal.hpp"
 

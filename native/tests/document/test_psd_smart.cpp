@@ -1,7 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/assets/image_codec.hpp"
+#include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/psd_smart.hpp"

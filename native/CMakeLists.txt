@@ -149,13 +149,13 @@ endif()
 
 add_library(editor_io STATIC
   src/assets/asset_store.cpp
-  src/assets/compression.cpp
-  src/assets/gif_write.cpp
-  src/assets/raster_formats.cpp
-  src/assets/tiff_read.cpp
-  src/assets/image_codec.cpp
+  src/assets/codecs/compression.cpp
+  src/assets/codecs/gif_write.cpp
+  src/assets/codecs/raster_formats.cpp
+  src/assets/codecs/tiff_read.cpp
+  src/assets/codecs/image_codec.cpp
   src/assets/journal.cpp
-  src/assets/png_codec.cpp
+  src/assets/codecs/png_codec.cpp
   src/assets/psd_descriptor.cpp
   src/assets/psd_read.cpp
   src/assets/psd_write.cpp
@@ -392,9 +392,9 @@ add_executable(editor_tests
   tests/document/test_mask_service.cpp
   tests/document/test_text.cpp
   tests/text/test_text_layout.cpp
-  tests/assets/test_png.cpp
+  tests/assets/codecs/test_png.cpp
   tests/assets/test_assets.cpp
-  tests/assets/test_orientation.cpp
+  tests/assets/codecs/test_orientation.cpp
   tests/operators/filter/test_filter.cpp
   tests/assets/test_psd.cpp
   tests/document/test_psd_layers.cpp

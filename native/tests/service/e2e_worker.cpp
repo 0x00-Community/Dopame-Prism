@@ -1,4 +1,4 @@
-#include "editor/assets/png_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
 #include "editor/base/json_types.hpp"
 #include "editor/host/frame.hpp"
 

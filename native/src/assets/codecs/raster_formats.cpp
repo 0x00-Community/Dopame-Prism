@@ -1,6 +1,6 @@
-#include "editor/assets/raster_formats.hpp"
+#include "editor/assets/codecs/raster_formats.hpp"
 
-#include "editor/assets/png_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
 #include "editor/base/endian.hpp"
 #include "editor/base/status.hpp"
 

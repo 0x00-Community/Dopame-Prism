@@ -1,6 +1,6 @@
 #include "service_env.hpp"
 
-#include "editor/assets/png_codec.hpp"
+#include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/psd_codec.hpp"
 #include "editor/document/history_memory.hpp"
 

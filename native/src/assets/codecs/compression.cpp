@@ -1,7 +1,7 @@
 #include "compression.hpp"
 
 #if defined(EDITOR_HAVE_ZLIB)
-#include "editor/assets/zlib_stream.hpp"
+#include "editor/assets/codecs/zlib_stream.hpp"
 #endif
 
 #include <algorithm>
