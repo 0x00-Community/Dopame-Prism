@@ -6,6 +6,49 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 403：`AppState` 按切片分文件，`DocumentSession` 拆出五个部件（R5）**（2026-12-02；[page.md](page.md) §1、§4）。按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节做完第 17、20 步。所有提交都不改行为：先加一个钉住 store 初始状态的单元测试，再搬 `AppState`，再把对话框 id 改成常量数组，最后拆 `DocumentSession`。每个提交前 `bun run check` 10 步通过。
+
+| 做了什么 | 提交 | 结果 |
+|---|---|---|
+| 初始状态快照 | `test(page): snapshot the store's initial state` | `state/store.test.ts` 把 `store.state` 和 `state/initialState.snapshot.json` 逐字段比较 |
+| `AppState` 分切片 | `refactor(page): move AppState and its defaults into state slices` | 158 个字段分到 `state/slices/` 的 8 个文件，`state/store.ts` 拼装并转出 |
+| 对话框 id | `refactor(page): derive DialogId from a DIALOG_IDS constant` | 漏登记的对话框在 `tsc` 阶段报错 |
+| 会话拆分 | `refactor(page): split DocumentSession into session parts` | 历史、缩略图、通道视图、回执、校验各一个文件，`DocumentSession` 转发 |
+
+快照测试把函数、`undefined` 和类型化数组都显式写进快照。内置图案的像素按长度和 SHA-256 记录，其余值原样写成 JSON。搬移前后这个测试都通过，说明 store 的初值逐字段没有变。对话框表加了 `satisfies` 之后，临时删掉 `layerStyle` 一项，`tsc` 报出缺的 id；146 项都在时通过。
+
+切片的字段数如下：
+
+| 切片 | 字段 |
+|---|---:|
+| `docs` | 8 |
+| `ui` | 18 |
+| `dialogs` | 7 |
+| `tools` | 29 |
+| `paint` | 24 |
+| `modal` | 33 |
+| `view` | 26 |
+| `presets` | 13 |
+
+会话拆分把私有字段连同用到它们的方法一起搬走。回执部件 `ReceiptApplier` 的 `apply` 是原来 `#apply` 的逐行搬移，只把 `this.` 换成会话或闭包，同步块里的顺序没有动；`#local` 计数也搬进这个类，入队加一、应用后减一、减到 0 时 `unpin` 都和原来一样。文件大小的变化如下：
+
+| 文件 | 改前（行） | 改后（行） | `LONG_FILES` |
+|---|---:|---:|---|
+| `state/store.ts` | 933 | 133 | 删除 |
+| `state/slices/*.ts`（8 个） | — | 24 到 252 | — |
+| `session/session.ts` | 1141 | 778 | 1141 → 778 |
+| `session/history.ts` | — | 115 | — |
+| `session/thumbs.ts` | — | 114 | — |
+| `session/channels.ts` | — | 110 | — |
+| `session/receipt.ts` | — | 279 | — |
+| `session/verify.ts` | — | 48 | — |
+
+- **验证环境**：Apple M4 16 GB，`build/acdev-o22`，Bun 1.4.5，worker 0.1.0。e2e 在 rsync 副本上跑，应用 id `dopame-prism-r5`。改前是 main `800a0bd1` 加快照测试的副本，改后是会话拆分之后的副本；rebase 到 `ceb025be` 之后页面源码不变。机器负载在 4 到 40 之间，同时有原生代理在编译。
+- **编辑器里手动核对**：同一个开发会话里改前、改后各走一遍相同的步骤，每步截图并读出状态栏、文档标签和 History 面板。步骤是新建文档、画两笔、撤销、重做、打开 Gaussian Blur 预览后按 Esc、再打开后按 Enter、撤销、杀掉 Worker、画一笔触发恢复、恢复后再画一笔、撤销。11 步的状态栏、标签、对话框和 History 面板文字改前改后完全相同。恢复后状态栏都是“The image engine restarted. Recovered “Untitled-1” at revision 6. Undo history was not kept.”。截图逐像素比较，11 张的最大差都是 1。
+- **e2e**：`e2e/parity.ts` 在新启动的会话里通过 56 次（14 个用例 × 2 种预算 × 打开 / 再访），最大差 ≤ 1，前缀缓存 168 次检查最大差 0。`e2e/runtime-smoke.ts` 10 步通过。`e2e/save-target.ts` 9 项全过。
+- **没做的**：审计第 2.1 节第 3 步（按文档的草稿）是行为变化，留给第 25 步。`session/session.ts` 仍有 778 行，提交队列、预览和显示程序还在里面，拆它们要先决定队列的接口。
+- **e2e 的两个坑**：同一个开发会话里反复重载页面、跑过别的脚本之后，`e2e/save-target.ts` 会读到上一轮留下的 `[save]` 行，`e2e/parity.ts` 的 ⌘O 会用掉上一轮剩下的 `acdev choose` 预设答案。改前的代码在同一个会话里也出现同样的两项失败，所以这不是这次改动造成的。换成新启动、清空了应用数据的会话后，两个脚本都通过。负载高时 `acdev shot` 还会报“the window did not answer”。
+
 **里程碑 402：协议方法适配移到 `worker/methods/`，`Kernel` 拆成五个部件（N8）**（2026-12-02；[native.md](native.md) §1.1 的层表、§1.2 的文件表、新增的 §1.4 与 §1.5、§4 的入口列）。按原生审计（`docs/audit/2026-12-02_native-audit.md`）重构计划第 20 步处理 C3。`Kernel` 原来有 49 个公开成员函数，其中 37 个直接收请求的 `payload`，JSON 解析、领域逻辑与回执组装混在 8 个源文件里，新增任何方法都要改 `kernel.hpp`。这一批分两段做完，全部是搬移，没有行为变化：每个提交前 `bun run check` 10 步通过，每个提交之后回执与 journal 文件都和改前的 Worker 逐字节对照相同。
 
 第一段把每组协议方法的 payload 解析与回执组装移到 `src/worker/methods/`，一组一个提交；`Kernel` 换成收结构体、ID 与已解析值的类型化接口，方法表仍只在 `service.cpp`。
