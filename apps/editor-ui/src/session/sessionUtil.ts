@@ -1,4 +1,13 @@
+import type { PageData } from '../model/tileReply.ts'
 import type { Rect } from '../model/types.ts'
+
+export const MASK_VIEW = '::maskview'
+
+export interface TileRead {
+  readonly rect: Rect
+  readonly data: PageData
+  readonly wire: number
+}
 
 export interface Thumb {
   readonly width: number
