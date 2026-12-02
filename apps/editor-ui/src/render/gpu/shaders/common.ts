@@ -580,3 +580,12 @@ fn focusBlurAt(slot: u32, l: u32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> 
   return acc;
 }
 `
+
+export function selAt(uniform: string, enabled = 'hasSel'): string {
+  return `fn selAt(q: vec2<i32>) -> f32 {
+  if (${uniform}.${enabled} == 0u) { return 1.0; }
+  let o = q - ${uniform}.selRect.xy;
+  if (any(o < vec2<i32>(0)) || any(o >= ${uniform}.selRect.zw)) { return 0.0; }
+  return textureLoad(sel, o, 0).r;
+}`
+}
