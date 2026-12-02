@@ -162,3 +162,31 @@ slider-oil-paint.png               changed px 10 (above status bar 8, max 1) x 2
 slider-reduce-noise.png            changed px 4 (above status bar 2, max 1) x 2537-2634 y 1185-1185
 slider-select-and-mask.png         changed px 7947 (above status bar 15, max 1) x 2327-2527 y 161-394
 slider-shadows-highlights.png      changed px 14 (above status bar 12, max 1) x 1149-2634 y 389-1185
+
+== status-bar check with the type layer "clipping" active (coordinator follow-up, 15:10-16:00)
+Why the overlay pairs differ in the status bar: the before session ran the shot script twice. Run 1 was the
+full script with "clipping" (a type layer) active, so Iris / Tilt-Shift / Field Blur were refused by the page
+guard ("This type layer must be rasterized before using Field Blur ..."). Run 2 (--part b) flattened and took
+the overlay shots again; flattening and the overlays write no status, so run 1's last refusal stayed in the
+status bar. The after session ran the script once, flattening before the overlays, so nothing was refused and
+the status bar still showed the last dialog's worker error. Both texts come from steps that behave the same
+in both builds.
+
+Reproduction on fresh rsync copies (before = git archive c078be9e, after = git archive 09a3d914 on c92cfb14,
+same worker binary), blend-and-clipping.psd, "clipping" active, each step opened, 3 s wait, Escape, 1.5 s wait.
+"open" compares the status text while the dialog or draft is up, "esc" after Escape (pointer coordinates removed):
+iris (type layer)              open:SAME esc:SAME | before: This type layer must be rasterized before using Iris Blur (Layer > Rasterize Type). | after: This type layer must be rasterized before using Iris Blur (Layer > Rasterize Type).
+tilt-shift (type layer)        open:SAME esc:SAME | before: This type layer must be rasterized before using Tilt-Shift (Layer > Rasterize Type). | after: This type layer must be rasterized before using Tilt-Shift (Layer > Rasterize Type).
+field blur (type layer)        open:SAME esc:SAME | before: This type layer must be rasterized before using Field Blur (Layer > Rasterize Type). | after: This type layer must be rasterized before using Field Blur (Layer > Rasterize Type).
+match color                    open:SAME esc:SAME | before: INVALID_ARGUMENT: operations[0] (adjust.match_color): rasterize the type layer first | after: INVALID_ARGUMENT: operations[0] (adjust.match_color): rasterize the type layer first
+apply image                    open:SAME esc:SAME | before: INVALID_ARGUMENT: operations[0] (image.apply): rasterize the type layer first | after: INVALID_ARGUMENT: operations[0] (image.apply): rasterize the type layer first
+calculations                   open:SAME esc:SAME | before: INVALID_ARGUMENT: operations[0] (image.apply): rasterize the type layer first | after: INVALID_ARGUMENT: operations[0] (image.apply): rasterize the type layer first
+focus area                     open:SAME esc:SAME | before: INVALID_ARGUMENT: operations[0] (image.apply): rasterize the type layer first | after: INVALID_ARGUMENT: operations[0] (image.apply): rasterize the type layer first
+filter gallery                 open:SAME esc:SAME | before: INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first | after: INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first
+lens blur                      open:SAME esc:SAME | before: INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first | after: INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first
+flame                          open:SAME esc:SAME | before: INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first | after: INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first
+field blur again (type layer)  open:SAME esc:SAME | before: This type layer must be rasterized before using Field Blur (Layer > Rasterize Type). | after: This type layer must be rasterized before using Field Blur (Layer > Rasterize Type).
+Every step shows the same text in both builds. The Blur Gallery commands are refused by the page guard and no
+worker preview fires afterwards (the refusal text survives the Escape and the 1.5 s wait). Match Color, Apply
+Image, Calculations, Focus Area, Filter Gallery and the filter dialogs send their preview to the worker, which
+answers INVALID_ARGUMENT for a type layer; that is the behaviour of c078be9e too (pre-existing, not part of R2).
