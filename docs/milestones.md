@@ -31,6 +31,7 @@ op 元数据的对照：一个驱动分别链接改前（第 8 步的 ASan 构�
 | GCC 16（Arch x86_64，Rosetta，podman `n3-arch`） | 第 17 步与第 21 步之后各一次：构建 0 告警，`editor_tests` 与 `editor_e2e` 通过 |
 | ASan + UBSan | 第 8 步之后与第 21 步之后：666 个测试，没有 ASan / UBSan 报告；第 16 步之后那次只有 `every_op_survives_adversarial_arguments` 的 10 s 时间上限在 load 约 50–70 时失败 |
 | `leaks --atExit -- editor_tests` | 第 21 步之后 0 泄漏 |
+| 变基到 `main`（`a26d8c7d`，含 N2 的 M394 与 R2）之后 | `bun run check` 10 步全过（671 个测试）；GCC 16 构建 0 告警、ctest 通过；`leaks` 0；`bun run perf` 的 24 个摘要与基线相同，时间在每核负载 1–4 时判为“慢于容差”，同一时段与 `main` 的 `editor-bench --gate --iterations 5` 交替跑三轮，各项中位数之比 0.81–1.09，摘要相同 |
 
 - **测量环境**：Apple M4、Apple clang，load 在 7 到 70 之间（N2、R2 同时在跑）。
 - **没做**：审计第 17 步可选的“键进 `capabilities.list`”（理由见上）；第 16 步里 `kernel*.cpp` 和 PSD 映射文件的链；没有跑 fuzz（只跑了 hostile 样本和上面的语料对照）。
