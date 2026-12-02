@@ -1,7 +1,6 @@
-import { applyViewRotation } from '../../model/viewXf.ts'
-import { useEffect, useRef } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { useRef } from 'react'
 import { useApp, useDoc } from '../../state/store.ts'
+import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 
 type Box = { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 
@@ -33,19 +32,11 @@ export function CropOverlay() {
   const tool = useApp((s) => s.tool)
   const ref = useRef<HTMLCanvasElement>(null)
   const active = !!doc && !!crop && tool === 'crop'
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !doc || !crop) return
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    if (doc) applyViewRotation(ctx, doc.view, w, h)
+  useOverlayCanvas(ref, (begin) => {
+    if (!doc || !crop) return
+    const frame = begin(doc.view)
+    if (!frame) return
+    const { ctx, dpr, w, h } = frame
     const s = doc.view.zoom * dpr
     const sx = (x: number) => Math.round(x * s + doc.view.panX)
     const sy = (y: number) => Math.round(y * s + doc.view.panY)
@@ -100,19 +91,11 @@ export function PerspectiveCropOverlay() {
   const tool = useApp((s) => s.tool)
   const ref = useRef<HTMLCanvasElement>(null)
   const active = !!doc && !!quad && tool === 'perspectiveCrop'
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !doc || !quad) return
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    if (doc) applyViewRotation(ctx, doc.view, w, h)
+  useOverlayCanvas(ref, (begin) => {
+    if (!doc || !quad) return
+    const frame = begin(doc.view)
+    if (!frame) return
+    const { ctx, dpr } = frame
     const s = doc.view.zoom * dpr
     const sx = (x: number) => x * s + doc.view.panX
     const sy = (y: number) => y * s + doc.view.panY

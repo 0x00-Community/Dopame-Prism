@@ -1,8 +1,7 @@
-import { useEffect, useRef } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { useRef } from 'react'
 import { addButtonPoint, artboardOf, HANDLES, handlePoint, isArtboard, SIDES } from '../../model/artboard.ts'
-import { applyViewRotation } from '../../model/viewXf.ts'
 import { useApp, useDoc } from '../../state/store.ts'
+import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 
 const REACH = 8
 const ACCENT = '#3b8eea'
@@ -15,19 +14,11 @@ export function ArtboardOverlay() {
   const ref = useRef<HTMLCanvasElement>(null)
   const boards = doc ? doc.layers.filter(isArtboard) : []
   const active = !!doc && (boards.length > 0 || !!draft)
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !doc) return
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    applyViewRotation(ctx, doc.view, w, h)
+  useOverlayCanvas(ref, (begin) => {
+    if (!doc) return
+    const frame = begin(doc.view)
+    if (!frame) return
+    const { ctx, dpr, w, h } = frame
     const s = doc.view.zoom * dpr
     const sx = (x: number) => x * s + doc.view.panX
     const sy = (y: number) => y * s + doc.view.panY

@@ -1,7 +1,6 @@
-import { applyViewRotation } from '../../model/viewXf.ts'
-import { useEffect, useRef } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { useRef } from 'react'
 import { useApp, useDoc } from '../../state/store.ts'
+import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 
 const GRID = 3
 
@@ -9,19 +8,11 @@ export function PerspectiveWarpOverlay() {
   const doc = useDoc()
   const persp = useApp((s) => s.perspWarp)
   const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !doc || !persp) return
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    applyViewRotation(ctx, doc.view, w, h)
+  useOverlayCanvas(ref, (begin) => {
+    if (!doc || !persp) return
+    const frame = begin(doc.view)
+    if (!frame) return
+    const { ctx, dpr } = frame
     const scale = doc.view.zoom * dpr
     const sx = (x: number) => x * scale + doc.view.panX
     const sy = (y: number) => y * scale + doc.view.panY

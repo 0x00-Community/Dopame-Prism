@@ -1,16 +1,15 @@
-import { applyViewRotation } from '../../model/viewXf.ts'
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { sampleMask, takeSampleDirty, viewport } from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
+import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 
 export function ContentAwareFillOverlay() {
   const doc = useDoc()
   const ca = useApp((s) => s.caFill)
   const ref = useRef<HTMLCanvasElement>(null)
   const tint = useRef<{ canvas: HTMLCanvasElement; version: number; sampling: string } | null>(null)
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !doc || !ca) return
+  useOverlayCanvas(ref, (begin, canvas) => {
+    if (!doc || !ca) return
     const { width, height } = doc.snapshot
     let t = tint.current
     const patch = takeSampleDirty()
@@ -44,16 +43,9 @@ export function ContentAwareFillOverlay() {
       octx.putImageData(img, 0, 0)
       t = tint.current = { canvas: off, version: ca.version, sampling: ca.sampling }
     }
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    applyViewRotation(ctx, doc.view, w, h)
+    const frame = begin(doc.view)
+    if (!frame) return
+    const { ctx, dpr } = frame
     const scale = doc.view.zoom * dpr
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(t.canvas, doc.view.panX, doc.view.panY, width * scale, height * scale)

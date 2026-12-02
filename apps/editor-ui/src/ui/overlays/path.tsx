@@ -1,10 +1,9 @@
-import { applyViewRotation } from '../../model/viewXf.ts'
-import { useEffect, useRef } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { useRef } from 'react'
 import { flatten, pathOf } from '../../model/paths.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { extraShown } from '../../state/extras.ts'
 import type { PathAnchor, Subpath } from '../../model/types.ts'
+import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 
 const LINE = '#2d7ff9'
 
@@ -19,19 +18,10 @@ export function PathOverlay() {
   const layerOffset = useApp((s) => s.layerOffset)
   const shown = useApp((s) => extraShown(s, 'targetPath'))
   const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas) return
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    if (doc) applyViewRotation(ctx, doc.view, w, h)
+  useOverlayCanvas(ref, (begin) => {
+    const frame = begin(doc?.view)
+    if (!frame) return
+    const { ctx, dpr } = frame
     const path = doc ? pathOf(doc.snapshot.paths, activePath, doc.activeLayerId) : null
     if (!doc || !shown || (!path && !drag)) return
     const scale = doc.view.zoom * dpr

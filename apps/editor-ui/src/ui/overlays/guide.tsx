@@ -1,10 +1,10 @@
-import { applyViewRotation, visibleDocRect } from '../../model/viewXf.ts'
-import { useEffect, useRef } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { visibleDocRect } from '../../model/viewXf.ts'
+import { useRef } from 'react'
 import { guidesOf, selectedGuide } from '../../actions/guides.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { extraShown } from '../../state/extras.ts'
 import { contentBounds } from '../../model/layerTree.ts'
+import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 
 export function GuideOverlay() {
   const doc = useDoc()
@@ -22,19 +22,11 @@ export function GuideOverlay() {
   const samplers = useApp((s) => s.samplers)
   const picked = useApp((s) => (s.tool === 'move' && !s.guidePreview ? s.guideSelected : null))
   const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !doc) return
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    if (doc) applyViewRotation(ctx, doc.view, w, h)
+  useOverlayCanvas(ref, (begin) => {
+    if (!doc) return
+    const frame = begin(doc.view)
+    if (!frame) return
+    const { ctx, dpr, w, h } = frame
     const scale = doc.view.zoom * dpr
     if (pixelGrid && doc.view.zoom >= 5) {
       const seen = visibleDocRect(doc.view, dpr, w, h)

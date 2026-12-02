@@ -1,8 +1,8 @@
-import { applyViewRotation } from '../../model/viewXf.ts'
-import { useEffect, useRef } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { useRef } from 'react'
 import { useApp, useDoc } from '../../state/store.ts'
 import { forwardPoint } from '../../model/geometry/puppet.ts'
+import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
+import { docToOverlay } from './overlayFrame.ts'
 
 const MESH = 16
 
@@ -10,21 +10,13 @@ export function PuppetOverlay() {
   const doc = useDoc()
   const puppet = useApp((s) => s.puppet)
   const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !doc || !puppet) return
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    if (doc) applyViewRotation(ctx, doc.view, w, h)
+  useOverlayCanvas(ref, (begin) => {
+    if (!doc || !puppet) return
+    const frame = begin(doc.view)
+    if (!frame) return
+    const { ctx, dpr, w, h } = frame
     const zoom = doc.view.zoom
-    const toScreen = (x: number, y: number): [number, number] => [x * zoom * dpr + doc.view.panX, y * zoom * dpr + doc.view.panY]
+    const toScreen = docToOverlay(doc.view, dpr)
     const layer = doc.layers.find((n) => n.id === puppet.layerId)
     const b = layer?.bounds ?? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height }
     const pins = puppet.pins

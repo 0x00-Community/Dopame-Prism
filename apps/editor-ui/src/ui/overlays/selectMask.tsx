@@ -1,7 +1,7 @@
 import { applyViewRotation } from '../../model/viewXf.ts'
-import { useEffect, useRef } from 'react'
-import { viewport } from '../../actions/index.ts'
+import { useRef } from 'react'
 import { useApp, useDoc } from '../../state/store.ts'
+import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 
 const TINT = { refine: 'rgba(120, 200, 255, 0.5)', add: 'rgba(255, 255, 255, 0.55)', subtract: 'rgba(0, 0, 0, 0.55)' } as const
 
@@ -9,18 +9,11 @@ export function SelectMaskOverlay() {
   const doc = useDoc()
   const live = useApp((s) => s.selectMask?.live ?? s.selectMask?.pending ?? null)
   const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !doc) return
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
+  useOverlayCanvas(ref, (begin) => {
+    if (!doc) return
+    const frame = begin()
+    if (!frame) return
+    const { ctx, dpr, w, h } = frame
     if (!live) return
     applyViewRotation(ctx, doc.view, w, h)
     const scale = doc.view.zoom * dpr

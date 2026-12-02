@@ -1,9 +1,9 @@
-import { applyViewRotation } from '../../model/viewXf.ts'
 import { useEffect, useRef, useState } from 'react'
 import { viewport } from '../../actions/index.ts'
 import { clipHoleSteps, holeStep, removeDilation, removeHoleSteps, strokeCloses, type Hole, type HoleClip, type HoleStroke } from '../../paint/removeHole.ts'
 import { runSliced, type SliceRun, type SliceSteps as Steps } from '../../platform/slices.ts'
 import { useApp, useDoc } from '../../state/store.ts'
+import { beginOverlay } from './overlayFrame.ts'
 
 const STROKE = 'rgb(255, 48, 160)'
 const FILL = 0xffa030ff
@@ -149,16 +149,9 @@ export function RemoveStrokesOverlay() {
         setTick((t) => t + 1)
       })
     }
-    const dpr = viewport.dpr
-    const w = Math.round(viewport.width * dpr)
-    const h = Math.round(viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    applyViewRotation(ctx, doc.view, w, h)
+    const frame = beginOverlay(canvas, viewport, viewport.dpr, doc.view)
+    if (!frame) return
+    const { ctx, dpr } = frame
     const scale = doc.view.zoom * dpr
     ctx.translate(doc.view.panX, doc.view.panY)
     ctx.scale(scale, scale)

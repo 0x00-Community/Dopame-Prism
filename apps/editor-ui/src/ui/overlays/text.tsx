@@ -1,10 +1,11 @@
-import { applyViewRotation, docToScreen } from '../../model/viewXf.ts'
+import { docToScreen } from '../../model/viewXf.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { bounds, caretAt, imeAnchor, layoutText, rememberLayout, selectionRects, verticalCaretMove, type CaretKey, type TextLayout } from '../../paint/text.ts'
 import { perf } from '../../platform/perf.ts'
 import type { Rect, TextSpec } from '../../model/types.ts'
+import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 
 const MAX_SCALE = 4
 const MAX_PIXELS = 24_000_000
@@ -93,18 +94,11 @@ export function TextOverlay() {
       actions.setTextSelection(edit.spec.content.length, edit.spec.content.length)
     }
   }, [edit?.layerId, edit?.spec.x, edit?.spec.y, !!edit])
-  useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !doc || !edit) return
-    const w = Math.round(actions.viewport.width * dpr)
-    const h = Math.round(actions.viewport.height * dpr)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    applyViewRotation(ctx, doc.view, w, h)
+  useOverlayCanvas(ref, (begin) => {
+    if (!doc || !edit) return
+    const frame = begin(doc.view, dpr)
+    if (!frame) return
+    const { ctx } = frame
     const spec = edit.spec
     const ox = doc.view.panX
     const oy = doc.view.panY
