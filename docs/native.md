@@ -8,42 +8,78 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 
 ## 1. 模块地图
 
-源码按层分目录，每层编成一个静态库，只能依赖它下面的层（§1.1）。公共头文件在 `include/editor/<模块>/`，模块目录与 `src/` 一一对应（`base`、`scheduler`、`host` → `editor_base`；`operators` → `editor_ops`；`assets` → `editor_io`；`document` → `editor_document`；`worker` → `editor_service`），所以 `#include "editor/operators/paint/brush.hpp"` 的路径本身就说明它属于哪一层；唯一没有 `src/` 目录的是 `include/editor/model/`：它只有头文件，放文档数据的结构体、枚举与名字表声明（§1.1）；只给同一目录几个文件共用的辅助函数放在该目录私有的 `*_internal.hpp` 里，与源文件放在一起。测试同样按模块分在 `tests/base/`、`tests/operators/`、`tests/assets/`、`tests/document/`、`tests/service/`，共用的 `harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp` 在 `tests/support/`（测试、e2e 与 bench 都把它加进包含路径）。
+源码按层分目录，每层编成一个静态库，只能依赖它下面的层（§1.1）。公共头文件在 `include/editor/<目录>/`，`src/<目录>/` 与它一一对应，大目录再按功能分子目录（§1.2），所以 `#include "editor/operators/paint/brush.hpp"` 的路径本身就说明它属于哪一层、哪一组。只有头文件、没有 `src/` 目录的是 `include/editor/model/`（文档数据的结构体、枚举与名字表声明，§1.1）和 `include/editor/operators/kernels/`（算子共用的核）。只给同一目录几个文件共用的辅助函数放在该目录私有的 `*_internal.hpp` 里，与源文件放在一起。测试按同样的子目录分在 `tests/` 下（`tests/color/`、`tests/operators/filter/`、`tests/assets/psd/`、`tests/document/kernel/` 等）；经服务端测整个功能的留在 `tests/document/` 与 `tests/service/`，`tests/assets/test_hostile.cpp` 跨几种解析器也留在上一级；共用的 `harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp` 在 `tests/support/`（测试、e2e 与 bench 都把它加进包含路径）。
 
 ### 1.1 层与库
 
 | 目录 | 库 | 可依赖 | 内容 |
 |---|---|---|---|
 | `src/base/`、`src/scheduler/`、`src/host/` | `editor_base` | 系统库（Threads） | 错误码、瓦片与 `Raster`、内存、SHA-256、`MappedFile`、线程池、DPF1 帧；仅头文件的 `blob`、`unique_fd`、`temp_file`、`endian`、`geometry`、`name_table`、`tile_grid`、`off_canvas`（`OffCanvas` 与 `kMaxOffCanvas`）、`json_types`（唯一的 `Json` 别名）、`limits`（帧大小上限）、`color_math`（`kPi` / `kPiF`、Rec.601 亮度 `luma601` 三种精度，表达式顺序与原写法一致）、`hex` |
+| `src/color/` | `editor_color` | `editor_base`、lcms2（私有） | ICC 配置文件的解析与生成、矩阵 / TRC 色彩转换、CMYK 软校样 LUT（只有这一层链接 lcms2） |
 | `include/editor/model/`（只有头文件） | 无 | `editor_base` 的头文件 | 文档数据：混合模式、渐变色标、蒙版网格与图层蒙版、变换矩阵、调色板、形状、Blend If、调整参数、画布外像素、图层样式、填充图层、智能对象 |
-| `src/operators/` | `editor_ops` | `editor_base` | CPU 算子（golden 参考实现）：合成、笔刷、滤镜、调整、选区、蒙版、变换、样式效果…… |
-| `src/assets/` | `editor_io` | `editor_base`、zlib | PNG / JPEG / PSD 编解码、资产库、journal 文件；仅头文件的 `zlib_stream`（只有这一层链接 zlib） |
-| `src/document/`、`src/document/ops/` | `editor_document` | `editor_ops`、`editor_io` | 文档模型、JSON 参数解析（`*_args`）、op 表与各 op、事务、`Kernel` 与它组合的 `DocumentTable`、`History`、`Persistence`、`Readers`、`Exporters`（§1.5） |
+| `src/operators/*/` | `editor_ops` | `editor_base` | CPU 算子（golden 参考实现），按功能分八个子目录（§1.2）；共用的核在只有头文件的 `include/editor/operators/kernels/` |
+| `src/assets/*/` | `editor_io` | `editor_base`、zlib | 图像编解码（`codecs/`，含仅头文件的 `zlib_stream`；只有这一层链接 zlib）、PSD 字节层（`psd/`）、资产库与 journal 文件（`store/`） |
+| `src/text/` | `editor_text` | `editor_base`、HarfBuzz、FreeType（私有） | 字体来源、排版、换行、光栅；`EDITOR_TEXT=OFF` 时只编 `text_disabled.cpp` |
+| `src/document/`、`src/document/*/` | `editor_document` | `editor_color`、`editor_ops`、`editor_io`、`editor_text` | 文档模型（`document/`）、JSON 参数解析（`args/`）、PSD 映射（`psd/`）、`Kernel` 与它组合的 `DocumentTable`、`History`、`Persistence`、`Readers`、`Exporters` 和事务（`kernel/`，§1.5）、op 表与各 op（`ops/`） |
 | `src/worker/service.cpp` | `editor_service` | `editor_document` | 信封、幂等缓存、方法表、`Dispatcher`（job 线程与排队） |
 | `src/worker/methods/` | `editor_service` | `editor_document` | 每组协议方法的 payload 解析与回执组装（§1.4） |
 | `src/worker/main.cpp` | `editor-worker`（可执行） | `editor_service` | 读帧线程、请求循环 |
 
 静态库在 macOS 的 ld64 上不按顺序解析（任何一个归档里的符号都能被找到），所以光靠链接顺序挡不住“下层调用上层”。每个库另有一个 `editor_layer_check_<层>` 可执行目标：用 `WHOLE_ARCHIVE` 强制装入这个库的全部目标文件，只链接它下面的层；有向上的引用就会在链接时报 `Undefined symbols`。这些目标属于 `ALL`，普通构建就会检查。
 
-`model/` 的类型原来定义在算子头文件里，与它们的光栅化函数放在一起，`document.hpp` 因此包含 11 个算子头，改任何一个都让 `document/`、`document/ops/` 与 `worker/` 全部重编（审计 C1）。现在算子头只保留函数声明并包含对应的 `model/` 头，`document.hpp` 与它包含的 `duotone.hpp`、`path.hpp`、`vector_mask.hpp` 只包含 `base/` 与 `model/`。`model/` 里声明的少数函数（名字表的 `parse_*` / `*_name`、`Mask` 的成员、`Contour::identity`）仍在 `editor_ops` 的源文件里实现，所以 `model/` 本身不是一个库。
+`model/` 的类型原来定义在算子头文件里，与它们的光栅化函数放在一起，`document.hpp` 因此包含 11 个算子头，改任何一个都让 `document/`、`document/ops/` 与 `worker/` 全部重编（审计 C1）。现在算子头只保留函数声明并包含对应的 `model/` 头，`document.hpp` 与它包含的 `duotone.hpp`、`path.hpp`、`vector_mask.hpp` 只包含 `base/`、`color/` 与 `model/`。`model/` 里声明的少数函数（名字表的 `parse_*` / `*_name`、`Mask` 的成员、`Contour::identity`）仍在 `editor_ops` 的源文件里实现，所以 `model/` 本身不是一个库。
 
-`editor_layer_check_model` 检查这条边界。配置时它在构建目录里建一个包含目录，里面只有指向 `base`、`scheduler`、`host`、`model`、`document` 五个目录的符号链接；每个 `model/*.hpp` 和 `document/document.hpp` 各生成一个只包含它的源文件，编成对象库。包含目录里没有 `operators/`，所以这些头文件只要直接或间接包含算子头，编译就报找不到文件。这个目标也属于 `ALL`。
+`editor_layer_check_model` 检查这条边界。配置时它在构建目录里建一个包含目录，里面只有指向 `base`、`scheduler`、`host`、`color`、`model`、`document` 六个目录的符号链接；每个 `model/*.hpp` 和 `document/document.hpp` 各生成一个只包含它的源文件，编成对象库。包含目录里没有 `operators/`，所以这些头文件只要直接或间接包含算子头，编译就报找不到文件。这个目标也属于 `ALL`。
 
 ```mermaid
 graph TD
-  service["editor_service<br/>worker/"] --> document["editor_document<br/>document/、document/ops/"]
+  service["editor_service<br/>worker/"] --> document["editor_document<br/>document/"]
+  document --> color["editor_color<br/>color/"]
   document --> ops["editor_ops<br/>operators/"]
   document --> io["editor_io<br/>assets/"]
   document --> text["editor_text<br/>text/"]
   document -. 数据类型 .-> model["model/<br/>只有头文件"]
   ops -. 数据类型 .-> model
   model -. 头文件 .-> base["editor_base<br/>base/、scheduler/、host/"]
+  color --> base
   ops --> base
   io --> base
   text --> base
 ```
 
-### 1.2 文件
+### 1.2 目录与文件
+
+`include/editor/` 与 `src/` 用同一组目录，下表的一行同时指两边（例如 `operators/paint/` 是 `include/editor/operators/paint/` 与 `src/operators/paint/`）；“文件”列是两边合起来的文件名，私有头带 `_internal` 后缀。
+
+| 目录 | 库 | 放什么 | 文件（不含扩展名） |
+|---|---|---|---|
+| `base/` | `editor_base` | 错误码、瓦片与 `Raster`、内存、文件与落盘包装、SHA-256、编码、几何、名字表、帧大小上限 | `blob`、`c_handle`、`cf_ref`、`color_math`、`durable`、`endian`、`geometry`、`hex`、`json_types`、`limits`、`mapped_file`、`memory`、`name_table`、`off_canvas`、`parsed`、`scope_guard`、`scratch`、`sha256`、`status`、`temp_file`、`text_encoding`、`tile_grid`、`tile_store`、`unique_fd` |
+| `scheduler/` | `editor_base` | 线程池与中断 | `interrupt`、`thread_pool` |
+| `host/` | `editor_base` | DPF1 帧读写 | `frame` |
+| `color/` | `editor_color` | ICC 配置文件、色彩转换、lcms2 校样 LUT | `color_convert`、`color_profile`、`proof_lut` |
+| `model/` | 无（只有头文件） | 文档数据的结构体、枚举与名字表声明 | `adjust`、`blend_if`、`blend_mode`、`fill_layer`、`gradient`、`layer_mask`、`layer_style`、`mask`、`overflow`、`palette`、`shape`、`smart_object`、`transform` |
+| `operators/composite/` | `editor_ops` | 混合模式、合成、像素读写、画布外像素平面 | `blend`、`blend_if`、`composite`、`overflow`、`plane`、`raster_internal`、`raster_ops` |
+| `operators/paint/` | `editor_ops` | 笔刷、修复、橡皮擦、油漆桶、渐变、移动像素、内容识别填充 | `brush`、`brush_heal`、`brush_internal`、`brush_replace`、`brush_smudge`、`content_aware`、`erase`、`flood`、`gradient`、`move_pixels`、`retouch` |
+| `operators/filter/` | `editor_ops` | 滤镜与它们共用的骨架、对焦区域、曝光融合、位图与索引颜色、堆栈 | `bitmap_mode`、`blend_stack`、`exposure_fusion`、`filter`、`filter_art`、`filter_blur`、`filter_distort`、`filter_extra`、`filter_internal`、`filter_lens`、`filter_lighting`、`filter_other`、`filter_pixelate`、`filter_render`、`filter_stylize`、`filter_tone`、`filter_video`、`focus_area`、`palette`、`render_tree`、`stack_mode` |
+| `operators/adjust/` | `editor_ops` | 调整、自动色调、匹配颜色 | `adjust`、`adjust_auto`、`match_color` |
+| `operators/selection/` | `editor_ops` | 选区网格与形状、羽化、修改、选择并遮住、图层蒙版、蒙版变换与查表 | `layer_mask`、`layer_mask_internal`、`mask`、`mask_lut`、`mask_transform`、`selection`、`selection_feather`、`selection_internal`、`selection_modify`、`selection_refine`、`selection_shape` |
+| `operators/segment/` | `editor_ops` | GrabCut、最大流、快速选择、边缘图、找照片 | `edge_map`、`find_photos`、`grabcut`、`max_flow`、`quick_select`、`segment_internal` |
+| `operators/geometry/` | `editor_ops` | 变换、旋转、图像大小、液化、透视变形、接缝裁剪、对齐 | `align`、`liquify`、`perspective_warp`、`resize`、`rotate`、`seam_carve`、`transform` |
+| `operators/style/` | `editor_ops` | 图层样式效果与增量重算、填充图层、形状、智能对象 | `effects`、`effects_internal`、`effects_update`、`fill_layer`、`layer_style`、`shape`、`smart_object` |
+| `operators/kernels/` | `editor_ops`（只有头文件） | 多处算子共用的核：方框模糊、距离变换、Otsu、重采样、缩略图、哈希 | `box_blur`、`edt`、`hash`、`otsu`、`resample`、`thumbnail` |
+| `assets/codecs/` | `editor_io` | PNG / JPEG / GIF / TIFF / BMP 等编解码、PackBits 与 zlib 分段 | `codec_internal`、`compression`、`compression_internal`、`gif_codec`、`gif_write`、`image_codec`、`png_codec`、`raster_formats`、`tiff_codec`、`tiff_read`、`zlib_stream` |
+| `assets/psd/` | `editor_io` | PSD / PSB 字节层：读、写、描述符 | `psd_codec`、`psd_descriptor`、`psd_internal`、`psd_read`、`psd_write` |
+| `assets/store/` | `editor_io` | 资产库与 journal 文件 | `asset_store`、`journal` |
+| `text/` | `editor_text` | 字体来源、排版、换行、光栅 | `font_source`、`layout`、`line_break`、`line_break_internal`、`raster`、`text_disabled`、`text_internal`、`text_layout` |
+| `document/` | `editor_document` | 文档模型：`Document`、图层树、路径、矢量蒙版、双色调、历史字节账、PSD 保留块 | `document`、`duotone`、`history_memory`、`layer_tree`、`path`、`psd_kept`、`vector_mask` |
+| `document/args/` | `editor_document` | 各结构的 JSON 参数解析（`*_args`） | `adjust_args`、`args`、`asset_args`、`blend_if_args`、`fill_layer_args`、`filter_args`、`gradient_args`、`shape_args`、`style_args` |
+| `document/psd/` | `editor_document` | PSD ↔ 文档的映射：文档、图层、文字、智能对象 | `psd_document`、`psd_layers`、`psd_smart`、`psd_text` |
+| `document/kernel/` | `editor_document` | `Kernel` 与它的部件、读缓存、恢复、事务 | `document_table`、`exporters`、`history`、`kernel`、`kernel_history`、`kernel_internal`、`persistence`、`read_cache`、`readers`、`readers_proof`、`recovery`、`transaction` |
+| `document/ops/` | `editor_document` | op 表与各 op | `calc_ops`、`channel_ops`、`color_ops`、`deep_ops`、`geometry_ops`、`layer_geometry`、`layer_merge_ops`、`layer_ops`、`layer_ops_internal`、`layer_tree_ops`、`mask_ops`、`object_ops`、`op_context`、`op_context_internal`、`paint_ops`、`path_ops`、`registry`、`selection_ops`、`shape_ops`、`smart_ops`、`text_ops` |
+| `worker/` | `editor_service` | 服务：信封、方法表、`Dispatcher`；`main` 单独编成 `editor-worker` | `main`、`methods`、`service` |
+| `worker/methods/` | `editor_service` | 每组协议方法的 payload 解析与回执组装 | `assets`、`document`、`edit`、`export`、`journal`、`proof`、`read`、`text` |
+
+各文件的职责：
 
 | 文件 | 层 | 职责 |
 |---|---|---|
@@ -65,6 +101,9 @@ graph TD
 | `include/editor/base/scratch.hpp`、`src/base/scratch.cpp` | base | 算子的线程局部暂存：`thread_local ScratchBuffer<T>` 加作用域内的 `ScratchLease<T>`（像 `std::vector<T>` 一样用，可给最小长度）；每个缓冲登记在一个全局链表里，`trim_scratch(keep)` 释放不在租用中、超过 `keep` 字节的缓冲，返回释放的字节数。租用中的缓冲不会被别的线程释放；同一线程里嵌套租用同一个缓冲时共用它（与原来的 `thread_local std::vector` 一样） |
 | `include/editor/base/limits.hpp` | base | 帧大小上限 `kMaxJsonBytes` / `kMaxBinBytes`；`document/` 的读像素与导出也按它拒绝过大的结果，所以放在 `base/`，不依赖帧传输 |
 | `include/editor/host/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃（上限取自 `base/limits.hpp`） |
+| `include/editor/color/color_profile.hpp`、`src/color/color_profile.cpp` | color | ICC 配置文件的解析、合成与描述（§6.42） |
+| `include/editor/color/color_convert.hpp`、`src/color/color_convert.cpp` | color | 矩阵 / TRC 色彩转换（§6.42） |
+| `include/editor/color/proof_lut.hpp`、`src/color/proof_lut.cpp` | color | lcms2 软校样 LUT（§6.84） |
 | `include/editor/model/blend_mode.hpp` | model | 混合模式 `BlendMode` 与它的名字表声明（`parse_blend_mode`、`blend_mode_name`、`blend_mode_names`） |
 | `include/editor/model/gradient.hpp` | model | 渐变色标 `GradientColorStop` / `GradientAlphaStop`、插值方式 `GradientInterpolation` 与它的名字函数 |
 | `include/editor/model/mask.hpp` | model | 不可变的 256² 8 位瓦片网格 `Mask`、`MaskTile`，指针别名 `MaskPtr` / `SelectionPtr` |
@@ -105,18 +144,18 @@ graph TD
 | `include/editor/operators/selection/mask_lut.hpp`、`src/operators/selection/mask_lut.cpp` | ops | 蒙版上的填充 / 调整：`(k, n)` 查表 `apply_mask_lut` |
 | `include/editor/operators/paint/move_pixels.hpp`、`src/operators/paint/move_pixels.cpp` | ops | §5.9 `pixels.move` |
 | `include/editor/operators/adjust/adjust.hpp`、`src/operators/adjust/adjust.cpp`、`adjust_auto.cpp` | ops | §5.7 调整（逐通道查表、SoA 浮点行、选区遮罩、共享瓦片分组）、`AdjustMap`（调整图层）；自动色调 / 对比度 / 颜色与色调均化（`adjust_auto.cpp`） |
-| `include/editor/operators/filter/filter.hpp`、`src/operators/filter*.cpp`、`filter_internal.hpp` | ops | §5.11 滤镜：`filter.cpp`（名字表、分发、高斯 / USM / 高反差 / 方框核心）、`filter_blur.cpp`（动感、3×3 / 5×5、中间值、最小 / 最大值）、`filter_stylize.cpp`（浮雕 / 查找边缘、扩散 / 风、等高线、拼贴、马赛克 / 曝光过度、晶格化 / 点状化）、`filter_distort.cpp`（扭曲、位移）、`filter_render.cpp`（添加杂色、云彩、纤维）、`filter_other.cpp`（自定、平均、HSB/HSL）；共用的 `run_pixel_filter` / `run_window_filter` 骨架（§6.30.1） |
+| `include/editor/operators/filter/filter.hpp`、`src/operators/filter/filter*.cpp`、`filter_internal.hpp` | ops | §5.11 滤镜：`filter.cpp`（名字表、分发、高斯 / USM / 高反差 / 方框核心）、`filter_blur.cpp`（动感、3×3 / 5×5、中间值、最小 / 最大值）、`filter_stylize.cpp`（浮雕 / 查找边缘、扩散 / 风、等高线、拼贴、马赛克 / 曝光过度、晶格化 / 点状化）、`filter_distort.cpp`（扭曲、位移）、`filter_render.cpp`（添加杂色、云彩、纤维）、`filter_other.cpp`（自定、平均、HSB/HSL）；共用的 `run_pixel_filter` / `run_window_filter` 骨架（§6.30.1） |
 | `include/editor/operators/style/layer_style.hpp`、`src/operators/style/effects.cpp` | ops | §5.12 图层样式与派生栅格 `render_effects`、距离变换、类高斯模糊；效果通道表 `kEffectsBelow` / `kEffectsAbove` / `kEffectChannels`（§6.31） |
 | `include/editor/operators/style/shape.hpp`、`src/operators/style/shape.cpp` | ops | §5.13 形状图层的光栅化 |
 | `include/editor/operators/style/fill_layer.hpp`、`src/operators/style/fill_layer.cpp` | ops | §5.17 填充图层的光栅化 `render_fill_layer` |
 | `include/editor/assets/codecs/png_codec.hpp`、`src/assets/codecs/png_codec.cpp` | io | PNG 编解码（并行编码：行滤波 + 分块 zlib）、JPEG 编码、`flatten_over_white` |
 | `include/editor/assets/codecs/image_codec.hpp`、`src/assets/codecs/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测、解码前的内存估算 `estimate_image` / `tile_grid_bytes`（§6.70）；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
 | `include/editor/assets/psd/psd_codec.hpp`、`src/assets/psd/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版、alpha 通道由 `psd_mask_bytes` / `psd_alpha_bytes` 在导入时逐个解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
-| `src/assets/compression.{hpp,cpp}` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
+| `src/assets/codecs/compression.cpp`、`compression_internal.hpp` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/store/asset_store.hpp`、`src/assets/store/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/assets/store/journal.hpp`、`src/assets/store/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
 | `include/editor/document/args/args.hpp`、`src/document/args/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum` 与 `name_to_enum`（后者收已取出的字符串和报错用的字段名，消息同样是“<字段> must be a, b or c”）、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
-| `include/editor/*_args.hpp`、`src/document/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter`）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
+| `include/editor/document/args/*_args.hpp`、`src/document/args/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter`）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
 | `include/editor/document/document.hpp`、`src/document/document.cpp` | document | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分、generation 分配、变化瓦片枚举、快照 JSON |
 | `include/editor/document/history_memory.hpp`、`src/document/history_memory.cpp` | document | 历史的字节账：`measure_history`（当前状态、快照、预览停放分支、各条历史各自独占的瓦片字节，按指针去重）、`drop_for_budget`、`default_history_budget`（§6.70） |
 | `include/editor/document/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
@@ -125,7 +164,7 @@ graph TD
 | `include/editor/document/kernel/transaction.hpp`、`src/document/kernel/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
 | `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`op_arg_keys`、`is_binary_op()` / `op_takes_binary` / `op_binary_slots`（都从 `OpSpec::binary_slots` 算）、“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）、`apply_operations`；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再按 `OpSpec::keys` 查 `args`，多出的键 → `INVALID_ARGUMENT` |
 | `tests/document/ops/test_op_sweep.cpp` | 测试 | 对注册表里每个 op 喂对抗参数：缺参数、错类型（对象）、-1、±1e9、7 万元素的数组、空串、`true`（经服务端提交，失败时 revision 不变、错误码不能是 `INTERNAL_ERROR`），再直接调 `apply_operations` 喂 NaN / ±∞，并把错误消息里列出的每个枚举值（如 `filter.apply` 的全部 `kind`）配上这些坏值各跑一遍；约 4,150 次调用、9 s，最慢一次不得超过 10 s |
-| `src/document/ops/op_context.{hpp,cpp}` | document | `OpContext`、`OpSpec`（§1.3）与适配模板 `adapt` / `adapt_op`、`no_binary` / `one_binary`、`with_keys`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
+| `src/document/ops/op_context.cpp`、`op_context_internal.hpp` | document | `OpContext`、`OpSpec`（§1.3）与适配模板 `adapt` / `adapt_op`、`no_binary` / `one_binary`、`with_keys`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
 | `src/document/ops/*_ops.cpp` | document | 按功能分的 136 种 op（16 个文件：`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`calc`、`path`、`color`、`smart`、`deep`、`object`），每个文件一个 `add_*_ops(table)`，每个 op 的名字、实现、允许键与二进制槽数写在同一行 `OpSpec` 里（§1.3） |
 | `include/editor/document/kernel/kernel.hpp`、`src/document/kernel/kernel.cpp` | document | 组合根（§1.5）；建 / 开 / 复制 / 关文档、导入接收 |
 | `include/editor/document/kernel/document_table.hpp`、`src/document/kernel/document_table.cpp` | document | 打开的文档、文档与图层编号 |
@@ -142,7 +181,7 @@ graph TD
 | `tests/<模块>/*.cpp`、`tests/support/`（`harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp`） | — | 单元测试 + 端到端测试；`TempDir`（析构时删除目录）与 `WorkerProcess`（管道带 `FD_CLOEXEC`，析构时关管道、杀掉未等待的子进程并 `waitpid`）由测试、e2e 与 bench 共用 |
 | `bench/bench.cpp` | — | `editor-bench` 基准与 profile 循环（`--filter` 还打印每个结果的摘要，用来确认重构逐字节不变） |
 
-CMake 目标：`editor_base`、`editor_ops`、`editor_io`、`editor_document`、`editor_service`（静态库）、`editor_layer_check_*`（层检查，含头文件检查 `editor_layer_check_model`）、`editor-worker`、`editor_tests`、`editor_e2e`、`editor-bench`。
+CMake 目标：`editor_base`、`editor_color`、`editor_ops`、`editor_io`、`editor_text`、`editor_document`、`editor_service`（静态库）、`editor_layer_check_*`（层检查，含头文件检查 `editor_layer_check_model`）、`editor-worker`、`editor_tests`、`editor_e2e`、`editor-bench`。
 
 ### 1.3 op 登记（`OpSpec`）
 
@@ -815,7 +854,7 @@ filter.apply 的 args（JSON）
 - **窗口**：通道 c 的输出瓦片集 O_c = 与某块变化瓦片的瓦片距离 ≤ ⌈R_c / 256⌉ 的瓦片；计算窗口 W = (所有平面通道 O 的外接矩形外扩 R_max) ∩ r。在 W 上跑与整块重算同一个 `render_planes`（步骤一字不改），只把 O_c 内的瓦片写进旧栅格的写时复制副本；新瓦片与旧瓦片逐字节相同时保留旧指针，O_c 外的瓦片全部共享。叠加通道只重算 D 的外接矩形里的瓦片（图案只渲染这些瓦片）。为什么逐字节相同：每一步都是局部的（盒式滑动和、截断距离、平移、斜面的 ±1 差分）；W 的边要么与 r 的边重合（同样的 0 填充、内阴影 / 内发光 / 光泽的 1.0 外圈、斜面的夹边），要么离 O 至少 R，窗口边上的假值（包括内效果在窗口内边上的 1.0 外圈，那里本应是真实像素）只影响离边 R 以内的像素。距离变换只看窗口里的种子，得到的距离 ≥ 真值，最近种子在阈值内时两者相等，超过阈值时两边都被夹到同一个值。
 - **前提与已知界限**：盒式模糊的滑动和用 double 累加，窗口从别的列 / 行开始累加；只要每个部分和在 double 里精确（输入是 float，第一遍对 8 位 alpha 总是精确），结果与从 r 的边开始累加的逐位相同。理论上，半径很大时远端尾部很小的值与很大的部分和相加可能舍入，那时末位可能不同；随机测试（下面）在 `size` 到 300、`soften` 到 80 的样式上没有出现过。
 - **按效果失效**：样式变了时逐通道比较影响栅格的参数（颜色、尺寸、距离、角度、收缩 / 扩展、源、斜面的样式 / 深度 / 方向 / 高度 / 软化、渐变的端点与色标、等高线 / 消除锯齿 / 杂色、描边的填充类型与渐变…；等高线和杂色都是逐像素的，不改变影响半径；不透明度和混合模式只在合成时用，不算）。投影和外发光还比较描边的 enabled / size / position（投射形状）。没变的通道直接共享，变了的在整个 r 上重建（`render_planes` 只算这些位）。r 变了（例如投影的 size 决定边距）时，依赖 r 边界的通道（投影、外发光、内阴影、内发光、光泽、斜面）也重建；描边和三种叠加不依赖 r（描边的最近种子总在 r 内，r 外的描边为 0），照旧共享。只改不透明度 / 混合模式时什么都不重算。像素和样式同一事务都变时两者合用：重建的通道整块算，其余开窗口。
-- **回执**：`add_effect_rects` 对新旧都有的通道按瓦片指针比较，只报告变了的瓦片的内容范围（§6.24）；页面的 `#apply` 因此只重读这些页。
+- **回执**：`add_effect_rects` 对新旧都有的通道按瓦片指针比较，只报告变了的瓦片的内容范围（§6.24）；页面的 `ReceiptApplier.apply`（`session/receipt.ts`）因此只重读这些页。
 - **测试**（`test_styles.cpp`）：`styles_incremental_effects_match_a_full_render`：6 种画布（700×520 到 2048×1536，含不对齐 256 的尺寸，一半带蒙版）× 2 个随机样式（全部效果、随机参数、随机图案）、圆角矩形 / 椭圆随机放在边上和角上，每个 6 步随机编辑（包围盒内的画 / 擦圆点、任意位置含画布外、蒙版瓦片编辑、单个效果参数或开关的改动、样式 + 像素同时改），每步把 `update_effects` 的结果与整块 `render_effects` 的每个派生栅格逐字节比较，并要求过半数步走增量、有窄窗口、有样式改动。开发时另用 16 个种子（1152 步）和把大尺寸参数放大到 10 倍的 6 个种子（432 步，投影 / 外发光到 300、斜面到 200 + 软化 80）跑过，0 个不同。`styles_incremental_effects_share_tiles_away_from_a_dab`：2048² 上擦一个 100 px 的点，1 块变化瓦片、窗口小于 1024²、每个通道最多 6 块新瓦片、远处瓦片共享指针；只改投影颜色 + 不透明度时只重建投影、描边共享；只改外发光不透明度时 `Reused`。`styles_paint_on_a_styled_layer_reports_only_the_window`：在带全部效果的图层上用 `stroke.apply` 擦一笔，回执里每个效果通道的矩形都在笔迹周围的窗口内；与“先擦后加样式”的文档逐通道 `layer.read`、合成逐字节相同。
 - **数字**（`editor-bench --styles`，4096² 上 3277² 圆角矩形、全部效果、10 线程，每项 5 次的中位数；改前 = main `866c36f` 加上同一个 bench 提交，改后 = 本改动，两者交替跑 3 轮；机器上同时有别的会话，负载 16–20）：
 
