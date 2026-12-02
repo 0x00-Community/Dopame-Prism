@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU 与 WGSL">
-  <img src="https://img.shields.io/badge/tests-671%20native%20%2B%20379%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 671 个、页面 348 个全部通过">
+  <img src="https://img.shields.io/badge/tests-671%20native%20%2B%20379%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 671 个、页面 379 个全部通过">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="许可：私有">
 </p>
 
