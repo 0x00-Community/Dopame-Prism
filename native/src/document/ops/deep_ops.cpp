@@ -16,6 +16,15 @@ namespace ops {
 
 namespace {
 
+constexpr NameEntry<BitmapMethod> kBitmapMethods[] = {{"threshold", BitmapMethod::Threshold},
+                                                      {"pattern", BitmapMethod::Pattern},
+                                                      {"diffusion", BitmapMethod::Diffusion},
+                                                      {"halftone", BitmapMethod::Halftone}};
+
+constexpr NameEntry<HalftoneShape> kHalftoneShapes[] = {
+    {"round", HalftoneShape::Round},   {"ellipse", HalftoneShape::Ellipse}, {"line", HalftoneShape::Line},
+    {"square", HalftoneShape::Square}, {"cross", HalftoneShape::Cross},     {"diamond", HalftoneShape::Diamond}};
+
 bool same_frame(const OverflowPtr &a, const OverflowPtr &b) {
   if (!a || !b) {
     return !a && !b;
@@ -146,33 +155,11 @@ void convert_to_bitmap(OpContext &c, const Json &args) {
     fail(StatusCode::InvalidArgument, "the document has no pixel layer to convert");
   }
   BitmapParams params;
-  const std::string method = get_string_or(args, "method", "diffusion");
-  if (method == "threshold") {
-    params.method = BitmapMethod::Threshold;
-  } else if (method == "pattern") {
-    params.method = BitmapMethod::Pattern;
-  } else if (method == "diffusion") {
-    params.method = BitmapMethod::Diffusion;
-  } else if (method == "halftone") {
-    params.method = BitmapMethod::Halftone;
+  params.method = name_to_enum(get_string_or(args, "method", "diffusion"), kBitmapMethods, "method");
+  if (params.method == BitmapMethod::Halftone) {
     params.frequency = get_number_in(args, "frequency", 1.0, 999.0);
     params.angle = has_field(args, "angle") ? get_number_in(args, "angle", -180.0, 180.0) : 45.0;
-    const std::string shape = get_string_or(args, "shape", "round");
-    static const std::pair<const char *, HalftoneShape> kShapes[] = {
-        {"round", HalftoneShape::Round},   {"ellipse", HalftoneShape::Ellipse}, {"line", HalftoneShape::Line},
-        {"square", HalftoneShape::Square}, {"cross", HalftoneShape::Cross},     {"diamond", HalftoneShape::Diamond}};
-    bool found = false;
-    for (const auto &s : kShapes) {
-      if (shape == s.first) {
-        params.shape = s.second;
-        found = true;
-      }
-    }
-    if (!found) {
-      fail(StatusCode::InvalidArgument, "shape must be round, ellipse, line, square, cross or diamond");
-    }
-  } else {
-    fail(StatusCode::InvalidArgument, "method must be threshold, pattern, diffusion or halftone");
+    params.shape = name_to_enum(get_string_or(args, "shape", "round"), kHalftoneShapes, "shape");
   }
   const IRect changed = bitmap_raster(only->raster, only->raster.canvas(), params, c.pool);
   if (!changed.empty()) {
