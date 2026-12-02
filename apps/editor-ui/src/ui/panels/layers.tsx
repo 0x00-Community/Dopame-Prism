@@ -1,12 +1,12 @@
 import { LAYER_COLORS } from '../../model/types.ts'
-import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../../model/adjustments.ts'
-import { effectiveLocks, filterActive, filterRows, NO_LOCKS, planDrop, toggleLayerSelection, treeRows, type DropZone, type TreeRow } from '../../model/layerTree.ts'
+import { filterActive, filterRows, planDrop, toggleLayerSelection, treeRows, type DropZone, type TreeRow } from '../../model/layerTree.ts'
 import { LayerFilterBar } from './layerFilter.tsx'
-import { hasEffects, STYLE_PAGES, type EffectKey } from '../../model/styles.ts'
-import { BLEND_MODES, type BlendMode, type LayerNode, type LayerStyleSpec, type LockName } from '../../model/types.ts'
+import { hasEffects, STYLE_PAGES } from '../../model/styles.ts'
+import { BLEND_MODES, type BlendMode, type LayerNode, type LayerStyleSpec } from '../../model/types.ts'
 import { chooseTool } from '../app/toolDefs.ts'
 import { Dropdown, Icon, Panel, PopSlider } from '../widgets/widgets.tsx'
 import { PathsPage } from './paths.tsx'
@@ -15,6 +15,8 @@ import { LayerMenu, MaskMenu, VectorMaskMenu } from './layerMenus.tsx'
 import { PopupMenu } from '../widgets/popupMenu.tsx'
 import { LayerThumb, VectorMaskThumb } from './thumb.tsx'
 import { dragSession } from '../widgets/drag.ts'
+import { LockBadge, LockButtons } from './layerLocks.tsx'
+import { EffectRows, SmartFilterRows } from './layerSubRows.tsx'
 
 function isClipBase(nodes: readonly LayerNode[], node: LayerNode): boolean {
   const i = nodes.indexOf(node)
@@ -22,62 +24,6 @@ function isClipBase(nodes: readonly LayerNode[], node: LayerNode): boolean {
     if (nodes[j]!.parent_id === node.parent_id) return !!nodes[j]!.clipped && nodes[j]!.kind !== 'group'
   }
   return false
-}
-
-const LOCK_BUTTONS: readonly { name: LockName; title: string; icon: ReactNode }[] = [
-  { name: 'transparent', title: 'Lock transparent pixels', icon: <span className="lock-checker" /> },
-  { name: 'pixels', title: 'Lock image pixels', icon: <Icon name="brush" size={13} /> },
-  { name: 'position', title: 'Lock position', icon: <Icon name="move" size={13} /> },
-  { name: 'all', title: 'Lock all', icon: <Icon name="lock" size={13} /> },
-]
-
-function LockButtons() {
-  const doc = useDoc()
-  const layer = doc?.activeLayer
-  const own = layer?.locks ?? NO_LOCKS
-  const effective = doc && layer ? effectiveLocks(doc.layers, layer.id) : NO_LOCKS
-  return (
-    <span className="lock-icons">
-      {LOCK_BUTTONS.slice(0, 3).map((b) => (
-        <LockButton key={b.name} button={b} own={own[b.name]} effective={effective[b.name]} layer={layer} />
-      ))}
-      <span className="lock-btn disabled" role="button" aria-label="Prevent auto-nesting in artboards" aria-disabled="true" title="Prevent auto-nesting in artboards (not available yet)">
-        <Icon name="crop" size={13} />
-      </span>
-      <LockButton button={LOCK_BUTTONS[3]!} own={own.all} effective={effective.all} layer={layer} />
-    </span>
-  )
-}
-
-function LockButton({ button, own, effective, layer }: { button: (typeof LOCK_BUTTONS)[number]; own: boolean; effective: boolean; layer: LayerNode | undefined }) {
-  const state = own ? 'on' : effective ? 'on inherited' : ''
-  return (
-    <span
-      className={['lock-btn', state, layer ? '' : 'disabled'].join(' ')}
-      role="button"
-      aria-label={button.title}
-      aria-pressed={own}
-      aria-disabled={!layer || undefined}
-      title={button.title}
-      data-lock={button.name}
-      onPointerDown={(e) => {
-        e.preventDefault()
-        if (layer) actions.toggleLock(layer.id, button.name)
-      }}
-    >
-      {button.icon}
-    </span>
-  )
-}
-
-function LockBadge({ node }: { node: LayerNode }) {
-  const l = node.locks
-  if (!l || !(l.all || l.transparent || l.pixels || l.position)) return null
-  return (
-    <span className={l.all ? 'layer-lock' : 'layer-lock partial'} title={l.all ? 'Locked' : 'Partially locked'}>
-      <Icon name="lock" size={12} />
-    </span>
-  )
 }
 
 export function LayersPanel() {
@@ -614,82 +560,4 @@ export function LayersPanel() {
   ]
   const pages = [page, <ChannelsPage key="channels" />, <PathsPage key="paths" />]
   return <Panel id="layers" tabs={['Layers', 'Channels', 'Paths']} pages={pages} grow menu={tab === 1 ? channelMenu : menu} />
-}
-
-function EffectRows({ node, depth }: { node: LayerNode; depth: number }) {
-  const style = node.style
-  const indent = <span className="layer-indent" style={{ width: depth * 18 + 30 }} />
-  const pages = STYLE_PAGES.filter((p) => p.id !== 'blending' && style?.[p.id as EffectKey]?.enabled)
-  const shown = !node.effects_hidden
-  return (
-    <>
-      <div className="layer-row effect-row header">
-        <span className="layer-eye" role="checkbox" aria-checked={shown} aria-label="Show effects" title="Show or hide all effects of this layer" onPointerDown={() => actions.setEffectsVisible(node.id, !shown)}>
-          {shown ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
-        </span>
-        {indent}
-        <span className="layer-name">Effects</span>
-      </div>
-      {pages.map((p) => (
-        <div
-          key={p.id}
-          className={shown ? 'layer-row effect-row' : 'layer-row effect-row off'}
-          onDoubleClick={() => {
-            store.doc?.setActive(node.id)
-            actions.openLayerStyle(p.id)
-          }}
-        >
-          <span className="layer-eye" />
-          {indent}
-          <span className="smart-filter-indent" />
-          <span className="layer-name">{p.label}</span>
-        </div>
-      ))}
-    </>
-  )
-}
-
-function SmartFilterRows({ node, depth, open }: { node: LayerNode; depth: number; open: (index: number, enabled: boolean, x: number, y: number) => void }) {
-  const filters = node.smart?.filters ?? []
-  const anyOn = filters.some((f) => f.enabled)
-  const indent = <span className="layer-indent" style={{ width: depth * 18 + 30 }} />
-  return (
-    <>
-      <div
-        className="layer-row smart-filter-row header"
-        onContextMenu={(e) => {
-          e.preventDefault()
-          open(-1, anyOn, e.clientX, e.clientY)
-        }}
-      >
-        <span className="layer-eye" title="Show or hide all smart filters" onPointerDown={() => actions.setSmartFilter(node.id, -1, !anyOn)}>
-          {anyOn ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
-        </span>
-        {indent}
-        <span className="smart-filter-mask" />
-        <span className="layer-name">Smart Filters</span>
-      </div>
-      {filters
-        .map((f, index) => ({ f, index }))
-        .reverse()
-        .map(({ f, index }) => (
-          <div
-            key={index}
-            className={f.enabled ? 'layer-row smart-filter-row' : 'layer-row smart-filter-row off'}
-            onDoubleClick={() => actions.editSmartFilter(node.id, index)}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              open(index, f.enabled, e.clientX, e.clientY)
-            }}
-          >
-            <span className="layer-eye" title="Show or hide this smart filter" onPointerDown={() => actions.setSmartFilter(node.id, index, !f.enabled)}>
-              {f.enabled ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
-            </span>
-            {indent}
-            <span className="smart-filter-indent" />
-            <span className="layer-name">{actions.filterLabel(f.args.kind)}</span>
-          </div>
-        ))}
-    </>
-  )
 }
