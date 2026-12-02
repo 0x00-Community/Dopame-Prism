@@ -1,4 +1,5 @@
-export type DocToScreen = (x: number, y: number) => [number, number]
+import type { DocToOverlay } from './overlayFrame.ts'
+
 export type HandleDot = (x: number, y: number, r: number, fill: string) => void
 
 export const GUIDE_STROKE = 'rgba(255,255,255,0.9)'
@@ -7,7 +8,7 @@ export function guideDash(dpr: number, dashed: boolean): number[] {
   return dashed ? [6 * dpr, 5 * dpr] : []
 }
 
-export function handleDot(ctx: CanvasRenderingContext2D, toScreen: DocToScreen, dpr: number): HandleDot {
+export function handleDot(ctx: CanvasRenderingContext2D, toScreen: DocToOverlay, dpr: number): HandleDot {
   return (x, y, r, fill) => {
     const [sx, sy] = toScreen(x, y)
     ctx.fillStyle = fill
