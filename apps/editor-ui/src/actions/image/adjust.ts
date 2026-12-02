@@ -4,6 +4,7 @@ import { store } from '../../state/store.ts'
 import { recordStep } from '../../state/presets/macroStore.ts'
 import { op } from '../../model/ops.ts'
 import type { Adjustment } from '../../model/types.ts'
+import type { DocumentSession } from '../../session/session.ts'
 import { commitLocal, guarded, channelArg } from '../core/internal.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { guardLayer } from '../core/guard.ts'
@@ -15,8 +16,7 @@ export function previewAdjust(adj: Adjustment | null): void {
   viewport.invalidate()
 }
 
-export function applyAdjust(adj: Adjustment): void {
-  const doc = store.doc
+export function applyAdjust(adj: Adjustment, doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   doc.display.setAdjust(null, null)
   const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', locks: { verb: 'complete the command', refuse: ['pixels'] } })
@@ -36,8 +36,7 @@ export function applyAdjust(adj: Adjustment): void {
   void commitLocal(doc, ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, adjustArgs(adj))], layer.id).finally(() => viewport.invalidate())
 }
 
-export function autoAdjust(mode: 'tone' | 'contrast' | 'color' | 'equalize'): void {
-  const doc = store.doc
+export function autoAdjust(mode: 'tone' | 'contrast' | 'color' | 'equalize', doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'This command works on layer pixels only.', locks: { verb: 'complete the command', refuse: ['pixels'] } })
   if (!layer) return

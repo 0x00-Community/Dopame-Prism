@@ -11,6 +11,7 @@ import { ADJUST_LABELS } from '../../model/adjustments.ts'
 import { store } from '../../state/store.ts'
 import { profileLabel } from '../../model/colorProfile.ts'
 import type { Macro, MacroCommand, MacroSelection, MacroSet, MacroStep } from '../../model/types.ts'
+import type { DocumentSession } from '../../session/session.ts'
 import { newId, setReplaying, update, mapMacro, findMacro } from '../../state/presets/macroStore.ts'
 import { notify } from '../../state/notify.ts'
 
@@ -97,14 +98,14 @@ export function deleteSelected(): void {
   update(sets, sel.step ? { set: sel.set, macro: sel.macro } : sel.macro ? { set: sel.set } : null)
 }
 
-function run(cmd: MacroCommand): void | Promise<void> {
+function run(cmd: MacroCommand, doc: DocumentSession): void | Promise<void> {
   switch (cmd.kind) {
     case 'filter':
       return applyFilter(cmd.filter)
     case 'adjust':
-      return applyAdjust(cmd.adj)
+      return applyAdjust(cmd.adj, doc)
     case 'autoAdjust':
-      return autoAdjust(cmd.mode)
+      return autoAdjust(cmd.mode, doc)
     case 'adjustmentLayer':
       return newAdjustmentLayer(cmd.adjKind)
     case 'imageSize':
@@ -133,14 +134,14 @@ function run(cmd: MacroCommand): void | Promise<void> {
       return applyAdjustmentEdit(cmd.adj)
     case 'layer': {
       const layer = {
-        new: newLayer,
-        duplicate: duplicateLayer,
+        new: () => newLayer(doc),
+        duplicate: () => duplicateLayer(doc),
         delete: () => deleteLayer(),
         mergeDown: mergeDown,
-        mergeVisible: mergeVisible,
-        stampVisible: stampVisible,
+        mergeVisible: () => mergeVisible(doc),
+        stampVisible: () => stampVisible(doc),
         stampSelected: stampSelected,
-        flatten: flattenImage,
+        flatten: () => flattenImage(doc),
       }
       return layer[cmd.command]()
     }
@@ -176,7 +177,7 @@ export async function playSteps(set: MacroSet, macro: Macro, steps: readonly Mac
       if (!doc) return `"${macro.name}" stopped: the document was closed.`
       store.set({ macroSelection: { set: set.id, macro: macro.id, step: st.id } })
       const before = doc.snapshot.revision
-      await run(st.cmd)
+      await run(st.cmd, doc)
       await new Promise((r) => setTimeout(r, 0))
       await doc.idle()
       if (doc.snapshot.revision === before) return `"${macro.name}" stopped: the command "${st.label}" is not currently available.`

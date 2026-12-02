@@ -8,18 +8,17 @@ import type { Adjustment, BlendIfWire, BlendMode, LayerNode, LayerStyleSpec, Loc
 import { lockBlocks, guarded, layerIndex, topLevel } from '../core/internal.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { notify } from '../../state/notify.ts'
+import type { DocumentSession } from '../../session/session.ts'
 import { stylePixels } from './stylePixels.ts'
 
-export function newLayer(): void {
-  const doc = store.doc
+export function newLayer(doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const count = doc.layers.filter((n) => !isGroup(n)).length
   recordStep('New Layer', { kind: 'layer', command: 'new' })
   void guarded(() => doc.commit('New Layer', [op('layer.create', '', { name: `Layer ${count}`, index: layerIndex(doc, doc.activeLayerId) + 1 })]))
 }
 
-export function duplicateLayer(): void {
-  const doc = store.doc
+export function duplicateLayer(doc: DocumentSession | null = store.doc): void {
   const layer = doc?.activeLayer
   if (!doc || !layer) return
   recordStep('Duplicate Layer', { kind: 'layer', command: 'duplicate' })
@@ -58,8 +57,7 @@ export function mergeDown(): void {
   void guarded(() => doc.commit('Merge Down', [op('layer.merge_down', doc.activeLayerId, {})]))
 }
 
-export function mergeVisible(): void {
-  const doc = store.doc
+export function mergeVisible(doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const visible = topLevel(doc).filter((n) => n.visible)
   if (visible.length < 2) return
@@ -67,8 +65,7 @@ export function mergeVisible(): void {
   void guarded(() => doc.commit('Merge Visible', [op('layer.merge', visible[0]!.id, { with: visible.slice(1).map((n) => n.id) })]))
 }
 
-export function stampVisible(): void {
-  const doc = store.doc
+export function stampVisible(doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const count = doc.layers.filter((n) => !isGroup(n)).length
   recordStep('Stamp Visible', { kind: 'layer', command: 'stampVisible' })
@@ -91,8 +88,7 @@ export function stampSelected(): void {
   void guarded(() => doc.commit('Stamp Layers', [op('layer.stamp', top[0]!, { with: top.slice(1), name: `${name} (merged)` })]))
 }
 
-export function flattenImage(): void {
-  const doc = store.doc
+export function flattenImage(doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const all = topLevel(doc)
   if (all.length === 0) return
