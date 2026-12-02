@@ -4,6 +4,8 @@
 #include "editor/assets/journal.hpp"
 #include "editor/base/blob.hpp"
 #include "editor/base/memory.hpp"
+#include "editor/base/name_table.hpp"
+#include "editor/base/parsed.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/read_cache.hpp"
 #include "editor/document/transaction.hpp"
@@ -13,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -29,10 +32,39 @@ struct Reply {
 
 Reply text_layout_reply(TextEngine &typeset, const Json &payload);
 
+enum class ProfilePolicy : std::uint8_t { Keep, Convert, Discard };
+
+inline constexpr NameEntry<ProfilePolicy> kProfilePolicies[] = {
+    {"keep", ProfilePolicy::Keep}, {"convert", ProfilePolicy::Convert}, {"discard", ProfilePolicy::Discard}};
+
+struct NewDocument {
+  std::uint64_t number = 0;
+  std::string name;
+  int width = 0;
+  int height = 0;
+  std::string profile;
+  Rgba8 background{{255, 255, 255, 255}};
+};
+
+struct OpenOptions {
+  Parsed<std::string> name;
+  Parsed<ProfilePolicy> policy;
+};
+
 struct StagedOpen {
   std::unique_ptr<Document> doc;
-  Json result;
+  std::optional<Json> import_report;
+  Json profile_report;
   std::string kind;
+};
+
+struct AssetProfile {
+  bool embedded = false;
+  bool supported = false;
+  std::string reason;
+  std::string name;
+  std::string hash;
+  bool srgb = false;
 };
 
 struct CommitJob {
@@ -60,17 +92,16 @@ class Kernel {
 public:
   Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets);
 
-  Reply create_document(const Json &payload);
-  Reply duplicate_document(const Json &payload);
-  Reply open_png(const Json &payload, const std::vector<std::uint8_t> &binary);
-  Reply open_asset(const Json &payload);
-  StagedOpen stage_open_png(const Json &payload, const std::vector<std::uint8_t> &binary);
-  StagedOpen stage_open_asset(const Json &payload);
+  Document &find_document(const std::string &id);
+  std::uint64_t reserve_document_number();
+  const Document &create_document(const NewDocument &spec);
+  const Document &duplicate_document(const Document &source, std::uint64_t number, const std::string &name);
+  StagedOpen stage_open_png(const std::vector<std::uint8_t> &binary, const OpenOptions &options);
+  StagedOpen stage_open_asset(const std::string &asset_id, const OpenOptions &options);
   void journal_document(Document &doc, const std::string &kind);
-  Reply adopt(StagedOpen &staged);
-  Reply asset_profile(const Json &payload);
-  Reply snapshot(const Json &payload);
-  Reply close_document(const Json &payload);
+  const Document &adopt(StagedOpen &staged);
+  AssetProfile asset_profile(const std::string &asset_id);
+  void close_document(const std::string &id);
   Reply export_png(const Json &payload);
   Reply export_asset(const Json &payload);
   Reply layer_read(const Json &payload);
@@ -140,9 +171,8 @@ private:
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
   std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);
   std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
-  StagedOpen open_flat(const Json &payload, const std::uint8_t *data, std::size_t size, int width, int height,
+  StagedOpen open_flat(const OpenOptions &options, const std::uint8_t *data, std::size_t size, int width, int height,
                        const char *kind);
-  Reply open_staged(StagedOpen staged);
   void reserve_journal_ids();
 
   ThreadPool &pool_;

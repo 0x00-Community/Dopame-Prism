@@ -3,8 +3,8 @@
 #include "editor/base/memory.hpp"
 #include "editor/base/scratch.hpp"
 #include "editor/document/args.hpp"
-#include "editor/document/asset_args.hpp"
 #include "editor/document/kernel.hpp"
+#include "editor/worker/methods.hpp"
 #include "editor/model/blend_mode.hpp"
 #include "editor/scheduler/interrupt.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -46,11 +46,6 @@ enum MethodFlag : unsigned { kPlain = 0, kHeavy = 1, kSideEffecting = 2, kRead =
 
 using MethodFn = Reply (*)(Kernel &kernel, const Json &payload, const InFrame &in);
 
-struct JobWork {
-  std::function<void(Interrupt *)> run;
-  std::function<Reply()> finish;
-};
-
 using JobFn = JobWork (*)(Kernel &kernel, const Json &payload, const InFrame &in);
 
 struct MethodSpec {
@@ -61,7 +56,7 @@ struct MethodSpec {
 
 using MethodTable = std::map<std::string, MethodSpec>;
 
-const MethodTable &methods();
+const MethodTable &method_table();
 
 Reply handshake(Kernel &kernel, const Json &payload, const InFrame &) {
   if (has_field(payload, "protocol_versions")) {
@@ -100,7 +95,7 @@ Reply handshake(Kernel &kernel, const Json &payload, const InFrame &) {
 
 Reply capabilities(Kernel &, const Json &, const InFrame &) {
   Json names = Json::array();
-  for (const auto &m : methods()) {
+  for (const auto &m : method_table()) {
     names.push_back(m.first);
   }
   return {Json{{"methods", std::move(names)}, {"ops", supported_ops()}, {"blend_modes", blend_mode_names()}}, {}};
@@ -115,11 +110,6 @@ Reply memory_report(Kernel &, const Json &, const InFrame &) {
                {"heap_in_use_bytes", heap.in_use},
                {"heap_reserved_bytes", heap.reserved}},
           {}};
-}
-
-Reply release_asset(Kernel &k, const Json &p, const InFrame &) {
-  k.assets().release(get_string(p, "asset_id"));
-  return Reply{Json::object(), {}};
 }
 
 JobWork commit_job(Kernel &k, const Json &p, const InFrame &in) {
@@ -137,63 +127,30 @@ JobWork export_job(Reply (Kernel::*method)(const Json &), Kernel &k, const Json 
           [reply] { return std::move(*reply); }};
 }
 
-JobWork open_job(Kernel &k, const Json &p, const InFrame &in, bool png) {
-  auto staged = std::make_shared<StagedOpen>();
-  return {[&k, &p, &in, staged, png](Interrupt *interrupt) {
-            {
-              InterruptScope scope(interrupt);
-              *staged = png ? k.stage_open_png(p, in.binary) : k.stage_open_asset(p);
-              Interrupt::check();
-            }
-            k.journal_document(*staged->doc, staged->kind);
-          },
-          [&k, staged] { return k.adopt(*staged); }};
-}
-
 Reply not_direct(Kernel &, const Json &, const InFrame &) { fail(StatusCode::InternalError, "method runs as a job"); }
 
-const MethodTable &methods() {
+const MethodTable &method_table() {
   static const MethodTable table{
       {"session.handshake", {handshake, kRead}},
       {"capabilities.list", {capabilities, kRead}},
       {"system.memory", {memory_report, kRead}},
       {"job.cancel", {not_direct, kRead}},
-      {"document.create",
-       {[](Kernel &k, const Json &p, const InFrame &) { return k.create_document(p); }, kSideEffecting}},
-      {"document.duplicate",
-       {[](Kernel &k, const Json &p, const InFrame &) { return k.duplicate_document(p); }, kSideEffecting}},
-      {"document.open_png",
-       {not_direct, kHeavy | kSideEffecting | kJob,
-        [](Kernel &k, const Json &p, const InFrame &in) { return open_job(k, p, in, true); }}},
-      {"document.open",
-       {not_direct, kHeavy | kSideEffecting | kJob,
-        [](Kernel &k, const Json &p, const InFrame &in) { return open_job(k, p, in, false); }}},
+      {"document.create", {methods::document_create, kSideEffecting}},
+      {"document.duplicate", {methods::document_duplicate, kSideEffecting}},
+      {"document.open_png", {not_direct, kHeavy | kSideEffecting | kJob, methods::document_open_png}},
+      {"document.open", {not_direct, kHeavy | kSideEffecting | kJob, methods::document_open}},
       {"document.export",
        {not_direct, kHeavy | kSideEffecting | kJob,
         [](Kernel &k, const Json &p, const InFrame &) { return export_job(&Kernel::export_asset, k, p); }}},
-      {"asset.begin",
-       {[](Kernel &k, const Json &p, const InFrame &) { return Reply{asset_begin(k.assets(), p), {}}; },
-        kSideEffecting}},
-      {"asset.chunk",
-       {[](Kernel &k, const Json &p, const InFrame &in) {
-          return Reply{asset_chunk(k.assets(), p, in.binary.data(), in.binary.size()), {}};
-        },
-        kPlain}},
-      {"asset.commit",
-       {[](Kernel &k, const Json &p, const InFrame &) { return Reply{asset_commit(k.assets(), p), {}}; },
-        kHeavy | kSideEffecting}},
-      {"asset.read",
-       {[](Kernel &k, const Json &p, const InFrame &) {
-          Json result;
-          Blob blob = asset_read(k.assets(), p, result);
-          return Reply{std::move(result), std::move(blob)};
-        },
-        kPlain}},
-      {"asset.release", {release_asset, kHeavy}},
-      {"asset.profile", {[](Kernel &k, const Json &p, const InFrame &) { return k.asset_profile(p); }, kPlain}},
-      {"asset.abort", {release_asset, kPlain}},
-      {"document.snapshot", {[](Kernel &k, const Json &p, const InFrame &) { return k.snapshot(p); }, kRead}},
-      {"document.close", {[](Kernel &k, const Json &p, const InFrame &) { return k.close_document(p); }, kHeavy}},
+      {"asset.begin", {methods::asset_begin, kSideEffecting}},
+      {"asset.chunk", {methods::asset_chunk, kPlain}},
+      {"asset.commit", {methods::asset_commit, kHeavy | kSideEffecting}},
+      {"asset.read", {methods::asset_read, kPlain}},
+      {"asset.release", {methods::asset_release, kHeavy}},
+      {"asset.profile", {methods::asset_profile, kPlain}},
+      {"asset.abort", {methods::asset_release, kPlain}},
+      {"document.snapshot", {methods::document_snapshot, kRead}},
+      {"document.close", {methods::document_close, kHeavy}},
       {"journal.list", {[](Kernel &k, const Json &p, const InFrame &) { return k.journal_list(p); }, kPlain}},
       {"journal.discard",
        {[](Kernel &k, const Json &p, const InFrame &) { return k.journal_discard(p); }, kSideEffecting}},
@@ -208,8 +165,7 @@ const MethodTable &methods() {
       {"image.find_photos", {[](Kernel &k, const Json &p, const InFrame &) { return k.find_photos(p); }, kRead}},
       {"proof.profiles", {[](Kernel &k, const Json &p, const InFrame &) { return k.proof_profiles(p); }, kPlain}},
       {"proof.lut", {[](Kernel &k, const Json &p, const InFrame &) { return k.proof_lut(p); }, kRead}},
-      {"composite.histogram",
-       {[](Kernel &k, const Json &p, const InFrame &) { return k.composite_histogram(p); }, kRead}},
+      {"composite.histogram", {[](Kernel &k, const Json &p, const InFrame &) { return k.composite_histogram(p); }, kRead}},
       {"layer.thumbnail", {[](Kernel &k, const Json &p, const InFrame &) { return k.layer_thumbnail(p); }, kRead}},
       {"selection.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.selection_read(p); }, kRead}},
       {"mask.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.mask_read(p); }, kRead}},
@@ -236,8 +192,8 @@ const MethodTable &methods() {
 }
 
 unsigned method_flags(const std::string &method) {
-  auto it = methods().find(method);
-  return it == methods().end() ? kPlain : it->second.flags;
+  auto it = method_table().find(method);
+  return it == method_table().end() ? kPlain : it->second.flags;
 }
 
 
@@ -255,8 +211,8 @@ const Json &payload_of(const Json &request) {
 }
 
 const MethodSpec &lookup(const std::string &method) {
-  auto handler = methods().find(method);
-  if (handler == methods().end()) {
+  auto handler = method_table().find(method);
+  if (handler == method_table().end()) {
     fail(StatusCode::Unsupported, "unknown method " + method);
   }
   return handler->second;
@@ -411,8 +367,8 @@ Route Service::route(const InFrame &in, ReadStatus status) const noexcept {
     if (!request.is_object() || !has_field(request, "method") || !request["method"].is_string()) {
       return Route::Read;
     }
-    auto it = methods().find(request["method"].get<std::string>());
-    if (it == methods().end()) {
+    auto it = method_table().find(request["method"].get<std::string>());
+    if (it == method_table().end()) {
       return Route::Read;
     }
     const unsigned flags = it->second.flags;

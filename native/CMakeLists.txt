@@ -298,7 +298,11 @@ add_library(editor_document STATIC
 )
 target_link_libraries(editor_document PUBLIC editor_ops editor_io editor_text)
 
-add_library(editor_service STATIC src/worker/service.cpp)
+add_library(editor_service STATIC
+  src/worker/service.cpp
+  src/worker/methods/assets.cpp
+  src/worker/methods/document.cpp
+)
 target_link_libraries(editor_service PUBLIC editor_document)
 
 set(EDITOR_LAYER_STUB ${CMAKE_CURRENT_BINARY_DIR}/layer_check_main.cpp)

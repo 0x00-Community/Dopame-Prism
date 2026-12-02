@@ -1,0 +1,107 @@
+#include "editor/worker/methods.hpp"
+
+#include "editor/base/name_table.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/transaction.hpp"
+#include "editor/scheduler/interrupt.hpp"
+
+#include <memory>
+
+namespace editor {
+namespace methods {
+
+namespace {
+
+constexpr NameEntry<Rgba8> kBackgrounds[] = {{"white", {{255, 255, 255, 255}}}, {"transparent", {{0, 0, 0, 0}}}};
+
+OpenOptions open_options(const Json &payload) {
+  OpenOptions options;
+  options.name = Parsed<std::string>::from([&] { return get_string_or(payload, "name", ""); });
+  options.policy = Parsed<ProfilePolicy>::from(
+      [&] { return get_enum_or(payload, "profile_policy", kProfilePolicies, ProfilePolicy::Keep, true); });
+  return options;
+}
+
+Json open_result(const StagedOpen &staged) {
+  Json result = snapshot_json(*staged.doc);
+  if (staged.import_report) {
+    result["import_report"] = *staged.import_report;
+  }
+  result["profile_report"] = staged.profile_report;
+  return result;
+}
+
+struct PendingOpen {
+  StagedOpen staged;
+  Json result;
+};
+
+JobWork open_job(Kernel &k, const Json &p, const InFrame &in, bool png) {
+  auto pending = std::make_shared<PendingOpen>();
+  return {[&k, &p, &in, pending, png](Interrupt *interrupt) {
+            {
+              InterruptScope scope(interrupt);
+              if (png) {
+                pending->staged = k.stage_open_png(in.binary, open_options(p));
+              } else {
+                const std::string asset_id = get_string(p, "asset_id");
+                pending->staged = k.stage_open_asset(asset_id, open_options(p));
+              }
+              pending->result = open_result(pending->staged);
+              Interrupt::check();
+            }
+            k.journal_document(*pending->staged.doc, pending->staged.kind);
+          },
+          [&k, pending] {
+            k.adopt(pending->staged);
+            return Reply{std::move(pending->result), {}};
+          }};
+}
+
+}
+
+Reply document_create(Kernel &k, const Json &p, const InFrame &) {
+  std::int64_t width = get_int(p, "width");
+  std::int64_t height = get_int(p, "height");
+  check_canvas(width, height);
+  NewDocument spec;
+  spec.width = static_cast<int>(width);
+  spec.height = static_cast<int>(height);
+  if (has_field(p, "background")) {
+    const Json &bg = p["background"];
+    if (bg.is_string()) {
+      if (!find_name(kBackgrounds, bg.get<std::string>(), spec.background)) {
+        fail(StatusCode::InvalidArgument, "background must be \"white\", \"transparent\" or [r,g,b,a]");
+      }
+    } else {
+      spec.background = parse_color(bg, 4, "background");
+    }
+  }
+  spec.number = k.reserve_document_number();
+  spec.name = get_string_or(p, "name", "Untitled-" + std::to_string(spec.number));
+  spec.profile = get_string_or(p, "profile", "srgb");
+  return {snapshot_json(k.create_document(spec)), {}};
+}
+
+Reply document_duplicate(Kernel &k, const Json &p, const InFrame &) {
+  const Document &source = k.find_document(get_string(p, "document_id"));
+  const std::uint64_t number = k.reserve_document_number();
+  const std::string name = get_string_or(p, "name", source.name + " copy");
+  return {snapshot_json(k.duplicate_document(source, number, name)), {}};
+}
+
+Reply document_snapshot(Kernel &k, const Json &p, const InFrame &) {
+  return {snapshot_json(k.find_document(get_string(p, "document_id"))), {}};
+}
+
+Reply document_close(Kernel &k, const Json &p, const InFrame &) {
+  k.close_document(get_string(p, "document_id"));
+  return {Json::object(), {}};
+}
+
+JobWork document_open_png(Kernel &k, const Json &p, const InFrame &in) { return open_job(k, p, in, true); }
+
+JobWork document_open(Kernel &k, const Json &p, const InFrame &in) { return open_job(k, p, in, false); }
+
+}
+}
