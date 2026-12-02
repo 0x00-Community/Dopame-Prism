@@ -2,6 +2,7 @@
 
 #include "editor/base/geometry.hpp"
 #include "editor/base/tile_store.hpp"
+#include "editor/model/gradient.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/operators/raster_ops.hpp"
 
@@ -18,24 +19,8 @@ enum class GradientKind { Linear, Radial, Angle, Reflected, Diamond };
 
 bool parse_gradient_kind(const std::string &name, GradientKind &kind);
 
-enum class GradientInterpolation : std::uint8_t { Classic, Linear, Perceptual };
-
-bool parse_gradient_interpolation(const std::string &name, GradientInterpolation &method);
-const char *gradient_interpolation_name(GradientInterpolation method);
 void gradient_to_space(GradientInterpolation method, const float *rgb, float *out);
 void gradient_from_space(GradientInterpolation method, const float *in, float *rgb);
-
-struct GradientColorStop {
-  float at = 0.0f;
-  float mid = 0.5f;
-  Rgba8 color{{0, 0, 0, 255}};
-};
-
-struct GradientAlphaStop {
-  float at = 0.0f;
-  float mid = 0.5f;
-  float opacity = 1.0f;
-};
 
 constexpr int kGradientLut = 4096;
 
