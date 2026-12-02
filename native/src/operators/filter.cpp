@@ -186,152 +186,9 @@ std::vector<float> blur_weights(double radius) {
   return w;
 }
 
-IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
-  if (params.kind == FilterKind::AddNoise) {
-    return apply_noise(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::MotionBlur) {
-    return apply_motion(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Emboss || params.kind == FilterKind::FindEdges) {
-    return apply_local(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Minimum || params.kind == FilterKind::Maximum) {
-    return apply_extreme(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Twirl || params.kind == FilterKind::Pinch || params.kind == FilterKind::Spherize ||
-      params.kind == FilterKind::Polar || params.kind == FilterKind::Ripple || params.kind == FilterKind::Wave ||
-      params.kind == FilterKind::ZigZag) {
-    return apply_distort(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Clouds || params.kind == FilterKind::DifferenceClouds ||
-      params.kind == FilterKind::Fibers) {
-    return apply_clouds(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Mosaic || params.kind == FilterKind::Solarize) {
-    return apply_mosaic_solarize(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Crystallize || params.kind == FilterKind::Pointillize) {
-    return apply_crystallize(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Blur || params.kind == FilterKind::BlurMore || params.kind == FilterKind::Sharpen ||
-      params.kind == FilterKind::SharpenMore || params.kind == FilterKind::Despeckle) {
-    return apply_small_kernel(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::ColorLookup) {
-    return apply_color_lookup(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Average) {
-    return apply_average(raster, pool, selection);
-  }
-  if (params.kind == FilterKind::Median || params.kind == FilterKind::DustScratches) {
-    return apply_median(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::SurfaceBlur || params.kind == FilterKind::SmartBlur) {
-    return apply_surface_blur(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::TiltShift || params.kind == FilterKind::IrisBlur ||
-      params.kind == FilterKind::FieldBlur) {
-    return apply_tilt_shift(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::LensFlare) {
-    return apply_lens_flare(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::SmartSharpen) {
-    return apply_smart_sharpen(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::ReduceNoise) {
-    return apply_reduce_noise(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::ColorHalftone) {
-    return apply_color_halftone(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::OilPaint) {
-    return apply_oil_paint(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Cutout || params.kind == FilterKind::PosterEdges ||
-      params.kind == FilterKind::GlowingEdges || params.kind == FilterKind::Photocopy ||
-      params.kind == FilterKind::Grain || params.kind == FilterKind::InkOutlines || params.kind == FilterKind::Glass ||
-      params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow ||
-      params.kind == FilterKind::Stamp || params.kind == FilterKind::TornEdges ||
-      params.kind == FilterKind::Reticulation || params.kind == FilterKind::NotePaper ||
-      params.kind == FilterKind::FilmGrain || params.kind == FilterKind::DryBrush ||
-      params.kind == FilterKind::PlasticWrap || params.kind == FilterKind::Watercolor ||
-      params.kind == FilterKind::AccentedEdges || params.kind == FilterKind::DarkStrokes ||
-      params.kind == FilterKind::Spatter || params.kind == FilterKind::Crosshatch ||
-      params.kind == FilterKind::StainedGlass || params.kind == FilterKind::Craquelure ||
-      params.kind == FilterKind::MosaicTiles || params.kind == FilterKind::Patchwork ||
-      params.kind == FilterKind::Charcoal || params.kind == FilterKind::ChalkCharcoal ||
-      params.kind == FilterKind::BasRelief || params.kind == FilterKind::Chrome ||
-      params.kind == FilterKind::PaintDaubs || params.kind == FilterKind::PaletteKnife ||
-      params.kind == FilterKind::Sponge || params.kind == FilterKind::NeonGlow ||
-      params.kind == FilterKind::GraphicPen || params.kind == FilterKind::HalftonePattern ||
-      params.kind == FilterKind::Plaster || params.kind == FilterKind::WaterPaper ||
-      params.kind == FilterKind::ConteCrayon || params.kind == FilterKind::AngledStrokes ||
-      params.kind == FilterKind::SprayedStrokes || params.kind == FilterKind::SumiE ||
-      params.kind == FilterKind::ColoredPencil || params.kind == FilterKind::Fresco ||
-      params.kind == FilterKind::RoughPastels || params.kind == FilterKind::SmudgeStick ||
-      params.kind == FilterKind::Underpainting || params.kind == FilterKind::Texturizer) {
-    return apply_gallery(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::LensCorrection) {
-    return apply_lens_correction(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::SharpenEdges || params.kind == FilterKind::DeInterlace ||
-      params.kind == FilterKind::NtscColors || params.kind == FilterKind::Shear) {
-    return apply_video(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::LightingEffects) {
-    return apply_lighting(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Tree) {
-    return apply_tree(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::PictureFrame) {
-    return apply_frame(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Flame) {
-    return apply_flame(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Displace || params.kind == FilterKind::ShapeBlur || params.kind == FilterKind::Extrude) {
-    return apply_extra(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Facet || params.kind == FilterKind::Fragment || params.kind == FilterKind::Mezzotint) {
-    return apply_pixelate(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::LensBlur) {
-    return apply_lens_blur(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::RadialBlur) {
-    return apply_radial_blur(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::HdrToning) {
-    return apply_hdr_toning(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::CameraRaw) {
-    return apply_camera_raw(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::ShadowsHighlights) {
-    return apply_shadows_highlights(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Diffuse || params.kind == FilterKind::Wind) {
-    return apply_diffuse_wind(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Offset) {
-    return apply_offset(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::TraceContour) {
-    return apply_trace_contour(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Tiles) {
-    return apply_tiles(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::Custom) {
-    return apply_custom(raster, params, pool, selection);
-  }
-  if (params.kind == FilterKind::HsbHsl) {
-    return apply_hsb_hsl(raster, params, pool, selection);
-  }
+namespace {
+
+IRect apply_separable(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;
   const int box_r = static_cast<int>(std::lround(params.radius));
@@ -460,6 +317,148 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
     write_pixels(raster, region.x, y0, out.data(), region.w, rows, out_stride, pool);
   }
   return region;
+}
+
+IRect apply_average_filter(Raster &raster, const FilterParams &, ThreadPool &pool, const Mask *selection) {
+  return apply_average(raster, pool, selection);
+}
+
+using FilterApply = IRect (*)(Raster &, const FilterParams &, ThreadPool &, const Mask *);
+
+struct KindApply {
+  FilterKind kind;
+  FilterApply apply;
+};
+
+const KindApply kKindApply[] = {
+    {FilterKind::AddNoise, apply_noise},
+    {FilterKind::MotionBlur, apply_motion},
+    {FilterKind::Emboss, apply_local},
+    {FilterKind::FindEdges, apply_local},
+    {FilterKind::Minimum, apply_extreme},
+    {FilterKind::Maximum, apply_extreme},
+    {FilterKind::Twirl, apply_distort},
+    {FilterKind::Pinch, apply_distort},
+    {FilterKind::Spherize, apply_distort},
+    {FilterKind::Polar, apply_distort},
+    {FilterKind::Ripple, apply_distort},
+    {FilterKind::Wave, apply_distort},
+    {FilterKind::ZigZag, apply_distort},
+    {FilterKind::Clouds, apply_clouds},
+    {FilterKind::DifferenceClouds, apply_clouds},
+    {FilterKind::Fibers, apply_clouds},
+    {FilterKind::Mosaic, apply_mosaic_solarize},
+    {FilterKind::Solarize, apply_mosaic_solarize},
+    {FilterKind::Crystallize, apply_crystallize},
+    {FilterKind::Pointillize, apply_crystallize},
+    {FilterKind::Blur, apply_small_kernel},
+    {FilterKind::BlurMore, apply_small_kernel},
+    {FilterKind::Sharpen, apply_small_kernel},
+    {FilterKind::SharpenMore, apply_small_kernel},
+    {FilterKind::Despeckle, apply_small_kernel},
+    {FilterKind::ColorLookup, apply_color_lookup},
+    {FilterKind::Average, apply_average_filter},
+    {FilterKind::Median, apply_median},
+    {FilterKind::DustScratches, apply_median},
+    {FilterKind::SurfaceBlur, apply_surface_blur},
+    {FilterKind::SmartBlur, apply_surface_blur},
+    {FilterKind::TiltShift, apply_tilt_shift},
+    {FilterKind::IrisBlur, apply_tilt_shift},
+    {FilterKind::FieldBlur, apply_tilt_shift},
+    {FilterKind::LensFlare, apply_lens_flare},
+    {FilterKind::SmartSharpen, apply_smart_sharpen},
+    {FilterKind::ReduceNoise, apply_reduce_noise},
+    {FilterKind::ColorHalftone, apply_color_halftone},
+    {FilterKind::OilPaint, apply_oil_paint},
+    {FilterKind::Cutout, apply_gallery},
+    {FilterKind::PosterEdges, apply_gallery},
+    {FilterKind::GlowingEdges, apply_gallery},
+    {FilterKind::Photocopy, apply_gallery},
+    {FilterKind::Grain, apply_gallery},
+    {FilterKind::InkOutlines, apply_gallery},
+    {FilterKind::Glass, apply_gallery},
+    {FilterKind::OceanRipple, apply_gallery},
+    {FilterKind::DiffuseGlow, apply_gallery},
+    {FilterKind::Stamp, apply_gallery},
+    {FilterKind::TornEdges, apply_gallery},
+    {FilterKind::Reticulation, apply_gallery},
+    {FilterKind::NotePaper, apply_gallery},
+    {FilterKind::FilmGrain, apply_gallery},
+    {FilterKind::DryBrush, apply_gallery},
+    {FilterKind::PlasticWrap, apply_gallery},
+    {FilterKind::Watercolor, apply_gallery},
+    {FilterKind::AccentedEdges, apply_gallery},
+    {FilterKind::DarkStrokes, apply_gallery},
+    {FilterKind::Spatter, apply_gallery},
+    {FilterKind::Crosshatch, apply_gallery},
+    {FilterKind::StainedGlass, apply_gallery},
+    {FilterKind::Craquelure, apply_gallery},
+    {FilterKind::MosaicTiles, apply_gallery},
+    {FilterKind::Patchwork, apply_gallery},
+    {FilterKind::Charcoal, apply_gallery},
+    {FilterKind::ChalkCharcoal, apply_gallery},
+    {FilterKind::BasRelief, apply_gallery},
+    {FilterKind::Chrome, apply_gallery},
+    {FilterKind::PaintDaubs, apply_gallery},
+    {FilterKind::PaletteKnife, apply_gallery},
+    {FilterKind::Sponge, apply_gallery},
+    {FilterKind::NeonGlow, apply_gallery},
+    {FilterKind::GraphicPen, apply_gallery},
+    {FilterKind::HalftonePattern, apply_gallery},
+    {FilterKind::Plaster, apply_gallery},
+    {FilterKind::WaterPaper, apply_gallery},
+    {FilterKind::ConteCrayon, apply_gallery},
+    {FilterKind::AngledStrokes, apply_gallery},
+    {FilterKind::SprayedStrokes, apply_gallery},
+    {FilterKind::SumiE, apply_gallery},
+    {FilterKind::ColoredPencil, apply_gallery},
+    {FilterKind::Fresco, apply_gallery},
+    {FilterKind::RoughPastels, apply_gallery},
+    {FilterKind::SmudgeStick, apply_gallery},
+    {FilterKind::Underpainting, apply_gallery},
+    {FilterKind::Texturizer, apply_gallery},
+    {FilterKind::LensCorrection, apply_lens_correction},
+    {FilterKind::SharpenEdges, apply_video},
+    {FilterKind::DeInterlace, apply_video},
+    {FilterKind::NtscColors, apply_video},
+    {FilterKind::Shear, apply_video},
+    {FilterKind::LightingEffects, apply_lighting},
+    {FilterKind::Tree, apply_tree},
+    {FilterKind::PictureFrame, apply_frame},
+    {FilterKind::Flame, apply_flame},
+    {FilterKind::Displace, apply_extra},
+    {FilterKind::ShapeBlur, apply_extra},
+    {FilterKind::Extrude, apply_extra},
+    {FilterKind::Facet, apply_pixelate},
+    {FilterKind::Fragment, apply_pixelate},
+    {FilterKind::Mezzotint, apply_pixelate},
+    {FilterKind::LensBlur, apply_lens_blur},
+    {FilterKind::RadialBlur, apply_radial_blur},
+    {FilterKind::HdrToning, apply_hdr_toning},
+    {FilterKind::CameraRaw, apply_camera_raw},
+    {FilterKind::ShadowsHighlights, apply_shadows_highlights},
+    {FilterKind::Diffuse, apply_diffuse_wind},
+    {FilterKind::Wind, apply_diffuse_wind},
+    {FilterKind::Offset, apply_offset},
+    {FilterKind::TraceContour, apply_trace_contour},
+    {FilterKind::Tiles, apply_tiles},
+    {FilterKind::Custom, apply_custom},
+    {FilterKind::HsbHsl, apply_hsb_hsl},
+    {FilterKind::GaussianBlur, apply_separable},
+    {FilterKind::BoxBlur, apply_separable},
+    {FilterKind::HighPass, apply_separable},
+    {FilterKind::UnsharpMask, apply_separable},
+};
+
+}
+
+IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  for (const KindApply &entry : kKindApply) {
+    if (entry.kind == params.kind) {
+      return entry.apply(raster, params, pool, selection);
+    }
+  }
+  return apply_separable(raster, params, pool, selection);
 }
 
 }
