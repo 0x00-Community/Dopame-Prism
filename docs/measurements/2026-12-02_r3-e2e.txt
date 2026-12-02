@@ -1,0 +1,311 @@
+R3 (M397) e2e, 2026-12-02. Apple M4 16 GB, build/acdev-o22 (acdev-o22-latest), Bun 1.4.5, worker 0.1.0.
+Copies: before = git archive a26d8c7d; s10 = 4d7411c4 (step 10); s15 = 124fa93c (steps 10-15); fix = 4d6b8422.
+App ids dopame-prism-r3 / dopame-prism-r3b, fresh app data per run. Driver scripts kept outside the repo.
+
+== 11 modals x Enter / Esc / Cmd+Z mid-edit, before (a26d8c7d) vs s10 (DOM text: status, options bar, tool, history, dialog, layers; pixels above the status bar, threshold 2)
+steps 78 78
+start                      px>2  56737 max 214 status-row 0           DIFF {"options": ["Remove Tool \u2014 tool presets", "Brush Tool \u2014 tool presets"], "tool": ["Remove Tool", "Brush Tool"]}
+transform-enter-open       px>2    555 max 150 status-row 0           
+transform-enter-after      px>2    555 max 150 status-row 0           
+transform-enter-undone     px>2    555 max 150 status-row 0           
+transform-escape-open      px>2    555 max 150 status-row 0           
+transform-escape-after     px>2    555 max 150 status-row 0           
+transform-undo-open        px>2    555 max 150 status-row 0           
+transform-undo-after       px>2    555 max 150 status-row 0           
+warp-enter-open            px>2    555 max 150 status-row 0           
+warp-enter-after           px>2    555 max 150 status-row 0           
+warp-enter-undone          px>2    555 max 150 status-row 0           
+warp-escape-open           px>2    555 max 150 status-row 0           
+warp-escape-after          px>2    555 max 150 status-row 0           
+warp-undo-open             px>2    555 max 150 status-row 0           
+warp-undo-after            px>2    555 max 150 status-row 0           
+puppet-enter-open          px>2    555 max 150 status-row 0           
+puppet-enter-after         px>2    555 max 150 status-row 0           
+puppet-enter-undone        px>2    555 max 150 status-row 0           
+puppet-escape-open         px>2    555 max 150 status-row 0           
+puppet-escape-after        px>2    555 max 150 status-row 0           
+puppet-undo-open           px>2    555 max 150 status-row 0           
+puppet-undo-after          px>2    555 max 150 status-row 0           
+perspWarp-enter-open       px>2    555 max 150 status-row 0           
+perspWarp-enter-after      px>2    555 max 150 status-row 0           
+perspWarp-enter-undone     px>2    555 max 150 status-row 0           
+perspWarp-escape-open      px>2    555 max 150 status-row 0           
+perspWarp-escape-after     px>2    555 max 150 status-row 0           
+perspWarp-undo-open        px>2    555 max 150 status-row 0           
+perspWarp-undo-after       px>2    555 max 150 status-row 0           
+caFill-enter-open          px>2    886 max 255 status-row 0           
+caFill-enter-after         px>2   4970 max 164 status-row 822         
+caFill-enter-undone        px>2   1044 max 255 status-row 822         
+caFill-escape-open         px>2    883 max 255 status-row 0           
+caFill-escape-after        px>2    762 max 255 status-row 0           
+caFill-undo-open           px>2    555 max 150 status-row 0           
+caFill-undo-after          px>2    802 max 255 status-row 0           
+remove-enter-open          px>2      0 max   1 status-row 0           
+remove-enter-after         px>2      0 max   1 status-row 0           
+remove-enter-undone        px>2      0 max   1 status-row 0           
+remove-escape-open         px>2      0 max   1 status-row 0           
+remove-escape-after        px>2      0 max   1 status-row 0           
+remove-undo-open           px>2      0 max   1 status-row 0           
+remove-undo-after          px>2      0 max   1 status-row 0           
+iris-enter-open            px>2      0 max   1 status-row 0           
+iris-enter-after           px>2      0 max   1 status-row 0           
+iris-enter-undone          px>2      0 max   1 status-row 0           
+iris-escape-open           px>2      0 max   1 status-row 0           
+iris-escape-after          px>2      0 max   1 status-row 0           
+iris-undo-open             px>2      0 max   1 status-row 0           
+iris-undo-after            px>2      0 max   1 status-row 0           
+tiltShift-enter-open       px>2      0 max   1 status-row 0           
+tiltShift-enter-after      px>2      0 max   1 status-row 0           
+tiltShift-enter-undone     px>2      0 max   0 status-row 0           
+tiltShift-escape-open      px>2      0 max   1 status-row 0           
+tiltShift-escape-after     px>2      0 max   1 status-row 0           
+tiltShift-undo-open        px>2      0 max   1 status-row 0           
+tiltShift-undo-after       px>2      0 max   1 status-row 0           
+fieldBlur-enter-open       px>2      0 max   1 status-row 0           
+fieldBlur-enter-after      px>2      0 max   1 status-row 0           
+fieldBlur-enter-undone     px>2      0 max   1 status-row 0           
+fieldBlur-escape-open      px>2      0 max   1 status-row 0           
+fieldBlur-escape-after     px>2      0 max   1 status-row 0           
+fieldBlur-undo-open        px>2      0 max   1 status-row 0           
+fieldBlur-undo-after       px>2      0 max   1 status-row 0           
+crop-enter-open            px>2      0 max   1 status-row 0           
+crop-enter-after           px>2      0 max   1 status-row 0           
+crop-enter-undone          px>2      0 max   1 status-row 0           
+crop-escape-open           px>2      0 max   1 status-row 0           
+crop-escape-after          px>2      0 max   1 status-row 0           
+crop-undo-open             px>2      0 max   1 status-row 0           
+crop-undo-after            px>2     84 max 255 status-row 0           
+perspCrop-enter-open       px>2    328 max 255 status-row 0           
+perspCrop-enter-after      px>2    291 max 255 status-row 0           
+perspCrop-enter-undone     px>2      0 max   1 status-row 0           
+perspCrop-escape-open      px>2    332 max 255 status-row 0           
+perspCrop-escape-after     px>2    207 max 255 status-row 0           
+perspCrop-undo-open        px>2    328 max 255 status-row 0           
+perspCrop-undo-after       px>2      0 max   1 status-row 0           
+
+== same, s10 vs s15
+steps 78 78
+start                      px>2  58400 max 255 status-row 0           DIFF {"options": ["Brush Tool \u2014 tool presets", "Move Tool \u2014 tool presets"], "tool": ["Brush Tool", "Move Tool"]}
+transform-enter-open       px>2    970 max 150 status-row 0           
+transform-enter-after      px>2    970 max 150 status-row 0           
+transform-enter-undone     px>2    970 max 150 status-row 0           
+transform-escape-open      px>2    970 max 150 status-row 0           
+transform-escape-after     px>2    970 max 150 status-row 0           
+transform-undo-open        px>2    970 max 150 status-row 0           
+transform-undo-after       px>2    970 max 150 status-row 0           
+warp-enter-open            px>2    970 max 150 status-row 0           
+warp-enter-after           px>2    970 max 150 status-row 0           
+warp-enter-undone          px>2    970 max 150 status-row 0           
+warp-escape-open           px>2    970 max 150 status-row 0           
+warp-escape-after          px>2    970 max 150 status-row 0           
+warp-undo-open             px>2    970 max 150 status-row 0           
+warp-undo-after            px>2    970 max 150 status-row 0           
+puppet-enter-open          px>2    970 max 150 status-row 0           
+puppet-enter-after         px>2    970 max 150 status-row 0           
+puppet-enter-undone        px>2    970 max 150 status-row 0           
+puppet-escape-open         px>2    970 max 150 status-row 0           
+puppet-escape-after        px>2    970 max 150 status-row 0           
+puppet-undo-open           px>2    970 max 150 status-row 0           
+puppet-undo-after          px>2    970 max 150 status-row 0           
+perspWarp-enter-open       px>2    970 max 150 status-row 0           
+perspWarp-enter-after      px>2    970 max 150 status-row 0           
+perspWarp-enter-undone     px>2    970 max 150 status-row 0           
+perspWarp-escape-open      px>2    970 max 150 status-row 0           
+perspWarp-escape-after     px>2    970 max 150 status-row 0           
+perspWarp-undo-open        px>2    970 max 150 status-row 0           
+perspWarp-undo-after       px>2    970 max 150 status-row 0           
+caFill-enter-open          px>2   1177 max 255 status-row 0           
+caFill-enter-after         px>2  12586 max 255 status-row 0           
+caFill-enter-undone        px>2    970 max 150 status-row 0           
+caFill-escape-open         px>2    970 max 150 status-row 0           
+caFill-escape-after        px>2   1261 max 255 status-row 0           
+caFill-undo-open           px>2   1259 max 255 status-row 0           
+caFill-undo-after          px>2   1261 max 255 status-row 0           
+remove-enter-open          px>2    415 max 150 status-row 0           
+remove-enter-after         px>2    415 max 150 status-row 0           
+remove-enter-undone        px>2    415 max 150 status-row 0           
+remove-escape-open         px>2    415 max 150 status-row 0           
+remove-escape-after        px>2    415 max 150 status-row 0           
+remove-undo-open           px>2    415 max 150 status-row 0           
+remove-undo-after          px>2    415 max 150 status-row 0           
+iris-enter-open            px>2    415 max 150 status-row 0           
+iris-enter-after           px>2    415 max 150 status-row 0           
+iris-enter-undone          px>2    415 max 150 status-row 0           
+iris-escape-open           px>2    415 max 150 status-row 0           
+iris-escape-after          px>2    415 max 150 status-row 0           
+iris-undo-open             px>2    415 max 150 status-row 0           
+iris-undo-after            px>2    415 max 150 status-row 0           
+tiltShift-enter-open       px>2    415 max 150 status-row 0           
+tiltShift-enter-after      px>2    415 max 150 status-row 0           
+tiltShift-enter-undone     px>2    415 max 150 status-row 0           
+tiltShift-escape-open      px>2    415 max 150 status-row 0           
+tiltShift-escape-after     px>2    415 max 150 status-row 0           
+tiltShift-undo-open        px>2    415 max 150 status-row 0           
+tiltShift-undo-after       px>2    415 max 150 status-row 0           
+fieldBlur-enter-open       px>2    415 max 150 status-row 0           
+fieldBlur-enter-after      px>2    415 max 150 status-row 0           
+fieldBlur-enter-undone     px>2    415 max 150 status-row 0           
+fieldBlur-escape-open      px>2    415 max 150 status-row 0           
+fieldBlur-escape-after     px>2    415 max 150 status-row 0           
+fieldBlur-undo-open        px>2    415 max 150 status-row 0           
+fieldBlur-undo-after       px>2    415 max 150 status-row 0           
+crop-enter-open            px>2      0 max   1 status-row 0           
+crop-enter-after           px>2      0 max   1 status-row 0           
+crop-enter-undone          px>2      0 max   1 status-row 0           
+crop-escape-open           px>2      0 max   1 status-row 0           
+crop-escape-after          px>2      0 max   1 status-row 0           
+crop-undo-open             px>2      0 max   1 status-row 0           
+crop-undo-after            px>2     84 max 255 status-row 0           
+perspCrop-enter-open       px>2    247 max 255 status-row 0           
+perspCrop-enter-after      px>2    291 max 255 status-row 0           
+perspCrop-enter-undone     px>2      0 max   1 status-row 0           
+perspCrop-escape-open      px>2    207 max 255 status-row 0           
+perspCrop-escape-after     px>2    332 max 255 status-row 0           
+perspCrop-undo-open        px>2    247 max 255 status-row 0           
+perspCrop-undo-after       px>2      0 max   1 status-row 0           
+
+== s15 per-step DOM text
+FAILURE None
+start                      Move Tool — tool presets Move Tool              blend-and-clipping | Flatten Image*             |  | None
+transform-enter-open       Free Transform           Move Tool              blend-and-clipping | Flatten Image*             |  | None
+transform-enter-after      Move Tool — tool presets Move Tool              d-and-clipping | Flatten Image | Free Transform* |  | None
+transform-enter-undone     Move Tool — tool presets Move Tool              -and-clipping | Flatten Image* | Free Transform~ |  | None
+transform-escape-open      Free Transform           Move Tool              -and-clipping | Flatten Image* | Free Transform~ |  | None
+transform-escape-after     Move Tool — tool presets Move Tool              -and-clipping | Flatten Image* | Free Transform~ |  | None
+transform-undo-open        Free Transform           Move Tool              -and-clipping | Flatten Image* | Free Transform~ |  | None
+transform-undo-after       Move Tool — tool presets Move Tool              -and-clipping | Flatten Image* | Free Transform~ |  | None
+warp-enter-open            Warp                     Move Tool              -and-clipping | Flatten Image* | Free Transform~ |  | None
+warp-enter-after           Move Tool — tool presets Move Tool              blend-and-clipping | Flatten Image | Warp*     |  | None
+warp-enter-undone          Move Tool — tool presets Move Tool              blend-and-clipping | Flatten Image* | Warp~    |  | None
+warp-escape-open           Warp                     Move Tool              blend-and-clipping | Flatten Image* | Warp~    |  | None
+warp-escape-after          Move Tool — tool presets Move Tool              blend-and-clipping | Flatten Image* | Warp~    |  | None
+warp-undo-open             Warp                     Move Tool              blend-and-clipping | Flatten Image* | Warp~    |  | None
+warp-undo-after            Move Tool — tool presets Move Tool              blend-and-clipping | Flatten Image* | Warp~    |  | None
+puppet-enter-open          Puppet Warp              Move Tool              blend-and-clipping | Flatten Image* | Warp~    |  | None
+puppet-enter-after         Move Tool — tool presets Move Tool              lend-and-clipping | Flatten Image | Puppet Warp* |  | None
+puppet-enter-undone        Move Tool — tool presets Move Tool              end-and-clipping | Flatten Image* | Puppet Warp~ |  | None
+puppet-escape-open         Puppet Warp              Move Tool              end-and-clipping | Flatten Image* | Puppet Warp~ |  | None
+puppet-escape-after        Move Tool — tool presets Move Tool              end-and-clipping | Flatten Image* | Puppet Warp~ |  | None
+puppet-undo-open           Puppet Warp              Move Tool              end-and-clipping | Flatten Image* | Puppet Warp~ |  | None
+puppet-undo-after          Move Tool — tool presets Move Tool              end-and-clipping | Flatten Image* | Puppet Warp~ |  | None
+perspWarp-enter-open       Perspective Warp         Move Tool              end-and-clipping | Flatten Image* | Puppet Warp~ | Draw a plane, then switch to Warp and drag its corners. | None
+perspWarp-enter-after      Move Tool — tool presets Move Tool              and-clipping | Flatten Image | Perspective Warp* |  | None
+perspWarp-enter-undone     Move Tool — tool presets Move Tool              nd-clipping | Flatten Image* | Perspective Warp~ |  | None
+perspWarp-escape-open      Perspective Warp         Move Tool              nd-clipping | Flatten Image* | Perspective Warp~ | Draw a plane, then switch to Warp and drag its corners. | None
+perspWarp-escape-after     Move Tool — tool presets Move Tool              nd-clipping | Flatten Image* | Perspective Warp~ |  | None
+perspWarp-undo-open        Perspective Warp         Move Tool              nd-clipping | Flatten Image* | Perspective Warp~ | Draw a plane, then switch to Warp and drag its corners. | None
+perspWarp-undo-after       Move Tool — tool presets Move Tool              nd-clipping | Flatten Image* | Perspective Warp~ |  | None
+caFill-enter-open          Content-Aware Fill       Rectangular Marquee To -clipping | Flatten Image | Rectangular Marquee* |  | None
+caFill-enter-after         Rectangular Marquee Tool Rectangular Marquee To mage | Rectangular Marquee | Content-Aware Fill* |  | None
+caFill-enter-undone        Move Tool — tool presets Move Tool              age | Rectangular Marquee* | Content-Aware Fill~ |  | None
+caFill-escape-open         Content-Aware Fill       Rectangular Marquee To ngular Marquee | Deselect | Rectangular Marquee* |  | None
+caFill-escape-after        Rectangular Marquee Tool Rectangular Marquee To ngular Marquee | Deselect | Rectangular Marquee* |  | None
+caFill-undo-open           Content-Aware Fill       Rectangular Marquee To ngular Marquee | Deselect | Rectangular Marquee* |  | None
+caFill-undo-after          Rectangular Marquee Tool Rectangular Marquee To ngular Marquee | Deselect | Rectangular Marquee* |  | None
+remove-enter-open          Remove Tool — tool prese Remove Tool            ee | Deselect | Rectangular Marquee | Deselect* | Brush over more, then press Enter (✓) to remove or Esc to cancel. | None
+remove-enter-after         Remove Tool — tool prese Remove Tool            | Rectangular Marquee | Deselect | Remove Tool* |  | None
+remove-enter-undone        Move Tool — tool presets Move Tool               Rectangular Marquee | Deselect* | Remove Tool~ |  | None
+remove-escape-open         Remove Tool — tool prese Remove Tool             Rectangular Marquee | Deselect* | Remove Tool~ | Brush over more, then press Enter (✓) to remove or Esc to cancel. | None
+remove-escape-after        Remove Tool — tool prese Remove Tool             Rectangular Marquee | Deselect* | Remove Tool~ |  | None
+remove-undo-open           Remove Tool — tool prese Remove Tool             Rectangular Marquee | Deselect* | Remove Tool~ | Brush over more, then press Enter (✓) to remove or Esc to cancel. | None
+remove-undo-after          Remove Tool — tool prese Remove Tool             Rectangular Marquee | Deselect* | Remove Tool~ |  | None
+iris-enter-open            Iris Blur                Move Tool               Rectangular Marquee | Deselect* | Remove Tool~ |  | None
+iris-enter-after           Move Tool — tool presets Move Tool              t | Rectangular Marquee | Deselect | Iris Blur* |  | None
+iris-enter-undone          Move Tool — tool presets Move Tool               | Rectangular Marquee | Deselect* | Iris Blur~ |  | None
+iris-escape-open           Iris Blur                Move Tool               | Rectangular Marquee | Deselect* | Iris Blur~ |  | None
+iris-escape-after          Move Tool — tool presets Move Tool               | Rectangular Marquee | Deselect* | Iris Blur~ |  | None
+iris-undo-open             Iris Blur                Move Tool               | Rectangular Marquee | Deselect* | Iris Blur~ |  | None
+iris-undo-after            Move Tool — tool presets Move Tool               | Rectangular Marquee | Deselect* | Iris Blur~ |  | None
+tiltShift-enter-open       Tilt-Shift               Move Tool               | Rectangular Marquee | Deselect* | Iris Blur~ |  | None
+tiltShift-enter-after      Move Tool — tool presets Move Tool               | Rectangular Marquee | Deselect | Tilt-Shift* |  | None
+tiltShift-enter-undone     Move Tool — tool presets Move Tool              | Rectangular Marquee | Deselect* | Tilt-Shift~ |  | None
+tiltShift-escape-open      Tilt-Shift               Move Tool              | Rectangular Marquee | Deselect* | Tilt-Shift~ |  | None
+tiltShift-escape-after     Move Tool — tool presets Move Tool              | Rectangular Marquee | Deselect* | Tilt-Shift~ |  | None
+tiltShift-undo-open        Tilt-Shift               Move Tool              | Rectangular Marquee | Deselect* | Tilt-Shift~ |  | None
+tiltShift-undo-after       Move Tool — tool presets Move Tool              | Rectangular Marquee | Deselect* | Tilt-Shift~ |  | None
+fieldBlur-enter-open       Field Blur               Move Tool              | Rectangular Marquee | Deselect* | Tilt-Shift~ |  | None
+fieldBlur-enter-after      Move Tool — tool presets Move Tool               | Rectangular Marquee | Deselect | Field Blur* |  | None
+fieldBlur-enter-undone     Move Tool — tool presets Move Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+fieldBlur-escape-open      Field Blur               Move Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+fieldBlur-escape-after     Move Tool — tool presets Move Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+fieldBlur-undo-open        Field Blur               Move Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+fieldBlur-undo-after       Move Tool — tool presets Move Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+crop-enter-open            Crop Tool — tool presets Crop Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+crop-enter-after           Crop Tool — tool presets Crop Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+crop-enter-undone          Move Tool — tool presets Move Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+crop-escape-open           Crop Tool — tool presets Crop Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+crop-escape-after          Crop Tool — tool presets Crop Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+crop-undo-open             Crop Tool — tool presets Crop Tool              | Rectangular Marquee | Deselect* | Field Blur~ |  | None
+crop-undo-after            Crop Tool — tool presets Crop Tool               Rectangular Marquee* | Deselect~ | Field Blur~ |  | None
+perspCrop-enter-open       Perspective Crop Tool —  Perspective Crop Tool   Rectangular Marquee* | Deselect~ | Field Blur~ |  | None
+perspCrop-enter-after      Perspective Crop Tool —  Perspective Crop Tool  select | Rectangular Marquee | Perspective Crop* |  | None
+perspCrop-enter-undone     Move Tool — tool presets Move Tool              elect | Rectangular Marquee* | Perspective Crop~ |  | None
+perspCrop-escape-open      Perspective Crop Tool —  Perspective Crop Tool  elect | Rectangular Marquee* | Perspective Crop~ |  | None
+perspCrop-escape-after     Perspective Crop Tool —  Perspective Crop Tool  elect | Rectangular Marquee* | Perspective Crop~ |  | None
+perspCrop-undo-open        Perspective Crop Tool —  Perspective Crop Tool  elect | Rectangular Marquee* | Perspective Crop~ |  | None
+perspCrop-undo-after       Perspective Crop Tool —  Perspective Crop Tool  lect* | Rectangular Marquee~ | Perspective Crop~ |  | None
+
+== document switching with drafts open: before
+two-docs                     Move Tool — tool presets     1:  2 | 
+iris-open-doc2               Iris Blur                    1:  2 | 
+tab-switch-to-doc1           Move Tool — tool presets     0:  2 | 
+tab-back-to-doc2             Move Tool — tool presets     1:  2 | 
+tilt-open-doc2               Tilt-Shift                   1:  2 | 
+new-doc-with-tilt-open       Tilt-Shift                   2:  3 | 
+warp-open-doc3               Tilt-Shift                   2:  3 | 
+close-doc3-with-warp         Tilt-Shift                   1:  2 | 
+puppet-open                  Puppet Warp                  1:  2 | 
+worker-restart-with-puppet   Puppet Warp                  1:  2 | 
+escape-after-restart         Tilt-Shift                   1:  2 | 
+
+== document switching with drafts open: s15
+two-docs                     Move Tool — tool presets     1:  2 | 
+iris-open-doc2               Iris Blur                    1:  2 | 
+tab-switch-to-doc1           Move Tool — tool presets     0:  2 | 
+tab-back-to-doc2             Move Tool — tool presets     1:  2 | 
+tilt-open-doc2               Tilt-Shift                   1:  2 | 
+new-doc-with-tilt-open       Move Tool — tool presets     2:  3 | 
+warp-open-doc3               Warp                         2:  3 | 
+close-doc3-with-warp         Move Tool — tool presets     1:  2 | 
+puppet-open                  Puppet Warp                  1:  2 | 
+worker-restart-with-puppet   Puppet Warp                  1:  2 | 
+escape-after-restart         Move Tool — tool presets     1:  2 | 
+
+== worker killed with Puppet Warp open (s15)
+before kill: options Puppet Warp; after the next rpc: status 'The image engine restarted. Recovered ... Undo history was not kept.', options still Puppet Warp (keepModals); Esc then returns to Move Tool, no console errors
+
+== pixel dialogs on the type layer of blend-and-clipping.psd: s10
+Image>Calculations…                      Calculations             | 
+Select>Focus Area…                       Focus Area               | 
+Image>Adjustments▸>Match Color…          Match Color              | INVALID_ARGUMENT: operations[0] (adjust.match_color): rasterize the type layer first
+Select>Focus Area…                       Focus Area               | INVALID_ARGUMENT: operations[0] (adjust.match_color): rasterize the type layer first
+Image>Apply Image…                       Apply Image              | INVALID_ARGUMENT: operations[0] (image.apply): rasterize the type layer first
+Filter>Filter Gallery…                   Filter Gallery — Cutout  | INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first
+Filter>Blur▸>Lens Blur…                  Lens Blur                | INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first
+Filter>Noise▸>Reduce Noise…              Reduce Noise             | INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first
+Filter>Render▸>Flame…                    Flame                    | INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first
+Filter>Stylize▸>Oil Paint…               Oil Paint                | INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first
+Image>Adjustments▸>Shadows/Highlights…   Shadows/Highlights       | INVALID_ARGUMENT: operations[0] (filter.apply): rasterize the type layer first
+Filter>Blur Gallery▸>Iris Blur…          None                     | This type layer must be rasterized before using Iris Blur (Layer > Rasterize Type).
+
+== pixel dialogs on the type layer of blend-and-clipping.psd: fix
+Image>Calculations…                      Calculations             | 
+Select>Focus Area…                       Focus Area               | 
+Image>Adjustments▸>Match Color…          None                     | This type layer must be rasterized before using Match Color (Layer > Rasterize Type).
+Select>Focus Area…                       Focus Area               | This type layer must be rasterized before using Match Color (Layer > Rasterize Type).
+Image>Apply Image…                       None                     | This type layer must be rasterized before using Apply Image (Layer > Rasterize Type).
+Filter>Filter Gallery…                   None                     | This type layer must be rasterized before using Filter Gallery (Layer > Rasterize Type).
+Filter>Blur▸>Lens Blur…                  None                     | This type layer must be rasterized before using Lens Blur (Layer > Rasterize Type).
+Filter>Noise▸>Reduce Noise…              None                     | This type layer must be rasterized before using Reduce Noise (Layer > Rasterize Type).
+Filter>Render▸>Flame…                    None                     | This type layer must be rasterized before using Flame (Layer > Rasterize Type).
+Filter>Stylize▸>Oil Paint…               None                     | This type layer must be rasterized before using Oil Paint (Layer > Rasterize Type).
+Image>Adjustments▸>Shadows/Highlights…   None                     | This type layer must be rasterized before using Shadows/Highlights (Layer > Rasterize Type).
+Filter>Blur Gallery▸>Iris Blur…          None                     | This type layer must be rasterized before using Iris Blur (Layer > Rasterize Type).
+
+== smart object (placedLayer.psd embedded-png), fix
+Filter>Stylize▸>Oil Paint…               Oil Paint                | 
+Image>Apply Image…                       None                     | This smart object must be rasterized before using Apply Image (Layer > Rasterize Smart Object).
+Image>Adjustments▸>Match Color…          None                     | This smart object must be rasterized before using Match Color (Layer > Rasterize Smart Object).
+Filter>Noise▸>Reduce Noise…              Reduce Noise             | This smart object must be rasterized before using Match Color (Layer > Rasterize Smart Object).
+== e2e/parity.ts on the fix copy: parity: PASS 56 runs (14 cases x 2 budgets x open/revisit), maxDiff <= 1; prefix cache 168 checks (72 cached) maxDiff 0
+== e2e/runtime-smoke.ts: ok: 10 steps; e2e/save-target.ts: 9 / 9 passed (picker path)

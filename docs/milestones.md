@@ -6,6 +6,36 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 397：模态编辑注册表、活动文档的唯一入口、命令表缓存与非像素图层的提前拒绝（R3）**（2026-12-02；[page.md](page.md) §23）。按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节的第 10–13、15 步整理页面的三个枢纽，另修一个行为缺陷。第 14、16 步是需要主线空档的大搬移，不在本批次。等价重构、纯搬移和行为变化分开提交，每个提交前 `bun run check` 10 步通过（两个只动 TypeScript 的中间提交在暂存区的副本上跑了前 6 步，提交说明里写明）。
+
+| 步骤 | 类 | 提交 | 改了什么 |
+|---|---|---|---|
+| 10 | 等价重构 | `refactor(page): look up modal edits in one ModalEdit registry` | `actions/modal.ts` 登记 14 个模态编辑；`endSession`、Enter / Esc、手势分派和选项栏改为查表，保留原来的两套顺序；9 个模态选项栏原样搬进 `ui/options/modalOptions.tsx` |
+| 11 | 行为变化 | `feat(page): one modal priority table; closing a document ends modals` | 一张优先级表；关闭当前文档先结束所有模态编辑 |
+| 12 | 行为变化 | `feat(page): switch documents only through setActiveDocument` | `actions/activeDocument.ts` 的 `setActiveDocument` 是改活动文档的唯一入口，切换前结束模态编辑 |
+| 13 | 等价重构 | `perf(ui): build the command list once per state change` | `commands()` 在输入不变时返回上一次的列表（`ui/app/commandCache.ts`） |
+| 15 | 纯搬移 | `refactor(page): import the replayed commands directly in macros.ts`、`refactor(ui): import every command through actions/index.ts` | 界面的 36 处直接引入改走 `actions/index.ts`，`BARREL_BYPASS` 清空 |
+| 缺陷 | 行为变化 | `fix(ui): refuse non-pixel layers before pixel dialogs open` | Match Color、Apply Image、Filter Gallery 和 22 个 Worker 预览的滤镜对话框在打开前检查当前图层 |
+
+模态编辑以前有两套顺序，现在合成一张表。三处按键和取消的顺序如下，统一后的表把 Enter / Esc 的顺序作为基础，再接上只随会话结束的三项：
+
+| 使用方 | M397 之前 | M397 之后 |
+|---|---|---|
+| `endSession`（撤销前的 `historyBlocked`、切换文档） | 变换、变形、操控变形、透视变形、内容识别填充、移除、Iris、Tilt-Shift、Field Blur、文字、选区草稿、钢笔 | Field Blur、移除、内容识别填充、透视变形、操控变形、Iris、Tilt-Shift、变形、变换、文字、选区草稿、钢笔（跳过裁剪和透视裁剪） |
+| Enter / Esc | 透视裁剪、裁剪、Field Blur、移除、内容识别填充、透视变形、操控变形、Iris、Tilt-Shift、变形、变换 | 不变 |
+| 手势与选项栏 | Select and Mask 在手势里排第一、在选项栏里排在 Field Blur 之后，其余同 Enter / Esc | Select and Mask 在两处都排第一，其余同 Enter / Esc |
+
+这些顺序只在两个草稿同时开着时才起作用。用户能碰到的变化来自第 11、12 步：以前只有点文档标签会先结束一个模态编辑，新建、打开、关闭、批处理、从日志恢复都直接换文档，草稿留在 store 里，显示在下一个文档上，提交时也作用在下一个文档上。
+
+- **验证环境**：Apple M4 16 GB，`build/acdev-o22`（`acdev-o22-latest`），Bun 1.4.5，worker 0.1.0，负载 15–26，另有两个代理在跑。编辑器从 rsync 或 `git archive` 副本运行，应用 id 是 `dopame-prism-r3` 和 `dopame-prism-r3b`，每次运行前清空应用数据目录（`localStorage` 不在其中，见下文工具栏图标）。改前副本是 `a26d8c7d`。截图对比只计状态栏以上差值大于 2 的像素，同时比较每一步的状态栏文字、选项栏标题、当前工具、History 面板、对话框和图层名。逐步记录在 `docs/measurements/2026-12-02_r3-e2e.txt`。
+- **11 个模态逐个操作**：在拼合后的 `blend-and-clipping.psd` 上，每个模态各做三遍，分别是进入后按 Enter（之后撤销提交）、按 Esc、编辑中途按 ⌘Z（`historyBlocked`），共 78 步。第 10 步前后，78 步的文字全部相同。像素差异有三类，都与模态无关：工具栏 Healing 组的图标显示的是上一次用过的工具（工具记忆存在 localStorage 里，两次运行之间没有清空，改前那次先选过 Remove）；两个改前会话的窗口位置相差约 2 px，所以内容识别填充那几张整屏都有差；裁剪那两张的差异来自 ⌘Z 撤掉的历史步骤不同（改前分两个会话跑）。第 15 步与第 10 步相比，78 步的文字和像素完全相同（差异像素 0）；只开一个草稿时统一顺序不改变任何结果。
+- **有草稿时切换文档**（`docs/measurements/2026-12-02_r3-new-doc-with-tilt-shift.jpg`、`2026-12-02_r3-close-doc-with-warp.jpg`）：开着 Tilt-Shift 新建文档，改前新文档的选项栏仍是 Tilt-Shift，接着打开的变形被它盖住，关掉第三个文档后 Tilt-Shift 还留在第二个文档上，按 Esc 也只取消一层；改后新建和关闭文档都先取消草稿，选项栏回到移动工具。点文档标签切换的结果前后相同，以前那里就会结束会话。开着操控变形时杀掉 Worker：恢复提示是 “The image engine restarted. Recovered … Undo history was not kept.”，草稿保留（`keepModals`），Esc 后回到移动工具，控制台没有错误。批处理没有在运行中的编辑器里跑，只由代码和单元测试覆盖。
+- **非像素图层**（`docs/measurements/2026-12-02_r3-match-color-type-layer.jpg`、`2026-12-02_r3-lens-blur-type-layer.jpg`）：以 `blend-and-clipping.psd` 的文字图层为当前图层，改前 Match Color、Apply Image、Filter Gallery、Lens Blur、Reduce Noise、Flame、Oil Paint、Shadows/Highlights 都会打开对话框，状态栏显示 `INVALID_ARGUMENT: operations[0] (…): rasterize the type layer first`；改后对话框不打开，状态栏显示 “This type layer must be rasterized before using … (Layer > Rasterize Type).”。Calculations 和 Focus Area 前后都能正常打开，状态栏为空。任务单把它们列为有问题，是因为前一个对话框的 Worker 错误还留在状态栏里，所以这两个命令没有改。在 `placedLayer.psd` 的智能对象上，Oil Paint 和 Reduce Noise 照常打开（会成为智能滤镜），Apply Image 和 Match Color 被拒绝。
+- **命令表**：`ui/app/menus.test.ts`、`ui/app/canvasMenu.test.ts` 不变并通过，另加一个缓存的测试。用 Bun 在 10 个状态下导出全部 441 个命令的路径、标签、快捷键、默认快捷键、禁用和勾选，再查 14 个快捷键；这 10 个状态是无文档、有快捷键覆盖、有文档、文字图层、有选区、翻转视图、有历史、第二个灰度文档、文字编辑中、切回第一个文档。改前改后的输出逐字节相同。
+- **其他 e2e**（改后，`4d6b8422` 的副本）：`e2e/runtime-smoke.ts` `ok: 10 steps`；`e2e/save-target.ts` 9 / 9（选择器路径，运行时不支持 `choose write`）；`e2e/parity.ts` 全量 PASS，14 个用例 × 默认 / 16 MiB × 打开 / 重访 = 56 次，maxDiff ≤ 1，前缀缓存 168 次检查（72 次命中）maxDiff 0，与 M391 相同。
+- **新单元测试**：`actions/modal.test.ts`（优先级、裁剪只在自己的工具下接键、文字 / 选区草稿 / 钢笔不接键）、`actions/activeDocument.test.ts`（只有文档真的变了才结束模态编辑，`keepModals`）、`actions/pixelDialogs.test.ts`（四种图层与蒙版）。这是 `actions/` 下最早的一批单元测试。
+- **没做**：第 14、16 步。Displace 在智能对象上仍由 Worker 拒绝，没有挪到页面上。页面上做的滤镜（GPU 预览的 Gaussian Blur 等）和直接执行的滤镜（Blur、Average 等）在文字图层上仍要提交后才由 Worker 拒绝，不在本次的名单里。
+
 **里程碑 398：图层样式映射去重与 `kernel*.cpp` 的名字表（N5）**（2026-12-02；[native.md](native.md) §6.31 开头的映射图与顺序表）。按原生审计（`audit` 分支 `docs/audit/2026-12-02_native-audit.md`）重构计划的第 15 步处理 D8，再补上 M395 第 16 步（D10）留下的 `kernel*.cpp` 里 13 处字符串比较链。两步都是行为中性的重构：回执、错误码与错误消息、导出字节都不变，每个提交前 `bun run check` 10 步通过。
 
 | 步骤 | 提交 | 改了什么 | 新抽象 |
