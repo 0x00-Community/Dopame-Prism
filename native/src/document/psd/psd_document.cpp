@@ -1,5 +1,5 @@
 #include "editor/document/psd/psd_document.hpp"
-#include "editor/document/transaction.hpp"
+#include "editor/document/kernel/transaction.hpp"
 
 #include "editor/assets/psd/psd_descriptor.hpp"
 #include "editor/base/endian.hpp"

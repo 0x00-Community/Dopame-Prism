@@ -5,7 +5,7 @@
 #include "editor/base/scratch.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/args/style_args.hpp"
-#include "editor/document/kernel.hpp"
+#include "editor/document/kernel/kernel.hpp"
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter/filter.hpp"

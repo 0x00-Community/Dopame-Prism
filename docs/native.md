@@ -122,19 +122,19 @@ graph TD
 | `include/editor/document/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
 | `include/editor/document/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
 | `include/editor/document/psd/psd_document.hpp`、`src/document/psd/psd_document.cpp` | document | PSD ↔ `DocState`、报告；流式读入的像素行直接写进图层瓦片，条带解码失败抛 `PsdDecodeError`（§6.82） |
-| `include/editor/document/transaction.hpp`、`src/document/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
+| `include/editor/document/kernel/transaction.hpp`、`src/document/kernel/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
 | `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`op_arg_keys`、`is_binary_op()` / `op_takes_binary` / `op_binary_slots`（都从 `OpSpec::binary_slots` 算）、“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）、`apply_operations`；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再按 `OpSpec::keys` 查 `args`，多出的键 → `INVALID_ARGUMENT` |
 | `tests/document/test_op_sweep.cpp` | 测试 | 对注册表里每个 op 喂对抗参数：缺参数、错类型（对象）、-1、±1e9、7 万元素的数组、空串、`true`（经服务端提交，失败时 revision 不变、错误码不能是 `INTERNAL_ERROR`），再直接调 `apply_operations` 喂 NaN / ±∞，并把错误消息里列出的每个枚举值（如 `filter.apply` 的全部 `kind`）配上这些坏值各跑一遍；约 4,150 次调用、9 s，最慢一次不得超过 10 s |
 | `src/document/ops/op_context.{hpp,cpp}` | document | `OpContext`、`OpSpec`（§1.3）与适配模板 `adapt` / `adapt_op`、`no_binary` / `one_binary`、`with_keys`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
 | `src/document/ops/*_ops.cpp` | document | 按功能分的 136 种 op（16 个文件：`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`calc`、`path`、`color`、`smart`、`deep`、`object`），每个文件一个 `add_*_ops(table)`，每个 op 的名字、实现、允许键与二进制槽数写在同一行 `OpSpec` 里（§1.3） |
-| `include/editor/document/kernel.hpp`、`src/document/kernel.cpp` | document | 组合根（§1.5）；建 / 开 / 复制 / 关文档、导入接收 |
-| `include/editor/document/document_table.hpp`、`src/document/document_table.cpp` | document | 打开的文档、文档与图层编号 |
-| `include/editor/document/history.hpp`、`src/document/history.cpp` | document | 历史的步数与字节预算、裁剪、快照、清空 |
-| `include/editor/document/persistence.hpp`、`src/document/persistence.cpp` | document | journal 记录、pack、检查点；`recovery.cpp` 里的列出、丢弃与恢复也属于它 |
-| `include/editor/document/readers.hpp`、`src/document/readers.cpp`、`src/document/readers_proof.cpp` | document | 读像素、缩略图、直方图、边缘、找照片、描 alpha、校样 LUT |
-| `include/editor/document/exporters.hpp`、`src/document/exporters.cpp` | document | 导出 |
-| `include/editor/document/read_cache.hpp`、`src/document/read_cache.cpp` | document | `ReadCache`：`layer.read` 的画布外像素（按蒙版遮罩、缩放到画布）与灰度蒙版视图的单份缓存，`Kernel` 只持有它 |
-| `src/document/kernel_history.cpp`、`kernel_internal.hpp` | document | commit / undo / redo / 预览（记录由 `Persistence::step_record` 生成，两者共用） |
+| `include/editor/document/kernel/kernel.hpp`、`src/document/kernel/kernel.cpp` | document | 组合根（§1.5）；建 / 开 / 复制 / 关文档、导入接收 |
+| `include/editor/document/kernel/document_table.hpp`、`src/document/kernel/document_table.cpp` | document | 打开的文档、文档与图层编号 |
+| `include/editor/document/kernel/history.hpp`、`src/document/kernel/history.cpp` | document | 历史的步数与字节预算、裁剪、快照、清空 |
+| `include/editor/document/kernel/persistence.hpp`、`src/document/kernel/persistence.cpp` | document | journal 记录、pack、检查点；`recovery.cpp` 里的列出、丢弃与恢复也属于它 |
+| `include/editor/document/kernel/readers.hpp`、`src/document/kernel/readers.cpp`、`src/document/kernel/readers_proof.cpp` | document | 读像素、缩略图、直方图、边缘、找照片、描 alpha、校样 LUT |
+| `include/editor/document/kernel/exporters.hpp`、`src/document/kernel/exporters.cpp` | document | 导出 |
+| `include/editor/document/kernel/read_cache.hpp`、`src/document/kernel/read_cache.cpp` | document | `ReadCache`：`layer.read` 的画布外像素（按蒙版遮罩、缩放到画布）与灰度蒙版视图的单份缓存，`Kernel` 只持有它 |
+| `src/document/kernel/kernel_history.cpp`、`kernel_internal.hpp` | document | commit / undo / redo / 预览（记录由 `Persistence::step_record` 生成，两者共用） |
 | `include/editor/worker/methods.hpp`、`src/worker/methods/*.cpp` | worker | 协议方法适配（§1.4）；`Reply`、`JobWork` |
 | `include/editor/base/parsed.hpp` | base | `Parsed<T>`：提前解析、在第一次读取时才抛出的参数（§1.4） |
 | `include/editor/worker/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法表（每个方法带 heavy / side-effecting 标志）、`worker_ms`；`handle` 不抛异常（§6.36） |

@@ -2,7 +2,7 @@
 #include "editor/color/color_profile.hpp"
 #include "editor/color/proof_lut.hpp"
 #include "editor/document/args/args.hpp"
-#include "editor/document/readers.hpp"
+#include "editor/document/kernel/readers.hpp"
 
 #include <deque>
 #include <mutex>

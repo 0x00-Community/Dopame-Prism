@@ -1,4 +1,4 @@
-#include "editor/document/kernel.hpp"
+#include "editor/document/kernel/kernel.hpp"
 
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"

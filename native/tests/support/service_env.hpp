@@ -4,7 +4,7 @@
 #include "worker_process.hpp"
 
 #include "editor/assets/store/journal.hpp"
-#include "editor/document/kernel.hpp"
+#include "editor/document/kernel/kernel.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/service.hpp"
 

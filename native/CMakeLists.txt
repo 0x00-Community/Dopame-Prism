@@ -256,15 +256,15 @@ add_library(editor_document STATIC
   src/document/args/args.cpp
   src/document/args/asset_args.cpp
   src/document/document.cpp
-  src/document/document_table.cpp
+  src/document/kernel/document_table.cpp
   src/document/args/blend_if_args.cpp
   src/document/args/fill_layer_args.cpp
   src/document/args/filter_args.cpp
   src/document/args/gradient_args.cpp
-  src/document/history.cpp
+  src/document/kernel/history.cpp
   src/document/history_memory.cpp
-  src/document/kernel.cpp
-  src/document/kernel_history.cpp
+  src/document/kernel/kernel.cpp
+  src/document/kernel/kernel_history.cpp
   src/document/layer_tree.cpp
   src/document/path.cpp
   src/document/psd/psd_document.cpp
@@ -272,15 +272,15 @@ add_library(editor_document STATIC
   src/document/psd/psd_smart.cpp
   src/document/psd/psd_text.cpp
   src/document/psd/psd_layers.cpp
-  src/document/read_cache.cpp
-  src/document/readers.cpp
-  src/document/readers_proof.cpp
-  src/document/exporters.cpp
-  src/document/persistence.cpp
-  src/document/recovery.cpp
+  src/document/kernel/read_cache.cpp
+  src/document/kernel/readers.cpp
+  src/document/kernel/readers_proof.cpp
+  src/document/kernel/exporters.cpp
+  src/document/kernel/persistence.cpp
+  src/document/kernel/recovery.cpp
   src/document/args/shape_args.cpp
   src/document/args/style_args.cpp
-  src/document/transaction.cpp
+  src/document/kernel/transaction.cpp
   src/document/vector_mask.cpp
   src/document/ops/calc_ops.cpp
   src/document/ops/channel_ops.cpp
@@ -403,7 +403,7 @@ add_executable(editor_tests
   tests/document/psd/test_psd_smart.cpp
   tests/document/psd/test_psd_text.cpp
   tests/document/psd/test_psd_stream.cpp
-  tests/document/test_recovery.cpp
+  tests/document/kernel/test_recovery.cpp
   tests/document/test_adjust_layers.cpp
   tests/document/test_styles.cpp
   tests/document/test_shapes.cpp
@@ -423,7 +423,7 @@ add_executable(editor_tests
   tests/document/test_groups.cpp
   tests/document/test_artboards.cpp
   tests/document/test_vector_mask.cpp
-  tests/document/test_uniform_reads.cpp
+  tests/document/kernel/test_uniform_reads.cpp
   tests/document/test_op_keys.cpp
   tests/document/test_op_sweep.cpp
   tests/operators/filter/test_filter_video.cpp

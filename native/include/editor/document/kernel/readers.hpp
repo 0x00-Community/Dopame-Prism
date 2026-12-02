@@ -4,7 +4,7 @@
 #include "editor/base/json_types.hpp"
 #include "editor/color/proof_lut.hpp"
 #include "editor/document/document.hpp"
-#include "editor/document/read_cache.hpp"
+#include "editor/document/kernel/read_cache.hpp"
 #include "editor/operators/segment/find_photos.hpp"
 
 #include <array>

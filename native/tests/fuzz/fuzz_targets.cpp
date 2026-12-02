@@ -11,7 +11,7 @@
 #include "editor/color/color_profile.hpp"
 #include "editor/color/proof_lut.hpp"
 #include "editor/document/document.hpp"
-#include "editor/document/kernel.hpp"
+#include "editor/document/kernel/kernel.hpp"
 #include "editor/document/psd/psd_document.hpp"
 #include "editor/document/psd/psd_smart.hpp"
 #include "editor/document/psd/psd_text.hpp"

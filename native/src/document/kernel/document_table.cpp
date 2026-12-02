@@ -1,4 +1,4 @@
-#include "editor/document/document_table.hpp"
+#include "editor/document/kernel/document_table.hpp"
 
 #include "editor/base/status.hpp"
 

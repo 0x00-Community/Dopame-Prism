@@ -1,4 +1,4 @@
-#include "editor/document/persistence.hpp"
+#include "editor/document/kernel/persistence.hpp"
 
 #include "editor/assets/store/journal.hpp"
 #include "editor/base/mapped_file.hpp"

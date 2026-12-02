@@ -1,4 +1,4 @@
-#include "editor/document/history.hpp"
+#include "editor/document/kernel/history.hpp"
 
 #include "editor/base/status.hpp"
 #include "editor/document/history_memory.hpp"

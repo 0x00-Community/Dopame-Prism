@@ -1,4 +1,4 @@
-#include "editor/document/exporters.hpp"
+#include "editor/document/kernel/exporters.hpp"
 
 #include "editor/assets/codecs/gif_codec.hpp"
 #include "editor/assets/codecs/image_codec.hpp"

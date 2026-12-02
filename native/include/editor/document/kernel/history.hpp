@@ -3,7 +3,7 @@
 #include "editor/base/memory.hpp"
 #include "editor/base/parsed.hpp"
 #include "editor/document/document.hpp"
-#include "editor/document/document_table.hpp"
+#include "editor/document/kernel/document_table.hpp"
 
 #include <cstdint>
 #include <optional>

@@ -2,7 +2,7 @@
 
 #include "editor/base/name_table.hpp"
 #include "editor/document/args/args.hpp"
-#include "editor/document/transaction.hpp"
+#include "editor/document/kernel/transaction.hpp"
 #include "editor/scheduler/interrupt.hpp"
 
 #include <memory>

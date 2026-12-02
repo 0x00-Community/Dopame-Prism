@@ -2,7 +2,7 @@
 
 #include "editor/base/blob.hpp"
 #include "editor/base/json_types.hpp"
-#include "editor/document/kernel.hpp"
+#include "editor/document/kernel/kernel.hpp"
 #include "editor/host/frame.hpp"
 
 #include <functional>

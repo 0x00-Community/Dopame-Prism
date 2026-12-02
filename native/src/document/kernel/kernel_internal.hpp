@@ -5,7 +5,7 @@
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/args/args.hpp"
-#include "editor/document/kernel.hpp"
+#include "editor/document/kernel/kernel.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd/psd_document.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

@@ -1,4 +1,4 @@
-#include "editor/document/persistence.hpp"
+#include "editor/document/kernel/persistence.hpp"
 
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"

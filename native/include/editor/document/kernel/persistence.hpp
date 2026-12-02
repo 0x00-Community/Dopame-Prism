@@ -3,8 +3,8 @@
 #include "editor/assets/store/journal.hpp"
 #include "editor/base/json_types.hpp"
 #include "editor/document/document.hpp"
-#include "editor/document/document_table.hpp"
-#include "editor/document/transaction.hpp"
+#include "editor/document/kernel/document_table.hpp"
+#include "editor/document/kernel/transaction.hpp"
 
 #include <cstdint>
 #include <string>

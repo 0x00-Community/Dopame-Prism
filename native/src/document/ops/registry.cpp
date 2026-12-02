@@ -2,8 +2,8 @@
 
 #include "editor/document/args/args.hpp"
 #include "editor/document/args/style_args.hpp"
+#include "editor/document/kernel/transaction.hpp"
 #include "editor/document/layer_tree.hpp"
-#include "editor/document/transaction.hpp"
 
 #include <algorithm>
 #include <string>

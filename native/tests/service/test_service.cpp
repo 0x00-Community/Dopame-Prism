@@ -4,7 +4,7 @@
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/store/journal.hpp"
 #include "editor/base/sha256.hpp"
-#include "editor/document/kernel.hpp"
+#include "editor/document/kernel/kernel.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/service.hpp"
 
