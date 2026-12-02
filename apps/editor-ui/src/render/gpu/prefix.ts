@@ -1,4 +1,20 @@
 import type { LayerDisplayMeta } from '../../model/display.ts'
+import type { Rect } from '../../model/types.ts'
+
+export interface Metas {
+  readonly words: Uint32Array
+  readonly active: number
+}
+
+export interface Span {
+  readonly metas?: Metas
+  readonly start?: number
+  readonly end?: number
+  readonly prefix?: boolean
+  readonly prefixAt?: Rect
+}
+
+export const sameRect = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
 
 export function metaChanged(o: LayerDisplayMeta, m: LayerDisplayMeta): boolean {
   return (
