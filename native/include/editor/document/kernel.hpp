@@ -103,6 +103,54 @@ struct AssetProfile {
   bool srgb = false;
 };
 
+struct TxRequest {
+  const Json *body = nullptr;
+  TxHeader header;
+  Parsed<int> channel;
+  Parsed<bool> preview;
+};
+
+struct CommitReceipt {
+  std::string transaction_id;
+  bool amended = false;
+  std::size_t trimmed = 0;
+  std::uint64_t revision = 0;
+  std::string journal_id;
+};
+
+struct StepReceipt {
+  std::string transaction_id;
+  std::uint64_t revision = 0;
+  std::string journal_id;
+  Affected affected;
+};
+
+struct HistoryMemory {
+  std::uint64_t history_bytes = 0;
+  std::uint64_t budget_bytes = 0;
+  const char *budget_from = "";
+  std::uint64_t snapshot_bytes = 0;
+  std::uint64_t document_bytes = 0;
+  std::uint64_t physical_bytes = 0;
+};
+
+struct HistorySettings {
+  std::optional<std::size_t> limit;
+  std::optional<std::uint64_t> budget;
+  std::optional<HistorySource> source;
+};
+
+struct HistoryLimits {
+  std::size_t limit = 0;
+  std::uint64_t budget_bytes = 0;
+  std::uint64_t automatic_budget_bytes = 0;
+};
+
+struct HistoryPurge {
+  std::size_t purged = 0;
+  std::uint64_t freed_bytes = 0;
+};
+
 struct CommitJob {
   Document *doc = nullptr;
   const Json *tx = nullptr;
@@ -155,19 +203,18 @@ public:
   Json trace_alpha(const std::uint8_t *rgba, int width, int height, double tolerance);
   Reply proof_profiles(const Json &payload);
   Reply proof_lut(const Json &payload);
-  Reply validate(const Json &payload, const std::vector<std::uint8_t> &binary);
-  Reply commit(const Json &payload, const std::vector<std::uint8_t> &binary);
-  CommitJob begin_commit(const Json &payload, const std::vector<std::uint8_t> &binary);
+  std::vector<std::string> validate(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
+  CommitJob begin_commit(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
   void run_commit(CommitJob &job, Interrupt *interrupt);
-  Reply finish_commit(CommitJob &job);
-  Reply undo(const Json &payload);
-  Reply redo(const Json &payload);
-  Reply drop_preview(const Json &payload);
-  Reply keep_preview(const Json &payload);
-  Reply history(const Json &payload);
-  Reply history_snapshot(const Json &payload);
-  Reply history_purge(const Json &payload);
-  Reply history_configure(const Json &payload);
+  CommitReceipt finish_commit(CommitJob &job);
+  StepReceipt undo(Document &doc, std::int64_t expected_revision);
+  StepReceipt redo(Document &doc, std::int64_t expected_revision);
+  StepReceipt drop_preview(Document &doc, const std::string &transaction_id, const Parsed<std::int64_t> &expected);
+  bool keep_preview(Document &doc, const Parsed<std::string> &transaction_id);
+  HistoryMemory history_memory(const Document &doc) const;
+  void take_snapshot(Document &doc, const Parsed<std::string> &name);
+  HistoryPurge purge_history(Document &doc);
+  HistoryLimits configure_history(Document *target, const HistorySettings &settings);
   Reply journal_list(const Json &payload);
   Reply journal_discard(const Json &payload);
   Reply recover(const Json &payload);
@@ -201,10 +248,10 @@ private:
   void checkpoint(Document &doc);
   void maybe_checkpoint(Document &doc);
   void checkpoint_quietly(Document &doc);
-  Reply step_history(const Json &payload, bool forward);
+  void check_revision(const Document &doc, const TxHeader &header) const;
+  StepReceipt step_history(Document &doc, std::int64_t expected, bool forward);
   std::size_t trim_history(Document &doc, std::size_t cap_max, std::size_t byte_max);
   std::size_t keep_source(Document &doc, std::size_t drop);
-  Json memory_json(const Document &doc) const;
   void admit(std::uint64_t estimate, bool partial, const std::string &what) const;
   void admit_places(const Json &ops, const std::vector<BinarySlice> &binaries) const;
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;

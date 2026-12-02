@@ -68,13 +68,6 @@ void clear_preview(Document &doc) {
 constexpr std::size_t kMaxSnapshots = 64;
 constexpr const char *kSourceSnapshotName = "History Brush Source";
 
-Json source_json(const Document &doc) {
-  if (!doc.source.set) {
-    return nullptr;
-  }
-  return Json{{doc.source.snapshot ? "snapshot" : "step", doc.source.index}};
-}
-
 }
 
 Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t revision,
@@ -135,39 +128,34 @@ Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t re
   return record;
 }
 
-Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &binary) {
-  Document &doc = document_for(payload);
-  const Json &tx = require_object(payload, "transaction");
-  TxHeader header = parse_transaction(tx, doc.id);
-  check_policy(tx, header);
+void Kernel::check_revision(const Document &doc, const TxHeader &header) const {
   if (header.expected_revision != doc.revision) {
     fail(StatusCode::RevisionConflict, "expected_revision " + std::to_string(header.expected_revision) +
                                            " but document is at " + std::to_string(doc.revision));
   }
-  const Json &ops = tx["operations"];
+}
+
+std::vector<std::string> Kernel::validate(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary) {
+  check_revision(doc, tx.header);
+  const Json &ops = (*tx.body)["operations"];
   MappedFile mapped;
   std::vector<BinarySlice> binaries = binaries_for(ops, binary, mapped);
   admit_places(ops, binaries);
-  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_, typeset_, parse_tx_channel(tx));
-  return {Json{{"warnings", outcome.warnings}}, {}};
+  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_, typeset_, tx.channel.get());
+  return std::move(outcome.warnings);
 }
 
-CommitJob Kernel::begin_commit(const Json &payload, const std::vector<std::uint8_t> &binary) {
-  Document &doc = document_for(payload);
-  const Json &tx = require_object(payload, "transaction");
-  TxHeader header = parse_transaction(tx, doc.id);
-  check_policy(tx, header);
-  if (header.expected_revision != doc.revision) {
-    fail(StatusCode::RevisionConflict, "expected_revision " + std::to_string(header.expected_revision) +
-                                           " but document is at " + std::to_string(doc.revision));
-  }
+CommitJob Kernel::begin_commit(Document &doc, const TxRequest &request, const std::vector<std::uint8_t> &binary) {
+  const Json &tx = *request.body;
+  TxHeader header = request.header;
+  check_revision(doc, header);
   CommitJob job;
   job.doc = &doc;
   job.tx = &tx;
   job.binaries = binaries_for(tx["operations"], binary, job.mapped);
   admit_places(tx["operations"], job.binaries);
-  job.channel = parse_tx_channel(tx);
-  job.preview = get_bool_or(tx, "preview", false);
+  job.channel = request.channel.get();
+  job.preview = request.preview.get();
   job.amend = amends_top(doc, tx, header);
   job.park = job.preview && !(job.amend && doc.history[doc.cursor - 1].transaction_id == doc.preview_tx);
   job.next_layer_id = next_layer_id_;
@@ -210,7 +198,7 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   journal_.append(doc.id, dump_line(record));
 }
 
-Reply Kernel::finish_commit(CommitJob &job) {
+CommitReceipt Kernel::finish_commit(CommitJob &job) {
   Document &doc = *job.doc;
   HistoryEntry &entry = job.entry;
   try {
@@ -257,25 +245,10 @@ Reply Kernel::finish_commit(CommitJob &job) {
   const std::size_t trimmed = trim_history(doc, doc.cursor, doc.cursor - 1);
 
   checkpoint_quietly(doc);
-  Json receipt{{"transaction_id", job.header.transaction_id},
-               {"amended", job.amend},
-               {"history_trimmed", trimmed},
-               {"revision", job.revision},
-               {"journal_id", journal_id(job.revision)},
-               {"affected", affected_json(job.affected)},
-               {"snapshot", snapshot_json(doc)}};
-  return {std::move(receipt), {}};
+  return CommitReceipt{job.header.transaction_id, job.amend, trimmed, job.revision, journal_id(job.revision)};
 }
 
-Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binary) {
-  CommitJob job = begin_commit(payload, binary);
-  run_commit(job, nullptr);
-  return finish_commit(job);
-}
-
-Reply Kernel::step_history(const Json &payload, bool forward) {
-  Document &doc = document_for(payload);
-  std::int64_t expected = get_int(payload, "expected_revision");
+StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forward) {
   if (expected < 0 || static_cast<std::uint64_t>(expected) != doc.revision) {
     fail(StatusCode::RevisionConflict,
          "expected_revision " + std::to_string(expected) + " but document is at " + std::to_string(doc.revision));
@@ -297,121 +270,54 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
   doc.revision = revision;
   doc.generation_clock = clock;
   checkpoint_quietly(doc);
-  Json receipt{{"transaction_id", entry.transaction_id},
-               {"revision", revision},
-               {"journal_id", journal_id(revision)},
-               {"affected", affected_json(affected)},
-               {"snapshot", snapshot_json(doc)}};
-  return {std::move(receipt), {}};
+  return StepReceipt{entry.transaction_id, revision, journal_id(revision), std::move(affected)};
 }
 
-Reply Kernel::undo(const Json &payload) {
-  Reply reply = step_history(payload, false);
-  clear_preview(document_for(payload));
-  return reply;
+StepReceipt Kernel::undo(Document &doc, std::int64_t expected) {
+  StepReceipt step = step_history(doc, expected, false);
+  clear_preview(doc);
+  return step;
 }
 
-Reply Kernel::redo(const Json &payload) {
-  Reply reply = step_history(payload, true);
-  clear_preview(document_for(payload));
-  return reply;
+StepReceipt Kernel::redo(Document &doc, std::int64_t expected) {
+  StepReceipt step = step_history(doc, expected, true);
+  clear_preview(doc);
+  return step;
 }
 
-Reply Kernel::drop_preview(const Json &payload) {
-  Document &doc = document_for(payload);
-  const std::string tx = get_string(payload, "transaction_id");
+StepReceipt Kernel::drop_preview(Document &doc, const std::string &tx, const Parsed<std::int64_t> &expected) {
   if (doc.preview_tx.empty() || doc.preview_tx != tx || doc.cursor == 0 ||
       doc.history[doc.cursor - 1].transaction_id != tx) {
     fail(StatusCode::InvalidArgument, "transaction " + tx + " is not the preview on top of the history");
   }
   doc.history.reserve(doc.cursor - 1 + doc.preview_redo.size());
-  Reply reply = step_history(payload, false);
+  StepReceipt step = step_history(doc, expected.get(), false);
   doc.history.resize(doc.cursor);
   std::move(doc.preview_redo.begin(), doc.preview_redo.end(), std::back_inserter(doc.history));
   clear_preview(doc);
-  return reply;
+  return step;
 }
 
-Reply Kernel::keep_preview(const Json &payload) {
-  Document &doc = document_for(payload);
-  const bool kept = !doc.preview_tx.empty() && doc.preview_tx == get_string(payload, "transaction_id");
+bool Kernel::keep_preview(Document &doc, const Parsed<std::string> &transaction_id) {
+  const bool kept = !doc.preview_tx.empty() && doc.preview_tx == transaction_id.get();
   if (kept) {
     clear_preview(doc);
   }
-  return {Json{{"kept", kept}}, {}};
+  return kept;
 }
 
-Reply Kernel::history(const Json &payload) {
-  Document &doc = document_for(payload);
-  auto entry_json = [](const HistoryEntry &e) {
-    return Json{{"transaction_id", e.transaction_id}, {"label", e.label}, {"revision", e.revision}, {"origin", e.origin}};
-  };
-  Json entries = Json::array();
-  for (const HistoryEntry &e : doc.history) {
-    entries.push_back(entry_json(e));
-  }
-  Json snapshots = Json::array();
-  for (std::size_t i = 0; i < doc.snapshots.size(); ++i) {
-    snapshots.push_back(Json{{"index", i}, {"name", doc.snapshots[i].first}});
-  }
-  Json out{{"entries", std::move(entries)}, {"cursor", doc.cursor}, {"snapshots", std::move(snapshots)}};
-  if (!doc.preview_tx.empty() && doc.cursor > 0 && doc.history[doc.cursor - 1].transaction_id == doc.preview_tx) {
-    Json parked = Json::array();
-    for (const HistoryEntry &e : doc.preview_redo) {
-      parked.push_back(entry_json(e));
-    }
-    out["preview"] = Json{{"transaction_id", doc.preview_tx}, {"parked", std::move(parked)}};
-  }
-  out["source"] = source_json(doc);
-  out["memory"] = memory_json(doc);
-  return {std::move(out), {}};
-}
-
-Reply Kernel::history_configure(const Json &payload) {
-  const bool for_doc = has_field(payload, "document_id");
-  const bool limit = has_field(payload, "limit");
-  const bool budget = has_field(payload, "budget_bytes");
-  const bool step = has_field(payload, "source_step");
-  const bool snap = has_field(payload, "source_snapshot");
-  if (!limit && !budget && !step && !snap) {
-    fail(StatusCode::InvalidArgument, "history.configure needs limit, budget_bytes, source_step or source_snapshot");
-  }
-  if ((step || snap) && !for_doc) {
-    fail(StatusCode::InvalidArgument, "source_step and source_snapshot need document_id");
-  }
-  if (step && snap) {
-    fail(StatusCode::InvalidArgument, "give either source_step or source_snapshot, not both");
-  }
-  if (limit && for_doc) {
-    fail(StatusCode::InvalidArgument, "limit applies to every document; send it without document_id");
-  }
-  Document *target = for_doc ? &document_for(payload) : nullptr;
-  const std::size_t next_limit =
-      limit ? static_cast<std::size_t>(get_int_in(payload, "limit", 1, 1000)) : history_limit_;
-  const std::uint64_t next_budget =
-      budget ? static_cast<std::uint64_t>(get_int_in(payload, "budget_bytes", 0, std::int64_t{1} << 50)) : 0;
-  HistorySource source;
-  if (step) {
-    const std::int64_t at = get_int_in(payload, "source_step", 0, std::int64_t{1} << 30);
-    if (static_cast<std::uint64_t>(at) > target->history.size()) {
-      fail(StatusCode::InvalidArgument, "source_step " + std::to_string(at) + " is not a History step");
-    }
-    source = HistorySource{true, false, static_cast<std::size_t>(at)};
-  } else if (snap) {
-    const std::int64_t at = get_int_in(payload, "source_snapshot", 0, 63);
-    if (static_cast<std::uint64_t>(at) >= target->snapshots.size()) {
-      fail(StatusCode::InvalidArgument, "snapshot " + std::to_string(at) + " does not exist");
-    }
-    source = HistorySource{true, true, static_cast<std::size_t>(at)};
-  }
+HistoryLimits Kernel::configure_history(Document *target, const HistorySettings &settings) {
+  const std::size_t next_limit = settings.limit ? *settings.limit : history_limit_;
+  const bool budget = settings.budget.has_value();
+  const std::uint64_t next_budget = budget ? *settings.budget : 0;
   history_limit_ = next_limit;
   if (budget && target) {
     target->history_budget = next_budget;
   } else if (budget) {
     history_budget_ = next_budget;
   }
-  if (step || snap) {
-    target->source = source;
+  if (settings.source) {
+    target->source = *settings.source;
   }
   for (auto &kv : docs_) {
     Document &doc = *kv.second;
@@ -419,18 +325,10 @@ Reply Kernel::history_configure(const Json &payload) {
       trim_history(doc, doc.cursor, doc.cursor > 0 ? doc.cursor - 1 : 0);
     }
   }
-  Json out{{"limit", history_limit_},
-           {"budget_bytes", history_budget_},
-           {"automatic_budget_bytes", default_history_budget(physical_)}};
-  if (target) {
-    out["source"] = source_json(*target);
-    out["memory"] = memory_json(*target);
-  }
-  return {std::move(out), {}};
+  return HistoryLimits{history_limit_, history_budget_, default_history_budget(physical_)};
 }
 
-Reply Kernel::history_purge(const Json &payload) {
-  Document &doc = document_for(payload);
+HistoryPurge Kernel::purge_history(Document &doc) {
   if (!doc.preview_tx.empty()) {
     fail(StatusCode::InvalidArgument, "finish or cancel the open preview before purging the history");
   }
@@ -451,20 +349,18 @@ Reply Kernel::history_purge(const Json &payload) {
   const std::uint64_t held = before.document + before.snapshots + before.history();
   const std::uint64_t kept = after.document + after.snapshots + after.history();
   checkpoint(doc);
-  return {Json{{"purged", purged}, {"freed_bytes", held > kept ? held - kept : 0}, {"source", source_json(doc)}}, {}};
+  return HistoryPurge{purged, held > kept ? held - kept : 0};
 }
 
-Reply Kernel::history_snapshot(const Json &payload) {
-  Document &doc = document_for(payload);
+void Kernel::take_snapshot(Document &doc, const Parsed<std::string> &requested) {
   if (doc.snapshots.size() >= kMaxSnapshots) {
     fail(StatusCode::OutOfBudget, "a document keeps at most 64 snapshots");
   }
-  std::string name = get_string_or(payload, "name", "");
+  std::string name = requested.get();
   if (name.empty()) {
     name = "Snapshot " + std::to_string(doc.snapshots.size() + 1);
   }
   doc.snapshots.emplace_back(std::move(name), doc.state);
-  return history(payload);
 }
 
 std::uint64_t Kernel::history_budget(const Document &doc) const {
@@ -513,12 +409,10 @@ std::size_t Kernel::trim_history(Document &doc, std::size_t cap_max, std::size_t
   return drop;
 }
 
-Json Kernel::memory_json(const Document &doc) const {
+HistoryMemory Kernel::history_memory(const Document &doc) const {
   const HistoryBytes bytes = measure_history(doc);
   const char *from = doc.history_budget > 0 ? "document" : history_budget_ > 0 ? "preferences" : "automatic";
-  return Json{{"history_bytes", bytes.history()}, {"budget_bytes", history_budget(doc)},
-              {"budget_from", from},              {"snapshot_bytes", bytes.snapshots},
-              {"document_bytes", bytes.document}, {"physical_bytes", physical_}};
+  return HistoryMemory{bytes.history(), history_budget(doc), from, bytes.snapshots, bytes.document, physical_};
 }
 
 }

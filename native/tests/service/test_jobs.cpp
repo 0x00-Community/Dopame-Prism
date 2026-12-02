@@ -2,6 +2,7 @@
 #include "service_env.hpp"
 
 #include "editor/scheduler/interrupt.hpp"
+#include "editor/worker/methods.hpp"
 
 #include <atomic>
 #include <set>
@@ -201,13 +202,13 @@ TEST(jobs_kernel_commit_with_a_raised_interrupt_changes_nothing) {
           {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
           {"operations", noise(layer)}};
   const Json payload{{"document_id", doc}, {"transaction", tx}};
-  const std::vector<std::uint8_t> none;
-  CommitJob job = env.kernel.begin_commit(payload, none);
+  const InFrame none;
+  JobWork job = methods::edit_commit(env.kernel, payload, none);
   Interrupt interrupt;
   interrupt.request();
   bool cancelled = false;
   try {
-    env.kernel.run_commit(job, &interrupt);
+    job.run(&interrupt);
   } catch (const Error &e) {
     cancelled = e.code() == StatusCode::Cancelled;
   }

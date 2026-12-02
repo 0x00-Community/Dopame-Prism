@@ -25,6 +25,16 @@ JobWork document_open_png(Kernel &kernel, const Json &payload, const InFrame &in
 JobWork document_open(Kernel &kernel, const Json &payload, const InFrame &in);
 JobWork document_export(Kernel &kernel, const Json &payload, const InFrame &in);
 JobWork document_export_png(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply edit_validate(Kernel &kernel, const Json &payload, const InFrame &in);
+JobWork edit_commit(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply edit_undo(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply edit_redo(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply edit_preview_drop(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply edit_preview_keep(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply history_list(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply history_snapshot(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply history_configure(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply history_purge(Kernel &kernel, const Json &payload, const InFrame &in);
 
 Reply asset_begin(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply asset_chunk(Kernel &kernel, const Json &payload, const InFrame &in);

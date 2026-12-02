@@ -112,12 +112,6 @@ Reply memory_report(Kernel &, const Json &, const InFrame &) {
           {}};
 }
 
-JobWork commit_job(Kernel &k, const Json &p, const InFrame &in) {
-  auto job = std::make_shared<CommitJob>(k.begin_commit(p, in.binary));
-  return {[&k, job](Interrupt *interrupt) { k.run_commit(*job, interrupt); },
-          [&k, job] { return k.finish_commit(*job); }};
-}
-
 Reply not_direct(Kernel &, const Json &, const InFrame &) { fail(StatusCode::InternalError, "method runs as a job"); }
 
 const MethodTable &method_table() {
@@ -160,20 +154,16 @@ const MethodTable &method_table() {
        {[](Kernel &k, const Json &p, const InFrame &) { return text_layout_reply(k.typeset(), p); }, kPlain}},
       {"path.trace", {methods::path_trace, kRead}},
       {"channel.read", {methods::channel_read, kRead}},
-      {"edit.validate", {[](Kernel &k, const Json &p, const InFrame &in) { return k.validate(p, in.binary); }, kPlain}},
-      {"edit.commit", {not_direct, kSideEffecting | kJob, commit_job}},
-      {"edit.undo", {[](Kernel &k, const Json &p, const InFrame &) { return k.undo(p); }, kSideEffecting}},
-      {"edit.redo", {[](Kernel &k, const Json &p, const InFrame &) { return k.redo(p); }, kSideEffecting}},
-      {"edit.preview.drop",
-       {[](Kernel &k, const Json &p, const InFrame &) { return k.drop_preview(p); }, kSideEffecting}},
-      {"edit.preview.keep",
-       {[](Kernel &k, const Json &p, const InFrame &) { return k.keep_preview(p); }, kSideEffecting}},
-      {"history.list", {[](Kernel &k, const Json &p, const InFrame &) { return k.history(p); }, kRead}},
-      {"history.configure",
-       {[](Kernel &k, const Json &p, const InFrame &) { return k.history_configure(p); }, kSideEffecting}},
-      {"history.purge",
-       {[](Kernel &k, const Json &p, const InFrame &) { return k.history_purge(p); }, kSideEffecting}},
-      {"history.snapshot", {[](Kernel &k, const Json &p, const InFrame &) { return k.history_snapshot(p); }, kPlain}},
+      {"edit.validate", {methods::edit_validate, kPlain}},
+      {"edit.commit", {not_direct, kSideEffecting | kJob, methods::edit_commit}},
+      {"edit.undo", {methods::edit_undo, kSideEffecting}},
+      {"edit.redo", {methods::edit_redo, kSideEffecting}},
+      {"edit.preview.drop", {methods::edit_preview_drop, kSideEffecting}},
+      {"edit.preview.keep", {methods::edit_preview_keep, kSideEffecting}},
+      {"history.list", {methods::history_list, kRead}},
+      {"history.configure", {methods::history_configure, kSideEffecting}},
+      {"history.purge", {methods::history_purge, kSideEffecting}},
+      {"history.snapshot", {methods::history_snapshot, kPlain}},
   };
   return table;
 }
