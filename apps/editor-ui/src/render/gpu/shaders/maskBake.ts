@@ -1,4 +1,4 @@
-import { PAGES } from './common.ts'
+import { PAGES, selAt } from './common.ts'
 
 export const MASK_BAKE = `
 ${PAGES}
@@ -27,12 +27,7 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
   return vec4<f32>(xy[i], 0.0, 1.0);
 }
 
-fn selAt(q: vec2<i32>) -> f32 {
-  if (P.hasSel == 0u) { return 1.0; }
-  let o = q - P.selRect.xy;
-  if (any(o < vec2<i32>(0)) || any(o >= P.selRect.zw)) { return 0.0; }
-  return textureLoad(sel, o, 0).r;
-}
+${selAt('P')}
 
 @fragment
 fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {

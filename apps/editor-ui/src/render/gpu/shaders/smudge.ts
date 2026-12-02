@@ -1,4 +1,4 @@
-import { PAGES, LEVEL_LOOKUP, LEVELS_STRUCT } from './common.ts'
+import { PAGES, LEVEL_LOOKUP, LEVELS_STRUCT, selAt } from './common.ts'
 
 export const SMUDGE = `
 ${PAGES}
@@ -31,12 +31,7 @@ struct Smudge {
 
 ${LEVEL_LOOKUP}
 
-fn selAt(q: vec2<i32>) -> f32 {
-  if (U.hasSel == 0u) { return 1.0; }
-  let o = q - U.selRect.xy;
-  if (any(o < vec2<i32>(0)) || any(o >= U.selRect.zw)) { return 0.0; }
-  return textureLoad(sel, o, 0).r;
-}
+${selAt('U')}
 
 fn dabAlpha(d: f32) -> f32 {
   if (d >= 1.0) { return 0.0; }

@@ -1,4 +1,4 @@
-import { BLEND, PAGES, LEVEL_LOOKUP, LEVELS_STRUCT } from './common.ts'
+import { BLEND, PAGES, LEVEL_LOOKUP, LEVELS_STRUCT, selAt } from './common.ts'
 
 export const BAKE = `
 ${BLEND}
@@ -33,12 +33,7 @@ struct Bake {
 
 ${LEVEL_LOOKUP}
 
-fn selAt(q: vec2<i32>) -> f32 {
-  if (B.hasSel == 0u) { return 1.0; }
-  let o = q - B.selRect.xy;
-  if (any(o < vec2<i32>(0)) || any(o >= B.selRect.zw)) { return 0.0; }
-  return textureLoad(sel, o, 0).r;
-}
+${selAt('B')}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {

@@ -1,5 +1,5 @@
 import { COMPOSITE_PARAMS } from '../layout.ts'
-import { BLEND, ADJUST_FN, PAGES, LEVEL_LOOKUP, LEVELS_STRUCT, LAYER_AT } from './common.ts'
+import { BLEND, ADJUST_FN, PAGES, LEVEL_LOOKUP, LEVELS_STRUCT, LAYER_AT, selAt } from './common.ts'
 
 export const GROUP_STACK = 16
 
@@ -95,12 +95,7 @@ fn scaleN() -> i32 {
   return i32(1u << P.level);
 }
 
-fn selAt(q: vec2<i32>) -> f32 {
-  if (P.selOn == 0u) { return 1.0; }
-  let o = q - P.selRect.xy;
-  if (any(o < vec2<i32>(0)) || any(o >= P.selRect.zw)) { return 0.0; }
-  return textureLoad(sel, o, 0).r;
-}
+${selAt('P', 'selOn')}
 
 fn selAtL(q: vec2<i32>) -> f32 {
   let n = scaleN();
