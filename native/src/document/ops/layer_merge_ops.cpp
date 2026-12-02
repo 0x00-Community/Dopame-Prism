@@ -374,10 +374,10 @@ void op_layer_stamp(OpContext &c, const Json &op, const Json &args) {
 
 void add_layer_merge_ops(OpTable &table) {
   table.insert(table.end(), {
-                                {"layer.merge_down", op_layer_merge_down, false},
-                                {"layer.merge", op_layer_merge, false},
-                                {"layer.stamp", op_layer_stamp, false},
-                            });
+      {"layer.merge_down", op_layer_merge_down, {"keep"}, no_binary},
+      {"layer.merge", op_layer_merge, {"background", "name", "with"}, no_binary},
+      {"layer.stamp", op_layer_stamp, {"name", "with"}, no_binary},
+  });
 }
 
 }

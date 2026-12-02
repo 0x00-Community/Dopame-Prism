@@ -5,6 +5,7 @@
 #include "editor/document/style_args.hpp"
 #include "editor/document/transaction.hpp"
 
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -50,75 +51,69 @@ const Registry &registry() {
   return r;
 }
 
+const OpSpec *find_op(const std::string &name) {
+  const auto &by_name = registry().by_name;
+  auto it = by_name.find(name);
+  return it == by_name.end() ? nullptr : it->second;
+}
+
+const Json &empty_args() {
+  static const Json kEmpty = Json::object();
+  return kEmpty;
+}
+
+std::size_t binary_slots(const Json &op) {
+  if (!op.is_object() || !op.contains("op") || !op["op"].is_string()) {
+    return 0;
+  }
+  const OpSpec *spec = find_op(op["op"].get<std::string>());
+  if (!spec) {
+    return 0;
+  }
+  const bool object_args = op.contains("args") && op["args"].is_object();
+  return spec->binary_slots(object_args ? op["args"] : empty_args());
+}
+
 void apply_one(OpContext &c, const Json &op) {
   if (!op.is_object()) {
     fail(StatusCode::InvalidArgument, "operation must be an object");
   }
   std::string name = get_string(op, "op");
-  static const Json kEmpty = Json::object();
-  const Json &args = has_field(op, "args") ? op["args"] : kEmpty;
+  const Json &args = has_field(op, "args") ? op["args"] : empty_args();
   if (!args.is_object()) {
     fail(StatusCode::InvalidArgument, "args must be an object");
   }
-  const auto &by_name = registry().by_name;
-  auto it = by_name.find(name);
-  if (it == by_name.end()) {
+  const OpSpec *spec = find_op(name);
+  if (!spec) {
     fail(StatusCode::Unsupported, "unknown op " + name);
   }
   expect_only(op, {"op", "target_id", "args"}, "operation");
-  if (const std::vector<const char *> *keys = op_arg_keys(name)) {
-    expect_only(args, *keys);
-  }
-  it->second->apply(c, op, args);
+  expect_only(args, spec->keys);
+  spec->apply(c, op, args);
 }
 
 }
 
 bool is_binary_op(const std::string &name) {
-  const auto &by_name = registry().by_name;
-  auto it = by_name.find(name);
-  return it != by_name.end() && it->second->binary;
+  const OpSpec *spec = find_op(name);
+  return spec && spec->binary_slots(empty_args()) > 0;
 }
 
-bool op_takes_binary(const Json &op) {
-  if (!op.is_object() || !op.contains("op") || !op["op"].is_string()) {
-    return false;
-  }
-  const std::string name = op["op"].get<std::string>();
-  if (is_binary_op(name)) {
-    return true;
-  }
-  if (name == "fill.content_aware") {
-    return op.contains("args") && op["args"].is_object() && op["args"].contains("sample");
-  }
-  return name == "stroke.apply" && op.contains("args") && op["args"].is_object() &&
-         (op["args"].contains("tip") || op["args"].contains("texture") ||
-          (op["args"].contains("dual") && op["args"]["dual"].is_object() && op["args"]["dual"].contains("tip")));
-}
+bool op_takes_binary(const Json &op) { return binary_slots(op) > 0; }
 
-std::size_t op_binary_slots(const Json &op) {
-  if (op.is_object() && op.contains("op") && op["op"] == "layer.style.set" && op.contains("args") &&
-      op["args"].is_object() && op["args"].contains("style") && op["args"]["style"].is_object()) {
-    const Json &style = op["args"]["style"];
-    std::size_t n = 0;
-    if (style.contains("pattern_overlay") && style["pattern_overlay"].is_object() &&
-        style["pattern_overlay"].contains("binary_index")) {
-      ++n;
-    }
-    if (style.contains("stroke") && style["stroke"].is_object() && style["stroke"].contains("pattern") &&
-        style["stroke"]["pattern"].is_object() && style["stroke"]["pattern"].contains("binary_index")) {
-      ++n;
-    }
-    if (style.contains("bevel_emboss") && style["bevel_emboss"].is_object() && style["bevel_emboss"].contains("texture") &&
-        style["bevel_emboss"]["texture"].is_object() && style["bevel_emboss"]["texture"].contains("binary_index")) {
-      ++n;
-    }
-    return std::max<std::size_t>(n, 1);
-  }
-  return 1;
-}
+std::size_t op_binary_slots(const Json &op) { return std::max<std::size_t>(binary_slots(op), 1); }
 
 const std::vector<std::string> &supported_ops() { return registry().names; }
+
+const std::vector<const char *> *op_arg_keys(const std::string &op) {
+  const OpSpec *spec = find_op(op);
+  return spec ? &spec->keys : nullptr;
+}
+
+const std::vector<std::string> &incomplete_arg_ops() {
+  static const std::vector<std::string> kIncomplete = {};
+  return kIncomplete;
+}
 
 TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,
                            std::uint64_t &next_layer_id, ThreadPool &pool, int channel) {

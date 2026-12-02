@@ -302,14 +302,14 @@ void fit_canvas_to_artboards(OpContext &c) {
 
 void add_layer_tree_ops(OpTable &table) {
   table.insert(table.end(), {
-                                {"layer.reorder", op_layer_reorder, false},
-                                {"layer.move", op_layer_move, false},
-                                {"layer.group", op_layer_group, false},
-                                {"artboard.create", op_artboard_create, false},
-                                {"artboard.set", op_artboard_set, false},
-                                {"layer.ungroup",
-                                 [](OpContext &c, const Json &op, const Json &) { op_layer_ungroup(c, op); }, false},
-                            });
+      {"layer.reorder", op_layer_reorder, {"index"}, no_binary},
+      {"layer.move", op_layer_move, {"index", "parent"}, no_binary},
+      {"layer.group", op_layer_group, {"empty", "name", "with"}, no_binary},
+      {"artboard.create", op_artboard_create, {"background", "color", "group", "layers", "name", "preset",
+          "rect"}, no_binary},
+      {"artboard.set", op_artboard_set, {"background", "color", "preset", "rect"}, no_binary},
+      {"layer.ungroup", adapt_op<&op_layer_ungroup>(), {}, no_binary},
+  });
 }
 
 }

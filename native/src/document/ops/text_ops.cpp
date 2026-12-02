@@ -313,14 +313,14 @@ Reply text_layout_reply(const Json &payload) {
 namespace ops {
 
 void add_text_ops(OpTable &table) {
-  table.insert(
-      table.end(),
-      {
-          {"text.create", [](OpContext &c, const Json &, const Json &args) { op_text_create(c, args); }, true},
-          {"text.update", op_text_update, true},
-          {"layer.rasterize", [](OpContext &c, const Json &op, const Json &) { op_layer_rasterize(c, op); }, false},
-          {"pixels.paste", [](OpContext &c, const Json &, const Json &args) { op_pixels_paste(c, args); }, true},
-      });
+  table.insert(table.end(), {
+      {"text.create", adapt<&op_text_create>(), {"binary_index", "index", "name", "parent", "rect",
+          "text"}, one_binary},
+      {"text.update", op_text_update, {"binary_index", "rect", "text"}, one_binary},
+      {"layer.rasterize", adapt_op<&op_layer_rasterize>(), {}, no_binary},
+      {"pixels.paste", adapt<&op_pixels_paste>(), {"binary_index", "index", "mask", "name", "pasted",
+          "rect"}, one_binary},
+  });
 }
 
 }

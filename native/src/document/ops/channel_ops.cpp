@@ -234,20 +234,18 @@ std::string default_channel_name(const DocState &state) {
 }
 
 void add_channel_ops(OpTable &table) {
-  table.insert(
-      table.end(),
-      {
-          {"channel.save", [](OpContext &c, const Json &, const Json &args) { op_channel_save(c, args); }, false},
-          {"channel.create", [](OpContext &c, const Json &, const Json &args) { op_channel_create(c, args); }, false},
-          {"channel.duplicate", [](OpContext &c, const Json &, const Json &args) { op_channel_duplicate(c, args); },
-           false},
-          {"channel.delete", [](OpContext &c, const Json &, const Json &args) { op_channel_delete(c, args); }, false},
-          {"channel.rename", [](OpContext &c, const Json &, const Json &args) { op_channel_rename(c, args); }, false},
-          {"selection.load", [](OpContext &c, const Json &, const Json &args) { op_selection_load(c, args); }, false},
-          {"quickmask.enter", [](OpContext &c, const Json &, const Json &args) { op_quickmask_enter(c, args); }, false},
-          {"channel.options", [](OpContext &c, const Json &, const Json &args) { op_channel_options(c, args); }, false},
-          {"quickmask.exit", [](OpContext &c, const Json &, const Json &) { op_quickmask_exit(c); }, false},
-      });
+  table.insert(table.end(), {
+      {"channel.save", adapt<&op_channel_save>(), {"channel_id", "mode", "name"}, no_binary},
+      {"channel.create", adapt<&op_channel_create>(), {"fill", "name"}, no_binary},
+      {"channel.duplicate", adapt<&op_channel_duplicate>(), {"channel_id", "name"}, no_binary},
+      {"channel.delete", adapt<&op_channel_delete>(), {"channel_id"}, no_binary},
+      {"channel.rename", adapt<&op_channel_rename>(), {"channel_id", "name"}, no_binary},
+      {"selection.load", adapt<&op_selection_load>(), {"channel_id", "invert", "mode"}, no_binary},
+      {"quickmask.enter", adapt<&op_quickmask_enter>(), {"color", "opacity", "selected_areas"}, no_binary},
+      {"channel.options", adapt<&op_channel_options>(), {"channel_id", "color", "name", "opacity",
+          "selected_areas"}, no_binary},
+      {"quickmask.exit", adapt<&op_quickmask_exit>(), {}, no_binary},
+  });
 }
 
 }

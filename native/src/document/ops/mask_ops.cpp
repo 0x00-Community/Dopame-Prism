@@ -181,23 +181,20 @@ void op_vector_mask_rasterize(OpContext &c, const Json &op) {
 }
 
 void add_mask_ops(OpTable &table) {
-  table.insert(table.end(),
-               {
-                   {"mask.add", op_mask_add, false},
-                   {"mask.delete", [](OpContext &c, const Json &op, const Json &) { op_mask_delete(c, op); }, false},
-                   {"mask.apply", [](OpContext &c, const Json &op, const Json &) { op_mask_apply(c, op); }, false},
-                   {"mask.enable", op_mask_enable, false},
-                   {"mask.properties", op_mask_properties, false},
-                   {"mask.link", op_mask_link, false},
-                   {"vector_mask.link", op_vector_mask_link, false},
-                   {"vector_mask.add", op_vector_mask_add, false},
-                   {"vector_mask.delete", [](OpContext &c, const Json &op, const Json &) { op_vector_mask_delete(c, op); },
-                    false},
-                   {"vector_mask.enable", op_vector_mask_enable, false},
-                   {"vector_mask.properties", op_vector_mask_properties, false},
-                   {"vector_mask.rasterize",
-                    [](OpContext &c, const Json &op, const Json &) { op_vector_mask_rasterize(c, op); }, false},
-               });
+  table.insert(table.end(), {
+      {"mask.add", op_mask_add, {"from"}, no_binary},
+      {"mask.delete", adapt_op<&op_mask_delete>(), {}, no_binary},
+      {"mask.apply", adapt_op<&op_mask_apply>(), {}, no_binary},
+      {"mask.enable", op_mask_enable, {"enabled"}, no_binary},
+      {"mask.properties", op_mask_properties, {"density", "feather"}, no_binary},
+      {"mask.link", op_mask_link, {"linked"}, no_binary},
+      {"vector_mask.link", op_vector_mask_link, {"linked"}, no_binary},
+      {"vector_mask.add", op_vector_mask_add, {"from", "path_id", "subpaths"}, no_binary},
+      {"vector_mask.delete", adapt_op<&op_vector_mask_delete>(), {}, no_binary},
+      {"vector_mask.enable", op_vector_mask_enable, {"enabled"}, no_binary},
+      {"vector_mask.properties", op_vector_mask_properties, {"density", "feather", "invert"}, no_binary},
+      {"vector_mask.rasterize", adapt_op<&op_vector_mask_rasterize>(), {}, no_binary},
+  });
 }
 
 }

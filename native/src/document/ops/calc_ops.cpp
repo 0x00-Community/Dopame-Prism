@@ -282,9 +282,11 @@ void op_calculations(OpContext &c, const Json &, const Json &args) {
 
 void add_calc_ops(OpTable &table) {
   table.insert(table.end(), {
-                                {"image.apply", op_apply_image, false},
-                                {"image.calculations", op_calculations, false},
-                            });
+      {"image.apply", op_apply_image, {"channel", "channel_id", "invert", "mask", "mode", "offset", "opacity", "scale",
+          "source_id"}, no_binary},
+      {"image.calculations", op_calculations, {"mask", "mode", "name", "offset", "opacity", "result", "scale",
+          "source1", "source2"}, no_binary},
+  });
 }
 
 }

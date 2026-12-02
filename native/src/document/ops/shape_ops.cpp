@@ -125,15 +125,12 @@ void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape) {
 }
 
 void add_shape_ops(OpTable &table) {
-  table.insert(
-      table.end(),
-      {
-          {"shape.create", [](OpContext &c, const Json &, const Json &args) { op_shape_create(c, args); }, false},
-          {"shape.update", op_shape_update, false},
-          {"fill_layer.create", [](OpContext &c, const Json &, const Json &args) { op_fill_layer_create(c, args); },
-           true},
-          {"fill_layer.update", op_fill_layer_update, true},
-      });
+  table.insert(table.end(), {
+      {"shape.create", adapt<&op_shape_create>(), {"index", "name", "shape"}, no_binary},
+      {"shape.update", op_shape_update, {"shape"}, no_binary},
+      {"fill_layer.create", adapt<&op_fill_layer_create>(), {"fill", "index", "name", "vector_mask"}, one_binary},
+      {"fill_layer.update", op_fill_layer_update, {"fill"}, one_binary},
+  });
 }
 
 }

@@ -651,30 +651,27 @@ void op_selection_invert(OpContext &c, const Json &, const Json &) {
 }
 
 void add_selection_ops(OpTable &table) {
-  table.insert(
-      table.end(),
-      {
-          {"selection.set", [](OpContext &c, const Json &, const Json &args) { op_selection_set(c, args); }, false},
-          {"selection.grow", op_selection_grow, false},
-          {"selection.quick", op_selection_quick, false},
-          {"selection.wand", op_selection_wand, false},
-          {"selection.from_alpha", op_selection_from_alpha, false},
-          {"selection.from_mask", op_selection_from_mask, false},
-          {"selection.from_bitmap", op_selection_from_bitmap, true},
-          {"selection.refine", op_selection_refine, false},
-          {"selection.feather", [](OpContext &c, const Json &, const Json &args) { op_selection_feather(c, args); },
-           false},
-          {"selection.translate", [](OpContext &c, const Json &, const Json &args) { op_selection_translate(c, args); },
-           false},
-          {"selection.clear", [](OpContext &c, const Json &, const Json &) { op_selection_clear(c); }, false},
-          {"selection.reselect", [](OpContext &c, const Json &, const Json &) { op_selection_reselect(c); }, false},
-          {"selection.modify", [](OpContext &c, const Json &, const Json &args) { op_selection_modify(c, args); },
-           false},
-          {"selection.color_range", op_selection_color_range, false},
-          {"selection.focus_area",
-           [](OpContext &c, const Json &, const Json &args) { op_selection_focus_area(c, args); }, false},
-          {"selection.invert", op_selection_invert, false},
-      });
+  table.insert(table.end(), {
+      {"selection.set", adapt<&op_selection_set>(), {"angle", "antialias", "feather", "fill", "h", "kind", "mode",
+          "radius", "shape", "sides", "star", "stroke", "w", "weight", "x", "y"}, no_binary},
+      {"selection.grow", op_selection_grow, {"sample", "similar", "tolerance"}, no_binary},
+      {"selection.quick", op_selection_quick, {"dabs", "enhance_edge", "mode", "sample", "size"}, no_binary},
+      {"selection.wand", op_selection_wand, {"contiguous", "mode", "sample", "tolerance", "x", "y"}, no_binary},
+      {"selection.from_alpha", op_selection_from_alpha, {"mode"}, no_binary},
+      {"selection.from_mask", op_selection_from_mask, {"mode"}, no_binary},
+      {"selection.from_bitmap", op_selection_from_bitmap, {"binary_index", "mode", "rect"}, one_binary},
+      {"selection.refine", op_selection_refine, {"contrast", "decontaminate", "feather", "name", "output", "radius",
+          "shift", "show_edge", "smart_radius", "smooth", "strokes"}, no_binary},
+      {"selection.feather", adapt<&op_selection_feather>(), {"radius"}, no_binary},
+      {"selection.translate", adapt<&op_selection_translate>(), {"dx", "dy"}, no_binary},
+      {"selection.clear", adapt<&op_selection_clear>(), {}, no_binary},
+      {"selection.reselect", adapt<&op_selection_reselect>(), {}, no_binary},
+      {"selection.modify", adapt<&op_selection_modify>(), {"kind", "radius"}, no_binary},
+      {"selection.color_range", op_selection_color_range, {"colors", "fuzziness", "mode", "range",
+          "sample"}, no_binary},
+      {"selection.focus_area", adapt<&op_selection_focus_area>(), {"mode", "noise", "range", "soften"}, no_binary},
+      {"selection.invert", op_selection_invert, {}, no_binary},
+  });
 }
 
 }

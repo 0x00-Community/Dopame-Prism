@@ -529,8 +529,9 @@ std::size_t reconcile_low(const DocState &before, DocState &after) {
 
 void add_deep_ops(OpTable &table) {
   table.insert(table.end(), {
-                                {"image.mode", op_image_mode, false},
-                            });
+      {"image.mode", op_image_mode, {"angle", "color", "colors", "depth", "dither", "frequency", "inks", "method",
+          "palette", "shape"}, no_binary},
+  });
 }
 
 }

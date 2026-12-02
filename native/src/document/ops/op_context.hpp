@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -37,11 +38,31 @@ struct OpContext {
 
 using OpFn = void (*)(OpContext &c, const Json &op, const Json &args);
 
+using KeyList = std::vector<const char *>;
+using BinarySlots = std::size_t (*)(const Json &args);
+
 struct OpSpec {
   const char *name;
   OpFn apply;
-  bool binary;
+  KeyList keys;
+  BinarySlots binary_slots;
 };
+
+std::size_t no_binary(const Json &args);
+std::size_t one_binary(const Json &args);
+KeyList with_keys(KeyList base, std::initializer_list<const char *> more);
+
+template <void (*F)(OpContext &, const Json &)> OpFn adapt() {
+  return [](OpContext &c, const Json &, const Json &args) { F(c, args); };
+}
+
+template <void (*F)(OpContext &)> OpFn adapt() {
+  return [](OpContext &c, const Json &, const Json &) { F(c); };
+}
+
+template <void (*F)(OpContext &, const Json &)> OpFn adapt_op() {
+  return [](OpContext &c, const Json &op, const Json &) { F(c, op); };
+}
 
 using OpTable = std::vector<OpSpec>;
 

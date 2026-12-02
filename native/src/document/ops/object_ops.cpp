@@ -160,9 +160,9 @@ void op_selection_subject(OpContext &c, const Json &op, const Json &args) {
 
 void add_object_ops(OpTable &table) {
   table.insert(table.end(), {
-                                {"selection.object", op_selection_object, false},
-                                {"selection.subject", op_selection_subject, false},
-                            });
+      {"selection.object", op_selection_object, {"hard_edge", "mode", "object_subtract", "sample", "shape"}, no_binary},
+      {"selection.subject", op_selection_subject, {"backend", "hard_edge", "mode", "sample"}, no_binary},
+  });
 }
 
 }

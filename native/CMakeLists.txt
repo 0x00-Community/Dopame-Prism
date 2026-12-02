@@ -290,7 +290,6 @@ add_library(editor_document STATIC
   src/document/ops/paint_ops.cpp
   src/document/ops/path_ops.cpp
   src/document/ops/registry.cpp
-  src/document/ops/op_keys.cpp
   src/document/ops/selection_ops.cpp
   src/document/ops/object_ops.cpp
   src/document/ops/shape_ops.cpp

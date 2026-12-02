@@ -17,6 +17,15 @@ namespace editor {
 
 namespace ops {
 
+std::size_t no_binary(const Json &) { return 0; }
+
+std::size_t one_binary(const Json &) { return 1; }
+
+KeyList with_keys(KeyList base, std::initializer_list<const char *> more) {
+  base.insert(base.end(), more.begin(), more.end());
+  return base;
+}
+
 IRect canvas_of(const DocState &state) { return {0, 0, state.width, state.height}; }
 
 const Mask *selection_of(const DocState &state) {

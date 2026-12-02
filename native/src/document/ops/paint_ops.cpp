@@ -1203,32 +1203,52 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, filtered);
 }
 
+const KeyList kStrokeKeys = {"aligned", "angle", "binary_index", "blend", "channel", "channel_id", "clip", "color",
+    "dab_colors", "dab_opacity", "dab_shapes", "dabs", "dual", "finger", "flow", "h", "hardness", "limits", "load",
+    "mode", "noise", "opacity", "protect_detail", "range", "roundness", "sample", "sample_all", "sampling", "size",
+    "source", "source_snapshot", "source_step", "texture", "tip", "tolerance", "tool", "type", "w", "wet_edges"};
+
+std::size_t stroke_binary_slots(const Json &args) {
+  return args.contains("tip") || args.contains("texture") ||
+                 (args.contains("dual") && args["dual"].is_object() && args["dual"].contains("tip"))
+             ? 1
+             : 0;
+}
+
+std::size_t content_aware_binary_slots(const Json &args) { return args.contains("sample") ? 1 : 0; }
+
 }
 
 void add_paint_ops(OpTable &table) {
   table.insert(table.end(), {
-                                {"stroke.apply", op_stroke_apply, false},
-                                {"stroke.pattern", op_stroke_pattern, true},
-                                {"fill.apply", op_fill_apply, false},
-                                {"fill.content_aware", op_fill_content_aware, false},
-                                {"stroke.remove", op_stroke_remove, false},
-                                {"patch.apply", op_patch_apply, false},
-                                {"red_eye.apply", op_red_eye_apply, false},
-                                {"adjust.match_color", op_match_color, false},
-                                {"layer.matting", op_layer_matting, false},
-                                {"pixels.clear", op_pixels_clear, false},
-                                {"stroke.selection", op_stroke_selection, false},
-                                {"filter.apply", op_filter_apply, false},
-                                {"fill.flood", op_fill_flood, false},
-                                {"fill.pattern", op_fill_pattern, true},
-                                {"filter.liquify", op_filter_liquify, true},
-                                {"pixels.background_erase", op_pixels_background_erase, false},
-                                {"pixels.magic_erase", op_pixels_magic_erase, false},
-                                {"gradient.apply", op_gradient_apply, false},
-                                {"adjust.apply", op_adjust_apply, false},
-                                {"adjust.auto", op_adjust_auto, false},
-                                {"pixels.move", op_pixels_move, false},
-                            });
+      {"stroke.apply", op_stroke_apply, kStrokeKeys, stroke_binary_slots},
+      {"stroke.pattern", op_stroke_pattern, kStrokeKeys, one_binary},
+      {"fill.apply", op_fill_apply, {"channel", "channel_id", "color", "rect"}, no_binary},
+      {"fill.content_aware", op_fill_content_aware, {"context", "output", "patch", "sample",
+          "seed"}, content_aware_binary_slots},
+      {"stroke.remove", op_stroke_remove, {"sample_all", "seed", "strokes"}, no_binary},
+      {"patch.apply", op_patch_apply, {"dx", "dy", "mode"}, no_binary},
+      {"red_eye.apply", op_red_eye_apply, {"darken", "pupil", "x", "y"}, no_binary},
+      {"adjust.match_color", op_match_color, {"fade", "intensity", "luminance", "neutralize", "source_id"}, no_binary},
+      {"layer.matting", op_layer_matting, {"mode", "width"}, no_binary},
+      {"pixels.clear", op_pixels_clear, {"channel", "channel_id", "rect"}, no_binary},
+      {"stroke.selection", op_stroke_selection, {"channel", "channel_id", "color", "location", "opacity",
+          "width"}, no_binary},
+      {"filter.apply", op_filter_apply, filter_arg_keys(), no_binary},
+      {"fill.flood", op_fill_flood, {"antialias", "blend", "channel", "channel_id", "clip", "color", "contiguous",
+          "sample", "tolerance", "x", "y"}, no_binary},
+      {"fill.pattern", op_fill_pattern, {"binary_index", "channel", "channel_id", "h", "opacity", "w"}, one_binary},
+      {"filter.liquify", op_filter_liquify, {"binary_index", "gh", "gw"}, one_binary},
+      {"pixels.background_erase", op_pixels_background_erase, {"channel", "channel_id", "dabs", "hardness", "limits",
+          "protect", "sampling", "size", "tolerance"}, no_binary},
+      {"pixels.magic_erase", op_pixels_magic_erase, {"antialias", "channel", "channel_id", "contiguous", "opacity",
+          "sample", "tolerance", "x", "y"}, no_binary},
+      {"gradient.apply", op_gradient_apply, {"blend", "channel", "channel_id", "clip", "dither", "from",
+          "interpolation", "kind", "opacity", "opacity_stops", "stops", "to", "x0", "x1", "y0", "y1"}, no_binary},
+      {"adjust.apply", op_adjust_apply, with_keys(adjust_arg_keys(), {"channel", "channel_id"}), no_binary},
+      {"adjust.auto", op_adjust_auto, {"channel", "channel_id", "mode"}, no_binary},
+      {"pixels.move", op_pixels_move, {"channel", "channel_id", "dx", "dy", "fill"}, no_binary},
+  });
 }
 
 }

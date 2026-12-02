@@ -696,4 +696,31 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   return p;
 }
 
+const std::vector<const char *> &filter_arg_keys() {
+  static const std::vector<const char *> kKeys = {"accent", "ambience", "amount", "amplitude", "angle", "background",
+      "background_level", "balance", "black_intensity", "blacks", "blades", "blue_yellow", "blur", "border_thickness",
+      "brightness", "brush_detail", "brush_size", "brush_type", "cell", "cell_size", "center_x", "center_y",
+      "chalk_area", "channel", "channel1", "channel2", "channel3", "channel4", "channel_id", "charcoal_area", "clarity",
+      "cleanliness", "clear_amount", "color", "colorize", "contrast", "count", "crack_brightness", "crack_depth",
+      "crack_spacing", "create", "curvature", "dark", "darkness", "definition", "density", "depth", "depth_mode",
+      "detail", "direction", "direction_balance", "distance", "distortion", "distribution", "domain_max", "domain_min",
+      "edge", "edge_brightness", "edge_width", "eliminate", "exposure", "fiber_length", "fidelity", "focal", "focus",
+      "foreground", "foreground_level", "gamma", "gloss", "glow_amount", "glow_brightness", "glow_size", "grain",
+      "graininess", "grout_width", "height", "highlight", "highlight_area", "highlight_strength", "highlights",
+      "highlights_amount", "highlights_radius", "highlights_tone", "horizontal", "hotspot", "image_balance",
+      "intensity", "interval", "invert", "kernel", "kind", "leaf_size", "leaves", "length", "lens", "level", "levels",
+      "light", "light_dark_balance", "light_intensity", "lighten_grout", "map", "map_id", "margin", "mask_incomplete",
+      "max_offset", "metallic", "method", "midpoint", "mode", "monochromatic", "noise", "offset", "paper_brightness",
+      "pattern", "pencil_width", "pins", "points", "posterization", "preserve", "pressure", "quality", "radius",
+      "red_cyan", "reduce_noise", "relief", "remove", "ridges", "ripple_magnitude", "ripple_size", "rotation", "rx",
+      "ry", "saturation", "scale", "scaling", "seed", "shadow", "shadow_intensity", "shadows", "shadows_amount",
+      "shadows_radius", "shadows_tone", "shape", "sharpen", "sharpness", "shine", "simplicity", "size", "smoothness",
+      "softness", "solid", "spray_radius", "square_size", "strength", "stroke_detail", "stroke_length",
+      "stroke_pressure", "stroke_size", "stroke_width", "style", "stylization", "subpaths", "table", "temperature",
+      "texture", "texture_coverage", "thickness", "threshold", "tile_size", "tint", "transition", "tree", "turbulence",
+      "type", "ui", "undefined", "variance", "vertical", "vibrance", "vignette", "wavelength", "white_intensity",
+      "whites", "width", "x", "y"};
+  return kKeys;
+}
+
 }

@@ -4,10 +4,13 @@
 #include "editor/document/args.hpp"
 #include "editor/operators/filter.hpp"
 
+#include <vector>
+
 namespace editor {
 
 class Mask;
 
 FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *selection);
+const std::vector<const char *> &filter_arg_keys();
 
 }

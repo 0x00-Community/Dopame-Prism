@@ -741,45 +741,63 @@ void op_layer_blend_set(OpContext &c, const Json &op, const Json &args) {
   layer.pass_through = false;
 }
 
+std::size_t style_binary_slots(const Json &args) {
+  if (!args.contains("style") || !args["style"].is_object()) {
+    return 1;
+  }
+  const Json &style = args["style"];
+  std::size_t n = 0;
+  if (style.contains("pattern_overlay") && style["pattern_overlay"].is_object() &&
+      style["pattern_overlay"].contains("binary_index")) {
+    ++n;
+  }
+  if (style.contains("stroke") && style["stroke"].is_object() && style["stroke"].contains("pattern") &&
+      style["stroke"]["pattern"].is_object() && style["stroke"]["pattern"].contains("binary_index")) {
+    ++n;
+  }
+  if (style.contains("bevel_emboss") && style["bevel_emboss"].is_object() && style["bevel_emboss"].contains("texture") &&
+      style["bevel_emboss"]["texture"].is_object() && style["bevel_emboss"]["texture"].contains("binary_index")) {
+    ++n;
+  }
+  return std::max<std::size_t>(n, 1);
+}
+
 }
 
 void add_layer_ops(OpTable &table) {
-  table.insert(
-      table.end(),
-      {
-          {"layer.create", [](OpContext &c, const Json &, const Json &args) { op_layer_create(c, args); }, false},
-          {"layer.via_copy", op_layer_via_copy, false},
-          {"layer.delete", [](OpContext &c, const Json &op, const Json &) { op_layer_delete(c, op); }, false},
-          {"layer.duplicate", op_layer_duplicate, false},
-          {"layer.translate", op_layer_translate, false},
-          {"adjustment.create", [](OpContext &c, const Json &, const Json &args) { op_adjustment_create(c, args); },
-           false},
-          {"adjustment.update", op_adjustment_update, false},
-          {"layer.style.set", op_layer_style_set, true},
-          {"layer.fill.set", op_layer_fill_set, false},
-          {"layer.blend_if.set", op_layer_blend_if_set, false},
-          {"history.snapshot.restore", op_history_snapshot_restore, false},
-          {"document.comps.set", op_document_comps_set, false},
-          {"annotations.set", op_annotations_set, false},
-          {"document.global_light.set", op_global_light_set, false},
-          {"document.guides.set", op_document_guides_set, false},
-          {"document.info.set", op_document_info_set, false},
-          {"layer.rename", op_layer_rename, false},
-          {"layer.color.set", op_layer_color_set, false},
-          {"layer.link", op_layer_link, false},
-          {"layer.unlink", op_layer_unlink, false},
-          {"layers.auto_align", op_layers_auto_align, false},
-          {"layers.auto_blend", op_layers_auto_blend, false},
-          {"layer.effects.visible", op_layer_effects_visible, false},
-          {"layer.effects.create_layers", op_layer_effects_create_layers, false},
-          {"layers.stack", op_layers_stack, false},
-          {"layer.opacity.set", op_layer_opacity_set, false},
-          {"layer.clip.set", op_layer_clip_set, false},
-          {"history.fade", op_history_fade, false},
-          {"layer.locks.set", op_layer_locks_set, false},
-          {"layer.visibility.set", op_layer_visibility_set, false},
-          {"layer.blend.set", op_layer_blend_set, false},
-      });
+  table.insert(table.end(), {
+      {"layer.create", adapt<&op_layer_create>(), {"fill", "index", "name"}, no_binary},
+      {"layer.via_copy", op_layer_via_copy, {"cut", "fill", "name"}, no_binary},
+      {"layer.delete", adapt_op<&op_layer_delete>(), {}, no_binary},
+      {"layer.duplicate", op_layer_duplicate, {"name"}, no_binary},
+      {"layer.translate", op_layer_translate, {"dx", "dy", "part"}, no_binary},
+      {"adjustment.create", adapt<&op_adjustment_create>(), with_keys(adjust_arg_keys(), {"index", "name"}), no_binary},
+      {"adjustment.update", op_adjustment_update, adjust_arg_keys(), no_binary},
+      {"layer.style.set", op_layer_style_set, {"style"}, style_binary_slots},
+      {"layer.fill.set", op_layer_fill_set, {"fill"}, no_binary},
+      {"layer.blend_if.set", op_layer_blend_if_set, {"blend_if"}, no_binary},
+      {"history.snapshot.restore", op_history_snapshot_restore, {"index"}, no_binary},
+      {"document.comps.set", op_document_comps_set, {"comps"}, no_binary},
+      {"annotations.set", op_annotations_set, {"counts", "notes"}, no_binary},
+      {"document.global_light.set", op_global_light_set, {"altitude", "angle"}, no_binary},
+      {"document.guides.set", op_document_guides_set, {"h", "v"}, no_binary},
+      {"document.info.set", op_document_info_set, {"info"}, no_binary},
+      {"layer.rename", op_layer_rename, {"name"}, no_binary},
+      {"layer.color.set", op_layer_color_set, {"color"}, no_binary},
+      {"layer.link", op_layer_link, {"ids"}, no_binary},
+      {"layer.unlink", op_layer_unlink, {"ids"}, no_binary},
+      {"layers.auto_align", op_layers_auto_align, {"chain", "ids", "reference_id"}, no_binary},
+      {"layers.auto_blend", op_layers_auto_blend, {"ids"}, no_binary},
+      {"layer.effects.visible", op_layer_effects_visible, {"visible"}, no_binary},
+      {"layer.effects.create_layers", op_layer_effects_create_layers, {}, no_binary},
+      {"layers.stack", op_layers_stack, {"ids", "mode", "name"}, no_binary},
+      {"layer.opacity.set", op_layer_opacity_set, {"opacity"}, no_binary},
+      {"layer.clip.set", op_layer_clip_set, {"clipped"}, no_binary},
+      {"history.fade", op_history_fade, {"mode", "opacity", "step"}, no_binary},
+      {"layer.locks.set", op_layer_locks_set, {"all", "pixels", "position", "transparent"}, no_binary},
+      {"layer.visibility.set", op_layer_visibility_set, {"visible"}, no_binary},
+      {"layer.blend.set", op_layer_blend_set, {"mode"}, no_binary},
+  });
 }
 
 }

@@ -956,26 +956,22 @@ void op_image_place(OpContext &c, const Json &args) {
 }
 
 void add_geometry_ops(OpTable &table) {
-  table.insert(
-      table.end(),
-      {
-          {"image.place", [](OpContext &c, const Json &, const Json &args) { op_image_place(c, args); }, true},
-          {"canvas.crop", [](OpContext &c, const Json &, const Json &args) { op_canvas_crop(c, args); }, false},
-          {"canvas.trim", [](OpContext &c, const Json &, const Json &args) { op_canvas_trim(c, args); }, false},
-          {"canvas.resize", [](OpContext &c, const Json &, const Json &args) { op_canvas_resize(c, args); }, false},
-          {"canvas.reveal_all", [](OpContext &c, const Json &, const Json &args) { op_canvas_reveal_all(c, args); },
-           false},
-          {"image.resize", [](OpContext &c, const Json &, const Json &args) { op_image_resize(c, args); }, false},
-          {"image.rotate", [](OpContext &c, const Json &, const Json &args) { op_image_rotate(c, args); }, false},
-          {"canvas.perspective_crop",
-           [](OpContext &c, const Json &, const Json &args) { op_canvas_perspective_crop(c, args); }, false},
-          {"layer.transform", op_layer_transform, false},
-          {"layer.warp", op_layer_warp, false},
-          {"layer.perspective_warp", op_layer_perspective_warp, false},
-          {"layer.content_aware_scale", op_layer_content_aware_scale, false},
-          {"selection.transform", [](OpContext &c, const Json &, const Json &args) { op_selection_transform(c, args); },
-           false},
-      });
+  table.insert(table.end(), {
+      {"image.place", adapt<&op_image_place>(), {"asset_id", "binary_index", "index", "name", "x", "y"}, one_binary},
+      {"canvas.crop", adapt<&op_canvas_crop>(), {"delete_cropped", "h", "w", "x", "y"}, no_binary},
+      {"canvas.trim", adapt<&op_canvas_trim>(), {"based_on", "bottom", "left", "right", "top"}, no_binary},
+      {"canvas.resize", adapt<&op_canvas_resize>(), {"anchor", "fill", "height", "width"}, no_binary},
+      {"canvas.reveal_all", adapt<&op_canvas_reveal_all>(), {"fill"}, no_binary},
+      {"image.resize", adapt<&op_image_resize>(), {"height", "resample", "width"}, no_binary},
+      {"image.rotate", adapt<&op_image_rotate>(), {"angle", "fill", "rotation"}, no_binary},
+      {"canvas.perspective_crop", adapt<&op_canvas_perspective_crop>(), {"height", "matrix", "resample",
+          "width"}, no_binary},
+      {"layer.transform", op_layer_transform, {"fill", "matrix", "resample"}, no_binary},
+      {"layer.warp", op_layer_warp, {"box", "points"}, no_binary},
+      {"layer.perspective_warp", op_layer_perspective_warp, {"planes"}, no_binary},
+      {"layer.content_aware_scale", op_layer_content_aware_scale, {"box", "target"}, no_binary},
+      {"selection.transform", adapt<&op_selection_transform>(), {"matrix", "resample"}, no_binary},
+  });
 }
 
 }

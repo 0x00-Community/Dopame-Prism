@@ -162,18 +162,14 @@ void op_path_fill(OpContext &c, const Json &op, const Json &args) {
 }
 
 void add_path_ops(OpTable &table) {
-  table.insert(
-      table.end(),
-      {
-          {"path.set", [](OpContext &c, const Json &, const Json &args) { op_path_set(c, args); }, false},
-          {"path.rename", [](OpContext &c, const Json &, const Json &args) { op_path_rename(c, args); }, false},
-          {"path.delete", [](OpContext &c, const Json &, const Json &args) { op_path_delete(c, args); }, false},
-          {"path.fill", op_path_fill, false},
-          {"path.from_selection", [](OpContext &c, const Json &, const Json &args) { op_path_from_selection(c, args); },
-           false},
-          {"selection.from_path", [](OpContext &c, const Json &, const Json &args) { op_selection_from_path(c, args); },
-           false},
-      });
+  table.insert(table.end(), {
+      {"path.set", adapt<&op_path_set>(), {"name", "path_id", "subpaths"}, no_binary},
+      {"path.rename", adapt<&op_path_rename>(), {"name", "path_id"}, no_binary},
+      {"path.delete", adapt<&op_path_delete>(), {"path_id"}, no_binary},
+      {"path.fill", op_path_fill, {"antialias", "channel", "channel_id", "color", "path_id"}, no_binary},
+      {"path.from_selection", adapt<&op_path_from_selection>(), {"name", "tolerance"}, no_binary},
+      {"selection.from_path", adapt<&op_selection_from_path>(), {"antialias", "feather", "mode", "path_id"}, no_binary},
+  });
 }
 
 }

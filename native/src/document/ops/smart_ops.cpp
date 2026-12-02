@@ -249,12 +249,11 @@ bool transform_smart(OpContext &c, std::size_t idx, const Json &args) {
 
 void add_smart_ops(OpTable &table) {
   table.insert(table.end(), {
-                                {"layer.smart.replace", op_smart_replace, true},
-                                {"layer.smart.convert",
-                                 [](OpContext &c, const Json &op, const Json &) { op_smart_convert(c, op); }, false},
-                                {"layer.smart.filter.set", op_smart_filter_set, false},
-                                {"layer.smart.filter.delete", op_smart_filter_delete, false},
-                            });
+      {"layer.smart.replace", op_smart_replace, {"binary_index", "h", "w"}, one_binary},
+      {"layer.smart.convert", adapt_op<&op_smart_convert>(), {}, no_binary},
+      {"layer.smart.filter.set", op_smart_filter_set, {"args", "enabled", "index"}, no_binary},
+      {"layer.smart.filter.delete", op_smart_filter_delete, {"index"}, no_binary},
+  });
 }
 
 }

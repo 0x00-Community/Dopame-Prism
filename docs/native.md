@@ -90,11 +90,10 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/document/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
 | `include/editor/document/psd_document.hpp`、`src/document/psd_document.cpp` | document | PSD ↔ `DocState`、报告；流式读入的像素行直接写进图层瓦片，条带解码失败抛 `PsdDecodeError`（§6.82） |
 | `include/editor/document/transaction.hpp`、`src/document/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
-| `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`is_binary_op()`、`apply_operations` |
-| `src/document/ops/op_keys.cpp` | document | 每个 op 的 `args` 允许键表（`op_arg_keys`）与“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再查 `args`，多出的键 → `INVALID_ARGUMENT`。`filter.apply` 与调整类 op 用各 kind 键的并集；凡收 `channel` 的 op 也收 `channel_id`。新增或改名一个参数时同步改这张表 |
+| `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`op_arg_keys`、`is_binary_op()` / `op_takes_binary` / `op_binary_slots`（都从 `OpSpec::binary_slots` 算）、“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）、`apply_operations`；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再按 `OpSpec::keys` 查 `args`，多出的键 → `INVALID_ARGUMENT` |
 | `tests/document/test_op_sweep.cpp` | 测试 | 对注册表里每个 op 喂对抗参数：缺参数、错类型（对象）、-1、±1e9、7 万元素的数组、空串、`true`（经服务端提交，失败时 revision 不变、错误码不能是 `INTERNAL_ERROR`），再直接调 `apply_operations` 喂 NaN / ±∞，并把错误消息里列出的每个枚举值（如 `filter.apply` 的全部 `kind`）配上这些坏值各跑一遍；约 4,150 次调用、9 s，最慢一次不得超过 10 s |
-| `src/document/ops/op_context.{hpp,cpp}` | document | `OpContext`、`OpSpec`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
-| `src/document/ops/*_ops.cpp` | document | 按功能分的 78 种 op（`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`path`），每个文件一个 `add_*_ops(table)`；函数签名就是 `OpFn` 的直接登记函数指针 |
+| `src/document/ops/op_context.{hpp,cpp}` | document | `OpContext`、`OpSpec`（§1.3）与适配模板 `adapt` / `adapt_op`、`no_binary` / `one_binary`、`with_keys`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
+| `src/document/ops/*_ops.cpp` | document | 按功能分的 136 种 op（16 个文件：`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`calc`、`path`、`color`、`smart`、`deep`、`object`），每个文件一个 `add_*_ops(table)`，每个 op 的名字、实现、允许键与二进制槽数写在同一行 `OpSpec` 里（§1.3） |
 | `include/editor/document/kernel.hpp`、`src/document/kernel.cpp` | document | 文档表、ID 分配、建 / 开 / 复制 / 关文档 |
 | `include/editor/document/read_cache.hpp`、`src/document/read_cache.cpp` | document | `ReadCache`：`layer.read` 的画布外像素（按蒙版遮罩、缩放到画布）与灰度蒙版视图的单份缓存，`Kernel` 只持有它 |
 | `src/document/kernel_persist.cpp`、`kernel_history.cpp`、`kernel_read.cpp`、`kernel_export.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
@@ -104,6 +103,21 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `bench/bench.cpp` | — | `editor-bench` 基准与 profile 循环（`--filter` 还打印每个结果的摘要，用来确认重构逐字节不变） |
 
 CMake 目标：`editor_base`、`editor_ops`、`editor_io`、`editor_document`、`editor_service`（静态库）、`editor_layer_check_*`（层检查）、`editor-worker`、`editor_tests`、`editor_e2e`、`editor-bench`。
+
+### 1.3 op 登记（`OpSpec`）
+
+每个 op 在自己文件的 `add_*_ops(table)` 里登记一行 `OpSpec{name, apply, keys, binary_slots}`，名字、实现、允许的参数键和要几段二进制写在一起，新增或改名一个参数只改这一行。注册表（`registry.cpp`）只把 16 张表按固定顺序连起来，所以 `capabilities.list` 的 op 顺序就是登记顺序。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `name` | `const char *` | 线协议上的 op 名 |
+| `apply` | `OpFn` | 实现，收 `OpContext`、整个操作对象与 `args` |
+| `keys` | `KeyList`（`std::vector<const char *>`） | `args` 允许的顶层键，报错时按这个顺序列出 |
+| `binary_slots` | `std::size_t (*)(const Json &args)` | 给定 `args` 时这个 op 占几段请求二进制，0 = 不收 |
+
+只用 `args`、只用操作对象或只用上下文的实现函数经 `adapt<&f>()`、`adapt_op<&f>()` 生成 `OpFn`，不再手写适配 lambda。调整类 op 与 `filter.apply` 的键表是各 kind 键的并集，放在各自的解析器旁边（`adjust_args.cpp` 的 `adjust_arg_keys()`、`filter_args.cpp` 的 `filter_arg_keys()`），要追加键时用 `with_keys(base, {...})`；凡收 `channel` 的 op 也收 `channel_id`。
+
+`no_binary`、`one_binary` 是两种固定槽数；按参数决定的三个写在 op 自己的文件里：`stroke.apply` 有 `tip`、`texture` 或 `dual.tip` 时占 1 段，`fill.content_aware` 有 `sample` 时占 1 段，`layer.style.set` 数图案叠加、描边图案和斜面纹理里的 `binary_index`，至少 1 段。`is_binary_op(name)` 就是空 `args` 时槽数大于 0；`op_takes_binary(op)` 与 `op_binary_slots(op)` 遇到 `args` 不是对象的操作也按空 `args` 算，后者至少返回 1。页面的 `model/ops.ts` 是另一处 op 表，`check-ops` 只对照 op 名。
 
 ## 2. 数据结构
 

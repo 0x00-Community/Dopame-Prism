@@ -102,13 +102,10 @@ void op_convert_profile(OpContext &c, const Json &args) {
 }
 
 void add_color_ops(OpTable &table) {
-  table.insert(table.end(),
-               {
-                   {"image.assign_profile",
-                    [](OpContext &c, const Json &, const Json &args) { op_assign_profile(c, args); }, false},
-                   {"image.convert_profile",
-                    [](OpContext &c, const Json &, const Json &args) { op_convert_profile(c, args); }, false},
-               });
+  table.insert(table.end(), {
+      {"image.assign_profile", adapt<&op_assign_profile>(), {"profile"}, no_binary},
+      {"image.convert_profile", adapt<&op_convert_profile>(), {"profile"}, no_binary},
+  });
 }
 
 }
