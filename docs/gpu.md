@@ -14,7 +14,9 @@
 | `atlas.ts` | `PageAtlas` / `PagePool`：分级分页的纹理图集与页表 |
 | `pageStreamer.ts` | `PageStreamer`（`DocGpu` 持有一个）：按需加载缺页（经会话的加载器读 Worker，6 路并发，离视图中心近的先取，§2.2）、按 `invalidate` 的代次丢弃过期结果、`warm` / `settle`、`resident`（取回 0 级页并钉住）、`park()`（文档转入后台时丢掉排队中的视图请求）；`dispose()` 后不再发起加载，已排队的仍会兑现 |
 | `pageQueue.ts` | 加载队列的纯函数：`pickNext`（先取比显示级别粗的回退页，再按到视图中心的距离）、`UploadMeter`（每 16 ms 的上传字节上限） |
-| `strokeBuffer.ts` | `StrokeBuffer`（`DocGpu` 持有一个）：当前一笔的分页笔迹缓冲（按经过的 0 级瓦片分页，扩容时旧缓冲交给 `DocGpu` 的 `#retired`）、页表及其 CPU 副本、涂抹的 `accum`；`dispose()` 释放 |
+| `stroke.ts` | `StrokePipeline`（`DocGpu` 持有一个）：一笔的状态（样式、待画的印点与双重画笔印点、笔迹矩形、取样所有图层的快照）与它的缓冲（印点、形状、笔尖、纹理、双重画笔、印章与 bake 的 uniform、占位缓冲）；每帧 `encode` 印点或涂抹，`endStroke` 等页到齐后 bake；经 `StrokeHost` 用 `DocGpu` 的图集、选区、页加载与合成 pass |
+| `strokeBake.ts` | 笔画结束时的 bake：`bakeStroke`（写图层页或蒙版页，Blur / Sharpen 的外扩、仿制的源）、`StrokeHost` 接口、源矩形的纯函数 `focusHalo` / `cloneTransformRect` / `cloneSourceRect` |
+| `strokeBuffer.ts` | `StrokeBuffer`（`StrokePipeline` 持有一个）：当前一笔的分页笔迹缓冲（按经过的 0 级瓦片分页，扩容时旧缓冲交给 `DocGpu` 的 `#retired`）、页表及其 CPU 副本、涂抹的 `accum`；`dispose()` 释放 |
 | `readback.ts` | 读回：`mapRead`（暂存缓冲在 `finally` 里销毁）、`readAtlas`、`readTexture`、`?probe` 的 `encodeProbe` / `logProbe` |
 | `layout.ts` | `UniformLayout`：uniform 结构的唯一定义；`ADJUST_CODES` 与 WGSL 常量 `ADJUST_CONSTS` |
 | `uniforms.ts` | 写 uniform 用的换算：`strokeCode`、`strokeColor`、`adjustUniform`、`grayOf` |
