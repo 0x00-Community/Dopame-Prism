@@ -478,3 +478,10 @@ export function programDepth(program: readonly Pick<LayerDisplayMeta, 'op'>[]): 
   }
   return max
 }
+
+export function toggleLayerSelection(selected: readonly string[], active: string, id: string): { ids: string[]; active: string } | null {
+  if (!selected.includes(id)) return { ids: [...selected, id], active: id }
+  if (selected.length <= 1) return null
+  const ids = selected.filter((s) => s !== id)
+  return { ids, active: id === active ? ids[ids.length - 1]! : active }
+}

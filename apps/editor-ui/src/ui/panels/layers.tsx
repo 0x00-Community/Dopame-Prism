@@ -3,7 +3,7 @@ import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../../model/adjustments.ts'
-import { effectiveLocks, filterActive, filterRows, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeRow } from '../../model/layerTree.ts'
+import { effectiveLocks, filterActive, filterRows, NO_LOCKS, planDrop, toggleLayerSelection, treeRows, type DropZone, type TreeRow } from '../../model/layerTree.ts'
 import { LayerFilterBar } from './layerFilter.tsx'
 import { hasEffects, STYLE_PAGES, type EffectKey } from '../../model/styles.ts'
 import { BLEND_MODES, type BlendMode, type LayerNode, type LayerStyleSpec, type LockName } from '../../model/types.ts'
@@ -227,12 +227,8 @@ export function LayersPanel() {
                     return
                   }
                   if (e.metaKey) {
-                    const next = new Set(doc!.selectedIds)
-                    if (next.has(node.id) && next.size > 1) {
-                      next.delete(node.id)
-                      const rest = [...next]
-                      doc!.selectLayers(rest, node.id === doc!.activeLayerId ? rest[rest.length - 1]! : doc!.activeLayerId)
-                    } else doc!.selectLayers([...next, node.id], node.id)
+                    const next = toggleLayerSelection([...doc!.selectedIds], doc!.activeLayerId, node.id)
+                    if (next) doc!.selectLayers(next.ids, next.active)
                     return
                   }
                   if (activePath?.startsWith('vm:')) store.set({ activePath: null, penSubpath: null, pathAnchor: null })
@@ -449,7 +445,12 @@ export function LayersPanel() {
                     }}
                   />
                 ) : (
-                  <span className={isClipBase(doc!.layers, node) ? 'layer-name clip-base' : 'layer-name'}>{node.name}</span>
+                  <span
+                    className={isClipBase(doc!.layers, node) ? 'layer-name clip-base' : 'layer-name'}
+                    title="Cmd-click: add to or remove from the selected layers · Cmd-click the thumbnail: load its pixels as a selection"
+                  >
+                    {node.name}
+                  </span>
                 )}
                 {hasEffects(node.style) ? (
                   <span

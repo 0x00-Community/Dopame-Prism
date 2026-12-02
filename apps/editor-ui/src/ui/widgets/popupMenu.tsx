@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Popover } from './popover.tsx'
-import { menuKey, TypeAhead, type NavEntry } from './menuKeys.ts'
+import { menuKey, releaseChooses, TypeAhead, type NavEntry } from './menuKeys.ts'
 
 export interface PopupItem {
   readonly label: string
@@ -15,6 +15,7 @@ export function PopupMenu({ items, x, y, close, label }: { items: readonly MenuE
   const [active, setActive] = useState<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const typeAhead = useRef(new TypeAhead())
+  const pressed = useRef(false)
   const id = useId()
   const choose = (item: PopupItem) => {
     if (item.disabled) return
@@ -64,6 +65,9 @@ export function PopupMenu({ items, x, y, close, label }: { items: readonly MenuE
         aria-activedescendant={active !== null ? `${id}-${active}` : undefined}
         className="popup-rows"
         onKeyDown={keyDown}
+        onPointerDown={() => {
+          pressed.current = true
+        }}
       >
         {items.map((item, i) =>
           item === 'separator' ? (
@@ -77,7 +81,9 @@ export function PopupMenu({ items, x, y, close, label }: { items: readonly MenuE
               aria-disabled={item.disabled || undefined}
               className={[item.disabled ? 'menu-item disabled' : 'menu-item', i === active ? 'active' : ''].filter(Boolean).join(' ')}
               onPointerEnter={() => setActive(i)}
-              onPointerUp={() => choose(item)}
+              onPointerUp={(e) => {
+                if (releaseChooses(pressed.current, { x, y }, { x: e.clientX, y: e.clientY })) choose(item)
+              }}
             >
               <span className="menu-check" aria-hidden="true">{item.check ? '✓' : ''}</span>
               <span className="menu-label">{item.label}</span>

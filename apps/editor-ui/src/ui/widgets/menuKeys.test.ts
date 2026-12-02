@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { barKey, edge, findLabel, isMenuBarKey, listKey, menuKey, step, TypeAhead, TYPE_AHEAD_MS, type NavEntry } from './menuKeys.ts'
+import { barKey, edge, findLabel, isMenuBarKey, listKey, menuKey, releaseChooses, step, TypeAhead, TYPE_AHEAD_MS, type NavEntry } from './menuKeys.ts'
 
 const MENU: NavEntry[] = [
   { label: 'New…' },
@@ -119,5 +119,18 @@ describe('menu bar keys', () => {
     assert.deepEqual(barKey({ key: 'Escape' }, 9, 2, true), { kind: 'close' })
     assert.deepEqual(barKey({ key: 'Escape' }, 9, 2, false), { kind: 'leave' })
     assert.deepEqual(barKey({ key: 'b' }, 9, 2, false), { kind: 'none' })
+  })
+})
+
+describe('releaseChooses', () => {
+  test('the release of the press that opened the menu does not choose the item under it', () => {
+    assert.equal(releaseChooses(false, { x: 100, y: 200 }, { x: 100, y: 200 }), false)
+    assert.equal(releaseChooses(false, { x: 100, y: 200 }, { x: 102, y: 203 }), false)
+  })
+  test('press-drag-release onto an item chooses it, as in macOS context menus', () => {
+    assert.equal(releaseChooses(false, { x: 100, y: 200 }, { x: 100, y: 230 }), true)
+  })
+  test('a click inside the open menu chooses', () => {
+    assert.equal(releaseChooses(true, { x: 100, y: 200 }, { x: 100, y: 200 }), true)
   })
 })

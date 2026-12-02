@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { arrangeStep, displayProgram, effectId, insertSlot, nextActive, planDrop, programDepth, treeRows, typeLayerAt } from './layerTree.ts'
+import { arrangeStep, displayProgram, effectId, insertSlot, nextActive, planDrop, programDepth, toggleLayerSelection, treeRows, typeLayerAt } from './layerTree.ts'
 import { BLEND_INDEX, type LayerNode } from './types.ts'
 
 function node(id: string, patch: Partial<LayerNode> = {}): LayerNode {
@@ -221,5 +221,18 @@ describe('typeLayerAt', () => {
     const nodes = [node('t', { kind: 'text', text: spec }), node('big', { kind: 'text', text: spec, bounds: { x: 0, y: 0, w: 100, h: 100 } })]
     assert.equal(typeLayerAt(nodes, 50, 50, box)?.id, 'big')
     assert.equal(typeLayerAt(nodes, 150, 5, box), null)
+  })
+})
+
+describe('toggleLayerSelection (Cmd-click outside the thumbnail)', () => {
+  test('adds an unselected layer and makes it active', () => {
+    assert.deepEqual(toggleLayerSelection(['a'], 'a', 'b'), { ids: ['a', 'b'], active: 'b' })
+  })
+  test('removes a selected layer; removing the active one activates the last remaining', () => {
+    assert.deepEqual(toggleLayerSelection(['a', 'b', 'c'], 'c', 'c'), { ids: ['a', 'b'], active: 'b' })
+    assert.deepEqual(toggleLayerSelection(['a', 'b', 'c'], 'c', 'a'), { ids: ['b', 'c'], active: 'c' })
+  })
+  test('the only selected layer stays selected (no empty layer selection)', () => {
+    assert.equal(toggleLayerSelection(['a'], 'a', 'a'), null)
   })
 })

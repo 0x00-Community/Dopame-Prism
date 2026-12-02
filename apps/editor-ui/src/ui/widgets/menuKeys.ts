@@ -177,3 +177,9 @@ export function isMenuBarKey(e: KeyInput & { readonly code: string }): boolean {
   if (e.metaKey || e.altKey || e.shiftKey) return false
   return (e.code === 'F10' && !e.ctrlKey) || (e.code === 'F2' && !!e.ctrlKey)
 }
+
+export const RELEASE_SLOP = 4
+
+export function releaseChooses(pressedInside: boolean, opened: { readonly x: number; readonly y: number }, at: { readonly x: number; readonly y: number }): boolean {
+  return pressedInside || Math.hypot(at.x - opened.x, at.y - opened.y) > RELEASE_SLOP
+}
