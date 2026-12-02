@@ -4,6 +4,42 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 387：解析器 fuzz、8/16 位性质测试、日志回放回归**（PhotoCraft 调研 README §4 B9，`docs/research/photocraft/03-架构与工程.md` §7；[native.md](native.md) §12）：
+
+- **引擎**：Apple clang 不带 libFuzzer 运行时，本机也没有 Homebrew LLVM，所以写了自带的覆盖引导引擎 `editor-fuzz`（`native/tests/fuzz/fuzz_main.cpp`）：ASan + UBSan 构建再加 `-fsanitize-coverage=inline-8bit-counters`（CMake `EDITOR_FUZZ=ON`），8 档计数器特征、PSD / PNG / ICC / EngineData 词典、`8BIM` 长度改写、拼接等变异，死亡回调与超时保存输入，`--minimize` fork 子进程逐块删字节。入口 `tools/fuzz.sh build | seeds | run <target> [s] | minimize | replay`，nice 10，最多同时 4 个进程。
+- **目标**（12 个，`native/tests/fuzz/fuzz_targets.cpp`）：`psd`、`psd-import`（流式 + `import_psd`，覆盖 TySh / EngineData、lfx2、智能对象 lnk2 / SoLd / 嵌套 PSD、artb）、`image`（打开路径：PNG 流式、JPEG + EXIF、GIF、BMP、TIFF、ICC / XMP）、`image-stb`、`png`、`tiff`、`icc`（自己的 ICC 解析 + lcms2 描述）、`icc-proof`（M378 的 lcms2 校样 LUT）、`descriptor`、`engine`、`linked`、`journal`（WAL + pack 经 `document.recover`）。`.abr` 在页面解析，改为 `abr.test.ts` 里 4000 个变异文件的性质测试。
+- **种子**：psd-tools 语料与 fixtures 里 ≤ 256 KB 的 263 个 PSD / PSB、`write_psd` 生成的 8 / 16 位与灰度小文件、从语料切出的 3092 段描述符 / 39 段 EngineData / 7 个 lnk 块、编码器产出的各格式图片（含 EXIF 方向、iCCP、XMP、16 位 PNG）、macOS 系统目录的小图片与 33 个 ICC、录制的 6 个日志。
+- **运行**（Apple M 系列，与 O32 的客户机构建同时进行，4 个进程 nice 10；执行次数为各次运行“done”行之和，覆盖为该目标累计命中的计数器数 / 全程序 408 537 个）：
+
+| 目标 | 秒 | 执行次数 | 次/秒 | 覆盖（计数器） | 存下的崩溃输入 |
+|---|---|---|---|---|---|
+| `psd` | 2285 | 1,399,516 | 612 | 1,411 | 10 |
+| `psd-import` | 3030 | 208,240 | 69 | 8,799 | 2 |
+| `image` | 2098 | 933,268 | 445 | 1,649 | 36 |
+| `image-stb` | 600 | 248,594 | 414 | 1,174 | 0 |
+| `png` | 600 | 490,924 | 818 | 539 | 0 |
+| `tiff` | 600 | 489,135 | 815 | 495 | 0 |
+| `icc` | 1200 | 481,217 | 401 | 1,906 | 0 |
+| `icc-proof` | 1244 | 4,957 | 4 | 1,696 | 1 |
+| `descriptor` | 1260 | 948,265 | 753 | 809 | 0 |
+| `engine` | 600 | 455,959 | 760 | 775 | 0 |
+| `linked` | 600 | 513,089 | 855 | 593 | 0 |
+| `journal` | 2466 | 518,874 | 210 | 4,784 | 1 |
+
+  最后一轮（11 分钟，`psd-import`、`journal`、`icc-proof`、`descriptor`）用带全部修复和忽略表的二进制跑，没有新的崩溃；hostile 语料里的 7 个样本在 sanitizer 构建的 `editor-fuzz --run` 下也不再报告。
+
+- **发现与修复**（表里“存下的崩溃输入”是保存次数，同一缺陷会在重启后被再次找到；归并后是下面 6 个原因）：
+  1. **PSD 合成图通道数少于色彩模式**（`native/src/assets/psd_read.cpp` `parse_merged`）：头里 0 / 1 / 2 个通道的 RGB 文件在 Buffers 模式下拼合成图时越过每通道平面数组读（UBSan：reference binding to null pointer）；“通道数不够”的检查原来只在流式分支。修复：`read_psd` 拒绝 1–56 以外的通道数，`parse_merged` 对所有合成图先检查。回归：`test_psd.cpp` `psd_with_fewer_channels_than_its_color_mode_is_refused`，样本 `native/tests/fixtures/hostile/psd/zero-channels-composite.psd`、`two-channel-rgb-composite.psd`。
+  2. **Alpha 通道同时是合成图透明度时读已移走的平面**（同文件 `parse_merged`，原第 836 行）：有图层区但没有图层的文件，合成图的第一个额外通道当透明度用；若 Alpha 通道名也覆盖这个通道（第一个名字不是 “Transparency”），平面先被 `std::move` 进 `alpha_planes`，随后拼合成图时读空 vector —— Release 构建里是空指针读，进程段错误（新测试在未修复时 exit 139）。修复：合成图还要用时复制，否则移动；流式路径本来就两者都保留。回归：`psd_alpha_channel_that_is_also_the_composite_transparency_is_not_read_after_a_move`，样本 `hostile/psd/alpha-channel-is-composite-transparency.psd`。
+  3. **日志回放把超范围的浮点数转成整数**（`native/src/document/recovery.cpp` `replay`，原第 249 行 `rec.value("time_ms", std::int64_t{0})`；`journal` 目标）：WAL 行里写成浮点的超大数（`1.79617e+219`）经 nlohmann `get<int>()` / `value<int64>` 转整数是未定义行为（UBSan：outside the range of representable values）。Worker 自己只写整数或小浮点，所以含非有限值或超出 int 范围的浮点的记录按“写了一半的行”处理，回放停在上一条。顺带：恢复拒绝画布超过 `kMaxCanvas` 的日志，不再按那个尺寸建栅格。回归：`test_hostile.cpp` `journal_record_with_an_out_of_range_number_is_treated_as_torn`、`journal_with_a_canvas_larger_than_the_editor_supports_is_not_recovered`（未修复时都失败），样本 `hostile/journal/time-ms-out-of-range.bin`。
+  4. **羽化后为空的蒙版让 Worker 段错误**（`native/src/operators/layer_mask.cpp` `refresh_mask_display`；`psd-import` 目标：带羽化、路径什么都不覆盖的矢量蒙版，经 `import_psd` → `refresh_effects` → `refresh_vector_mask`）：羽化用 `feather_selection` 模糊带边的副本，结果为空时它返回空指针，随后被解引用。用户操作也能触发：Add Mask ▸ Hide All 后在 Properties 里设 Feather，Worker 直接崩溃。修复：羽化结果为空时按全 0 处理（再套浓度）。回归：`test_mask.cpp` `feathered_mask_that_blurs_to_nothing_shows_as_all_hidden`、`test_mask_service.cpp` `mask_properties_feather_on_a_hide_all_mask_keeps_the_layer_hidden`（未修复时都 exit 139），样本 `hostile/psd-import/feathered-empty-vector-mask.psd`。
+  5. **stb_image JPEG IDCT 的有符号溢出**（`native/third_party/stb_image.h` `stbi__idct_block` 第 2502–2522 行，`image` 目标第一轮的 36 次崩溃全是它）：损坏的系数让 `int` 乘加溢出；结果最后被钳到 0–255，所有支持的编译器按回绕处理，属于 stb 上游已知问题。按 M347 对 stb_image_write 的先例加进 `native/sanitize-ignorelist.txt`，不改第三方代码；最小化样本 `hostile/image/stb-idct-overflow.jpg`（634 字节）。
+  6. **lcms2 四输入插值的有符号溢出**（`native/third_party/lcms2/src/cmsintrp.c` `Eval4Inputs`，经 `lcms2_internal.h` 第 151 行 `_cmsToFixedDomain`；`icc-proof` 目标，变异后的合成 CMYK 描述文件作校样、建色域检查管线时）：lcms2 2.16 上游代码。用只开 ASan 的单独构建复跑同一样本，四种意图都能建出变换，没有越界访问，所以同样进忽略表（`fun:_cmsToFixedDomain`：检查产生在内联前的这个函数里，写 `Eval4Inputs` 不起作用；不带忽略表时同一单独构建仍报这处溢出），样本 `hostile/icc-proof/lcms-eval4-overflow.icc`（368 KB）。没有查 lcms2 2.17 是否已修。
+- **回归测试**：`tests/assets/test_hostile.cpp` 把 `tests/fixtures/hostile/<target>/` 的每个样本交给同名目标（普通构建里跑，sanitizer 构建里就是 ASan / UBSan 回归）；`journal_replay_of_random_sessions_matches_the_live_composite` 录 8 个随机会话（每个 24 步：建层、填充、选区、蒙版、混合模式、不透明度、撤销），在新 Kernel 里恢复，合成图 SHA-256 相同。
+- **8/16 位性质**（`tests/operators/test_depth_props.cpp`，6 个测试）：8 种调整（反相、去色、色阶、曲线、亮度 / 对比度、曝光度、色相 / 饱和度、通道混合器）、5 种渐变、26 种混合模式的合成，16 位（lo = hi）结果取整到 8 位与 8 位结果之差 ≤ 1（实测全部为 0，只比可见像素）；16 位反相是对合；默认参数的 5 种调整保持 16 位值；16 位色阶渐变单调且级数 2253 对 8 位的 32。附带看到：16 位调整会改写 alpha 0 像素下的颜色，8 位不改（都不可见，没有改）。
+- **测试与门**：`editor_tests` 新增 14 个，共 650 个，全部通过；`bun run check` 8 步通过（PSD 对照地板不变：opened 247、within3 94）；08:10 前的新文件和改动（`fuzz_targets.cpp`、`test_hostile.cpp`、`test_depth_props.cpp`、`test_psd.cpp`、`psd_read.cpp`）在 Arch x86_64 GCC 16.2 容器里 `-Wall -Wextra -Werror -fsyntax-only` 通过；之后的 `recovery.cpp`、`layer_mask.cpp`、`test_mask.cpp`、`test_mask_service.cpp` 和 `test_hostile.cpp` 的追加没有再用 GCC 查（podman 虚拟机已被停掉，没有为此重启）；`fuzz_main.cpp` 只给 clang 构建。
+- **没做 / 未验证**：每个目标只跑了 10–20 分钟（单进程几十到几百次 / 秒，`icc-proof` 只有约 4 次 / 秒，lcms2 每次建整条变换链），远不到饱和；没有结构感知的 PSD 变异器（`psd-import` 每次要走完整导入，约 80 次 / 秒），PSB 种子只有语料里的几个；覆盖只有计数器数，没有按文件的行覆盖报告；没有比较 libFuzzer / AFL++（本机没有）；GCC 的 sanitizer 构建仍不可用（§6.80），`editor-fuzz` 只支持 clang；fuzz 不在门禁里（耗时、依赖机器负载），语料与崩溃样本在 `FUZZ_DIR`（这次是 `/Volumes/dopame/offload/m387`），只把最小化的崩溃样本放进仓库。
+
 **里程碑 386：⌘J 有选区时是 Layer via Copy；自由变换选项栏里 Enter 先应用再提交；被拒写入的提示；save-target 适配 O31 的写权限**（[commands.md](commands.md) Edit ▸ Free Transform、Layer ▸ New ▸ Layer via Copy；[page.md](page.md) §18；数据 `docs/measurements/2026-12-02_m386-save-target.txt`、截图 `docs/measurements/2026-12-02_m386-*.jpg`）：
 
 - **⌘J**：Layer ▸ Duplicate Layer 也绑了 ⌘J，并且在菜单里排在 Layer ▸ New ▸ Layer via Copy 前面，`menuShortcut` 按菜单顺序取第一个，所以有选区时 ⌘J 也是整层复制（“Grid copy”）。M35 起就这样，菜单里两处都写着 ⌘J。改法：Duplicate Layer 不带快捷键（Photoshop 也没有）；没有选区时 Layer via Copy 照旧复制整层。判定改成纯函数 `model/viaCopy.ts` `viaCopyPlan`：像素图层有选区时发 `layer.via_copy`（Worker op 没改：选区覆盖率乘到 alpha、新图层在原图层之上同一个组里、不带蒙版和样式，取的是图层像素本身、不乘图层蒙版）；文字 / 形状 / 智能对象 / 填充 / 调整图层和组没有可取的像素，Layer via Copy 整层复制（“A copy”），Layer via Cut 拒绝并给出栅格化命令（以前是“has no pixels”或 Worker 的 “rasterize … first”）。**Photoshop 的行为**：凭记忆，PS 在文字图层 / 智能对象上有选区按 ⌘J 是整层复制（智能对象得到共用内容的副本），⇧⌘J 要先栅格化；网上没有查到 Adobe 的明确说明，也没有在 Photoshop 里核对。图层蒙版：PS 是否把蒙版带到新图层没有核对，这里不带。

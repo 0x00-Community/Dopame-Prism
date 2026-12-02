@@ -2458,3 +2458,71 @@ UB 不可恢复，第一处就中止，所以任何报告都会让测试失败�
   - undo/redo：图层像素与合成逐字节恢复；undo 掉建层后 `deleted` / redo 后 `created`；新提交后 redo 分支丢弃；删除图层再 undo 恢复结构与像素；generation 单调增。
   - 其余：所有 op、`edit.validate` 的 warnings、`image.place`（单个与多二进制容器）、导出 PNG 解码后等于 `composite.read`、`document.open_png` 往返、journal 记录内容（undo 记录的瓦片摘要等于创建时的摘要）、PNG 编解码往返（含 3 块并行压缩）、SHA-256、线程池（每项恰执行一次、嵌套、异常传播）、COW。
 - `e2e_worker`（`editor_e2e <editor-worker>`）：真实进程 + 管道 + DPF1 帧：握手 → 建文档 → 建层 → 提交笔刷 → `layer.read` 校验像素 → 一次写入 3 个请求（undo、read、export）验证按序应答 → 提交 `fill.flood`（空层整层填充，rect 512×512）→ 提交 `gradient.apply`（带 clip）→ `layer.read` 校验渐变中点 128 与填充色 → 提交 `canvas.resize`（512² → 640×600 居中、白色 fill；检查尺寸、rects、bounds 平移、`layer.read` 里的平移像素与透明暴露区）→ 提交 `image.resize`（→ 320×300 bilinear；检查尺寸与像素）→ undo 恢复 640 宽 → 提交 `layer.transform`（50% bilinear；rect `{32,22,544,534}`、bounds 256×256、`layer.read` 中心像素是填充色）→ 提交 `selection.set`（椭圆 `100,100 200×100`，抗锯齿；回执 `affected.selection` 与快照 bounds）→ `selection.read`（`format: r8`、`stride 200`、20000 字节，中心 255、角 0、存在中间值）→ 提交 `fill.apply` 绿色（rect 是选区包围盒；`layer.read` 第 150 行选区外逐字节不变、中心变绿）→ undo 填充（选区不变）→ undo 选区（快照 `selection: null`、`selection.read` 为空且 generation 更大）→ 提交 `adjust.apply invert`（rect 等于快照里该图层的 bounds；`layer.read` 第 150 行：alpha 0 的像素逐字节不变，其余 RGB = 255 − 原值、alpha 不变）→ undo（同一行逐字节恢复）→ 一个事务里 `selection.set` 左半边 + `mask.add from: selection`（回执的 `channel: "mask"` rect、快照 `mask.default 0`）→ `mask.read`（选区边界两侧 255 / 0、generation 与快照一致）→ `composite.read` 在蒙版为 0 处是白底 → 提交 `pixels.move`（选区跟着移动）→ 提交蒙版上的笔刷（回执是蒙版 rect，`mask.read` 中心 0）→ undo（`mask.read` 恢复 255）→ 一个事务里 `adjust.apply posterize 255`（像素）+ `brightness_contrast 0/0`（蒙版，恒等，`mask.read` 逐字节不变）→ 提交 `canvas.crop` `(5, 2, 300, 100)`（快照 300×100、`structure: true`、选区 bounds 平移到 `x 5 w 295`、`layer.read` / `mask.read` 与裁剪前读到的同一矩形逐字节相同）→ 关闭 stdin → stdout EOF、退出码 0 → journal 有 22 行合法 JSON；另起一个进程写入错误魔数 → 收到错误帧、退出码 2。
+
+## 12. 解析器 fuzz、8/16 位性质测试与日志回放（里程碑 387）
+
+### 12.1 editor-fuzz
+
+Apple clang 不带 libFuzzer 运行时（`-fsanitize=fuzzer` 链接时找不到 `libclang_rt.fuzzer_osx.a`），本机也没有 Homebrew LLVM，所以 fuzz 引擎是自带的 `native/tests/fuzz/fuzz_main.cpp`，只依赖 clang 的 SanitizerCoverage：
+
+- **构建**：CMake 选项 `EDITOR_FUZZ=ON`（要求 `EDITOR_SANITIZE=ON` 和 clang）给全部目标加 `-fsanitize-coverage=inline-8bit-counters`，并多出一个可执行文件 `editor-fuzz`。普通构建、`editor_tests` 不受影响。`tools/fuzz.sh build` 在 `native/build-fuzz/`（已被 `.gitignore` 的 `native/build-*/` 覆盖）里构建。
+- **覆盖反馈**：每个编译单元的模块构造函数都会用同一段计数器区间调用 `__sanitizer_cov_8bit_counters_init`，引擎按起止地址去重（否则约 6600 万个计数器、每秒只能跑几次）；Worker 全部插桩后约 40.9 万个计数器。每次执行前清零，执行后把每个计数器的值按 libFuzzer 的 8 档（1、2、3、4–7、8–15、16–31、32–127、128+）记为特征，出现新特征的输入进语料并写盘。
+- **变异**：单比特翻转、随机字节、“有趣的整数”（0、1、255、256、32767、65535、0x7fffffff、0xffffffff、16384、30000 等，大端 / 小端，1 / 2 / 4 字节）、整数加减 ±16、删除 / 插入 / 区内复制、与另一条语料拼接、截断、0x00 / 0xff 填充、找 `8BIM` / `8B64` 块改写其长度字段，以及一份 PSD 块键 / 描述符类型 / PNG 块 / ICC 标签 / EngineData 关键字 / 日志 JSON 键的词典。每次叠加 1–4 个变异；一半概率从最近四分之一的语料里挑。
+- **崩溃**：ASan / UBSan 的死亡回调（`__sanitizer_set_death_callback`）和每次执行的 `setitimer` 超时（默认 20 s）把当前输入写进 `crashes/`；进程随后退出，`tools/fuzz.sh run` 在预算内重启（语料在盘上，不丢）。`ASAN_OPTIONS` 默认 `max_allocation_size_mb=3072:hard_rss_limit_mb=6144`，所以“小文件让解码器分配几 GB”也算发现。`--minimize` 每次尝试 fork 一个子进程，按二分块大小删字节，保留“仍然崩溃”的最短输入。
+- **预算限制**：目标函数先用和 Kernel 相同的方式看尺寸（`psd_dimensions` / `image_dimensions` / `estimate_*`），超过 2²² 像素或估计 1 GiB 的输入直接返回，不解码。这是 fuzz 吞吐的取舍：大尺寸本身由 Kernel 的 `check_canvas` / `admit` 拒绝，不在这里测。
+
+### 12.2 目标
+
+| 目标 | 入口 | 覆盖的解析器 |
+|---|---|---|
+| `psd` | `read_psd(…, Buffers)`、`psd_icc` | 头、色彩模式数据、图像资源、图层与蒙版、PackBits / raw 通道、合成图、Alpha 通道 |
+| `psd-import` | `read_psd(…, Streamed)` + `fetch`，`psd_composite_rows`、`psd_alpha_bytes`、`psd_mask_bytes`，`import_psd`（16 位时 `complete_low_planes`） | M369 / M374 的流式路径；`TySh` / EngineData 文字、`lfx2` 样式、调整与填充图层、`SoLd` / `PlLd` / `lnk2` 智能对象（含嵌套 PSD）、`artb` 画板、矢量蒙版 |
+| `image` | `sniff_image`、`embedded_icc`、`embedded_xmp`、`image_orientation`、`oriented_dimensions`、`estimate_image`、`decode_image`（含 16 位低字节输出） | 流式 PNG、JPEG（stb）、EXIF、GIF、BMP、TIFF |
+| `image-stb` | `decode_image_stb` | stb_image 回退路径 |
+| `png` | `decode_png` | 整张 PNG 解码 |
+| `tiff` | `decode_tiff`、`tiff_icc`、`tiff_orientation`、`tiff_xmp` | 自己的 TIFF 读取 |
+| `icc` | `parse_icc`、`profile_from_icc` + 两个方向的 `ColorTransform`、`linear_table`、`icc_is_cmyk_output`、`icc_description`（lcms2） | 自己的 ICC 曲线 / 矩阵解析与 lcms2 打开描述文件 |
+| `icc-proof` | `build_proof_lut`（输入作校样描述文件；以及输入作源、合成 CMYK 作校样） | M378 的 lcms2 校样链 |
+| `descriptor` | `read_descriptor`、`read_versioned_descriptor`，成功后再写回 | 描述符（`lfx2`、`TySh`、`artb`、`SoLd` 等共用） |
+| `engine` | `parse_engine_data`，成功后 `write_engine_data` | EngineData 文本 |
+| `linked` | `psd_linked_files` | `lnk2` / `lnk3` / `lnkD` / `lnkE` |
+| `journal` | 前 4 字节（小端）是 WAL 长度，其后是 WAL 和 pack；写进新的数据目录，经 `Service` 调 `journal.list`、`document.recover`，成功时读整张合成图再关闭 | 恢复时的日志回放（`recovery.cpp` `replay`、`index_pack`、瓦片装回） |
+
+`.abr` 由页面解析（`apps/editor-ui/src/formats/abr.ts`），不在 Worker 里；它的变异性质测试在 `abr.test.ts`（4000 个变异文件，要么解析出 `data.length = w·h` 的笔尖，要么抛普通 `Error`，不允许 `TypeError` / `RangeError`）。
+
+### 12.3 种子与用法
+
+```bash
+tools/fuzz.sh build                                   # native/build-fuzz/editor-fuzz
+tools/fuzz.sh seeds ~/.cache/dopame/psd-tools-96eb134 # FUZZ_DIR（默认 native/build-fuzz/work）/seeds/<target>/
+tools/fuzz.sh run psd-import 600                      # nice 10，崩溃后重启，日志 <FUZZ_DIR>/<target>/log.txt
+tools/fuzz.sh minimize psd <crash>                    # 写 <crash>.min
+tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
+```
+
+种子：psd-tools 语料与 `native/tests/fixtures` 里 ≤ 256 KB 的 PSD / PSB（263 个）；`write_psd` 生成的 8 / 16 位、RGB / 灰度、带组、蒙版和 Alpha 通道的小文件；从语料原始字节里切出的版本化描述符（3092 段）、EngineData（39）、`lnk*` 块（7）；编码器产出的 PNG（8 / 16 位、带 iCCP / XMP）、JPEG（带 ICC / XMP、EXIF 方向 3 和 6）、TIFF（带 ICC / XMP）、BMP、GIF；macOS 系统目录里 < 48 KB 的 PNG / JPEG / GIF / BMP / TIFF 与 ICC 描述文件；`record_session` 录的 6 个日志。
+
+### 12.4 发现、忽略表与回归
+
+- 已修四处：PSD 合成图通道数少于色彩模式；PSD 的 Alpha 通道同时是合成图透明度时读已移走的平面；日志回放把超出范围的浮点数转成整数（含非有限值或绝对值超过 2³¹−1 的浮点数的记录按写了一半的行处理，画布超过 `kMaxCanvas` 的日志不恢复）；羽化后为空的蒙版（`refresh_mask_display` 里 `feather_selection` 返回空指针，空结果现在按全 0 处理）。详见里程碑 387。
+- 第三方代码里的有符号溢出按 §11 的先例进 `native/sanitize-ignorelist.txt`，不改第三方源码：`stbi__idct_block`（stb_image 2.30 的 JPEG IDCT，损坏的系数让 `int` 乘加溢出，结果最后钳到 0–255）；`_cmsToFixedDomain`（lcms2 2.16 `lcms2_internal.h` 的定点换算内联函数，在 `cmsintrp.c` `Eval4Inputs` 四输入插值、建色域检查管线时溢出；ignorelist 的 `fun:` 按产生检查的函数匹配，内联前的函数是 `_cmsToFixedDomain`，所以写它而不是 `Eval4Inputs`，这也让所有调用处都不再检查这一种溢出）。lcms2 这一处用只开 ASan、不开 UBSan 的单独构建复跑同一个样本，四种意图都建出变换，没有越界访问；两处的样本都在 hostile 语料里，sanitizer 构建会经过它们。
+
+- `tests/fixtures/hostile/<target>/` 里放最小化后的崩溃样本；`editor_tests` 的 `hostile_inputs_from_fuzzing_are_rejected_cleanly` 在普通构建里把每个样本交给同名目标跑一遍（目录名必须是已知目标，样本数为 0 算失败）。在 sanitizer 构建里同一个测试就是 ASan / UBSan 回归。
+- 每个修掉的缺陷另有一个在普通构建里也能失败的断言测试（见里程碑 387）。
+
+### 12.5 日志回放
+
+`journal_replay_of_random_sessions_matches_the_live_composite`：8 个随机种子，每个在 16–300 像素见方的文档上做 24 步随机操作（建层、填充矩形、矩形 / 椭圆选区、从选区加蒙版、混合模式、不透明度，约 1/10 概率撤销），记下 revision 和整张合成图的 SHA-256；然后把 WAL + pack 放进新的数据目录，在新的 Kernel 里 `document.recover`，合成图摘要必须相同。录制与回放的函数（`fuzz::record_session` / `fuzz::replay_journal`）与 `journal` fuzz 目标共用。另外两个测试在录好的 WAL 上改字段：最后一条记录的 `time_ms` 改成 `1.79617e+219` / `-4e9` / `1e400` 时恢复落在更早的 revision 且 `discarded_bytes > 0`；快照的 `width` 改成 70000 时不恢复。
+
+### 12.6 8/16 位性质
+
+`tests/operators/test_depth_props.cpp`，61×37（小于一块瓦片）的随机像素，16 位输入取 lo = hi（即 v·257），比较可见像素（alpha 0 的颜色不比较：16 位路径会改写透明像素下的颜色，8 位路径不改，两者都看不见）。“取整到 8 位”是 (hi·256 + lo + 128) / 257。
+
+| 性质 | 算子 | 容差 | 实测 |
+|---|---|---|---|
+| 16 位结果取整到 8 位与 8 位结果相同 | 调整：反相、去色、色阶、曲线、亮度 / 对比度、曝光度、色相 / 饱和度、通道混合器（各 12 组随机参数） | 1 | 0 |
+| 同上 | 渐变：线性、径向、角度、对称、菱形，正常 / 正片叠底，16 组 | 1 | 0 |
+| 同上 | 合成：除溶解外的 26 种混合模式，两层随机 alpha，随机不透明度 | 1 | 0 |
+| 对合 | 16 位反相两次，hi / lo 独立随机 | 0 | 0 |
+| 恒等 | 默认参数的色阶、亮度 / 对比度、曝光度、色相 / 饱和度、通道混合器 | 1（16 位） | 0 |
+| 16 位不丢级 | 色阶（输入 16–48、γ 1.4）作用于 16 位渐变：单调，且不同输出值 ≥ 8 位结果的 8 倍 | — | 2253 对 32 |
