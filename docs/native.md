@@ -41,7 +41,8 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/assets/zlib_stream.hpp` | io | 不可复制的 `InflateStream` / `DeflateStream`（zlib 在 `z_stream` 里存了回指，不能移动） |
 | `include/editor/scheduler/thread_pool.hpp`、`src/scheduler/thread_pool.cpp` | base | 固定线程池，`parallel_for`（原子计数领取任务，调用线程也干活；嵌套调用在当前线程串行；领每个条目前查当前 `Interrupt`；`Redirect` 把本线程的调用转到另一个池或串行，§3） |
 | `include/editor/scheduler/interrupt.hpp` | base | `Interrupt`（原子取消标志）与 `InterruptScope`（线程局部的当前中断），实现在 `thread_pool.cpp`（§3） |
-| `include/editor/host/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃、`kMaxJsonBytes` / `kMaxBinBytes` |
+| `include/editor/base/limits.hpp` | base | 帧大小上限 `kMaxJsonBytes` / `kMaxBinBytes`；`document/` 的读像素与导出也按它拒绝过大的结果，所以放在 `base/`，不依赖帧传输 |
+| `include/editor/host/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃（上限取自 `base/limits.hpp`） |
 | `include/editor/operators/blend.hpp`、`src/operators/blend.cpp` | ops | 27 种混合模式（含不可分离的 HSL 与深色 / 浅色）、特殊八种的 Fill、溶解噪声 `dissolve_noise`、§6 合成公式、`dispatch_blend`（运行时模式 → 模板实例）、`v/255` 查表、8 位量化、`clamp01` |
 | `include/editor/operators/composite.hpp`、`src/operators/composite.cpp` | ops | 区域合成（`composite_region`、单瓦片 `composite_tile`）、组的背景栈、调整图层、剪贴（source-atop）、`merge_onto`（向下合并） |
 | `include/editor/operators/raster_ops.hpp`、`src/operators/raster_ops.cpp`、`raster_internal.hpp` | ops | 读写像素、填充（直写 / source-over）、清除、平移、图案平铺 `tile_pattern`、按级别读取 `read_level_rgba`、缩略图；`over_pixel` |

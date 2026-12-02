@@ -7,7 +7,6 @@
 #include "editor/document/args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_document.hpp"
-#include "editor/host/frame.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
