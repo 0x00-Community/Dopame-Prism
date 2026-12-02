@@ -9,7 +9,7 @@ import { atlasBytes, PageAtlas, pinnedBytes, shrinkAtlases } from './atlas.ts'
 import type { BudgetAccount } from './budget.ts'
 import { COMPOSITE_PARAMS } from './layout.ts'
 import { FilterPass } from './filter.ts'
-import { clipRect, intersect } from '../../model/rect.ts'
+import { intersect } from '../../model/rect.ts'
 import type { GpuEngine } from './device.ts'
 import { logProbe, readAtlas, readTexture } from './readback.ts'
 import { Residency } from './residency.ts'
@@ -24,6 +24,7 @@ import { PrefixPass } from './prefixPass.ts'
 import { Verifier } from './verify.ts'
 import { PassTimer } from './timers.ts'
 import { nextRegion, type Region } from './region.ts'
+import { SelectionTexture } from './selection.ts'
 
 export { GpuEngine } from './device.ts'
 
@@ -47,8 +48,7 @@ export class DocGpu implements DisplayBackend {
   readonly #stroke: StrokePipeline
   readonly #adjustLut: AdjustLut
   #disposed = false
-  #selection: GPUTexture
-  #selBounds: Rect | null = null
+  readonly #selection: SelectionTexture
   readonly #program: CompositeProgram
   readonly #color: ColorPipeline
   #order: LayerDisplayMeta[] = []
@@ -86,152 +86,87 @@ export class DocGpu implements DisplayBackend {
     const lv = new Uint32Array([g.offset[0]!, g.offset[1]!, g.offset[2]!, g.offset[3]!, g.tilesX[0]!, g.tilesX[1]!, g.tilesX[2]!, g.tilesX[3]!, g.offset[4]!, g.tilesX[4]!, g.stride, 0])
     this.#levels = device.createBuffer({ label: 'levels', size: lv.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     device.queue.writeBuffer(this.#levels, 0, lv)
-    this.#residency = new Residency(width, height, {
+    const shared = {
       engine,
+      width,
+      height,
       layers: this.#layers,
       masks: this.#masks,
       levels: this.#levels,
       region: () => this.#region,
       visible: () => this.#visible,
-      displayLevel: () => this.displayLevel,
       order: () => this.#order,
-      slot: (id) => this.#slots.get(id),
-      slotOf: (id) => this.slotOf(id),
+      activeId: () => this.#activeId,
+      slot: (id: string) => this.#slots.get(id),
+      slotOf: (id: string) => this.slotOf(id),
+      selBounds: () => this.#selection.bounds,
+      selRect: () => this.#selection.rect(),
+      selection: () => this.#selection.texture,
+      composite: () => this.#composite,
+      createComposite: (w: number, h: number) => this.#createComposite(w, h),
+      compositePass: (...args: Parameters<CompositeProgram['pass']>) => this.#program.pass(...args),
+      writeMetas: () => this.#program.writeMetas(),
+      filterOn: () => this.#filter.on,
+      scratch: (rect: Rect, format: 'rgba8unorm' | 'r8unorm') => this.#scratch(rect, format),
+      copyRegion: (encoder: GPUCommandEncoder, atlas: PageAtlas, slot: number, rect: Rect, dst: GPUTexture) => this.#copyRegion(encoder, atlas, slot, rect, dst),
+      downsample: (encoder: GPUCommandEncoder, kind: PageKind, slot: number, rect: Rect) => this.#residency.downsample(encoder, kind, slot, rect),
+      markLayer: (rect: Rect, id: string | null) => this.#pass.markLayer(rect, id),
+      submit: (encoder: GPUCommandEncoder) => this.#submit(encoder),
+      retire: (buffer: GPUBuffer) => this.#retired.push(buffer),
+      retireTexture: (texture: GPUTexture) => this.#retiredTextures.push(texture),
+    }
+    this.#residency = new Residency(width, height, {
+      ...shared,
+      displayLevel: () => this.displayLevel,
       transformed: (id) => this.#transforms.has(id),
       cloneId: () => this.#stroke.style?.cloneId,
       filterTarget: () => this.#filter.target,
-      markLayer: (rect, id) => this.#pass.markLayer(rect, id),
       isAbove: (id) => this.#pass.isAbove(id),
       addBelow: (rect) => this.#pass.addBelow(rect),
-      submit: (encoder) => this.#submit(encoder),
-      retire: (buffer) => this.#retired.push(buffer),
     })
     this.#composite = this.#createComposite(1, 1)
     this.#filter = new FilterPass(device, engine.filterPipelines)
-    this.#selection = this.#createSelection(1, 1)
-    this.#adjustLut = new AdjustLut({
-      engine,
-      width,
-      height,
-      layers: this.#layers,
-      levels: this.#levels,
-      slot: (id) => this.#slots.get(id),
-      selBounds: () => this.#selBounds,
-      selRect: () => this.#selRect(),
-      selection: () => this.#selection,
-      scratch: (rect, format) => this.#scratch(rect, format),
-      copyRegion: (encoder, atlas, slot, rect, dst) => this.#copyRegion(encoder, atlas, slot, rect, dst),
-      downsample: (encoder, kind, slot, rect) => this.#residency.downsample(encoder, kind, slot, rect),
-      markLayer: (rect, id) => this.#pass.markLayer(rect, id),
-      submit: (encoder) => this.#submit(encoder),
-      retire: (buffer) => this.#retired.push(buffer),
-    })
-    this.#stroke = new StrokePipeline(engine, width, height, {
-      layers: this.#layers,
-      masks: this.#masks,
-      levels: this.#levels,
-      pages: () => this.#residency.pages,
-      selection: () => this.#selection,
-      selBounds: () => this.#selBounds,
-      selRect: () => this.#selRect(),
-      activeId: () => this.#activeId,
-      order: () => this.#order,
-      slot: (id) => this.#slots.get(id),
-      slotOf: (id) => this.slotOf(id),
-      scratch: (rect, format) => this.#scratch(rect, format),
-      copyRegion: (encoder, atlas, slot, rect, dst) => this.#copyRegion(encoder, atlas, slot, rect, dst),
-      createComposite: (w, h) => this.#createComposite(w, h),
-      compositePass: (encoder, target, uniform, dirty, origin, level) => this.#program.pass(encoder, target, uniform, dirty, origin, level),
-      downsample: (encoder, kind, slot, rect) => this.#residency.downsample(encoder, kind, slot, rect),
-      markLayer: (rect, id) => this.#pass.markLayer(rect, id),
-      sync: () => this.#sync(),
-      submit: (encoder) => this.#submit(encoder),
-      retire: (buffer) => this.#retired.push(buffer),
-      retireTexture: (texture) => this.#retiredTextures.push(texture),
-    })
+    this.#selection = new SelectionTexture(device, width, height)
+    this.#adjustLut = new AdjustLut(shared)
+    this.#stroke = new StrokePipeline(engine, width, height, { ...shared, pages: () => this.#residency.pages, sync: () => this.#sync() })
     this.#program = new CompositeProgram({
-      engine,
-      width,
-      height,
-      layers: this.#layers,
-      masks: this.#masks,
-      levels: this.#levels,
+      ...shared,
       stroke: this.#stroke,
       filter: this.#filter,
-      order: () => this.#order,
-      activeId: () => this.#activeId,
       hidden: () => this.#hidden,
-      slot: (id) => this.#slots.get(id),
-      slotOf: (id) => this.slotOf(id),
       transform: (id) => this.#transforms.get(id),
       lutBase: (id) => this.#adjustLut.base(id),
       lut: () => this.#adjustLut.buffer,
-      selBounds: () => this.#selBounds,
-      selRect: () => this.#selRect(),
-      selection: () => this.#selection,
       float: () => this.#float,
       adjust: () => this.#adjust,
-      composite: () => this.#composite,
       prefix: () => this.#pass.texture,
       placeholder: () => this.#pass.placeholder,
       timestamps: () => this.#timer.writes(),
-      retire: (buffer) => this.#retired.push(buffer),
     })
     this.#pass = new PrefixPass(device, width, height, {
-      engine,
+      ...shared,
       account: this.#account,
-      layers: this.#layers,
-      masks: this.#masks,
-      region: () => this.#region,
-      visible: () => this.#visible,
-      composite: () => this.#composite,
       count: () => this.#order.length,
-      filterOn: () => this.#filter.on,
       filterUpdate: (encoder, region) => this.#filter.update(encoder, region, this.#filterSources(), (b) => this.#retired.push(b)),
-      writeMetas: () => this.#program.writeMetas(),
-      compositePass: (encoder, target, uniform, dirty, origin, level, span) => this.#program.pass(encoder, target, uniform, dirty, origin, level, span),
     })
     this.#timer = new PassTimer(device)
-    this.#display = new DisplayPass({
-      engine,
-      width,
-      height,
-      region: () => this.#region,
-      selBounds: () => this.#selBounds,
-      composite: () => this.#composite,
-      selection: () => this.#selection,
-      colorUniform: () => this.#color.uniform,
-      colorLut: () => this.#color.lut,
-    })
+    this.#display = new DisplayPass({ ...shared, colorUniform: () => this.#color.uniform, colorLut: () => this.#color.lut })
     this.#color = new ColorPipeline(engine)
     this.#verify = new Verifier({
-      engine,
-      layers: this.#layers,
-      masks: this.#masks,
+      ...shared,
       frame: () => this.#residency.frame,
-      region: () => this.#region,
       view: (region) => this.#pass.view(region),
       cut: () => this.#pass.cut,
-      composite: () => this.#composite,
       dirty: () => this.#pass.pending,
       disposed: () => this.#disposed,
       evicted: () => this.#pass.evicted,
       prefix: () => this.#pass.held,
-      order: () => this.#order,
-      slot: (id) => this.#slots.get(id),
-      filterOn: () => this.#filter.on,
-      createComposite: (w, h) => this.#createComposite(w, h),
-      compositePass: (encoder, target, uniform, dirty, origin, level, span) => this.#program.pass(encoder, target, uniform, dirty, origin, level, span),
-      writeMetas: () => this.#program.writeMetas(),
-      submit: (encoder) => this.#submit(encoder),
-      retire: (buffer) => this.#retired.push(buffer),
-      retireTexture: (texture) => this.#retiredTextures.push(texture),
     })
   }
 
   get memoryBytes(): number {
     const composite = this.#composite.width * this.#composite.height * 4
-    return this.#layers.bytes + this.#masks.bytes + composite + this.#pass.bytes + this.#stroke.strokes.buffer.size + this.#selection.width * this.#selection.height
+    return this.#layers.bytes + this.#masks.bytes + composite + this.#pass.bytes + this.#stroke.strokes.buffer.size + this.#selection.bytes
   }
 
   get residentPages(): { layers: number; masks: number; stroke: number; level: number; view: number } {
@@ -385,10 +320,6 @@ export class DocGpu implements DisplayBackend {
     this.#program.destroy()
   }
 
-  #createSelection(width: number, height: number): GPUTexture {
-    return this.engine.device.createTexture({ label: 'selection', size: { width, height }, format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
-  }
-
   #scratch(rect: Rect, format: 'rgba8unorm' | 'r8unorm'): GPUTexture {
     return this.engine.device.createTexture({ label: `${format} scratch`, size: { width: rect.w, height: rect.h }, format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
   }
@@ -485,7 +416,7 @@ export class DocGpu implements DisplayBackend {
   }
 
   get selectionBounds(): Rect | null {
-    return this.#selBounds
+    return this.#selection.bounds
   }
 
   setColor(profile: ColorProfileInfo | null): void {
@@ -508,22 +439,7 @@ export class DocGpu implements DisplayBackend {
   }
 
   setSelection(rect: Rect | null, bytes?: Uint8Array): void {
-    const b = rect && bytes ? clipRect(rect, this.width, this.height) : null
-    this.#selBounds = b
-    const w = b ? b.w : 1
-    const h = b ? b.h : 1
-    if (this.#selection.width !== w || this.#selection.height !== h) {
-      this.#selection.destroy()
-      this.#selection = this.#createSelection(w, h)
-    }
-    if (b && bytes) {
-      this.engine.device.queue.writeTexture({ texture: this.#selection }, bytes as Uint8Array<ArrayBuffer>, { bytesPerRow: b.w, rowsPerImage: b.h }, { width: b.w, height: b.h })
-    }
-  }
-
-  #selRect(): [number, number, number, number] {
-    const b = this.#selBounds
-    return b ? [b.x, b.y, b.w, b.h] : [0, 0, 0, 0]
+    this.#selection.set(rect, bytes)
   }
 
   setAdjust(id: string | null, adj: Adjustment | null): void {
