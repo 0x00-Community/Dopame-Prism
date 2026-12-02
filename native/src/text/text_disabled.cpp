@@ -32,8 +32,6 @@ bool TextEngine::font_from_postscript(const std::string &, std::string &, bool &
 
 std::string TextEngine::font_postscript_name(const std::string &, bool, bool) { return {}; }
 
-Json text_layout_json(const TextLayout &, const TextRaster *) { unavailable(); }
-
 std::size_t utf16_length(const std::string &utf8) {
   std::size_t n = 0;
   for (std::size_t i = 0; i < utf8.size(); ++i) {

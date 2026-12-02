@@ -1,6 +1,5 @@
 #pragma once
 
-#include "editor/base/json_types.hpp"
 #include "editor/text/text_spec.hpp"
 
 #include <cstdint>
@@ -87,7 +86,6 @@ private:
 };
 
 bool text_engine_available();
-Json text_layout_json(const TextLayout &layout, const TextRaster *raster);
 std::size_t utf16_length(const std::string &utf8);
 
 }

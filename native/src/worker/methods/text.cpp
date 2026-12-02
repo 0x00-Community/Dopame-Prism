@@ -4,8 +4,60 @@
 #include "editor/document/kernel/transaction.hpp"
 #include "editor/text/text_layout.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace editor {
 namespace methods {
+
+namespace {
+
+Json text_layout_json(const TextLayout &layout, const TextRaster *raster) {
+  auto q = [](double v) { return std::round(v * 64.0) / 64.0; };
+  Json lines = Json::array();
+  double bx0 = 0.0;
+  double by0 = 0.0;
+  double bx1 = 0.0;
+  double by1 = 0.0;
+  bool first = true;
+  for (const TextLine &l : layout.lines) {
+    lines.push_back({{"start", l.start}, {"end", l.end}, {"x", q(l.x)}, {"baseline", q(l.baseline)},
+                     {"ascent", q(l.ascent)}, {"descent", q(l.descent)}, {"width", q(l.width)}});
+    const double lx0 = layout.vertical ? l.x - l.ascent : l.x;
+    const double lx1 = layout.vertical ? l.x + l.descent : l.x + l.width;
+    const double ly0 = layout.vertical ? l.baseline : l.baseline - l.ascent;
+    const double ly1 = layout.vertical ? l.baseline + l.width : l.baseline + l.descent;
+    if (first) {
+      bx0 = lx0;
+      by0 = ly0;
+      bx1 = lx1;
+      by1 = ly1;
+      first = false;
+    } else {
+      bx0 = std::min(bx0, lx0);
+      by0 = std::min(by0, ly0);
+      bx1 = std::max(bx1, lx1);
+      by1 = std::max(by1, ly1);
+    }
+  }
+  Json carets = Json::array();
+  for (double c : layout.carets) {
+    carets.push_back(q(c));
+  }
+  Json out{{"vertical", layout.vertical},
+           {"lines", std::move(lines)},
+           {"carets", std::move(carets)},
+           {"missing", layout.missing},
+           {"glyph_count", layout.glyphs.size()},
+           {"bounds", {{"x", q(bx0)}, {"y", q(by0)}, {"w", q(bx1 - bx0)}, {"h", q(by1 - by0)}}}};
+  if (raster) {
+    out["rect"] = {{"x", raster->rect.x}, {"y", raster->rect.y}, {"w", raster->rect.w}, {"h", raster->rect.h}};
+  }
+  return out;
+}
+
+}
+
 
 Reply text_layout(Kernel &k, const Json &payload, const InFrame &) {
   TextEngine &typeset = k.typeset();
