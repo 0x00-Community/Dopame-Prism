@@ -8,7 +8,7 @@ The Photoshop-class image editor specified in `SPEC/` (ARCH-EDIT-001 v1.2.2, SPE
 |---|---|---|
 | `apps/editor-ui/` | S7 / S5-GPU | React 19 + TypeScript page, layered as below; WebGPU viewport and WGSL operators in `src/render/gpu/` |
 | `apps/editor-backend/` | S1 / S6 | Bun/Node backend: spawns and supervises the worker, `/rpc` frame proxy, agent gateway entry (disabled) |
-| `native/` | S2–S5 | C++17 worker: document graph, transactions, undo, tile store, CPU operators (golden references), PNG codec |
+| `native/` | S2–S5 | C++17 worker: document graph, transactions, undo, tile store, CPU operators (golden references), image codecs (PNG, JPEG, GIF, TIFF, BMP), PSD (PSB read only), ICC colour profiles and soft proofing, text shaping and rasterising (HarfBuzz, FreeType), journal and recovery; seven static libraries plus the header-only `model/` (docs/native.md §1) |
 | `packages/contracts/` | — | Early JSON schemas, not kept in step with the worker (not normative). `docs/protocol.md` is the normative wire description. The op names live in two places: the op table in `native/src/document/ops/` and `apps/editor-ui/src/model/ops.ts`. The page compares them with `capabilities.list` at startup (`session/protocol.ts`). |
 | `public/bin/<os>-<arch>/editor-worker` | — | Built worker, copied into the package (SPEC-13 M4) |
 | `e2e/` | — | End-to-end checks driven through `acdev` (`input`, `shot`, `eval`); shared client in `e2e/lib/` (see below) |
@@ -22,7 +22,7 @@ A file may import from its own directory tree and from any lower layer, never up
 | Rank | Directory | What lives there |
 |---|---|---|
 | 0 | `model/` | Pure data and maths: wire types (`wire/`, re-exported by `types.ts`), wire op table (`ops.ts`), colour, gradients, paths, layer tree, display contract (`display.ts`), Filter Gallery table (`filterGallery.ts`), geometry (`geometry/`: affine, projective, warp, puppet, perspective warp) |
-| 1 | `platform/`, `formats/` | Runtime services (`rpc`, `perf`, `dispose`, `prefs`, golden diff, the `ViewportPort` that the viewport injects in `viewport.ts`); file encoders that need no document (`pdf`) |
+| 1 | `platform/`, `formats/` | Runtime services (`rpc`, `perf`, `dispose`, `prefs`, golden diff, the `ViewportPort` that the viewport injects in `viewport.ts`); file formats that need no document (`pdf`: JPEG in a PDF wrapper, `abr`: Photoshop brush files, `fileNames`: extensions and safe names, `bytes`: byte concatenation) |
 | 2 | `paint/` | Page-side stroke maths: dabs, symmetry, dual brush, colour dynamics, brush texture, text rasterising, vector coverage |
 | 3 | `render/`, `session/` | GPU display engine (`render/gpu`) and CPU fallback (`render/cpu`); one open document talking to the worker (`session/session.ts`, with its history, thumbnails, channel view, receipt and verify parts beside it), view-less temporary documents (`session/tempDoc.ts`), asset channel, protocol check |
 | 4 | `state/` | Application store, its fields and defaults by slice (`slices/`), its value types (`types.ts`), presets persisted in `localStorage` (`presets/`), dialog memory |
