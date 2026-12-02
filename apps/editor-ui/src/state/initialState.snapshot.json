@@ -1,0 +1,626 @@
+{
+  "gpuAdapter": null,
+  "cpu": false,
+  "gpuError": null,
+  "backend": null,
+  "docs": [],
+  "activeDoc": null,
+  "toolbarExtras": [
+    "historyBrush",
+    "blur",
+    "dodge"
+  ],
+  "tool": "brush",
+  "fg": [
+    0,
+    0,
+    0
+  ],
+  "toolPresetsVersion": 0,
+  "activeToolPreset": null,
+  "toolPresetsCurrentOnly": true,
+  "penSeen": false,
+  "userBrushes": [],
+  "userShapes": [],
+  "shortcuts": {},
+  "prefs": {
+    "paintingCursor": "normal",
+    "crosshairInTip": false,
+    "otherCursor": "standard",
+    "gridSize": "medium",
+    "gridColors": "light",
+    "wheelZoom": false,
+    "historyStates": 50,
+    "historyMemoryMiB": 0,
+    "gpuMemory": 25,
+    "rgbPolicy": "preserve",
+    "askMismatch": true,
+    "pasteboard": "default",
+    "pasteboardCustom": [
+      40,
+      40,
+      40
+    ],
+    "theme": "proDark",
+    "uiFont": "small"
+  },
+  "customShape": "heart",
+  "brushTips": [],
+  "picker": null,
+  "bg": [
+    255,
+    255,
+    255
+  ],
+  "brush": {
+    "size": 30,
+    "hardness": 0.8,
+    "opacity": 1,
+    "flow": 1,
+    "angle": 0,
+    "roundness": 1,
+    "spacing": 0.25,
+    "scattering": false,
+    "scatter": 0,
+    "bothAxes": false,
+    "count": 1,
+    "countJitter": 0,
+    "dynamics": false,
+    "sizeJitter": 0,
+    "minDiameter": 0,
+    "angleJitter": 0,
+    "roundnessJitter": 0,
+    "minRoundness": 0.25,
+    "transfer": false,
+    "flowJitter": 0,
+    "minFlow": 0,
+    "opacityJitter": 0,
+    "minOpacity": 0,
+    "sizeControl": "off",
+    "angleControl": "off",
+    "roundnessControl": "off",
+    "opacityControl": "off",
+    "flowControl": "off",
+    "fadeSteps": {
+      "size": 25,
+      "angle": 25,
+      "roundness": 25,
+      "opacity": 25,
+      "flow": 25
+    },
+    "pressureSize": false,
+    "pressureOpacity": false,
+    "colorDynamics": false,
+    "fgBgJitter": 0,
+    "hueJitter": 0,
+    "saturationJitter": 0,
+    "brightnessJitter": 0,
+    "purity": 0,
+    "colorPerTip": true,
+    "tip": null,
+    "texture": false,
+    "texturePattern": "noise",
+    "textureScale": 1,
+    "textureDepth": 1,
+    "textureInvert": false,
+    "textureBrightness": 0,
+    "textureContrast": 0,
+    "textureMode": "multiply",
+    "textureEachTip": true,
+    "noise": false,
+    "smoothing": 0,
+    "smoothPulled": false,
+    "smoothCatchUp": true,
+    "smoothCatchUpEnd": false,
+    "smoothZoom": true,
+    "paintMode": "normal",
+    "airbrush": false,
+    "flipX": false,
+    "flipY": false,
+    "flipXJitter": false,
+    "flipYJitter": false,
+    "dualBrush": false,
+    "dualTip": null,
+    "dualSize": 25,
+    "dualSpacing": 0.5,
+    "dualScatter": 0,
+    "dualBothAxes": false,
+    "dualCount": 1,
+    "dualMode": "multiply",
+    "pose": false,
+    "poseTiltX": 0,
+    "poseTiltY": 0,
+    "poseOverrideTilt": false,
+    "posePressure": 1,
+    "poseOverridePressure": false,
+    "poseRotation": 0,
+    "poseOverrideRotation": false
+  },
+  "eraser": {
+    "size": 50,
+    "hardness": 0.5,
+    "opacity": 1,
+    "flow": 1,
+    "angle": 0,
+    "roundness": 1,
+    "spacing": 0.25,
+    "scattering": false,
+    "scatter": 0,
+    "bothAxes": false,
+    "count": 1,
+    "countJitter": 0,
+    "dynamics": false,
+    "sizeJitter": 0,
+    "minDiameter": 0,
+    "angleJitter": 0,
+    "roundnessJitter": 0,
+    "minRoundness": 0.25,
+    "transfer": false,
+    "flowJitter": 0,
+    "minFlow": 0,
+    "opacityJitter": 0,
+    "minOpacity": 0,
+    "sizeControl": "off",
+    "angleControl": "off",
+    "roundnessControl": "off",
+    "opacityControl": "off",
+    "flowControl": "off",
+    "fadeSteps": {
+      "size": 25,
+      "angle": 25,
+      "roundness": 25,
+      "opacity": 25,
+      "flow": 25
+    },
+    "pressureSize": false,
+    "pressureOpacity": false,
+    "colorDynamics": false,
+    "fgBgJitter": 0,
+    "hueJitter": 0,
+    "saturationJitter": 0,
+    "brightnessJitter": 0,
+    "purity": 0,
+    "colorPerTip": true,
+    "tip": null,
+    "texture": false,
+    "texturePattern": "noise",
+    "textureScale": 1,
+    "textureDepth": 1,
+    "textureInvert": false,
+    "textureBrightness": 0,
+    "textureContrast": 0,
+    "textureMode": "multiply",
+    "textureEachTip": true,
+    "noise": false,
+    "smoothing": 0,
+    "smoothPulled": false,
+    "smoothCatchUp": true,
+    "smoothCatchUpEnd": false,
+    "smoothZoom": true,
+    "paintMode": "normal",
+    "airbrush": false,
+    "flipX": false,
+    "flipY": false,
+    "flipXJitter": false,
+    "flipYJitter": false,
+    "dualBrush": false,
+    "dualTip": null,
+    "dualSize": 25,
+    "dualSpacing": 0.5,
+    "dualScatter": 0,
+    "dualBothAxes": false,
+    "dualCount": 1,
+    "dualMode": "multiply",
+    "pose": false,
+    "poseTiltX": 0,
+    "poseTiltY": 0,
+    "poseOverrideTilt": false,
+    "posePressure": 1,
+    "poseOverridePressure": false,
+    "poseRotation": 0,
+    "poseOverrideRotation": false
+  },
+  "tone": {
+    "range": "midtones",
+    "exposure": 0.5,
+    "sponge": "desaturate",
+    "spongeFlow": 0.5
+  },
+  "focus": {
+    "blur": 0.5,
+    "sharpen": 0.5,
+    "smudge": 0.5,
+    "finger": false,
+    "protect": true,
+    "sampleAll": false
+  },
+  "bucket": {
+    "tolerance": 32,
+    "contiguous": true,
+    "allLayers": false,
+    "opacity": 1,
+    "mode": "normal",
+    "antialias": true
+  },
+  "bgEraser": {
+    "sampling": "continuous",
+    "limits": "contiguous",
+    "tolerance": 128,
+    "protect": false
+  },
+  "magicEraser": {
+    "tolerance": 32,
+    "contiguous": true,
+    "allLayers": false,
+    "opacity": 1,
+    "antialias": true,
+    "mode": "normal"
+  },
+  "patch": {
+    "mode": "source"
+  },
+  "caMove": "move",
+  "spot": {
+    "type": "content_aware",
+    "sampleAll": false
+  },
+  "remove": {
+    "sampleAll": false,
+    "eachStroke": true
+  },
+  "removeDraft": null,
+  "patternStamp": {
+    "patternId": null,
+    "aligned": true
+  },
+  "magnetic": {
+    "width": 10,
+    "contrast": 10,
+    "frequency": 57
+  },
+  "colorReplace": {
+    "mode": "color",
+    "sampling": "continuous",
+    "limits": "contiguous",
+    "tolerance": 30
+  },
+  "redEye": {
+    "pupil": 50,
+    "darken": 50
+  },
+  "shapeRadius": 0,
+  "triangleRadius": 0,
+  "shapeSides": 5,
+  "shapeStar": 0,
+  "lineWeight": 4,
+  "shapeFill": "foreground",
+  "shapeStroke": null,
+  "gradient": {
+    "kind": "linear",
+    "def": {
+      "name": "Foreground to Background",
+      "colors": [
+        {
+          "at": 0,
+          "mid": 0.5,
+          "color": "fg"
+        },
+        {
+          "at": 1,
+          "mid": 0.5,
+          "color": "bg"
+        }
+      ],
+      "opacities": [
+        {
+          "at": 0,
+          "mid": 0.5,
+          "opacity": 1
+        },
+        {
+          "at": 1,
+          "mid": 0.5,
+          "opacity": 1
+        }
+      ]
+    },
+    "opacity": 1,
+    "reverse": false,
+    "mode": "normal",
+    "dither": true,
+    "interpolation": "perceptual"
+  },
+  "gradientPresets": [],
+  "select": {
+    "mode": "replace",
+    "feather": 0,
+    "antialias": true,
+    "style": "normal",
+    "styleW": 1,
+    "styleH": 1
+  },
+  "wand": {
+    "tolerance": 32,
+    "contiguous": true,
+    "allLayers": false,
+    "enhanceEdge": false
+  },
+  "objectSel": {
+    "mode": "rect",
+    "hardEdge": false,
+    "objectSubtract": true
+  },
+  "draft": null,
+  "layerOffset": null,
+  "activePath": null,
+  "penSubpath": null,
+  "curvature": null,
+  "modifyKind": "expand",
+  "colorSamples": [],
+  "adjustPick": null,
+  "penDrag": null,
+  "pathPreview": null,
+  "pathAnchor": null,
+  "flyout": null,
+  "groupTool": {},
+  "cloneSource": null,
+  "cloneOffset": null,
+  "cloneXf": {
+    "scaleX": 100,
+    "scaleY": 100,
+    "angle": 0,
+    "link": true
+  },
+  "layerFilter": {
+    "mode": "kind",
+    "kinds": [],
+    "name": "",
+    "on": true
+  },
+  "layerFilterFocus": false,
+  "textStylesVersion": 0,
+  "activeTextStyle": {},
+  "cloneOverlay": {
+    "show": true,
+    "opacity": 100,
+    "clipped": true,
+    "autoHide": true,
+    "invert": false
+  },
+  "cloneSlot": 0,
+  "cloneSlots": [
+    null,
+    null,
+    null,
+    null,
+    null
+  ],
+  "cloneAligned": true,
+  "dialog": null,
+  "stylePage": "blending",
+  "menu": null,
+  "status": "Starting…",
+  "notice": null,
+  "hud": false,
+  "rulers": true,
+  "showGuides": true,
+  "showNotes": true,
+  "measurements": [],
+  "purgeKind": "all",
+  "measureScale": {
+    "pixels": 1,
+    "length": 1,
+    "units": "pixels"
+  },
+  "showCount": true,
+  "noteSelected": null,
+  "countGroup": 0,
+  "noteAuthor": "",
+  "channelOptionsFor": null,
+  "quickMaskOptions": {
+    "color": [
+      255,
+      0,
+      0
+    ],
+    "opacity": 0.5,
+    "selected_areas": false
+  },
+  "extras": true,
+  "showLayerEdges": false,
+  "showSelectionEdges": true,
+  "showTargetPath": true,
+  "snap": true,
+  "patterns": [
+    {
+      "id": "checker",
+      "name": "Checkerboard",
+      "w": 16,
+      "h": 16,
+      "rgba": {
+        "$typed": "Uint8Array",
+        "length": 1024,
+        "sha256": "8823e3fee9ad4687ba061f3c93315ccdfd3990aae47e3d6fb23ec2e6269003a4"
+      }
+    },
+    {
+      "id": "diagonal",
+      "name": "Diagonal Lines",
+      "w": 12,
+      "h": 12,
+      "rgba": {
+        "$typed": "Uint8Array",
+        "length": 576,
+        "sha256": "2ac7c3c1d39c3c502736f29dbd8b2a50dcbea2248cbcf63c91b98105db8d2635"
+      }
+    },
+    {
+      "id": "dots",
+      "name": "Dots",
+      "w": 12,
+      "h": 12,
+      "rgba": {
+        "$typed": "Uint8Array",
+        "length": 576,
+        "sha256": "669a45d0743c42c4dc687fcbd7c11b53e1f54dc894587c39925bfe276b66f0bd"
+      }
+    },
+    {
+      "id": "bricks",
+      "name": "Bricks",
+      "w": 32,
+      "h": 16,
+      "rgba": {
+        "$typed": "Uint8Array",
+        "length": 2048,
+        "sha256": "22ef3ac7fc6b539aaff320cd5e4e3a18421034b39e0980f991246c969d9ceebd"
+      }
+    },
+    {
+      "id": "noise",
+      "name": "Noise",
+      "w": 64,
+      "h": 64,
+      "rgba": {
+        "$typed": "Uint8Array",
+        "length": 16384,
+        "sha256": "6a5f3b64674ace4b9ac1beea7947ff33946473c11d8d993e27c5012c50deafdf"
+      }
+    },
+    {
+      "id": "weave",
+      "name": "Canvas Weave",
+      "w": 32,
+      "h": 32,
+      "rgba": {
+        "$typed": "Uint8Array",
+        "length": 4096,
+        "sha256": "39dd4b475d2b70afb18ba4763e00f983cbf6ddcede5de81b1113f47f55c00efd"
+      }
+    }
+  ],
+  "showGrid": false,
+  "proofSetup": "cmyk",
+  "proofColors": false,
+  "cmykProof": {
+    "profile": null,
+    "name": "Working CMYK",
+    "intent": "relative",
+    "bpc": true,
+    "simulate": "none",
+    "custom": false
+  },
+  "gamutWarning": false,
+  "proofProfiles": [],
+  "workingCmyk": null,
+  "pixelGrid": true,
+  "snapTo": {
+    "guides": true,
+    "grid": true,
+    "layers": true,
+    "bounds": true
+  },
+  "screenMode": "standard",
+  "panelsHidden": false,
+  "workspace": "Essentials",
+  "gridSpacing": 100,
+  "gridSubdivisions": 4,
+  "lockGuides": false,
+  "guideDrag": null,
+  "guideSelected": null,
+  "guidePreview": null,
+  "pointerHud": null,
+  "ruler": null,
+  "samplers": [],
+  "transform": null,
+  "warp": null,
+  "filterEdit": null,
+  "activeComp": null,
+  "tiltShift": null,
+  "iris": null,
+  "fieldBlur": null,
+  "caFill": null,
+  "selectMask": null,
+  "perspWarp": null,
+  "puppet": null,
+  "lastFilter": null,
+  "crop": null,
+  "perspCrop": null,
+  "artboardDraft": null,
+  "artboardOptions": {
+    "background": "white",
+    "color": [
+      255,
+      255,
+      255
+    ]
+  },
+  "perspSize": null,
+  "cropDelete": true,
+  "eyedropper": {
+    "size": 1,
+    "source": "all"
+  },
+  "moveOptions": {
+    "auto": false,
+    "target": "layer"
+  },
+  "zoomOut": false,
+  "eraserMode": "brush",
+  "symmetry": {
+    "mode": "off",
+    "segments": 6,
+    "cx": 0.5,
+    "cy": 0.5,
+    "angle": 0
+  },
+  "pencilAutoErase": false,
+  "mixer": {
+    "wet": 0.1,
+    "load": 0.5,
+    "mix": 0.5,
+    "flow": 1,
+    "loadEach": true,
+    "sampleAll": false
+  },
+  "eraseToHistory": false,
+  "cropRatio": "free",
+  "canvasMenu": null,
+  "compat": null,
+  "profileMismatch": null,
+  "selectionView": 0,
+  "journals": [],
+  "typeSettings": {
+    "family": "Helvetica",
+    "style": "Regular",
+    "size": 72,
+    "align": "left"
+  },
+  "textEdit": null,
+  "panels": {
+    "color": true,
+    "properties": true,
+    "layers": true,
+    "history": false,
+    "navigator": false,
+    "info": false,
+    "histogram": false,
+    "type": false,
+    "brush": false,
+    "comps": false,
+    "notes": false,
+    "measure": false,
+    "toolPresets": false,
+    "cloneSource": false,
+    "gradients": false,
+    "patterns": false,
+    "shapes": false,
+    "glyphs": false,
+    "textStyles": false
+  },
+  "tabs": {},
+  "macros": [],
+  "macroSelection": null,
+  "macroRecording": null,
+  "macroPlaying": null
+}
