@@ -1,6 +1,7 @@
 import { createToolPreset } from '../../actions/index.ts'
 import { resetToolSettings, toolSettingKeys, type ToolId, type ToolKey } from '../../state/store.ts'
 import type { ToolDescriptor } from './descriptor.ts'
+import { RETOUCH_TOOLS } from './retouch.ts'
 import { MOVE_TOOLS } from './move.ts'
 import { PAINT_TOOLS } from './paint.ts'
 import { SELECT_TOOLS } from './select.ts'
@@ -9,6 +10,7 @@ export const TOOL_DESCRIPTORS: Partial<Record<ToolId, ToolDescriptor>> = {
   ...MOVE_TOOLS,
   ...SELECT_TOOLS,
   ...PAINT_TOOLS,
+  ...RETOUCH_TOOLS,
 }
 
 const LEGACY_PRESET_COLOR = new Set<ToolId>(['brush', 'pencil', 'colorReplace', 'bucket', 'gradient', 'rectangle', 'roundedRect', 'ellipseShape', 'triangleShape', 'polygonShape', 'lineShape', 'customShape', 'type', 'verticalType'])

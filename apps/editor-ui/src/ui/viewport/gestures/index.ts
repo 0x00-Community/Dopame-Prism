@@ -1,21 +1,19 @@
 import * as actions from '../../../actions/index.ts'
-import { selectGuide } from '../../../actions/index.ts'
 import { isTypeMaskTool, isTypeTool, isVerticalTypeTool, store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
 import { crop, perspectiveCrop } from './crop.ts'
 import { bucket, gradient, magicEraser } from './fill.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
-import { isBrushTool, paintGuard, stroke } from './paint.ts'
+import { isBrushTool } from './paint.ts'
 import { curvaturePen, editAnchor, pathSelect, pen } from './paths.ts'
 import { adjustPick, colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
-import { freeformPen, patchTool } from './select.ts'
+import { freeformPen } from './select.ts'
 import { drawCustomShape, drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
 import { countGesture, noteGesture } from './annotations.ts'
 import { perspectiveWarpGesture } from './perspectiveWarp.ts'
 import { sampleBrushGesture } from './contentAwareFill.ts'
-import { removeGesture } from './remove.ts'
 import { selectMaskStroke } from './selectMask.ts'
 import { TOOL_DESCRIPTORS } from '../../tools/index.ts'
 
@@ -62,22 +60,11 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'curvaturePen') return curvaturePen(ctx)
   if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'triangleShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
   if (active === 'customShape') return drawCustomShape(ctx)
-  if (active === 'patch') return patchTool(ctx)
-  if (active === 'contentAwareMove') return patchTool(ctx, actions.contentAwareMove)
-  if (active === 'redEye') return actions.fixRedEye(start.x, start.y), null
-  if (active === 'remove') return removeGesture(ctx)
   if (isTypeTool(active)) return typeTool(ctx, isTypeMaskTool(active), isVerticalTypeTool(active))
   if (active === 'crop') return crop(ctx)
   if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
   if (active === 'bucket') return bucket(ctx)
   if (active === 'magicEraser') return magicEraser(ctx)
   if (active === 'gradient') return gradient(ctx)
-  if (store.state.guideSelected) selectGuide(d, null)
-  const layerId = d.activeLayerId
-  const toning = active === 'dodge' || active === 'burn' || active === 'sponge' || active === 'blur' || active === 'sharpen' || active === 'smudge' || active === 'mixer'
-  if (!paintGuard(ctx, toning)) return null
-  if (isBrushTool(active) || toning) {
-    return stroke(ctx, active, layerId, toning)
-  }
   return null
 }
