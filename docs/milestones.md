@@ -6,6 +6,29 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 406：选项栏按工具分组件、视口端口、命令层的第一批单元测试（R7）**（2026-12-02；[page.md](page.md) §25，§11.4 的溢出说明）。按 TypeScript 审计（`docs/audit/2026-12-02_ts-audit.md`）第 7 节第 18、21、22 步处理选项栏、`actions.viewport` 全局量和命令层的测试。这一批不改行为：搬移和等价改写，加上只加测试的提交。
+
+| 步 | 做了什么 | 结果 |
+|---|---|---|
+| 18 | `optionsBar.tsx` 的 50 个工具分支拆成 `ui/options/tools/` 下 14 个文件的组件，按 `TOOL_OPTIONS` 查表 | `optionsBar.tsx` 从 983 行降到 46 行，离开 `LONG_FILES`；每个组件只订阅自己的切片 |
+| 21 | `platform/viewport.ts` 的 `ViewportPort`、`setViewport`、`viewportPort` 替代 `actions/core/internal.ts` 的可变对象 | 41 个文件改为从 `platform/` 引入 `viewport`，调用点不变 |
+| 21 | 内容识别填充的三个模块级变量和移除工具正在画的一笔收进 `ModalEdit` 实例 `caFillEdit`、`removeEdit` | `modal.ts` 直接登记这两个实例 |
+| 21 | 动作步骤用到的十二个图层、调整与选区命令接受可选的文档参数 | `playSteps` 显式传入当前文档 |
+| 22 | `guardLayer`、模糊画廊工厂、`caFillEdit`、`removeEdit`、视口端口、文档参数、切换文档结束模态的单元测试 | 单元测试从 348 个增加到 370 个 |
+
+| 验证 | 环境 | 结果 |
+|---|---|---|
+| `bun run check` | 每个提交前；变基到 `main` 后再过一次 | 10 步通过 |
+| 选项栏逐工具对比 | `acdev-o22`，新的应用数据，`dopame-prism-r7` 副本；工具栏点击、⌥ 点击和 More tools 走遍 65 个工具（66 个状态） | 改前改后选项栏文字、顶层控件与溢出标记、» 的标签全部相同；菜单栏和选项栏两行的截图逐像素相同；三个溢出工具的 » 弹出层文字与显示个数相同，Color Replacement 的弹出层有 27 个分散的像素各差一级灰度，变基后重跑结果相同，是弹出层抗锯齿的舍入，不是布局差异 |
+| `e2e/a11y.ts` | 同上 | 选项栏拆分后、视口端口后、变基后各通过一次 |
+| `e2e/runtime-smoke.ts` | 同上 | 视口端口后、文档参数与 `caFillEdit` 后、变基后各 10 步通过 |
+| 批处理一个动作 | Default Actions ▸ Sepia Toning，源为四个打开的文档 | 第一个文档重画出棕褐色图层副本，在智能对象上按原样停下（“Desaturate is not currently available”），两次结果文字相同 |
+| 内容识别填充 | 选框、Edit ▸ Content-Aware Fill、预览、涂取样区、Esc、再开、Enter | 选项栏、绿色取样叠加层、Custom 取样、取消和提交都正常 |
+| 移除工具 | 新文档上画一笔，再用移除工具擦掉一段；关掉每笔后移除再画、Esc、再画、Enter | 每笔后移除立即生效；草稿以品红显示并出现 ✗ / ✓ 与提示，Esc 丢掉，Enter 移除 |
+| 选区命令 | 新文档上 ⌘A、⇧⌘I、⌘A、⌘D | 选区 1920 × 1080 px，反选后为空，取消选择后为空 |
+
+未完成：审计 §2.7 列出的其他模块级变量（`paths.ts` 的 `live` 与 `curvatureChain`、`filters.ts` 的预览链、`selection.ts` 的 `refineChain`、`history.ts` 的 `toggled`、蒙版与图层的预览 id 等）还在原处；滤镜、图像大小、填充、变换等动作步骤的命令还没有文档参数，批处理仍要把文档切到前台；`applyFilter` 读对话框状态，没有加参数。
+
 **里程碑 405：原生源码按功能分子目录，色彩管理成为 `editor_color`（N9）**（2026-12-02；[native.md](native.md) §1 的引言、§1.1 的层表与依赖图、§1.2 新增的目录表与文件表里的路径）。按原生审计（`docs/audit/2026-12-02_native-audit.md`）重构计划第 18 步处理 §4 的 S1–S5。`src/operators/` 原来平铺 71 个文件，`document/` 把模型、参数解析、PSD 映射与 `Kernel` 混在一层，色彩管理分在 `base/`、`operators/` 两处，三个私有头不叫 `*_internal.hpp`。这一批全部是搬移：`git mv`、包含路径与 CMake 源列表，一个子目录一个提交，每个提交前 `bun run check` 10 步通过，没有改一行代码。
 
 `include/editor/` 与 `src/` 用同一组子目录，测试在 `tests/` 下按同样的子目录放；经服务端测整个功能的测试留在 `tests/document/` 与 `tests/service/`。

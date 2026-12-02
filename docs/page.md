@@ -232,7 +232,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | 写文件的流 | `platform/fileAccess.ts` `writeFile` | 成功时 `close()`，任何错误先 `abort()` 再抛出；资产写盘走 `session/assets.ts` `saveAsset` / `writeAsset` |
 | 解码出来的 `ImageBitmap` | 用它的代码 | Save for Web：被新结果替换或对话框关闭时 `close()`（effect 清理），过时请求的结果到达即 `close()`；替换内容：`finally` 里 `close()` |
 | 已关闭文档在 store 里的状态 | `actions/document/documents.ts` `closeDocument` | 关闭会话，删掉它的参考线；若它是当前文档，再清掉 `transform`、`crop`、`textEdit`、`draft`、`activePath`、`penSubpath`、`pathAnchor` |
-| 渲染循环 | `ui/viewport/renderLoop.ts` 的 `useRenderLoop`（`ui/viewport/viewport.tsx` 调用） | 同一时间最多一个 `requestAnimationFrame` 和一个 100 ms 的蚂蚁线定时器；卸载时取消两者、移除 resize 监听和 500 ms 的尺寸轮询，并在 `actions.viewport.invalidate` 仍指向自己时把它重置为空函数 |
+| 渲染循环 | `ui/viewport/renderLoop.ts` 的 `useRenderLoop`（`ui/viewport/viewport.tsx` 调用） | 同一时间最多一个 `requestAnimationFrame` 和一个 100 ms 的蚂蚁线定时器；卸载时取消两者、移除 resize 监听和 500 ms 的尺寸轮询，并在当前视口端口仍是自己的时，换上一个保留最后尺寸、`invalidate` 为空的端口（§25.2） |
 | 画布上的指针手势 | `Viewport` 的指针 effect | `pointermove` / `pointerup` / `pointercancel` 挂在 `window` 上，`pointercancel` 与 `pointerup` 同样结束手势；卸载时全部移除 |
 | 面板里的拖动（滑块、曲线、色板、图层拖放、标尺拖参考线） | `ui/widgets/drag.ts` `dragSession` | 在 `window` 上监听 `pointermove` / `pointerup` / `pointercancel`，抬起或取消时结束；返回的函数供组件卸载时调用 |
 | 分片计算（移除工具叠加层的洞图重建） | `ui/overlays/removeStrokes.tsx` 的 `job` ref，经 `platform/slices.ts` `runSliced` | 同一时间最多一个；笔画结束或不在画时步长变了（丢掉旧重建）、选区变了、草稿清空、组件卸载时 `cancel()`（取消排着的帧回调并结束生成器） |
@@ -357,13 +357,13 @@ Photoshop 的 Interface ▸ Color Theme 四档（photocraft 研究 01 §P2-2）�
 
 ### 11.4 选项栏溢出（M376 起是 » 菜单）
 
-选项栏是一行，不滚动（`overflow-x: hidden`）。外层 `OverflowStrip`（`ui/options/overflow.tsx`）在 `OptionsBody` 每次渲染后（`onLayout`）、下一帧和 `ResizeObserver` 回调时量一次：`scrollWidth > clientWidth` 时，第一个右边缘伸进行末 » 按钮（24 px）下面的顶层控件及其后的所有控件（`overflowCut`，`ui/options/overflowCut.ts`）加上 `data-overflow`，在栏里 `visibility: hidden`（不改布局，量出来的位置不变；看不见的控件也不在 Tab 顺序里）。» 的 `aria-label` 写出藏了几个。
+选项栏是一行，不滚动（`overflow-x: hidden`）。外层 `OverflowStrip`（`ui/options/overflow.tsx`）在 `OptionsBody` 或当前工具的选项组件（§25.1）每次渲染后（`onLayout`）、下一帧和 `ResizeObserver` 回调时量一次：`scrollWidth > clientWidth` 时，第一个右边缘伸进行末 » 按钮（24 px）下面的顶层控件及其后的所有控件（`overflowCut`，`ui/options/overflowCut.ts`）加上 `data-overflow`，在栏里 `visibility: hidden`（不改布局，量出来的位置不变；看不见的控件也不在 Tab 顺序里）。» 的 `aria-label` 写出藏了几个。
 
 点 »（或 Tab 到它按 Enter / 空格）弹出一个 `Popover`，里面是**同一个 `OptionsBody` 的第二份渲染**：两份都读同一个 store，在弹出层里改值，栏里同时变；弹出层的 `onLayout` 把栏里看得见的那些顶层控件标成 `data-overflow-shown`（`display: none`），剩下的就是被藏起来的那几个，按行折返（最宽 560 px，分隔线和 `.grow` 不显示）。键盘打开时焦点进第一个控件；Esc 或点外面关闭，焦点在弹出层里时回到 »。弹出层里再开下拉列表、画笔选取器等照常叠在上面（`Popover` 的关闭栈）。换工具、改窗口宽度时重新量，放得下时 » 和弹出层一起消失。
 
 为什么不再滚动：M372 的 « » 是滚动提示，滚到哪里、哪些看得见随时在变；和 “尾部的控件收进 »” 放在一起，被收进去的控件又会被滚进来，两套模型互相打架。PS 的选项栏不滚动（放不下就截掉），研究 01 §P2-7 要的是标签页和工具栏的同一条规则（尾部放不下的收进行末 »），所以去掉了 «、竖向滚轮横滚和 “Tab 到看不见的控件时滚进来”。
 
-已知限制：标记是直接写在 React 管理的顶层元素上的属性，React 不会清掉它，但子组件如果整个换掉了自己的顶层元素，要等 `OptionsBody` 下一次渲染才重新标。运行时对 `display: none` 子树里的元素 `getBoundingClientRect` 返回的不是 0（实测是一个看似可见的位置），所以找焦点只看顶层元素上的标记。
+已知限制：标记是直接写在 React 管理的顶层元素上的属性，React 不会清掉它，但工具选项组件里的子组件如果整个换掉了自己的顶层元素，要等那个工具选项组件或 `OptionsBody` 下一次渲染才重新标。运行时对 `display: none` 子树里的元素 `getBoundingClientRect` 返回的不是 0（实测是一个看似可见的位置），所以找焦点只看顶层元素上的标记。
 
 ### 11.5 键盘可达
 
@@ -646,3 +646,88 @@ M401 做完了审计第 7 节的第 14、16 步。菜单表按顶层菜单拆成
 以前写在面板文件里的四个对话框也移进了 `ui/dialogs/`。New Action 在 `ui/dialogs/automate/newAction.tsx`，New Brush 和 Define Brush 在 `ui/dialogs/edit/brushPresets.tsx`，New Tool Preset 在 `ui/dialogs/edit/toolPreset.tsx`。因此 `ui/dialogs/registry.tsx` 不再引入 `ui/panels/` 和 `ui/app/`。
 
 GPU 显示引擎在 M404 拆开了：`render/gpu/engine.ts` 的 `DocGpu` 仍是唯一的入口，笔迹、前缀缓存、颜色与校样、自检、计时各搬进 `render/gpu/` 里的一个文件。各文件放什么、怎样和 `DocGpu` 交互，见 [gpu.md](gpu.md) §1.1。
+
+## 25. 选项栏的工具组件、视口端口与命令的单元测试（M406）
+
+M406 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 18、21、22 步整理了选项栏、命令层的视口全局量和命令层的测试。这些提交都不改行为。
+
+### 25.1 选项栏按工具分组件（`ui/options/tools/`）
+
+`ui/options/optionsBar.tsx` 以前是一个约 980 行的组件，50 个工具分支共用一个函数，订阅约 40 个状态切片，任何工具设置一变整条栏都重渲染。现在 `OptionsBody` 只订阅当前工具、当前模态编辑和 Select and Mask，自己画工具预设按钮，再按工具在 `TOOL_OPTIONS`（`ui/options/tools/index.tsx`）里取选项组件。这张表带 `satisfies Record<ToolId, …>`，漏登记一个工具时 `tsc` 报错。
+
+| 文件 | 工具 |
+|---|---|
+| `ui/options/tools/brush.tsx` | 画笔、铅笔、颜色替换、修复、污点修复、仿制与图案图章、历史记录画笔、橡皮擦 |
+| `ui/options/tools/focus.tsx` | 模糊、锐化、涂抹（`FocusOptions`）；减淡、加深、海绵（`ToneOptions`） |
+| `ui/options/tools/eraser.tsx` | 背景橡皮擦、魔术橡皮擦 |
+| `ui/options/tools/retouch.tsx` | 移除、修补、内容感知移动、红眼 |
+| `ui/options/tools/fill.tsx` | 油漆桶、渐变 |
+| `ui/options/tools/select.tsx` | 选框与套索、对象选择、快速选择、魔棒 |
+| `ui/options/tools/crop.tsx` | 裁剪、透视裁剪 |
+| `ui/options/tools/path.tsx` | 钢笔类与路径选择类工具 |
+| `ui/options/tools/type.tsx` | 四个文字工具 |
+| `ui/options/tools/shape.tsx` | 六个形状工具、自定形状 |
+| `ui/options/tools/annotate.tsx` | 注释、计数、颜色取样器、吸管 |
+| `ui/options/tools/move.tsx` | 移动 |
+| `ui/options/tools/view.tsx` | 抓手、旋转视图、缩放 |
+| `ui/options/tools/common.tsx` | 共用的 Size、Hardness、Select and Mask 按钮、100% / Fit / Fill 三个按钮和组件参数类型 |
+
+画板、标尺和混合器画笔沿用原来的 `artboardOptions.tsx`、`rulerOptions.tsx`、`mixerOptions.tsx`，在表里由一个只负责量宽度的外壳包起来。
+
+每个工具组件只订阅自己的切片，并且自己在每次渲染后调用 `onLayout`。这是 §11.4 溢出（»）规则的前提：标记只在量过之后才对，以前是 `OptionsBody` 因为订阅了所有切片而每次都重量，现在由真正改了内容的那个组件触发。文字工具的组件仍订阅当前文档，因为 `TypeOptions` 在选择器里读 `store.doc` 上的文字图层，以前靠父组件随文档重渲染才刷新。
+
+切换工具时，同一个组件服务的工具之间（例如画笔和铅笔）保留组件实例，这和以前同一位置上的同一段 JSX 一样。
+
+### 25.2 视口端口（`platform/viewport.ts`）
+
+命令要知道视口的宽、高、设备像素比，并在改了显示内容后请求重画。以前这是 `actions/core/internal.ts` 里的一个可变对象 `viewport`，由 `ui/viewport/renderLoop.ts` 直接改字段，测试里无法替换。现在 `platform/viewport.ts` 定义接口和注入函数，和 `session/displayFactory.ts` 是同一个模式：
+
+| 导出 | 作用 |
+|---|---|
+| `ViewportPort` | `width`、`height`、`dpr`、`invalidate()` |
+| `setViewport(port)` | 换上一个端口；渲染循环在挂载时注入自己的端口，测试注入假的 |
+| `viewportPort()` | 取当前端口，渲染循环卸载时用它判断端口是不是自己的 |
+| `viewport` | 转发到当前端口的对象，命令和界面照旧写 `viewport.invalidate()`、`viewport.dpr` |
+
+渲染循环挂载时从上一个端口继承尺寸，量到新尺寸写进自己的端口；卸载时换上一个保留最后尺寸、`invalidate` 为空的端口。这与以前的行为相同：卸载后尺寸还在，重画请求被丢掉。`viewport.invalidate` 被取出来稍后再调用时，现在总是转到当前端口。
+
+### 25.3 模态编辑实例里的状态
+
+审计 §2.7 列出 `actions/` 里不属于任何文档的模块级变量。其中两组只在一个模态编辑开着时有意义，现在是实现 `ModalEdit` 的类的私有字段，`actions/core/modal.ts` 直接登记这两个实例：
+
+| 实例 | 文件 | 收进来的状态 |
+|---|---|---|
+| `caFillEdit`（`ContentAwareFillEdit`） | `actions/filters/contentAwareFill.ts` | 自定义取样蒙版、取样叠加层的改动范围、是否显示过预览 |
+| `removeEdit`（`RemoveEdit`） | `actions/paint/remove.ts` | 正在画的那一笔 |
+
+原来导出的函数（`beginContentAwareFill`、`paintSample`、`beginRemoveStroke`、`commitRemove` 等）转发给实例，方法体就是原来的函数体，所以菜单、选项栏、手势和叠加层的调用都没有改。`commit` 和 `cancel` 写成箭头函数字段，取出来单独调用也绑定在实例上。
+
+其余模块级变量还在原处。剪贴板、`Transform Again` 的上一次变换、未命名文档的计数本来就是应用级的；`toggleLastState` 的 `toggled` 记的是最后一次切换的文档和位置，改成按文档记会改变在两个文档之间来回切换时的结果，所以没有动。
+
+### 25.4 命令的文档参数
+
+批处理和动作播放（`playSteps`）现在把当前文档显式传给命令。参数是可选的，默认值仍是 `store.doc`，所以菜单和快捷键的调用不变；这一步只改了动作步骤用到的这些命令：
+
+| 命令 | 文件 |
+|---|---|
+| `newLayer`、`duplicateLayer`、`mergeVisible`、`stampVisible`、`flattenImage` | `actions/layers/layers.ts` |
+| `applyAdjust`、`autoAdjust` | `actions/image/adjust.ts` |
+| `selectionOp`、`selectAll`、`deselect`、`invertSelection`、`featherSelection` | `actions/select/selection.ts` |
+
+`playSteps` 传的就是它每一步开头取到的 `store.doc`，所以播放结果不变。批处理仍然先把文档切到前台（§23.2）：滤镜、图像大小、填充、变换等步骤的命令还读 `store.doc`，要等它们也接受文档参数后才能去掉这一步。菜单项的 `run` 都以无参数调用（`item.run?.()`），加在末尾的可选参数不会收到事件对象。
+
+### 25.5 `actions/` 的单元测试
+
+命令的单元测试用假的 `DocumentSession` 和假的 `ViewportPort`。假会话是一个只带被测命令读到的字段和方法的对象（`activeLayer`、`layers`、`snapshot`、`selection`、`dropPreview` 等），按 `DocumentSession` 类型强转后放进 `store.state.docs`；假端口用 `setViewport` 注入，数 `invalidate` 的调用次数，测试结束时换回原来的端口。
+
+| 测试文件 | 测什么 |
+|---|---|
+| `platform/viewport.test.ts` | 端口注入、转发、取出的 `invalidate` 跟随当前端口 |
+| `actions/core/guard.test.ts` | `guardLayer` 的拒绝顺序和提示：组、调整图层、隐藏、文字 / 形状 / 智能对象 / 填充、蒙版、通道与快速蒙版、锁定 |
+| `actions/filters/blurGallery.test.ts` | 模糊画廊工厂：默认草稿、重画一次、250 ms 防抖、取消会停掉等待中的预览、文字图层的拒绝 |
+| `actions/filters/contentAwareFill.test.ts` | `caFillEdit` 作为 `ModalEdit`：没有选区时拒绝、`activeModal` 取到同一个实例、自动与矩形取样范围、自定义蒙版与改动范围、只在预览过之后取消时丢掉预览 |
+| `actions/paint/remove.test.ts` | `removeEdit`：正在画的一笔不算模态编辑、画完的草稿算、每笔重画一次、少于两个点的笔画被丢掉、每笔后移除提交一次 `stroke.remove`、正在画时不提交、文字图层的拒绝 |
+| `actions/automate/documentParam.test.ts` | 带文档参数的命令作用在给定的文档上而不是前台文档；不带参数时仍作用在前台文档 |
+| `actions/core/activeDocument.test.ts`（补充） | 注册 `endAllModals` 后切换文档会取消内容识别填充和模糊画廊草稿、清掉裁剪框 |
+
+`actions/core/modal.test.ts` 和 `actions/core/pixelDialogs.test.ts` 在 M397 已有，没有重复。

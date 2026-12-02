@@ -22,12 +22,12 @@ A file may import from its own directory tree and from any lower layer, never up
 | Rank | Directory | What lives there |
 |---|---|---|
 | 0 | `model/` | Pure data and maths: wire types (`wire/`, re-exported by `types.ts`), wire op table (`ops.ts`), colour, gradients, paths, layer tree, display contract (`display.ts`), Filter Gallery table (`filterGallery.ts`), geometry (`geometry/`: affine, projective, warp, puppet, perspective warp) |
-| 1 | `platform/`, `formats/` | Runtime services (`rpc`, `perf`, `dispose`, `prefs`, golden diff); file encoders that need no document (`pdf`) |
+| 1 | `platform/`, `formats/` | Runtime services (`rpc`, `perf`, `dispose`, `prefs`, golden diff, the `ViewportPort` that the viewport injects in `viewport.ts`); file encoders that need no document (`pdf`) |
 | 2 | `paint/` | Page-side stroke maths: dabs, symmetry, dual brush, colour dynamics, brush texture, text rasterising, vector coverage |
 | 3 | `render/`, `session/` | GPU display engine (`render/gpu`) and CPU fallback (`render/cpu`); one open document talking to the worker (`session/session.ts`, with its history, thumbnails, channel view, receipt and verify parts beside it), view-less temporary documents (`session/tempDoc.ts`), asset channel, protocol check |
 | 4 | `state/` | Application store, its fields and defaults by slice (`slices/`), its value types (`types.ts`), presets persisted in `localStorage` (`presets/`), dialog memory |
 | 5 | `actions/` | Every user command (menus, shortcuts, panels and macros call the same functions), in folders by function: `core/` (shared internals, guards, modal registry, active document, view), `document/`, `export/`, `layers/`, `select/`, `paint/`, `image/`, `filters/`, `transform/`, `automate/`; `actions/index.ts` is the public barrel |
-| 6 | `ui/` | React: `app/` (shell, menus with one file per top-level menu in `app/menus/`, tool table, shortcuts), `viewport/`, `overlays/`, `panels/`, `dialogs/` (in folders by menu), `options/` (options bar), `widgets/` (shared controls), `hooks/` |
+| 6 | `ui/` | React: `app/` (shell, menus with one file per top-level menu in `app/menus/`, tool table, shortcuts), `viewport/`, `overlays/`, `panels/`, `dialogs/` (in folders by menu), `options/` (options bar; one component per tool or tool group in `options/tools/`), `widgets/` (shared controls), `hooks/` |
 | 7 | `main.tsx` | Entry |
 
 ## Conventions
