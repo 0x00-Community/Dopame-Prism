@@ -3,6 +3,7 @@ import { op, type RemoveStroke } from '../../model/ops.ts'
 import { guardLayer } from '../core/guard.ts'
 import { guarded } from '../core/internal.ts'
 import { viewport } from '../../platform/viewport.ts'
+import { patchDocUi } from '../../state/docUi.ts'
 import type { ModalEdit } from '../core/modal.ts'
 
 function draftOf(): readonly RemoveStroke[] {
@@ -12,6 +13,11 @@ function draftOf(): readonly RemoveStroke[] {
 function bump(strokes: readonly RemoveStroke[], isLive: boolean): void {
   store.set((s) => ({ removeDraft: { strokes, live: isLive, version: (s.removeDraft?.version ?? 0) + 1 } }))
   viewport.invalidate()
+}
+
+function leftAfter(draft: AppState['removeDraft'], done: readonly RemoveStroke[]): AppState['removeDraft'] {
+  const rest = (draft?.strokes ?? []).filter((s) => !done.includes(s))
+  return rest.length && draft ? { ...draft, strokes: rest, version: draft.version + 1 } : null
 }
 
 class RemoveEdit implements ModalEdit {
@@ -62,8 +68,7 @@ class RemoveEdit implements ModalEdit {
     const args = { strokes, seed: Math.floor(Math.random() * 0x7fffffff), ...(store.state.remove.sampleAll ? { sample_all: true } : {}) }
     store.set({ status: 'Removing…' })
     void guarded(() => doc.commit('Remove Tool', [op('stroke.remove', doc.activeLayerId, args)])).then(() => {
-      const rest = draftOf().filter((s) => !strokes.includes(s))
-      store.set((s) => ({ removeDraft: rest.length && s.removeDraft ? { ...s.removeDraft, strokes: rest, version: s.removeDraft.version + 1 } : null, status: '' }))
+      store.set((s) => ({ ...patchDocUi(s, doc.id, (ui) => ({ removeDraft: leftAfter(ui.removeDraft, strokes) })), status: '' }))
       viewport.invalidate()
     })
   }

@@ -74,8 +74,7 @@ export function discardDocument(id: string): void {
   if (!doc) return
   const docs = store.state.docs.filter((d) => d.id !== id)
   const active = store.state.activeDoc === id
-  const owned = active ? { transform: null, crop: null, textEdit: null, draft: null, activePath: null, penSubpath: null, pathAnchor: null } : {}
-  setActiveDocument(active ? (docs[docs.length - 1]?.id ?? null) : store.state.activeDoc, () => ({ docs, ...owned }))
+  setActiveDocument(active ? (docs[docs.length - 1]?.id ?? null) : store.state.activeDoc, () => ({ docs }), { modals: 'close' })
   doc.close()
 }
 

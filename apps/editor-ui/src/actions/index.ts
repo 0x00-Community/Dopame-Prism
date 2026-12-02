@@ -14,8 +14,7 @@ export { assignProfile, convertProfile, askProfilePolicy } from './document/prof
 export { loadProofProfiles, setCmykProof, chooseWorkingCmyk, toggleGamutWarning, syncProof } from './document/proof.ts'
 export { undo, redo, stepHistory, toggleLastState, revert, fadeTarget, previewFade, cancelFade, restoreSnapshot, setHistorySource } from './core/history.ts'
 export { endSession } from './core/sessions.ts'
-export { activeModal, keyModal, type ModalId } from './core/modal.ts'
-export { setActiveDocument } from './core/activeDocument.ts'
+export { activeModal, keyModal, switchDocument, type ModalId } from './core/modal.ts'
 export { copySelection, cutSelection, paste, layerViaCopy } from './layers/clipboard.ts'
 export {
   newLayer,

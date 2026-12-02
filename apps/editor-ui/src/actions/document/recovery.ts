@@ -34,7 +34,7 @@ export function recoverOpenDocuments(): Promise<void> {
         session.view = { ...old.view }
         session.fitted = true
         const active = store.state.activeDoc === old.id ? session.id : store.state.activeDoc
-        setActiveDocument(active, (s) => ({ docs: s.docs.map((d) => (d === old ? session : d)), docUi: renameDocUi(s.docUi, old.id, session.id) }), { keepModals: true })
+        setActiveDocument(active, (s) => ({ docs: s.docs.map((d) => (d === old ? session : d)), docUi: renameDocUi(s.docUi, old.id, session.id) }), { modals: 'keep' })
         old.close(false)
         lines.push(`“${session.snapshot.name}” at revision ${revision}`)
         console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision}`)
@@ -69,7 +69,7 @@ export async function recoverJournals(entries: readonly JournalEntry[]): Promise
     if (!entry.recoverable) continue
     try {
       const { session } = await recoverOne(entry.journal_id)
-      setActiveDocument(session.id, (s) => ({ docs: [...s.docs, session] }))
+      setActiveDocument(session.id, (s) => ({ docs: [...s.docs, session] }), { modals: 'end' })
       fit(session)
     } catch (error) {
       notify('refusal', `Could not recover “${entry.name}”: ${String(error)}`)

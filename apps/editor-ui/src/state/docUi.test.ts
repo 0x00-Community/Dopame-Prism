@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { store, type AppState } from './store.ts'
-import { keepDocUi, renameDocUi, switchDocUi } from './docUi.ts'
+import { keepDocUi, patchDocUi, renameDocUi, switchDocUi } from './docUi.ts'
 import { DOC_UI_KEYS, MODAL_DEFAULTS, type DocUiState } from './slices/modal.ts'
 
 const DOC_UI_DEFAULTS = Object.fromEntries(DOC_UI_KEYS.map((k) => [k, MODAL_DEFAULTS[k]])) as unknown as DocUiState
@@ -36,6 +36,16 @@ describe('per-document drafts', () => {
     const s = state({ activeDoc: 'a', textEdit: { layerId: null, spec: {} }, docUi: { c: parked, d: parked } })
     assert.deepEqual(Object.keys(switchDocUi(s, 'd', ['d']).docUi), [])
     assert.deepEqual(Object.keys(keepDocUi(s, ['a', 'c']).docUi), ['c'])
+  })
+
+  test('patchDocUi writes the active fields or the parked entry of the named document', () => {
+    const s = state({ activeDoc: 'a', transform, docUi: { b: { ...DOC_UI_DEFAULTS, warp, crop: box } } })
+    assert.deepEqual(patchDocUi(s, 'a', () => ({ transform: null })), { transform: null })
+    const b = patchDocUi(s, 'b', () => ({ warp: null }))
+    assert.equal(b.docUi?.b?.warp, null)
+    assert.equal(b.docUi?.b?.crop, box)
+    assert.deepEqual(patchDocUi({ ...s, ...b } as AppState, 'b', () => ({ crop: null })).docUi, {})
+    assert.deepEqual(patchDocUi(s, 'z', () => ({ crop: box })), {})
   })
 
   test('renameDocUi moves an entry to the replacement session id', () => {

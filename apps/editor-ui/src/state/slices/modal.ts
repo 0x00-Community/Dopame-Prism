@@ -86,6 +86,10 @@ export const DOC_UI_KEYS = [
   'draft',
   'penSubpath',
   'curvature',
+  'activePath',
+  'pathAnchor',
+  'penDrag',
+  'pathPreview',
 ] as const satisfies readonly (keyof ModalState)[]
 
 export type DocUiKey = (typeof DOC_UI_KEYS)[number]

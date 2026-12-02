@@ -25,6 +25,7 @@ function fillEdit(doc: DocumentSession, s: CaFill): EditOp {
 
 class ContentAwareFillEdit implements ModalEdit {
   readonly id = 'caFill'
+  readonly blocksSwitch = 'Content-Aware Fill'
   #custom: Uint8Array | null = null
   #dirty: DirtyBox | null = null
   #previewed = false

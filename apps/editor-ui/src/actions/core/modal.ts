@@ -1,5 +1,6 @@
 import { store, type AppState, type ToolId } from '../../state/store.ts'
-import { onDocumentSwitch } from './activeDocument.ts'
+import { onDocumentSwitch, setActiveDocument } from './activeDocument.ts'
+import { notify } from '../../state/notify.ts'
 import { caFillEdit } from '../filters/contentAwareFill.ts'
 import { cancelFieldBlur, commitFieldBlur } from '../filters/fieldBlur.ts'
 import { cancelCrop, commitCrop, commitPerspectiveCrop, setPerspectiveCrop } from '../image/image.ts'
@@ -37,6 +38,7 @@ export interface ModalEdit {
   readonly cancel: () => void
   readonly tool?: ToolId
   readonly keys?: false
+  readonly blocksSwitch?: string
 }
 
 const MODAL_EDITS: { readonly [K in ModalId]: ModalEdit } = {
@@ -46,9 +48,9 @@ const MODAL_EDITS: { readonly [K in ModalId]: ModalEdit } = {
   perspWarp: { id: 'perspWarp', active: (s) => !!s.perspWarp, commit: commitPerspectiveWarp, cancel: cancelPerspectiveWarp },
   caFill: caFillEdit,
   remove: removeEdit,
-  iris: { id: 'iris', active: (s) => !!s.iris, commit: commitIrisBlur, cancel: cancelIrisBlur },
-  tiltShift: { id: 'tiltShift', active: (s) => !!s.tiltShift, commit: commitTiltShift, cancel: cancelTiltShift },
-  fieldBlur: { id: 'fieldBlur', active: (s) => !!s.fieldBlur, commit: commitFieldBlur, cancel: cancelFieldBlur },
+  iris: { id: 'iris', active: (s) => !!s.iris, commit: commitIrisBlur, cancel: cancelIrisBlur, blocksSwitch: 'Iris Blur' },
+  tiltShift: { id: 'tiltShift', active: (s) => !!s.tiltShift, commit: commitTiltShift, cancel: cancelTiltShift, blocksSwitch: 'Tilt-Shift' },
+  fieldBlur: { id: 'fieldBlur', active: (s) => !!s.fieldBlur, commit: commitFieldBlur, cancel: cancelFieldBlur, blocksSwitch: 'Field Blur' },
   crop: { id: 'crop', active: (s) => !!s.crop, commit: commitCrop, cancel: cancelCrop, tool: 'crop' },
   perspCrop: { id: 'perspCrop', active: (s) => !!s.perspCrop, commit: commitPerspectiveCrop, cancel: () => setPerspectiveCrop(null), tool: 'perspectiveCrop' },
   textEdit: { id: 'textEdit', active: (s) => !!s.textEdit, commit: commitText, cancel: cancelText, keys: false },
@@ -89,7 +91,25 @@ export function sessionModal(s: AppState = store.state): ModalEdit | null {
   return activeModal(s, (m) => !m.tool)
 }
 
-onDocumentSwitch(endAllModals)
+onDocumentSwitch((all) => (all ? endAllModals() : endBlockingModals()))
+
+export function switchDocument(id: string): boolean {
+  if (id === store.state.activeDoc) return true
+  const blocking = activeModal(store.state, (m) => !!m.blocksSwitch)
+  if (blocking) {
+    notify('refusal', `Could not switch documents while ${blocking.blocksSwitch} is open. Apply or cancel it first.`)
+    return false
+  }
+  setActiveDocument(id)
+  return true
+}
+
+function endBlockingModals(): void {
+  for (const id of MODAL_ORDER) {
+    const m = MODAL_EDITS[id]
+    if (m.blocksSwitch && m.active(store.state)) m.cancel()
+  }
+}
 
 export function endAllModals(): void {
   for (const id of MODAL_ORDER) {

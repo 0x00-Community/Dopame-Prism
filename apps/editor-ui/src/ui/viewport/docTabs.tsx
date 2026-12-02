@@ -24,7 +24,7 @@ function title(d: Doc): string {
 }
 
 function switchTo(id: string): void {
-  actions.setActiveDocument(id)
+  actions.switchDocument(id)
 }
 
 export function DocTabs({ active }: { active: string | undefined }) {

@@ -34,6 +34,17 @@ export function keepDocUi(s: AppState, open: readonly string[]): Pick<AppState, 
   return { docUi: only(s.docUi, open) }
 }
 
+export function patchDocUi(s: AppState, id: string, patch: (ui: DocUiState) => Partial<DocUiState>): Partial<AppState> {
+  if (s.activeDoc === id) return patch(pick(s))
+  const ui = s.docUi[id]
+  if (!ui) return {}
+  const next = { ...ui, ...patch(ui) }
+  const map: Record<string, DocUiState> = { ...s.docUi }
+  if (idle(next)) delete map[id]
+  else map[id] = next
+  return { docUi: map }
+}
+
 export function renameDocUi(map: DocUiMap, from: string, to: string): DocUiMap {
   const ui = map[from]
   if (!ui) return map

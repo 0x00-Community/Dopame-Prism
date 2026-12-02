@@ -49,7 +49,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
         name: d.snapshot.name,
         opened: false,
         get: async () => {
-          setActiveDocument(d.id)
+          setActiveDocument(d.id, () => ({}), { modals: 'end' })
           return d
         },
       }))
