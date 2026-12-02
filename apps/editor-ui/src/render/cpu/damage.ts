@@ -77,3 +77,7 @@ export function boxMinus(outer: Box, inner: Box | null): Box[] {
 export function centres(a: number, b: number): [number, number] {
   return [Math.ceil(a - 0.5), Math.ceil(b - 0.5)]
 }
+
+export function intersects(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
