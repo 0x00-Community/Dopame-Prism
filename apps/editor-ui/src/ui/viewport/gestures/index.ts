@@ -8,7 +8,6 @@ import { bucket, gradient, magicEraser } from './fill.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
 import { isBrushTool, paintGuard, stroke } from './paint.ts'
 import { curvaturePen, editAnchor, pathSelect, pen } from './paths.ts'
-import { backgroundEraser } from './region.ts'
 import { adjustPick, colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
 import { freeformPen, patchTool } from './select.ts'
 import { drawCustomShape, drawShape } from './shapes.ts'
@@ -70,7 +69,6 @@ export function begin(input: GestureInput): Gesture | null {
   if (isTypeTool(active)) return typeTool(ctx, isTypeMaskTool(active), isVerticalTypeTool(active))
   if (active === 'crop') return crop(ctx)
   if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
-  if (active === 'backgroundEraser') return backgroundEraser(ctx)
   if (active === 'bucket') return bucket(ctx)
   if (active === 'magicEraser') return magicEraser(ctx)
   if (active === 'gradient') return gradient(ctx)
