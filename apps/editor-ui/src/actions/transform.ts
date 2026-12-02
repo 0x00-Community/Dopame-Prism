@@ -2,12 +2,14 @@ import { recordStep } from '../state/presets/macroStore.ts'
 import { intersect } from '../model/rect.ts'
 import { corners, forward, invert, type Affine, type TransformParts } from '../model/geometry/affine.ts'
 import { displayInverse, homography, isAffine, quadCentre, rectQuad, rotateQuad, toAffine, type Homography, type Quad, type QuadMode } from '../model/geometry/projective.ts'
-import { carriedIds, contentBounds, ownsPixels } from '../model/layerTree.ts'
+import { carriedIds, contentBounds, isGroup, ownsPixels, pixelSubtree } from '../model/layerTree.ts'
+import { scaleText } from '../model/textRuns.ts'
+import { textUpdates } from './text.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
-import type { LockName } from '../model/types.ts'
-import { viewport, guarded, backgroundFill } from './internal.ts'
+import type { LayerNode, LockName } from '../model/types.ts'
+import { viewport, guarded, backgroundFill, lockRefusal } from './internal.ts'
 import { guardLayer } from './guard.ts'
 import { notify } from '../state/notify.ts'
 
@@ -84,9 +86,41 @@ export function transformPreset(kind: TransformPreset): void {
   void guarded(() => doc.commit(labels[kind], [op('layer.transform', layer.id, { matrix: [...matrices[kind]], resample: 'nearest', ...(fill ? { fill } : {}) })]))
 }
 
+function beginGroupTransform(doc: DocumentSession, group: LayerNode): void {
+  if (doc.selection) {
+    notify('refusal', 'Free Transform on a group transforms its whole layers; deselect first.')
+    return
+  }
+  const children = pixelSubtree(doc.layers, group.id)
+    .map((id) => doc.layers.find((n) => n.id === id))
+    .filter((n): n is LayerNode => !!n && ownsPixels(n))
+    .filter((n) => {
+      const b = contentBounds(n)
+      return b.w > 0 && b.h > 0
+    })
+  if (children.length === 0) {
+    notify('refusal', 'Could not use Free Transform because the group has no visible content.')
+    return
+  }
+  if (children.some((n) => lockRefusal(doc, n.id, ['position']))) {
+    notify('refusal', 'Could not transform the group because a layer in it is locked.')
+    return
+  }
+  const bounds = children.map(contentBounds).reduce((u, b) => {
+    const x = Math.min(u.x, b.x)
+    const y = Math.min(u.y, b.y)
+    return { x, y, w: Math.max(u.x + u.w, b.x + b.w) - x, h: Math.max(u.y + u.h, b.y + b.h) - y }
+  })
+  const [first, ...rest] = children.map((n) => n.id)
+  store.set({ transform: { layerId: first!, ...(rest.length ? { also: rest } : {}), bounds, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0 }, menu: null })
+  viewport.invalidate()
+}
+
 export function beginTransform(): void {
   const doc = store.doc
   if (!doc) return
+  const active = doc.activeLayer
+  if (active && isGroup(active) && !doc.maskTarget && !doc.channelTarget) return beginGroupTransform(doc, active)
   const refuse: LockName[] = doc.selection ? ['pixels', 'position', 'transparent'] : ['position']
   const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse } })
   if (!layer) return
@@ -274,11 +308,28 @@ export function commitTransform(): void {
     const c: [number, number] = [current.bounds.x + current.bounds.w / 2, current.bounds.y + current.bounds.h / 2]
     recordStep(label, { kind: 'transform', label, matrix: aboutPoint(matrix, c, -1) })
   }
-  void guarded(() =>
-    doc.commit(label, targets(current).map((id) => op('layer.transform', id, { matrix, resample: 'bicubic', ...(fill ? { fill } : {}) })), {
-      onApply: () => clearTransformPreview(doc, current),
-    }),
-  ).finally(() => {
+  const texts = targets(current).flatMap((id) => {
+    const node = doc.layers.find((n) => n.id === id)
+    return node?.kind === 'text' && node.text ? [{ node, spec: affine ? scaleText(node.text, m) : null }] : []
+  })
+  const refused = texts.find((t) => !t.spec)
+  if (refused) {
+    clearTransformPreview(doc, current)
+    viewport.invalidate()
+    notify('refusal', `Could not transform the type layer "${refused.node.name}": type layers can only be moved and scaled proportionally; rasterize it to rotate, skew or distort.`)
+    return
+  }
+  const textIds = new Set(texts.map((t) => t.node.id))
+  void guarded(async () => {
+    const typed = await textUpdates(texts.map((t) => ({ id: t.node.id, spec: t.spec! })))
+    const ops = [
+      ...targets(current)
+        .filter((id) => !textIds.has(id))
+        .map((id) => op('layer.transform', id, { matrix, resample: 'bicubic', ...(fill ? { fill } : {}) })),
+      ...typed.ops,
+    ]
+    await doc.commit(label, ops, { ...(typed.bin ? { bin: typed.bin } : {}), onApply: () => clearTransformPreview(doc, current) })
+  }).finally(() => {
     clearTransformPreview(doc, current)
     viewport.invalidate()
   })

@@ -134,3 +134,29 @@ export function editContent(spec: TextSpec, content: string): TextSpec {
   if (inserted > 0 && out[host]) out[host] = { ...out[host]!, length: out[host]!.length + inserted }
   return normalize({ ...spec, content }, out)
 }
+
+export function scaleText(spec: TextSpec, m: readonly number[]): TextSpec | null {
+  if (m.length !== 6) return null
+  const [a, b, c, d, e, f] = m as [number, number, number, number, number, number]
+  if (Math.abs(b) > 1e-9 || Math.abs(c) > 1e-9 || a <= 0 || Math.abs(a - d) > 1e-6 * Math.max(1, Math.abs(a))) return null
+  const s = a
+  const r2 = (v: number) => Math.round(v * 100) / 100
+  const scaled = (v: number | undefined) => (v === undefined ? undefined : r2(v * s))
+  return {
+    ...spec,
+    x: r2(a * spec.x + e),
+    y: r2(d * spec.y + f),
+    size: r2(spec.size * s),
+    leading: r2(spec.leading * s),
+    ...(spec.box ? { box: { w: Math.max(1, Math.round(spec.box.w * s)), h: Math.max(1, Math.round(spec.box.h * s)) } } : {}),
+    ...(spec.runs
+      ? {
+          runs: spec.runs.map((run) => ({
+            ...run,
+            ...(run.size !== undefined ? { size: scaled(run.size) } : {}),
+            ...(run.baseline_shift !== undefined ? { baseline_shift: scaled(run.baseline_shift) } : {}),
+          })),
+        }
+      : {}),
+  }
+}

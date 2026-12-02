@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { applyToAll, applyToRange, editContent, styleAt } from './textRuns.ts'
+import { applyToAll, applyToRange, editContent, scaleText, styleAt } from './textRuns.ts'
 import type { TextSpec } from './types.ts'
 
 const base: TextSpec = { content: 'Hello 世界', font: '"Helvetica"', size: 40, color: [0, 0, 0], x: 0, y: 0, align: 'left', leading: 48, antialias: true }
@@ -52,5 +52,29 @@ describe('text runs', () => {
     const off = applyToRange(on, 0, base.content.length, { tcy: false })
     assert.equal(off.runs, undefined)
     assert.deepEqual(applyToAll(base, { color: [1, 2, 3] }).runs, undefined)
+  })
+})
+
+describe('scaleText', () => {
+  test('a proportional scale about a point scales size, leading, box and run sizes and maps the anchor', () => {
+    const spec: TextSpec = { ...base, x: 10, y: 50, box: { w: 100, h: 40 }, runs: [{ length: 6 }, { length: 2, size: 80, baseline_shift: 4 }] }
+    const s = scaleText(spec, [2, 0, 0, 2, -10, -50])
+    assert.ok(s)
+    assert.deepEqual([s.x, s.y, s.size, s.leading], [10, 50, 80, 96])
+    assert.deepEqual(s.box, { w: 200, h: 80 })
+    assert.deepEqual(s.runs, [{ length: 6 }, { length: 2, size: 160, baseline_shift: 8 }])
+  })
+
+  test('a move keeps the size', () => {
+    const s = scaleText(base, [1, 0, 0, 1, 30, -5])
+    assert.deepEqual(s && [s.x, s.y, s.size], [30, -5, 40])
+  })
+
+  test('rotation, skew, flips, non-uniform scale and projective matrices are refused', () => {
+    assert.equal(scaleText(base, [0, 1, -1, 0, 0, 0]), null)
+    assert.equal(scaleText(base, [1, 0, 0.3, 1, 0, 0]), null)
+    assert.equal(scaleText(base, [-1, 0, 0, -1, 0, 0]), null)
+    assert.equal(scaleText(base, [2, 0, 0, 1, 0, 0]), null)
+    assert.equal(scaleText(base, [1, 0, 0, 0, 1, 0, 0, 0, 1]), null)
   })
 })
