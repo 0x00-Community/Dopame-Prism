@@ -1216,3 +1216,32 @@ TEST(psd_with_fewer_channels_than_its_color_mode_is_refused) {
   CHECK_EQ(psd.merged.size(), std::size_t{5 * 4 * 4});
   CHECK_EQ(static_cast<int>(psd.merged[0]), 90);
 }
+
+TEST(psd_alpha_channel_that_is_also_the_composite_transparency_is_not_read_after_a_move) {
+  Bytes b = {'8', 'B', 'P', 'S', 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 5, 0, 8, 0, 1, 0, 0, 0, 0};
+  const Bytes resources = {'8', 'B', 'I', 'M', 0x03, 0xee, 0, 0, 0, 0, 0, 4, 1, 'A', 1, 'B'};
+  b.insert(b.end(), {0, 0, 0, static_cast<std::uint8_t>(resources.size())});
+  b.insert(b.end(), resources.begin(), resources.end());
+  b.insert(b.end(), {0, 0, 0, 6, 0, 0, 0, 2, 0, 0});
+  b.insert(b.end(), {0, 0});
+  for (std::uint8_t v : {250, 40, 200}) {
+    b.insert(b.end(), 20, v);
+  }
+  for (PsdPixels pixels : {PsdPixels::Buffers, PsdPixels::Streamed}) {
+    PsdDocument psd;
+    std::string error;
+    REQUIRE(read_psd(b.data(), b.size(), psd, error, ppool(), pixels));
+    CHECK(psd.has_layer_section);
+    CHECK_EQ(psd.alpha_names.size(), std::size_t{2});
+    if (pixels == PsdPixels::Buffers) {
+      REQUIRE(psd.merged.size() == std::size_t{20 * 4});
+      CHECK_EQ(static_cast<int>(psd.merged[0]), 223);
+      CHECK_EQ(static_cast<int>(psd.merged[3]), 40);
+      REQUIRE(psd.alpha_planes.size() == 2);
+      CHECK(psd.alpha_planes[0] == Bytes(20, 40));
+      CHECK(psd.alpha_planes[1] == Bytes(20, 200));
+    } else {
+      CHECK_EQ(psd.alpha_sources.size(), std::size_t{2});
+    }
+  }
+}

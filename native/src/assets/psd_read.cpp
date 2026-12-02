@@ -821,7 +821,8 @@ void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &poo
   }
   doc.alpha_planes.clear();
   for (int c = first; c < first + alphas && !defer; ++c) {
-    doc.alpha_planes.push_back(std::move(planes[static_cast<std::size_t>(c)]));
+    std::vector<std::uint8_t> &plane = planes[static_cast<std::size_t>(c)];
+    doc.alpha_planes.push_back(composite && c < used ? plane : std::move(plane));
   }
   doc.alpha_names.resize(static_cast<std::size_t>(alphas));
   if (!composite || streamed) {
