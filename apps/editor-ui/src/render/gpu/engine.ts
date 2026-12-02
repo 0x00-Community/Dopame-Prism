@@ -3,18 +3,18 @@ import type { ProofLut } from '../../model/proofLut.ts'
 import { ColorPipeline } from './colorPipeline.ts'
 import { sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
 import { perf } from '../../platform/perf.ts'
-import { type DisplayBackend, displayLevel, type FloatMove, type LayerDisplayMeta, MAX_LEVEL, type PageKind, type PageLoader, type PrefixCheck, TILE, type ViewState } from '../../model/display.ts'
+import { type DisplayBackend, displayLevel, type FloatMove, type LayerDisplayMeta, MAX_LEVEL, type PageKind, type PageLoader, type PrefixCheck, type ViewState } from '../../model/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../../model/types.ts'
-import { atlasBytes, LEVELS, levelRect, PageAtlas, pinnedBytes, shrinkAtlases, tilesOf } from './atlas.ts'
+import { atlasBytes, PageAtlas, pinnedBytes, shrinkAtlases } from './atlas.ts'
 import type { BudgetAccount } from './budget.ts'
 import { COMPOSITE_PARAMS } from './layout.ts'
 import { adjustTable } from '../../model/adjustments.ts'
-import { FilterPass, filterPlan, kindPlan } from './filter.ts'
-import { union, clipRect, intersect } from '../../model/rect.ts'
+import { FilterPass } from './filter.ts'
+import { clipRect, intersect } from '../../model/rect.ts'
 import type { GpuEngine } from './device.ts'
 import { grayOf, strokeCode, strokeColor, adjustUniform } from './uniforms.ts'
 import { logProbe, readAtlas, readTexture } from './readback.ts'
-import { PageStreamer, toBase } from './pageStreamer.ts'
+import { Residency } from './residency.ts'
 import { StrokePipeline } from './stroke.ts'
 import { programDepth } from '../../model/layerTree.ts'
 import { GROUP_STACK } from './shaders/composite.ts'
@@ -39,8 +39,7 @@ export class DocGpu implements DisplayBackend {
   readonly #layers: PageAtlas
   readonly #masks: PageAtlas
   readonly #levels: GPUBuffer
-  #frame = 1
-  readonly #pages: PageStreamer
+  readonly #residency: Residency
   #float: FloatMove | null = null
   #hidden: string | null = null
   #capacity: number
@@ -81,7 +80,7 @@ export class DocGpu implements DisplayBackend {
     this.#account = {
       label: `${width}x${height}`,
       held: () => atlasBytes([this.#layers, this.#masks]) + this.#pass.bytes,
-      floor: (active) => pinnedBytes([this.#layers, this.#masks], active ? this.#frame : Infinity),
+      floor: (active) => pinnedBytes([this.#layers, this.#masks], active ? this.#residency.frame : Infinity),
       shrink: (bytes, active) => this.#shrink(bytes, active),
       background: () => this.#park(),
     }
@@ -93,6 +92,26 @@ export class DocGpu implements DisplayBackend {
     const lv = new Uint32Array([g.offset[0]!, g.offset[1]!, g.offset[2]!, g.offset[3]!, g.tilesX[0]!, g.tilesX[1]!, g.tilesX[2]!, g.tilesX[3]!, g.offset[4]!, g.tilesX[4]!, g.stride, 0])
     this.#levels = device.createBuffer({ label: 'levels', size: lv.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     device.queue.writeBuffer(this.#levels, 0, lv)
+    this.#residency = new Residency(width, height, {
+      engine,
+      layers: this.#layers,
+      masks: this.#masks,
+      levels: this.#levels,
+      region: () => this.#region,
+      visible: () => this.#visible,
+      displayLevel: () => this.displayLevel,
+      order: () => this.#order,
+      slot: (id) => this.#slots.get(id),
+      slotOf: (id) => this.slotOf(id),
+      transformed: (id) => this.#transforms.has(id),
+      cloneId: () => this.#stroke.style?.cloneId,
+      filterTarget: () => this.#filter.target,
+      markLayer: (rect, id) => this.#pass.markLayer(rect, id),
+      isAbove: (id) => this.#pass.isAbove(id),
+      addBelow: (rect) => this.#pass.addBelow(rect),
+      submit: (encoder) => this.#submit(encoder),
+      retire: (buffer) => this.#retired.push(buffer),
+    })
     this.#composite = this.#createComposite(1, 1)
     this.#filter = new FilterPass(device, engine.filterPipelines)
     this.#selection = this.#createSelection(1, 1)
@@ -101,7 +120,7 @@ export class DocGpu implements DisplayBackend {
       layers: this.#layers,
       masks: this.#masks,
       levels: this.#levels,
-      pages: () => this.#pages,
+      pages: () => this.#residency.pages,
       selection: () => this.#selection,
       selBounds: () => this.#selBounds,
       selRect: () => this.#selRect(),
@@ -113,7 +132,7 @@ export class DocGpu implements DisplayBackend {
       copyRegion: (encoder, atlas, slot, rect, dst) => this.#copyRegion(encoder, atlas, slot, rect, dst),
       createComposite: (w, h) => this.#createComposite(w, h),
       compositePass: (encoder, target, uniform, dirty, origin, level) => this.#compositePass(encoder, target, uniform, dirty, origin, level),
-      downsample: (encoder, kind, slot, rect) => this.#downsample(encoder, kind, slot, rect),
+      downsample: (encoder, kind, slot, rect) => this.#residency.downsample(encoder, kind, slot, rect),
       markLayer: (rect, id) => this.#pass.markLayer(rect, id),
       sync: () => this.#sync(),
       submit: (encoder) => this.#submit(encoder),
@@ -140,41 +159,11 @@ export class DocGpu implements DisplayBackend {
     this.#displayTimer = new DisplayTimer(device)
     this.#viewUniform = uniform('view', 512)
     this.#color = new ColorPipeline(engine)
-    this.#pages = new PageStreamer({
-      atlas: (kind) => this.#atlas(kind),
-      slot: (id) => this.#slots.get(id),
-      slotOf: (id) => this.slotOf(id),
-      markDirty: (rect, id) => this.#pass.markLayer(rect, id),
-      usage: () => {
-        const shared = this.#layers.sharedPages
-        const maskShared = this.#masks.sharedPages
-        return {
-          base: this.#layers.pagesInUse,
-          levels: this.#layers.levelPagesInUse,
-          maskBase: this.#masks.pagesInUse,
-          shared: shared.pages + maskShared.pages,
-          sharedRefs: shared.refs + maskShared.refs,
-          gpuBytes: this.engine.memory.used,
-        }
-      },
-      focus: () => {
-        const r = this.#region
-        if (!r) return null
-        const v = this.#visible
-        const n = 2 ** r.level
-        return { x: (v.x + v.w / 2) * n, y: (v.y + v.h / 2) * n, level: r.level }
-      },
-      frame: () => this.#frame,
-      delay: () => {
-        const d = this.engine.pageDelay
-        return d ? d[0] + Math.random() * (d[1] - d[0]) : 0
-      },
-    })
     this.#verify = new Verifier({
       engine,
       layers: this.#layers,
       masks: this.#masks,
-      frame: () => this.#frame,
+      frame: () => this.#residency.frame,
       region: () => this.#region,
       view: (region) => this.#pass.view(region),
       cut: () => this.#pass.cut,
@@ -211,11 +200,47 @@ export class DocGpu implements DisplayBackend {
   }
 
   get levelPages(): { layers: number; masks: number; inflight: number } {
-    return { layers: this.#layers.levelPagesInUse, masks: this.#masks.levelPagesInUse, inflight: this.#pages.inflight }
+    return this.#residency.levelPages
   }
 
   setLoader(loader: PageLoader, onLoaded: () => void): void {
-    this.#pages.setLoader(loader, onLoaded)
+    this.#residency.setLoader(loader, onLoaded)
+  }
+
+  warm(ids: readonly string[]): Promise<void> {
+    return this.#residency.pages.warm(ids)
+  }
+
+  settle(): Promise<number> {
+    return this.#residency.pages.settle()
+  }
+
+  invalidate(id: string, rect: Rect, bounds: Rect | null, kind: PageKind = 'pixels'): void {
+    this.#residency.invalidate(id, rect, bounds, kind)
+  }
+
+  residentRects(id: string, rect: Rect, kind: PageKind = 'pixels', cover: Rect | null = null): Array<{ level: number; rect: Rect }> {
+    return this.#residency.residentRects(id, rect, kind, cover)
+  }
+
+  uploadAt(id: string, kind: PageKind, level: number, rect: Rect, bytes: Uint8Array): void {
+    this.#residency.uploadAt(id, kind, level, rect, bytes)
+  }
+
+  dropLevels(id: string, rect: Rect, keep: readonly number[], kind: PageKind = 'pixels'): void {
+    this.#residency.dropLevels(id, rect, keep, kind)
+  }
+
+  unpin(id: string): void {
+    this.#residency.unpin(id)
+  }
+
+  upload(id: string, rect: Rect, rgba: Uint8Array): void {
+    this.#residency.upload(id, rect, rgba)
+  }
+
+  uploadMask(id: string, rect: Rect, bytes: Uint8Array, value: number): void {
+    this.#residency.uploadMask(id, rect, bytes, value)
   }
 
   #idOf(slot: number): string | null {
@@ -223,63 +248,16 @@ export class DocGpu implements DisplayBackend {
     return null
   }
 
-  #atlas(kind: PageKind): PageAtlas {
-    return kind === 'mask' ? this.#masks : this.#layers
-  }
-
-  warm(ids: readonly string[]): Promise<void> {
-    return this.#pages.warm(ids)
-  }
-
-  settle(): Promise<number> {
-    return this.#pages.settle()
-  }
-
-  #residency(): void {
-    const region = this.#region
-    if (!region) return
-    this.#frame++
-    this.#layers.frame = this.#frame
-    this.#masks.frame = this.#frame
-    const rect = this.#visible
-    const cloneId = this.#stroke.style?.cloneId
-    if (cloneId) {
-      for (const t of this.#layers.touch(this.slotOf(cloneId), region.level, rect)) void this.#pages.request(cloneId, 'pixels', region.level, t.tx, t.ty, true)
-    }
-    for (const meta of this.#order) {
-      const op = meta.op ?? 'layer'
-      if (!meta.visible || (op !== 'layer' && op !== 'adjust' && op !== 'quickmask' && !(op === 'end' && meta.mask))) continue
-      const slot = this.#slots.get(meta.id)
-      if (slot === undefined) continue
-      const transformed = this.#transforms.has(meta.id)
-      const want = transformed ? { x: 0, y: 0, w: this.#layers.geometry.width[region.level]!, h: this.#layers.geometry.height[region.level]! } : rect
-      if (op === 'layer') {
-        for (const t of this.#layers.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'pixels', region.level, t.tx, t.ty, true)
-        this.#layers.touch(slot, LEVELS - 1, levelRect(toBase(want, region.level), LEVELS - 1))
-      }
-      const filter = this.#filter.target
-      if (op === 'layer' && filter?.id === meta.id) {
-        const plan = kindPlan(filter.params, region.level) ?? filterPlan(filter.params.radius, region.level)
-        const margin = plan.taps * 2 ** (plan.level - region.level)
-        const around = { x: want.x - margin, y: want.y - margin, w: want.w + 2 * margin, h: want.h + 2 * margin }
-        const source = filter.params.kind === 'warp' && filter.params.box ? filter.params.box : null
-        const rect = levelRect(union(toBase(around, region.level), source)!, plan.level)
-        for (const t of this.#layers.touch(slot, plan.level, rect)) void this.#pages.request(meta.id, 'pixels', plan.level, t.tx, t.ty, true)
-      }
-      if (meta.mask) for (const t of this.#masks.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'mask', region.level, t.tx, t.ty, true)
-    }
-  }
-
   #shrink(bytes: number, active: boolean): void {
     const t0 = performance.now()
     const before = atlasBytes([this.#layers, this.#masks])
     this.#pass.drop()
-    const done = shrinkAtlases([this.#layers, this.#masks], bytes, active ? this.#frame : Infinity)
+    const done = shrinkAtlases([this.#layers, this.#masks], bytes, active ? this.#residency.frame : Infinity)
     perf.span('gpu', 'shrink', performance.now() - t0, { doc: this.#account.label, active, target: bytes, before, after: done.bytes, evicted: done.evicted })
   }
 
   #park(): void {
-    this.#pages.park()
+    this.#residency.pages.park()
     this.#pass.park()
     if (!this.#region) return
     this.#parkedLevel = this.#region.level
@@ -288,114 +266,8 @@ export class DocGpu implements DisplayBackend {
     this.#composite = this.#createComposite(1, 1)
   }
 
-  invalidate(id: string, rect: Rect, bounds: Rect | null, kind: PageKind = 'pixels'): void {
-    const slot = this.slotOf(id)
-    this.#pages.invalidate(kind, id)
-    this.#atlas(kind).markMissing(slot, rect, bounds)
-    this.#pass.markLayer(rect, id)
-  }
-
-  residentRects(id: string, rect: Rect, kind: PageKind = 'pixels', cover: Rect | null = null): Array<{ level: number; rect: Rect }> {
-    const slot = this.#slots.get(id)
-    if (slot === undefined) return []
-    const atlas = this.#atlas(kind)
-    const shown = this.displayLevel
-    const levels = [0, ...(shown > 0 ? [shown] : [])]
-    const covered = cover ? intersect(rect, cover) : null
-    const out: Array<{ level: number; rect: Rect }> = []
-    const g = atlas.geometry
-    for (const level of levels) {
-      const seen = new Set<string>()
-      const add = (tx: number, ty: number) => {
-        const key = `${tx},${ty}`
-        if (seen.has(key)) return
-        seen.add(key)
-        const x = tx * TILE
-        const y = ty * TILE
-        out.push({ level, rect: { x, y, w: Math.min(TILE, g.width[level]! - x), h: Math.min(TILE, g.height[level]! - y) } })
-      }
-      for (const t of tilesOf(levelRect(rect, level), g.width[level]!, g.height[level]!)) {
-        const e = atlas.entry(slot, level, t.tx, t.ty)
-        if (e !== 0 && e !== 0xffffffff) add(t.tx, t.ty)
-      }
-      if (level === shown && covered && covered.w > 0 && covered.h > 0) {
-        for (const t of tilesOf(levelRect(covered, level), g.width[level]!, g.height[level]!)) add(t.tx, t.ty)
-      }
-    }
-    return out
-  }
-
-  uploadAt(id: string, kind: PageKind, level: number, rect: Rect, bytes: Uint8Array): void {
-    const atlas = this.#atlas(kind)
-    const g = atlas.geometry
-    atlas.write(this.slotOf(id), rect, bytes, rect.w * atlas.bpp, g.width[level]!, g.height[level]!, level)
-    this.#pass.markLayer(toBase(rect, level), id)
-  }
-
-  dropLevels(id: string, rect: Rect, keep: readonly number[], kind: PageKind = 'pixels'): void {
-    const slot = this.#slots.get(id)
-    if (slot === undefined) return
-    const atlas = this.#atlas(kind)
-    for (let level = 0; level < LEVELS; level++) if (!keep.includes(level)) atlas.markMissing(slot, rect, { x: 0, y: 0, w: this.width, h: this.height }, level)
-    if (!this.#pass.isAbove(id)) this.#pass.addBelow(rect)
-  }
-
-  unpin(id: string): void {
-    const slot = this.#slots.get(id)
-    if (slot === undefined) return
-    this.#layers.unpin(slot)
-    this.#masks.unpin(slot)
-  }
-
   get displayLevel(): number {
     return this.#region?.level ?? this.#parkedLevel
-  }
-
-  #downsample(encoder: GPUCommandEncoder, kind: PageKind, slot: number, rect: Rect): void {
-    const atlas = this.#atlas(kind)
-    const device = this.engine.device
-    const levels: Array<{ level: number; r: Rect }> = []
-    for (let level = 1; level < LEVELS; level++) {
-      const r = levelRect(rect, level)
-      const ready = atlas.claimLevel(slot, level, r)
-      if (ready.length === 0) continue
-      if (atlas.sharedIn(slot, r, level)) for (const t of ready) levels.push({ level, r: t.rect })
-      else levels.push({ level, r })
-    }
-    for (const { level, r } of levels) {
-      atlas.assertPrivate(slot, r, level)
-      const data = new ArrayBuffer(48)
-      const u = new Uint32Array(data)
-      const f = new Float32Array(data)
-      u.set([r.x, r.y, r.w, r.h, this.width, this.height, slot, level, kind === 'mask' ? 1 : 0], 0)
-      f[9] = kind === 'mask' ? atlas.fillOf(slot) / 255 : 0
-      const uniform = device.createBuffer({ label: 'downsample', size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
-      device.queue.writeBuffer(uniform, 0, data)
-      this.#retired.push(uniform)
-      const pass = encoder.beginComputePass({ label: 'downsample' })
-      pass.setPipeline(this.engine.downsamplePipeline)
-      pass.setBindGroup(
-        0,
-        device.createBindGroup({
-          layout: this.engine.downsamplePipeline.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: atlas.texture.createView({ dimension: '2d-array' }) },
-            { binding: 1, resource: atlas.levelTexture.createView({ dimension: '2d-array' }) },
-            { binding: 2, resource: { buffer: atlas.table } },
-            { binding: 3, resource: { buffer: uniform } },
-            { binding: 4, resource: { buffer: this.#levels } },
-          ],
-        }),
-      )
-      pass.dispatchWorkgroups(Math.ceil(r.w / 8), Math.ceil(r.h / 8))
-      pass.end()
-    }
-  }
-
-  #downsampleNow(kind: PageKind, slot: number, rect: Rect): void {
-    const encoder = this.engine.device.createCommandEncoder({ label: 'downsample' })
-    this.#downsample(encoder, kind, slot, rect)
-    this.#submit(encoder)
   }
 
   #createComposite(width: number, height: number): GPUTexture {
@@ -448,7 +320,7 @@ export class DocGpu implements DisplayBackend {
     if (this.#disposed) return
     this.#disposed = true
     this.engine.memory.unregister(this.#account)
-    this.#pages.dispose()
+    this.#residency.dispose()
     this.#lut.destroy()
     this.#pass.destroy()
     this.#timer.destroy()
@@ -479,14 +351,6 @@ export class DocGpu implements DisplayBackend {
 
   #copyRegion(encoder: GPUCommandEncoder, atlas: PageAtlas, slot: number, rect: Rect, dst: GPUTexture): void {
     atlas.copyOut(slot, rect, this.width, this.height, (src, at, size) => encoder.copyTextureToTexture(src, { texture: dst, origin: { x: at.x, y: at.y } }, size))
-  }
-
-  uploadMask(id: string, rect: Rect, bytes: Uint8Array, value: number): void {
-    const slot = this.slotOf(id)
-    if (this.#masks.setSlotFill(slot, value)) this.#masks.markMissing(slot, { x: 0, y: 0, w: this.width, h: this.height }, null)
-    this.#masks.write(slot, rect, bytes, rect.w, this.width, this.height)
-    this.#downsampleNow('mask', slot, rect)
-    this.#pass.markLayer(rect, id)
   }
 
   readMask(id: string, rect: Rect): Promise<Uint8Array> {
@@ -536,13 +400,6 @@ export class DocGpu implements DisplayBackend {
 
   reserve(pages: number): void {
     this.#layers.reserve(pages)
-  }
-
-  upload(id: string, rect: Rect, rgba: Uint8Array): void {
-    const slot = this.slotOf(id)
-    this.#layers.write(slot, rect, rgba, rect.w * 4, this.width, this.height)
-    this.#downsampleNow('pixels', slot, rect)
-    this.#pass.markLayer(rect, id)
   }
 
   clearLayer(id: string): void {
@@ -726,7 +583,7 @@ export class DocGpu implements DisplayBackend {
     )
     pass.dispatchWorkgroups(Math.ceil(r.w / 8), Math.ceil(r.h / 8))
     pass.end()
-    this.#downsample(encoder, 'pixels', slot, r)
+    this.#residency.downsample(encoder, 'pixels', slot, r)
     this.#submit(encoder)
     uniform.destroy()
     scratch.destroy()
@@ -946,7 +803,7 @@ export class DocGpu implements DisplayBackend {
     const encoder = device.createCommandEncoder({ label: 'frame' })
     this.#stroke.encode(encoder)
     this.#updateRegion(view, canvas.width, canvas.height)
-    this.#residency()
+    this.#residency.touch()
     const timing = perf.logging ? this.#timer.begin() : null
     const stat = this.#pass.encode(encoder)
     const verify = this.engine.prefixVerify && stat && (stat.mode === 'hit' || stat.mode === 'build') ? this.#verify.encodeFrame(encoder, stat) : null
@@ -1034,8 +891,8 @@ export class DocGpu implements DisplayBackend {
     for (const meta of this.#order) {
       const slot = this.#slots.get(meta.id)
       if (slot === undefined || !meta.visible) continue
-      if (meta.op !== 'end') for (const t of this.#layers.touch(slot, 0, rect)) loads.push(this.#pages.request(meta.id, 'pixels', 0, t.tx, t.ty))
-      if (meta.mask) for (const t of this.#masks.touch(slot, 0, rect)) loads.push(this.#pages.request(meta.id, 'mask', 0, t.tx, t.ty))
+      if (meta.op !== 'end') for (const t of this.#layers.touch(slot, 0, rect)) loads.push(this.#residency.pages.request(meta.id, 'pixels', 0, t.tx, t.ty))
+      if (meta.mask) for (const t of this.#masks.touch(slot, 0, rect)) loads.push(this.#residency.pages.request(meta.id, 'mask', 0, t.tx, t.ty))
     }
     await Promise.all(loads)
     this.#sync()
