@@ -1,6 +1,7 @@
 #include "editor/worker/service.hpp"
 
 #include "editor/base/memory.hpp"
+#include "editor/base/scratch.hpp"
 #include "editor/document/args.hpp"
 #include "editor/document/asset_args.hpp"
 #include "editor/document/kernel.hpp"
@@ -604,6 +605,10 @@ OutFrame Service::seal(const RequestEnvelope &env, Outcome &out) {
   double ms = elapsed_ms(env.start);
   response["worker_ms"] = std::round(ms * 1000.0) / 1000.0;
   if ((method_flags(env.method) & kHeavy) != 0 || ms >= kHeavyRequestMs) {
+    std::size_t trimmed = trim_scratch(0);
+    if (verbose_ && trimmed > 0) {
+      std::fprintf(stderr, "[editor-worker] scratch trim after %s: %zu bytes\n", env.method.c_str(), trimmed);
+    }
     HeapState heap = heap_state();
     if (heap.reserved > heap.in_use + kSlackBeforeRelief) {
       std::size_t released = release_free_heap();

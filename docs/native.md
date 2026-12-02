@@ -540,6 +540,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - `make_blob` ≥ 256 KiB 走页面；编码器的大缓冲（行滤波结果、每段 deflate 输出、最终 PNG/JPEG）是 `ByteBuffer`（`std::vector` + `PageAllocator`）；stb 的 `STBI_MALLOC/REALLOC/FREE` 走 `heap_malloc`（16 字节头记录大小，≥ 256 KiB 走页面）。
   - 曾经漏掉的一处：PNG 每段 deflate 缓冲约 0.97 MiB（31 行 × 32769 字节），起初阈值是 1 MiB，正好落在 malloc 里，256 段累计 262 MB 不归还；`malloc_history -callTree -highWaterMark` 指出 `DeflatePart` 后把阈值降到 256 KiB。
 - `Service::handle` 仍在重请求（打开 / 导出 / 关闭等，或耗时 ≥ 50 ms）之后调 `release_free_heap()`（macOS `malloc_zone_pressure_relief`，glibc `malloc_trim`）；在 macOS 上它目前无效，Linux 上有效。
+- 同一个时机，`Service::seal` 先调 `trim_scratch(0)`，把算子留在线程局部 `ScratchBuffer` 里的暂存全部释放，正在租用中的缓冲会跳过，所以和仍在跑的读请求不冲突。这些缓冲大多是行或列大小（都小于 1 MiB），下一次用到时重新分配只要几微秒，而触发这里的请求本身至少 50 ms。8192² 图层样式加 250 px 羽化之后，这部分共 16.5 MiB（`editor-bench --scratch --size 8192`）；按 1 MiB 门槛只释放 0 MiB，所以不设门槛。macOS 上 `release_free_heap()` 之后 footprint 不变（1391.7 MiB，小块留在 malloc 区里），Linux 上 `malloc_trim` 能把它还给系统。
 - 测试里的副作用：`Tile` 像素块会被复用（不再是“新鲜的零页”），暴露了两个测试读回执里并不存在的 `warnings` 键（nlohmann 的 const `operator[]` 读不存在的键是未定义行为，原来 1/30 失败，复用后 12/30）。改为从 `edit.validate` 读 warning，40 次全过。
 
 ### 6.19 滤镜（§5.11，`filter.apply`）
