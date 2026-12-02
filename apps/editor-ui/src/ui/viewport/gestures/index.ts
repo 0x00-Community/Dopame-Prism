@@ -8,9 +8,9 @@ import { bucket, gradient, magicEraser } from './fill.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
 import { isBrushTool, paintGuard, stroke } from './paint.ts'
 import { curvaturePen, editAnchor, pathSelect, pen } from './paths.ts'
-import { backgroundEraser, quickSelection, wand } from './region.ts'
+import { backgroundEraser } from './region.ts'
 import { adjustPick, colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
-import { freeformPen, magneticLasso, marquee, objectSelection, patchTool, polygon, singleLine } from './select.ts'
+import { freeformPen, patchTool } from './select.ts'
 import { drawCustomShape, drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
 import { countGesture, noteGesture } from './annotations.ts'
@@ -61,13 +61,8 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'pen') return pen(ctx)
   if (active === 'freeformPen') return freeformPen(ctx)
   if (active === 'curvaturePen') return curvaturePen(ctx)
-  if (active === 'rowMarquee' || active === 'columnMarquee') return singleLine(ctx, active === 'rowMarquee')
   if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'triangleShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
   if (active === 'customShape') return drawCustomShape(ctx)
-  if (active === 'marquee' || active === 'ellipse' || active === 'lasso') return marquee(ctx)
-  if (active === 'objectSelection') return objectSelection(ctx)
-  if (active === 'polygon') return polygon(ctx)
-  if (active === 'magneticLasso') return magneticLasso(ctx)
   if (active === 'patch') return patchTool(ctx)
   if (active === 'contentAwareMove') return patchTool(ctx, actions.contentAwareMove)
   if (active === 'redEye') return actions.fixRedEye(start.x, start.y), null
@@ -75,9 +70,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (isTypeTool(active)) return typeTool(ctx, isTypeMaskTool(active), isVerticalTypeTool(active))
   if (active === 'crop') return crop(ctx)
   if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
-  if (active === 'wand') return wand(ctx)
   if (active === 'backgroundEraser') return backgroundEraser(ctx)
-  if (active === 'quickSelection') return quickSelection(ctx)
   if (active === 'bucket') return bucket(ctx)
   if (active === 'magicEraser') return magicEraser(ctx)
   if (active === 'gradient') return gradient(ctx)
