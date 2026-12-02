@@ -428,13 +428,13 @@ RecordedSession record_session(unsigned seed, int ops) {
   {
     Session s(dir);
     Json created = s.call("document.create", {{"name", "Fuzz"}, {"width", w}, {"height", h}, {"background", "white"}});
-    doc = created["result"]["document_id"];
+    doc = created["result"]["document_id"].get<std::string>();
     std::uint64_t rev = created["result"]["revision"];
     for (int i = 0; i < ops; ++i) {
       std::vector<std::string> layers;
       Json snap = s.call("document.snapshot", {{"document_id", doc}})["result"];
       for (const Json &n : snap["nodes"]) {
-        layers.push_back(n["id"]);
+        layers.push_back(n["id"].get<std::string>());
       }
       if (std::uniform_int_distribution<int>(0, 9)(rng) == 0 && rev > 0) {
         Json undo = s.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});

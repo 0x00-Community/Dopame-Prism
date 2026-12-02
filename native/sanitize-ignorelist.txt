@@ -1,3 +1,4 @@
 [undefined]
 fun:*stbiw__jpg_writeBits*
 fun:*stbi__idct_block*
+fun:_cmsToFixedDomain
