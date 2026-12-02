@@ -1284,8 +1284,7 @@ void add_piece_edges(const BandNodes &bn, const PieceWindow &win, const GrabCutT
         } else {
           tiles.colour(nx, ny, to, other);
         }
-        const float wt =
-            t.gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * dist2(rgb.data() + f * 3, other)));
+        const float wt = t.gamma * kInvLen[k] * static_cast<float>(std::exp(-beta * dist2(rgb.data() + f * 3, other)));
         if (lj != kNoNode) {
           g.add_edge(static_cast<std::uint32_t>(l), lj, wt, wt);
         } else if (fine[jn]) {

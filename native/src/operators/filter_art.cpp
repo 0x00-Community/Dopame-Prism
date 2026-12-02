@@ -364,8 +364,7 @@ void gallery_poster_edges(const Gallery &g, int x, int y, float *filtered) {
 void gallery_photocopy(const Gallery &g, int x, int y, float *filtered) {
   const FilterParams &params = g.params;
   const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
-  const float v =
-      1.0f - std::clamp(g.dark[i] * g.dark_scale * static_cast<float>(params.art[1]) / 12.0f, 0.0f, 1.0f);
+  const float v = 1.0f - std::clamp(g.dark[i] * g.dark_scale * static_cast<float>(params.art[1]) / 12.0f, 0.0f, 1.0f);
   filtered[0] = filtered[1] = filtered[2] = v;
 }
 
@@ -395,8 +394,7 @@ void gallery_glass_ripple(const Gallery &g, int x, int y, float *filtered) {
   const float cell =
       glass ? (2.0f + static_cast<float>(params.art[1]) * 1.5f) * static_cast<float>(params.art[2]) / 100.0f
             : 1.0f + static_cast<float>(params.art[0]) * 1.2f;
-  const float reach =
-      glass ? static_cast<float>(params.art[0]) * 0.6f : static_cast<float>(params.art[1]) * 0.8f;
+  const float reach = glass ? static_cast<float>(params.art[0]) * 0.6f : static_cast<float>(params.art[1]) * 0.8f;
   const float fx = (static_cast<float>(x) + 0.5f) / cell;
   const float fy = (static_cast<float>(y) + 0.5f) / cell;
   float nx = noise2(11u, fx, fy) - 0.5f;
@@ -448,14 +446,12 @@ void gallery_paper_tone(const Gallery &g, int x, int y, float *filtered) {
 
 void gallery_film_grain(const Gallery &g, int x, int y, float *filtered) {
   const FilterParams &params = g.params;
-  const float lum =
-      luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
+  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
   const float grain = (unit_hash(61u, x, y, 0, 0u) - 0.5f) * static_cast<float>(params.art[0]) / 20.0f * 0.5f *
                       (1.0f - lum * lum);
   const float edge0 = 1.0f - static_cast<float>(params.art[1]) / 20.0f * 0.5f;
   const float t = std::clamp((lum - edge0) / std::max(0.05f, 1.0f - edge0), 0.0f, 1.0f);
-  const float glow =
-      params.art[1] > 0.0 ? t * t * (3.0f - 2.0f * t) * static_cast<float>(params.art[2]) / 10.0f : 0.0f;
+  const float glow = params.art[1] > 0.0 ? t * t * (3.0f - 2.0f * t) * static_cast<float>(params.art[2]) / 10.0f : 0.0f;
   for (int c = 0; c < 3; ++c) {
     const float v = g.at(x, y, c) + grain;
     filtered[c] = std::clamp(v + (1.0f - v) * glow, 0.0f, 1.0f);
@@ -464,8 +460,7 @@ void gallery_film_grain(const Gallery &g, int x, int y, float *filtered) {
 
 void gallery_dry_brush(const Gallery &g, int x, int y, float *filtered) {
   const FilterParams &params = g.params;
-  const float texture =
-      (unit_hash(67u, x / 2, y / 2, 0, 0u) - 0.5f) * static_cast<float>(params.art[2] - 1.0) * 0.06f;
+  const float texture = (unit_hash(67u, x / 2, y / 2, 0, 0u) - 0.5f) * static_cast<float>(params.art[2] - 1.0) * 0.06f;
   for (int c = 0; c < 3; ++c) {
     filtered[c] = std::clamp(g.posterize(g.at(x, y, c)) + texture, 0.0f, 1.0f);
   }
@@ -545,10 +540,8 @@ void gallery_spatter(const Gallery &g, int x, int y, float *filtered) {
   const FilterParams &params = g.params;
   const float cell = 1.0f + static_cast<float>(params.art[1]) * 0.6f;
   const float reach = static_cast<float>(params.art[0]);
-  const float jx =
-      (unit_hash(79u, x, y, 0, 0u) * 0.6f + value_noise(83u, x / cell, y / cell) * 0.4f - 0.5f) * 2.0f;
-  const float jy =
-      (unit_hash(89u, x, y, 0, 0u) * 0.6f + value_noise(97u, x / cell, y / cell) * 0.4f - 0.5f) * 2.0f;
+  const float jx = (unit_hash(79u, x, y, 0, 0u) * 0.6f + value_noise(83u, x / cell, y / cell) * 0.4f - 0.5f) * 2.0f;
+  const float jy = (unit_hash(89u, x, y, 0, 0u) * 0.6f + value_noise(97u, x / cell, y / cell) * 0.4f - 0.5f) * 2.0f;
   const int sx = x + static_cast<int>(std::lround(jx * reach));
   const int sy = y + static_cast<int>(std::lround(jy * reach));
   for (int c = 0; c < 3; ++c) {
@@ -558,8 +551,7 @@ void gallery_spatter(const Gallery &g, int x, int y, float *filtered) {
 
 void gallery_cells(const Gallery &g, int x, int y, float *filtered) {
   const FilterParams &params = g.params;
-  const float cell =
-      static_cast<float>(params.art[0]) * (params.kind == FilterKind::StainedGlass ? 1.6f : 1.0f);
+  const float cell = static_cast<float>(params.art[0]) * (params.kind == FilterKind::StainedGlass ? 1.6f : 1.0f);
   const float fx = (static_cast<float>(x) + 0.5f) / cell;
   const float fy = (static_cast<float>(y) + 0.5f) / cell;
   const int gx = static_cast<int>(std::floor(fx));
@@ -586,8 +578,7 @@ void gallery_cells(const Gallery &g, int x, int y, float *filtered) {
   const float border = (f2 - f1) * 0.5f;
   if (params.kind == FilterKind::StainedGlass) {
     const bool lead = border < static_cast<float>(params.art[1]) * 0.25f;
-    const float light =
-        1.0f + static_cast<float>(params.art[2]) / 10.0f * 0.5f * std::max(0.0f, 1.0f - f1 / cell);
+    const float light = 1.0f + static_cast<float>(params.art[2]) / 10.0f * 0.5f * std::max(0.0f, 1.0f - f1 / cell);
     const int cx = std::clamp(static_cast<int>(sx), 0, g.w - 1);
     const int cy = std::clamp(static_cast<int>(sy), 0, g.h - 1);
     for (int c = 0; c < 3; ++c) {
@@ -615,8 +606,7 @@ void gallery_tiles(const Gallery &g, int x, int y, float *filtered) {
   const int ly = y - ty * size;
   if (tiles) {
     const int grout = std::min(static_cast<int>(params.art[1]), size - 1);
-    const float lum =
-        luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
+    const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
     const bool in_grout = lx < grout || ly < grout;
     const float vary = (unit_hash(109u, tx, ty, 0, 0u) - 0.5f) * 0.12f;
     for (int c = 0; c < 3; ++c) {
@@ -739,8 +729,7 @@ void gallery_neon_glow(const Gallery &g, int x, int y, float *filtered) {
   const FilterParams &params = g.params;
   const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
   const float e = std::min(1.0f, (g.edge[i * 3] + g.edge[i * 3 + 1] + g.edge[i * 3 + 2]) / 3.0f * g.scale);
-  const float lum =
-      luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
+  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
   const float glow = std::clamp(e * static_cast<float>(params.art[1]) / 15.0f, 0.0f, 1.0f);
   for (int c = 0; c < 3; ++c) {
     const float tint = static_cast<float>(params.foreground[static_cast<std::size_t>(c)]) / 255.0f;
@@ -772,8 +761,7 @@ void gallery_pen(const Gallery &g, int x, int y, float *filtered) {
     const float half = cell * 0.5f;
     float d = 0.0f;
     if (pattern == 1) {
-      const float r =
-          std::hypot(static_cast<float>(x) + 0.5f - g.w * 0.5f, static_cast<float>(y) + 0.5f - g.h * 0.5f);
+      const float r = std::hypot(static_cast<float>(x) + 0.5f - g.w * 0.5f, static_cast<float>(y) + 0.5f - g.h * 0.5f);
       d = std::abs(std::fmod(r, static_cast<float>(cell)) - half) / half;
     } else if (pattern == 2) {
       d = std::abs(static_cast<float>(y % cell) + 0.5f - half) / half;
@@ -818,8 +806,7 @@ void gallery_water_paper(const Gallery &g, int x, int y, float *filtered) {
 
 void gallery_crayon(const Gallery &g, int x, int y, float *filtered) {
   const FilterParams &params = g.params;
-  const float lum =
-      luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
+  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
   if (params.kind == FilterKind::ConteCrayon) {
     const float canvas_tex =
         ((x % 6 == 0) || (y % 6 == 0) ? -0.06f : 0.0f) + (unit_hash(157u, x, y, 0, 0u) - 0.5f) * 0.06f;
@@ -898,10 +885,8 @@ float texture_weave(int texture, float scale, int ax, int ay) {
 
 void gallery_texture(const Gallery &g, int x, int y, float *filtered) {
   const FilterParams &params = g.params;
-  const float lum =
-      luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
-  const int texture =
-      params.kind == FilterKind::Texturizer ? std::clamp(static_cast<int>(params.art[2]), 0, 3) : 2;
+  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
+  const int texture = params.kind == FilterKind::Texturizer ? std::clamp(static_cast<int>(params.art[2]), 0, 3) : 2;
   const auto weave = [&](float scale, int ax, int ay) { return texture_weave(texture, scale, ax, ay); };
   const auto relief = [&](float scale) {
     return (weave(scale, x - 1, y - 1) - weave(scale, x + 1, y + 1)) * 0.5f;
@@ -920,8 +905,7 @@ void gallery_texture(const Gallery &g, int x, int y, float *filtered) {
       hatch += unit_hash(179u, x + y + k, (x - y) / 6, 0, 0u);
     }
     hatch /= static_cast<float>(2 * width + 1);
-    const bool stroke =
-        hatch < (1.0f - lum) * (0.4f + static_cast<float>(params.art[1]) / 15.0f * 0.6f) + 0.15f;
+    const bool stroke = hatch < (1.0f - lum) * (0.4f + static_cast<float>(params.art[1]) / 15.0f * 0.6f) + 0.15f;
     const float paper = static_cast<float>(params.art[2]) / 50.0f;
     for (int c = 0; c < 3; ++c) {
       const float bg = static_cast<float>(params.background[static_cast<std::size_t>(c)]) / 255.0f * paper;
@@ -966,8 +950,7 @@ void gallery_texture(const Gallery &g, int x, int y, float *filtered) {
 
 void gallery_diffuse_glow(const Gallery &g, int x, int y, float *filtered) {
   const FilterParams &params = g.params;
-  const float lum =
-      luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
+  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
   const float clear = static_cast<float>(params.art[2]) / 20.0f;
   const float t = std::clamp((lum - clear * 0.9f) / std::max(0.05f, 1.0f - clear * 0.9f), 0.0f, 1.0f);
   const float glow =
