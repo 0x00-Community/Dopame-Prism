@@ -2,7 +2,7 @@ import { displayFactory } from '../session/displayFactory.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
-import { endAllModals } from './modal.ts'
+import { setActiveDocument } from './activeDocument.ts'
 import { op, type OpArgs } from '../model/ops.ts'
 import { savePsd } from './files.ts'
 import { adopt, adoptWhenReady } from './view.ts'
@@ -42,7 +42,7 @@ function askSaveChanges(id: string): Promise<'save' | 'discard' | 'cancel'> {
   pendingClose?.('cancel')
   return new Promise((resolve) => {
     pendingClose = resolve
-    store.set({ activeDoc: id, dialog: 'saveChanges' })
+    setActiveDocument(id, () => ({ dialog: 'saveChanges' }))
   })
 }
 
@@ -72,14 +72,11 @@ export async function closeDocument(id = store.state.activeDoc): Promise<boolean
 export function discardDocument(id: string): void {
   const doc = store.state.docs.find((d) => d.id === id)
   if (!doc) return
-  if (store.state.activeDoc === id) endAllModals()
+  const docs = store.state.docs.filter((d) => d.id !== id)
+  const active = store.state.activeDoc === id
+  const owned = active ? { transform: null, crop: null, textEdit: null, draft: null, activePath: null, penSubpath: null, pathAnchor: null } : {}
+  setActiveDocument(active ? (docs[docs.length - 1]?.id ?? null) : store.state.activeDoc, () => ({ docs, ...owned }))
   doc.close()
-  store.set((s) => {
-    const docs = s.docs.filter((d) => d.id !== id)
-    const active = s.activeDoc === id
-    const owned = active ? { transform: null, crop: null, textEdit: null, draft: null, activePath: null, penSubpath: null, pathAnchor: null } : {}
-    return { docs, ...owned, activeDoc: active ? (docs[docs.length - 1]?.id ?? null) : s.activeDoc }
-  })
 }
 
 export function editSmartContents(): Promise<void> {

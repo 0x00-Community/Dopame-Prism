@@ -527,3 +527,21 @@ M397 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 10–13�
 M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换、变形、操控、透视变形、内容识别填充、移除、Iris、Tilt-Shift、Field Blur、文字、选区草稿、钢笔），Enter / Esc 从透视裁剪往下（就是上表的 1–11）；选项栏先看 Field Blur，再看 Select and Mask。现在三处都用上表，只有在两个草稿同时开着时才看得出差别。
 
 `endAllModals` 按上表取消所有开着的、不属于工具的模态编辑，再清掉裁剪和透视裁剪的框。关闭当前文档（`discardDocument`）和切换活动文档（23.2）都先调用它。以前关闭文档只清 `transform`、`crop`、`textEdit`、`draft` 等七个字段，变形、操控变形、模糊画廊的草稿会留到下一个文档上。
+
+### 23.2 活动文档（`actions/activeDocument.ts`）
+
+`setActiveDocument(id, patch?, options?)` 是改 `AppState.activeDoc` 的唯一入口。它在一次 `store.set` 里写入新的活动文档和调用方给的其他字段（例如新加入的文档列表）；如果活动文档真的变了，它先调用 `endAllModals`（23.1），这时 `store.doc` 还是旧文档，取消命令作用在草稿所属的文档上。
+
+| 调用方 | 场合 | 结束模态编辑 |
+|---|---|---|
+| `actions/view.ts` `adopt` | 新建、打开、复制、置入为新文档、编辑智能对象内容等加入一个文档 | 是 |
+| `actions/documents.ts` `askSaveChanges` | 关闭有改动的文档前，把它切到前台再问是否存储 | 是 |
+| `actions/documents.ts` `discardDocument` | 关闭文档；关的是活动文档时切到最后一个文档 | 是 |
+| `actions/batch.ts` `runBatch` | 批处理已打开的文档时逐个切到前台 | 是 |
+| `actions/recovery.ts` `recoverJournals` | 从日志恢复文档 | 是 |
+| `actions/recovery.ts` `recoverOpenDocuments` | Worker 重启后用恢复出的会话替换同一个文档 | 否（`keepModals`） |
+| `ui/viewport/docTabs.tsx` | 点文档标签 | 是 |
+
+M397 之前只有点文档标签会先结束模态编辑，而且只结束一个（`endSession`）。其他入口直接改 `activeDoc`，草稿留在 store 里，被当成新文档的草稿显示和提交。现在切换文档前所有草稿都按 Esc 的方式取消，裁剪和透视裁剪的框清空；这和 Photoshop 一致，它在变换或模糊画廊开着时不允许切换文档。Worker 重启后的替换不算切换：文档还是同一个，图层 id 也不变，所以草稿保留，用户可以继续提交或取消。
+
+`actions/modal.ts` 在加载时用 `onDocumentSwitch(endAllModals)` 把结束函数交给 `activeDocument.ts`。之所以反过来登记，是因为 `adopt` 所在的 `view.ts` 被选区、裁剪等模态编辑的模块引用，直接引用 `modal.ts` 会成环。

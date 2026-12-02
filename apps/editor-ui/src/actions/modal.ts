@@ -1,4 +1,5 @@
 import { store, type AppState, type ToolId } from '../state/store.ts'
+import { onDocumentSwitch } from './activeDocument.ts'
 import { cancelContentAwareFill, commitContentAwareFill } from './contentAwareFill.ts'
 import { cancelFieldBlur, commitFieldBlur } from './fieldBlur.ts'
 import { cancelCrop, commitCrop, commitPerspectiveCrop, setPerspectiveCrop } from './image.ts'
@@ -58,6 +59,8 @@ export function keyModal(s: AppState = store.state): ModalEdit | null {
 export function sessionModal(s: AppState = store.state): ModalEdit | null {
   return activeModal(s, (m) => !m.tool)
 }
+
+onDocumentSwitch(endAllModals)
 
 export function endAllModals(): void {
   for (const id of MODAL_ORDER) {

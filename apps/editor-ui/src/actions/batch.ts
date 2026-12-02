@@ -6,6 +6,7 @@ import { buildPdf } from './files.ts'
 import { buildSvg } from './svgExport.ts'
 import { fileIn, pickFolder, pickImages, writeBytes } from '../platform/fileAccess.ts'
 import { adopt } from './view.ts'
+import { setActiveDocument } from './activeDocument.ts'
 import { playSteps } from './macros.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
@@ -48,7 +49,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
         name: d.snapshot.name,
         opened: false,
         get: async () => {
-          store.set({ activeDoc: d.id })
+          setActiveDocument(d.id)
           return d
         },
       }))

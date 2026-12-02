@@ -24,9 +24,7 @@ function title(d: Doc): string {
 }
 
 function switchTo(id: string): void {
-  if (store.state.activeDoc === id) return
-  actions.endSession()
-  store.set({ activeDoc: id })
+  actions.setActiveDocument(id)
 }
 
 export function DocTabs({ active }: { active: string | undefined }) {

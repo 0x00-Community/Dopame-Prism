@@ -2,6 +2,7 @@ import { alignPan, rotateDelta, unrotateScreen } from '../model/viewXf.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { viewport } from './internal.ts'
+import { setActiveDocument } from './activeDocument.ts'
 
 const panRest = new WeakMap<DocumentSession, [number, number]>()
 
@@ -14,7 +15,7 @@ export function setPan(doc: DocumentSession, x: number, y: number): void {
 
 export function adopt(doc: DocumentSession): void {
   doc.onRedraw = () => viewport.invalidate()
-  store.set((s) => ({ docs: [...s.docs, doc], activeDoc: doc.id, status: '' }))
+  setActiveDocument(doc.id, (s) => ({ docs: [...s.docs, doc], status: '' }))
   fit(doc)
 }
 

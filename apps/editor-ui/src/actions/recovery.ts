@@ -1,5 +1,6 @@
 import { viewport } from './internal.ts'
 import { fit } from './view.ts'
+import { setActiveDocument } from './activeDocument.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { call, onDocumentCheck, onWorkerLost } from '../platform/rpc.ts'
 import { DocumentSession } from '../session/session.ts'
@@ -31,10 +32,7 @@ export function recoverOpenDocuments(): Promise<void> {
         const { session, revision } = await recoverOne(old.id)
         session.view = { ...old.view }
         session.fitted = true
-        store.set((s) => ({
-          docs: s.docs.map((d) => (d === old ? session : d)),
-          activeDoc: s.activeDoc === old.id ? session.id : s.activeDoc,
-        }))
+        setActiveDocument(store.state.activeDoc === old.id ? session.id : store.state.activeDoc, (s) => ({ docs: s.docs.map((d) => (d === old ? session : d)) }), { keepModals: true })
         old.close(false)
         lines.push(`“${session.snapshot.name}” at revision ${revision}`)
         console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision}`)
@@ -69,7 +67,7 @@ export async function recoverJournals(entries: readonly JournalEntry[]): Promise
     if (!entry.recoverable) continue
     try {
       const { session } = await recoverOne(entry.journal_id)
-      store.set((s) => ({ docs: [...s.docs, session], activeDoc: session.id }))
+      setActiveDocument(session.id, (s) => ({ docs: [...s.docs, session] }))
       fit(session)
     } catch (error) {
       notify('refusal', `Could not recover “${entry.name}”: ${String(error)}`)

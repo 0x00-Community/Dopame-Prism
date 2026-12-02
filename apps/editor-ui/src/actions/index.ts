@@ -13,6 +13,7 @@ export { loadProofProfiles, setCmykProof, chooseWorkingCmyk, toggleGamutWarning,
 export { undo, redo, stepHistory, toggleLastState, revert, fadeTarget, previewFade, cancelFade, restoreSnapshot, setHistorySource } from './history.ts'
 export { endSession } from './sessions.ts'
 export { activeModal, keyModal, type ModalId } from './modal.ts'
+export { setActiveDocument } from './activeDocument.ts'
 export { copySelection, cutSelection, paste, layerViaCopy } from './clipboard.ts'
 export {
   newLayer,
