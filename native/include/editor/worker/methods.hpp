@@ -23,6 +23,8 @@ Reply document_snapshot(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply document_close(Kernel &kernel, const Json &payload, const InFrame &in);
 JobWork document_open_png(Kernel &kernel, const Json &payload, const InFrame &in);
 JobWork document_open(Kernel &kernel, const Json &payload, const InFrame &in);
+JobWork document_export(Kernel &kernel, const Json &payload, const InFrame &in);
+JobWork document_export_png(Kernel &kernel, const Json &payload, const InFrame &in);
 
 Reply asset_begin(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply asset_chunk(Kernel &kernel, const Json &payload, const InFrame &in);

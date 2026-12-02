@@ -9,7 +9,6 @@
 #include "editor/base/limits.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/args.hpp"
-#include "editor/document/asset_args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_document.hpp"
 #include "editor/operators/layer_mask.hpp"
@@ -35,16 +34,6 @@ namespace editor {
 using kernel_internal::opaque_pixels;
 
 namespace {
-
-enum class ExportFormat : std::uint8_t { Png, Jpeg, Gif, Tiff, Bmp, Psd };
-
-constexpr NameEntry<ExportFormat> kExportFormats[] = {
-    {"png", ExportFormat::Png}, {"jpeg", ExportFormat::Jpeg}, {"gif", ExportFormat::Gif},
-    {"tiff", ExportFormat::Tiff}, {"bmp", ExportFormat::Bmp}, {"psd", ExportFormat::Psd}};
-
-constexpr NameEntry<ExportFormat> kExportExtensions[] = {
-    {".png", ExportFormat::Png}, {".jpg", ExportFormat::Jpeg}, {".gif", ExportFormat::Gif},
-    {".tif", ExportFormat::Tiff}, {".bmp", ExportFormat::Bmp}, {".psd", ExportFormat::Psd}};
 
 DocState solo_layer(const DocState &state, const std::string &id) {
   const int target = find_layer(state, id);
@@ -105,8 +94,7 @@ IRect alpha_bounds(const std::vector<CompositeLayer> &layers, int width, int hei
 
 }
 
-Reply Kernel::export_png(const Json &payload) {
-  Document &doc = document_for(payload);
+ByteBuffer Kernel::export_png(const Document &doc) {
   IRect canvas{0, 0, doc.state.width, doc.state.height};
   Blob pixels = make_blob(static_cast<std::size_t>(doc.state.width) * static_cast<std::size_t>(doc.state.height) * 4);
   composite_region(visible_layers(doc), canvas, pixels.bytes(), static_cast<std::size_t>(doc.state.width) * 4, pool_);
@@ -115,62 +103,36 @@ Reply Kernel::export_png(const Json &payload) {
   if (png.empty()) {
     fail(StatusCode::InternalError, "PNG encoding failed");
   }
-  if (png.size() > kMaxBinBytes) {
-    fail(StatusCode::OutOfBudget, "encoded PNG exceeds max_bin");
-  }
-  Json result{{"width", doc.state.width}, {"height", doc.state.height}, {"bytes", png.size()}};
-  return {std::move(result), blob_from(std::move(png))};
+  return png;
 }
 
-Reply Kernel::export_asset(const Json &payload) {
-  Document &doc = document_for(payload);
-  ExportFormat format = ExportFormat::Png;
-  if (!find_name(kExportFormats, get_string_or(payload, "format", "png"), format)) {
-    fail(StatusCode::Unsupported, "export format must be " + name_list(kExportFormats, false));
+void Kernel::plan_export(const Document &doc, const std::string &solo, bool trim, ExportPlan &plan) {
+  if (!solo.empty()) {
+    plan.solo_state = solo_layer(doc.state, solo);
   }
-  std::int64_t quality = get_int_or(payload, "quality", 90);
-  if (quality < 1 || quality > 100) {
-    fail(StatusCode::InvalidArgument, "quality must be between 1 and 100");
-  }
-  const std::string solo = get_string_or(payload, "layer", "");
-  const bool trim = get_bool_or(payload, "trim", false);
-  if (format == ExportFormat::Psd && (!solo.empty() || trim)) {
-    fail(StatusCode::InvalidArgument, "layer and trim do not apply to psd export");
-  }
-  const double factor = has_field(payload, "scale") ? get_number_in(payload, "scale", 0.01, 16.0) : 1.0;
-  if (has_field(payload, "scale") && (has_field(payload, "width") || has_field(payload, "height"))) {
-    fail(StatusCode::InvalidArgument, "scale cannot be combined with width or height");
-  }
-  const DocState solo_state = solo.empty() ? DocState{} : solo_layer(doc.state, solo);
-  const DocState &source_state = solo.empty() ? doc.state : solo_state;
-  const std::vector<CompositeLayer> layers = composite_program(source_state);
+  const DocState &source_state = solo.empty() ? doc.state : plan.solo_state;
+  plan.layers = composite_program(source_state);
   const int solo_at = solo.empty() ? -1 : editor::find_layer(doc.state, solo);
   const Layer *board = solo_at >= 0 && doc.state.layers[static_cast<std::size_t>(solo_at)].artboard
                            ? &doc.state.layers[static_cast<std::size_t>(solo_at)]
                            : nullptr;
   const IRect canvas{0, 0, doc.state.width, doc.state.height};
-  const IRect area = trim    ? alpha_bounds(layers, doc.state.width, doc.state.height, pool_)
-                     : board ? intersect(board->artboard->rect, canvas)
-                             : canvas;
-  if (area.empty()) {
-    return {Json{{"empty", true}, {"width", 0}, {"height", 0}, {"format", name_of(kExportFormats, format)}}, {}};
-  }
-  const int ox = area.x;
-  const int oy = area.y;
-  const int dw = area.w;
-  const int dh = area.h;
-  const int sw = std::max(1, static_cast<int>(std::lround(dw * factor)));
-  const int sh = std::max(1, static_cast<int>(std::lround(dh * factor)));
-  const int w = format == ExportFormat::Psd ? dw : static_cast<int>(get_int_or(payload, "width", sw));
-  const int h = format == ExportFormat::Psd ? dh : static_cast<int>(get_int_or(payload, "height", sh));
-  if (w < 1 || h < 1 || w > kMaxCanvas || h > kMaxCanvas) {
-    fail(StatusCode::InvalidArgument, "export width and height must be 1.." + std::to_string(kMaxCanvas));
-  }
+  plan.area = trim    ? alpha_bounds(plan.layers, doc.state.width, doc.state.height, pool_)
+              : board ? intersect(board->artboard->rect, canvas)
+                      : canvas;
+}
+
+ExportResult Kernel::export_asset(const Document &doc, const ExportPlan &plan, const ExportOptions &options) {
+  const ExportFormat format = options.format;
+  const std::vector<CompositeLayer> &layers = plan.layers;
+  const int ox = plan.area.x;
+  const int oy = plan.area.y;
+  const int dw = plan.area.w;
+  const int dh = plan.area.h;
+  const int w = options.width;
+  const int h = options.height;
+  const std::optional<Rgba8> &matte = options.matte;
   const bool scaled = w != dw || h != dh;
-  std::optional<Rgba8> matte;
-  if (has_field(payload, "matte")) {
-    matte = parse_color(payload["matte"], 3, "matte");
-  }
   Raster resized;
   if (scaled) {
     Raster full(dw, dh);
@@ -183,13 +145,13 @@ Reply Kernel::export_asset(const Json &payload) {
     }
     resized = std::move(resample_layers({&full}, w, h, Resample::Bicubic, pool_).front());
   }
-  const std::string name = get_string_or(payload, "name", doc.name + name_of(kExportExtensions, format));
-  const bool to_srgb = get_bool_or(payload, "convert_srgb", false) && format != ExportFormat::Psd;
+  const std::string &name = options.name;
+  const bool to_srgb = options.convert_srgb && format != ExportFormat::Psd;
   const ColorProfile *profile = to_srgb ? srgb_profile().get() : doc.state.profile.get();
   const bool convert = to_srgb && !is_srgb(doc.state.profile.get());
   const ColorTransform transform(doc.state.profile ? *doc.state.profile : *srgb_profile(), *srgb_profile());
   const std::vector<std::uint8_t> icc =
-      get_bool_or(payload, "embed_profile", true) && profile ? profile->icc : std::vector<std::uint8_t>{};
+      options.embed_profile && profile ? profile->icc : std::vector<std::uint8_t>{};
   const std::string xmp = doc.state.info.is_object() && !doc.state.info.empty() ? info_xmp(doc.state.info) : std::string();
   auto composite_rows = [&](int y, int rows, std::uint8_t *rgba, std::size_t stride) {
     if (scaled) {
@@ -277,8 +239,8 @@ Reply Kernel::export_asset(const Json &payload) {
     }
     std::vector<PaletteColor> palette;
     PaletteLut lut;
-    bool dither = get_bool_or(payload, "dither", true);
-    const std::int64_t colors = get_int_or(payload, "colors", 256);
+    bool dither = options.dither.get();
+    const std::int64_t colors = options.colors.get();
     if (colors < 2 || colors > 256) {
       fail(StatusCode::InvalidArgument, "colors must be 2..256");
     }
@@ -320,23 +282,21 @@ Reply Kernel::export_asset(const Json &payload) {
         flatten_over_white(src, dst, w);
       });
     }
-    ByteBuffer encoded = jpeg_with_xmp(jpeg_with_icc(encode_jpeg_rgb(rgb.data(), w, h, static_cast<int>(quality)), icc), xmp);
+    ByteBuffer encoded = jpeg_with_xmp(jpeg_with_icc(encode_jpeg_rgb(rgb.data(), w, h, options.quality), icc), xmp);
     if (encoded.empty()) {
       fail(StatusCode::InternalError, "jpeg encoding failed");
     }
     info = assets_.put(name, "image/jpeg", encoded.data(), encoded.size());
   }
-  Json result = asset_json(info);
-  result["width"] = w;
-  result["height"] = h;
-  result["x"] = ox;
-  result["y"] = oy;
-  result["format"] = name_of(kExportFormats, format);
-  result["profile"] = icc.empty() ? Json(nullptr) : Json(profile->name);
-  if (!report.is_null()) {
-    result["export_report"] = std::move(report);
+  ExportResult out;
+  out.info = std::move(info);
+  if (!icc.empty()) {
+    out.profile = profile->name;
   }
-  return {std::move(result), {}};
+  if (!report.is_null()) {
+    out.report = std::move(report);
+  }
+  return out;
 }
 
 }

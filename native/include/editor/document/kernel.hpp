@@ -67,6 +67,33 @@ struct FoundPhotos {
   int step = 1;
 };
 
+enum class ExportFormat : std::uint8_t { Png, Jpeg, Gif, Tiff, Bmp, Psd };
+
+struct ExportPlan {
+  DocState solo_state;
+  std::vector<CompositeLayer> layers;
+  IRect area;
+};
+
+struct ExportOptions {
+  ExportFormat format = ExportFormat::Png;
+  int quality = 90;
+  int width = 0;
+  int height = 0;
+  std::optional<Rgba8> matte;
+  std::string name;
+  bool convert_srgb = false;
+  bool embed_profile = true;
+  Parsed<bool> dither;
+  Parsed<std::int64_t> colors;
+};
+
+struct ExportResult {
+  AssetInfo info;
+  std::optional<std::string> profile;
+  std::optional<Json> report;
+};
+
 struct AssetProfile {
   bool embedded = false;
   bool supported = false;
@@ -111,8 +138,9 @@ public:
   const Document &adopt(StagedOpen &staged);
   AssetProfile asset_profile(const std::string &asset_id);
   void close_document(const std::string &id);
-  Reply export_png(const Json &payload);
-  Reply export_asset(const Json &payload);
+  ByteBuffer export_png(const Document &doc);
+  void plan_export(const Document &doc, const std::string &solo, bool trim, ExportPlan &plan);
+  ExportResult export_asset(const Document &doc, const ExportPlan &plan, const ExportOptions &options);
   const Layer &find_layer(const Document &doc, const std::string &layer_id) const;
   const Raster *mask_gray(const Document &doc, const LayerMask &mask);
   const Raster *fitted_outside(const Document &doc, const Layer &layer);

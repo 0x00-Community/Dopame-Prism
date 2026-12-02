@@ -118,15 +118,6 @@ JobWork commit_job(Kernel &k, const Json &p, const InFrame &in) {
           [&k, job] { return k.finish_commit(*job); }};
 }
 
-JobWork export_job(Reply (Kernel::*method)(const Json &), Kernel &k, const Json &p) {
-  auto reply = std::make_shared<Reply>();
-  return {[&k, &p, reply, method](Interrupt *interrupt) {
-            InterruptScope scope(interrupt);
-            *reply = (k.*method)(p);
-          },
-          [reply] { return std::move(*reply); }};
-}
-
 Reply not_direct(Kernel &, const Json &, const InFrame &) { fail(StatusCode::InternalError, "method runs as a job"); }
 
 const MethodTable &method_table() {
@@ -139,9 +130,7 @@ const MethodTable &method_table() {
       {"document.duplicate", {methods::document_duplicate, kSideEffecting}},
       {"document.open_png", {not_direct, kHeavy | kSideEffecting | kJob, methods::document_open_png}},
       {"document.open", {not_direct, kHeavy | kSideEffecting | kJob, methods::document_open}},
-      {"document.export",
-       {not_direct, kHeavy | kSideEffecting | kJob,
-        [](Kernel &k, const Json &p, const InFrame &) { return export_job(&Kernel::export_asset, k, p); }}},
+      {"document.export", {not_direct, kHeavy | kSideEffecting | kJob, methods::document_export}},
       {"asset.begin", {methods::asset_begin, kSideEffecting}},
       {"asset.chunk", {methods::asset_chunk, kPlain}},
       {"asset.commit", {methods::asset_commit, kHeavy | kSideEffecting}},
@@ -156,9 +145,7 @@ const MethodTable &method_table() {
        {[](Kernel &k, const Json &p, const InFrame &) { return k.journal_discard(p); }, kSideEffecting}},
       {"document.recover",
        {[](Kernel &k, const Json &p, const InFrame &) { return k.recover(p); }, kHeavy | kSideEffecting}},
-      {"document.export_png",
-       {not_direct, kHeavy | kJob,
-        [](Kernel &k, const Json &p, const InFrame &) { return export_job(&Kernel::export_png, k, p); }}},
+      {"document.export_png", {not_direct, kHeavy | kJob, methods::document_export_png}},
       {"layer.read", {methods::layer_read, kRead}},
       {"composite.read", {methods::composite_read, kRead}},
       {"edges.read", {methods::edges_read, kRead}},
