@@ -67,7 +67,7 @@
   - 截图（都看过）：`measurements/2026-12-02_rename-start-title.jpg`（开始画面 “Dopame Prism”；`acdev webs` / `inspect` 的窗口标题是 “Dopame Prism”，全屏窗口截图里没有标题栏）、`…-help-menu.jpg`（Help ▸ About Dopame Prism）、`…-about.jpg`（About 对话框）、`…-save-changes.jpg`（关闭有改动的文档时的保存提示，标题 Dopame Prism）。
   - `e2e/runtime-smoke.ts`：10 步全过（`ok: 10 steps`）。`e2e/parity.ts`（默认预算）：PASS，14 个用例 × 默认 / 16 MiB 两种预算 × 打开 / 重访 = 56 次，maxDiff ≤ 1；前缀缓存 168 次检查（72 次命中）maxDiff 0。单元测试有一次在负载约 10 时 `legacy.test.ts` 读 sqlite 的用例超过 5 s 超时，重跑与之后各次都过（单跑约 30 ms）。详细输出 `measurements/2026-12-02_rename-e2e.txt`。
   - `bun run check` 8 步全过。
-- **没做**：GitHub 仓库名、社交预览图、海报与 GIF、`SPEC/Dopame-Prism-Overview.pdf` 与 `Relations.xlsx` 的内容；工作区（编辑器仓库以外）的文档仍写 Dopame PS。
+- **没做**（写作时）：GitHub 仓库名、社交预览图、海报与 GIF（之后已补：仓库改名 Dopame-Prism；README 海报 v6.4、中文海报与社交预览图在提交 4cf3716b 之后合入，旧的制作过程 GIF 删除）、`SPEC/Dopame-Prism-Overview.pdf` 与 `Relations.xlsx` 的内容；工作区（编辑器仓库以外）的文档仍写 Dopame PS。
 
 **里程碑 389：图层面板右键 / ⌘ 单击的两个缺陷；图层样式 M375 留下的发光范围 / 抖动 / 渐变、斜面的方法与纹理**（2026-12-02；[protocol.md](protocol.md) §5.12，[native.md](native.md) §6.31）。都在 rsync 副本（app id `dopame-ps-m389`，`build/acdev-o22`）里复现或查看，截图在 `measurements/2026-12-02_m389-*`：
 

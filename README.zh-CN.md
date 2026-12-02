@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Dopame OS 上的 Photoshop 级图像编辑器。</b><br>
+  <b>Dopame OS 上的专业分层图像编辑器。</b><br>
   预览在 GPU 上画，结果由 C++ Worker 算，两边逐像素核对。
 </p>
 

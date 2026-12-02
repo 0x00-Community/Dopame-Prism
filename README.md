@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>A Photoshop-class image editor for Dopame OS.</b><br>
+  <b>A professional, layered image editor for Dopame OS.</b><br>
   The GPU draws the preview, a C++ worker computes the result, and the two are checked against each other pixel by pixel.
 </p>
 
