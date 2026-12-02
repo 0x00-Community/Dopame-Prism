@@ -1,6 +1,7 @@
 #include "editor/operators/filter.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/operators/kernels/resample.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -52,39 +53,15 @@ IRect displace(Raster &raster, const FilterParams &p, ThreadPool &pool, const Ma
     const int tx = p.wrap ? wrap_index(x, canvas.w) : std::clamp(x, 0, canvas.w - 1);
     const int ty = p.wrap ? wrap_index(y, canvas.h) : std::clamp(y, 0, canvas.h - 1);
     const std::uint8_t *s = source.pixel(tx, ty);
-    if (!s) {
-      out[0] = out[1] = out[2] = out[3] = 0.0f;
-      return;
-    }
-    const float a = unorm8(s[3]);
-    out[0] = unorm8(s[0]) * a;
-    out[1] = unorm8(s[1]) * a;
-    out[2] = unorm8(s[2]) * a;
-    out[3] = a;
+    premul_texel(s, out);
   };
   return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *, float *filtered) {
     const float dx = (map_value(x, y, 0) - 128.0f) * static_cast<float>(p.displace[0]) / 100.0f;
     const float dy = (map_value(x, y, 1) - 128.0f) * static_cast<float>(p.displace[1]) / 100.0f;
     const float fx = static_cast<float>(x) + dx;
     const float fy = static_cast<float>(y) + dy;
-    const float x0 = std::floor(fx);
-    const float y0 = std::floor(fy);
-    const float ax = fx - x0;
-    const float ay = fy - y0;
-    float t00[4];
-    float t10[4];
-    float t01[4];
-    float t11[4];
-    texel(static_cast<int>(x0), static_cast<int>(y0), t00);
-    texel(static_cast<int>(x0) + 1, static_cast<int>(y0), t10);
-    texel(static_cast<int>(x0), static_cast<int>(y0) + 1, t01);
-    texel(static_cast<int>(x0) + 1, static_cast<int>(y0) + 1, t11);
     float acc[4];
-    for (int c = 0; c < 4; ++c) {
-      const float top = t00[c] + (t10[c] - t00[c]) * ax;
-      const float bottom = t01[c] + (t11[c] - t01[c]) * ax;
-      acc[c] = top + (bottom - top) * ay;
-    }
+    bilinear_premul(texel, fx, fy, acc);
     for (int c = 0; c < 3; ++c) {
       filtered[c] = acc[3] > 0.0f ? std::min(1.0f, acc[c] / acc[3]) : 0.0f;
     }

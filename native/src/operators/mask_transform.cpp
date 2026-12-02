@@ -1,6 +1,7 @@
 #include "editor/operators/mask_transform.hpp"
 
 #include "editor/base/tile_grid.hpp"
+#include "editor/operators/kernels/resample.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include "layer_mask_internal.hpp"
@@ -36,28 +37,6 @@ inline double quantize_unit(double v) {
   return std::floor(c * 255.0 + 0.5);
 }
 
-struct AxisTaps {
-  int first = 0;
-  int n = 0;
-  double sum = 0.0;
-  std::vector<double> w;
-};
-
-void mask_taps(Resample mode, double s, double widen, double radius, AxisTaps &t) {
-  const double lo = std::ceil(s - radius);
-  const double hi = std::floor(s + radius);
-  t.first = static_cast<int>(lo);
-  t.n = static_cast<int>(hi - lo) + 1;
-  if (t.w.size() < static_cast<std::size_t>(std::max(t.n, 1))) {
-    t.w.resize(static_cast<std::size_t>(std::max(t.n, 1)));
-  }
-  t.sum = 0.0;
-  for (int k = 0; k < t.n; ++k) {
-    double v = resample_kernel(mode, (lo + k - s) / widen);
-    t.w[static_cast<std::size_t>(k)] = v;
-    t.sum += v;
-  }
-}
 
 }
 
@@ -246,8 +225,8 @@ MaskPtr transform_mask(const Mask &src, std::uint8_t value, const Affine &m, Res
       return;
     }
     auto tile = blank_tile(value, local);
-    thread_local AxisTaps tx_taps;
-    thread_local AxisTaps ty_taps;
+    thread_local AxisTaps<double> tx_taps;
+    thread_local AxisTaps<double> ty_taps;
     for (int y = dest.y; y < dest.bottom(); ++y) {
       std::uint8_t *d = tile->px + static_cast<std::size_t>(y - ty * kTileSize) * kTileSize;
       const double py = static_cast<double>(y) + 0.5;
@@ -275,8 +254,8 @@ MaskPtr transform_mask(const Mask &src, std::uint8_t value, const Affine &m, Res
           o = value;
           continue;
         }
-        mask_taps(mode, sx, inv.widen_x, rx, tx_taps);
-        mask_taps(mode, sy, inv.widen_y, ry, ty_taps);
+        resample_taps(mode, sx, inv.widen_x, rx, tx_taps);
+        resample_taps(mode, sy, inv.widen_y, ry, ty_taps);
         const int ix0 = std::max(tx_taps.first, 0);
         const int ix1 = std::min(tx_taps.first + tx_taps.n - 1, sw - 1);
         const int iy0 = std::max(ty_taps.first, 0);

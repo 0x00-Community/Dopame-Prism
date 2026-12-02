@@ -2,6 +2,7 @@
 
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/blend.hpp"
+#include "editor/operators/kernels/resample.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
@@ -49,12 +50,7 @@ struct Job {
   int out_h = 0;
 };
 
-struct Taps {
-  int first = 0;
-  int n = 0;
-  float sum = 0.0f;
-  std::vector<float> w;
-};
+using Taps = AxisTaps<float>;
 
 template <int N> inline float fixed_weights(double s, int &first, float *w) {
   const double fl = std::floor(s);
@@ -85,20 +81,7 @@ void axis_taps(Resample mode, double s, double widen, double radius, Taps &t) {
     t.sum = fixed_weights<4>(s, t.first, t.w.data());
     return;
   }
-  const double lo = std::ceil(s - radius);
-  const double hi = std::floor(s + radius);
-  t.first = static_cast<int>(lo);
-  t.n = static_cast<int>(hi - lo) + 1;
-  if (t.w.size() < static_cast<std::size_t>(t.n)) {
-    t.w.resize(static_cast<std::size_t>(t.n));
-  }
-  double sum = 0.0;
-  for (int k = 0; k < t.n; ++k) {
-    double v = resample_kernel(mode, (lo + k - s) / widen);
-    t.w[static_cast<std::size_t>(k)] = static_cast<float>(v);
-    sum += v;
-  }
-  t.sum = static_cast<float>(sum);
+  resample_taps(mode, s, widen, radius, t);
 }
 
 void fill_premultiplied(const Raster &src, const IRect &region, const IRect &clip, float *buf) {

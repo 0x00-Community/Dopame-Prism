@@ -2,6 +2,7 @@
 
 #include "editor/base/color_math.hpp"
 #include "editor/operators/blend.hpp"
+#include "editor/operators/kernels/resample.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -77,34 +78,9 @@ IRect apply_lens_correction(Raster &raster, const FilterParams &params, ThreadPo
   const float sa = std::sin(a);
   auto texel = [&](int x, int y, float *out) {
     const std::uint8_t *p = x >= 0 && y >= 0 && x < canvas.w && y < canvas.h ? source.pixel(x, y) : nullptr;
-    if (!p) {
-      out[0] = out[1] = out[2] = out[3] = 0.0f;
-      return;
-    }
-    const float al = unorm8(p[3]);
-    out[0] = unorm8(p[0]) * al;
-    out[1] = unorm8(p[1]) * al;
-    out[2] = unorm8(p[2]) * al;
-    out[3] = al;
+    premul_texel(p, out);
   };
-  auto bilinear = [&](float sx, float sy, float *acc) {
-    const float fx = sx - 0.5f;
-    const float fy = sy - 0.5f;
-    const float x0 = std::floor(fx);
-    const float y0 = std::floor(fy);
-    const float ax = fx - x0;
-    const float ay = fy - y0;
-    float t[4][4];
-    texel(static_cast<int>(x0), static_cast<int>(y0), t[0]);
-    texel(static_cast<int>(x0) + 1, static_cast<int>(y0), t[1]);
-    texel(static_cast<int>(x0), static_cast<int>(y0) + 1, t[2]);
-    texel(static_cast<int>(x0) + 1, static_cast<int>(y0) + 1, t[3]);
-    for (int c = 0; c < 4; ++c) {
-      const float top = t[0][c] + (t[1][c] - t[0][c]) * ax;
-      const float bottom = t[2][c] + (t[3][c] - t[2][c]) * ax;
-      acc[c] = top + (bottom - top) * ay;
-    }
-  };
+  auto bilinear = [&](float sx, float sy, float *acc) { bilinear_premul(texel, sx - 0.5f, sy - 0.5f, acc); };
   return run_pixel_filter(raster, source, region, pool, selection,
                           [&](int x, int y, const std::uint8_t *, float *filtered) {
                             const float qx0 = (static_cast<float>(x) + 0.5f - cx) / norm;
@@ -238,42 +214,15 @@ IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool
   }
   const Raster source = raster;
   auto texel = [&](int x, int y, float *out) {
-    const std::uint8_t *p = source.pixel(std::clamp(x, 0, canvas.w - 1), std::clamp(y, 0, canvas.h - 1));
-    if (!p) {
-      out[0] = out[1] = out[2] = out[3] = 0.0f;
-      return;
-    }
-    const float a = unorm8(p[3]);
-    out[0] = unorm8(p[0]) * a;
-    out[1] = unorm8(p[1]) * a;
-    out[2] = unorm8(p[2]) * a;
-    out[3] = a;
+    premul_texel(source.pixel(std::clamp(x, 0, canvas.w - 1), std::clamp(y, 0, canvas.h - 1)), out);
   };
   return run_pixel_filter(raster, source, region, pool, selection,
                           [&](int x, int y, const std::uint8_t *, float *filtered) {
                             float sx;
                             float sy;
                             distort_source(params, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, sx, sy);
-                            const float fx = sx - 0.5f;
-                            const float fy = sy - 0.5f;
-                            const float x0 = std::floor(fx);
-                            const float y0 = std::floor(fy);
-                            const float ax = fx - x0;
-                            const float ay = fy - y0;
-                            float t00[4];
-                            float t10[4];
-                            float t01[4];
-                            float t11[4];
-                            texel(static_cast<int>(x0), static_cast<int>(y0), t00);
-                            texel(static_cast<int>(x0) + 1, static_cast<int>(y0), t10);
-                            texel(static_cast<int>(x0), static_cast<int>(y0) + 1, t01);
-                            texel(static_cast<int>(x0) + 1, static_cast<int>(y0) + 1, t11);
                             float acc[4];
-                            for (int c = 0; c < 4; ++c) {
-                              const float top = t00[c] + (t10[c] - t00[c]) * ax;
-                              const float bottom = t01[c] + (t11[c] - t01[c]) * ax;
-                              acc[c] = top + (bottom - top) * ay;
-                            }
+                            bilinear_premul(texel, sx - 0.5f, sy - 0.5f, acc);
                             if (acc[3] > 0.0f) {
                               filtered[0] = std::min(1.0f, acc[0] / acc[3]);
                               filtered[1] = std::min(1.0f, acc[1] / acc[3]);
