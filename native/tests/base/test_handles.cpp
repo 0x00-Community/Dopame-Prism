@@ -2,6 +2,7 @@
 
 #include "editor/base/c_handle.hpp"
 #include "editor/base/cf_ref.hpp"
+#include "editor/base/scope_guard.hpp"
 
 #include <stdexcept>
 #include <utility>
@@ -94,6 +95,26 @@ TEST(c_handle_owns_directories_and_files) {
   CHECK(root);
   const UniqueFile none(::fopen("/nonexistent-editor-dir/file", "r"));
   CHECK(!none);
+}
+
+TEST(depth_guard_restores_the_counter_on_return_and_on_throw) {
+  int depth = 0;
+  {
+    const DepthGuard outer(depth);
+    CHECK_EQ(depth, 1);
+    {
+      const DepthGuard inner(depth);
+      CHECK_EQ(depth, 2);
+    }
+    CHECK_EQ(depth, 1);
+  }
+  CHECK_EQ(depth, 0);
+  try {
+    const DepthGuard guard(depth);
+    throw std::runtime_error("nested");
+  } catch (const std::runtime_error &) {
+  }
+  CHECK_EQ(depth, 0);
 }
 
 #if defined(__APPLE__)

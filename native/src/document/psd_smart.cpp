@@ -4,6 +4,7 @@
 #include "editor/assets/png_codec.hpp"
 #include "editor/assets/psd_descriptor.hpp"
 #include "editor/base/endian.hpp"
+#include "editor/base/scope_guard.hpp"
 #include "editor/base/text_encoding.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_document.hpp"
@@ -213,17 +214,14 @@ std::optional<Raster> decode_nested(const std::uint8_t *data, std::size_t size, 
   state.height = psd.height;
   std::uint64_t ids = 0;
   std::uint64_t clock = 0;
-  ++nesting;
-  try {
-    import_psd(psd, state, ids, clock, pool);
-  } catch (const PsdDecodeError &) {
-    --nesting;
-    return std::nullopt;
-  } catch (...) {
-    --nesting;
-    throw;
+  {
+    const DepthGuard depth(nesting);
+    try {
+      import_psd(psd, state, ids, clock, pool);
+    } catch (const PsdDecodeError &) {
+      return std::nullopt;
+    }
   }
-  --nesting;
   const std::vector<CompositeLayer> program = composite_program(state);
   Raster out(psd.width, psd.height);
   const int band = 256;

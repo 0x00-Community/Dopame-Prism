@@ -1,5 +1,6 @@
 #include "editor/assets/journal.hpp"
 
+#include "editor/base/c_handle.hpp"
 #include "editor/base/durable.hpp"
 
 #include "editor/base/endian.hpp"
@@ -86,11 +87,13 @@ int Journal::open_file(const std::string &path) {
     return it->second.get();
   }
   if (!make_dirs(dir_)) {
-    fail(StatusCode::InternalError, "journal: cannot create " + dir_ + ": " + std::strerror(errno));
+    const int saved = errno;
+    fail(StatusCode::InternalError, "journal: cannot create " + dir_ + ": " + std::strerror(saved));
   }
   UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600));
   if (!fd) {
-    fail(StatusCode::InternalError, "journal: cannot open " + path + ": " + std::strerror(errno));
+    const int saved = errno;
+    fail(StatusCode::InternalError, "journal: cannot open " + path + ": " + std::strerror(saved));
   }
   return fds_.emplace(path, std::move(fd)).first->second.get();
 }
@@ -116,7 +119,8 @@ void Journal::append(const std::string &document_id, const std::string &line) {
     fail(StatusCode::InternalError, std::string("journal: write failed: ") + std::strerror(saved));
   }
   if (!sync_file(fd, commit_sync_)) {
-    fail(StatusCode::InternalError, std::string("journal: fsync failed: ") + std::strerror(errno));
+    const int saved = errno;
+    fail(StatusCode::InternalError, std::string("journal: fsync failed: ") + std::strerror(saved));
   }
 }
 
@@ -181,7 +185,8 @@ void Journal::store(const std::string &document_id, const std::vector<PackBlob> 
     fail(StatusCode::InternalError, std::string("journal: tile pack write failed: ") + std::strerror(saved));
   }
   if (!sync_file(fd, commit_sync_)) {
-    fail(StatusCode::InternalError, std::string("journal: tile pack fsync failed: ") + std::strerror(errno));
+    const int saved = errno;
+    fail(StatusCode::InternalError, std::string("journal: tile pack fsync failed: ") + std::strerror(saved));
   }
 }
 
@@ -206,7 +211,8 @@ void Journal::remove(const std::string &document_id) {
 void Journal::rename(const std::string &from, const std::string &to) {
   close(from);
   if (::rename(path_for(from).c_str(), path_for(to).c_str()) != 0) {
-    fail(StatusCode::InternalError, "journal: cannot rename " + from + ": " + std::strerror(errno));
+    const int saved = errno;
+    fail(StatusCode::InternalError, "journal: cannot rename " + from + ": " + std::strerror(saved));
   }
   if (::rename(pack_path(from).c_str(), pack_path(to).c_str()) != 0 && errno != ENOENT) {
     const int saved = errno;
@@ -218,7 +224,8 @@ void Journal::rename(const std::string &from, const std::string &to) {
 void Journal::truncate(const std::string &document_id, std::uint64_t wal_bytes, std::uint64_t pack_bytes) {
   close(document_id);
   if (::truncate(path_for(document_id).c_str(), static_cast<off_t>(wal_bytes)) != 0) {
-    fail(StatusCode::InternalError, "journal: cannot truncate " + document_id + ": " + std::strerror(errno));
+    const int saved = errno;
+    fail(StatusCode::InternalError, "journal: cannot truncate " + document_id + ": " + std::strerror(saved));
   }
   struct stat st{};
   if (::stat(pack_path(document_id).c_str(), &st) == 0 && static_cast<std::uint64_t>(st.st_size) > pack_bytes) {
@@ -228,7 +235,7 @@ void Journal::truncate(const std::string &document_id, std::uint64_t wal_bytes, 
 
 std::vector<std::string> Journal::list() const {
   std::vector<std::string> out;
-  std::unique_ptr<DIR, int (*)(DIR *)> dir(::opendir(dir_.c_str()), ::closedir);
+  const UniqueDir dir(::opendir(dir_.c_str()));
   if (!dir) {
     return out;
   }

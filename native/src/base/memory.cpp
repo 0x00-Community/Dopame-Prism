@@ -1,5 +1,7 @@
 #include "editor/base/memory.hpp"
 
+#include "editor/base/c_handle.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -210,14 +212,13 @@ std::uint64_t process_footprint() {
   }
   return info.phys_footprint;
 #elif defined(__linux__)
-  std::FILE *f = std::fopen("/proc/self/statm", "r");
+  const UniqueFile f(std::fopen("/proc/self/statm", "r"));
   if (!f) {
     return 0;
   }
   unsigned long long size = 0;
   unsigned long long resident = 0;
-  const int got = std::fscanf(f, "%llu %llu", &size, &resident);
-  std::fclose(f);
+  const int got = std::fscanf(f.get(), "%llu %llu", &size, &resident);
   const long page = ::sysconf(_SC_PAGE_SIZE);
   return got == 2 && page > 0 ? resident * static_cast<std::uint64_t>(page) : 0;
 #else
