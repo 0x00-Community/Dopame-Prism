@@ -5,6 +5,7 @@
 #include "editor/base/color_math.hpp"
 #include "editor/operators/fill_layer.hpp"
 #include "editor/operators/kernels/box_blur.hpp"
+#include "editor/operators/kernels/edt.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -18,38 +19,6 @@ namespace editor {
 namespace {
 
 constexpr float kFar = 1e20f;
-
-void edt_1d(const float *f, float *d, int n, int *v, double *z) {
-  constexpr double inf = 1e300;
-  int k = 0;
-  v[0] = 0;
-  z[0] = -inf;
-  z[1] = inf;
-  auto meet = [&](int q, int p) {
-    return ((static_cast<double>(f[q]) + static_cast<double>(q) * q) -
-            (static_cast<double>(f[p]) + static_cast<double>(p) * p)) /
-           (2.0 * (q - p));
-  };
-  for (int q = 1; q < n; ++q) {
-    double s = meet(q, v[k]);
-    while (k > 0 && s <= z[k]) {
-      --k;
-      s = meet(q, v[k]);
-    }
-    ++k;
-    v[k] = q;
-    z[k] = s;
-    z[k + 1] = inf;
-  }
-  k = 0;
-  for (int q = 0; q < n; ++q) {
-    while (z[k + 1] < q) {
-      ++k;
-    }
-    const double dq = static_cast<double>(q - v[k]);
-    d[q] = static_cast<float>(std::min(1e20, dq * dq + f[v[k]]));
-  }
-}
 
 struct Scratch {
   std::vector<float> f, d;
@@ -474,7 +443,7 @@ void squared_distance_transform(std::vector<float> &g, int w, int h, ThreadPool 
     for (int k = 0; k < n; ++k) {
       float *col = block.data() + static_cast<std::size_t>(k) * static_cast<std::size_t>(h);
       std::copy(col, col + h, s.f.begin());
-      edt_1d(s.f.data(), col, h, s.v.data(), s.z.data());
+      edt_1d<true>(s.f.data(), col, h, s.v.data(), s.z.data(), 1e300);
     }
     for (int y = 0; y < h; ++y) {
       float *row = g.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x0;
@@ -488,7 +457,7 @@ void squared_distance_transform(std::vector<float> &g, int w, int h, ThreadPool 
     s.size(w);
     float *row = g.data() + y * static_cast<std::size_t>(w);
     std::copy(row, row + w, s.f.begin());
-    edt_1d(s.f.data(), s.d.data(), w, s.v.data(), s.z.data());
+    edt_1d<true>(s.f.data(), s.d.data(), w, s.v.data(), s.z.data(), 1e300);
     std::copy(s.d.begin(), s.d.begin() + w, row);
   });
 }

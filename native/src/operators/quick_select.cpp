@@ -1,6 +1,7 @@
 // Ported from PhotoCraft crates/algo/src/segment/quick.rs (e22facf45).
 // Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors. MIT OR Apache-2.0; see NOTICE.
 
+#include "editor/operators/kernels/edt.hpp"
 #include "editor/operators/quick_select.hpp"
 
 #include "segment_internal.hpp"
@@ -94,32 +95,6 @@ using Rgb = WorkImage;
 
 double ms_since(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-}
-
-void distance_1d(const double *f, int n, double *d, int *v, double *z) {
-  int k = 0;
-  v[0] = 0;
-  z[0] = -1e30;
-  z[1] = 1e30;
-  for (int q = 1; q < n; ++q) {
-    double s = ((f[q] + static_cast<double>(q) * q) - (f[v[k]] + static_cast<double>(v[k]) * v[k])) / (2.0 * q - 2.0 * v[k]);
-    while (k > 0 && s <= z[k]) {
-      --k;
-      s = ((f[q] + static_cast<double>(q) * q) - (f[v[k]] + static_cast<double>(v[k]) * v[k])) / (2.0 * q - 2.0 * v[k]);
-    }
-    ++k;
-    v[k] = q;
-    z[k] = s;
-    z[k + 1] = 1e30;
-  }
-  k = 0;
-  for (int q = 0; q < n; ++q) {
-    while (z[k + 1] < q) {
-      ++k;
-    }
-    const double dq = static_cast<double>(q) - v[k];
-    d[q] = dq * dq + f[v[k]];
-  }
 }
 
 std::vector<std::uint8_t> stroke_mask(const std::vector<double> &pts, double radius, int w, int h) {
@@ -448,7 +423,7 @@ std::vector<float> distance_to(const std::vector<std::uint8_t> &on, int w, int h
     for (int y = 0; y < h; ++y) {
       f[static_cast<std::size_t>(y)] = grid[static_cast<std::size_t>(y) * w + x];
     }
-    distance_1d(f.data(), h, d.data(), v.data(), z.data());
+    edt_1d<false>(f.data(), d.data(), h, v.data(), z.data(), 1e30);
     for (int y = 0; y < h; ++y) {
       grid[static_cast<std::size_t>(y) * w + x] = d[static_cast<std::size_t>(y)];
     }
@@ -456,7 +431,7 @@ std::vector<float> distance_to(const std::vector<std::uint8_t> &on, int w, int h
   std::vector<float> out(n);
   run(h, [&](int y, std::vector<double> &, std::vector<double> &d, std::vector<int> &v, std::vector<double> &z) {
     const double *row = grid.data() + static_cast<std::size_t>(y) * w;
-    distance_1d(row, w, d.data(), v.data(), z.data());
+    edt_1d<false>(row, d.data(), w, v.data(), z.data(), 1e30);
     for (int x = 0; x < w; ++x) {
       out[static_cast<std::size_t>(y) * w + x] = static_cast<float>(std::sqrt(d[static_cast<std::size_t>(x)]));
     }

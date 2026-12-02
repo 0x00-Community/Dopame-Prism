@@ -46,6 +46,8 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/host/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃（上限取自 `base/limits.hpp`） |
 | `include/editor/operators/kernels/hash.hpp` | ops | 决定像素的哈希与噪声：`coord_hash`（溶解、笔刷抖动）、`cell_hash`（污点修复的纹理格）、`hash3`（内容识别的随机选点）、`pcg_hash` / `unit_hash`（滤镜的杂色、纤维、晶格）、`style_noise`（图层样式的杂色）；各自的常数不同，集中在一处但算法不合并 |
 | `include/editor/operators/kernels/box_blur.hpp` | ops | 滑动窗口方框均值 `box_line<Edge, Norm, Acc, Lanes>`：一条线上 `n` 个位置，每个位置 `Lanes` 个相邻的值（行方向是一个像素的通道，列方向是一条带的整行）；边界规则 `BoxClamp`（重复边上的值）、`BoxZero`（界外按 0）、`BoxShrink`（窗口在边上收缩、按实际个数平均）；归一 `BoxScale`（乘 `1 / 窗口宽` 的 `float`）或 `BoxDivide`（用累加类型除）；累加类型 `float` / `double`。各调用点原来的运算顺序（夹边时先算两数之差再累加，按 0 时分开加减）都保留，所以输出逐字节不变 |
+| `include/editor/operators/kernels/otsu.hpp` | ops | `otsu_threshold(values, hi)`：256 个分箱的 Otsu 阈值，分箱范围是 [0, `hi`]；对焦区域传 1，对象选择（`grabcut.cpp`）传最大得分 |
+| `include/editor/operators/kernels/edt.hpp` | ops | 一维平方距离变换（Felzenszwalb）`edt_1d<Capped>(f, d, n, v, z, inf)`：输入 / 输出可以是 `float` 或 `double`；`Capped` 时结果夹到 1e20（图层样式的距离场），否则不夹（快速选择）；`inf` 是包络的哨兵值，两处原来分别用 1e300 与 1e30，照旧传入 |
 | `include/editor/operators/kernels/thumbnail.hpp` | ops | `block_thumbnail<Sums>`：按块平均缩小的骨架（尺寸、列映射、按输出行并行），图层缩略图（RGBA，按 alpha 加权）与蒙版缩略图（8 位）各给一个累加函数与一个输出函数 |
 | `include/editor/operators/blend.hpp`、`src/operators/blend.cpp` | ops | 27 种混合模式（含不可分离的 HSL 与深色 / 浅色）、特殊八种的 Fill、溶解噪声 `dissolve_noise`、§6 合成公式、`dispatch_blend`（运行时模式 → 模板实例）、`v/255` 查表、8 位量化、`clamp01` |
 | `include/editor/operators/composite.hpp`、`src/operators/composite.cpp` | ops | 区域合成（`composite_region`、单瓦片 `composite_tile`）、组的背景栈、调整图层、剪贴（source-atop）、`merge_onto`（向下合并） |
