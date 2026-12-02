@@ -1,70 +1,205 @@
 # WebGPU 显示与预览（`apps/editor-ui/src/render/gpu`）
 
-页面的 GPU 一侧：图层分页驻留在显存里，每帧合成可见区域，笔迹、调整、滤镜在 GPU 上即时预览，提交后由 Worker 的像素替换。Worker 是唯一的真值（CPU 参考实现，见 [native.md](native.md)）；这里的每个 WGSL 算子都要和它对得上（见第 8 节）。模块分工的总表在 [architecture.md](architecture.md) §2，这里写各模块内部的约定。
+这一部分是页面上的 GPU 显示引擎。图层按页驻留在显存里，每一帧只合成可见区域。笔迹、调整和滤镜在 GPU 上即时预览，提交之后由 Worker 算出的像素替换。Worker 是唯一的真值，它的 CPU 参考实现见 [native.md](native.md)。这里的每个 WGSL 算子都要和对应的 C++ 函数对得上，第 8 节说明怎样核对。
 
-## 1. 模块
+页面里各模块的分工见 [architecture.md](architecture.md)。本文写 `render/gpu/` 内部的结构与约定。
 
-| 文件 | 内容 |
-|---|---|
-| `device.ts` | `GpuEngine`：适配器、设备、各 WGSL 程序的管线、页预算 `memory`（`GpuMemory`）；全局一份，所有文档共用 |
-| `budget.ts` | 所有文档共用的页预算（§2.1）：`budgetBytes`（由内存大小、偏好、`?budget=` 得出总额）、`shareBudget` / `waterFill`（max-min 公平分配）、`GpuMemory`（登记各文档、当前文档、按需挤压后台文档） |
-| `engine.ts` | `DocGpu`（实现 `model/display.ts` 的 `DisplayBackend`）：一个文档的全部 GPU 资源与每帧流程 |
-| `colorPipeline.ts` | `ColorPipeline`（`DocGpu` 持有一个）：显示 pass 的颜色转换与校样（§3）：`ColorXf` uniform、配置文件键与显示空间、校样设置、校样 LUT 缓冲与色域警告；`setColor` / `setProof` / `setProofLut` 有变化时返回 true，`DocGpu` 再标脏；`configure` 按显示空间配置画布上下文（`CONFIGURED` 记已配的空间） |
-| `timers.ts` | `?perf` 的 GPU 计时：`DisplayTimer`（显示 pass 的时间戳，§3）、`PassTimer`（每帧最多 4 个合成 pass 的时间戳，§7.2）；`DocGpu` 各持有一个 |
-| `verify.ts` | `Verifier`（`DocGpu` 持有一个）：前缀缓存的自检 `check`（Ctrl+Alt+Shift+P，§7.2）、`?prefixverify` 的逐帧核对 `encodeFrame`、`?probe` 的取样 `probe`；经 `VerifyHost` 读 `DocGpu` 的状态、调它的合成 pass |
-| `atlas.ts` | `PageAtlas` / `PagePool`：分级分页的纹理图集与页表 |
-| `pageStreamer.ts` | `PageStreamer`（`DocGpu` 持有一个）：按需加载缺页（经会话的加载器读 Worker，6 路并发，离视图中心近的先取，§2.2）、按 `invalidate` 的代次丢弃过期结果、`warm` / `settle`、`resident`（取回 0 级页并钉住）、`park()`（文档转入后台时丢掉排队中的视图请求）；`dispose()` 后不再发起加载，已排队的仍会兑现 |
-| `pageQueue.ts` | 加载队列的纯函数：`pickNext`（先取比显示级别粗的回退页，再按到视图中心的距离）、`UploadMeter`（每 16 ms 的上传字节上限） |
-| `stroke.ts` | `StrokePipeline`（`DocGpu` 持有一个）：一笔的状态（样式、待画的印点与双重画笔印点、笔迹矩形、取样所有图层的快照）与它的缓冲（印点、形状、笔尖、纹理、双重画笔、印章与 bake 的 uniform、占位缓冲）；每帧 `encode` 印点或涂抹，`endStroke` 等页到齐后 bake；经 `StrokeHost` 用 `DocGpu` 的图集、选区、页加载与合成 pass |
-| `strokeBake.ts` | 笔画结束时的 bake：`bakeStroke`（写图层页或蒙版页，Blur / Sharpen 的外扩、仿制的源）、`StrokeHost` 接口、源矩形的纯函数 `focusHalo` / `cloneTransformRect` / `cloneSourceRect` |
-| `strokeBuffer.ts` | `StrokeBuffer`（`StrokePipeline` 持有一个）：当前一笔的分页笔迹缓冲（按经过的 0 级瓦片分页，扩容时旧缓冲交给 `DocGpu` 的 `#retired`）、页表及其 CPU 副本、涂抹的 `accum`；`dispose()` 释放 |
-| `readback.ts` | 读回：`mapRead`（暂存缓冲在 `finally` 里销毁）、`readAtlas`、`readTexture`、`?probe` 的 `encodeProbe` / `logProbe` |
-| `layout.ts` | `UniformLayout`：uniform 结构的唯一定义；`ADJUST_CODES` 与 WGSL 常量 `ADJUST_CONSTS` |
-| `uniforms.ts` | 写 uniform 用的换算：`strokeCode`、`strokeColor`、`adjustUniform`、`grayOf` |
-| `filter.ts` | 滤镜预览：`filterPlan`、`kindPlan`、`motionOffsets`、`FilterPass` |
-| `prefix.ts` | 视口前缀缓存（§7.2）的纯函数：`prefixCut`（检查点）、`ownerOf`、`firstChange` / `metaChanged`（`setLayers` 判断哪些条目变了） |
-| `prefixPass.ts` | `PrefixPass`（`DocGpu` 持有一个）：每帧合成什么、要不要用视口前缀缓存（§7.2）：脏矩形、检查点与各图层第一次出现的位置、检查点以下待重算的矩形、推迟的像素、前缀纹理及其 meta 拷贝、两个合成 uniform；`encode` 决定 pass 并经 `PrefixHost` 调 `DocGpu` 的合成 pass；`markDirty` / `markAbove` / `markLayer` 是失效的入口 |
-| `region.ts` | 合成区域（合成纹理覆盖的显示级别矩形）的纯函数 `nextRegion`：可见矩形四周各加 25 % + 64 纹素，可见矩形还在旧区域里、且旧区域不超过需要的 3 倍时不换（§7.3） |
-| `shaders/*.ts`、`shaders.ts` | WGSL 程序，一个模块一个程序；`shaders.ts` 只做汇出 |
+## 怎样读这份文档
 
-### 1.1 `DocGpu` 和它的部件（里程碑 404）
+第 1 节描述现在的结构，改动文件或部件时应当同时更新它。第 2 节到第 7 节按主题写各部分的约定，其中带里程碑编号的段落记录当时的测量，数字反映那时的状态。
 
-`DocGpu` 是一个文档在 GPU 上的全部：页面上的会话只看到它实现的 `DisplayBackend`，不知道它内部怎样分工。里程碑 404 之前它是一个 2 154 行的类，85 个私有字段、91 个方法，笔迹、前缀缓存、颜色、计时和自检的状态都放在同一个类里。现在 `DocGpu` 只留下各部件共用的东西：两个页图集、槽表、合成纹理与合成区域、选区纹理、调整 LUT、meta 缓冲、页加载器，以及每帧的顺序（`frame`）和合成 pass 本身（`#writeMetas`、`#compositePass`）。其余状态连同用到它的方法一起搬进了五个部件，`DocGpu` 持有每个部件的一个实例，把公开方法转发过去，所以 `render/gpu` 以外的调用点没有变化。
+| 节 | 内容 | 什么时候读 |
+|---|---|---|
+| §1 结构 | `GpuEngine`、`DocGpu` 与它的部件、每帧的顺序、文件 | 第一次读代码，或者要加部件、加 pass |
+| §2 页图集与页表 | 分页、页表、共享的均匀页、显存预算、加载顺序 | 改驻留或预算 |
+| §3 Uniform 布局 | `UniformLayout`、颜色转换与校样、手写的 WGSL 结构 | 改着色器的参数 |
+| §4 笔迹模式码 | 各绘画工具在合成里的模式码 | 加绘画工具 |
+| §5 调整码与 LUT 布局 | 调整预览的编码 | 加调整 |
+| §6 滤镜预览 | 滤镜的计划、pass 与中间纹理 | 加滤镜预览 |
+| §7 WGSL 程序 | 每个程序的入口与作用，显示取样、视口前缀缓存、合成区域、画板 | 改着色器 |
+| §8 与 Worker 的一致性 | golden 对拍与自动对拍 | 预览与提交结果不一致时 |
+| §9 设备丢失 | 设备丢失后的重建 | 处理 GPU 故障 |
 
-部件不直接读 `DocGpu` 的私有字段。每个部件在构造时拿到一个由闭包组成的宿主接口（`StrokeHost`、`PrefixHost`、`VerifyHost`），通过它读图集、选区和合成区域，调用合成 pass，提交命令编码器，并把用完的缓冲交给 `DocGpu` 的 `#retired`。部件之间也不互相引用：笔迹要标脏时调宿主的 `markLayer`，宿主再转给 `PrefixPass`。
+## 1. 结构
+
+引擎分两级。`GpuEngine`（`device.ts`）全局只有一份，持有 WebGPU 设备、全部管线和所有文档共用的页预算。`DocGpu`（`engine.ts`）每个文档一份，持有这个文档在 GPU 上的全部资源，并安排每一帧的工作。
+
+页面的其他部分只经 `model/display.ts` 的 `DisplayBackend` 接口使用显示引擎，这个接口大约有 30 个方法。`DocGpu` 和没有 WebGPU 时使用的 `CpuDisplay` 都实现它，所以会话和视口不知道背后是哪一种。只有启动代码直接引用 `render/gpu/`：`ui/app/app.tsx` 创建 `GpuEngine`，`ui/app/gpuDevice.ts` 把“新建 `DocGpu`”注册为显示工厂，并按偏好设置页预算。
 
 ```mermaid
 flowchart TB
-  session["DocumentSession（DisplayBackend 的调用方）"] --> doc
-  subgraph doc["DocGpu（engine.ts）"]
-    frame["frame：印点 → 合成 → 显示"]
-    shared["页图集 · 槽 · 合成纹理 · 选区 · LUT · metas"]
-    pass["#compositePass"]
+  apptsx["ui/app/app.tsx<br/>启动"]
+  gpudev["ui/app/gpuDevice.ts<br/>显示工厂与预算"]
+  viewport["ui/viewport/<br/>出帧与绘画手势"]
+  session["session/<br/>DocumentSession"]
+  backend["model/display.ts<br/>DisplayBackend 接口"]
+  subgraph gpu["render/gpu/"]
+    doc["DocGpu<br/>engine.ts"]
+    engine["GpuEngine<br/>device.ts"]
   end
-  doc --> stroke["StrokePipeline（stroke.ts）"]
-  stroke --> bake["bakeStroke（strokeBake.ts）"]
-  doc --> prefix["PrefixPass（prefixPass.ts）"]
-  doc --> color["ColorPipeline（colorPipeline.ts）"]
-  doc --> verify["Verifier（verify.ts）"]
-  doc --> timers["PassTimer · DisplayTimer（timers.ts）"]
-  doc --> streamer["PageStreamer（pageStreamer.ts）"]
-  stroke -. StrokeHost .-> shared
-  prefix -. PrefixHost .-> pass
-  verify -. VerifyHost .-> pass
-  shared --> gpu["GpuEngine（device.ts）：设备 · 管线 · 预算"]
+  cpu["CpuDisplay<br/>render/cpu/"]
+  model["model/<br/>颜色、图层树、视图变换"]
+  apptsx -- GpuEngine.create --> engine
+  gpudev -- new DocGpu --> doc
+  gpudev -- 预算 --> engine
+  session -. 调用 .-> backend
+  viewport -. 调用 .-> backend
+  doc -- 实现 --> backend
+  cpu -- 实现 --> backend
+  doc --> engine
+  doc --> model
 ```
 
-| 部件 | 文件 | 持有的状态 | 负责什么 | 行数 |
+图里实线是 `import`，虚线是经接口的调用。
+
+### 1.1 `DocGpu` 和它的部件（里程碑 404）
+
+`DocGpu` 自己只保留各部件共用的东西：两个页图集、槽表、合成纹理与合成区域、选区纹理、调整 LUT、meta 缓冲和页加载器。它还负责每一帧的顺序（`frame`）和合成 pass 本身（`#writeMetas`、`#compositePass`）。其余状态连同用到它的方法分在几个部件里，`DocGpu` 持有每个部件的一个实例，并把相应的公开方法转发过去。
+
+部件不直接读 `DocGpu` 的私有字段。每个部件在构造时拿到一个由闭包组成的宿主接口（`StrokeHost`、`PrefixHost`、`VerifyHost`，`PageStreamer` 的是 `PageHost`），通过它读图集、选区和合成区域，调用合成 pass，提交命令编码器，并把用完的缓冲交给 `DocGpu` 回收。部件之间也不互相持有。例如笔迹要让合成失效时调用宿主的 `markLayer`，由 `DocGpu` 转给 `PrefixPass`。
+
+下图是 `render/gpu/` 里文件之间的 `import` 关系。“部件”到“共用基础”的箭头表示部件各自引用其中几个模块，只有 `timers.ts` 不引用它们。
+
+```mermaid
+flowchart TB
+  doc["DocGpu（engine.ts）<br/>共享资源、每帧顺序、合成 pass"]
+  subgraph parts["DocGpu 持有的部件"]
+    stroke["StrokePipeline<br/>stroke.ts"]
+    prefix["PrefixPass<br/>prefixPass.ts"]
+    color["ColorPipeline<br/>colorPipeline.ts"]
+    verify["Verifier<br/>verify.ts"]
+    timers["PassTimer、DisplayTimer<br/>timers.ts"]
+    streamer["PageStreamer<br/>pageStreamer.ts"]
+    filter["FilterPass<br/>filter.ts"]
+  end
+  subgraph helpers["部件的辅助模块"]
+    bake["bakeStroke<br/>strokeBake.ts"]
+    sbuf["StrokeBuffer<br/>strokeBuffer.ts"]
+    pfx["prefix.ts<br/>region.ts"]
+    queue["pageQueue.ts"]
+    readback["readback.ts"]
+  end
+  subgraph shared["共用基础"]
+    atlas["PageAtlas<br/>atlas.ts"]
+    layout["UniformLayout<br/>layout.ts、uniforms.ts"]
+    engine["GpuEngine<br/>device.ts"]
+    budget["GpuMemory<br/>budget.ts"]
+    shaders["WGSL 程序<br/>shaders.ts、shaders/"]
+  end
+  doc --> parts
+  stroke --> bake
+  stroke --> sbuf
+  bake --> sbuf
+  prefix --> pfx
+  verify --> pfx
+  verify --> readback
+  timers --> pfx
+  streamer --> queue
+  parts --> shared
+  doc --> shared
+  engine --> budget
+  engine --> shaders
+```
+
+| 部件 | 文件 | 持有的状态 | 负责 | 行数 |
 |---|---|---|---|---:|
-| `DocGpu` | `engine.ts` | 页图集、槽、合成纹理与区域、选区、调整 LUT、meta 缓冲、视图与颜色 uniform | 实现 `DisplayBackend`，安排每帧的顺序，写 meta 并编码合成 pass 与显示 pass | 1 053 |
-| `StrokePipeline` | `stroke.ts` | 笔迹样式、待画的印点、笔迹矩形、取样所有图层的快照、印点与笔尖等缓冲、印章与 bake 的 uniform | 开始与结束一笔，每帧把印点或涂抹编进命令，等页到齐后 bake | 573 |
-| `bakeStroke` | `strokeBake.ts` | 无（每次调用时拿到 `BakeContext`） | 把笔迹写进图层页或蒙版页，准备 Blur / Sharpen 的外扩与仿制的源 | 239 |
-| `PrefixPass` | `prefixPass.ts` | 脏矩形、检查点、检查点以下的矩形、推迟的像素、前缀纹理与它的 meta 拷贝、两个合成 uniform | 决定每帧合成哪些像素、要不要用前缀缓存，接收所有失效 | 261 |
-| `ColorPipeline` | `colorPipeline.ts` | `ColorXf` uniform、显示空间、校样设置、校样 LUT、色域警告 | 写颜色转换与校样参数，按显示空间配置画布上下文 | 89 |
+| `DocGpu` | `engine.ts` | 页图集、槽、合成纹理与区域、选区、调整 LUT、meta 缓冲、视图与颜色 uniform | 实现 `DisplayBackend`，安排每帧的顺序，编码合成 pass 与显示 pass | 1 053 |
+| `StrokePipeline` | `stroke.ts` | 笔迹样式、待画的印点、笔迹矩形、取样所有图层的快照、印点与笔尖等缓冲、印章与 bake 的 uniform | 开始与结束一笔，每帧把印点或涂抹编进命令 | 573 |
+| `bakeStroke` | `strokeBake.ts` | 无，每次调用时拿到 `BakeContext` | 笔画结束时把笔迹写进图层页或蒙版页 | 239 |
+| `StrokeBuffer` | `strokeBuffer.ts` | 当前一笔的分页笔迹缓冲、页表及其 CPU 副本、涂抹的 `accum` | 按笔迹经过的 0 级瓦片分配笔迹页 | 156 |
+| `PrefixPass` | `prefixPass.ts` | 脏矩形、检查点、检查点以下的矩形、推迟的像素、前缀纹理与它的 meta 拷贝、两个合成 uniform | 决定每帧合成哪些像素、要不要用视口前缀缓存（§7.2），接收所有失效 | 261 |
+| `ColorPipeline` | `colorPipeline.ts` | `ColorXf` uniform、显示空间、校样设置、校样 LUT、色域警告 | 写颜色转换与校样参数，按显示空间配置画布上下文（§3） | 89 |
 | `Verifier` | `verify.ts` | 逐帧核对的计数与最差一帧、取样帧号 | 前缀缓存自检、`?prefixverify` 的逐帧核对、`?probe` 取样 | 176 |
 | `PassTimer`、`DisplayTimer` | `timers.ts` | 时间戳查询集与读回缓冲 | `?perf` 下给合成 pass 和显示 pass 计时 | 126 |
+| `PageStreamer` | `pageStreamer.ts` | 加载队列、在途请求、每块的代次、上传计量、统计 | 按需加载缺页并写进图集（§2.2） | 248 |
+| `FilterPass` | `filter.ts` | 预览目标、覆盖纹理、中间纹理、两个 uniform | 滤镜预览（§6） | 398 |
 
-拆分只移动代码，不改每帧的 GPU 命令：编码器、pass、缓冲和纹理的创建与销毁都发生在原来的位置，顺序相同。唯一的差别在构造函数里：笔迹和前缀缓存的一次性缓冲现在随各自的部件一起创建，所以几个缓冲的创建先后变了，标签和大小不变。`destroy()` 仍只在第一次调用时释放，它依次调用各部件的 `destroy()`。核对方法和结果见 milestones.md 的里程碑 404。
+`StrokeBuffer` 由 `StrokePipeline` 持有，不由 `DocGpu` 直接持有。`bakeStroke` 是函数，不是类，`StrokePipeline` 在笔画结束时调用它。`DocGpu.destroy()` 只在第一次调用时释放资源，它依次调用各部件的 `destroy()`。
+
+拆分前 `DocGpu` 是一个 2 154 行的类。拆分只搬移代码，不改每帧的 GPU 命令，核对方法见 [milestones.md](milestones.md) 的里程碑 404。
+
+### 1.2 每一帧的顺序
+
+画笔的一帧最能说明各部件怎样配合。下图从指针事件开始，到命令提交为止。
+
+```mermaid
+sequenceDiagram
+  participant P as gestures/paint.ts
+  participant R as renderLoop.ts
+  participant D as DocGpu
+  participant S as StrokePipeline
+  participant X as PrefixPass
+  participant L as PageStreamer
+  participant Q as GPU 队列
+  P->>D: addDabs(印点)
+  D->>S: addDabs
+  Note over S: 只记录，不编码
+  R->>D: frame(view)
+  D->>S: encode(encoder)
+  S->>S: STAMP 计算 pass
+  S->>X: markLayer（经 StrokeHost）
+  D->>D: 更新合成区域
+  D->>L: 请求缺页
+  D->>X: encode(encoder)
+  X->>D: compositePass
+  Note over D: COMPOSITE 或 COMPOSITE_PREFIX
+  D->>D: DISPLAY 渲染 pass
+  D->>Q: submit
+  L-->>X: 页写进图集后 markLayer
+  Note over R,X: 下一帧重合成新到的页
+```
+
+指针移动时，`ui/viewport/gestures/paint.ts` 把采样得到的印点交给 `DocGpu.addDabs`。这一步只把印点存进 `StrokePipeline`，不碰 GPU，所以一帧之内无论来多少次指针事件，印点都在下一帧一次派发。
+
+`ui/viewport/renderLoop.ts` 在每个动画帧调用 `DocGpu.frame(view)`。`frame` 只建一个命令编码器，所有 pass 都编进它，按下面的顺序进行。
+
+| 步骤 | 谁来做 | 结果 |
+|---|---|---|
+| 1. 印点 | `StrokePipeline.encode` | `STAMP` 计算 pass 把本帧的全部印点画进笔迹缓冲 |
+| 2. 标脏 | `StrokePipeline` 经宿主调 `PrefixPass.markLayer` | 笔迹矩形成为当前图层的脏区域 |
+| 3. 合成区域 | `DocGpu.#updateRegion` | 按视图算出合成纹理覆盖的显示级别矩形（§7.3） |
+| 4. 驻留 | `DocGpu.#residency` | 向 `PageStreamer` 请求可见区域里缺的页 |
+| 5. 合成 | `PrefixPass.encode` 调 `DocGpu.#compositePass` | 只在脏矩形里运行 `COMPOSITE`，能用前缀缓存时先用 `COMPOSITE_PREFIX` 合成检查点以下的图层（§7.2） |
+| 6. 显示 | `DocGpu.frame` | `DISPLAY` 渲染 pass 把合成纹理画到画布上，同时画棋盘格、蚂蚁线、笔刷轮廓和颜色转换 |
+| 7. 提交 | `DocGpu.#submit` | 命令编码器交给 GPU 队列 |
+
+涂抹工具的第 1 步不同。涂抹的结果取决于印点的先后，所以 `StrokePipeline` 按笔画顺序为每个印点派发一次 `SMUDGE`，直接写进图层页。
+
+缺的页是异步到达的。`PageStreamer` 把页写进图集之后，经宿主调用 `PrefixPass.markLayer` 标脏，于是下一帧只重合成新到的那几块。
+
+笔画结束时，`DocGpu.endStroke` 等笔迹经过的页全部到齐，再由 `bakeStroke` 用 `BAKE` 或 `MASK_BAKE` 把笔迹写进图层页或蒙版页。之后页面把同一份印点作为 `stroke.apply` 提交给 Worker，回执到达后 Worker 的像素覆盖 GPU 的结果（[architecture.md](architecture.md) 的“一笔画的完整路径”）。
+
+### 1.3 文件
+
+下面按用途列出 `render/gpu/` 里的文件。部件的文件已经在 §1.1 的表里，这里只列其余的。
+
+| 文件 | 主要导出 | 负责 | 详见 |
+|---|---|---|---|
+| `device.ts` | `GpuEngine` | 适配器、设备、全部管线和页预算，全局一份 | §9 |
+| `budget.ts` | `GpuMemory`、`budgetBytes`、`shareBudget`、`waterFill` | 所有文档共用的页预算与挤压 | §2.1 |
+| `atlas.ts` | `PageAtlas`、`PagePool` | 分级分页的纹理图集与页表 | §2 |
+| `pageQueue.ts` | `pickNext`、`UploadMeter` | 加载顺序与每 16 ms 的上传上限，都是纯函数 | §2.2 |
+| `prefix.ts` | `prefixCut`、`ownerOf`、`firstChange`、`metaChanged` | 视口前缀缓存的检查点与失效判断，都是纯函数 | §7.2 |
+| `region.ts` | `nextRegion` | 合成区域的选择，是纯函数 | §7.3 |
+| `readback.ts` | `mapRead`、`readAtlas`、`readTexture`、`encodeProbe` | 从 GPU 读回像素，暂存缓冲在 `finally` 里销毁 | §8 |
+| `layout.ts` | `UniformLayout`、`ADJUST_CODES` | uniform 结构的唯一定义 | §3 |
+| `uniforms.ts` | `strokeCode`、`strokeColor`、`adjustUniform`、`grayOf` | 写 uniform 时用的换算 | §3、§4 |
+| `shaders.ts` | 全部 WGSL 程序 | 汇出 `shaders/` 下的模块 | §7 |
+
+WGSL 程序每个模块一个，都在 `shaders/` 下。共用的页表查找、混合模式与调整函数在 `shaders/common.ts`，其他模块把它们拼进自己的代码。
+
+| 程序 | 模块 | 管线类型 | 由谁编码 |
+|---|---|---|---|
+| `STAMP` | `stamp.ts` | 计算 | `StrokePipeline` |
+| `SMUDGE` | `smudge.ts` | 计算 | `StrokePipeline` |
+| `BAKE` | `bake.ts` | 计算 | `bakeStroke` |
+| `CLONE_RESAMPLE` | `cloneResample.ts` | 计算 | `bakeStroke` |
+| `MASK_BAKE` | `maskBake.ts` | 渲染 | `bakeStroke` |
+| `COMPOSITE`、`COMPOSITE_PREFIX` | `composite.ts` | 计算 | `DocGpu.#compositePass` |
+| `ADJUST` | `adjust.ts` | 计算 | `DocGpu.bakeAdjust` |
+| `DOWNSAMPLE` | `downsample.ts` | 计算 | `DocGpu` 的降采样 |
+| `filterShader` | `filter.ts` | 计算 | `FilterPass` |
+| `DISPLAY` | `display.ts` | 渲染 | `DocGpu.frame` |
 
 ## 2. 页图集与页表
 
