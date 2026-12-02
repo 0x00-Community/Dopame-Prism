@@ -354,7 +354,11 @@ void refresh_mask_display(LayerMask &mask, int width, int height, ThreadPool &po
     LayerMask soft;
     soft.grid = feather_selection(*raw, mask.feather, pool);
     soft.value = 0;
-    read_layer_mask(soft, {pad, pad, width, height}, bytes.data(), static_cast<std::size_t>(width), pool);
+    if (soft.grid) {
+      read_layer_mask(soft, {pad, pad, width, height}, bytes.data(), static_cast<std::size_t>(width), pool);
+    } else {
+      std::fill(bytes.begin(), bytes.end(), std::uint8_t{0});
+    }
   }
   const double d = std::clamp(mask.density, 0.0, 1.0);
   auto dense = [d](std::uint8_t v) { return static_cast<std::uint8_t>(std::lround(255.0 - d * (255.0 - v))); };

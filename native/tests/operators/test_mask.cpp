@@ -860,3 +860,23 @@ TEST(mask_transform_matches_naive_reference) {
     CHECK(off_by_one < 20);
   }
 }
+
+TEST(feathered_mask_that_blurs_to_nothing_shows_as_all_hidden) {
+  ThreadPool pool(2);
+  for (const double density : {1.0, 0.6}) {
+    LayerMask mask;
+    mask.grid = std::make_shared<const Mask>(40, 30);
+    mask.value = 0;
+    mask.feather = 3.0;
+    mask.density = density;
+    refresh_mask_display(mask, 40, 30, pool);
+    REQUIRE(mask.shown != nullptr);
+    LayerMask shown;
+    shown.grid = mask.shown;
+    shown.value = mask.shown_value;
+    std::vector<std::uint8_t> bytes(40 * 30, 7);
+    read_layer_mask(shown, {0, 0, 40, 30}, bytes.data(), 40, pool);
+    const std::uint8_t expect = static_cast<std::uint8_t>(std::lround(255.0 - density * 255.0));
+    CHECK(std::all_of(bytes.begin(), bytes.end(), [expect](std::uint8_t v) { return v == expect; }));
+  }
+}

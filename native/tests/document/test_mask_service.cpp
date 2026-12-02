@@ -670,3 +670,29 @@ TEST(service_mask_selection_filters_and_grey_view) {
   ++rev;
   CHECK(read_mask(env, doc, layer) == dense);
 }
+
+TEST(mask_properties_feather_on_a_hide_all_mask_keeps_the_layer_hidden) {
+  Env env;
+  const std::string doc = env.create(64, 48)["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "Paint"}}}}}));
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(commit({{{"op", "fill.apply"},
+                   {"target_id", layer},
+                   {"args", {{"color", {200, 30, 30, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 64}, {"h", 48}}}}}}}));
+  const Bytes before = env.read_composite(doc);
+  REQUIRE(commit({{{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "hide_all"}}}}}));
+  REQUIRE(commit({{{"op", "mask.properties"}, {"target_id", layer}, {"args", {{"feather", 4.0}}}}}));
+  const Bytes after = env.read_composite(doc);
+  REQUIRE(after.size() == before.size());
+  CHECK(after != before);
+  CHECK_EQ(static_cast<int>(after[0]), 255);
+  CHECK_EQ(static_cast<int>(after[1]), 255);
+}
