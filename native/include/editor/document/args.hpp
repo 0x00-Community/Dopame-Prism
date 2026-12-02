@@ -35,12 +35,17 @@ void expect_only(const Json &obj, std::initializer_list<const char *> keys, cons
 void expect_only(const Json &obj, const std::vector<const char *> &keys, const char *where = "args");
 
 template <typename E, std::size_t N>
-E get_enum(const Json &obj, const char *key, const NameEntry<E> (&table)[N], bool quoted = false) {
+E name_to_enum(const std::string &name, const NameEntry<E> (&table)[N], const std::string &what, bool quoted = false) {
   E value{};
-  if (!find_name(table, get_string(obj, key), value)) {
-    fail(StatusCode::InvalidArgument, std::string(key) + " must be " + name_list(table, quoted));
+  if (!find_name(table, name, value)) {
+    fail(StatusCode::InvalidArgument, what + " must be " + name_list(table, quoted));
   }
   return value;
+}
+
+template <typename E, std::size_t N>
+E get_enum(const Json &obj, const char *key, const NameEntry<E> (&table)[N], bool quoted = false) {
+  return name_to_enum(get_string(obj, key), table, key, quoted);
 }
 
 template <typename E, std::size_t N>

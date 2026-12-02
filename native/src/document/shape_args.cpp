@@ -6,23 +6,19 @@ namespace editor {
 
 namespace {
 
-const char *kind_name(ShapeLayerKind k) {
-  switch (k) {
-  case ShapeLayerKind::Ellipse:
-    return "ellipse";
-  case ShapeLayerKind::RoundedRect:
-    return "rounded_rect";
-  case ShapeLayerKind::Polygon:
-    return "polygon";
-  case ShapeLayerKind::Line:
-    return "line";
-  case ShapeLayerKind::Triangle:
-    return "triangle";
-  case ShapeLayerKind::Rect:
-    break;
-  }
-  return "rect";
-}
+constexpr NameEntry<ShapeLayerKind> kShapeKinds[] = {
+    {"rect", ShapeLayerKind::Rect},       {"rounded_rect", ShapeLayerKind::RoundedRect},
+    {"ellipse", ShapeLayerKind::Ellipse}, {"polygon", ShapeLayerKind::Polygon},
+    {"line", ShapeLayerKind::Line},       {"triangle", ShapeLayerKind::Triangle}};
+
+constexpr NameEntry<StrokeAlign> kStrokeAligns[] = {
+    {"inside", StrokeAlign::Inside}, {"center", StrokeAlign::Center}, {"outside", StrokeAlign::Outside}};
+
+constexpr NameEntry<StrokeCap> kStrokeCaps[] = {
+    {"butt", StrokeCap::Butt}, {"round", StrokeCap::Round}, {"square", StrokeCap::Square}};
+
+constexpr NameEntry<StrokeJoin> kStrokeJoins[] = {
+    {"miter", StrokeJoin::Miter}, {"round", StrokeJoin::Round}, {"bevel", StrokeJoin::Bevel}};
 
 double coordinate(const Json &obj, const char *key, double lo, double hi) {
   const double v = get_number(obj, key);
@@ -39,22 +35,7 @@ ShapeSpec parse_shape(const Json &shape) {
     fail(StatusCode::InvalidArgument, "shape: must be an object");
   }
   ShapeSpec s;
-  const std::string kind = get_string(shape, "kind");
-  if (kind == "rect") {
-    s.kind = ShapeLayerKind::Rect;
-  } else if (kind == "rounded_rect") {
-    s.kind = ShapeLayerKind::RoundedRect;
-  } else if (kind == "ellipse") {
-    s.kind = ShapeLayerKind::Ellipse;
-  } else if (kind == "polygon") {
-    s.kind = ShapeLayerKind::Polygon;
-  } else if (kind == "line") {
-    s.kind = ShapeLayerKind::Line;
-  } else if (kind == "triangle") {
-    s.kind = ShapeLayerKind::Triangle;
-  } else {
-    fail(StatusCode::InvalidArgument, "shape.kind must be rect, rounded_rect, ellipse, polygon, line or triangle");
-  }
+  s.kind = name_to_enum(get_string(shape, "kind"), kShapeKinds, "shape.kind");
   const double lim = 1.0e6;
   s.x = coordinate(shape, "x", -lim, lim);
   s.y = coordinate(shape, "y", -lim, lim);
@@ -88,16 +69,7 @@ ShapeSpec parse_shape(const Json &shape) {
     s.stroke = coordinate(st, "width", 0.0, 1000.0);
     const Rgba8 sc = parse_color(require_field(st, "color"), 3, "shape.stroke.color");
     s.stroke_rgb = {sc[0], sc[1], sc[2]};
-    const std::string align = get_string_or(st, "align", "inside");
-    if (align == "inside") {
-      s.align = StrokeAlign::Inside;
-    } else if (align == "center") {
-      s.align = StrokeAlign::Center;
-    } else if (align == "outside") {
-      s.align = StrokeAlign::Outside;
-    } else {
-      fail(StatusCode::InvalidArgument, "shape.stroke.align must be inside, center or outside");
-    }
+    s.align = name_to_enum(get_string_or(st, "align", "inside"), kStrokeAligns, "shape.stroke.align");
     if (has_field(st, "dash") && !st["dash"].is_null()) {
       const Json &dash = st["dash"];
       if (!dash.is_array() || dash.size() > 8) {
@@ -116,16 +88,8 @@ ShapeSpec parse_shape(const Json &shape) {
         fail(StatusCode::InvalidArgument, "shape.stroke.dash must not be all zero");
       }
     }
-    const std::string cap = get_string_or(st, "cap", "butt");
-    s.cap = cap == "round" ? StrokeCap::Round : cap == "square" ? StrokeCap::Square : StrokeCap::Butt;
-    if (cap != "butt" && cap != "round" && cap != "square") {
-      fail(StatusCode::InvalidArgument, "shape.stroke.cap must be butt, round or square");
-    }
-    const std::string join = get_string_or(st, "join", "miter");
-    s.join = join == "round" ? StrokeJoin::Round : join == "bevel" ? StrokeJoin::Bevel : StrokeJoin::Miter;
-    if (join != "miter" && join != "round" && join != "bevel") {
-      fail(StatusCode::InvalidArgument, "shape.stroke.join must be miter, round or bevel");
-    }
+    s.cap = name_to_enum(get_string_or(st, "cap", "butt"), kStrokeCaps, "shape.stroke.cap");
+    s.join = name_to_enum(get_string_or(st, "join", "miter"), kStrokeJoins, "shape.stroke.join");
   }
   if (has_field(shape, "angle") && s.kind != ShapeLayerKind::Line) {
     s.angle = std::fmod(coordinate(shape, "angle", -360.0, 360.0) + 360.0, 360.0);
@@ -137,7 +101,7 @@ ShapeSpec parse_shape(const Json &shape) {
 }
 
 Json shape_json(const ShapeSpec &s) {
-  Json out{{"kind", kind_name(s.kind)},
+  Json out{{"kind", name_of(kShapeKinds, s.kind)},
            {"x", s.x},
            {"y", s.y},
            {"w", s.w},
@@ -146,17 +110,15 @@ Json shape_json(const ShapeSpec &s) {
   if (s.stroke > 0.0) {
     out["stroke"] = Json{{"width", s.stroke},
                          {"color", Json::array({s.stroke_rgb[0], s.stroke_rgb[1], s.stroke_rgb[2]})},
-                         {"align", s.align == StrokeAlign::Inside   ? "inside"
-                                   : s.align == StrokeAlign::Center ? "center"
-                                                                    : "outside"}};
+                         {"align", name_of(kStrokeAligns, s.align)}};
     if (!s.dash.empty()) {
       out["stroke"]["dash"] = s.dash;
     }
     if (s.cap != StrokeCap::Butt) {
-      out["stroke"]["cap"] = s.cap == StrokeCap::Round ? "round" : "square";
+      out["stroke"]["cap"] = name_of(kStrokeCaps, s.cap);
     }
     if (s.join != StrokeJoin::Miter) {
-      out["stroke"]["join"] = s.join == StrokeJoin::Round ? "round" : "bevel";
+      out["stroke"]["join"] = name_of(kStrokeJoins, s.join);
     }
   }
   if (s.angle != 0.0) {
