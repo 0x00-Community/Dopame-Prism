@@ -1826,10 +1826,7 @@ std::vector<FilterCase> filter_cases() {
   std::vector<FilterCase> out;
   out.push_back({"gaussian_blur r8", FilterParams(FilterKind::GaussianBlur, RadiusParams{8.0})});
   out.push_back({"unsharp_mask r3", FilterParams(FilterKind::UnsharpMask, UnsharpMaskParams{3.0, 1.0, 0})});
-  out.push_back({"add_noise", make(FilterKind::AddNoise, [](FilterParams &p) {
-                   p.amount = 0.25;
-                   p.seed = 7;
-                 })});
+  out.push_back({"add_noise", FilterParams(FilterKind::AddNoise, AddNoiseParams{0.25, false, false, 7})});
   out.push_back({"box_blur r10", FilterParams(FilterKind::BoxBlur, RadiusParams{10.0})});
   out.push_back({"motion_blur 30deg d20", FilterParams(FilterKind::MotionBlur, MotionBlurParams{30.0, 20})});
   out.push_back({"high_pass r10", FilterParams(FilterKind::HighPass, RadiusParams{10.0})});
@@ -1876,7 +1873,7 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"mezzotint long strokes", make(FilterKind::Mezzotint, [](FilterParams &p) { p.mezzotint = 9; })});
   out.push_back({"crystallize 20", make(FilterKind::Crystallize, [](FilterParams &p) { p.distance = 20; })});
   out.push_back({"sharpen", make(FilterKind::Sharpen, none)});
-  out.push_back({"median r3", make(FilterKind::Median, [](FilterParams &p) { p.radius = 3.0; })});
+  out.push_back({"median r3", FilterParams(FilterKind::Median, MedianParams{3.0, 0})});
   out.push_back({"diffuse", make(FilterKind::Diffuse, none)});
   out.push_back({"offset wrap", make(FilterKind::Offset, [](FilterParams &p) {
                    p.distance = 100;

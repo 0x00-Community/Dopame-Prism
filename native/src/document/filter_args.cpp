@@ -175,6 +175,46 @@ void parse_shape_blur(FilterParams &p, const Json &args, const ParseScope &) {
   }
 }
 
+void parse_smart_sharpen(FilterParams &p, const Json &args, const ParseScope &) {
+  SmartSharpenParams &s = p.args.emplace<SmartSharpenParams>();
+  s.amount = get_number_in(args, "amount", 0.0, 500.0) / 100.0;
+  s.radius = get_number_in(args, "radius", 0.1, 64.0);
+  s.reduce_noise = static_cast<int>(get_int_in(args, "reduce_noise", 0, 100));
+  static const NameEntry<int> kRemove[] = {{"gaussian", 0}, {"lens", 1}, {"motion", 2}};
+  s.remove = get_enum_or(args, "remove", kRemove, 0);
+  s.angle = has_field(args, "angle") ? get_number_in(args, "angle", -360.0, 360.0) : 0.0;
+}
+
+void parse_add_noise(FilterParams &p, const Json &args, const ParseScope &) {
+  AddNoiseParams &n = p.args.emplace<AddNoiseParams>();
+  n.amount = get_number(args, "amount");
+  if (!(n.amount >= 0.001 && n.amount <= 4.0)) {
+    fail(StatusCode::InvalidArgument, "amount must be between 0.001 and 4 (0.1 % to 400 %)");
+  }
+  static const NameEntry<bool> kDistributions[] = {{"uniform", false}, {"gaussian", true}};
+  n.gaussian = get_enum_or(args, "distribution", kDistributions, false);
+  n.monochromatic = get_bool_or(args, "monochromatic", false);
+  n.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+}
+
+void parse_median(FilterParams &p, const Json &args, const ParseScope &) {
+  p.args = MedianParams{static_cast<double>(get_int_in(args, "radius", 1, 100)), 0};
+}
+
+void parse_dust_scratches(FilterParams &p, const Json &args, const ParseScope &) {
+  MedianParams &m = p.args.emplace<MedianParams>();
+  m.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
+  m.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
+}
+
+void parse_reduce_noise(FilterParams &p, const Json &args, const ParseScope &) {
+  ReduceNoiseParams &r = p.args.emplace<ReduceNoiseParams>();
+  r.strength = get_number_in(args, "strength", 0.0, 10.0);
+  r.preserve = static_cast<int>(get_int_in(args, "preserve", 0, 100));
+  r.color = static_cast<int>(get_int_in(args, "color", 0, 100));
+  r.sharpen = static_cast<int>(get_int_in(args, "sharpen", 0, 100));
+}
+
 const KindParse kKindParse[] = {
     {FilterKind::GaussianBlur, parse_gaussian},
     {FilterKind::HighPass, parse_gaussian},
@@ -192,6 +232,15 @@ const KindParse kKindParse[] = {
     {FilterKind::LensBlur, parse_lens_blur},
     {FilterKind::RadialBlur, parse_radial_blur},
     {FilterKind::ShapeBlur, parse_shape_blur},
+    {FilterKind::Sharpen, parse_nothing},
+    {FilterKind::SharpenMore, parse_nothing},
+    {FilterKind::SharpenEdges, parse_nothing},
+    {FilterKind::SmartSharpen, parse_smart_sharpen},
+    {FilterKind::AddNoise, parse_add_noise},
+    {FilterKind::Despeckle, parse_nothing},
+    {FilterKind::Median, parse_median},
+    {FilterKind::DustScratches, parse_dust_scratches},
+    {FilterKind::ReduceNoise, parse_reduce_noise},
 };
 
 void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
@@ -199,17 +248,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
   const Mask *selection = scope.selection;
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
-  }
-  if (p.kind == FilterKind::Median || p.kind == FilterKind::DustScratches) {
-    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
-  }
-  if (p.kind == FilterKind::SmartSharpen) {
-    p.amount = get_number_in(args, "amount", 0.0, 500.0) / 100.0;
-    p.radius = get_number_in(args, "radius", 0.1, 64.0);
-    p.threshold = static_cast<int>(get_int_in(args, "reduce_noise", 0, 100));
-    static const NameEntry<int> kRemove[] = {{"gaussian", 0}, {"lens", 1}, {"motion", 2}};
-    p.distance = get_enum_or(args, "remove", kRemove, 0);
-    p.angle = has_field(args, "angle") ? get_number_in(args, "angle", -360.0, 360.0) : 0.0;
   }
   if (p.kind == FilterKind::ColorHalftone) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 4, 127));
@@ -403,12 +441,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
     p.oil[3] = get_number_in(args, "shine", 0.0, 10.0);
     p.angle = has_field(args, "angle") ? get_number_in(args, "angle", -180.0, 180.0) : -60.0;
   }
-  if (p.kind == FilterKind::ReduceNoise) {
-    p.amount = get_number_in(args, "strength", 0.0, 10.0);
-    p.threshold = static_cast<int>(get_int_in(args, "preserve", 0, 100));
-    p.scale = static_cast<int>(get_int_in(args, "color", 0, 100));
-    p.offset = static_cast<int>(get_int_in(args, "sharpen", 0, 100));
-  }
   if (p.kind == FilterKind::CameraRaw) {
     static const char *const kNames[11] = {"temperature", "tint",   "exposure", "contrast", "highlights", "shadows",
                                            "whites",      "blacks", "clarity",  "vibrance", "saturation"};
@@ -496,9 +528,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
     p.threshold = static_cast<int>(get_int_in(args, "level", 0, 255));
     static const NameEntry<double> kEdges[] = {{"lower", 0.0}, {"upper", 1.0}};
     p.angle = get_enum_or(args, "edge", kEdges, 0.0);
-  }
-  if (p.kind == FilterKind::DustScratches) {
-    p.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
   }
   if (p.kind == FilterKind::Flame) {
     FlameParams &f = p.flame;
@@ -744,15 +773,6 @@ void parse_legacy(FilterParams &p, const Json &args, const ParseScope &scope) {
   } else if (p.kind == FilterKind::FindEdges) {
   } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 500));
-  } else if (p.kind == FilterKind::AddNoise) {
-    p.amount = get_number(args, "amount");
-    if (!(p.amount >= 0.001 && p.amount <= 4.0)) {
-      fail(StatusCode::InvalidArgument, "amount must be between 0.001 and 4 (0.1 % to 400 %)");
-    }
-    static const NameEntry<bool> kDistributions[] = {{"uniform", false}, {"gaussian", true}};
-    p.gaussian = get_enum_or(args, "distribution", kDistributions, false);
-    p.monochromatic = get_bool_or(args, "monochromatic", false);
-    p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
   } else {
     p.radius = get_number_in(args, "radius", 0.1, kMaxFilterRadius);
   }

@@ -68,34 +68,35 @@ Raster raster_from(const std::vector<std::uint8_t> &px, int w, int h, ThreadPool
 }
 
 IRect apply_smart_sharpen(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const SmartSharpenParams &sharpen = params.as<SmartSharpenParams>();
   IRect region = raster.bounds();
   if (selection) {
     region = intersect(region, selection->bounds());
   }
-  if (region.empty() || params.amount <= 0.0) {
+  if (region.empty() || sharpen.amount <= 0.0) {
     return {};
   }
   const int width = raster.canvas().w;
   Raster base = raster;
-  if (params.threshold > 0) {
+  if (sharpen.reduce_noise > 0) {
     const FilterParams denoise(FilterKind::SurfaceBlur,
-                               SurfaceBlurParams{2.0, 2 + static_cast<int>(params.threshold * 0.3)});
+                               SurfaceBlurParams{2.0, 2 + static_cast<int>(sharpen.reduce_noise * 0.3)});
     apply_filter(base, denoise, pool, nullptr);
   }
   Raster blurred = base;
   FilterParams blur;
-  if (params.distance == 1) {
-    blur = FilterParams(FilterKind::BoxBlur, RadiusParams{std::max(1.0, std::round(params.radius))});
-  } else if (params.distance == 2) {
+  if (sharpen.remove == 1) {
+    blur = FilterParams(FilterKind::BoxBlur, RadiusParams{std::max(1.0, std::round(sharpen.radius))});
+  } else if (sharpen.remove == 2) {
     blur = FilterParams(FilterKind::MotionBlur,
-                        MotionBlurParams{params.angle, std::max(1, static_cast<int>(std::lround(params.radius * 2.0)))});
+                        MotionBlurParams{sharpen.angle, std::max(1, static_cast<int>(std::lround(sharpen.radius * 2.0)))});
   } else {
-    blur = FilterParams(FilterKind::GaussianBlur, RadiusParams{params.radius});
+    blur = FilterParams(FilterKind::GaussianBlur, RadiusParams{sharpen.radius});
   }
   apply_filter(blurred, blur, pool, nullptr);
   const std::vector<std::uint8_t> b = canvas_pixels(base, pool);
   const std::vector<std::uint8_t> bl = canvas_pixels(blurred, pool);
-  const float k = static_cast<float>(params.amount);
+  const float k = static_cast<float>(sharpen.amount);
   const Raster source = raster;
   return run_pixel_filter(raster, source, region, pool, selection,
                           [&](int x, int y, const std::uint8_t *orig, float *filtered) {
@@ -109,11 +110,12 @@ IRect apply_smart_sharpen(Raster &raster, const FilterParams &params, ThreadPool
 }
 
 IRect apply_reduce_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const ReduceNoiseParams &noise = params.as<ReduceNoiseParams>();
   IRect region = raster.bounds();
   if (selection) {
     region = intersect(region, selection->bounds());
   }
-  if (region.empty() || (params.amount <= 0.0 && params.scale <= 0 && params.offset <= 0)) {
+  if (region.empty() || (noise.strength <= 0.0 && noise.color <= 0 && noise.sharpen <= 0)) {
     return {};
   }
   const IRect canvas = raster.canvas();
@@ -134,19 +136,19 @@ IRect apply_reduce_noise(Raster &raster, const FilterParams &params, ThreadPool 
     chroma[i + 3] = 255;
   }
   Raster ly = raster_from(luma, canvas.w, canvas.h, pool);
-  if (params.amount > 0.0) {
+  if (noise.strength > 0.0) {
     const FilterParams denoise(
         FilterKind::SurfaceBlur,
-        SurfaceBlurParams{std::max(1.0, std::round(1.0 + params.amount / 2.0)),
-                          std::max(2, static_cast<int>(std::lround(params.amount * (1.0 - params.threshold / 100.0) * 6.0)))});
+        SurfaceBlurParams{std::max(1.0, std::round(1.0 + noise.strength / 2.0)),
+                          std::max(2, static_cast<int>(std::lround(noise.strength * (1.0 - noise.preserve / 100.0) * 6.0)))});
     apply_filter(ly, denoise, pool, nullptr);
   }
-  if (params.offset > 0) {
+  if (noise.sharpen > 0) {
     Raster soft = ly;
     apply_filter(soft, FilterParams(FilterKind::GaussianBlur, RadiusParams{1.0}), pool, nullptr);
     std::vector<std::uint8_t> a = canvas_pixels(ly, pool);
     const std::vector<std::uint8_t> s = canvas_pixels(soft, pool);
-    const float k = params.offset / 100.0f;
+    const float k = noise.sharpen / 100.0f;
     for (std::size_t i = 0; i < a.size(); i += 4) {
       const float v = a[i] + k * (static_cast<float>(a[i]) - s[i]);
       a[i] = a[i + 1] = a[i + 2] = static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L));
@@ -154,8 +156,8 @@ IRect apply_reduce_noise(Raster &raster, const FilterParams &params, ThreadPool 
     ly = raster_from(a, canvas.w, canvas.h, pool);
   }
   Raster lc = raster_from(chroma, canvas.w, canvas.h, pool);
-  if (params.scale > 0) {
-    apply_filter(lc, FilterParams(FilterKind::GaussianBlur, RadiusParams{params.scale / 100.0 * 8.0}), pool, nullptr);
+  if (noise.color > 0) {
+    apply_filter(lc, FilterParams(FilterKind::GaussianBlur, RadiusParams{noise.color / 100.0 * 8.0}), pool, nullptr);
   }
   const std::vector<std::uint8_t> y2 = canvas_pixels(ly, pool);
   const std::vector<std::uint8_t> c2 = canvas_pixels(lc, pool);

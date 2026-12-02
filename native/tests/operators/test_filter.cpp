@@ -647,10 +647,7 @@ TEST(filter_smart_sharpen_and_reduce_noise) {
     }
   }
   Raster r = raster_of(w, h, edge);
-  FilterParams sharpen;
-  sharpen.kind = FilterKind::SmartSharpen;
-  sharpen.amount = 1.5;
-  sharpen.radius = 2.0;
+  FilterParams sharpen(FilterKind::SmartSharpen, SmartSharpenParams{1.5, 2.0, 0, 0, 0.0});
   apply_filter(r, sharpen, fpool());
   const Bytes sharp = pixels_of(r);
   auto at = [&](const Bytes &px, int x) { return +px[(static_cast<std::size_t>(8) * w + x) * 4]; };
@@ -669,11 +666,7 @@ TEST(filter_smart_sharpen_and_reduce_noise) {
     before += std::abs(n) * 2;
   }
   Raster rn = raster_of(w, h, noisy);
-  FilterParams denoise;
-  denoise.kind = FilterKind::ReduceNoise;
-  denoise.amount = 8.0;
-  denoise.threshold = 0;
-  denoise.scale = 100;
+  FilterParams denoise(FilterKind::ReduceNoise, ReduceNoiseParams{8.0, 0, 100, 0});
   apply_filter(rn, denoise, fpool());
   const Bytes clean = pixels_of(rn);
   double after = 0;
@@ -1870,9 +1863,10 @@ void reference_mix(const std::uint8_t *orig, const float *filtered, float k, std
 }
 
 void reference_median(Raster &raster, const FilterParams &params, const Mask *selection) {
+  const MedianParams &median = params.as<MedianParams>();
   ThreadPool &pool = fpool();
   const IRect canvas = raster.canvas();
-  const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
+  const int r = std::max(1, static_cast<int>(std::lround(median.radius)));
   IRect region = intersect(expand(raster.bounds(), r), canvas);
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -1928,7 +1922,7 @@ void reference_median(Raster &raster, const FilterParams &params, const Mask *se
           acc += h[static_cast<std::size_t>(v)];
           ++v;
         }
-        med[c] = dust && std::abs(v - static_cast<int>(self[c])) <= params.threshold ? self[c]
+        med[c] = dust && std::abs(v - static_cast<int>(self[c])) <= median.threshold ? self[c]
                                                                                      : static_cast<std::uint8_t>(v);
       }
       const float filtered[4] = {unorm8(med[0]), unorm8(med[1]), unorm8(med[2]), unorm8(med[3])};
@@ -1989,10 +1983,7 @@ TEST(median_and_dust_match_the_full_histogram_scan) {
     for (FilterKind kind : {FilterKind::Median, FilterKind::DustScratches}) {
       for (double radius : {1.0, 2.0, 3.0, 5.0, 9.0}) {
         for (const Mask *s : {static_cast<const Mask *>(nullptr), static_cast<const Mask *>(sel.get())}) {
-          FilterParams p;
-          p.kind = kind;
-          p.radius = radius;
-          p.threshold = variant * 7;
+          FilterParams p(kind, MedianParams{radius, variant * 7});
           Raster fast = raster_of(w, h, px);
           Raster slow = raster_of(w, h, px);
           apply_filter(fast, p, fpool(), s);

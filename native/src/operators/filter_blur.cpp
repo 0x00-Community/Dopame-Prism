@@ -255,8 +255,9 @@ IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool 
 }
 
 IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const MedianParams &median = params.as<MedianParams>();
   const IRect canvas = raster.canvas();
-  const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
+  const int r = std::max(1, static_cast<int>(std::lround(median.radius)));
   IRect region = intersect(expand(raster.bounds(), r), canvas);
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -359,7 +360,7 @@ IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool,
             b -= h[static_cast<std::size_t>(m)];
           }
         }
-        pick[c] = dust && std::abs(m - static_cast<int>(self[c])) <= params.threshold ? self[c]
+        pick[c] = dust && std::abs(m - static_cast<int>(self[c])) <= median.threshold ? self[c]
                                                                                      : static_cast<std::uint8_t>(m);
       }
       const float filtered[4] = {unorm8(pick[0]), unorm8(pick[1]), unorm8(pick[2]), unorm8(pick[3])};

@@ -17,6 +17,7 @@ using namespace filter_internal;
 namespace filter_internal {
 
 IRect apply_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const AddNoiseParams &noise = params.as<AddNoiseParams>();
   IRect region = raster.bounds();
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -40,7 +41,7 @@ IRect apply_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, 
       float noisy[4];
       for (int c = 0; c < 3; ++c) {
         const float n =
-            noise_offset(params, region.x + x, region.y + static_cast<int>(ry), params.monochromatic ? 0 : c);
+            noise_offset(noise, region.x + x, region.y + static_cast<int>(ry), noise.monochromatic ? 0 : c);
         noisy[c] = std::min(255.0f, std::max(0.0f, std::floor(static_cast<float>(orig[c]) + n + 0.5f))) / 255.0f;
       }
       noisy[3] = unorm8(orig[3]);
@@ -177,13 +178,13 @@ IRect apply_lens_flare(Raster &raster, const FilterParams &params, ThreadPool &p
 
 }
 
-float noise_offset(const FilterParams &params, int x, int y, int c) {
-  const float a = static_cast<float>(params.amount);
-  if (!params.gaussian) {
-    return (2.0f * unit_hash(params.seed, x, y, c, 0) - 1.0f) * a * 128.0f;
+float noise_offset(const AddNoiseParams &noise, int x, int y, int c) {
+  const float a = static_cast<float>(noise.amount);
+  if (!noise.gaussian) {
+    return (2.0f * unit_hash(noise.seed, x, y, c, 0) - 1.0f) * a * 128.0f;
   }
-  const float s = unit_hash(params.seed, x, y, c, 0) + unit_hash(params.seed, x, y, c, 1) +
-                  unit_hash(params.seed, x, y, c, 2) + unit_hash(params.seed, x, y, c, 3);
+  const float s = unit_hash(noise.seed, x, y, c, 0) + unit_hash(noise.seed, x, y, c, 1) +
+                  unit_hash(noise.seed, x, y, c, 2) + unit_hash(noise.seed, x, y, c, 3);
   return (s - 2.0f) * 1.7320508f * a * 64.0f;
 }
 

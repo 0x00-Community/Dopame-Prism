@@ -284,9 +284,37 @@ struct ShapeBlurParams {
   int area = 0;
 };
 
+struct SmartSharpenParams {
+  double amount = 1.0;
+  double radius = 1.0;
+  int reduce_noise = 0;
+  int remove = 0;
+  double angle = 0.0;
+};
+
+struct AddNoiseParams {
+  double amount = 1.0;
+  bool gaussian = false;
+  bool monochromatic = false;
+  std::uint32_t seed = 0;
+};
+
+struct MedianParams {
+  double radius = 1.0;
+  int threshold = 0;
+};
+
+struct ReduceNoiseParams {
+  double strength = 1.0;
+  int preserve = 0;
+  int color = 1;
+  int sharpen = 0;
+};
+
 using FilterArgs =
     std::variant<std::monostate, RadiusParams, UnsharpMaskParams, MotionBlurParams, SurfaceBlurParams, SmartBlurParams,
-                 TiltShiftParams, IrisBlurParams, FieldBlurParams, LensBlurParams, RadialBlurParams, ShapeBlurParams>;
+                 TiltShiftParams, IrisBlurParams, FieldBlurParams, LensBlurParams, RadialBlurParams, ShapeBlurParams,
+                 SmartSharpenParams, AddNoiseParams, MedianParams, ReduceNoiseParams>;
 
 struct FilterParams {
   FilterParams() = default;
@@ -371,7 +399,7 @@ std::pair<int, int> emboss_offset(double angle, int height);
 
 std::vector<std::pair<int, int>> motion_offsets(double angle, int distance);
 
-float noise_offset(const FilterParams &params, int x, int y, int c);
+float noise_offset(const AddNoiseParams &noise, int x, int y, int c);
 
 double shear_offset(const std::vector<std::array<double, 2>> &curve, double t);
 
