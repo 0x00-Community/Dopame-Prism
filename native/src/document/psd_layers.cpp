@@ -1132,30 +1132,21 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
       read_gradient(e, x.gradient, r.notes);
     }
   };
-  each("DrSh", "dropShadowMulti", "drop shadow", st.shadow, st.more_shadows, [&](const Descriptor &ed, DropShadow &x) {
-    const Descriptor *e = &ed;
-    x.enabled = desc_bool(*e, "enab", true);
-    x.mode = blend(*e, "Md  ", x.mode, "drop shadow");
-    x.color = color(*e, "Clr ", x.color);
-    x.opacity = pct(*e, "Opct", x.opacity);
-    x.angle = desc_number(*e, "lagl", x.angle);
-    x.distance = px(*e, "Dstn", x.distance, 30000);
-    x.spread = px(*e, "Ckmt", x.spread, 100);
-    x.size = px(*e, "blur", x.size, 250);
-    shape(*e, x);
-  });
-  each("IrSh", "innerShadowMulti", "inner shadow", st.inner, st.more_inner, [&](const Descriptor &ed, InnerShadow &x) {
-    const Descriptor *e = &ed;
-    x.enabled = desc_bool(*e, "enab", true);
-    x.mode = blend(*e, "Md  ", x.mode, "inner shadow");
-    x.color = color(*e, "Clr ", x.color);
-    x.opacity = pct(*e, "Opct", x.opacity);
-    x.angle = desc_number(*e, "lagl", x.angle);
-    x.distance = px(*e, "Dstn", x.distance, 30000);
-    x.choke = px(*e, "Ckmt", x.choke, 100);
-    x.size = px(*e, "blur", x.size, 250);
-    shape(*e, x);
-  });
+  auto read_common = [&](const Descriptor &e, ShadowFields &x, int &spread, const char *label) {
+    x.enabled = desc_bool(e, "enab", true);
+    x.mode = blend(e, "Md  ", x.mode, label);
+    x.color = color(e, "Clr ", x.color);
+    x.opacity = pct(e, "Opct", x.opacity);
+    x.angle = desc_number(e, "lagl", x.angle);
+    x.distance = px(e, "Dstn", x.distance, 30000);
+    spread = px(e, "Ckmt", spread, 100);
+    x.size = px(e, "blur", x.size, 250);
+    shape(e, x);
+  };
+  each("DrSh", "dropShadowMulti", "drop shadow", st.shadow, st.more_shadows,
+       [&](const Descriptor &e, DropShadow &x) { read_common(e, x, x.spread, "drop shadow"); });
+  each("IrSh", "innerShadowMulti", "inner shadow", st.inner, st.more_inner,
+       [&](const Descriptor &e, InnerShadow &x) { read_common(e, x, x.choke, "inner shadow"); });
   if (const Descriptor *e = effect("OrGl", nullptr, "outer glow")) {
     OuterGlow &x = st.glow;
     x.enabled = desc_bool(*e, "enab", true);
@@ -1294,37 +1285,27 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
   auto mode = [](BlendMode m) { return desc_enum("BlnM", blend_enum(m)); };
   auto pct = [](double v) { return desc_unit("#Prc", v * 100.0); };
   auto pxu = [](int v) { return desc_unit("#Pxl", static_cast<double>(v)); };
-  auto drop = [&](const DropShadow &x) {
-    Descriptor e = head("DrSh", x.enabled);
+  auto write_common = [&](const char *cls, const ShadowFields &x, int spread) {
+    Descriptor e = head(cls, x.enabled);
     e["Md  "] = mode(x.mode);
     e["Clr "] = rgb_object(x.color);
     e["Opct"] = pct(x.opacity);
     e["uglg"] = false;
     e["lagl"] = desc_unit("#Ang", x.angle);
     e["Dstn"] = pxu(x.distance);
-    e["Ckmt"] = pxu(x.spread);
+    e["Ckmt"] = pxu(spread);
     e["blur"] = pxu(x.size);
     e["Nose"] = desc_unit("#Prc", x.noise * 100.0);
     e["AntA"] = x.anti_aliased;
     e["TrnS"] = contour_descriptor(x.contour);
+    return e;
+  };
+  auto drop = [&](const DropShadow &x) {
+    Descriptor e = write_common("DrSh", x, x.spread);
     e["layerConceals"] = true;
     return e;
   };
-  auto inner = [&](const InnerShadow &x) {
-    Descriptor e = head("IrSh", x.enabled);
-    e["Md  "] = mode(x.mode);
-    e["Clr "] = rgb_object(x.color);
-    e["Opct"] = pct(x.opacity);
-    e["uglg"] = false;
-    e["lagl"] = desc_unit("#Ang", x.angle);
-    e["Dstn"] = pxu(x.distance);
-    e["Ckmt"] = pxu(x.choke);
-    e["blur"] = pxu(x.size);
-    e["Nose"] = desc_unit("#Prc", x.noise * 100.0);
-    e["AntA"] = x.anti_aliased;
-    e["TrnS"] = contour_descriptor(x.contour);
-    return e;
-  };
+  auto inner = [&](const InnerShadow &x) { return write_common("IrSh", x, x.choke); };
   auto frame = [&](const StrokeEffect &x) {
     Descriptor e = head("FrFX", x.enabled);
     e["Styl"] = desc_enum("FStl", x.position == StrokePosition::Inside   ? "InsF"
