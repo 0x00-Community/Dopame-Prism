@@ -83,35 +83,6 @@ export type ToolKey = (typeof TOOL_KEYS)[number]
 
 export const TOOL_DEFAULTS: Readonly<Pick<AppState, ToolKey>> = Object.fromEntries(TOOL_KEYS.map((k) => [k, store.state[k]])) as Pick<AppState, ToolKey>
 
-const TOOL_GROUPS: Readonly<Record<string, readonly ToolKey[]>> = {
-  eraser: ['eraser', 'eraserMode', 'eraseToHistory'],
-  pencil: ['brush', 'pencilAutoErase'],
-  mixer: ['brush', 'mixer'],
-  backgroundEraser: ['eraser'],
-  dodge: ['tone'],
-  burn: ['tone'],
-  sponge: ['tone'],
-  blur: ['focus'],
-  sharpen: ['focus'],
-  smudge: ['focus'],
-  bucket: ['bucket'],
-  gradient: ['gradient'],
-  wand: ['wand', 'select'],
-  quickSelection: ['wand', 'select'],
-  objectSelection: ['wand', 'select', 'objectSel'],
-  eyedropper: ['eyedropper'],
-  colorSampler: ['eyedropper'],
-  move: ['moveOptions'],
-  zoom: ['zoomOut'],
-  crop: ['cropRatio', 'cropDelete'],
-  spotHealing: ['brush', 'spot'],
-  remove: ['brush', 'remove'],
-}
-
-export function toolSettingKeys(tool: string): readonly ToolKey[] {
-  return TOOL_GROUPS[tool] ?? (/marquee|lasso|polygon|ellipse/i.test(tool) ? ['select'] : ['brush'])
-}
-
 export function resetToolSettings(keys: readonly ToolKey[] = TOOL_KEYS): void {
   store.set(Object.fromEntries(keys.map((k) => [k, TOOL_DEFAULTS[k]])) as Partial<AppState>)
 }

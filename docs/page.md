@@ -1053,7 +1053,7 @@ M406 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 18、21�
 
 ### 25.1 选项栏按工具分组件（`ui/options/tools/`）
 
-`ui/options/optionsBar.tsx` 以前是一个约 980 行的组件，50 个工具分支共用一个函数，订阅约 40 个状态切片，任何工具设置一变整条栏都重渲染。现在 `OptionsBody` 只订阅当前工具、当前模态编辑和 Select and Mask，自己画工具预设按钮，再按工具在 `TOOL_OPTIONS`（`ui/options/tools/index.tsx`）里取选项组件。这张表带 `satisfies Record<ToolId, …>`，漏登记一个工具时 `tsc` 报错。
+`ui/options/optionsBar.tsx` 以前是一个约 980 行的组件，50 个工具分支共用一个函数，订阅约 40 个状态切片，任何工具设置一变整条栏都重渲染。现在 `OptionsBody` 只订阅当前工具、当前模态编辑和 Select and Mask，自己画工具预设按钮，再按工具取选项组件。M406 时这是 `ui/options/tools/` 里的一张 `TOOL_OPTIONS` 表，M408 起改由工具描述对象的 `Options` 字段给出（§26），表带 `satisfies Record<ToolId, …>`，漏登记一个工具时 `tsc` 报错。
 
 | 文件 | 工具 |
 |---|---|
@@ -1072,7 +1072,7 @@ M406 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 18、21�
 | `ui/options/tools/view.tsx` | 抓手、旋转视图、缩放 |
 | `ui/options/tools/common.tsx` | 共用的 Size、Hardness、Select and Mask 按钮、100% / Fit / Fill 三个按钮和组件参数类型 |
 
-画板、标尺和混合器画笔沿用原来的 `artboardOptions.tsx`、`rulerOptions.tsx`、`mixerOptions.tsx`，在表里由一个只负责量宽度的外壳包起来。
+画板、标尺和混合器画笔沿用原来的 `artboardOptions.tsx`、`rulerOptions.tsx`、`mixerOptions.tsx`，由一个只负责量宽度的外壳包起来，外壳在 `ui/options/tools/measured.tsx`。
 
 每个工具组件只订阅自己的切片，并且自己在每次渲染后调用 `onLayout`。这是 §11.4 溢出（»）规则的前提：标记只在量过之后才对，以前是 `OptionsBody` 因为订阅了所有切片而每次都重量，现在由真正改了内容的那个组件触发。文字工具的组件仍订阅当前文档，因为 `TypeOptions` 在选择器里读 `store.doc` 上的文字图层，以前靠父组件随文档重渲染才刷新。
 

@@ -38,7 +38,5 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'rotateView') return rotateViewGesture(ctx)
   const modal = actions.activeModal(store.state, (m) => m.id in MODAL_GESTURES)
   if (modal) return MODAL_GESTURES[modal.id]!(ctx)
-  const described = TOOL_DESCRIPTORS[active]
-  if (described) return described.gesture(ctx)
-  return null
+  return TOOL_DESCRIPTORS[active].gesture(ctx)
 }

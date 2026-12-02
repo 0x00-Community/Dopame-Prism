@@ -1,6 +1,6 @@
 import { guideAt, selectGuide } from '../../actions/index.ts'
 import { store } from '../../state/store.ts'
-import { Artboard } from '../options/tools/index.tsx'
+import { Artboard } from '../options/tools/measured.tsx'
 import { MoveOptions } from '../options/tools/move.tsx'
 import { artboardTool } from '../viewport/gestures/artboard.ts'
 import type { GestureContext } from '../viewport/gestures/context.ts'

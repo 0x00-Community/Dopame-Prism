@@ -1,5 +1,5 @@
 import { ColorSamplerOptions, CountOptions, EyedropperOptions, NoteOptions } from '../options/tools/annotate.tsx'
-import { Ruler } from '../options/tools/index.tsx'
+import { Ruler } from '../options/tools/measured.tsx'
 import { countGesture, noteGesture } from '../viewport/gestures/annotations.ts'
 import { colorSampler, eyedropper, ruler } from '../viewport/gestures/sample.ts'
 import { tools } from './descriptor.ts'

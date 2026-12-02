@@ -1,6 +1,6 @@
 import { useApp } from '../../../state/store.ts'
 import { uniquePresetName } from '../../../actions/index.ts'
-import { presetColor, saveToolPreset } from '../../tools/index.ts'
+import { saveToolPreset, TOOL_DESCRIPTORS } from '../../tools/index.ts'
 import { close, DialogFrame } from '../frame.tsx'
 import { TOOLS } from '../../app/toolDefs.ts'
 import { Check, Field } from '../../widgets/widgets.tsx'
@@ -23,7 +23,7 @@ export function NewToolPresetDialog() {
       <Field label="Name:">
         <input className="dialog-input" aria-label="Preset name" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
       </Field>
-      {presetColor(tool) ? <Check label="Include Color" checked={color} onChange={setColor} /> : null}
+      {TOOL_DESCRIPTORS[tool].presetColor ? <Check label="Include Color" checked={color} onChange={setColor} /> : null}
     </DialogFrame>
   )
 }

@@ -145,7 +145,7 @@ flowchart TB
   UI --> st["state/"]
 ```
 
-`ui/app/` 是外壳：`ui/app/app.tsx` 负责启动和组装，`ui/app/menus.ts` 与 `ui/app/menus/` 是菜单树，菜单树同时是命令表，快捷键分派和右键菜单都从这里查命令（[page.md](page.md) §23.3）。`ui/viewport/` 持有画布元素，按当前工具把指针事件分派给 `ui/viewport/gestures/` 里的手势，手势在拖动时直接调用会话的显示后端画预览，松开时调用命令提交。`ui/overlays/` 是画在画布上方的 2D 叠加层，例如选区草稿、变换框和网格。选项栏 `ui/options/optionsBar.tsx` 只订阅当前工具，再从 `ui/options/tools/index.tsx` 的表里取出这个工具的选项组件，每组相近的工具在 `ui/options/tools/` 里占一个文件（[page.md](page.md) §25.1）。对话框都在 `ui/dialogs/registry.tsx` 里登记，它把对话框 ID 映射到组件。
+`ui/app/` 是外壳：`ui/app/app.tsx` 负责启动和组装，`ui/app/menus.ts` 与 `ui/app/menus/` 是菜单树，菜单树同时是命令表，快捷键分派和右键菜单都从这里查命令（[page.md](page.md) §23.3）。`ui/viewport/` 持有画布元素，按当前工具在 `ui/tools/` 的描述对象表里取出手势，把指针事件交给 `ui/viewport/gestures/` 里的手势函数，手势在拖动时直接调用会话的显示后端画预览，松开时调用命令提交（[page.md](page.md) §26）。`ui/overlays/` 是画在画布上方的 2D 叠加层，例如选区草稿、变换框和网格。选项栏 `ui/options/optionsBar.tsx` 只订阅当前工具，再从同一张描述对象表里取出这个工具的选项组件，每组相近的工具在 `ui/options/tools/` 里占一个文件（[page.md](page.md) §25.1）。对话框都在 `ui/dialogs/registry.tsx` 里登记，它把对话框 ID 映射到组件。
 
 ### 2.2 命令（`actions/`）
 

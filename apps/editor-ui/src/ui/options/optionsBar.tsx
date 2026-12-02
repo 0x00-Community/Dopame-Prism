@@ -6,7 +6,7 @@ import { TOOLS } from '../app/toolDefs.ts'
 import { ToolPresetPicker } from '../panels/toolPresets.tsx'
 import { OverflowStrip } from './overflow.tsx'
 import { MODAL_OPTIONS, SelectMaskOptions } from './modalOptions.tsx'
-import { TOOL_OPTIONS } from './tools/index.tsx'
+import { TOOL_DESCRIPTORS } from '../tools/index.ts'
 
 export function OptionsBar() {
   return (
@@ -24,7 +24,7 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
   const Modal = modal ? MODAL_OPTIONS[modal]! : null
   if (sm) return <SelectMaskOptions onLayout={onLayout} />
   if (Modal) return <Modal onLayout={onLayout} />
-  const Options = TOOL_OPTIONS[tool]
+  const Options = TOOL_DESCRIPTORS[tool].Options
   return (
     <div className="options-bar">
       <span
