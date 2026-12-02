@@ -1,6 +1,7 @@
 import { createToolPreset } from '../../actions/index.ts'
 import { resetToolSettings, toolSettingKeys, type ToolId, type ToolKey } from '../../state/store.ts'
 import type { ToolDescriptor } from './descriptor.ts'
+import { VIEW_TOOLS } from './view.ts'
 import { SHAPE_TOOLS } from './shape.ts'
 import { TYPE_TOOLS } from './type.ts'
 import { CROP_TOOLS } from './crop.ts'
@@ -14,6 +15,7 @@ export const TOOL_DESCRIPTORS: Partial<Record<ToolId, ToolDescriptor>> = {
   ...MOVE_TOOLS,
   ...SELECT_TOOLS,
   ...PAINT_TOOLS,
+  ...VIEW_TOOLS,
   ...SHAPE_TOOLS,
   ...TYPE_TOOLS,
   ...CROP_TOOLS,
