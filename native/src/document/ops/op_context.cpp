@@ -24,6 +24,8 @@ enum class ChannelTarget : std::uint8_t { Pixels, Mask, Alpha };
 constexpr NameEntry<ChannelTarget> kChannelTargets[] = {
     {"pixels", ChannelTarget::Pixels}, {"mask", ChannelTarget::Mask}, {"alpha", ChannelTarget::Alpha}};
 
+constexpr NameEntry<bool> kSampleSources[] = {{"layer", false}, {"composite", true}};
+
 constexpr NameEntry<ShapeKind> kSelectionShapes[] = {
     {"rect", ShapeKind::Rect}, {"ellipse", ShapeKind::Ellipse}, {"polygon", ShapeKind::Polygon}, {"all", ShapeKind::All}};
 
@@ -111,6 +113,10 @@ Mask channel_grid(const LayerMask &channel, ThreadPool &pool) {
                  channel.value == 255 ? full_mask_tile() : editable_mask_tile(*channel.grid, channel.value, tx, ty));
   });
   return out;
+}
+
+bool composite_sample(const Json &args, const char *fallback) {
+  return name_to_enum(get_string_or(args, "sample", fallback), kSampleSources, "sample", true);
 }
 
 bool mask_channel(const Json &args) {

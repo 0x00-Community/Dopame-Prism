@@ -79,6 +79,7 @@ Mask channel_grid(const LayerMask &channel, ThreadPool &pool);
 std::string new_channel_id(const DocState &state);
 std::string default_channel_name(const DocState &state);
 bool mask_channel(const Json &args);
+bool composite_sample(const Json &args, const char *fallback);
 void pixels_only(const Json &args);
 LayerMask &mask_for(OpContext &c, std::size_t idx);
 void require_raster(OpContext &c, std::size_t idx);

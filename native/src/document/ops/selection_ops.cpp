@@ -26,8 +26,6 @@ namespace ops {
 
 namespace {
 
-constexpr NameEntry<bool> kSampleSources[] = {{"layer", false}, {"composite", true}};
-
 constexpr NameEntry<RefineStrokeKind> kRefineStrokeKinds[] = {
     {"refine", RefineStrokeKind::Refine}, {"add", RefineStrokeKind::Add}, {"subtract", RefineStrokeKind::Subtract}};
 
@@ -35,10 +33,6 @@ constexpr NameEntry<ColorRangeSpec::Range> kColorRanges[] = {{"sampled", ColorRa
                                                              {"highlights", ColorRangeSpec::Range::Highlights},
                                                              {"midtones", ColorRangeSpec::Range::Midtones},
                                                              {"shadows", ColorRangeSpec::Range::Shadows}};
-
-bool composite_sample(const Json &args, const char *fallback) {
-  return name_to_enum(get_string_or(args, "sample", fallback), kSampleSources, "sample", true);
-}
 
 SelectMode parse_mode(const Json &args) {
   const SelectMode mode = get_enum_or(args, "mode", kSelectModeNames, SelectMode::Replace, true);
