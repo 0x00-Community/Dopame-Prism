@@ -1,5 +1,6 @@
+import type { ColorProfileInfo, DisplaySpace, ProofSetup } from '../../model/colorProfile.ts'
 import type { ProofLut } from '../../model/proofLut.ts'
-import { type ColorProfileInfo, DISPLAY_XF_BYTES, type DisplaySpace, displaySpaceFor, displayTransformData, PROOF_BYTES, proofData, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
+import { ColorPipeline } from './colorPipeline.ts'
 import { sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
 import { perf } from '../../platform/perf.ts'
 import { type DisplayBackend, displayLevel, type FloatMove, type LayerDisplayMeta, MAX_LEVEL, type PageKind, type PageLoader, type PrefixCheck, TILE, type ViewState } from '../../model/display.ts'
@@ -30,8 +31,6 @@ const BOARD_CODE = 9
 const PREVIEW_LUT = 3 * 4096
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
 
-const CONFIGURED = new WeakMap<GPUCanvasContext, DisplaySpace>()
-
 export class DocGpu implements DisplayBackend {
   readonly kind = 'gpu' as const
   readonly engine: GpuEngine
@@ -58,9 +57,7 @@ export class DocGpu implements DisplayBackend {
   #selBounds: Rect | null = null
   #metaBuffer: GPUBuffer
   readonly #viewUniform: GPUBuffer
-  readonly #colorUniform: GPUBuffer
-  #colorKey = ''
-  #space: DisplaySpace = 'srgb'
+  readonly #color: ColorPipeline
   #order: LayerDisplayMeta[] = []
   #activeId: string | null = null
   #transforms = new Map<string, { inverse: readonly number[]; smooth: boolean }>()
@@ -142,8 +139,7 @@ export class DocGpu implements DisplayBackend {
     this.#timer = new PassTimer(device)
     this.#displayTimer = new DisplayTimer(device)
     this.#viewUniform = uniform('view', 512)
-    this.#colorUniform = uniform('display color', DISPLAY_XF_BYTES + PROOF_BYTES)
-    device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(null))
+    this.#color = new ColorPipeline(engine)
     this.#pages = new PageStreamer({
       atlas: (kind) => this.#atlas(kind),
       slot: (id) => this.#slots.get(id),
@@ -439,8 +435,7 @@ export class DocGpu implements DisplayBackend {
     if (this.#canvas === canvas) return
     const context = canvas.getContext('webgpu')
     if (!context) throw new Error('canvas.getContext("webgpu") returned null')
-    CONFIGURED.delete(context)
-    this.#configure(context)
+    this.#color.configure(context, true)
     this.#context = context
     this.#canvas = canvas
   }
@@ -459,8 +454,7 @@ export class DocGpu implements DisplayBackend {
     this.#timer.destroy()
     this.#displayTimer.destroy()
     this.#viewUniform.destroy()
-    this.#colorUniform.destroy()
-    this.#lutBuffer?.destroy()
+    this.#color.destroy()
     for (const b of this.#retired) b.destroy()
     this.#retired = []
     for (const t of this.#retiredTextures) t.destroy()
@@ -620,55 +614,22 @@ export class DocGpu implements DisplayBackend {
   }
 
   setColor(profile: ColorProfileInfo | null): void {
-    const space = displaySpaceFor(profile, this.engine.wideOutput)
-    const key = profileKey(profile, space)
-    if (key === this.#colorKey || this.#disposed) return
-    this.#colorKey = key
-    this.#space = space
-    this.engine.device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(profile, space))
-    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+    if (this.#disposed) return
+    if (this.#color.setColor(profile)) this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
-  #proof: ProofSetup | null = null
-  #proofLut: ProofLut | null = null
-  #gamutWarn = false
-  #lutBuffer: GPUBuffer | null = null
-
   setProof(setup: ProofSetup | null): void {
-    if (setup === this.#proof || this.#disposed) return
-    this.#proof = setup
-    this.#writeProof()
+    if (this.#disposed) return
+    if (this.#color.setProof(setup)) this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   setProofLut(lut: ProofLut | null, warn: boolean): void {
-    if ((lut === this.#proofLut && warn === this.#gamutWarn) || this.#disposed) return
-    if (lut !== this.#proofLut && lut) {
-      const bytes = lut.nodes.byteLength
-      if (!this.#lutBuffer || this.#lutBuffer.size !== bytes) {
-        this.#lutBuffer?.destroy()
-        this.#lutBuffer = this.engine.device.createBuffer({ label: 'proof lut', size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
-      }
-      this.engine.device.queue.writeBuffer(this.#lutBuffer, 0, lut.nodes)
-    }
-    this.#proofLut = lut
-    this.#gamutWarn = warn
-    this.#writeProof()
-  }
-
-  #writeProof(): void {
-    const size = this.#proofLut && this.#lutBuffer ? this.#proofLut.size : 0
-    this.engine.device.queue.writeBuffer(this.#colorUniform, DISPLAY_XF_BYTES, proofData(this.#proof, size, this.#gamutWarn))
-    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+    if (this.#disposed) return
+    if (this.#color.setProofLut(lut, warn)) this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   get displaySpace(): DisplaySpace {
-    return this.#space
-  }
-
-  #configure(context: GPUCanvasContext): void {
-    if (CONFIGURED.get(context) === this.#space) return
-    context.configure({ device: this.engine.device, format: this.engine.format, alphaMode: 'opaque', colorSpace: this.#space })
-    CONFIGURED.set(context, this.#space)
+    return this.#color.space
   }
 
   setSelection(rect: Rect | null, bytes?: Uint8Array): void {
@@ -975,7 +936,7 @@ export class DocGpu implements DisplayBackend {
     const context = this.#context
     const canvas = this.#canvas
     if (!context || !canvas || canvas.width === 0 || canvas.height === 0) return
-    this.#configure(context)
+    this.#color.configure(context)
     if (this.engine.memory.activate(this.#account)) {
       const m = this.engine.memory
       perf.span('gpu', 'activate', 0, { t: Math.round(performance.now()), doc: this.#account.label, held: this.#account.held(), used: m.used, total: m.total, docs: m.report().accounts.length })
@@ -1044,8 +1005,8 @@ export class DocGpu implements DisplayBackend {
           { binding: 1, resource: this.engine.sampler },
           { binding: 2, resource: { buffer: this.#viewUniform } },
           { binding: 3, resource: this.#selection.createView() },
-          { binding: 4, resource: { buffer: this.#colorUniform } },
-          { binding: 5, resource: { buffer: this.#lutBuffer ?? this.engine.emptyStorage } },
+          { binding: 4, resource: { buffer: this.#color.uniform } },
+          { binding: 5, resource: { buffer: this.#color.lut } },
         ],
       }),
     )
@@ -1058,7 +1019,7 @@ export class DocGpu implements DisplayBackend {
     perf.sample('gpu:encode', performance.now() - t0)
     if (timing && stat) this.#timer.report(stat, this.#region?.level ?? 0)
     else if (timing) this.#timer.cancel()
-    this.#displayTimer.report({ w: canvas.width, h: canvas.height, proof: this.#proofLut && this.#lutBuffer ? this.#proofLut.size : 0, mode: this.#proof ?? 'off', warn: this.#gamutWarn })
+    this.#displayTimer.report({ w: canvas.width, h: canvas.height, ...this.#color.report })
     if (probe) void logProbe(probe)
     if (verify) void verify()
   }

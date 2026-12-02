@@ -9,6 +9,7 @@
 | `device.ts` | `GpuEngine`：适配器、设备、各 WGSL 程序的管线、页预算 `memory`（`GpuMemory`）；全局一份，所有文档共用 |
 | `budget.ts` | 所有文档共用的页预算（§2.1）：`budgetBytes`（由内存大小、偏好、`?budget=` 得出总额）、`shareBudget` / `waterFill`（max-min 公平分配）、`GpuMemory`（登记各文档、当前文档、按需挤压后台文档） |
 | `engine.ts` | `DocGpu`（实现 `model/display.ts` 的 `DisplayBackend`）：一个文档的全部 GPU 资源与每帧流程 |
+| `colorPipeline.ts` | `ColorPipeline`（`DocGpu` 持有一个）：显示 pass 的颜色转换与校样（§3）：`ColorXf` uniform、配置文件键与显示空间、校样设置、校样 LUT 缓冲与色域警告；`setColor` / `setProof` / `setProofLut` 有变化时返回 true，`DocGpu` 再标脏；`configure` 按显示空间配置画布上下文（`CONFIGURED` 记已配的空间） |
 | `timers.ts` | `?perf` 的 GPU 计时：`DisplayTimer`（显示 pass 的时间戳，§3）、`PassTimer`（每帧最多 4 个合成 pass 的时间戳，§7.2）；`DocGpu` 各持有一个 |
 | `verify.ts` | `Verifier`（`DocGpu` 持有一个）：前缀缓存的自检 `check`（Ctrl+Alt+Shift+P，§7.2）、`?prefixverify` 的逐帧核对 `encodeFrame`、`?probe` 的取样 `probe`；经 `VerifyHost` 读 `DocGpu` 的状态、调它的合成 pass |
 | `atlas.ts` | `PageAtlas` / `PagePool`：分级分页的纹理图集与页表 |
