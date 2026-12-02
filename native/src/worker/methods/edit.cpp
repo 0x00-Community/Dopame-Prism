@@ -121,13 +121,13 @@ Reply history_list(Kernel &k, const Json &p, const InFrame &) {
     out["preview"] = Json{{"transaction_id", doc.preview_tx}, {"parked", std::move(parked)}};
   }
   out["source"] = source_json(doc);
-  out["memory"] = memory_json(k.history_memory(doc));
+  out["memory"] = memory_json(k.history().memory(doc));
   return {std::move(out), {}};
 }
 
 Reply history_snapshot(Kernel &k, const Json &p, const InFrame &in) {
   Document &doc = document_of(k, p);
-  k.take_snapshot(doc, Parsed<std::string>::from([&p] { return get_string_or(p, "name", ""); }));
+  k.history().take_snapshot(doc, Parsed<std::string>::from([&p] { return get_string_or(p, "name", ""); }));
   return history_list(k, p, in);
 }
 
@@ -170,13 +170,13 @@ Reply history_configure(Kernel &k, const Json &p, const InFrame &) {
     }
     settings.source = HistorySource{true, true, static_cast<std::size_t>(at)};
   }
-  const HistoryLimits limits = k.configure_history(target, settings);
+  const HistoryLimits limits = k.history().configure(k.documents(), target, settings);
   Json out{{"limit", limits.limit},
            {"budget_bytes", limits.budget_bytes},
            {"automatic_budget_bytes", limits.automatic_budget_bytes}};
   if (target) {
     out["source"] = source_json(*target);
-    out["memory"] = memory_json(k.history_memory(*target));
+    out["memory"] = memory_json(k.history().memory(*target));
   }
   return {std::move(out), {}};
 }

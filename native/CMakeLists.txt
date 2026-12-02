@@ -257,6 +257,7 @@ add_library(editor_document STATIC
   src/document/fill_layer_args.cpp
   src/document/filter_args.cpp
   src/document/gradient_args.cpp
+  src/document/history.cpp
   src/document/history_memory.cpp
   src/document/kernel.cpp
   src/document/kernel_history.cpp

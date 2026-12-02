@@ -118,7 +118,7 @@ Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, Profil
 }
 
 Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
-    : pool_(pool), assets_(assets), persistence_(pool, journal), readers_(pool), exporters_(pool, assets, typeset_) {
+    : pool_(pool), assets_(assets), history_(memory_), persistence_(pool, journal), readers_(pool), exporters_(pool, assets, typeset_) {
   persistence_.reserve_ids(documents_);
 }
 
@@ -318,12 +318,12 @@ std::vector<CompositeLayer> Kernel::visible_layers(const Document &doc) const { 
 
 std::uint64_t Kernel::process_budget() const {
   constexpr std::uint64_t kAssumedPhysical = std::uint64_t{4} << 30;
-  return (physical_ > 0 ? physical_ : kAssumedPhysical) / 10 * 7;
+  return (memory_.physical > 0 ? memory_.physical : kAssumedPhysical) / 10 * 7;
 }
 
 void Kernel::admit(std::uint64_t estimate, bool partial, const std::string &what) const {
   const std::uint64_t budget = process_budget();
-  const std::uint64_t used = footprint_ ? footprint_() : 0;
+  const std::uint64_t used = memory_.footprint ? memory_.footprint() : 0;
   const std::uint64_t available = budget > used ? budget - used : 0;
   if (estimate <= available) {
     return;

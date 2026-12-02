@@ -59,8 +59,6 @@ void clear_preview(Document &doc) {
   doc.preview_redo.clear();
 }
 
-constexpr std::size_t kMaxSnapshots = 64;
-constexpr const char *kSourceSnapshotName = "History Brush Source";
 
 }
 
@@ -177,7 +175,7 @@ CommitReceipt Kernel::finish_commit(CommitJob &job) {
       doc.preview_redo.swap(job.parked);
     }
   }
-  const std::size_t trimmed = trim_history(doc, doc.cursor, doc.cursor - 1);
+  const std::size_t trimmed = history_.trim(doc, doc.cursor, doc.cursor - 1);
 
   persistence_.checkpoint_quietly(doc);
   return CommitReceipt{job.header.transaction_id, job.amend, trimmed, job.revision, journal_id(job.revision)};
@@ -241,112 +239,10 @@ bool Kernel::keep_preview(Document &doc, const Parsed<std::string> &transaction_
   return kept;
 }
 
-HistoryLimits Kernel::configure_history(Document *target, const HistorySettings &settings) {
-  const std::size_t next_limit = settings.limit ? *settings.limit : history_limit_;
-  const bool budget = settings.budget.has_value();
-  const std::uint64_t next_budget = budget ? *settings.budget : 0;
-  history_limit_ = next_limit;
-  if (budget && target) {
-    target->history_budget = next_budget;
-  } else if (budget) {
-    history_budget_ = next_budget;
-  }
-  if (settings.source) {
-    target->source = *settings.source;
-  }
-  documents_.for_each([&](Document &doc) {
-    if (doc.preview_tx.empty() && (!target || target == &doc)) {
-      trim_history(doc, doc.cursor, doc.cursor > 0 ? doc.cursor - 1 : 0);
-    }
-  });
-  return HistoryLimits{history_limit_, history_budget_, default_history_budget(physical_)};
-}
-
 HistoryPurge Kernel::purge_history(Document &doc) {
-  if (!doc.preview_tx.empty()) {
-    fail(StatusCode::InvalidArgument, "finish or cancel the open preview before purging the history");
-  }
-  const HistoryBytes before = measure_history(doc);
-  const std::size_t purged = doc.history.size();
-  if (doc.source.set && !doc.source.snapshot) {
-    if (doc.source.index < doc.cursor) {
-      keep_source(doc, doc.cursor);
-    }
-    if (!doc.source.snapshot) {
-      doc.source.index = 0;
-    }
-  }
-  std::vector<HistoryEntry>().swap(doc.history);
-  doc.cursor = 0;
-  std::vector<HistoryEntry>().swap(doc.preview_redo);
-  const HistoryBytes after = measure_history(doc);
-  const std::uint64_t held = before.document + before.snapshots + before.history();
-  const std::uint64_t kept = after.document + after.snapshots + after.history();
+  HistoryPurge purge = history_.purge(doc);
   persistence_.checkpoint(doc);
-  return HistoryPurge{purged, held > kept ? held - kept : 0};
-}
-
-void Kernel::take_snapshot(Document &doc, const Parsed<std::string> &requested) {
-  if (doc.snapshots.size() >= kMaxSnapshots) {
-    fail(StatusCode::OutOfBudget, "a document keeps at most 64 snapshots");
-  }
-  std::string name = requested.get();
-  if (name.empty()) {
-    name = "Snapshot " + std::to_string(doc.snapshots.size() + 1);
-  }
-  doc.snapshots.emplace_back(std::move(name), doc.state);
-}
-
-std::uint64_t Kernel::history_budget(const Document &doc) const {
-  if (doc.history_budget > 0) {
-    return doc.history_budget;
-  }
-  return history_budget_ > 0 ? history_budget_ : default_history_budget(physical_);
-}
-
-std::size_t Kernel::keep_source(Document &doc, std::size_t drop) {
-  if (!doc.source.set || doc.source.snapshot || doc.source.index >= drop) {
-    return drop;
-  }
-  if (doc.snapshots.size() >= kMaxSnapshots) {
-    return doc.source.index;
-  }
-  try {
-    doc.snapshots.emplace_back(kSourceSnapshotName, history_state(doc, static_cast<std::int64_t>(doc.source.index)));
-  } catch (const std::exception &) {
-    return doc.source.index;
-  }
-  doc.source = HistorySource{true, true, doc.snapshots.size() - 1};
-  return drop;
-}
-
-std::size_t Kernel::trim_history(Document &doc, std::size_t cap_max, std::size_t byte_max) {
-  std::size_t drop = 0;
-  if (history_limit_ > 0 && doc.history.size() > history_limit_) {
-    drop = std::min(doc.history.size() - history_limit_, cap_max);
-  }
-  try {
-    if (byte_max > drop) {
-      drop = std::max(drop, std::min(drop_for_budget(measure_history(doc), history_budget(doc)), byte_max));
-    }
-  } catch (const std::bad_alloc &) {
-  }
-  drop = keep_source(doc, drop);
-  if (drop == 0) {
-    return 0;
-  }
-  doc.history.erase(doc.history.begin(), doc.history.begin() + static_cast<std::ptrdiff_t>(drop));
-  doc.cursor -= drop;
-  if (doc.source.set && !doc.source.snapshot) {
-    doc.source.index -= drop;
-  }
-  return drop;
-}
-
-HistoryMemory Kernel::history_memory(const Document &doc) const {
-  const HistoryBytes bytes = measure_history(doc);
-  const char *from = doc.history_budget > 0 ? "document" : history_budget_ > 0 ? "preferences" : "automatic";
-  return HistoryMemory{bytes.history(), history_budget(doc), from, bytes.snapshots, bytes.document, physical_};
+  return purge;
 }
 
 }

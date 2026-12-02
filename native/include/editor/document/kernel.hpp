@@ -9,6 +9,7 @@
 #include "editor/document/document.hpp"
 #include "editor/document/document_table.hpp"
 #include "editor/document/exporters.hpp"
+#include "editor/document/history.hpp"
 #include "editor/document/persistence.hpp"
 #include "editor/document/readers.hpp"
 #include "editor/document/transaction.hpp"
@@ -85,32 +86,6 @@ struct StepReceipt {
   Affected affected;
 };
 
-struct HistoryMemory {
-  std::uint64_t history_bytes = 0;
-  std::uint64_t budget_bytes = 0;
-  const char *budget_from = "";
-  std::uint64_t snapshot_bytes = 0;
-  std::uint64_t document_bytes = 0;
-  std::uint64_t physical_bytes = 0;
-};
-
-struct HistorySettings {
-  std::optional<std::size_t> limit;
-  std::optional<std::uint64_t> budget;
-  std::optional<HistorySource> source;
-};
-
-struct HistoryLimits {
-  std::size_t limit = 0;
-  std::uint64_t budget_bytes = 0;
-  std::uint64_t automatic_budget_bytes = 0;
-};
-
-struct HistoryPurge {
-  std::size_t purged = 0;
-  std::uint64_t freed_bytes = 0;
-};
-
 struct CommitJob {
   Document *doc = nullptr;
   const Json *tx = nullptr;
@@ -151,13 +126,11 @@ public:
   StepReceipt redo(Document &doc, std::int64_t expected_revision);
   StepReceipt drop_preview(Document &doc, const std::string &transaction_id, const Parsed<std::int64_t> &expected);
   bool keep_preview(Document &doc, const Parsed<std::string> &transaction_id);
-  HistoryMemory history_memory(const Document &doc) const;
-  void take_snapshot(Document &doc, const Parsed<std::string> &name);
   HistoryPurge purge_history(Document &doc);
-  HistoryLimits configure_history(Document *target, const HistorySettings &settings);
 
   DocumentTable &documents() { return documents_; }
   Persistence &persistence() { return persistence_; }
+  History &history() { return history_; }
   const DocumentTable &documents() const { return documents_; }
   ThreadPool &pool() { return pool_; }
   AssetStore &assets() { return assets_; }
@@ -165,18 +138,15 @@ public:
   Readers &readers() { return readers_; }
   Exporters &exporters() { return exporters_; }
   void set_memory(std::uint64_t physical, std::uint64_t (*footprint)()) {
-    physical_ = physical;
-    footprint_ = footprint;
+    memory_.physical = physical;
+    memory_.footprint = footprint;
   }
-  std::uint64_t history_budget(const Document &doc) const;
   std::uint64_t process_budget() const;
 
 private:
   Document &install_document(std::unique_ptr<Document> doc, const std::string &kind);
   void check_revision(const Document &doc, const TxHeader &header) const;
   StepReceipt step_history(Document &doc, std::int64_t expected, bool forward);
-  std::size_t trim_history(Document &doc, std::size_t cap_max, std::size_t byte_max);
-  std::size_t keep_source(Document &doc, std::size_t drop);
   void admit(std::uint64_t estimate, bool partial, const std::string &what) const;
   void admit_places(const Json &ops, const std::vector<BinarySlice> &binaries) const;
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
@@ -188,11 +158,9 @@ private:
   ThreadPool &pool_;
   AssetStore &assets_;
   DocumentTable documents_;
+  MemoryProbe memory_;
+  History history_;
   Persistence persistence_;
-  std::size_t history_limit_ = 50;
-  std::uint64_t history_budget_ = 0;
-  std::uint64_t physical_ = physical_memory();
-  std::uint64_t (*footprint_)() = process_footprint;
   TextEngine typeset_;
   Readers readers_;
   Exporters exporters_;
