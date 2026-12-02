@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/base/geometry.hpp"
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/operators/filter/filter.hpp"
 
 #include <vector>

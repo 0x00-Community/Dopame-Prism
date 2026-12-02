@@ -1,7 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/document/blend_if_args.hpp"
+#include "editor/document/args/blend_if_args.hpp"
 #include "editor/operators/composite/blend_if.hpp"
 
 #include <array>

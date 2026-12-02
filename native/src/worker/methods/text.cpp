@@ -1,6 +1,6 @@
 #include "editor/worker/methods.hpp"
 
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/document/transaction.hpp"
 #include "editor/text/text_layout.hpp"
 

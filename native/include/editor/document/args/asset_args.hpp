@@ -2,7 +2,7 @@
 
 #include "editor/assets/store/asset_store.hpp"
 #include "editor/base/blob.hpp"
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 
 #include <cstddef>
 #include <cstdint>

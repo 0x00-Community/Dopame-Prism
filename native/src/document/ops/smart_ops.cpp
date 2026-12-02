@@ -1,7 +1,7 @@
 #include "op_context.hpp"
 
-#include "editor/document/args.hpp"
-#include "editor/document/filter_args.hpp"
+#include "editor/document/args/args.hpp"
+#include "editor/document/args/filter_args.hpp"
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/filter/filter.hpp"
 #include "editor/operators/selection/layer_mask.hpp"

@@ -1,6 +1,6 @@
 #include "harness.hpp"
 
-#include "editor/document/filter_args.hpp"
+#include "editor/document/args/filter_args.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter/filter.hpp"
 #include "editor/scheduler/thread_pool.hpp"

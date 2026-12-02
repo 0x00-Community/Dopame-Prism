@@ -1,6 +1,6 @@
 #include "op_context.hpp"
 
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/document/path.hpp"
 #include "editor/document/vector_mask.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

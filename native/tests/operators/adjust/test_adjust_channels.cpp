@@ -1,6 +1,6 @@
 #include "harness.hpp"
 
-#include "editor/document/adjust_args.hpp"
+#include "editor/document/args/adjust_args.hpp"
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"

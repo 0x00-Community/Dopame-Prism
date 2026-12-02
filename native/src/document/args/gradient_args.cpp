@@ -1,4 +1,4 @@
-#include "editor/document/gradient_args.hpp"
+#include "editor/document/args/gradient_args.hpp"
 
 #include <algorithm>
 #include <string>

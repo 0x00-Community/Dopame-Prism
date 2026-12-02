@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/operators/adjust/adjust.hpp"
 
 #include <vector>

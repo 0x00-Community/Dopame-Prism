@@ -6,7 +6,7 @@
 #include "editor/operators/selection/selection_refine.hpp"
 
 #include "editor/base/tile_grid.hpp"
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter/focus_area.hpp"

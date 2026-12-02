@@ -2,7 +2,7 @@
 
 #include "editor/color/color_profile.hpp"
 #include "editor/color/proof_lut.hpp"
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 
 #include <chrono>
 #include <cstring>

@@ -6,7 +6,7 @@
 
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/operators/composite/composite.hpp"
 #include "editor/operators/composite/overflow.hpp"

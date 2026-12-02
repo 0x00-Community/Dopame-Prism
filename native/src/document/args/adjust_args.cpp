@@ -1,6 +1,6 @@
-#include "editor/document/adjust_args.hpp"
+#include "editor/document/args/adjust_args.hpp"
 
-#include "editor/document/gradient_args.hpp"
+#include "editor/document/args/gradient_args.hpp"
 
 #include <cmath>
 #include <vector>

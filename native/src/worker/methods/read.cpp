@@ -1,7 +1,7 @@
 #include "editor/worker/methods.hpp"
 
 #include "editor/base/limits.hpp"
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/vector_mask.hpp"
 #include "editor/operators/composite/overflow.hpp"

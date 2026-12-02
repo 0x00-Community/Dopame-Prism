@@ -1,9 +1,9 @@
 #include "op_context.hpp"
 
-#include "editor/document/adjust_args.hpp"
-#include "editor/document/args.hpp"
+#include "editor/document/args/adjust_args.hpp"
+#include "editor/document/args/args.hpp"
+#include "editor/document/args/style_args.hpp"
 #include "editor/document/layer_tree.hpp"
-#include "editor/document/style_args.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/selection/layer_mask.hpp"

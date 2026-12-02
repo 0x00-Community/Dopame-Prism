@@ -1,4 +1,4 @@
-#include "editor/document/asset_args.hpp"
+#include "editor/document/args/asset_args.hpp"
 
 #include <string>
 

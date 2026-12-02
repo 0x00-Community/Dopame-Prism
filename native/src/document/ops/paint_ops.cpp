@@ -1,9 +1,9 @@
 #include "op_context.hpp"
 
-#include "editor/document/adjust_args.hpp"
-#include "editor/document/args.hpp"
-#include "editor/document/filter_args.hpp"
-#include "editor/document/gradient_args.hpp"
+#include "editor/document/args/adjust_args.hpp"
+#include "editor/document/args/args.hpp"
+#include "editor/document/args/filter_args.hpp"
+#include "editor/document/args/gradient_args.hpp"
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/adjust/match_color.hpp"
 #include "editor/operators/composite/composite.hpp"

@@ -1,6 +1,6 @@
-#include "editor/document/blend_if_args.hpp"
+#include "editor/document/args/blend_if_args.hpp"
 
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 
 #include <string>
 

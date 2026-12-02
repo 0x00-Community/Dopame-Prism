@@ -1,8 +1,8 @@
 #include "editor/worker/methods.hpp"
 
 #include "editor/base/limits.hpp"
-#include "editor/document/args.hpp"
-#include "editor/document/asset_args.hpp"
+#include "editor/document/args/args.hpp"
+#include "editor/document/args/asset_args.hpp"
 #include "editor/scheduler/interrupt.hpp"
 
 #include <memory>

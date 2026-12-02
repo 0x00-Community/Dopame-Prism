@@ -2,12 +2,12 @@
 
 #include "editor/base/memory.hpp"
 #include "editor/base/scratch.hpp"
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/document/kernel.hpp"
-#include "editor/worker/methods.hpp"
 #include "editor/model/blend_mode.hpp"
 #include "editor/scheduler/interrupt.hpp"
 #include "editor/scheduler/thread_pool.hpp"
+#include "editor/worker/methods.hpp"
 
 #include <cmath>
 #include <cstdio>

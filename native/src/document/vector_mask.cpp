@@ -1,6 +1,6 @@
 #include "editor/document/vector_mask.hpp"
 
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/path.hpp"
 #include "editor/operators/selection/layer_mask.hpp"

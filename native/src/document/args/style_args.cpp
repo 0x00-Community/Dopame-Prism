@@ -1,7 +1,7 @@
-#include "editor/document/style_args.hpp"
+#include "editor/document/args/style_args.hpp"
 
+#include "editor/document/args/gradient_args.hpp"
 #include "editor/document/document.hpp"
-#include "editor/document/gradient_args.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

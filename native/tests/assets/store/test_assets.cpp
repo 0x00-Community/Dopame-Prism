@@ -7,7 +7,7 @@
 #include "editor/base/durable.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/base/temp_file.hpp"
-#include "editor/document/asset_args.hpp"
+#include "editor/document/args/asset_args.hpp"
 
 #include <algorithm>
 #include <cstring>

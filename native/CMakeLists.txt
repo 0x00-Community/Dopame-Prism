@@ -251,16 +251,16 @@ else()
 endif()
 
 add_library(editor_document STATIC
-  src/document/adjust_args.cpp
+  src/document/args/adjust_args.cpp
   src/document/duotone.cpp
-  src/document/args.cpp
-  src/document/asset_args.cpp
+  src/document/args/args.cpp
+  src/document/args/asset_args.cpp
   src/document/document.cpp
   src/document/document_table.cpp
-  src/document/blend_if_args.cpp
-  src/document/fill_layer_args.cpp
-  src/document/filter_args.cpp
-  src/document/gradient_args.cpp
+  src/document/args/blend_if_args.cpp
+  src/document/args/fill_layer_args.cpp
+  src/document/args/filter_args.cpp
+  src/document/args/gradient_args.cpp
   src/document/history.cpp
   src/document/history_memory.cpp
   src/document/kernel.cpp
@@ -278,8 +278,8 @@ add_library(editor_document STATIC
   src/document/exporters.cpp
   src/document/persistence.cpp
   src/document/recovery.cpp
-  src/document/shape_args.cpp
-  src/document/style_args.cpp
+  src/document/args/shape_args.cpp
+  src/document/args/style_args.cpp
   src/document/transaction.cpp
   src/document/vector_mask.cpp
   src/document/ops/calc_ops.cpp

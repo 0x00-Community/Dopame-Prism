@@ -1,8 +1,8 @@
 #include "op_context.hpp"
 
-#include "editor/document/fill_layer_args.hpp"
+#include "editor/document/args/fill_layer_args.hpp"
+#include "editor/document/args/shape_args.hpp"
 #include "editor/document/layer_tree.hpp"
-#include "editor/document/shape_args.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 
 namespace editor {

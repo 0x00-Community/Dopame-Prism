@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <iterator>
 
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/selection/layer_mask.hpp"

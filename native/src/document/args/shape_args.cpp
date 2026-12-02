@@ -1,4 +1,4 @@
-#include "editor/document/shape_args.hpp"
+#include "editor/document/args/shape_args.hpp"
 
 #include <cmath>
 

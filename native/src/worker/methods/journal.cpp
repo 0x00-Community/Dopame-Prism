@@ -1,6 +1,6 @@
 #include "editor/worker/methods.hpp"
 
-#include "editor/document/args.hpp"
+#include "editor/document/args/args.hpp"
 
 namespace editor {
 namespace methods {
