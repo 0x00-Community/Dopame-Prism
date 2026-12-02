@@ -21,9 +21,10 @@ export interface ModalEdit {
   readonly commit: () => void
   readonly cancel: () => void
   readonly tool?: ToolId
+  readonly keys?: false
 }
 
-export const MODAL_EDITS: { readonly [K in ModalId]: ModalEdit } = {
+const MODAL_EDITS: { readonly [K in ModalId]: ModalEdit } = {
   transform: { id: 'transform', active: (s) => !!s.transform, commit: commitTransform, cancel: cancelTransform },
   warp: { id: 'warp', active: (s) => !!s.warp, commit: commitWarp, cancel: cancelWarp },
   puppet: { id: 'puppet', active: (s) => !!s.puppet, commit: commitPuppetWarp, cancel: cancelPuppetWarp },
@@ -35,17 +36,15 @@ export const MODAL_EDITS: { readonly [K in ModalId]: ModalEdit } = {
   fieldBlur: { id: 'fieldBlur', active: (s) => !!s.fieldBlur, commit: commitFieldBlur, cancel: cancelFieldBlur },
   crop: { id: 'crop', active: (s) => !!s.crop, commit: commitCrop, cancel: cancelCrop, tool: 'crop' },
   perspCrop: { id: 'perspCrop', active: (s) => !!s.perspCrop, commit: commitPerspectiveCrop, cancel: () => setPerspectiveCrop(null), tool: 'perspectiveCrop' },
-  textEdit: { id: 'textEdit', active: (s) => !!s.textEdit, commit: commitText, cancel: cancelText },
-  draft: { id: 'draft', active: (s) => !!s.draft, commit: finishPolygon, cancel: cancelDraft },
-  pen: { id: 'pen', active: (s) => s.penSubpath !== null, commit: penFinish, cancel: penFinish },
+  textEdit: { id: 'textEdit', active: (s) => !!s.textEdit, commit: commitText, cancel: cancelText, keys: false },
+  draft: { id: 'draft', active: (s) => !!s.draft, commit: finishPolygon, cancel: cancelDraft, keys: false },
+  pen: { id: 'pen', active: (s) => s.penSubpath !== null, commit: penFinish, cancel: penFinish, keys: false },
 }
 
-export const SESSION_ORDER: readonly ModalId[] = ['transform', 'warp', 'puppet', 'perspWarp', 'caFill', 'remove', 'iris', 'tiltShift', 'fieldBlur', 'textEdit', 'draft', 'pen']
+const MODAL_ORDER: readonly ModalId[] = ['perspCrop', 'crop', 'fieldBlur', 'remove', 'caFill', 'perspWarp', 'puppet', 'iris', 'tiltShift', 'warp', 'transform', 'textEdit', 'draft', 'pen']
 
-export const KEY_ORDER: readonly ModalId[] = ['perspCrop', 'crop', 'fieldBlur', 'remove', 'caFill', 'perspWarp', 'puppet', 'iris', 'tiltShift', 'warp', 'transform']
-
-export function firstModal(order: readonly ModalId[], s: AppState = store.state, accept: (m: ModalEdit) => boolean = () => true): ModalEdit | null {
-  for (const id of order) {
+export function activeModal(s: AppState = store.state, accept: (m: ModalEdit) => boolean = () => true): ModalEdit | null {
+  for (const id of MODAL_ORDER) {
     const m = MODAL_EDITS[id]
     if (m.active(s) && accept(m)) return m
   }
@@ -53,5 +52,17 @@ export function firstModal(order: readonly ModalId[], s: AppState = store.state,
 }
 
 export function keyModal(s: AppState = store.state): ModalEdit | null {
-  return firstModal(KEY_ORDER, s, (m) => !m.tool || m.tool === s.tool)
+  return activeModal(s, (m) => m.keys !== false && (!m.tool || m.tool === s.tool))
+}
+
+export function sessionModal(s: AppState = store.state): ModalEdit | null {
+  return activeModal(s, (m) => !m.tool)
+}
+
+export function endAllModals(): void {
+  for (const id of MODAL_ORDER) {
+    const m = MODAL_EDITS[id]
+    if (!m.tool && m.active(store.state)) m.cancel()
+  }
+  if (store.state.crop || store.state.perspCrop) store.set({ crop: null, perspCrop: null })
 }

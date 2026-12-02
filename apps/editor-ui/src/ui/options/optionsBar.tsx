@@ -111,7 +111,7 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
   const doc = useDoc()
-  const modal = useApp((s) => actions.firstModal(actions.KEY_ORDER, s, (m) => m.id in MODAL_OPTIONS)?.id ?? null)
+  const modal = useApp((s) => actions.activeModal(s, (m) => m.id in MODAL_OPTIONS)?.id ?? null)
   const sm = useApp((s) => s.selectMask !== null)
   const eyedrop = useApp((s) => s.eyedropper)
   const moveOptions = useApp((s) => s.moveOptions)
@@ -124,7 +124,6 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
   const [chip, setChip] = useState<{ x: number; y: number } | null>(null)
   const def = TOOLS.find((t) => t.id === tool)
   const Modal = modal ? MODAL_OPTIONS[modal]! : null
-  if (Modal && modal === 'fieldBlur') return <Modal onLayout={onLayout} />
   if (sm) return <SelectMaskOptions onLayout={onLayout} />
   if (Modal) return <Modal onLayout={onLayout} />
   const setBucket = (patch: Partial<typeof bucket>) => store.set((s) => ({ bucket: { ...s.bucket, ...patch } }))

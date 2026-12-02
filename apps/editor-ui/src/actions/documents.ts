@@ -2,6 +2,7 @@ import { displayFactory } from '../session/displayFactory.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
+import { endAllModals } from './modal.ts'
 import { op, type OpArgs } from '../model/ops.ts'
 import { savePsd } from './files.ts'
 import { adopt, adoptWhenReady } from './view.ts'
@@ -71,6 +72,7 @@ export async function closeDocument(id = store.state.activeDoc): Promise<boolean
 export function discardDocument(id: string): void {
   const doc = store.state.docs.find((d) => d.id === id)
   if (!doc) return
+  if (store.state.activeDoc === id) endAllModals()
   doc.close()
   store.set((s) => {
     const docs = s.docs.filter((d) => d.id !== id)

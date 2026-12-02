@@ -1,9 +1,9 @@
 import { store } from '../state/store.ts'
 import { cancelCrop } from './image.ts'
-import { firstModal, SESSION_ORDER } from './modal.ts'
+import { sessionModal } from './modal.ts'
 
 export function endSession(): boolean {
-  const modal = firstModal(SESSION_ORDER)
+  const modal = sessionModal()
   if (modal) modal.cancel()
   return !!modal
 }

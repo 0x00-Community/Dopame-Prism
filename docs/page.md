@@ -492,3 +492,38 @@ M392 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md)（第 7 节第 4–9 
   | `?new=WxH` | 启动后新建一个 W × H、白色背景的 `Untitled-1`（缺的边取 1920 / 1080），给自动化与测量用 |
 
 - **模糊画廊**（`actions/blurGallery.ts` `blurGallery({ key, name, init, filterOf })`）：Iris Blur、Tilt-Shift、Field Blur 各自只给 store 里的键、名字、初值和滤镜；开始（图层检查，拒绝提示按名字拼出）、更新、250 ms 防抖的 Worker 预览、提交、取消都在工厂里。`filterOf` 可以返回空（Field Blur 所有图钉为 0 时），这时提交等于撤掉预览。叠加层的把手、虚线和描边色在 `ui/overlays/blurGallery.ts`。
+
+## 23. 模态编辑、活动文档与命令表（M397）
+
+M397 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 10–13、15 步整理了三个枢纽：模态编辑、活动文档和菜单命令表。
+
+### 23.1 模态编辑（`actions/modal.ts`）
+
+模态编辑是一段还没提交的草稿，它开着的时候 Enter 提交、Esc 取消，画布上的拖动和选项栏也都归它。每个模态编辑在 `actions/modal.ts` 里登记一次，登记项有四个部分：`active(s)` 判断草稿是否开着，`commit` 和 `cancel` 是提交和取消命令，`tool` 只有裁剪和透视裁剪有，`keys: false` 只有文字编辑、选区草稿和钢笔有。
+
+裁剪和透视裁剪的草稿是工具自带的框，只要选着裁剪工具就一直存在。因此它们只在选着自己的工具时接 Enter 和 Esc；撤销不结束它们，而是由 `afterHistory` 把框复位。文字编辑、选区草稿和钢笔的按键由各自的输入处理（文字框、多边形套索的退格、钢笔的两种工具），所以它们不接 Enter 和 Esc，但撤销和切换文档会结束它们。
+
+同一时刻通常只有一个草稿开着。万一有两个，所有地方都按同一张优先级表取第一个：
+
+| 优先级 | 模态编辑 | `AppState` 字段 | 接 Enter / Esc | 撤销时结束 |
+|---:|---|---|---|---|
+| 1 | 透视裁剪 | `perspCrop` | 选着透视裁剪工具时 | 否 |
+| 2 | 裁剪 | `crop` | 选着裁剪工具时 | 否 |
+| 3 | Field Blur | `fieldBlur` | 是 | 是 |
+| 4 | 移除工具的笔画 | `removeDraft`（不在画的时候） | 是 | 是 |
+| 5 | 内容识别填充 | `caFill` | 是 | 是 |
+| 6 | 透视变形 | `perspWarp` | 是 | 是 |
+| 7 | 操控变形 | `puppet` | 是 | 是 |
+| 8 | Iris Blur | `iris` | 是 | 是 |
+| 9 | Tilt-Shift | `tiltShift` | 是 | 是 |
+| 10 | 变形 | `warp` | 是 | 是 |
+| 11 | 自由变换 | `transform` | 是 | 是 |
+| 12 | 文字编辑 | `textEdit` | 否 | 是 |
+| 13 | 选区草稿 | `draft` | 否 | 是 |
+| 14 | 钢笔的开放子路径 | `penSubpath` | 否 | 是 |
+
+表格的使用方有四个。`keyModal` 给 `ui/app/app.tsx` 的 Enter / Esc，`sessionModal` 给 `endSession`（撤销、重做、历史跳转前的 `historyBlocked`），`activeModal` 给手势分派（`ui/viewport/gestures/index.ts` 的 `MODAL_GESTURES`）和选项栏（`ui/options/modalOptions.tsx` 的 `MODAL_OPTIONS`）。手势和选项栏只登记了有自己手势或选项栏的那几项，查表时跳过其余各项。Select and Mask 不是模态编辑，它是对话框里的工作区；它开着时，手势和选项栏都先给它。
+
+M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换、变形、操控、透视变形、内容识别填充、移除、Iris、Tilt-Shift、Field Blur、文字、选区草稿、钢笔），Enter / Esc 从透视裁剪往下（就是上表的 1–11）；选项栏先看 Field Blur，再看 Select and Mask。现在三处都用上表，只有在两个草稿同时开着时才看得出差别。
+
+`endAllModals` 按上表取消所有开着的、不属于工具的模态编辑，再清掉裁剪和透视裁剪的框。关闭当前文档（`discardDocument`）和切换活动文档（23.2）都先调用它。以前关闭文档只清 `transform`、`crop`、`textEdit`、`draft` 等七个字段，变形、操控变形、模糊画廊的草稿会留到下一个文档上。

@@ -47,7 +47,7 @@ export function begin(input: GestureInput): Gesture | null {
   const selectMask = store.state.selectMask
   if (selectMask && active !== 'zoom') return selectMaskStroke(ctx, selectMask)
   if (active === 'rotateView') return rotateViewGesture(ctx)
-  const modal = actions.firstModal(actions.KEY_ORDER, store.state, (m) => m.id in MODAL_GESTURES)
+  const modal = actions.activeModal(store.state, (m) => m.id in MODAL_GESTURES)
   if (modal) return MODAL_GESTURES[modal.id]!(ctx)
   if (active === 'zoom') return zoomClick(ctx)
   if (active === 'colorSampler') return colorSampler(ctx)
