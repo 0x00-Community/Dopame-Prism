@@ -42,6 +42,27 @@ void check_output_size(const IRect &rect) {
 
 constexpr int kMaxReadLevel = 4;
 
+enum class ReadChannel : std::uint8_t { Pixels, Outside, MaskGray, SmartSource, Effect, Unknown };
+
+constexpr NameEntry<ReadChannel> kReadChannels[] = {{"pixels", ReadChannel::Pixels},
+                                                    {"outside", ReadChannel::Outside},
+                                                    {"mask_gray", ReadChannel::MaskGray},
+                                                    {"smart_source", ReadChannel::SmartSource}};
+
+ReadChannel read_channel(const std::string &name) {
+  if (is_effect_channel(name)) {
+    return ReadChannel::Effect;
+  }
+  ReadChannel channel = ReadChannel::Unknown;
+  find_name(kReadChannels, name, channel);
+  return channel;
+}
+
+enum class ThumbnailChannel : std::uint8_t { Pixels, Mask };
+
+constexpr NameEntry<ThumbnailChannel> kThumbnailChannels[] = {{"pixels", ThumbnailChannel::Pixels},
+                                                              {"mask", ThumbnailChannel::Mask}};
+
 int parse_level(const Json &payload) {
   std::int64_t level = get_int_or(payload, "level", 0);
   if (level < 0 || level > kMaxReadLevel) {
@@ -196,8 +217,9 @@ Reply Kernel::layer_read(const Json &payload) {
     fail(StatusCode::NotFound, "layer " + layer_id + " not found");
   }
   const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
-  const std::string channel = get_string_or(payload, "channel", "pixels");
-  if (channel == "smart_source") {
+  const std::string name = get_string_or(payload, "channel", "pixels");
+  const ReadChannel channel = read_channel(name);
+  if (channel == ReadChannel::SmartSource) {
     if (!layer.smart) {
       fail(StatusCode::InvalidArgument, "layer " + layer_id + " is not a smart object");
     }
@@ -215,13 +237,13 @@ Reply Kernel::layer_read(const Json &payload) {
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   check_output_size(rect);
   Raster ghost;
-  if (is_effect_channel(channel)) {
-    source = effect_channel_raster(fx, channel);
-  } else if (channel == "mask_gray") {
+  if (channel == ReadChannel::Effect) {
+    source = effect_channel_raster(fx, name);
+  } else if (channel == ReadChannel::MaskGray) {
     source = layer.mask ? read_cache_.mask_gray(*layer.mask, doc.state.width, doc.state.height, pool_) : nullptr;
-  } else if (channel == "outside" && has_field(payload, "fit")) {
+  } else if (channel == ReadChannel::Outside && has_field(payload, "fit")) {
     source = read_cache_.fitted_outside(layer, doc.state.width, doc.state.height, pool_);
-  } else if (channel == "outside") {
+  } else if (channel == ReadChannel::Outside) {
     source = nullptr;
     if (const OverflowPtr outside = read_cache_.outside(layer, pool_)) {
       const int dx =
@@ -238,7 +260,7 @@ Reply Kernel::layer_read(const Json &payload) {
       }
       source = &ghost;
     }
-  } else if (channel != "pixels") {
+  } else if (channel != ReadChannel::Pixels) {
     fail(StatusCode::InvalidArgument, "channel must be pixels, outside, shadow, stroke, fill, glow, inner, inner_glow, "
                                       "satin, pattern_overlay, bevel_highlight or bevel_shadow");
   }
@@ -440,15 +462,13 @@ Reply Kernel::layer_thumbnail(const Json &payload) {
     fail(StatusCode::NotFound, "layer " + layer_id + " not found");
   }
   int max = static_cast<int>(has_field(payload, "max") ? get_int_in(payload, "max", 1, 1024) : 64);
-  std::string channel = get_string_or(payload, "channel", "pixels");
-  if (channel != "pixels" && channel != "mask") {
-    fail(StatusCode::InvalidArgument, "channel must be \"pixels\" or \"mask\"");
-  }
+  const ThumbnailChannel channel =
+      get_enum_or(payload, "channel", kThumbnailChannels, ThumbnailChannel::Pixels, true);
   const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
   int w = 0;
   int h = 0;
   std::vector<std::uint8_t> pixels;
-  if (channel == "mask") {
+  if (channel == ThumbnailChannel::Mask) {
     if (!layer.mask) {
       fail(StatusCode::NotFound, "layer " + layer_id + " has no mask");
     }
