@@ -27,6 +27,15 @@ export function firstChange(before: readonly LayerDisplayMeta[], after: readonly
 
 export const MIN_CUT = 2
 
+export interface CompositeStat {
+  readonly mode: 'off' | 'none' | 'below' | 'budget' | 'build' | 'hit'
+  readonly metas: number
+  readonly cut: number
+  readonly px: number
+  readonly prefixPx: number
+  readonly upperPx: number
+}
+
 export function ownerOf(id: string): string {
   if (id.startsWith('::')) return id
   const at = id.search(/::|#|@/)
