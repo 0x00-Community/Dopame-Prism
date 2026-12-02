@@ -1,22 +1,18 @@
 import type { SpotHealType } from '../model/ops.ts'
+import { persisted } from './storage.ts'
 
 export const DEFAULT_EXTRAS: readonly string[] = ['historyBrush', 'blur', 'dodge']
 
 const EXTRAS_KEY = 'dopame.toolbar.extras'
 
+const extrasStore = persisted<readonly string[]>(EXTRAS_KEY, (v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : DEFAULT_EXTRAS), () => DEFAULT_EXTRAS)
+
 export function loadExtras(): readonly string[] {
-  try {
-    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(EXTRAS_KEY) ?? 'null')
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : DEFAULT_EXTRAS
-  } catch {
-    return DEFAULT_EXTRAS
-  }
+  return extrasStore.load()
 }
 
 export function saveExtras(extras: readonly string[]): void {
-  try {
-    globalThis.localStorage?.setItem(EXTRAS_KEY, JSON.stringify(extras))
-  } catch {}
+  extrasStore.save(extras)
 }
 
 const MEMORY_KEY = 'dopame.toolbar.memory'
@@ -56,30 +52,29 @@ function optionsOf(v: unknown): ToolOptionsMemory | undefined {
 const rgb = (v: unknown): readonly [number, number, number] | undefined =>
   Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === 'number' && c >= 0 && c <= 255) ? [v[0], v[1], v[2]] : undefined
 
-export function loadToolMemory(): ToolMemory {
-  try {
-    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(MEMORY_KEY) ?? '{}')
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
-    const o = v as Record<string, unknown>
-    const g = o.groupTool
-    const groups = g && typeof g === 'object' && !Array.isArray(g) ? Object.entries(g).filter((e): e is [string, string] => typeof e[1] === 'string') : []
-    const fg = rgb(o.fg)
-    const bg = rgb(o.bg)
-    const options = optionsOf(o.options)
-    return {
-      ...(typeof o.tool === 'string' ? { tool: o.tool } : {}),
-      ...(groups.length ? { groupTool: Object.fromEntries(groups) } : {}),
-      ...(fg ? { fg } : {}),
-      ...(bg ? { bg } : {}),
-      ...(options ? { options } : {}),
-    }
-  } catch {
-    return {}
+function parseToolMemory(v: unknown): ToolMemory {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+  const o = v as Record<string, unknown>
+  const g = o.groupTool
+  const groups = g && typeof g === 'object' && !Array.isArray(g) ? Object.entries(g).filter((e): e is [string, string] => typeof e[1] === 'string') : []
+  const fg = rgb(o.fg)
+  const bg = rgb(o.bg)
+  const options = optionsOf(o.options)
+  return {
+    ...(typeof o.tool === 'string' ? { tool: o.tool } : {}),
+    ...(groups.length ? { groupTool: Object.fromEntries(groups) } : {}),
+    ...(fg ? { fg } : {}),
+    ...(bg ? { bg } : {}),
+    ...(options ? { options } : {}),
   }
 }
 
+const memoryStore = persisted<ToolMemory>(MEMORY_KEY, parseToolMemory, () => ({}))
+
+export function loadToolMemory(): ToolMemory {
+  return memoryStore.load()
+}
+
 export function saveToolMemory(memory: ToolMemory): void {
-  try {
-    globalThis.localStorage?.setItem(MEMORY_KEY, JSON.stringify(memory))
-  } catch {}
+  memoryStore.save(memory)
 }

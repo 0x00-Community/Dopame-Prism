@@ -1,4 +1,5 @@
 import type { Checker } from '../model/display.ts'
+import { persisted } from './storage.ts'
 export type PaintingCursor = 'standard' | 'precise' | 'normal' | 'full'
 export type OtherCursor = 'standard' | 'precise'
 export type GridSize = 'none' | 'small' | 'medium' | 'large'
@@ -132,41 +133,38 @@ export function checkerOf(p: Preferences): Checker {
   return { cell: CELLS[p.gridSize], light, dark }
 }
 
-export function loadPrefs(): Preferences {
-  try {
-    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? '{}')
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return DEFAULT_PREFS
-    const o = v as Partial<Record<keyof Preferences, unknown>>
-    const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback)
-    return {
-      paintingCursor: pick(o.paintingCursor, ['standard', 'precise', 'normal', 'full'], DEFAULT_PREFS.paintingCursor),
-      crosshairInTip: typeof o.crosshairInTip === 'boolean' ? o.crosshairInTip : DEFAULT_PREFS.crosshairInTip,
-      otherCursor: pick(o.otherCursor, ['standard', 'precise'], DEFAULT_PREFS.otherCursor),
-      gridSize: pick(o.gridSize, ['none', 'small', 'medium', 'large'], DEFAULT_PREFS.gridSize),
-      gridColors: pick(o.gridColors, ['light', 'medium', 'dark'], DEFAULT_PREFS.gridColors),
-      wheelZoom: typeof o.wheelZoom === 'boolean' ? o.wheelZoom : DEFAULT_PREFS.wheelZoom,
-      historyStates: typeof o.historyStates === 'number' && o.historyStates >= 1 && o.historyStates <= 1000 ? Math.round(o.historyStates) : DEFAULT_PREFS.historyStates,
-      historyMemoryMiB:
-        typeof o.historyMemoryMiB === 'number' && o.historyMemoryMiB >= 0 && o.historyMemoryMiB <= MAX_HISTORY_MIB ? Math.round(o.historyMemoryMiB) : DEFAULT_PREFS.historyMemoryMiB,
-      gpuMemory: typeof o.gpuMemory === 'number' && o.gpuMemory >= 5 && o.gpuMemory <= 75 ? Math.round(o.gpuMemory) : DEFAULT_PREFS.gpuMemory,
-      rgbPolicy: pick(o.rgbPolicy, ['off', 'preserve', 'convert'], DEFAULT_PREFS.rgbPolicy),
-      askMismatch: typeof o.askMismatch === 'boolean' ? o.askMismatch : DEFAULT_PREFS.askMismatch,
-      pasteboard: pick(o.pasteboard, ['default', 'black', 'darkGray', 'mediumGray', 'lightGray', 'custom'], DEFAULT_PREFS.pasteboard),
-      pasteboardCustom: isRgb(o.pasteboardCustom) ? o.pasteboardCustom : DEFAULT_PREFS.pasteboardCustom,
-      theme: pick(o.theme, ['proDark', 'medium', 'lightGray', 'light'], DEFAULT_PREFS.theme),
-      uiFont: pick(o.uiFont, ['small', 'medium', 'large'], DEFAULT_PREFS.uiFont),
-    }
-  } catch {
-    return DEFAULT_PREFS
+function parsePrefs(v: unknown): Preferences {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return DEFAULT_PREFS
+  const o = v as Partial<Record<keyof Preferences, unknown>>
+  const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback)
+  return {
+    paintingCursor: pick(o.paintingCursor, ['standard', 'precise', 'normal', 'full'], DEFAULT_PREFS.paintingCursor),
+    crosshairInTip: typeof o.crosshairInTip === 'boolean' ? o.crosshairInTip : DEFAULT_PREFS.crosshairInTip,
+    otherCursor: pick(o.otherCursor, ['standard', 'precise'], DEFAULT_PREFS.otherCursor),
+    gridSize: pick(o.gridSize, ['none', 'small', 'medium', 'large'], DEFAULT_PREFS.gridSize),
+    gridColors: pick(o.gridColors, ['light', 'medium', 'dark'], DEFAULT_PREFS.gridColors),
+    wheelZoom: typeof o.wheelZoom === 'boolean' ? o.wheelZoom : DEFAULT_PREFS.wheelZoom,
+    historyStates: typeof o.historyStates === 'number' && o.historyStates >= 1 && o.historyStates <= 1000 ? Math.round(o.historyStates) : DEFAULT_PREFS.historyStates,
+    historyMemoryMiB:
+      typeof o.historyMemoryMiB === 'number' && o.historyMemoryMiB >= 0 && o.historyMemoryMiB <= MAX_HISTORY_MIB ? Math.round(o.historyMemoryMiB) : DEFAULT_PREFS.historyMemoryMiB,
+    gpuMemory: typeof o.gpuMemory === 'number' && o.gpuMemory >= 5 && o.gpuMemory <= 75 ? Math.round(o.gpuMemory) : DEFAULT_PREFS.gpuMemory,
+    rgbPolicy: pick(o.rgbPolicy, ['off', 'preserve', 'convert'], DEFAULT_PREFS.rgbPolicy),
+    askMismatch: typeof o.askMismatch === 'boolean' ? o.askMismatch : DEFAULT_PREFS.askMismatch,
+    pasteboard: pick(o.pasteboard, ['default', 'black', 'darkGray', 'mediumGray', 'lightGray', 'custom'], DEFAULT_PREFS.pasteboard),
+    pasteboardCustom: isRgb(o.pasteboardCustom) ? o.pasteboardCustom : DEFAULT_PREFS.pasteboardCustom,
+    theme: pick(o.theme, ['proDark', 'medium', 'lightGray', 'light'], DEFAULT_PREFS.theme),
+    uiFont: pick(o.uiFont, ['small', 'medium', 'large'], DEFAULT_PREFS.uiFont),
   }
 }
 
+const prefsStore = persisted<Preferences>(KEY, parsePrefs, () => DEFAULT_PREFS)
+
+export function loadPrefs(): Preferences {
+  return prefsStore.load()
+}
+
 export function savePrefs(p: Preferences): void {
-  try {
-    globalThis.localStorage?.setItem(KEY, JSON.stringify(p))
-  } catch {
-    return
-  }
+  prefsStore.save(p)
 }
 
 export interface AppearanceAttributes {

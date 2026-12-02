@@ -1,6 +1,7 @@
 import { setTool } from './text.ts'
 import { store, TOOL_DEFAULTS, toolSettingKeys, type AppState, type ToolId, type ToolKey } from '../state/store.ts'
 import type { Rgb } from '../model/types.ts'
+import { persisted } from '../platform/storage.ts'
 
 export interface ToolPreset {
   readonly name: string
@@ -30,25 +31,24 @@ export function builtinToolPresets(): readonly ToolPreset[] {
   ]
 }
 
-function readUser(): ToolPreset[] {
-  try {
-    const raw = globalThis.localStorage?.getItem(KEY)
-    const list: unknown = raw ? JSON.parse(raw) : []
+const userPresets = persisted<ToolPreset[], readonly ToolPreset[]>(
+  KEY,
+  (list) => {
     if (!Array.isArray(list)) return []
     return list
       .filter((p): p is ToolPreset => !!p && typeof p === 'object' && typeof (p as ToolPreset).name === 'string' && typeof (p as ToolPreset).tool === 'string' && typeof (p as ToolPreset).settings === 'object')
       .map((p) => ({ ...p, user: true }))
-  } catch {
-    return []
-  }
+  },
+  () => [],
+  (list) => list.map(({ user: _user, ...p }) => p),
+)
+
+function readUser(): ToolPreset[] {
+  return userPresets.load()
 }
 
 function writeUser(list: readonly ToolPreset[]): void {
-  try {
-    globalThis.localStorage?.setItem(KEY, JSON.stringify(list.map(({ user: _user, ...p }) => p)))
-  } catch {
-    return
-  }
+  userPresets.save(list)
 }
 
 export function allToolPresets(): readonly ToolPreset[] {

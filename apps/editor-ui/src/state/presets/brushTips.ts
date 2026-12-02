@@ -1,4 +1,5 @@
 import { store } from '../store.ts'
+import { persisted } from '../../platform/storage.ts'
 
 export interface BrushTip {
   readonly id: string
@@ -33,29 +34,25 @@ interface Stored {
   readonly data: string
 }
 
+const stored = persisted<BrushTip[], readonly BrushTip[]>(
+  KEY,
+  (v) =>
+    Array.isArray(v)
+      ? v
+          .filter((x): x is Stored => typeof x === 'object' && x !== null && typeof (x as Stored).id === 'string' && typeof (x as Stored).data === 'string')
+          .map((x) => ({ id: x.id, name: x.name, w: x.w, h: x.h, data: decode(x.data) }))
+          .filter((t) => t.data.length === t.w * t.h)
+      : [],
+  () => [],
+  (tips) => tips.map((t) => ({ id: t.id, name: t.name, w: t.w, h: t.h, data: encode(t.data) })),
+)
+
 export function loadBrushTips(): void {
-  let tips: BrushTip[] = []
-  try {
-    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? '[]')
-    if (Array.isArray(v)) {
-      tips = v
-        .filter((x): x is Stored => typeof x === 'object' && x !== null && typeof (x as Stored).id === 'string' && typeof (x as Stored).data === 'string')
-        .map((x) => ({ id: x.id, name: x.name, w: x.w, h: x.h, data: decode(x.data) }))
-        .filter((t) => t.data.length === t.w * t.h)
-    }
-  } catch {
-    tips = []
-  }
-  store.set({ brushTips: tips })
+  store.set({ brushTips: stored.load() })
 }
 
 export function saveBrushTips(tips: readonly BrushTip[]): boolean {
-  try {
-    globalThis.localStorage?.setItem(KEY, JSON.stringify(tips.map((t) => ({ id: t.id, name: t.name, w: t.w, h: t.h, data: encode(t.data) }))))
-    return true
-  } catch {
-    return false
-  }
+  return stored.save(tips)
 }
 
 export function tipOf(id: string | null): BrushTip | undefined {

@@ -9,6 +9,7 @@ import { Popover } from './popover.tsx'
 import { openColorPicker } from './pickerRequest.ts'
 import { listKey, TypeAhead } from './menuKeys.ts'
 import { fieldKeyAction } from './fieldKeys.ts'
+import { persisted } from '../../platform/storage.ts'
 
 const GLYPHS = {
   move: 0xe121,
@@ -744,25 +745,14 @@ export function Dropdown<T extends string>({
 
 const FOLD_KEY = 'dopame.panels.folded'
 
-function loadFolded(): Record<string, boolean> {
-  try {
-    return JSON.parse(globalThis.localStorage?.getItem(FOLD_KEY) ?? '{}') as Record<string, boolean>
-  } catch {
-    return {}
-  }
-}
-
-const folded = loadFolded()
+const foldStore = persisted<Record<string, boolean>>(FOLD_KEY, (v) => v as Record<string, boolean>, () => ({}))
+const folded = foldStore.load()
 const foldListeners = new Set<() => void>()
 
 function setFolded(id: string, value: boolean): void {
   folded[id] = value
   for (const f of foldListeners) f()
-  try {
-    globalThis.localStorage?.setItem(FOLD_KEY, JSON.stringify(folded))
-  } catch {
-    return
-  }
+  foldStore.save(folded)
 }
 
 function useFolded(id: string): boolean {
@@ -779,22 +769,11 @@ function useFolded(id: string): boolean {
 
 const SIZE_KEY = 'dopame.panels.size'
 
-function loadSizes(): Record<string, number> {
-  try {
-    return JSON.parse(globalThis.localStorage?.getItem(SIZE_KEY) ?? '{}') as Record<string, number>
-  } catch {
-    return {}
-  }
-}
-
-const sizes = loadSizes()
+const sizeStore = persisted<Record<string, number>>(SIZE_KEY, (v) => v as Record<string, number>, () => ({}))
+const sizes = sizeStore.load()
 
 function saveSizes(): void {
-  try {
-    globalThis.localStorage?.setItem(SIZE_KEY, JSON.stringify(sizes))
-  } catch {
-    return
-  }
+  sizeStore.save(sizes)
 }
 
 const PANEL_KEYS: Readonly<Record<string, string>> = { brushSettings: 'brush' }

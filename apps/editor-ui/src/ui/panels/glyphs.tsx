@@ -3,6 +3,7 @@ import { store, useApp } from '../../state/store.ts'
 import { FONTS, parseFont } from '../../paint/text.ts'
 import { Dropdown, Panel } from '../widgets/widgets.tsx'
 import { notify } from '../../state/notify.ts'
+import { persisted } from '../../platform/storage.ts'
 
 const BLOCKS: readonly { id: string; label: string; from: number; to: number }[] = [
   { id: 'latin', label: 'Basic Latin', from: 0x21, to: 0x7e },
@@ -25,22 +26,19 @@ const BLOCKS: readonly { id: string; label: string; from: number; to: number }[]
 
 const RECENT_KEY = 'dopame.glyphs.recent'
 
+const recent = persisted<string[]>(
+  RECENT_KEY,
+  (list) => (Array.isArray(list) ? list.filter((c): c is string => typeof c === 'string').slice(0, 12) : []),
+  () => [],
+)
+
 function readRecent(): string[] {
-  try {
-    const list: unknown = JSON.parse(globalThis.localStorage?.getItem(RECENT_KEY) ?? '[]')
-    return Array.isArray(list) ? list.filter((c): c is string => typeof c === 'string').slice(0, 12) : []
-  } catch {
-    return []
-  }
+  return recent.load()
 }
 
 function remember(ch: string): string[] {
   const next = [ch, ...readRecent().filter((c) => c !== ch)].slice(0, 12)
-  try {
-    globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify(next))
-  } catch {
-    return next
-  }
+  recent.save(next)
   return next
 }
 

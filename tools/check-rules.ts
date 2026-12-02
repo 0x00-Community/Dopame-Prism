@@ -16,7 +16,7 @@ const LONG_FILES: Readonly<Record<string, number>> = {
   'apps/editor-ui/src/session/session.ts': 1141,
   'apps/editor-ui/src/render/cpu/display.ts': 1008,
   'apps/editor-ui/src/ui/widgets/adjustControls.tsx': 994,
-  'apps/editor-ui/src/ui/widgets/widgets.tsx': 954,
+  'apps/editor-ui/src/ui/widgets/widgets.tsx': 933,
   'apps/editor-ui/src/state/store.ts': 933,
   'apps/editor-ui/src/ui/app/menus.ts': 909,
   'apps/editor-ui/src/model/types.ts': 900,
@@ -33,21 +33,7 @@ const STORAGE_MODULE = 'apps/editor-ui/src/platform/storage.ts'
 const STORAGE_SHORT = STORAGE_MODULE.slice(PAGE.length)
 
 const STORAGE_SITES: Readonly<Record<string, number>> = {
-  'apps/editor-ui/src/actions/textStyles.ts': 2,
-  'apps/editor-ui/src/actions/toolPresets.ts': 2,
   'apps/editor-ui/src/platform/legacyStorage.ts': 2,
-  'apps/editor-ui/src/platform/prefs.ts': 2,
-  'apps/editor-ui/src/platform/toolbarPrefs.ts': 4,
-  'apps/editor-ui/src/state/dialogMemory.ts': 1,
-  'apps/editor-ui/src/state/presets/brushPresets.ts': 2,
-  'apps/editor-ui/src/state/presets/brushTips.ts': 2,
-  'apps/editor-ui/src/state/presets/customShapes.ts': 2,
-  'apps/editor-ui/src/state/presets/gradientPresets.ts': 2,
-  'apps/editor-ui/src/state/presets/macroStore.ts': 3,
-  'apps/editor-ui/src/state/presets/workspaces.ts': 2,
-  'apps/editor-ui/src/ui/app/shortcuts.ts': 2,
-  'apps/editor-ui/src/ui/panels/glyphs.tsx': 2,
-  'apps/editor-ui/src/ui/widgets/widgets.tsx': 4,
 }
 
 const E2E_HELPER = /^\s*(?:async\s+)?function\s+(cli|page)\s*[<(]/m

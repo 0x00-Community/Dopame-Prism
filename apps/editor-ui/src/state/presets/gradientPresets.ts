@@ -1,5 +1,6 @@
 import type { GradientDef, StopColor } from '../../model/gradient.ts'
 import { store } from '../store.ts'
+import { persisted } from '../../platform/storage.ts'
 
 const STORAGE_KEY = 'dopame.gradients'
 
@@ -26,23 +27,14 @@ function validDef(v: unknown): v is GradientDef {
   return colorsOk && opacitiesOk
 }
 
+const presets = persisted<GradientDef[], readonly GradientDef[]>(STORAGE_KEY, (parsed) => (Array.isArray(parsed) ? parsed.filter(validDef) : []), () => [])
+
 export function loadGradientPresets(): void {
-  let defs: GradientDef[] = []
-  try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : null
-    if (Array.isArray(parsed)) defs = parsed.filter(validDef)
-  } catch {
-    defs = []
-  }
-  store.set({ gradientPresets: defs })
+  store.set({ gradientPresets: presets.load() })
 }
 
 function save(defs: readonly GradientDef[]): void {
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(defs))
-  } catch {
-  }
+  presets.save(defs)
 }
 
 export function addGradientPreset(def: GradientDef): void {

@@ -1,4 +1,5 @@
 import { store, type AppState } from '../store.ts'
+import { persisted } from '../../platform/storage.ts'
 
 type Panels = AppState['panels']
 
@@ -24,20 +25,11 @@ const USER_KEY = 'dopame.workspaces'
 const CURRENT_KEY = 'dopame.workspace'
 
 function read<T>(key: string, fallback: T): T {
-  try {
-    const raw = globalThis.localStorage?.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
+  return persisted(key, (v) => v as T, () => fallback).load()
 }
 
 function write(key: string, value: unknown): void {
-  try {
-    globalThis.localStorage?.setItem(key, JSON.stringify(value))
-  } catch {
-    return
-  }
+  persisted<unknown>(key, (v) => v, () => null).save(value)
 }
 
 export function userWorkspaces(): Workspace[] {

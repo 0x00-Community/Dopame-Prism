@@ -1,4 +1,5 @@
 import type { PathAnchor, Subpath } from '../../model/types.ts'
+import { persisted } from '../../platform/storage.ts'
 
 export interface CustomShape {
   readonly id: string
@@ -70,22 +71,22 @@ function isSubpaths(v: unknown): v is Subpath[] {
   return Array.isArray(v) && v.every((s) => typeof s === 'object' && s !== null && Array.isArray((s as Subpath).anchors))
 }
 
-export function loadUserShapes(): CustomShape[] {
-  try {
-    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? '[]')
+const userShapes = persisted<CustomShape[], readonly CustomShape[]>(
+  KEY,
+  (v) => {
     if (!Array.isArray(v)) return []
     return v.filter((s): s is CustomShape => typeof s?.id === 'string' && typeof s?.name === 'string' && typeof s?.aspect === 'number' && isSubpaths(s?.subpaths)).map((s) => ({ ...s, user: true }))
-  } catch {
-    return []
-  }
+  },
+  () => [],
+  (shapes) => shapes.map(({ user: _user, ...s }) => s),
+)
+
+export function loadUserShapes(): CustomShape[] {
+  return userShapes.load()
 }
 
 export function saveUserShapes(shapes: readonly CustomShape[]): void {
-  try {
-    globalThis.localStorage?.setItem(KEY, JSON.stringify(shapes.map(({ user: _user, ...s }) => s)))
-  } catch {
-    return
-  }
+  userShapes.save(shapes)
 }
 
 export function allShapes(user: readonly CustomShape[]): readonly CustomShape[] {

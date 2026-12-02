@@ -2,6 +2,7 @@ import { restyleTextLayer, styleText } from './text.ts'
 import { store } from '../state/store.ts'
 import type { Rgb, TextAlign, TextSpec } from '../model/types.ts'
 import { notify } from '../state/notify.ts'
+import { persisted } from '../platform/storage.ts'
 
 export interface CharacterStyle {
   readonly name: string
@@ -42,24 +43,25 @@ interface Stored {
   readonly paragraph: ParagraphStyle[]
 }
 
-function read(): Stored {
-  try {
-    const raw = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? '{}') as Partial<Stored>
+const styles = persisted<Stored>(
+  KEY,
+  (v) => {
+    const raw = v as Partial<Stored>
     return {
       character: Array.isArray(raw.character) ? raw.character.filter((s) => typeof s?.name === 'string').map((s) => ({ ...s, user: true })) : [],
       paragraph: Array.isArray(raw.paragraph) ? raw.paragraph.filter((s) => typeof s?.name === 'string').map((s) => ({ ...s, user: true })) : [],
     }
-  } catch {
-    return { character: [], paragraph: [] }
-  }
+  },
+  () => ({ character: [], paragraph: [] }),
+  (next) => ({ character: next.character.map(({ user: _u, ...s }) => s), paragraph: next.paragraph.map(({ user: _u, ...s }) => s) }),
+)
+
+function read(): Stored {
+  return styles.load()
 }
 
 function write(next: Stored): void {
-  try {
-    globalThis.localStorage?.setItem(KEY, JSON.stringify({ character: next.character.map(({ user: _u, ...s }) => s), paragraph: next.paragraph.map(({ user: _u, ...s }) => s) }))
-  } catch {
-    return
-  }
+  styles.save(next)
   store.set((s) => ({ textStylesVersion: s.textStylesVersion + 1 }))
 }
 

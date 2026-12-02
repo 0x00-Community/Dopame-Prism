@@ -1,3 +1,5 @@
+import { persisted } from '../../platform/storage.ts'
+
 export interface Combo {
   readonly meta: boolean
   readonly ctrl: boolean
@@ -77,20 +79,19 @@ export function needsModifier(c: Combo): boolean {
 
 const STORE_KEY = 'dopame.shortcuts'
 
-export function loadShortcutOverrides(): Record<string, string> {
-  try {
-    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(STORE_KEY) ?? '{}')
+const overrides = persisted<Record<string, string>, Readonly<Record<string, string>>>(
+  STORE_KEY,
+  (v) => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
     return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string'))
-  } catch {
-    return {}
-  }
+  },
+  () => ({}),
+)
+
+export function loadShortcutOverrides(): Record<string, string> {
+  return overrides.load()
 }
 
-export function saveShortcutOverrides(overrides: Readonly<Record<string, string>>): void {
-  try {
-    globalThis.localStorage?.setItem(STORE_KEY, JSON.stringify(overrides))
-  } catch {
-    return
-  }
+export function saveShortcutOverrides(next: Readonly<Record<string, string>>): void {
+  overrides.save(next)
 }

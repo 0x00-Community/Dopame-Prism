@@ -1,5 +1,6 @@
 import { store } from '../store.ts'
 import type { Macro, MacroCommand, MacroSelection, MacroSet, MacroStep } from '../../model/types.ts'
+import { persisted } from '../../platform/storage.ts'
 
 const STORAGE_KEY = 'dopame-prism.actions.v1'
 const LEGACY_KEY = 'dopame-ps.actions.v1'
@@ -48,23 +49,14 @@ function defaultSets(): MacroSet[] {
   ]
 }
 
+const macroSets = persisted<MacroSet[] | null, readonly MacroSet[]>([STORAGE_KEY, LEGACY_KEY], (parsed) => (Array.isArray(parsed) ? (parsed as MacroSet[]) : null), () => null)
+
 export function loadMacros(): void {
-  let sets: MacroSet[] | null = null
-  try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? globalThis.localStorage?.getItem(LEGACY_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : null
-    if (Array.isArray(parsed)) sets = parsed as MacroSet[]
-  } catch {
-    sets = null
-  }
-  store.set({ macros: sets ?? defaultSets() })
+  store.set({ macros: macroSets.load() ?? defaultSets() })
 }
 
 function save(sets: readonly MacroSet[]): void {
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(sets))
-  } catch {
-  }
+  macroSets.save(sets)
 }
 
 export function update(sets: readonly MacroSet[], selection?: MacroSelection | null): void {

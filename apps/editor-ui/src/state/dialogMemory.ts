@@ -1,3 +1,5 @@
+import { persisted } from '../platform/storage.ts'
+
 const VALUES = 'dopame.dialog.'
 const PLACES = 'dopame.dialogPlaces'
 const SLOT_LIMIT = 64 * 1024
@@ -15,27 +17,19 @@ const memory = new Map<string, readonly unknown[]>()
 const seeds = new Map<string, readonly unknown[]>()
 const sessions = new Map<string, Session>()
 
-function storage(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null
-  } catch {
-    return null
-  }
-}
-
 function remembered(id: string): readonly unknown[] {
   const known = memory.get(id)
   if (known) return known
-  let slots: readonly unknown[] = []
-  try {
-    const v: unknown = JSON.parse(storage()?.getItem(VALUES + id) ?? '[]')
-    if (Array.isArray(v)) slots = v
-  } catch {
-    slots = []
-  }
+  const slots = slotStore(id).load()
   memory.set(id, slots)
   return slots
 }
+
+function slotStore(id: string) {
+  return persisted<readonly unknown[], readonly unknown[]>(VALUES + id, (v) => (Array.isArray(v) ? v : []), () => [], (slots) => slots.map(storable))
+}
+
+const placeStore = persisted<Record<string, Place>>(PLACES, (v) => (plain(v) ? (v as Record<string, Place>) : {}), () => ({}))
 
 function jsonSafe(v: unknown): boolean {
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return true
@@ -118,11 +112,7 @@ export function commitDialog(id: string): void {
   if (!session?.remember) return
   const slots = [...session.slots]
   memory.set(id, slots)
-  try {
-    storage()?.setItem(VALUES + id, JSON.stringify(slots.map(storable)))
-  } catch {
-    return
-  }
+  slotStore(id).save(slots)
 }
 
 export interface Place {
@@ -131,12 +121,7 @@ export interface Place {
 }
 
 function places(): Record<string, Place> {
-  try {
-    const v: unknown = JSON.parse(storage()?.getItem(PLACES) ?? '{}')
-    return plain(v) ? (v as Record<string, Place>) : {}
-  } catch {
-    return {}
-  }
+  return placeStore.load()
 }
 
 export function loadPlace(id: string): Place | null {
@@ -145,9 +130,5 @@ export function loadPlace(id: string): Place | null {
 }
 
 export function savePlace(id: string, place: Place): void {
-  try {
-    storage()?.setItem(PLACES, JSON.stringify({ ...places(), [id]: { x: Math.round(place.x), y: Math.round(place.y) } }))
-  } catch {
-    return
-  }
+  placeStore.save({ ...places(), [id]: { x: Math.round(place.x), y: Math.round(place.y) } })
 }

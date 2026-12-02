@@ -1,4 +1,5 @@
 import { NO_SCATTER, store, type BrushSettings } from '../store.ts'
+import { persisted } from '../../platform/storage.ts'
 
 export interface BrushPreset {
   readonly id: string
@@ -98,9 +99,9 @@ export function loadBrushPresets(): void {
   store.set({ userBrushes: loadUserPresets() })
 }
 
-function loadUserPresets(): BrushPreset[] {
-  try {
-    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? '[]')
+const userPresets = persisted<BrushPreset[], readonly BrushPreset[]>(
+  KEY,
+  (v) => {
     if (!Array.isArray(v)) return []
     return v
       .filter((x): x is Stored => typeof x === 'object' && x !== null && typeof (x as Stored).name === 'string' && typeof (x as Stored).settings === 'object')
@@ -112,16 +113,17 @@ function loadUserPresets(): BrushPreset[] {
         user: true,
         keepsSize: x.keepsSize !== false,
       }))
-  } catch {
-    return []
-  }
+  },
+  () => [],
+  (presets): Stored[] => presets.filter((p) => p.user).map((p) => ({ name: p.name, settings: p.settings, keepsSize: p.keepsSize })),
+)
+
+function loadUserPresets(): BrushPreset[] {
+  return userPresets.load()
 }
 
 export function saveUserPresets(presets: readonly BrushPreset[]): void {
-  try {
-    const stored: Stored[] = presets.filter((p) => p.user).map((p) => ({ name: p.name, settings: p.settings, keepsSize: p.keepsSize }))
-    globalThis.localStorage?.setItem(KEY, JSON.stringify(stored))
-  } catch {}
+  userPresets.save(presets)
 }
 
 function comparable(b: BrushSettings, size: boolean): string {
