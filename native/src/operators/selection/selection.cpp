@@ -1,4 +1,4 @@
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/selection.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/base/scratch.hpp"

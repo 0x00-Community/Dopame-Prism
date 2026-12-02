@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/selection.hpp"
 
 #include <cstdint>
 #include <string>

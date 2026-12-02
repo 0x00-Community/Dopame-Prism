@@ -1,4 +1,4 @@
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/selection.hpp"
 
 #include "editor/base/scratch.hpp"
 #include "editor/operators/composite/raster_ops.hpp"

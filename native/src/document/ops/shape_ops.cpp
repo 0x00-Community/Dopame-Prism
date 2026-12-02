@@ -3,7 +3,7 @@
 #include "editor/document/fill_layer_args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/shape_args.hpp"
-#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/selection/layer_mask.hpp"
 
 namespace editor {
 

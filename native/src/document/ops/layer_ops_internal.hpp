@@ -6,8 +6,8 @@
 #include "editor/document/style_args.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/layer_mask.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/layer_mask.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 #include "op_context.hpp"
 

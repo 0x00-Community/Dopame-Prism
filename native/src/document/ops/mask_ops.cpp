@@ -4,7 +4,7 @@
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/path.hpp"
 #include "editor/document/vector_mask.hpp"
-#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/selection/layer_mask.hpp"
 
 namespace editor {
 

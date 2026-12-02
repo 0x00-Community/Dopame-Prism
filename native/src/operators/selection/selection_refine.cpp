@@ -1,7 +1,7 @@
-#include "editor/operators/selection_refine.hpp"
+#include "editor/operators/selection/selection_refine.hpp"
 
 #include "editor/operators/kernels/box_blur.hpp"
-#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/selection/layer_mask.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

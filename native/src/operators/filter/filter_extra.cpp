@@ -3,7 +3,7 @@
 #include "editor/base/color_math.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/kernels/resample.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

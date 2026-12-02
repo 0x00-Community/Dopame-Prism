@@ -1,5 +1,5 @@
 #include "editor/operators/paint/flood.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/selection.hpp"
 
 #include "editor/base/scratch.hpp"
 #include "editor/base/tile_grid.hpp"

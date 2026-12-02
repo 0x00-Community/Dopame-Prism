@@ -5,7 +5,7 @@
 #include "editor/base/tile_store.hpp"
 #include "editor/operators/resize.hpp"
 #include "editor/operators/rotate.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/operators/transform.hpp"
 
 #include <cstdint>

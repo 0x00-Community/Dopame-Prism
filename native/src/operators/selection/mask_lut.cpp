@@ -1,4 +1,4 @@
-#include "editor/operators/mask_lut.hpp"
+#include "editor/operators/selection/mask_lut.hpp"
 
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/adjust/adjust.hpp"

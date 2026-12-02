@@ -11,8 +11,8 @@
 #include "editor/document/style_args.hpp"
 #include "editor/document/transaction.hpp"
 #include "editor/operators/composite/overflow.hpp"
-#include "editor/operators/layer_mask.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/layer_mask.hpp"
+#include "editor/operators/selection/selection.hpp"
 
 #include <algorithm>
 #include <cstring>

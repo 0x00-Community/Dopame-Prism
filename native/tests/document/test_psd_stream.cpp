@@ -4,9 +4,9 @@
 #include "editor/base/hex.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/psd_document.hpp"
-#include "editor/text/text_layout.hpp"
-#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/selection/layer_mask.hpp"
 #include "editor/scheduler/thread_pool.hpp"
+#include "editor/text/text_layout.hpp"
 
 #include <algorithm>
 #include <cstring>

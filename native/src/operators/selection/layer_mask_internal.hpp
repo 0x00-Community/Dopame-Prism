@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/base/tile_grid.hpp"
-#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/selection/layer_mask.hpp"
 
 #include <algorithm>
 #include <cstring>

@@ -1,4 +1,4 @@
-#include "editor/operators/mask_transform.hpp"
+#include "editor/operators/selection/mask_transform.hpp"
 
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/kernels/resample.hpp"

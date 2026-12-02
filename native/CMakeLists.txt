@@ -116,12 +116,12 @@ add_library(editor_ops STATIC
   src/operators/filter/exposure_fusion.cpp
   src/operators/paint/flood.cpp
   src/operators/paint/gradient.cpp
-  src/operators/layer_mask.cpp
+  src/operators/selection/layer_mask.cpp
   src/operators/liquify.cpp
   src/operators/seam_carve.cpp
-  src/operators/mask.cpp
-  src/operators/mask_lut.cpp
-  src/operators/mask_transform.cpp
+  src/operators/selection/mask.cpp
+  src/operators/selection/mask_lut.cpp
+  src/operators/selection/mask_transform.cpp
   src/operators/max_flow.cpp
   src/operators/paint/move_pixels.cpp
   src/operators/composite/overflow.cpp
@@ -130,11 +130,11 @@ add_library(editor_ops STATIC
   src/operators/composite/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/rotate.cpp
-  src/operators/selection.cpp
-  src/operators/selection_feather.cpp
-  src/operators/selection_modify.cpp
-  src/operators/selection_refine.cpp
-  src/operators/selection_shape.cpp
+  src/operators/selection/selection.cpp
+  src/operators/selection/selection_feather.cpp
+  src/operators/selection/selection_modify.cpp
+  src/operators/selection/selection_refine.cpp
+  src/operators/selection/selection_shape.cpp
   src/operators/shape.cpp
   src/operators/smart_object.cpp
   src/operators/transform.cpp
@@ -369,7 +369,7 @@ add_executable(editor_tests
   tests/document/test_deep.cpp
   tests/operators/paint/test_content_aware.cpp
   tests/operators/paint/test_remove.cpp
-  tests/operators/test_matting.cpp
+  tests/operators/selection/test_matting.cpp
   tests/document/test_color_service.cpp
   tests/base/test_tiles.cpp
   tests/operators/paint/test_brush.cpp
@@ -381,14 +381,14 @@ add_executable(editor_tests
   tests/operators/test_transform.cpp
   tests/service/test_service.cpp
   tests/service/test_jobs.cpp
-  tests/operators/test_selection.cpp
+  tests/operators/selection/test_selection.cpp
   tests/operators/test_quick_select.cpp
   tests/operators/test_grabcut.cpp
   tests/document/test_object_service.cpp
   tests/document/test_selection_service.cpp
   tests/operators/adjust/test_adjust.cpp
   tests/operators/adjust/test_adjust_channels.cpp
-  tests/operators/test_mask.cpp
+  tests/operators/selection/test_mask.cpp
   tests/document/test_mask_service.cpp
   tests/document/test_text.cpp
   tests/text/test_text_layout.cpp

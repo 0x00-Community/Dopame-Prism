@@ -8,7 +8,7 @@
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_document.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/selection/layer_mask.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

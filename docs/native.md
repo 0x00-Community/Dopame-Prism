@@ -94,15 +94,15 @@ graph TD
 | `include/editor/operators/resize.hpp`、`src/operators/resize.cpp` | ops | §5.3 画布大小、§5.4 图像大小 |
 | `include/editor/operators/transform.hpp`、`src/operators/transform.cpp` | ops | §5.5 自由变换（仿射与透视，逆映射、预乘采样、按 64×64 目标块并行） |
 | `include/editor/operators/rotate.hpp`、`src/operators/rotate.cpp` | ops | §5.19 图像旋转 / 翻转（无损） |
-| `include/editor/operators/selection.hpp`、`src/operators/mask.cpp` | ops | `Mask` 的成员实现与瓦片工具（共享的全 255 / 均匀瓦片、`finish_mask_tile`） |
-| `src/operators/selection_shape.cpp` | ops | 形状光栅化（矩形 / 椭圆 / 多边形 / 全选，4×4 超采样）、`rasterize_shape` |
-| `src/operators/selection_feather.cpp` | ops | 可分离高斯羽化（`blur_tile`、`gaussian_weights`）、组合模式（`apply_grid`、`apply_coverage`）、`feather_selection` |
-| `src/operators/selection.cpp`、`selection_internal.hpp` | ops | 组合模式名、色彩范围、来自 alpha、反选、平移、`selection.read` 的读出 |
-| `include/editor/operators/selection_modify.hpp`、`src/operators/selection_modify.cpp` | ops | §5.6.1 选择 > 修改、编辑 > 描边的带 |
-| `include/editor/operators/layer_mask.hpp`、`src/operators/layer_mask.cpp`、`layer_mask_internal.hpp` | ops | §5.8 图层蒙版的四种来源、瓦片访问、读出 / 缩略图 / 按级别读取、`mask_from_bytes`、`mask.apply` |
+| `include/editor/operators/selection/selection.hpp`、`src/operators/selection/mask.cpp` | ops | `Mask` 的成员实现与瓦片工具（共享的全 255 / 均匀瓦片、`finish_mask_tile`） |
+| `src/operators/selection/selection_shape.cpp` | ops | 形状光栅化（矩形 / 椭圆 / 多边形 / 全选，4×4 超采样）、`rasterize_shape` |
+| `src/operators/selection/selection_feather.cpp` | ops | 可分离高斯羽化（`blur_tile`、`gaussian_weights`）、组合模式（`apply_grid`、`apply_coverage`）、`feather_selection` |
+| `src/operators/selection/selection.cpp`、`selection_internal.hpp` | ops | 组合模式名、色彩范围、来自 alpha、反选、平移、`selection.read` 的读出 |
+| `include/editor/operators/selection/selection_modify.hpp`、`src/operators/selection/selection_modify.cpp` | ops | §5.6.1 选择 > 修改、编辑 > 描边的带 |
+| `include/editor/operators/selection/layer_mask.hpp`、`src/operators/selection/layer_mask.cpp`、`layer_mask_internal.hpp` | ops | §5.8 图层蒙版的四种来源、瓦片访问、读出 / 缩略图 / 按级别读取、`mask_from_bytes`、`mask.apply` |
 | `include/editor/operators/composite/plane.hpp`、`overflow.hpp`、`src/operators/composite/overflow.cpp` | ops | 画布外像素（`OffCanvas`）的平面通用几何：平移、重采样、旋转、变换、收集 / 散开、按蒙版遮罩；只用到算子层的类型，所以和其他算子放在一起 |
-| `include/editor/operators/mask_transform.hpp`、`src/operators/mask_transform.cpp` | ops | 蒙版跟随图层：平移 / 画布（`shift_mask`）、图像大小（`resample_mask`）、仿射与透视变换 |
-| `include/editor/operators/mask_lut.hpp`、`src/operators/mask_lut.cpp` | ops | 蒙版上的填充 / 调整：`(k, n)` 查表 `apply_mask_lut` |
+| `include/editor/operators/selection/mask_transform.hpp`、`src/operators/selection/mask_transform.cpp` | ops | 蒙版跟随图层：平移 / 画布（`shift_mask`）、图像大小（`resample_mask`）、仿射与透视变换 |
+| `include/editor/operators/selection/mask_lut.hpp`、`src/operators/selection/mask_lut.cpp` | ops | 蒙版上的填充 / 调整：`(k, n)` 查表 `apply_mask_lut` |
 | `include/editor/operators/paint/move_pixels.hpp`、`src/operators/paint/move_pixels.cpp` | ops | §5.9 `pixels.move` |
 | `include/editor/operators/adjust/adjust.hpp`、`src/operators/adjust/adjust.cpp`、`adjust_auto.cpp` | ops | §5.7 调整（逐通道查表、SoA 浮点行、选区遮罩、共享瓦片分组）、`AdjustMap`（调整图层）；自动色调 / 对比度 / 颜色与色调均化（`adjust_auto.cpp`） |
 | `include/editor/operators/filter/filter.hpp`、`src/operators/filter*.cpp`、`filter_internal.hpp` | ops | §5.11 滤镜：`filter.cpp`（名字表、分发、高斯 / USM / 高反差 / 方框核心）、`filter_blur.cpp`（动感、3×3 / 5×5、中间值、最小 / 最大值）、`filter_stylize.cpp`（浮雕 / 查找边缘、扩散 / 风、等高线、拼贴、马赛克 / 曝光过度、晶格化 / 点状化）、`filter_distort.cpp`（扭曲、位移）、`filter_render.cpp`（添加杂色、云彩、纤维）、`filter_other.cpp`（自定、平均、HSB/HSL）；共用的 `run_pixel_filter` / `run_window_filter` 骨架（§6.30.1） |
@@ -1467,7 +1467,7 @@ selection.refine {radius, smart_radius, smooth, feather, contrast, shift, decont
 - **输出**：新图层是目标图层的结构拷贝（共享瓦片），净化过的瓦片用 `write_pixels` 写回，蒙版为结果；“新图层”再 `apply_mask_to_alpha` 去掉蒙版。原图层隐藏、取消选择，一个事务即一个历史步骤。新文档由页面做（复制文档 → 在副本里输出到新图层 → 删掉其它图层），所以副本里是两步历史。16 位文档的新图层输出被拒（`UNSUPPORTED`），因为低位平面没有跟着改。
 - **内存与范围**：不再按“选区包围盒 + 边距”整块分配（4K 下整幅选区就是 8.3 M 像素 × 十几个浮点数组）。4000 × 3000 画布上 240 px 的选区只有 36 / 192 块活动；一条 tile 边上的羽化 120 能传到 300 px 外（`k` 按 reach 外扩），测试里平移文档改变瓦片对齐后结果逐字节相同（halo 不足时会出缝，变异测试能抓到）。
 - **取消**：每个瓦片任务开始时 `ThreadPool` 检查 `Interrupt`，页面的预览和提交都带 `cancellable`。没有在界面上测过取消。
-- **测试**（`native/tests/operators/test_matting.cpp`，合成毛发：半径 120 的圆 + 220 根 0.6–1.8 px 宽、14–44 px 长的毛，`I = αF + (1 − α)B`，误差在圆外 46 px、内 8 px 的环上量）：硬选区 MAE 0.0967 → radius 30 0.0135、智能半径 0.0139、调整边缘画笔（radius 4 + 70 px 弧）0.0123；有噪声的硬边、净化颜色、瓦片平移无缝 + 1 MiB 预算下逐块执行、大画布只处理少数瓦片、画笔加 / 减。`test_select_mask.cpp` 加输出到新图层（带 / 不带蒙版、原层隐藏、撤销）、无选区时画笔加、净化颜色与 `selection` 输出冲突、未知键。变异：投影公式、halo、数量、智能半径、低 α 混合、减法画笔、瓦片外扩各改一处，都有测试失败。
+- **测试**（`native/tests/operators/selection/test_matting.cpp`，合成毛发：半径 120 的圆 + 220 根 0.6–1.8 px 宽、14–44 px 长的毛，`I = αF + (1 − α)B`，误差在圆外 46 px、内 8 px 的环上量）：硬选区 MAE 0.0967 → radius 30 0.0135、智能半径 0.0139、调整边缘画笔（radius 4 + 70 px 弧）0.0123；有噪声的硬边、净化颜色、瓦片平移无缝 + 1 MiB 预算下逐块执行、大画布只处理少数瓦片、画笔加 / 减。`test_select_mask.cpp` 加输出到新图层（带 / 不带蒙版、原层隐藏、撤销）、无选区时画笔加、净化颜色与 `selection` 输出冲突、未知键。变异：投影公式、halo、数量、智能半径、低 α 混合、减法画笔、瓦片外扩各改一处，都有测试失败。
 - **性能**（`acdev-next-8651fb4-f7ac8ab`（`build/bin/acdev-next-latest`），Bun 1.4.5，Apple M4 10 线程；同机同时在跑另一个 A/B 基准，数字有噪声）：3840 × 2160 毛发图、1672 × 1282 椭圆选区、radius 20 + 智能半径、60 px 调整边缘画笔沿左边画 4 笔（`acdev input` 回放，每笔约 1 s、60 个移动）。Worker 每次重算（`[perf] edit` 的 workerMs）：只有 radius 58 ms、加智能半径 93 ms、1–4 笔 135 / 182 / 146 / 160 ms；加引导图缓存之前是 92 / 197 / 482–717 ms。Worker 火焰图（`docs/measurements/flame-select-mask-4k-worker.svg`，`tools/flame-native.sh`）：重算占忙样本 96 %，其中 `composite_region` 30 %（缓存前 43 %），其余是盒式均值与数组分配。之后单个正常、不透明、无蒙版的图层直接 `read_pixels` 作引导（透明像素清零，与合成逐字节相同，测试 `matting_single_layer_guide_equals_the_composite`）：火焰图里 `composite_region` 31 % 换成 `read_pixels` 19 %，但同一回放的忙样本数几乎相同（637 → 630），机器负载约每核 0.9，墙钟时间（68 / 119 / 177–295 ms）没有可见改善，`read_pixels` 为什么占这么多没有查；提交、日志、SHA-256 不在前列。宿主火焰图（`flame-select-mask-4k-host.svg`）基本是等待与 IPC，没有编辑器相关热点。页面：拖动期间每帧 p50 16.7、p95 19.4、p99 27.3、最大 41.5 ms（rAF 间隔）；每笔一次 `selection.read`（选区包围盒 2.1–2.3 MB，不是整幅画布，2.5–8.6 ms），没有缩略图重建。试过让预览 amend 上一次预览以省掉一次 drop + 读回，结果在黑白视图里留下被撤掉笔迹的残影（amend 的回执按预览前的状态报告选区变化，只有上一个预览动过的区域没有重读），已撤回。
 
 ### 6.76 对象选择与选择主体：经典 GrabCut（`grabcut.cpp`、`ops/object_ops.cpp`；页面 `gestures/select.ts`、`actions/select/selection.ts`，里程碑 360）

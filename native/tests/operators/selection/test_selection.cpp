@@ -5,7 +5,7 @@
 #include "editor/operators/paint/brush.hpp"
 #include "editor/operators/paint/flood.hpp"
 #include "editor/operators/paint/gradient.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

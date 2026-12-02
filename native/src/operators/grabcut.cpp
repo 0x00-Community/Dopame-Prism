@@ -4,7 +4,7 @@
 
 #include "editor/operators/kernels/otsu.hpp"
 #include "editor/operators/max_flow.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/scheduler/interrupt.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

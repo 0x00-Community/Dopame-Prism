@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/operators/resize.hpp"
-#include "editor/operators/selection.hpp"
+#include "editor/operators/selection/selection.hpp"
 #include "editor/operators/transform.hpp"
 
 #include <cstdint>
