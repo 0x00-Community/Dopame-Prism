@@ -6,6 +6,31 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 407：JSON 退回 document 及以上（N10，审计 C2）**（2026-12-02；[native.md](native.md) §6.91、§6.49、§1.2 的目录表、§13 的文件索引）。按原生审计（`docs/audit/2026-12-02_native-audit.md`）§2.2 的 C2 处理 JSON 渗到算子、IO 与文字三层的问题。智能滤镜在 `model/` 里存请求的 JSON 并在每次渲染时重新解析，文字引擎的公共接口收 `Json spec`，PSD 描述符类型声明在 `assets/` 的公共头里。现在三处都在 `document/` 的边界解析一次，下层只收结构体，`document/` 与 `worker/` 以外只剩 `Json` 别名本身、帧的字节上限和 PSD 内部的 `Descriptor`。全部改动不改行为，每个提交前 `bun run check` 10 步通过。
+
+| 提交 | 内容 |
+|---|---|
+| 滤镜参数进 `model/` | `FilterKind`、各滤镜的参数结构与 `FilterParams` 原样从 `filter.hpp` 移到 `model/filter.hpp` |
+| 拆出画布相关字段 | `parse_filter` = `parse_filter_params` + `scope_filter`；扭曲的框与拼贴的尺寸在后者里按画布算，`TilesParams` 多存 `count` |
+| 智能滤镜存已解析的参数 | `SmartFilter` 持有 `Parsed<FilterParams>` 与指向文档层 `SmartFilterArgs` 的共享指针；渲染复制参数后按帧调 `scope_filter` |
+| 文字引擎收 `TextSpec` | `layout`、`rasterize` 收 `TextSpec`；`text_spec_from_json` 按引擎原来的宽松读法转换 |
+| `text.layout` 回执移到适配层 | `text_layout_json` 原样移进 `worker/methods/text.cpp` |
+| `Descriptor` 改为私有 | 头文件移到 `src/assets/psd/psd_descriptor_internal.hpp`，EngineData 的两个函数移到 `src/document/psd/psd_text_internal.hpp` |
+
+智能滤镜的原始参数没有从 `FilterParams` 重新序列化，而是原样保存在 `SmartFilterArgs` 里。`filter.apply` 接受所有滤镜键的并集，参数结构也不记录缺省值是否写出、数字的写法，重新序列化会改变 `layer.smart.filters[].args` 的回执和 journal 快照。PSD 导出不写智能滤镜的描述符，所以导出字节与这一选择无关。journal 恢复用 `Parsed::from` 解析，参数被改坏时仍在第一次渲染时报同样的错误。
+
+| 验证 | 方法 | 结果 |
+|---|---|---|
+| 回执 | 扩展后的回执 A/B 脚本对比 main 的 Worker，1237 条请求，新增智能滤镜的增加、改参数、开关、删除、变换与撤销，文字的创建、更新、`text.layout`（run、文本框、两端对齐、竖排、直排内横排、四种抗锯齿、缩放、裁剪、错误），PSD 导出、重开、再导出，崩溃后恢复智能滤镜再渲染 | 回执、像素摘要、导出字节与 journal 文件逐字节相同 |
+| PSD 合成 | `tools/psd-oracle.py --json`，309 个语料文件 | 与 main 的 JSON 相同 |
+| 滤镜输出 | `editor-bench --filter` 的 86 个摘要 | 全部相同 |
+| 性能门 | `bun run perf`（负载每核 0.7） | 通过，24 个摘要相同 |
+| 文字 golden | `test_text_layout.cpp` 的位置与像素摘要 | 不变 |
+| GCC 16 | Arch x86_64 容器，Release，`-Werror` | 构建无警告，`editor_tests` 全部通过 |
+| 不编文字引擎 | GCC 16，`EDITOR_TEXT=OFF` 构建 `editor-worker` 与 `editor_layer_check_text` | 通过 |
+| ASan 与 UBSan | `SANITIZE=1 tools/build-native.sh` | 没有报告；671 个测试里 670 个通过，op 对抗扫描在每核约 3 的负载下超过 10 秒上限（最慢 16.9 秒），负载降下来后单独重跑通过（最慢 5.0 秒） |
+| 泄漏 | `leaks --atExit -- native/build/editor_tests` | 0 处泄漏 |
+
 **里程碑 406：选项栏按工具分组件、视口端口、命令层的第一批单元测试（R7）**（2026-12-02；[page.md](page.md) §25，§11.4 的溢出说明）。按 TypeScript 审计（`docs/audit/2026-12-02_ts-audit.md`）第 7 节第 18、21、22 步处理选项栏、`actions.viewport` 全局量和命令层的测试。这一批不改行为：搬移和等价改写，加上只加测试的提交。
 
 | 步 | 做了什么 | 结果 |

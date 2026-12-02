@@ -222,12 +222,12 @@ flowchart LR
 | `operators/style/` | `editor_ops` | 图层样式效果与增量重算、填充图层、形状、智能对象 | `effects`、`effects_internal`、`effects_update`、`fill_layer`、`layer_style`、`shape`、`smart_object` |
 | `operators/kernels/` | `editor_ops` | 多处算子共用的核：方框模糊、距离变换、Otsu、重采样、缩略图、哈希 | `box_blur`、`edt`、`hash`、`otsu`、`resample`、`thumbnail` |
 | `assets/codecs/` | `editor_io` | PNG、JPEG、GIF、TIFF、BMP 等编解码，PackBits 与分段 zlib | `codec_internal`、`compression`、`compression_internal`、`gif_codec`、`gif_write`、`image_codec`、`png_codec`、`raster_formats`、`tiff_codec`、`tiff_read`、`zlib_stream` |
-| `assets/psd/` | `editor_io` | PSD 与 PSB 的字节层：读、写、描述符 | `psd_codec`、`psd_descriptor`、`psd_internal`、`psd_read`、`psd_write` |
+| `assets/psd/` | `editor_io` | PSD 与 PSB 的字节层：读、写、描述符 | `psd_codec`、`psd_descriptor`、`psd_descriptor_internal`、`psd_internal`、`psd_read`、`psd_write` |
 | `assets/store/` | `editor_io` | 资产库与 journal 文件 | `asset_store`、`journal` |
-| `text/` | `editor_text` | 字体来源、排版、换行、栅格化 | `font_source`、`layout`、`line_break`、`line_break_internal`、`raster`、`text_disabled`、`text_internal`、`text_layout` |
-| `document/` | `editor_document` | 文档模型：`Document`、图层树、路径、矢量蒙版、双色调、历史字节账、PSD 保留块 | `document`、`duotone`、`history_memory`、`layer_tree`、`path`、`psd_kept`、`vector_mask` |
-| `document/args/` | `editor_document` | 各结构的 JSON 参数解析 | `adjust_args`、`args`、`asset_args`、`blend_if_args`、`fill_layer_args`、`filter_args`、`gradient_args`、`shape_args`、`style_args` |
-| `document/psd/` | `editor_document` | PSD 与文档之间的映射：文档、图层、文字、智能对象 | `psd_document`、`psd_layers`、`psd_smart`、`psd_text` |
+| `text/` | `editor_text` | 字体来源、排版、换行、栅格化 | `font_source`、`layout`、`line_break`、`line_break_internal`、`raster`、`text_disabled`、`text_internal`、`text_layout`、`text_spec` |
+| `document/` | `editor_document` | 文档模型：`Document`、图层树、路径、矢量蒙版、双色调、历史字节账、PSD 保留块 | `document`、`duotone`、`history_memory`、`layer_tree`、`path`、`psd_kept`、`smart_filter`、`vector_mask` |
+| `document/args/` | `editor_document` | 各结构的 JSON 参数解析 | `adjust_args`、`args`、`asset_args`、`blend_if_args`、`fill_layer_args`、`filter_args`、`gradient_args`、`shape_args`、`style_args`、`text_args` |
+| `document/psd/` | `editor_document` | PSD 与文档之间的映射：文档、图层、文字、智能对象 | `psd_document`、`psd_layers`、`psd_smart`、`psd_text`、`psd_text_internal` |
 | `document/kernel/` | `editor_document` | `Kernel` 与它的部件、读缓存、恢复、事务 | `document_table`、`exporters`、`history`、`kernel`、`kernel_history`、`kernel_internal`、`persistence`、`read_cache`、`readers`、`readers_proof`、`recovery`、`transaction` |
 | `document/ops/` | `editor_document` | op 表与各 op | `calc_ops`、`channel_ops`、`color_ops`、`deep_ops`、`geometry_ops`、`layer_geometry`、`layer_merge_ops`、`layer_ops`、`layer_ops_internal`、`layer_tree_ops`、`mask_ops`、`object_ops`、`op_context`、`op_context_internal`、`paint_ops`、`path_ops`、`registry`、`selection_ops`、`shape_ops`、`smart_ops`、`text_ops` |
 | `worker/` | `editor_service` | 信封、方法表、job 调度，以及单独编成 `editor-worker` 的 `main` | `main`、`methods`、`service` |
@@ -1218,7 +1218,7 @@ ShadowFields（enabled、global、color、opacity、mode、angle、distance、si
 
 ### 6.49 智能滤镜（`smart_ops.cpp` 的 `render_smart_layer`）
 
-- 智能对象的唯一渲染入口：源图按矩阵画到画布，再依次跑启用的滤镜（`parse_filter` + `apply_filter`，不传选区）。变换、画布调整、开关、删除都只是换一个新的 `SmartObject`（共享源图瓦片）后重跑这一条链，所以没有累积误差：关掉滤镜后像素与原图逐字节相同（单元测试）。
+- 智能对象的唯一渲染入口：源图按矩阵画到画布，再依次跑启用的滤镜（不传选区）。滤镜参数在进入文档时解析一次，渲染时复制一份，经 `scope_filter` 按这一帧补上画布相关的字段再调 `apply_filter`（§6.91）。变换、画布调整、开关、删除都只是换一个新的 `SmartObject`（共享源图瓦片）后重跑这一条链，所以没有累积误差：关掉滤镜后像素与原图逐字节相同（单元测试）。
 - 每次改动都整条重算。滤镜多、图像大时开关一次就是 N 个滤镜的成本；需要时可以缓存每一级的结果（未做）。
 - 页面预览：滤镜对话框的 GPU 预览本来按选区混合，智能对象上改成 `whole`（合成着色器 `filterOn == 2` 时选区权重取 1），扭曲类滤镜的中心框也不再取选区，与 Worker 一致。
 
@@ -2146,6 +2146,63 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 
 在成员函数里建、稍后才调用的读行闭包（`PsdOutLayer::rgba`、蒙版和 Alpha 通道的读取器）原来按引用捕获 `export_psd` 的 `pool` 参数；成员函数里先声明 `ThreadPool &pool = this->pool` 再按引用捕获它，捕获到的是同一个线程池对象（引用按引用捕获时指向被引用的对象），所以这些闭包在 `write_psd` 里调用时仍然有效，ASan 构建的 PSD 测试覆盖这条路径。
 
+### 6.91 JSON 只留在 document 及以上（审计 C2，里程碑 407）
+
+原生审计 C2 指出，`Json` 渗进了文档层以下的三处。智能滤镜在 `model/` 里存请求的 JSON，每次渲染都重新解析一遍；文字引擎的公共接口收 `Json spec`，整形器和栅格化器在深处用宽松的查找读它；PSD 描述符的类型 `Descriptor`（`nlohmann::ordered_json`）声明在 `assets/` 的公共头里。现在这三处都改成在 `document/` 的边界解析一次，下层只收结构体。改动不改行为：回执、journal 字节、导出字节与渲染像素都和改前一样（里程碑 407 的验证表）。
+
+| 位置 | 改前 | 改后 | 解析的地方 |
+|---|---|---|---|
+| 智能滤镜的参数 | `SmartFilter::args` 是 `Json` | `SmartFilter::params` 是 `Parsed<FilterParams>` | `filter.apply`、`layer.smart.filter.set`、journal 恢复 |
+| 智能滤镜的原始参数 | 同上，就是 `args` | `SmartFilterArgs`，模型里只有前向声明与共享指针 | 同上，原样保存 |
+| 滤镜参数的类型 | `operators/filter/filter.hpp` | `model/filter.hpp` | 不涉及 |
+| 文字引擎的输入 | `layout` 与 `rasterize` 收 `Json` | 两者收 `TextSpec`（`text/text_spec.hpp`） | `text_spec_from_json`（`document/args/text_args.cpp`） |
+| `text.layout` 的回执 | `text_layout_json` 在 `text_layout.hpp` | 在 `worker/methods/text.cpp` | 不涉及 |
+| PSD 描述符类型 | `include/editor/assets/psd/psd_descriptor.hpp` | `src/assets/psd/psd_descriptor_internal.hpp` | 不涉及 |
+| EngineData 的读写函数 | 声明在 `psd_text.hpp` | 声明在 `src/document/psd/psd_text_internal.hpp` | 不涉及 |
+
+**智能滤镜**。`SmartFilter` 在 `model/` 里，`model/` 不能包含算子头，所以 `FilterParams` 和各滤镜的参数结构整体从 `filter.hpp` 移进了只有头文件的 `model/filter.hpp`，`filter.hpp` 只留函数声明。滤镜在进入文档时解析一次：`filter.apply` 打在智能对象上时，`op_filter_apply` 用 `parse_filter_params` 解析后把结果交给 `add_smart_filter`；`layer.smart.filter.set` 换参数时同样解析一次。渲染（`render_smart_layer`）复制存下的参数，再用 `scope_filter` 按这一帧的尺寸补上两个依赖画布的字段，然后调 `apply_filter`。
+
+| 依赖画布的字段 | 怎样算 | 改前在哪里算 |
+|---|---|---|
+| 扭曲类滤镜的 `DistortParams::box` | 有选区时取选区边界与画布的交，否则取画布 | `parse_distort` |
+| 拼贴的 `TilesParams::size` | `max(1, min(画布宽, 画布高) / count)` | `parse_tiles` |
+
+改前每次渲染都按帧尺寸重新解析，现在 `parse_filter` 拆成只读参数的 `parse_filter_params` 和只补这两个字段的 `scope_filter`，`TilesParams` 多存一个 `count` 用来重算。`scope_filter` 不会抛异常，所以挪到参数读取之后不改变任何错误。
+
+**原始参数的保存方式**。`layer.smart.filters[].args`（文档快照与图层回执）和 journal 快照要原样输出请求里的参数（去掉 `channel`）。从 `FilterParams` 重新序列化做不到逐字节相同，原因有两个：`filter.apply` 的键表是所有滤镜键的并集，一个高斯模糊带上 `seed` 也会被接受并原样保存；参数结构也不记录某个键是写了缺省值还是没写、数字写成 `5` 还是 `5.0`。所以原始 JSON 保留下来，放在文档层的 `SmartFilterArgs`（`document/smart_filter.hpp`）里，`SmartFilter` 只持有指向它的 `shared_ptr<const SmartFilterArgs>`，`model/smart_object.hpp` 对它只有前向声明。这样 `model/` 与 `operators/style/smart_object.hpp` 都不再包含 `Json`。每次改智能对象都会复制整个 `SmartObject`，复制时原始参数只增加一次引用计数，不再深拷贝 JSON 树。PSD 导出不写智能滤镜的描述符（`put_smart` 只报告“滤镜只存在像素里”），导入遇到带 `filterFX` 的智能对象也不按智能对象打开，所以 PSD 字节与这些参数无关。
+
+**恢复时的错误时机**。journal 里的参数由 Worker 自己写出，正常情况下一定能解析。为了在文件被改坏时行为也不变，`restore_smart` 用 `Parsed<FilterParams>::from` 解析：解析失败时它保存异常，等第一次渲染读 `params.get()` 时才抛出。改前也是在渲染时解析失败，错误码与消息相同，被关掉的滤镜同样不会报错。
+
+**文字**。`TextSpec` 的每个字段都对应改前引擎读的一个键，缺省规则照搬引擎原来的写法。`text_spec_from_json` 也用同样宽松的读法，所以没有经过 `parse_text` 校验的 JSON（`test_text_layout.cpp` 的测试规格就是这样）排出来的结果也和改前一样。
+
+| `TextSpec` 字段 | JSON 键 | 没写或类型不对时 |
+|---|---|---|
+| `content` | `content` | 空串 |
+| `style` | `font`、`size`、`color`、`tracking`、`baseline_shift` 与六个开关 | 不设，引擎用 `Style` 的缺省值 |
+| `runs` | `runs[]`，每项是 `length` 加同样的样式键 | 不是数组或为空时只有基本样式 |
+| `leading` | `leading` | 不设，引擎取字号的 1.2 倍 |
+| `x`、`y` | `x`、`y` | 0 |
+| `box` | `box.w`、`box.h` | `box` 不是对象时没有文本框 |
+| `justify` | `justify` | false，只在有文本框时起作用 |
+| `align` | `align` | `left`，`left` 与 `center` 以外的字符串按右对齐排 |
+| `vertical` | `vertical` | false |
+| `antialias` | `antialias` | true，只有布尔值 false 才关 |
+| `aa` | `aa` | `smooth`，不认识的名字也按 `smooth` |
+
+校验仍由 `text_ops.cpp` 的 `parse_text` 完成，`text.create`、`text.update` 校验后转换，`text.layout` 的 `parse_text_spec` 直接返回 `TextSpec`。图层上保存的 `Layer::text` 仍是校验过的 JSON，它属于文档层，PSD 导出与图层回执都从它读。
+
+**PSD 描述符**。`Descriptor` 是 PSD 描述符的内部表示，保留键顺序以便逐字节写回，只有 `assets/psd/` 与 `document/psd/` 用到。它的头文件移到 `src/assets/psd/psd_descriptor_internal.hpp`，`document/psd/` 的源文件用相对路径包含它；读写 EngineData 的两个函数从公共的 `psd_text.hpp` 移到同目录的 `psd_text_internal.hpp`。需要直接构造描述符的测试也用相对路径包含这两个私有头。
+
+**还剩下的 `Json`**。改完以后，`include/editor/` 与 `src/` 下 `document/`、`worker/` 以外的目录里，只有下表三处还和 JSON 有关。
+
+| 位置 | 内容 | 为什么留下 |
+|---|---|---|
+| `include/editor/base/json_types.hpp` | `Json` 别名的唯一定义 | 别名必须有一处定义；包含它的只有 `document/` 与 `worker/` |
+| `include/editor/base/limits.hpp` | `kMaxJsonBytes` | 只是帧里 JSON 段的字节上限，不是 JSON 类型 |
+| `src/assets/psd/psd_descriptor_internal.hpp`、`psd_descriptor.cpp` | `Descriptor` 与描述符的读写 | PSD 字节层的内部表示，只给 `assets/psd/` 与 `document/psd/` |
+
+这条边界目前靠检索维持，没有链接期检查：`editor_layer_check_model` 的包含目录仍带 `third_party/`，因为它也检查包含 `Json` 的 `document/document.hpp`。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -2893,7 +2950,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 
 ## 13. 文件索引
 
-下表按层列出每个源文件的职责与实现要点，是 §1.2 目录表的细目。“层”一列用库名的简写：base 是 `editor_base`，color 是 `editor_color`，model 是只有头文件的 `model/`，ops 是 `editor_ops`，io 是 `editor_io`，document 是 `editor_document`，worker 是 `editor_service` 与 `editor-worker`。
+下表按层列出每个源文件的职责与实现要点，是 §1.2 目录表的细目。“层”一列用库名的简写：base 是 `editor_base`，color 是 `editor_color`，model 是只有头文件的 `model/`，ops 是 `editor_ops`，io 是 `editor_io`，text 是 `editor_text`，document 是 `editor_document`，worker 是 `editor_service` 与 `editor-worker`。
 
 | 文件 | 层 | 职责 |
 |---|---|---|
@@ -2930,7 +2987,8 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/model/overflow.hpp` | model | 画布外像素的别名 `Overflow`、`MaskOverflow` |
 | `include/editor/model/layer_style.hpp` | model | `LayerStyle`、各效果的结构体与等高线 `Contour` |
 | `include/editor/model/fill_layer.hpp` | model | 填充图层 `FillLayerSpec` |
-| `include/editor/model/smart_object.hpp` | model | `SmartObject`、`SmartFile`、`SmartFilter`（滤镜参数仍是 `Json`，审计 C2） |
+| `include/editor/model/filter.hpp` | model | 滤镜种类 `FilterKind`、各滤镜的参数结构与 `FilterParams`（§6.19.1） |
+| `include/editor/model/smart_object.hpp` | model | `SmartObject`、`SmartFile`、`SmartFilter`（已解析的 `Parsed<FilterParams>` 与指向原始参数的共享指针，§6.91） |
 | `include/editor/operators/kernels/hash.hpp` | ops | 决定像素的哈希与噪声：`coord_hash`（溶解、笔刷抖动）、`cell_hash`（污点修复的纹理格）、`hash3`（内容识别的随机选点）、`pcg_hash` / `unit_hash`（滤镜的杂色、纤维、晶格）、`style_noise`（图层样式的杂色）；各自的常数不同，集中在一处但算法不合并 |
 | `include/editor/operators/kernels/box_blur.hpp` | ops | 滑动窗口方框均值 `box_line<Edge, Norm, Acc, Lanes>`：一条线上 `n` 个位置，每个位置 `Lanes` 个相邻的值（行方向是一个像素的通道，列方向是一条带的整行）；边界规则 `BoxClamp`（重复边上的值）、`BoxZero`（界外按 0）、`BoxShrink`（窗口在边上收缩、按实际个数平均）；归一 `BoxScale`（乘 `1 / 窗口宽` 的 `float`）或 `BoxDivide`（用累加类型除）；累加类型 `float` / `double`。各调用点原来的运算顺序（夹边时先算两数之差再累加，按 0 时分开加减）都保留，所以输出逐字节不变 |
 | `include/editor/operators/kernels/otsu.hpp` | ops | `otsu_threshold(values, hi)`：256 个分箱的 Otsu 阈值，分箱范围是 [0, `hi`]；对焦区域传 1，对象选择（`grabcut.cpp`）传最大得分 |
@@ -2964,16 +3022,20 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/operators/style/fill_layer.hpp`、`src/operators/style/fill_layer.cpp` | ops | §5.17 填充图层的光栅化 `render_fill_layer` |
 | `include/editor/assets/codecs/png_codec.hpp`、`src/assets/codecs/png_codec.cpp` | io | PNG 编解码（并行编码：行滤波 + 分块 zlib）、JPEG 编码、`flatten_over_white` |
 | `include/editor/assets/codecs/image_codec.hpp`、`src/assets/codecs/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测、解码前的内存估算 `estimate_image` / `tile_grid_bytes`（§6.70）；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
+| `src/assets/psd/psd_descriptor_internal.hpp`、`psd_descriptor.cpp` | io | PSD 描述符：`Descriptor`（`nlohmann::ordered_json`）的读写与取值函数，只给 `assets/psd/` 与 `document/psd/`（§6.91） |
 | `include/editor/assets/psd/psd_codec.hpp`、`src/assets/psd/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版、alpha 通道由 `psd_mask_bytes` / `psd_alpha_bytes` 在导入时逐个解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
 | `src/assets/codecs/compression.cpp`、`compression_internal.hpp` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/store/asset_store.hpp`、`src/assets/store/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/assets/store/journal.hpp`、`src/assets/store/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
+| `include/editor/text/text_spec.hpp` | text | 文字引擎的输入 `TextSpec`：内容、基本样式、逐 run 的可选样式、行距、原点、文本框、对齐、竖排与抗锯齿（§6.91） |
 | `include/editor/document/args/args.hpp`、`src/document/args/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum` 与 `name_to_enum`（后者收已取出的字符串和报错用的字段名，消息同样是“<字段> must be a, b or c”）、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
-| `include/editor/document/args/*_args.hpp`、`src/document/args/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter`）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
+| `include/editor/document/args/*_args.hpp`、`src/document/args/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter` = `parse_filter_params` + `scope_filter`）、文字（`text_spec_from_json`，§6.91）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
+| `include/editor/document/smart_filter.hpp` | document | `SmartFilterArgs`（智能滤镜的原始参数，回执与 journal 原样输出）与 `make_smart_filter`（§6.91） |
 | `include/editor/document/document.hpp`、`src/document/document.cpp` | document | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分、generation 分配、变化瓦片枚举、快照 JSON |
 | `include/editor/document/history_memory.hpp`、`src/document/history_memory.cpp` | document | 历史的字节账：`measure_history`（当前状态、快照、预览停放分支、各条历史各自独占的瓦片字节，按指针去重）、`drop_for_budget`、`default_history_budget`（§6.70） |
 | `include/editor/document/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
 | `include/editor/document/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
+| `src/document/psd/psd_text_internal.hpp` | document | EngineData 的读写 `parse_engine_data` / `write_engine_data`，收发 `Descriptor`，只给 `psd_text.cpp` 与测试（§6.91） |
 | `include/editor/document/psd/psd_document.hpp`、`src/document/psd/psd_document.cpp` | document | PSD ↔ `DocState`、报告；流式读入的像素行直接写进图层瓦片，条带解码失败抛 `PsdDecodeError`（§6.82） |
 | `include/editor/document/kernel/transaction.hpp`、`src/document/kernel/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
 | `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`op_arg_keys`、`is_binary_op()` / `op_takes_binary` / `op_binary_slots`（都从 `OpSpec::binary_slots` 算）、“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）、`apply_operations`；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再按 `OpSpec::keys` 查 `args`，多出的键 → `INVALID_ARGUMENT` |
