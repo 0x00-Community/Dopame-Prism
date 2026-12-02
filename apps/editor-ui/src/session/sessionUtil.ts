@@ -2,6 +2,7 @@ import type { PageData } from '../model/tileReply.ts'
 import type { Rect } from '../model/types.ts'
 
 export const MASK_VIEW = '::maskview'
+export const GHOST = '::outside'
 
 export interface TileRead {
   readonly rect: Rect
