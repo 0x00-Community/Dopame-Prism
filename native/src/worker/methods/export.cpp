@@ -22,7 +22,7 @@ constexpr NameEntry<ExportFormat> kExportExtensions[] = {
     {".tif", ExportFormat::Tiff}, {".bmp", ExportFormat::Bmp}, {".psd", ExportFormat::Psd}};
 
 Reply export_asset(Kernel &k, const Json &payload) {
-  Document &doc = k.find_document(get_string(payload, "document_id"));
+  Document &doc = k.documents().find(get_string(payload, "document_id"));
   ExportOptions options;
   if (!find_name(kExportFormats, get_string_or(payload, "format", "png"), options.format)) {
     fail(StatusCode::Unsupported, "export format must be " + name_list(kExportFormats, false));
@@ -82,7 +82,7 @@ Reply export_asset(Kernel &k, const Json &payload) {
 }
 
 Reply export_png(Kernel &k, const Json &payload) {
-  Document &doc = k.find_document(get_string(payload, "document_id"));
+  Document &doc = k.documents().find(get_string(payload, "document_id"));
   ByteBuffer png = k.exporters().export_png(doc);
   if (png.size() > kMaxBinBytes) {
     fail(StatusCode::OutOfBudget, "encoded PNG exceeds max_bin");

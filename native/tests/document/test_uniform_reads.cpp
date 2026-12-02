@@ -127,7 +127,7 @@ TEST(uniform_reads_mark_the_shared_background_tile) {
   Json snap = env.create(600, 300);
   const std::string doc = snap["document_id"];
   const std::string bg = snap["nodes"][0]["id"];
-  const Raster &raster = env.kernel.document(doc)->state.layers[0].raster;
+  const Raster &raster = env.kernel.documents().get(doc)->state.layers[0].raster;
   CHECK(raster.tile(0, 0) == raster.tile(1, 0));
   CHECK(raster.tile(0, 0)->uniform.load() != 0);
   CHECK(raster.tile(2, 0)->uniform.load() == 0);

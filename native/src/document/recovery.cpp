@@ -746,14 +746,14 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
 
 void Kernel::reserve_journal_ids() {
   for (const std::string &id : journal_.list()) {
-    next_document_id_ = std::max(next_document_id_, numeric_id(id, 'D'));
+    documents_.raise_number(numeric_id(id, 'D'));
   }
 }
 
 std::vector<JournalSummary> Kernel::journals() {
   std::vector<JournalSummary> out;
   for (const std::string &id : journal_.list()) {
-    if (docs_.count(id) != 0) {
+    if (documents_.contains(id)) {
       continue;
     }
     MappedFile wal(journal_.path_for(id));
@@ -768,7 +768,7 @@ std::vector<JournalSummary> Kernel::journals() {
 }
 
 void Kernel::discard_journal(const std::string &id) {
-  if (docs_.count(id) != 0) {
+  if (documents_.contains(id)) {
     fail(StatusCode::InvalidArgument, "journal " + id + " belongs to an open document");
   }
   if (!file_exists(journal_.path_for(id))) {
@@ -778,7 +778,7 @@ void Kernel::discard_journal(const std::string &id) {
 }
 
 Recovery Kernel::recover(const std::string &old_id) {
-  if (docs_.count(old_id) != 0) {
+  if (documents_.contains(old_id)) {
     fail(StatusCode::InvalidArgument, "journal " + old_id + " belongs to an open document");
   }
   if (!file_exists(journal_.path_for(old_id))) {
@@ -787,7 +787,7 @@ Recovery Kernel::recover(const std::string &old_id) {
   Restored rs = restore_journal(old_id, journal_.path_for(old_id), journal_.pack_path(old_id), pool_);
   journal_.truncate(old_id, rs.valid_bytes, rs.pack_valid);
   auto doc = std::make_unique<Document>();
-  doc->id = "D" + std::to_string(++next_document_id_);
+  doc->id = "D" + std::to_string(documents_.reserve_number());
   doc->name = rs.name;
   doc->revision = rs.revision;
   doc->generation_clock = rs.clock;
@@ -796,12 +796,11 @@ Recovery Kernel::recover(const std::string &old_id) {
     doc->packed.insert(sha);
   }
   for (const Layer &l : doc->state.layers) {
-    next_layer_id_ = std::max(next_layer_id_, numeric_id(l.id, 'L'));
+    documents_.raise_layer_counter(numeric_id(l.id, 'L'));
   }
   const std::string new_id = doc->id;
   journal_.rename(old_id, new_id);
-  Document &ref = *doc;
-  docs_[new_id] = std::move(doc);
+  Document &ref = documents_.install(std::move(doc));
   return Recovery{&ref, old_id, rs.revision, rs.records, rs.discarded, rs.restored};
 }
 

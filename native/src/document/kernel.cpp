@@ -122,34 +122,9 @@ Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
   reserve_journal_ids();
 }
 
-const Document *Kernel::document(const std::string &id) const {
-  auto it = docs_.find(id);
-  return it == docs_.end() ? nullptr : it->second.get();
-}
-
-Document &Kernel::find_document(const std::string &id) {
-  auto it = docs_.find(id);
-  if (it == docs_.end()) {
-    fail(StatusCode::NotFound, "document " + id + " not found");
-  }
-  return *it->second;
-}
-
-const Layer &Kernel::find_layer(const Document &doc, const std::string &layer_id) const {
-  int idx = editor::find_layer(doc.state, layer_id);
-  if (idx < 0) {
-    fail(StatusCode::NotFound, "layer " + layer_id + " not found");
-  }
-  return doc.state.layers[static_cast<std::size_t>(idx)];
-}
-
-std::uint64_t Kernel::reserve_document_number() { return ++next_document_id_; }
-
 Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::string &kind) {
   journal_document(*doc, kind);
-  Document &ref = *doc;
-  docs_[doc->id] = std::move(doc);
-  return ref;
+  return documents_.install(std::move(doc));
 }
 
 void Kernel::journal_document(Document &doc, const std::string &kind) {
@@ -174,12 +149,7 @@ void Kernel::journal_document(Document &doc, const std::string &kind) {
   journal_.append(doc.id, dump_line(record));
 }
 
-const Document &Kernel::adopt(StagedOpen &staged) {
-  const std::string id = staged.doc->id;
-  Document &ref = *staged.doc;
-  docs_[id] = std::move(staged.doc);
-  return ref;
-}
+const Document &Kernel::adopt(StagedOpen &staged) { return documents_.install(std::move(staged.doc)); }
 
 const Document &Kernel::create_document(const NewDocument &spec) {
   auto doc = std::make_unique<Document>();
@@ -194,7 +164,7 @@ const Document &Kernel::create_document(const NewDocument &spec) {
     }
   }
   Layer layer;
-  layer.id = "L" + std::to_string(++next_layer_id_);
+  layer.id = documents_.next_layer_id();
   layer.name = "Background";
   layer.generation = ++doc->generation_clock;
   layer.raster = Raster(doc->state.width, doc->state.height);
@@ -230,7 +200,7 @@ StagedOpen Kernel::open_flat(const OpenOptions &options, const std::uint8_t *dat
   }
   auto doc = new_document(options.name.get(), w, h);
   Layer layer;
-  layer.id = "L" + std::to_string(++next_layer_id_);
+  layer.id = documents_.next_layer_id();
   layer.name = "Background";
   layer.generation = ++doc->generation_clock;
   layer.raster = Raster(w, h);
@@ -263,8 +233,9 @@ StagedOpen Kernel::open_flat(const OpenOptions &options, const std::uint8_t *dat
 
 std::unique_ptr<Document> Kernel::new_document(const std::string &name, int width, int height) {
   auto doc = std::make_unique<Document>();
-  doc->id = "D" + std::to_string(++next_document_id_);
-  doc->name = name.empty() ? "Untitled-" + std::to_string(next_document_id_) : name;
+  const std::uint64_t number = documents_.reserve_number();
+  doc->id = "D" + std::to_string(number);
+  doc->name = name.empty() ? "Untitled-" + std::to_string(number) : name;
   doc->state.width = width;
   doc->state.height = height;
   return doc;
@@ -293,7 +264,7 @@ StagedOpen Kernel::stage_open_asset(const std::string &asset_id, const OpenOptio
     };
     auto doc = new_document(options.name.get(), psd.width, psd.height);
     const ProfilePolicy policy = options.policy.get();
-    Json report = import_psd(psd, doc->state, next_layer_id_, doc->generation_clock, pool_, typeset_);
+    Json report = import_psd(psd, doc->state, documents_.layer_counter(), doc->generation_clock, pool_, typeset_);
     if (psd.depth == 16) {
       complete_low_planes(doc->state);
     }
@@ -359,10 +330,10 @@ std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector
 }
 
 void Kernel::close_document(const std::string &document_id) {
-  Document &doc = find_document(document_id);
+  Document &doc = documents_.find(document_id);
   std::string id = doc.id;
   journal_.remove(id);
-  docs_.erase(id);
+  documents_.erase(id);
 }
 
 std::vector<CompositeLayer> Kernel::visible_layers(const Document &doc) const { return composite_program(doc.state); }

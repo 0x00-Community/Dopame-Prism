@@ -77,21 +77,21 @@ Reply document_create(Kernel &k, const Json &p, const InFrame &) {
       spec.background = parse_color(bg, 4, "background");
     }
   }
-  spec.number = k.reserve_document_number();
+  spec.number = k.documents().reserve_number();
   spec.name = get_string_or(p, "name", "Untitled-" + std::to_string(spec.number));
   spec.profile = get_string_or(p, "profile", "srgb");
   return {snapshot_json(k.create_document(spec)), {}};
 }
 
 Reply document_duplicate(Kernel &k, const Json &p, const InFrame &) {
-  const Document &source = k.find_document(get_string(p, "document_id"));
-  const std::uint64_t number = k.reserve_document_number();
+  const Document &source = k.documents().find(get_string(p, "document_id"));
+  const std::uint64_t number = k.documents().reserve_number();
   const std::string name = get_string_or(p, "name", source.name + " copy");
   return {snapshot_json(k.duplicate_document(source, number, name)), {}};
 }
 
 Reply document_snapshot(Kernel &k, const Json &p, const InFrame &) {
-  return {snapshot_json(k.find_document(get_string(p, "document_id"))), {}};
+  return {snapshot_json(k.documents().find(get_string(p, "document_id"))), {}};
 }
 
 Reply document_close(Kernel &k, const Json &p, const InFrame &) {

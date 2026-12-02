@@ -141,7 +141,7 @@ std::vector<std::string> Kernel::validate(Document &doc, const TxRequest &tx, co
   MappedFile mapped;
   std::vector<BinarySlice> binaries = binaries_for(ops, binary, mapped);
   admit_places(ops, binaries);
-  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_, typeset_, tx.channel.get());
+  TxOutcome outcome = apply_operations(doc, ops, binaries, documents_.layer_counter(), pool_, typeset_, tx.channel.get());
   return std::move(outcome.warnings);
 }
 
@@ -158,7 +158,7 @@ CommitJob Kernel::begin_commit(Document &doc, const TxRequest &request, const st
   job.preview = request.preview.get();
   job.amend = amends_top(doc, tx, header);
   job.park = job.preview && !(job.amend && doc.history[doc.cursor - 1].transaction_id == doc.preview_tx);
-  job.next_layer_id = next_layer_id_;
+  job.next_layer_id = documents_.layer_counter();
   if (job.park) {
     job.parked.reserve(doc.history.size() - doc.cursor);
   }
@@ -233,7 +233,7 @@ CommitReceipt Kernel::finish_commit(CommitJob &job) {
   doc.state = std::move(job.outcome.state);
   doc.revision = job.revision;
   doc.generation_clock = job.clock;
-  next_layer_id_ = std::max(next_layer_id_, job.next_layer_id);
+  documents_.raise_layer_counter(job.next_layer_id);
   if (!job.preview) {
     clear_preview(doc);
   } else {
@@ -319,12 +319,11 @@ HistoryLimits Kernel::configure_history(Document *target, const HistorySettings 
   if (settings.source) {
     target->source = *settings.source;
   }
-  for (auto &kv : docs_) {
-    Document &doc = *kv.second;
+  documents_.for_each([&](Document &doc) {
     if (doc.preview_tx.empty() && (!target || target == &doc)) {
       trim_history(doc, doc.cursor, doc.cursor > 0 ? doc.cursor - 1 : 0);
     }
-  }
+  });
   return HistoryLimits{history_limit_, history_budget_, default_history_budget(physical_)};
 }
 

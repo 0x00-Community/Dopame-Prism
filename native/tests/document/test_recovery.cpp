@@ -955,7 +955,7 @@ TEST(recovery_keeps_the_low_bytes_of_16_bit_documents) {
   REQUIRE(commit(ramp));
   REQUIRE(commit({{{"op", "image.mode"}, {"target_id", ""}, {"args", {{"depth", 16}}}}}));
   REQUIRE(commit({{{"op", "adjust.apply"}, {"target_id", bg}, {"args", {{"kind", "levels"}, {"out_white", 32}}}}}));
-  const Layer &before = env.kernel.document(doc)->state.layers[0];
+  const Layer &before = env.kernel.documents().get(doc)->state.layers[0];
   REQUIRE(before.low.width() == 300);
 
   Stack second(env.dir);
@@ -963,7 +963,7 @@ TEST(recovery_keeps_the_low_bytes_of_16_bit_documents) {
   REQUIRE(rec.ok());
   const std::string recovered = rec.result()["document_id"];
   CHECK_EQ(second.call("document.snapshot", {{"document_id", recovered}}).result()["bit_depth"].get<int>(), 16);
-  const Layer &after = second.kernel.document(recovered)->state.layers[0];
+  const Layer &after = second.kernel.documents().get(recovered)->state.layers[0];
   REQUIRE(after.low.width() == 300);
   int differing = 0;
   int distinct = 0;

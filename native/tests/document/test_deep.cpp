@@ -34,7 +34,7 @@ struct Deep {
     }
     return c;
   }
-  Layer &layer(std::size_t i) { return const_cast<Document *>(env.kernel.document(id))->state.layers[i]; }
+  Layer &layer(std::size_t i) { return const_cast<Document *>(env.kernel.documents().get(id))->state.layers[i]; }
   static int at(const Raster &r, int x, int y, int ch) {
     const std::uint8_t *p = r.width() > 0 ? r.pixel(x, y) : nullptr;
     return p ? p[ch] : -1;

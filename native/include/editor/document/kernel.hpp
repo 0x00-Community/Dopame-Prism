@@ -7,6 +7,7 @@
 #include "editor/base/name_table.hpp"
 #include "editor/base/parsed.hpp"
 #include "editor/document/document.hpp"
+#include "editor/document/document_table.hpp"
 #include "editor/document/exporters.hpp"
 #include "editor/document/readers.hpp"
 #include "editor/document/transaction.hpp"
@@ -155,8 +156,6 @@ class Kernel {
 public:
   Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets);
 
-  Document &find_document(const std::string &id);
-  std::uint64_t reserve_document_number();
   const Document &create_document(const NewDocument &spec);
   const Document &duplicate_document(const Document &source, std::uint64_t number, const std::string &name);
   StagedOpen stage_open_png(const std::vector<std::uint8_t> &binary, const OpenOptions &options);
@@ -165,7 +164,6 @@ public:
   const Document &adopt(StagedOpen &staged);
   AssetProfile asset_profile(const std::string &asset_id);
   void close_document(const std::string &id);
-  const Layer &find_layer(const Document &doc, const std::string &layer_id) const;
   std::vector<std::string> validate(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
   CommitJob begin_commit(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
   void run_commit(CommitJob &job, Interrupt *interrupt);
@@ -182,11 +180,12 @@ public:
   void discard_journal(const std::string &journal_id);
   Recovery recover(const std::string &journal_id);
 
-  const Document *document(const std::string &id) const;
   void set_compaction(std::uint64_t min_bytes, double ratio) {
     compact_min_ = min_bytes;
     compact_ratio_ = ratio;
   }
+  DocumentTable &documents() { return documents_; }
+  const DocumentTable &documents() const { return documents_; }
   ThreadPool &pool() { return pool_; }
   AssetStore &assets() { return assets_; }
   TextEngine &typeset() { return typeset_; }
@@ -228,15 +227,13 @@ private:
   ThreadPool &pool_;
   Journal &journal_;
   AssetStore &assets_;
-  std::map<std::string, std::unique_ptr<Document>> docs_;
-  std::uint64_t next_document_id_ = 0;
+  DocumentTable documents_;
   std::uint64_t compact_min_ = 64ull << 20;
   std::size_t history_limit_ = 50;
   std::uint64_t history_budget_ = 0;
   std::uint64_t physical_ = physical_memory();
   std::uint64_t (*footprint_)() = process_footprint;
   double compact_ratio_ = 3.0;
-  std::uint64_t next_layer_id_ = 0;
   TextEngine typeset_;
   Readers readers_;
   Exporters exporters_;

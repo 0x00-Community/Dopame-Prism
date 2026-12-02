@@ -139,7 +139,7 @@ TEST(every_op_survives_adversarial_arguments) {
       }
       CHECK_EQ(now, s.rev);
     }
-    const Document *doc = env.kernel.document(s.doc);
+    const Document *doc = env.kernel.documents().get(s.doc);
     REQUIRE(doc != nullptr);
     std::vector<BinarySlice> slices{BinarySlice{bin.data(), bin.size()}};
     auto direct = [&](const Json &args, const std::string &label) {

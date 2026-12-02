@@ -12,7 +12,7 @@ namespace methods {
 
 namespace {
 
-Document &document_of(Kernel &k, const Json &payload) { return k.find_document(get_string(payload, "document_id")); }
+Document &document_of(Kernel &k, const Json &payload) { return k.documents().find(get_string(payload, "document_id")); }
 
 TxRequest transaction_of(const Document &doc, const Json &payload) {
   const Json &tx = require_object(payload, "transaction");

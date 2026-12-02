@@ -95,7 +95,7 @@ TEST(service_handshake_and_envelope) {
   bad.received = std::chrono::steady_clock::now();
   Json r = Json::parse(env.service.handle(bad).json);
   CHECK_EQ(r["error"]["code"].get<std::string>(), std::string("UNSUPPORTED"));
-  CHECK(env.kernel.document("D1") == nullptr);
+  CHECK(env.kernel.documents().get("D1") == nullptr);
   bad.json = "{not json";
   r = Json::parse(env.service.handle(bad).json);
   CHECK_EQ(r["error"]["code"].get<std::string>(), std::string("INVALID_ARGUMENT"));
@@ -106,7 +106,7 @@ TEST(service_handshake_and_envelope) {
   Call late = env.call("document.create", {{"width", 10}, {"height", 10}}, {}, {{"deadline_ms", 0}});
   CHECK_EQ(late.code(), std::string("DEADLINE_EXCEEDED"));
   CHECK_EQ(late.response["error"]["retryable"].get<bool>(), true);
-  CHECK(env.kernel.document("D1") == nullptr);
+  CHECK(env.kernel.documents().get("D1") == nullptr);
   Call in_time = env.call("document.create", {{"width", 10}, {"height", 10}}, {}, {{"deadline_ms", 5000}});
   CHECK(in_time.ok());
 }
@@ -194,7 +194,7 @@ TEST(service_idempotent_replay) {
   REQUIRE(c1.ok() && c2.ok());
   CHECK_EQ(c1.result()["document_id"], c2.result()["document_id"]);
   CHECK(c2.response.value("replayed", false));
-  CHECK(env.kernel.document("D2") == nullptr);
+  CHECK(env.kernel.documents().get("D2") == nullptr);
   std::string doc = c1.result()["document_id"];
   std::string bg = c1.result()["nodes"][0]["id"];
   Json ops = {stroke(bg, "brush", {10, 10, 20, 20})};
@@ -474,7 +474,7 @@ TEST(service_journal_records) {
   CHECK_EQ(records[2]["tiles"].size(), static_cast<std::size_t>(4));
   CHECK_EQ(records[2]["tiles"][0]["sha256"], records[0]["tiles"][0]["sha256"]);
   CHECK(records[1]["tiles"][0]["sha256"] != records[0]["tiles"][0]["sha256"]);
-  const Raster &raster = env.kernel.document(doc)->state.layers[0].raster;
+  const Raster &raster = env.kernel.documents().get(doc)->state.layers[0].raster;
   const Tile *t = raster.tile(1, 1);
   REQUIRE(t != nullptr);
   CHECK_EQ(to_hex(sha256(t->px, kTileBytes)), records[0]["tiles"][3]["sha256"].get<std::string>());
@@ -486,7 +486,7 @@ TEST(service_journal_records) {
   }
   REQUIRE(all.size() == 4);
   REQUIRE(all[3]["tiles"].size() == 1);
-  const Raster &now = env.kernel.document(doc)->state.layers[0].raster;
+  const Raster &now = env.kernel.documents().get(doc)->state.layers[0].raster;
   CHECK_EQ(all[3]["tiles"][0]["sha256"].get<std::string>(), to_hex(sha256(now.tile(1, 1)->px, kTileBytes)));
   CHECK(all[3]["tiles"][0]["sha256"] != records[0]["tiles"][3]["sha256"]);
 }
@@ -705,12 +705,12 @@ TEST(service_canvas_resize_shrink_undo_redo_and_sharing) {
   std::vector<std::uint8_t> bg0 = env.read_layer(doc, bg);
   std::vector<std::uint8_t> top0 = env.read_layer(doc, top);
   std::vector<std::uint8_t> comp0 = env.read_composite(doc);
-  const Tile *bg_tile = env.kernel.document(doc)->state.layers[0].raster.tile(0, 0);
-  const Tile *top_tile = env.kernel.document(doc)->state.layers[1].raster.tile(0, 0);
+  const Tile *bg_tile = env.kernel.documents().get(doc)->state.layers[0].raster.tile(0, 0);
+  const Tile *top_tile = env.kernel.documents().get(doc)->state.layers[1].raster.tile(0, 0);
 
   Call grow = env.commit(doc, 2, {canvas_resize(812, 812, 0.5, 0.5, {0, 0, 0, 255})});
   REQUIRE(grow.ok());
-  const Document *d = env.kernel.document(doc);
+  const Document *d = env.kernel.documents().get(doc);
   CHECK(d->state.layers[1].raster.tile(1, 1) == top_tile);
   CHECK(d->state.layers[0].raster.tile(1, 1) == bg_tile);
   CHECK(d->state.layers[0].raster.tile(2, 2) != nullptr);
@@ -748,7 +748,7 @@ TEST(service_canvas_resize_shrink_undo_redo_and_sharing) {
   CHECK(env.read_layer(doc, bg) == bg0);
   CHECK(env.read_layer(doc, top) == top0);
   CHECK(env.read_composite(doc) == comp0);
-  CHECK(env.kernel.document(doc)->state.layers[0].raster.tile(0, 0) == bg_tile);
+  CHECK(env.kernel.documents().get(doc)->state.layers[0].raster.tile(0, 0) == bg_tile);
   for (int i = 0; i < 2; ++i) {
     CHECK(after_undo["nodes"][i]["bounds"] == before["nodes"][i]["bounds"]);
     CHECK(after_undo["nodes"][i]["generation"].get<std::uint64_t>() >
@@ -966,6 +966,6 @@ TEST(document_duplicate_replays_instead_of_creating_a_second_copy) {
   REQUIRE(d1.ok() && d2.ok());
   CHECK_EQ(d1.result()["document_id"], d2.result()["document_id"]);
   CHECK(d2.response.value("replayed", false));
-  CHECK(env.kernel.document("D3") == nullptr);
+  CHECK(env.kernel.documents().get("D3") == nullptr);
   CHECK(side_effecting_method("document.duplicate"));
 }

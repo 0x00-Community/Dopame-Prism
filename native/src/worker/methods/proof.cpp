@@ -38,7 +38,7 @@ Reply proof_lut(Kernel &k, const Json &payload, const InFrame &) {
       {"none", ProofSimulate::None}, {"ink", ProofSimulate::Ink}, {"paper", ProofSimulate::Paper}};
   static const NameEntry<ProofDisplay> kDisplays[] = {{"srgb", ProofDisplay::Srgb},
                                                        {"display-p3", ProofDisplay::DisplayP3}};
-  Document &doc = k.find_document(get_string(payload, "document_id"));
+  Document &doc = k.documents().find(get_string(payload, "document_id"));
   const auto start = std::chrono::steady_clock::now();
   ProofSettings settings;
   settings.intent = get_enum_or(payload, "intent", kIntents, ProofIntent::Relative);

@@ -641,7 +641,7 @@ TEST(psd_16_bit_round_trips_the_low_bytes) {
   CHECK(mentions(opened.result()["import_report"]["preserved"], "16 bits per channel"));
   const std::string doc = opened.result()["document_id"];
   auto low_at = [&](const std::string &id, int x, int y, int ch) {
-    const Layer &l = env.kernel.document(id)->state.layers[0];
+    const Layer &l = env.kernel.documents().get(id)->state.layers[0];
     return std::make_pair(static_cast<int>(l.raster.pixel(x, y)[ch]), static_cast<int>(l.low.pixel(x, y)[ch]));
   };
   CHECK(low_at(doc, 0, 0, 0) == std::make_pair(10, 200));
@@ -685,7 +685,7 @@ TEST(psd_grayscale_documents_export_and_open_as_grayscale) {
   CHECK_EQ(again.result()["color_mode"].get<std::string>(), std::string("gray"));
   CHECK(mentions(again.result()["import_report"]["preserved"], "Grayscale mode"));
   const std::string doc2 = again.result()["document_id"];
-  const Layer &l = env.kernel.document(doc2)->state.layers[0];
+  const Layer &l = env.kernel.documents().get(doc2)->state.layers[0];
   const std::uint8_t *p = l.raster.pixel(3, 2);
   CHECK(p[0] >= 94 && p[0] <= 96 && p[0] == p[1] && p[1] == p[2]);
 }
@@ -715,7 +715,7 @@ TEST(psd_indexed_documents_round_trip_through_a_color_table) {
   CHECK_EQ(again.result()["palette"].size(), static_cast<std::size_t>(2));
   CHECK(mentions(again.result()["import_report"]["preserved"], "Indexed Color mode (2 colors)"));
   const std::string doc2 = again.result()["document_id"];
-  const Layer &l = env.kernel.document(doc2)->state.layers[0];
+  const Layer &l = env.kernel.documents().get(doc2)->state.layers[0];
   CHECK_EQ(+l.raster.pixel(1, 2)[0], 200);
   CHECK_EQ(+l.raster.pixel(1, 2)[1], 40);
   CHECK_EQ(+l.raster.pixel(1, 2)[2], 100);
@@ -746,7 +746,7 @@ TEST(psd_bitmap_documents_round_trip_as_one_bit_pixels) {
   REQUIRE(again.ok());
   CHECK_EQ(again.result()["color_mode"].get<std::string>(), std::string("bitmap"));
   const std::string doc2 = again.result()["document_id"];
-  const Layer &l = env.kernel.document(doc2)->state.layers[0];
+  const Layer &l = env.kernel.documents().get(doc2)->state.layers[0];
   CHECK_EQ(+l.raster.pixel(8, 0)[0], 0);
   CHECK_EQ(+l.raster.pixel(9, 0)[0], 255);
   CHECK_EQ(+l.raster.pixel(0, 1)[0], 255);
@@ -846,7 +846,7 @@ TEST(open_gif_as_an_indexed_document) {
   CHECK_EQ(opened.result()["color_mode"].get<std::string>(), std::string("indexed"));
   CHECK_EQ(opened.result()["palette"].size(), static_cast<std::size_t>(1));
   const std::string doc2 = opened.result()["document_id"];
-  const Layer &l = env.kernel.document(doc2)->state.layers[0];
+  const Layer &l = env.kernel.documents().get(doc2)->state.layers[0];
   CHECK_EQ(+l.raster.pixel(3, 3)[1], 200);
   CHECK_EQ(+l.raster.pixel(3, 3)[3], 255);
   CHECK(l.raster.pixel(25, 3) == nullptr || l.raster.pixel(25, 3)[3] == 0);
@@ -873,7 +873,7 @@ TEST(save_a_copy_writes_tiff_and_bmp_and_bmp_reopens) {
   CHECK(b[0] == 'B' && b[1] == 'M');
   Call opened = env.call("document.open", {{"asset_id", upload(env, b)}});
   REQUIRE(opened.ok());
-  const Layer &l = env.kernel.document(opened.result()["document_id"].get<std::string>())->state.layers[0];
+  const Layer &l = env.kernel.documents().get(opened.result()["document_id"].get<std::string>())->state.layers[0];
   CHECK_EQ(+l.raster.pixel(2, 2)[2], 220);
   CHECK_EQ(+l.raster.pixel(9, 2)[0], 255);
 }
@@ -894,7 +894,7 @@ TEST(open_tiff_round_trips_the_tiff_writer) {
   REQUIRE(opened.ok());
   CHECK_EQ(opened.result()["width"].get<int>(), 9);
   CHECK_EQ(opened.result()["height"].get<int>(), 5);
-  const Layer &l = env.kernel.document(opened.result()["document_id"].get<std::string>())->state.layers[0];
+  const Layer &l = env.kernel.documents().get(opened.result()["document_id"].get<std::string>())->state.layers[0];
   CHECK_EQ(+l.raster.pixel(1, 1)[0], 240);
   CHECK_EQ(+l.raster.pixel(1, 1)[1], 120);
   CHECK_EQ(+l.raster.pixel(1, 1)[3], 255);
@@ -952,7 +952,7 @@ TEST(export_layer_alone_trims_to_its_pixels_and_skips_empty_layers) {
     return env.call("document.open", {{"asset_id", upload(env, png)}});
   };
   auto layer0 = [&](const Call &opened) -> const Layer & {
-    return env.kernel.document(opened.result()["document_id"].get<std::string>())->state.layers[0];
+    return env.kernel.documents().get(opened.result()["document_id"].get<std::string>())->state.layers[0];
   };
   Call t = env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", top}, {"trim", true}});
   REQUIRE(t.ok());

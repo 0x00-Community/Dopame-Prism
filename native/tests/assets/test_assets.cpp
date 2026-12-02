@@ -632,7 +632,7 @@ TEST(png_16_bit_round_trips_the_low_bytes) {
   CHECK_EQ(opened.result()["bit_depth"].get<int>(), 16);
   const std::string doc = opened.result()["document_id"];
   auto v16 = [&](const std::string &id, int x, int y, int c) {
-    const Layer &l = env.kernel.document(id)->state.layers[0];
+    const Layer &l = env.kernel.documents().get(id)->state.layers[0];
     return (l.raster.pixel(x, y)[c] << 8) | l.low.pixel(x, y)[c];
   };
   CHECK_EQ(v16(doc, 0, 0, 0), value(0, 0, 0));
@@ -664,12 +664,12 @@ TEST(png_16_bit_round_trips_the_low_bytes) {
           {"operations", Json::array({{{"op", "layer.create"}, {"args", {{"name", "Top"}, {"fill", {0, 0, 0, 255}}}}}})}};
   Call layered = env.call("edit.commit", {{"document_id", doc2}, {"transaction", tx}});
   REQUIRE(layered.ok());
-  REQUIRE(env.kernel.document(doc2)->state.layers.size() == 2);
+  REQUIRE(env.kernel.documents().get(doc2)->state.layers.size() == 2);
   Json half_tx = tx;
   half_tx["transaction_id"] = "tx-half";
   half_tx["expected_revision"] = layered.result()["revision"];
   half_tx["operations"] = Json::array({{{"op", "layer.opacity.set"},
-                                        {"target_id", env.kernel.document(doc2)->state.layers[1].id},
+                                        {"target_id", env.kernel.documents().get(doc2)->state.layers[1].id},
                                         {"args", {{"opacity", 0.5}}}}});
   REQUIRE(env.call("edit.commit", {{"document_id", doc2}, {"transaction", half_tx}}).ok());
   Call mixed = env.call("document.export", {{"document_id", doc2}, {"format", "png"}});
@@ -685,7 +685,7 @@ TEST(png_16_bit_round_trips_the_low_bytes) {
   Call third = env.call("document.open_png", {{"name", "half"}}, half);
   REQUIRE(third.ok());
   const std::string doc3 = third.result()["document_id"];
-  CHECK_EQ(env.kernel.document(doc2)->state.layers[1].opacity, 0.5);
+  CHECK_EQ(env.kernel.documents().get(doc2)->state.layers[1].opacity, 0.5);
   for (int x = 0; x < w; ++x) {
     for (int c = 0; c < 3; ++c) {
       CHECK(std::abs(v16(doc3, x, 1, c) - value(x, 1, c) / 2) <= 2);
@@ -722,7 +722,7 @@ TEST(png_16_bit_composite_runs_adjustment_layers_in_16_bits) {
   }
   Call opened = env.call("document.open_png", {{"name", "adj"}}, out);
   REQUIRE(opened.ok());
-  const Layer &l = env.kernel.document(opened.result()["document_id"])->state.layers[0];
+  const Layer &l = env.kernel.documents().get(opened.result()["document_id"])->state.layers[0];
   std::set<int> seen;
   for (int x = 0; x < 256; ++x) {
     seen.insert((l.raster.pixel(x, 1)[0] << 8) | l.low.pixel(x, 1)[0]);

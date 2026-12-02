@@ -252,6 +252,7 @@ add_library(editor_document STATIC
   src/document/args.cpp
   src/document/asset_args.cpp
   src/document/document.cpp
+  src/document/document_table.cpp
   src/document/blend_if_args.cpp
   src/document/fill_layer_args.cpp
   src/document/filter_args.cpp

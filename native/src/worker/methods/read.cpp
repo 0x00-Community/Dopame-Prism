@@ -179,7 +179,7 @@ Blob read_mask_tiles(const Json &payload, const LayerMask &mask, int width, int 
       result);
 }
 
-Document &document_of(Kernel &k, const Json &payload) { return k.find_document(get_string(payload, "document_id")); }
+Document &document_of(Kernel &k, const Json &payload) { return k.documents().find(get_string(payload, "document_id")); }
 
 }
 
@@ -200,7 +200,7 @@ Reply layer_read(Kernel &k, const Json &payload, const InFrame &) {
     Blob blob = read_raster_tiles(payload, past, rect, level, result, k.pool());
     return {std::move(result), std::move(blob)};
   }
-  const Layer &layer = k.find_layer(doc, layer_id);
+  const Layer &layer = k.documents().find_layer(doc, layer_id);
   const std::string name = get_string_or(payload, "channel", "pixels");
   const ReadChannel channel = read_channel(name);
   if (channel == ReadChannel::SmartSource) {
@@ -325,7 +325,7 @@ Reply edges_read(Kernel &k, const Json &payload, const InFrame &) {
 Reply layer_thumbnail(Kernel &k, const Json &payload, const InFrame &) {
   Document &doc = document_of(k, payload);
   std::string layer_id = get_string(payload, "layer_id");
-  const Layer &layer = k.find_layer(doc, layer_id);
+  const Layer &layer = k.documents().find_layer(doc, layer_id);
   int max = static_cast<int>(has_field(payload, "max") ? get_int_in(payload, "max", 1, 1024) : 64);
   const ThumbnailChannel channel =
       get_enum_or(payload, "channel", kThumbnailChannels, ThumbnailChannel::Pixels, true);
@@ -365,7 +365,7 @@ Reply path_trace(Kernel &k, const Json &payload, const InFrame &in) {
 Reply mask_read(Kernel &k, const Json &payload, const InFrame &) {
   Document &doc = document_of(k, payload);
   std::string layer_id = get_string(payload, "layer_id");
-  const Layer &layer = k.find_layer(doc, layer_id);
+  const Layer &layer = k.documents().find_layer(doc, layer_id);
   const int level = parse_level(payload);
   IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
