@@ -222,7 +222,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | 资源 | 所有者 | 释放 |
 |---|---|---|
 | `GpuEngine`（设备、各程序的管线） | 启动流程（`ui/app/app.tsx` `boot`，唯一的组合根）：创建引擎，用 `setDisplayFactory`（`session/displayFactory.ts`）注入 `DisplayFactory`，把调试参数（`platform/flags.ts` 的 `GpuDebugFlags`：`?probe`、`?prefix=0`、`?prefixverify`、`?pagedelay`，§22）在创建时交给引擎，并在拿到 Worker 握手里的内存大小后设页预算总额（`ui/app/gpuDevice.ts` `applyGpuBudget`：偏好 `gpuMemory` 或 `?budget`，gpu.md §2.1）；store 只存适配器名字符串 `gpuAdapter`。`session/`、`state/`、`actions/` 只依赖 `model/display.ts` 的 `DisplayBackend` 接口，不 import `render/`（`tools/check-layers.ts` 检查） | 页面生命周期 |
-| 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`render/gpu/engine.ts`）；笔迹页、页表和 `accum` 由它持有的 `StrokeBuffer`（`render/gpu/strokeBuffer.ts`）管 | `destroy()` 幂等，全部释放（笔迹部分经 `StrokeBuffer.dispose()`；同时 `PageStreamer.dispose()`，之后不再发起页面加载，已排队的仍会兑现）。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`render/gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
+| 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`render/gpu/engine.ts`）和它持有的部件（gpu.md §1.1）；笔迹的缓冲由 `StrokePipeline`（`render/gpu/stroke.ts`）管，笔迹页、页表和 `accum` 由 `StrokePipeline` 持有的 `StrokeBuffer`（`render/gpu/strokeBuffer.ts`）管 | `destroy()` 幂等，全部释放（各部件的 `destroy()`，笔迹部分最后经 `StrokeBuffer.dispose()`；同时 `PageStreamer.dispose()`，之后不再发起页面加载，已排队的仍会兑现）。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`render/gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
 | CPU 显示的瓦片缓存与重试定时器 | `CpuDisplay`（`render/cpu/display.ts`） | `destroy()`；重试定时器同一时间只有一个，销毁时取消 |
 | 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 和 `replaceDisplay` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
 | Worker 里的文档、会话的定时器 | `DocumentSession` | `close()`（见 §1.6）；工厂方法首次加载失败时也会 `close()` |
@@ -644,3 +644,5 @@ M401 做完了审计第 7 节的第 14、16 步。菜单表按顶层菜单拆成
 `ui/dialogs/` 顶层只留三个共用文件：`frame.tsx` 是对话框外框，`index.tsx` 统一导出，`registry.tsx` 是对话框表。
 
 以前写在面板文件里的四个对话框也移进了 `ui/dialogs/`。New Action 在 `ui/dialogs/automate/newAction.tsx`，New Brush 和 Define Brush 在 `ui/dialogs/edit/brushPresets.tsx`，New Tool Preset 在 `ui/dialogs/edit/toolPreset.tsx`。因此 `ui/dialogs/registry.tsx` 不再引入 `ui/panels/` 和 `ui/app/`。
+
+GPU 显示引擎在 M404 拆开了：`render/gpu/engine.ts` 的 `DocGpu` 仍是唯一的入口，笔迹、前缀缓存、颜色与校样、自检、计时各搬进 `render/gpu/` 里的一个文件。各文件放什么、怎样和 `DocGpu` 交互，见 [gpu.md](gpu.md) §1.1。

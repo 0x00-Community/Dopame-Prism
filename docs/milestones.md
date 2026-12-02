@@ -6,6 +6,47 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 404：`DocGpu` 拆成部件（R6）**（2026-12-02；[gpu.md](gpu.md) §1 的文件表、新增的 §1.1，§3、§4、§7.2 里状态的归属；[page.md](page.md) 资源表里 GPU 一行与 §24 末段；[architecture.md](architecture.md) §2 的 GPU 一行）。按 TS 审计（`docs/audit/2026-12-02_ts-audit.md`）重构计划第 19 步处理 §2.8 里最大的上帝模块。`render/gpu/engine.ts` 原来有 2 154 行，`DocGpu` 一个类有 85 个私有字段、91 个方法，笔迹、前缀缓存、颜色与校样、计时和自检的状态都在里面。这一批全部是搬移：先把计时器和自检整块移出，再把私有字段连同用到它们的方法一起搬进新类，一类一个提交，`DocGpu` 持有实例并转发公开方法，`render/gpu` 以外的调用点没有改。
+
+| 提交 | 新文件 | 搬进去的状态 | 搬进去的职责 |
+|---|---|---|---|
+| 计时器 | `timers.ts` | 时间戳查询集与读回缓冲 | `PassTimer`、`DisplayTimer` 原样移出 |
+| 自检 | `verify.ts` | 逐帧核对的计数、最差一帧、取样帧号 | `checkPrefix`、`?prefixverify`、`?probe`，经 `VerifyHost` 调合成 pass |
+| 笔迹 | `stroke.ts`、`strokeBake.ts` | 笔迹样式、待画的印点、笔迹矩形、取样快照、印点与笔尖等 11 个缓冲和一张占位纹理、印章与 bake 的 uniform | 开始、编码、结束一笔与 bake，经 `StrokeHost` 用图集、选区和页加载 |
+| 前缀缓存 | `prefixPass.ts` | 脏矩形、检查点、检查点以下的矩形、推迟的像素、前缀纹理与 meta 拷贝、两个合成 uniform | 每帧合成什么、是否用前缀缓存，所有失效入口，经 `PrefixHost` 调合成 pass |
+| 颜色 | `colorPipeline.ts` | `ColorXf` uniform、显示空间、校样设置、校样 LUT、色域警告 | 写颜色转换与校样，按显示空间配置画布上下文 |
+
+`stroke.ts` 一开始有 793 行，超过 600 行的上限，而 `LONG_FILES` 只减不增，所以笔画结束时的 bake 和源矩形的纯函数分到了 `strokeBake.ts`。合成 pass 本身（`#writeMetas`、`#compositePass`）留在 `DocGpu`，因为它要读几乎所有部件的状态；部件通过宿主接口调用它，这样每个 pass 的绑定仍在一处。
+
+| 量 | 改前（`b6bc4f41`） | 改后 |
+|---|---|---|
+| `engine.ts` | 2 154 行 | 1 053 行 |
+| `DocGpu` 的私有字段 | 85 | 38 |
+| `DocGpu` 的方法与访问器 | 91 | 69 |
+| `LONG_FILES` 里 `engine.ts` 的上限 | 2 154 | 1 053 |
+| `render/gpu` 里新文件 | — | 7 个，最长 `stroke.ts` 573 行 |
+
+要保持不变的是每帧的 GPU 命令、像素和释放。核对在 `acdev-o22`（Bun 1.4.5，Apple M4，worker 0.1.0，应用 id `dopame-prism-r6` 的副本）上做，改前是 `b6bc4f41` 的页面，改后是 `b6bc4f41` 加上这一批提交的页面，Worker 用同一个。命令序列用一段只在 `acdev eval` 里注入的钩子记录：包住 `GPUDevice`、`GPUQueue`、`GPUCommandEncoder` 和两种 pass 编码器的方法，按提交分段记下每个编码器、pass、dispatch、拷贝、`writeBuffer`、缓冲与纹理的创建和销毁（标签与大小）。同一段脚本操作：`?perf&new=1600x1000`，100 % 下画笔画背景，新建两层后在顶层画笔，涂抹，开双重画笔再画，Ctrl+Alt+Shift+P、Ctrl+Alt+G，放大到 400 % 并旋转 33°，适合窗口。
+
+| 核对 | 改前 | 改后 |
+|---|---|---|
+| HUD golden（画笔、上层画笔、双重画笔） | maxDiff 0、0、1，over1 0 | 相同 |
+| 涂抹 | 没有 golden 行（提交走 Worker，gpu.md §8） | 同样没有 |
+| 前缀自检（三次） | cached，cut 2，maxDiff 0，prefixDiff 0 | 相同 |
+| Ctrl+Alt+G | 1 600 000 px，maxDiff 0 | 相同 |
+| 缩放、旋转、适合窗口三段的命令 | 记录 | 逐条相同，只有 3 处 pass 少了时间戳（上一帧的计时读回还没完成，`?perf` 的计时器这一帧不计） |
+| 画笔、涂抹、双重画笔的命令 | 记录 | 把数字（大小、dispatch 尺寸）换成占位、去掉销毁、合并重复的印点块之后比较每次提交的形状：三段操作在改前、笔迹拆完、全部拆完三次运行里各有 10–13 种形状，只在一次运行里出现的有 5 种（改前 2 种、全部拆完 3 种）。它们是同一组 pass 在时间上的不同分配：结束一笔的 flush 里有没有剩下的印点，计时器忙时 pass 不带时间戳 |
+| 截图（100 %、400 % 旋转、适合窗口） | 存档 | 画布区域逐像素相同；不同的只有状态栏 HUD 的耗时数字和右侧面板里几个孤立像素 |
+| `e2e/parity.ts`（默认预算与 16 MiB，打开与切回） | 56 次全部通过：maxDiff ≤ 1，over1 0；前缀自检 168 次（72 次有缓存）maxDiff 0 | 56 次逐次相同：每次的 maxDiff、over1、像素数，以及前缀自检的 maxDiff 与是否有缓存 |
+| 释放：8000 × 4500 PNG 打开再关闭 4 次 | 每次关闭后未销毁的缓冲与纹理 0 个；进程 footprint 新会话起点 241 MB，打开后 335–421 MB，关闭后 276–334 MB | 0 个；新会话起点 241 MB，打开后 360–394 MB，关闭后 270–334 MB |
+
+中间状态也核对过。笔迹拆完的提交上同一段脚本的 golden、前缀自检、截图与命令形状和改前相同，释放核对同样是 0 个未销毁对象；那次对拍在第 25 次截图时因显示器休眠（`acdev shot` 报 “the window did not answer”）中断，之前的 24 次都是 maxDiff ≤ 1。之后用 `caffeinate -d` 保持显示器常亮，拆完的页面整轮对拍一次通过。
+
+一次性的创建顺序有两处变化：笔迹的缓冲现在随 `StrokePipeline` 一起创建，前缀缓存的占位纹理随 `PrefixPass` 创建，排在计时器之前。只发生在构造函数里，标签和大小不变，每帧的命令不受影响。`destroy()` 仍由 `#disposed` 守着只执行一次，再依次调各部件的 `destroy()`。
+
+- **门禁**：每个提交前 `bun run check` 10 步通过；变基到 `main`（`a2d10a49`，含 N8 的 M402 与 R5 的 M403）后再跑一遍通过。
+- **没做**：`DocGpu` 还有 1 053 行，没有降到 600 行以内。剩下的大块是驻留与分页（`#residency`、`residentRects`、上传与降采样，约 150 行）、合成 pass 与 meta（`#writeMetas`、`#compositePass`，约 150 行）、调整 LUT 与本地 bake（`#writeLayerLuts`、`bakeAdjust`，约 100 行）和显示 pass（`frame`，约 90 行）；下一步可以把前两块拆成 `Residency` 和 `CompositeProgram`。
+
 **里程碑 403：`AppState` 按切片分文件，`DocumentSession` 拆出五个部件（R5）**（2026-12-02；[page.md](page.md) §1、§4）。按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节做完第 17、20 步。所有提交都不改行为：先加一个钉住 store 初始状态的单元测试，再搬 `AppState`，再把对话框 id 改成常量数组，最后拆 `DocumentSession`。每个提交前 `bun run check` 10 步通过。
 
 | 做了什么 | 提交 | 结果 |

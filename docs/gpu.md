@@ -27,6 +27,45 @@
 | `region.ts` | 合成区域（合成纹理覆盖的显示级别矩形）的纯函数 `nextRegion`：可见矩形四周各加 25 % + 64 纹素，可见矩形还在旧区域里、且旧区域不超过需要的 3 倍时不换（§7.3） |
 | `shaders/*.ts`、`shaders.ts` | WGSL 程序，一个模块一个程序；`shaders.ts` 只做汇出 |
 
+### 1.1 `DocGpu` 和它的部件（里程碑 404）
+
+`DocGpu` 是一个文档在 GPU 上的全部：页面上的会话只看到它实现的 `DisplayBackend`，不知道它内部怎样分工。里程碑 404 之前它是一个 2 154 行的类，85 个私有字段、91 个方法，笔迹、前缀缓存、颜色、计时和自检的状态都放在同一个类里。现在 `DocGpu` 只留下各部件共用的东西：两个页图集、槽表、合成纹理与合成区域、选区纹理、调整 LUT、meta 缓冲、页加载器，以及每帧的顺序（`frame`）和合成 pass 本身（`#writeMetas`、`#compositePass`）。其余状态连同用到它的方法一起搬进了五个部件，`DocGpu` 持有每个部件的一个实例，把公开方法转发过去，所以 `render/gpu` 以外的调用点没有变化。
+
+部件不直接读 `DocGpu` 的私有字段。每个部件在构造时拿到一个由闭包组成的宿主接口（`StrokeHost`、`PrefixHost`、`VerifyHost`），通过它读图集、选区和合成区域，调用合成 pass，提交命令编码器，并把用完的缓冲交给 `DocGpu` 的 `#retired`。部件之间也不互相引用：笔迹要标脏时调宿主的 `markLayer`，宿主再转给 `PrefixPass`。
+
+```mermaid
+flowchart TB
+  session["DocumentSession（DisplayBackend 的调用方）"] --> doc
+  subgraph doc["DocGpu（engine.ts）"]
+    frame["frame：印点 → 合成 → 显示"]
+    shared["页图集 · 槽 · 合成纹理 · 选区 · LUT · metas"]
+    pass["#compositePass"]
+  end
+  doc --> stroke["StrokePipeline（stroke.ts）"]
+  stroke --> bake["bakeStroke（strokeBake.ts）"]
+  doc --> prefix["PrefixPass（prefixPass.ts）"]
+  doc --> color["ColorPipeline（colorPipeline.ts）"]
+  doc --> verify["Verifier（verify.ts）"]
+  doc --> timers["PassTimer · DisplayTimer（timers.ts）"]
+  doc --> streamer["PageStreamer（pageStreamer.ts）"]
+  stroke -. StrokeHost .-> shared
+  prefix -. PrefixHost .-> pass
+  verify -. VerifyHost .-> pass
+  shared --> gpu["GpuEngine（device.ts）：设备 · 管线 · 预算"]
+```
+
+| 部件 | 文件 | 持有的状态 | 负责什么 | 行数 |
+|---|---|---|---|---:|
+| `DocGpu` | `engine.ts` | 页图集、槽、合成纹理与区域、选区、调整 LUT、meta 缓冲、视图与颜色 uniform | 实现 `DisplayBackend`，安排每帧的顺序，写 meta 并编码合成 pass 与显示 pass | 1 053 |
+| `StrokePipeline` | `stroke.ts` | 笔迹样式、待画的印点、笔迹矩形、取样所有图层的快照、印点与笔尖等缓冲、印章与 bake 的 uniform | 开始与结束一笔，每帧把印点或涂抹编进命令，等页到齐后 bake | 573 |
+| `bakeStroke` | `strokeBake.ts` | 无（每次调用时拿到 `BakeContext`） | 把笔迹写进图层页或蒙版页，准备 Blur / Sharpen 的外扩与仿制的源 | 239 |
+| `PrefixPass` | `prefixPass.ts` | 脏矩形、检查点、检查点以下的矩形、推迟的像素、前缀纹理与它的 meta 拷贝、两个合成 uniform | 决定每帧合成哪些像素、要不要用前缀缓存，接收所有失效 | 261 |
+| `ColorPipeline` | `colorPipeline.ts` | `ColorXf` uniform、显示空间、校样设置、校样 LUT、色域警告 | 写颜色转换与校样参数，按显示空间配置画布上下文 | 89 |
+| `Verifier` | `verify.ts` | 逐帧核对的计数与最差一帧、取样帧号 | 前缀缓存自检、`?prefixverify` 的逐帧核对、`?probe` 取样 | 176 |
+| `PassTimer`、`DisplayTimer` | `timers.ts` | 时间戳查询集与读回缓冲 | `?perf` 下给合成 pass 和显示 pass 计时 | 126 |
+
+拆分只移动代码，不改每帧的 GPU 命令：编码器、pass、缓冲和纹理的创建与销毁都发生在原来的位置，顺序相同。唯一的差别在构造函数里：笔迹和前缀缓存的一次性缓冲现在随各自的部件一起创建，所以几个缓冲的创建先后变了，标签和大小不变。`destroy()` 仍只在第一次调用时释放，它依次调用各部件的 `destroy()`。核对方法和结果见 milestones.md 的里程碑 404。
+
 ## 2. 页图集与页表
 
 常量在 `atlas.ts`：一张纸 `SHEET` = 2048²，每张纸 `PAGES_PER_SHEET` = 64 页，级别 `LEVELS` = `MAX_LEVEL + 1` = 5（0–4 级，第 L 级是 1/2^L）；瓦片 `TILE` = 256 和 `MAX_LEVEL` = 4 定义在 `model/display.ts`，GPU、CPU 显示和 Worker 读回共用（M392）。
@@ -84,7 +123,7 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 
 
 
-校样块（`ColorXf` 的 `p0`..`p2` / `pm`，`PROOF_BYTES` = 64，`model/colorProfile.ts` `proofData`）：`pm.x` 是模式（1 色盲矩阵，2 Mac 伽马，3 CMYK LUT），`pm.y` 是 LUT 边长（0 = 没有 LUT），`pm.z` = 1 时 Gamut Warning。LUT（里程碑 378）在 binding 5 的存储缓冲 `proofNodes: array<vec4<f32>>` 里（`DocGpu.setProofLut` 按需建，33³ 时 575 KB；没有 LUT 时绑 `GpuEngine.emptyStorage`，16 字节）。`toDisplay` 在 `pm.y ≠ 0` 时先对**文档编码值**（合成纹理的值，未经 `ColorXf` 矩阵）做四面体插值 `proofLut`：按 `fx, fy, fz` 的大小顺序选六个四面体之一，沿 `000 → … → 111` 的路径 `p0 + (p1 − p0)·w1 + (p2 − p1)·w2 + (p3 − p2)·w3`（`lutPath`）；`pm.z ≠ 0` 且插值后的标志 ≥ 0.5 时返回灰 128/255，否则 `pm.x = 3` 时返回 LUT 的显示值（LUT 已含文档 → 显示的转换，所以跳过矩阵），只开警告时走原来的路径。C++ 参考是 `native/src/base/proof_lut.cpp` `sample_proof_lut`，页面参考是 `model/proofLut.ts` `sampleProofLut` / `proofPixels`（CPU 显示用的就是它），三者是同一公式。校样只在显示 pass 里，合成纹理、§7.2 的前缀缓存和 §7.3 的合成区域都不受影响；校样关时每个片元只多一次 uniform 分支。
+校样块（`ColorPipeline` 持有的 `ColorXf` 的 `p0`..`p2` / `pm`，`PROOF_BYTES` = 64，`model/colorProfile.ts` `proofData`）：`pm.x` 是模式（1 色盲矩阵，2 Mac 伽马，3 CMYK LUT），`pm.y` 是 LUT 边长（0 = 没有 LUT），`pm.z` = 1 时 Gamut Warning。LUT（里程碑 378）在 binding 5 的存储缓冲 `proofNodes: array<vec4<f32>>` 里（`ColorPipeline.setProofLut` 按需建，33³ 时 575 KB；没有 LUT 时绑 `GpuEngine.emptyStorage`，16 字节）。`toDisplay` 在 `pm.y ≠ 0` 时先对**文档编码值**（合成纹理的值，未经 `ColorXf` 矩阵）做四面体插值 `proofLut`：按 `fx, fy, fz` 的大小顺序选六个四面体之一，沿 `000 → … → 111` 的路径 `p0 + (p1 − p0)·w1 + (p2 − p1)·w2 + (p3 − p2)·w3`（`lutPath`）；`pm.z ≠ 0` 且插值后的标志 ≥ 0.5 时返回灰 128/255，否则 `pm.x = 3` 时返回 LUT 的显示值（LUT 已含文档 → 显示的转换，所以跳过矩阵），只开警告时走原来的路径。C++ 参考是 `native/src/base/proof_lut.cpp` `sample_proof_lut`，页面参考是 `model/proofLut.ts` `sampleProofLut` / `proofPixels`（CPU 显示用的就是它），三者是同一公式。校样只在显示 pass 里，合成纹理、§7.2 的前缀缓存和 §7.3 的合成区域都不受影响；校样关时每个片元只多一次 uniform 分支。
 
 `?perf` 下显示 pass 也带时间戳（`DisplayTimer`，里程碑 378）：每帧打 `[perf] {"kind":"gpu","name":"display","ms":…,"w","h","proof","mode","warn","clock":"timestamp"}`，`proof` 是 LUT 边长；上一帧的读回没完成时这一帧不计。偶尔出现负值或很大的值（时间戳跨了 GPU 的计时重置），统计时去掉 ≤ 0 和 > 50 ms 的样本。
 `layout.ts` 的 `UniformLayout(name, fields)` 是 uniform 结构的唯一定义：按 WGSL 的对齐规则算偏移（标量 4 字节对齐，`vec2` 8，`vec4` 16，结构大小向上取到 16 的倍数），生成 WGSL `struct` 文本（`.wgsl`，拼进着色器），并给 JS 一个按字段名写的 `UniformWriter`（值的个数不对会抛错）。用它定义的结构：
@@ -110,7 +149,7 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 
 | 码 | 工具 | 着色器里的处理（`shaders/common.ts`） |
 |---|---|---|
-| 0 | Smudge | 不叠加笔迹：涂抹在 `DocGpu.#encodeSmudge` 里边画边直接写图层页 |
+| 0 | Smudge | 不叠加笔迹：涂抹在 `StrokePipeline` 的 `#encodeSmudge` 里边画边直接写图层页 |
 | 1 | 画笔（以及画蒙版） | `applyStroke`：颜色按覆盖率 over 到图层上 |
 | 2 | 橡皮 | `applyStroke`：alpha 乘 (1 − 覆盖率) |
 | 3 | 锁定透明像素时的画笔 | `applyStroke`：只改颜色，alpha 不变（protocol §5.14） |
@@ -235,7 +274,7 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 
 拖动当前图层的不透明度、Fill、混合模式、Blend If、可见性，或者在当前图层上画画时，当前图层下面的条目每帧都一样，却被每帧重新合成一遍。前缀缓存把“检查点以下”的合成结果按当前视口存起来，之后每帧从检查点接着合成，代价从 O(全部条目) 变成 O(检查点以上的条目)。只缓存当前视口，不缓存整份文档（PhotoCraft 的整块 chunk 缓存、上限 512 MiB 的做法不照搬，research photocraft 02 §P1-5、05 §1.4）。
 
-**数据结构**（`DocGpu`）：
+**数据结构**（`PrefixPass`，§1.1）：
 
 - `#prefix`：一张 `rgba32float` 纹理（`STORAGE_BINDING | TEXTURE_BINDING`），存检查点处着色器的累加器 `acc`（直通颜色 + alpha，f32）。用 f32 而不是 f16：前缀之后的每一步都和不用缓存时逐位相同，因此缓存与不缓存的合成纹理逐字节相同（f16 的舍入误差会被上面的色彩减淡等模式放大，超过 golden 的 1 级）。
 - `#prefixAt = {level, cut, rect}`：纹理对应的显示级别、检查点、矩形。矩形 = 可见矩形 `#visible` 四周各加 2 个纹素（锐利双线性取样会碰到可见矩形外一个纹素），裁到 `#region`；不是整个 `#region`（它在可见区域外还有 25 % + 64 的余量，面积约是可见区域的 2.25 倍）。纹理多分配 64 纹素的余量，够用且面积不超过需要的 2 倍时重用。新分配前向预算 `request`；不批准时记下“尺寸 + 总额”，两者都没变就不再申请（`request` 会先挤压后台文档，不能每帧来一次），这期间按不缓存合成。
@@ -245,15 +284,15 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 
 **检查点**（`prefixCut(order, activeId)`）：从当前图层的第一个条目（`ownerOf` 去掉 `::效果`、`#begin` / `#clip` / `#clipend`、`@历史源` 后缀后与当前图层 id 相同的第一个条目；效果伪图层如投影在图层之前）往前，取最近的一个“组深度为 0”的边界。只在顶层设检查点：深度 0 时着色器的全部状态就是 `acc`（组栈为空），所以从检查点接着合成与一次合成完全相同，与组、穿透组、隔离组、组蒙版、剪贴组（`displayProgram` 把剪贴组包成 `#clip` / `#clipend` 的隔离组）、Blend If（读 `acc` 作为下一图层）、调整图层（读 `acc`）、溶解（按文档坐标）的语义无关。当前图层在组里时，检查点在它所在的顶层组之前；当前图层是剪贴层或剪贴底层时，在整个剪贴单元之前。Knockout 没有实现，以后实现时“深挖空到 Background”会读到检查点以下的背景，那时要把检查点放到挖空组之前或者关掉缓存。快速蒙版时当前条目是 `::quickmask`，检查点在它之前。检查点 < `MIN_CUT`（2）时不用缓存。
 
-**每帧**（`#encodeComposite`）：
+**每帧**（`PrefixPass.encode`）：
 
 1. 前缀矩形变了（平移、缩放、旋转、窗口尺寸或 DPR 变化都会改变可见矩形）且有推迟的像素时，把 `#stale.rect` 并进这一帧要合成的矩形。
 2. 没开缓存（`?prefix=0`）、检查点 < 2、上一帧以来有检查点以下的变化（`#belowFresh`）、或预算不批准前缀纹理时：照旧整栈合成脏矩形（并上推迟的像素），`#below` 保留，留到下一个只有上层变化的帧再重建前缀。这样只改下层的操作（例如在底层上画画时检查点却在上面）不多付建前缀的代价。
 3. 否则：纹理的级别、检查点、矩形或 `#prefixMetas` 不符时 `#below` = 整个文档；`#below` ∩ 前缀矩形非空时用 `COMPOSITE_PREFIX` 合成 `metas[0, cut)` 写进前缀纹理（`activeIndex` 置空，笔迹、滤镜、浮动选区、调整预览都不进前缀）；然后用 `COMPOSITE` 从 `start = cut` 合成脏矩形 ∩ 前缀矩形；脏矩形超出前缀矩形的部分记进 `#stale`。
 
-两个 pass 用各自的 uniform 缓冲（`#compositeUniform`、`#prefixUniform`），因为同一个命令编码器里的 `writeBuffer` 都在提交前生效。
+两个 pass 用各自的 uniform 缓冲（`PrefixPass` 的 `#compositeUniform`、`#prefixUniform`），因为同一个命令编码器里的 `writeBuffer` 都在提交前生效。
 
-**失效**（`markDirty` = 合成脏 + 前缀脏；`#markAbove` = 只有合成脏；`#markLayer(rect, id)`：`id` 在 `#order` 里第一次出现的位置 ≥ 检查点时只标合成脏，否则两者都标；不在 `#order` 里的 id 一律当作下层）：
+**失效**（都在 `PrefixPass`：`markDirty` = 合成脏 + 前缀脏；`markAbove` = 只有合成脏；`markLayer(rect, id)`：`id` 在 `#order` 里第一次出现的位置 ≥ 检查点时只标合成脏，否则两者都标；不在 `#order` 里的 id 一律当作下层）：
 
 | 变化 | 处理 |
 |---|---|
@@ -277,7 +316,7 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 
 **`?perf` 日志**：每帧有合成时打 `[perf] {"kind":"gpu","name":"composite","ms":…}`：`clock` 为 `timestamp` 时 `ms` 是这一帧各合成 pass 的 GPU 时间之和（适配器有 `timestamp-query` 时 `GpuEngine` 请求它，`PassTimer` 给每个合成 pass 写起止时间戳，`pass` 是各 pass 的毫秒；上一帧的读回还没完成时这一帧退回 `clock: "queue"`，即提交到 `onSubmittedWorkDone` 的墙钟时间，含排队，分析时只用 `timestamp`）；`mode`：`hit`（用了前缀）、`build`（这一帧重算了前缀，`prefixPx` 是重算的像素）、`below`（有下层变化，整栈合成）、`off`（`?prefix=0`）、`none`（检查点 < 2）、`budget`（预算不批准）；`metas`、`cut`、`px`（这一帧在合成纹理里合成的像素）、`level`。
 
-**自检**：Ctrl+Alt+Shift+P（`DisplayBackend.checkPrefix`）先等到没有待合成的脏矩形（每 `CHECK_WAIT_MS` = 16 ms 看一次，最多 `CHECK_WAITS` = 120 次），然后在**同一个命令编码器**里同步编出三件事：把合成纹理在前缀矩形里的部分拷到读回缓冲；用同一份 `metas` 对同一矩形、同一级别不用缓存重新合成并拷出；有前缀时再按检查点重建一份 `rgba32float` 前缀，与 `#prefix` 一起拷出。编完才提交、等读回，所以两边读到的是同一时刻的图层、页表、页内容和 `metas`，读回期间到达的页或处理到的拖动事件不会只进其中一边。打 `[prefix] {"cut","metas","level","rect","cached","pending","pixels","maxDiff","differing","box","evicted","missing","prefixDiff","prefixDiffering","prefixBox"}`：`box` 是不同像素的外接矩形（显示级别坐标）；`evicted` 是上次合成以来本文档图集淘汰的页数；`missing` 是前缀矩形里可见条目在显示级别上还缺的页数（这些像素用的是更粗级别的替身，真页到了会按 id 标脏）；`prefixDiff` / `prefixDiffering` / `prefixBox` 是缓存的前缀与重建的前缀之差（按 8 位级），用来区分“前缀旧了”和“前缀之上或前缀之外的合成旧了”。`pending` 为 true 表示等满了仍有没合成的脏矩形，结果不算数；滤镜预览开着时合成纹理含滤镜而对照不含，也不算数。里程碑 370 的结果见 milestones.md。
+**自检**：Ctrl+Alt+Shift+P（`DisplayBackend.checkPrefix`，由 `Verifier.check` 实现）先等到没有待合成的脏矩形（每 `CHECK_WAIT_MS` = 16 ms 看一次，最多 `CHECK_WAITS` = 120 次），然后在**同一个命令编码器**里同步编出三件事：把合成纹理在前缀矩形里的部分拷到读回缓冲；用同一份 `metas` 对同一矩形、同一级别不用缓存重新合成并拷出；有前缀时再按检查点重建一份 `rgba32float` 前缀，与 `#prefix` 一起拷出。编完才提交、等读回，所以两边读到的是同一时刻的图层、页表、页内容和 `metas`，读回期间到达的页或处理到的拖动事件不会只进其中一边。打 `[prefix] {"cut","metas","level","rect","cached","pending","pixels","maxDiff","differing","box","evicted","missing","prefixDiff","prefixDiffering","prefixBox"}`：`box` 是不同像素的外接矩形（显示级别坐标）；`evicted` 是上次合成以来本文档图集淘汰的页数；`missing` 是前缀矩形里可见条目在显示级别上还缺的页数（这些像素用的是更粗级别的替身，真页到了会按 id 标脏）；`prefixDiff` / `prefixDiffering` / `prefixBox` 是缓存的前缀与重建的前缀之差（按 8 位级），用来区分“前缀旧了”和“前缀之上或前缀之外的合成旧了”。`pending` 为 true 表示等满了仍有没合成的脏矩形，结果不算数；滤镜预览开着时合成纹理含滤镜而对照不含，也不算数。里程碑 370 的结果见 milestones.md。
 
 里程碑 384 之前的自检先记下 `pending`、再 `await` 合成纹理的读回、读回之后才编对照合成：读回期间处理到的拖动事件（`setLayers` 改了当前图层的不透明度）或到达的页只进了对照，于是报出 `pending: false`、`maxDiff` > 0 的假失败，几秒后再查又是 0。对拍里两次“前缀偶发失败”都是它，不是缓存旧了（里程碑 384）。
 
