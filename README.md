@@ -71,14 +71,14 @@ Every clip is a recording of the real editor running in the Dopame runtime (`acd
       <img src="docs/readme/big-psd.gif" width="100%" alt="Opening an 8192 by 8192, 8-layer PSD with the worker memory shown">
     </td>
     <td width="50%" valign="bottom">
-      <b>Making an earlier version of the poster</b><br>
-      <sub>The v4 poster is built from an empty 2400 × 1200 document. The 29 minutes of scripted input are shown as a timelapse.</sub><br><br>
-      <img src="docs/readme/make-poster.gif" width="100%" alt="Timelapse of the earlier v4 poster being made in the editor">
+      <b>Iris Blur with a live preview</b><br>
+      <sub>An Iris Blur keeps the prism sharp in a 1200 × 675 crop of the poster while the blur rises from 15 to 90 px. The C++ worker computed each preview in 118 to 236 ms.</sub><br><br>
+      <img src="docs/readme/iris-blur.gif" width="100%" alt="Moving the Iris Blur focus onto the prism in a crop of the poster and raising the blur from 15 to 90 px">
     </td>
   </tr>
 </table>
 
-The layer style number comes from the 12 edits in that recording. It is the time from sending the edit to the worker until the changed pixels are uploaded to the GPU, and the debounce of the dialog is not included. The worker's own share was 17 ms (p50). The opacity drag was recorded while other jobs shared the machine, and M370 measured 5.6 ms per frame on a quieter run. The poster timelapse shows the v4 poster, which was later reworked into the one at the top, and its caption bar still carries the old product name.
+The layer style number comes from the 12 edits in that recording. It is the time from sending the edit to the worker until the changed pixels are uploaded to the GPU, and the debounce of the dialog is not included. The worker's own share was 17 ms (p50). The opacity drag was recorded while other jobs shared the machine, and M370 measured 5.6 ms per frame on a quieter run. The Iris Blur times are the worker's own time per preview, measured while other jobs kept the load average of the machine near 40.
 
 ## How it compares
 
@@ -215,6 +215,13 @@ The editor runs only in the Dopame runtime and not in a browser, because the pag
 | [docs/milestones.md](docs/milestones.md) | What each milestone did and how it was measured |
 
 ## Made with Dopame Prism
+
+<p align="center">
+  <b>Making an earlier version of the poster (v4, before the rename)</b><br><br>
+  <img src="docs/readme/make-poster.gif" width="100%" alt="Timelapse of the earlier v4 poster being made in the editor, from an empty document to the exported PNG">
+</p>
+
+The timelapse shows the v4 poster being built from an empty 2400 × 1200 document, with 28 minutes 57 seconds of scripted input compressed into 17 seconds. That poster still carries the old product name, and it was later reworked into the one at the top.
 
 The poster at the top was made in the editor by scripted keyboard, mouse and pen input through `acdev input`. The scene started from an empty 2400 × 1200 document, and the title, the panels and the credit were reworked over several passes on the saved PSD. The only imported images are three crops of the editor's own UI and the Dopame logo.
 
