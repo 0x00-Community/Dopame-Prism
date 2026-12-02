@@ -211,7 +211,7 @@ flowchart LR
 | `scheduler/` | `editor_base` | 线程池与中断 | `interrupt`、`thread_pool` |
 | `host/` | `editor_base` | DPF1 帧读写 | `frame` |
 | `color/` | `editor_color` | ICC 配置文件、色彩转换、lcms2 校样 LUT | `color_convert`、`color_profile`、`proof_lut` |
-| `model/` | `editor_model` | 文档数据的结构体与枚举，名字表与 `Mask` 成员的实现 | `adjust`、`blend_if`、`blend_mode`、`fill_layer`、`filter`、`gradient`、`layer_mask`、`layer_style`、`mask`、`overflow`、`palette`、`shape`、`smart_object`、`transform` |
+| `model/` | `editor_model` | 文档数据的结构体与枚举，名字表与 `Mask` 成员的实现 | `adjust`、`blend_if`、`blend_mode`、`fill_layer`、`filter`、`found_photo`、`gradient`、`layer_mask`、`layer_style`、`mask`、`overflow`、`palette`、`shape`、`smart_object`、`transform` |
 | `operators/composite/` | `editor_ops` | 混合模式、合成、像素读写、画布外像素平面 | `blend`、`blend_if`、`composite`、`overflow`、`plane`、`raster_internal`、`raster_ops` |
 | `operators/paint/` | `editor_ops` | 笔刷、修复、橡皮擦、油漆桶、渐变、移动像素、内容识别填充 | `brush`、`brush_heal`、`brush_internal`、`brush_replace`、`brush_smudge`、`content_aware`、`erase`、`flood`、`gradient`、`move_pixels`、`retouch` |
 | `operators/filter/` | `editor_ops` | 滤镜与它们共用的骨架、对焦区域、曝光融合、位图与索引颜色、堆栈 | `bitmap_mode`、`blend_stack`、`exposure_fusion`、`filter`、`filter_art`、`filter_blur`、`filter_distort`、`filter_extra`、`filter_internal`、`filter_lens`、`filter_lighting`、`filter_other`、`filter_pixelate`、`filter_render`、`filter_stylize`、`filter_tone`、`filter_video`、`focus_area`、`palette`、`render_tree`、`stack_mode` |
@@ -2247,7 +2247,7 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 | `document/kernel/kernel.hpp` | `composite/raster_ops.hpp` | 不再包含算子头 |
 | `document/kernel/exporters.hpp`、`document/layer_tree.hpp`、`document/psd/psd_document.hpp` | `composite/raster_ops.hpp` | `composite/composite.hpp`，只为 `CompositeLayer` |
 
-`document/` 的公共头里还包含算子头的只剩四个：`exporters.hpp`、`layer_tree.hpp`、`psd_document.hpp` 用 `composite.hpp` 的 `CompositeLayer`，`readers.hpp` 用 `find_photos.hpp` 的 `FoundPhoto`，它们都不是模型类型。七个测试原来只为 `BlendMode`、`Mask` 或 `AdjustParams` 包含算子头，现在包含模型头；一个替换只有在测试能编译、而且没有用到算子头里除前向声明以外的任何名字时才保留。`bench.cpp` 和其他测试都调用所含算子头里的函数，没有改。
+`document/` 的公共头里还包含算子头的只剩四个：`exporters.hpp`、`layer_tree.hpp`、`psd_document.hpp` 用 `composite.hpp` 的 `CompositeLayer`，`readers.hpp` 用 `find_photos.hpp` 的 `FoundPhoto`，它们都不是模型类型（`FoundPhoto` 后来在里程碑 410 移进了 `model/found_photo.hpp`，§6.93）。七个测试原来只为 `BlendMode`、`Mask` 或 `AdjustParams` 包含算子头，现在包含模型头；一个替换只有在测试能编译、而且没有用到算子头里除前向声明以外的任何名字时才保留。`bench.cpp` 和其他测试都调用所含算子头里的函数，没有改。
 
 改一个算子头之后要重编的目标文件数如下，统计方法与里程碑 400 相同：`ninja -t deps` 里依赖含这个头的 `.o`，不计检查用的小文件。改前是 `main` 的 `fec231a9`，共 258 个目标文件；改后多出 `editor_model` 的 5 个，共 263 个。表里只列有变化的头。
 
@@ -2282,6 +2282,57 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 在现在的树上它没有找到 `JSON_FILES` 以外的文件，§6.91 末尾的检索结果因此成了门禁。临时让 `model/palette.hpp` 包含 `json_types.hpp`，它报出三个文件：模型头本身，经它到达的 `operators/filter/palette.hpp` 和 `palette.cpp`；临时让 `palette.cpp` 包含 `document/args/args.hpp`，它报出这一个文件。只看直接包含会漏掉后一种情况。
 
 **文字校验的位置**。`parse_text` 检查 `text.create`、`text.update` 与 `text.layout` 的 `text` 参数，属于参数解析，所以从 `document/ops/text_ops.cpp` 的匿名命名空间原样移到 `document/args/text_args.cpp`，在 `text_args.hpp` 里声明。它用到的 `finite_coordinate`（绘画与选区的 op 也用）同样原样从 `ops/op_context.cpp` 移到 `args/args.cpp`，放在 `as_number` 旁边；`editor::ops` 里的调用不加限定就能找到它，所以调用处没有改。
+
+### 6.93 PSD 导出计时的复查与包含的再收窄（里程碑 410）
+
+**PSD 导出没有变慢。** 2026-12-02 的重构批次（里程碑 394–409）合入后，`main` 的 `97cfa2f5` 上跑 `bun run perf`，每核负载 0.73，门通过，但 `psd document.export 5 layers 2048` 的中位数是 458.4 ms，基线是 269.6 ms，比值 1.70。这个场景在门里只跑 3 次（`iterations / 3`），最小值之比 1.15 仍在容差内，所以判为通过。四个批次动过 PSD 导出：`export_psd` 与 `write_psd` 按阶段拆分（里程碑 396），导出器成了 `Kernel` 的一部分（里程碑 402），目录搬移（里程碑 405），`Descriptor` 改为内部类型（里程碑 407）。复查拿 `main` 与这些批次之前的 `c92cfb14`（里程碑 393）对比，两边的二进制交替运行，每次运行前等 1 分钟负载降到 9 以下。同机一直有其他会话在编译，负载在 4–14 之间。
+
+| 测法 | `c92cfb14` | `main` |
+|---|---|---|
+| 只跑 PSD 导出，10 线程，5 轮各 10 次 | 中位数 697 ms，最小 326 ms | 中位数 672 ms，最小 472 ms |
+| 只跑 PSD 导出，1 线程，3 轮各 5 次 | 中位数 893 ms，最小 695 ms | 中位数 755 ms，最小 662 ms |
+| 整套 `editor-bench --gate`，5 轮 | 各轮中位数的中位数 584 ms，最小 417 ms | 各轮中位数的中位数 705 ms，最小 411 ms |
+| 每次导出的指令数，1 线程，4 轮 | 13.65–14.19 G，平均 13.95 G | 13.63–13.94 G，平均 13.78 G |
+| 每次导出的指令数，10 线程，4 轮 | 14.14–14.44 G，平均 14.27 G | 13.56–14.16 G，平均 13.91 G |
+
+只跑 PSD 导出用的是临时加在 `editor-bench` 里的开关，没有提交：建同样的 5 层 2048² 文档，连续导出，每次读回并释放资源。指令数来自 `/usr/bin/time -l` 的 `instructions retired`，取导出 12 次与 2 次两次运行之差除以 10，建文档的部分因此抵消；它不受同机负载的影响，是这里最稳的量。两边导出的文件逐字节相同（26 070 479 字节，SHA-256 以 `a753630461e2ea74` 开头，与基线的摘要相同）。
+
+计时差在噪声以内，指令数 `main` 还略少，所以重构没有让 PSD 导出变慢，门里的 458 ms 是负载造成的。这个场景对负载格外敏感：10 线程下一次导出用掉约 1.0 s 用户态和 0.5 s 内核态的 CPU 时间，被抢占约 2.2 万次，同机有别的编译时，最慢的那个线程决定整次导出的耗时；同一个 `c92cfb14` 二进制只跑导出、10 线程时，这一晚测到 326–1110 ms。整套门交替跑 5 轮时，没动过的滤镜场景也出现了 1.3–1.5 的中位数比，并且 `main` 总在每轮的第二个跑，负载在上升，这说明比值来自负载的漂移，与代码无关。因为没有找到变慢的提交，也就没有做二分和性能修复。
+
+**基线没有重录。** 复查之后两次在每核负载低于 1 时运行 `bun run perf --update`，负载检查都通过了，但录下的数字没有提交，`native/bench/baseline.json` 仍是 2026-11-26 的那份（§7.11）。
+
+| 运行 | 1 分钟负载（开始） | 5 / 15 分钟负载 | 24 个场景的中位数与旧基线之比 | 摘要 |
+|---|---|---|---|---|
+| 01:35 | 7.75（每核 0.78） | 19.9 / 25.2 | 0.82–2.52，几何平均 1.49 | 24 个都与旧基线相同 |
+| 01:43 | 5.88（每核 0.59） | 14.6 / 21.4 | 0.75–2.36，几何平均 1.45 | 24 个都与旧基线相同 |
+
+第二次运行里，没被这几批重构动过的场景也一起慢了 1.35–1.6 倍。这说明这台机器当晚整体比 11-26 录基线时慢，与代码无关。前面几个小时一直有好几个会话在编译，1 分钟负载降下来时，5 分钟和 15 分钟负载仍在 14–25。把这样的数字写进基线，等于把每个场景的容差放宽约 45 %，以后真的变慢也会被放过，这正是 `--update` 的负载检查要防的情况。所以基线留给一台安静的机器重录。24 个摘要两次都与旧基线相同，这说明里程碑 394–410 没有改变任何一个场景的输出。
+
+**包含的再收窄。** 里程碑 409 之后还有三处头文件包含了用不上的算子头。下面每一处都是一个只换包含的提交，没有移动函数，回执逐字节相同。
+
+| 头文件 | 原来 | 现在 |
+|---|---|---|
+| `operators/composite/overflow.hpp` | 包含 `plane.hpp`，但没有用到其中的名字 | 只包含 `model/overflow.hpp`，前向声明 `ThreadPool` |
+| `document/kernel/readers.hpp` | 为 `FoundPhoto` 包含 `operators/segment/find_photos.hpp` | 包含新的模型头 `model/found_photo.hpp`，`find_photos.hpp` 也从这里取这个类型 |
+| `document/ops/op_context_internal.hpp` | 包含 `raster_ops.hpp`、`resize.hpp`、`rotate.hpp`、`selection.hpp`、`style/smart_object.hpp` | 只包含 `model/transform.hpp`，前向声明 `CompositeLayer`、`SelectionShape`、`Resample` 与 `Rotation` |
+
+原来经这些头间接拿到算子函数的源文件改为自己包含所需的头：`overflow.cpp`、`readers.cpp` 与 `ops/layer_geometry.cpp` 包含 `plane.hpp`，`ops/op_context.cpp` 包含 `style/smart_object.hpp`，`ops/shape_ops.cpp` 与 `ops/smart_ops.cpp` 包含 `raster_ops.hpp`。其余 op 文件本来就自己包含了它们用到的算子头。`op_context_internal.hpp` 的 19 个依赖者没有变，变的是这些算子头的依赖者，统计方法与 §6.92 相同（`ninja -t deps`，不计检查用的小文件，改前改后都是 263 个目标文件）。
+
+| 算子头 | 改前 | 改后 |
+|---|---|---|
+| `operators/segment/find_photos.hpp` | 67 | 3 |
+| `operators/composite/plane.hpp` | 12 | 5 |
+| `operators/geometry/rotate.hpp` | 28 | 7 |
+| `operators/geometry/resize.hpp` | 38 | 19 |
+| `operators/style/smart_object.hpp` | 21 | 5 |
+| `operators/selection/selection.hpp` | 75 | 68 |
+| `operators/composite/raster_ops.hpp` | 90 | 84 |
+| `operators/composite/blend.hpp` | 103 | 97 |
+| `operators/composite/composite.hpp` | 145 | 142 |
+
+`Resample` 没有写明底层类型，按 C++ 的规则是 `int`，所以前向声明写作 `enum class Resample;`；`Rotation` 的底层类型是 `std::uint8_t`，前向声明必须照写。
+
+**ASan。** 在这三个提交之上运行 `SANITIZE=1 tools/build-native.sh`，开始时 1 分钟负载 9.0，结束时 7.2。`editor_tests` 的 671 个测试和 `e2e_worker` 都通过，没有 ASan 报告。`every_op_survives_adversarial_arguments` 跑了 136 个 op 的 4628 次调用，最慢的一次是 `filter.apply` 收到超大数组，用时 6912 ms，在 10 s 的上限以内。里程碑 394–409 期间这个测试只在负载高时超过上限。
 
 ## 7. 测量
 
@@ -3116,6 +3167,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/model/blend_if.hpp` | model | 混合颜色带 `BlendRange`、`BlendIf` |
 | `include/editor/model/adjust.hpp`、`src/model/adjust.cpp` | model | 调整参数 `AdjustParams` 与它的成员类型、`AdjustKind` 的名字函数 |
 | `include/editor/model/overflow.hpp` | model | 画布外像素的别名 `Overflow`、`MaskOverflow` |
+| `include/editor/model/found_photo.hpp` | model | 找照片的结果 `FoundPhoto`（中心、宽高与角度） |
 | `include/editor/model/layer_style.hpp`、`src/model/layer_style.cpp` | model | `LayerStyle`、各效果的结构体与等高线 `Contour`（`Contour::identity`） |
 | `include/editor/model/fill_layer.hpp` | model | 填充图层 `FillLayerSpec` |
 | `include/editor/model/filter.hpp` | model | 滤镜种类 `FilterKind`、各滤镜的参数结构与 `FilterParams`（§6.19.1） |
