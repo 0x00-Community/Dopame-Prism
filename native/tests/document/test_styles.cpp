@@ -1512,3 +1512,43 @@ TEST(styles_instances_draw_in_order) {
   }
   CHECK(over == (std::vector<double>{0.5, 0.4, 0.6, 0.7}));
 }
+
+TEST(styles_merge_down_onto_a_styled_layer_rasterizes_its_style) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d);
+  REQUIRE(d.commit(style_op(sq, {{"drop_shadow", {{"angle", 135}, {"distance", 6}, {"size", 6}}},
+                                 {"stroke", {{"size", 3}, {"color", {250, 200, 0}}}},
+                                 {"color_overlay", {{"color", {20, 160, 60}}, {"opacity", 0.5}}}}))
+              .ok());
+  REQUIRE(d.commit({{{"op", "layer.fill.set"}, {"target_id", sq}, {"args", {{"fill", 0.7}}}}}).ok());
+  REQUIRE(d.commit({{{"op", "layer.create"}, {"args", {{"name", "Top"}}}}}).ok());
+  const std::string top = d.nodes().back()["id"];
+  REQUIRE(d.commit({{{"op", "fill.apply"},
+                     {"target_id", top},
+                     {"args", {{"color", {200, 0, 0, 200}}, {"rect", {{"x", 30}, {"y", 30}, {"w", 20}, {"h", 20}}}}}}})
+              .ok());
+  const Bytes before = d.composite();
+  Call merged = d.commit({{{"op", "layer.merge_down"}, {"target_id", top}}});
+  REQUIRE(merged.ok());
+  Json nodes = d.nodes();
+  REQUIRE(nodes.size() == std::size_t{2});
+  CHECK(nodes[1]["id"] == sq);
+  CHECK(nodes[1].find("style") == nodes[1].end() || nodes[1]["style"].is_null());
+  CHECK(nodes[1].find("fill") == nodes[1].end() || nodes[1]["fill"].get<double>() == 1.0);
+  CHECK(max_diff(d.composite(), before) <= 1);
+  bool covers = false;
+  for (const Json &r : merged.result()["affected"]["rects"]) {
+    if (r["layer_id"] == sq && r["x"].get<int>() <= 17 && r["y"].get<int>() <= 17) {
+      covers = true;
+    }
+  }
+  CHECK(covers);
+  REQUIRE(env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());
+  ++d.rev;
+  CHECK(d.nodes()[1]["style"]["stroke"]["size"].get<int>() == 3);
+  CHECK(d.composite() == before);
+  REQUIRE(d.commit({{{"op", "mask.add"}, {"target_id", sq}, {"args", {{"from", "reveal_all"}}}}}).ok());
+  CHECK_EQ(d.commit({{{"op", "layer.merge_down"}, {"target_id", top}}}).code(), std::string("UNSUPPORTED"));
+}

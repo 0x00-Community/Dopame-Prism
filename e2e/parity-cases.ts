@@ -496,6 +496,33 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    name: 'merge-down-styled',
+    width: 640,
+    height: 480,
+    build: async (d) => {
+      await backdrop(d)
+      const lower = await d.layer('styled lower')
+      await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'ellipse', x: 80, y: 80, w: 260, h: 220 }, antialias: true, feather: 0 })
+      await d.op('fill.apply', lower, { color: [40, 120, 220, 255] })
+      await d.op('selection.clear', null, {})
+      await d.op('layer.style.set', lower, { style: { drop_shadow: { size: 16, distance: 12, opacity: 0.8 }, stroke: { size: 6, color: [250, 200, 0] }, color_overlay: { color: [200, 30, 120], opacity: 0.4 } } })
+      await d.op('layer.fill.set', lower, { fill: 0.7 })
+      const upper = await d.layer('upper')
+      await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'rect', x: 240, y: 180, w: 220, h: 180 }, antialias: false, feather: 0 })
+      await d.op('fill.apply', upper, { color: [230, 60, 40, 200] })
+      await d.op('selection.clear', null, {})
+      await d.op('layer.merge_down', upper, {})
+    },
+    expect: (s) => {
+      const merged = s.nodes.find((n) => n.name === 'styled lower')
+      const problems: string[] = []
+      if (!merged) problems.push('the merged layer is missing')
+      if (s.nodes.some((n) => n.name === 'upper')) problems.push('the upper layer was not merged')
+      if (merged?.style) problems.push('the merged layer still has a style')
+      return problems
+    },
+  },
+  {
     name: 'layer-style-depth',
     width: 1024,
     height: 768,

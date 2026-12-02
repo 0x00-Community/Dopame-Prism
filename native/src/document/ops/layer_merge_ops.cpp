@@ -125,6 +125,31 @@ std::vector<bool> chosen_subtrees(OpContext &c, const LayerIndex &index, std::si
   return in;
 }
 
+IRect bake_style(Layer &layer, ThreadPool &pool) {
+  Raster baked(layer.raster.width(), layer.raster.height());
+  IRect rect = layer.raster.bounds();
+  const LayerEffects *fx = layer.effects.get();
+  auto draw = [&](EffectStage stage) {
+    if (!fx) {
+      return;
+    }
+    for (const EffectDraw &d : effect_draws(*fx, *layer.style, stage)) {
+      rect = unite(rect, merge_onto(baked, *d.raster, static_cast<float>(d.opacity), d.mode, pool, nullptr, 255));
+    }
+  };
+  draw(EffectStage::Below);
+  merge_onto(baked, layer.raster, static_cast<float>(layer.fill), BlendMode::Normal, pool);
+  draw(EffectStage::Overlay);
+  draw(EffectStage::Above);
+  layer.raster = std::move(baked);
+  layer.low = Raster();
+  layer.fill = 1.0;
+  layer.style.reset();
+  ++layer.style_version;
+  layer.effects.reset();
+  return rect;
+}
+
 void op_layer_merge_down(OpContext &c, const Json &op, const Json &args) {
   const bool keep = get_bool_or(args, "keep", false);
   std::size_t idx = target_index(c, op);
@@ -144,13 +169,18 @@ void op_layer_merge_down(OpContext &c, const Json &op, const Json &args) {
   if (layer_locked(c, idx - 1, kLockPixels)) {
     fail(StatusCode::InvalidArgument, "the layer below has its pixels locked");
   }
-  if (c.state.layers[idx - 1].style && c.state.layers[idx - 1].style->any_enabled()) {
-    fail(StatusCode::Unsupported, "merging into a layer with a layer style is not supported yet");
+  const bool styled = c.state.layers[idx - 1].style && c.state.layers[idx - 1].style->any_enabled();
+  if (styled && (c.state.layers[idx - 1].mask || c.state.layers[idx - 1].vmask)) {
+    fail(StatusCode::Unsupported, "merging into a masked layer with a layer style is not supported yet");
   }
   refresh_effects(c.state, c.pool);
   Layer &upper = c.state.layers[idx];
   Layer &lower = c.state.layers[idx - 1];
   c.touched.insert(lower.id);
+  IRect rect;
+  if (styled) {
+    rect = bake_style(lower, c.pool);
+  }
   lower.text.reset();
   if (lower.fill_layer) {
     lower.fill_layer.reset();
@@ -162,7 +192,6 @@ void op_layer_merge_down(OpContext &c, const Json &op, const Json &args) {
     lower.shape.reset();
     ++lower.shape_version;
   }
-  IRect rect;
   const bool atop = upper.clipped && !lower.clipped;
   const IRect base_rect = lower.raster.bounds();
   std::vector<std::uint8_t> base_alpha;
