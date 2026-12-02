@@ -31,6 +31,7 @@
 | GCC 16（Arch x86_64，Rosetta，podman `n5-arch`） | 全部提交之后：构建 0 告警，ctest 两项（`editor_tests` 671 个测试、`editor_e2e`）通过；镜像里没有 Ninja，用的是 Unix Makefiles 生成器 |
 | ASan + UBSan | 全部提交之后：671 个测试里 670 个通过，没有 ASan / UBSan 报告；`every_op_survives_adversarial_arguments` 的 10 s 时间上限在 load 20–40 时失败（最慢一例 16.8 s，巨型数组参数的 JSON 处理）。单独重跑这一项、与 `main` 的 ASan 构建交替：load 5–7 时两边都通过（改后 5.7、6.1 s，改前 4.9、6.1 s），load 10–30 时改后三次 10.8、11.4、14.0 s 失败（另有一次 6.3 s 通过）、改前同期 4.8–6.3 s。这次的改动不在 JSON 解析和 `filter.apply` 的路径上，低负载时两边相同，判断是负载造成 |
 | `leaks --atExit -- editor_tests` | 全部提交之后：671 个测试通过，0 泄漏 |
+| 变基到 `main`（`b0bf5726`，含 N4 的 M396）之后 | `bun run check` 10 步全过；312 个导出文件、样式 JSON 与 360 条回执仍与改前（`a08f1a90`）的 Worker 逐字节相同 |
 
 - **测量环境**：Apple M4、Apple clang，load 在 7 到 53 之间（N4、R3 同时在跑）。
 - **没做**：PSD 映射里其余效果（外发光与内发光、描边、叠加）的块没有合并，它们的字段与键各不相同，不在 D8 的范围内；没有跑 fuzz。
