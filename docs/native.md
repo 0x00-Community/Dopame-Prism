@@ -30,6 +30,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/base/geometry.hpp` | base | `IRect` 与求交、合并、64 位裁剪；`Rgba8`；`level_canvas`（按级别读取的画布尺寸） |
 | `include/editor/base/tile_grid.hpp` | base | 瓦片坐标工具：`TileRange` / `tile_range(rect)`、`local_of`（矩形换到瓦片内坐标）、`complete_tile`、`for_each_tile`、`parallel_tiles`（按行优先给出 `(tx, ty, i)`） |
 | `include/editor/base/endian.hpp`、`include/editor/base/name_table.hpp` | base | 大 / 小端读写（`load_*` / `store_*`）、带边界检查的 `ByteReader`（越界抛 `ByteRangeError`）与 `ByteWriter`（写入容器或回调，字节序显式）；`NameEntry<E>` 名字表、`find_name`、`name_list`（“a、b 或 c”的报错文本由表生成） |
+| `include/editor/base/color_math.hpp` | base | 常数 `kPi`、Rec.601 亮度；sRGB 传递函数 `srgb_to_linear` / `linear_to_srgb`（曝光调整用，不夹值）与 `linear_to_srgb_clamped`（渐变插值用，先夹到 [0, 1]） |
 | `include/editor/base/text_encoding.hpp`、`src/base/text_encoding.cpp` | base | UTF-8 ↔ UTF-16（含代理对）与 Mac Roman；PSD 名字、描述符字符串、ICC `mluc` 共用 |
 | `include/editor/base/durable.hpp`、`src/base/durable.cpp` | base | 落盘：`sync_file`（`Durability::Os` = `fsync`；`Device` = macOS `F_FULLFSYNC`，失败退回 `fsync`）、`sync_directory` / `sync_parent`（rename 之后落盘目录项） |
 | `include/editor/base/status.hpp`、`src/base/status.cpp` | base | `StatusCode`（协议错误码）、`Error` 异常、`retryable` 规则；`MemoryRefusal`（导入接收拒绝，带估算 / 可用 / 预算字节，服务层写进 `error.details`，§6.70） |
@@ -43,6 +44,8 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/scheduler/interrupt.hpp` | base | `Interrupt`（原子取消标志）与 `InterruptScope`（线程局部的当前中断），实现在 `thread_pool.cpp`（§3） |
 | `include/editor/base/limits.hpp` | base | 帧大小上限 `kMaxJsonBytes` / `kMaxBinBytes`；`document/` 的读像素与导出也按它拒绝过大的结果，所以放在 `base/`，不依赖帧传输 |
 | `include/editor/host/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃（上限取自 `base/limits.hpp`） |
+| `include/editor/operators/kernels/hash.hpp` | ops | 决定像素的哈希与噪声：`coord_hash`（溶解、笔刷抖动）、`cell_hash`（污点修复的纹理格）、`hash3`（内容识别的随机选点）、`pcg_hash` / `unit_hash`（滤镜的杂色、纤维、晶格）、`style_noise`（图层样式的杂色）；各自的常数不同，集中在一处但算法不合并 |
+| `include/editor/operators/kernels/thumbnail.hpp` | ops | `block_thumbnail<Sums>`：按块平均缩小的骨架（尺寸、列映射、按输出行并行），图层缩略图（RGBA，按 alpha 加权）与蒙版缩略图（8 位）各给一个累加函数与一个输出函数 |
 | `include/editor/operators/blend.hpp`、`src/operators/blend.cpp` | ops | 27 种混合模式（含不可分离的 HSL 与深色 / 浅色）、特殊八种的 Fill、溶解噪声 `dissolve_noise`、§6 合成公式、`dispatch_blend`（运行时模式 → 模板实例）、`v/255` 查表、8 位量化、`clamp01` |
 | `include/editor/operators/composite.hpp`、`src/operators/composite.cpp` | ops | 区域合成（`composite_region`、单瓦片 `composite_tile`）、组的背景栈、调整图层、剪贴（source-atop）、`merge_onto`（向下合并） |
 | `include/editor/operators/raster_ops.hpp`、`src/operators/raster_ops.cpp`、`raster_internal.hpp` | ops | 读写像素、填充（直写 / source-over）、清除、平移、图案平铺 `tile_pattern`、按级别读取 `read_level_rgba`、缩略图；`over_pixel` |

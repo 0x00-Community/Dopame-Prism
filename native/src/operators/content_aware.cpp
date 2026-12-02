@@ -1,6 +1,7 @@
 #include "editor/operators/content_aware.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/operators/kernels/hash.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -36,16 +37,6 @@ struct Level {
 
   std::size_t at(int x, int y) const { return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x; }
 };
-
-std::uint32_t hash(std::uint32_t a, std::uint32_t b, std::uint32_t c) {
-  std::uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
-  h ^= h >> 15;
-  h *= 0x2C1B3C6Du;
-  h ^= h >> 12;
-  h *= 0x297A2D39u;
-  h ^= h >> 15;
-  return h;
-}
 
 constexpr int kChannels = 6;
 constexpr int kFeatures = 8;
@@ -475,7 +466,7 @@ public:
 
 private:
   int random_center(std::uint32_t p, std::uint32_t round) const {
-    return l_.centers[hash(p, round, seed_) % l_.centers.size()];
+    return l_.centers[hash3(p, round, seed_) % l_.centers.size()];
   }
 
   float distance(int p, int s, float bound) const {
@@ -572,7 +563,7 @@ private:
     const int by = s / l_.w;
     std::uint32_t k = 0;
     for (int radius = std::max(l_.w, l_.h); radius >= 1; radius /= 2, ++k) {
-      const std::uint32_t h = hash(static_cast<std::uint32_t>(p), pass * 64 + k, seed_ ^ 0xA5A5A5A5u);
+      const std::uint32_t h = hash3(static_cast<std::uint32_t>(p), pass * 64 + k, seed_ ^ 0xA5A5A5A5u);
       const int x = bx + static_cast<int>(h % static_cast<std::uint32_t>(2 * radius + 1)) - radius;
       const int y = by + static_cast<int>((h >> 16) % static_cast<std::uint32_t>(2 * radius + 1)) - radius;
       if (x < 0 || y < 0 || x >= l_.w || y >= l_.h) {

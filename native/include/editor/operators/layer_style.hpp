@@ -4,6 +4,7 @@
 #include "editor/base/tile_store.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/operators/gradient.hpp"
+#include "editor/operators/kernels/hash.hpp"
 
 #include <array>
 #include <cstdint>
@@ -45,7 +46,6 @@ struct ContourTable {
 ContourTable contour_table(const Contour &c, bool anti_aliased);
 double contour_eval(const Contour &c, double x);
 
-float style_noise(int x, int y, unsigned salt);
 float glow_range(float v, int range);
 
 enum class GradientStyle : std::uint8_t { Linear, Radial, Angle, Reflected, Diamond };

@@ -2,6 +2,7 @@
 
 #include "editor/operators/blend.hpp"
 #include "editor/operators/content_aware.hpp"
+#include "editor/operators/kernels/hash.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
@@ -301,14 +302,6 @@ IRect spot_proximity(Raster &raster, const StrokeParams &params, ThreadPool &poo
   p.clone_dx = off.first;
   p.clone_dy = off.second;
   return apply_heal(raster, p, pool, mask);
-}
-
-std::uint32_t cell_hash(int x, int y) {
-  std::uint32_t h = static_cast<std::uint32_t>(x) * 0x9E3779B1u ^ static_cast<std::uint32_t>(y) * 0x85EBCA77u;
-  h ^= h >> 15;
-  h *= 0x2C1B3C6Du;
-  h ^= h >> 12;
-  return h;
 }
 
 IRect spot_texture(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {

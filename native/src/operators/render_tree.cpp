@@ -76,6 +76,21 @@ struct Canvas {
 
 double clamp01(double v) { return std::clamp(v, 0.0, 1.0); }
 
+IRect over_source(Raster &raster, const Raster &source, const IRect &region, ThreadPool &pool, const Mask *selection,
+                  const Canvas &cv) {
+  const int w = cv.w;
+  return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *src, float *filtered) {
+    const float *t = cv.px.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
+    const float ta = t[3];
+    const float sa = unorm8(src[3]);
+    const float a = ta + sa * (1.0f - ta);
+    filtered[3] = a;
+    for (int c = 0; c < 3; ++c) {
+      filtered[c] = a > 0.0f ? (t[c] * ta + unorm8(src[c]) * sa * (1.0f - ta)) / a : 0.0f;
+    }
+  });
+}
+
 IRect tree_region(const Raster &raster, const Mask *selection) {
   IRect region = raster.canvas();
   if (selection) {
@@ -428,17 +443,7 @@ IRect apply_tree(Raster &raster, const FilterParams &params, ThreadPool &pool, c
       }
     }
   }
-  const int w = canvas.w;
-  return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *src, float *filtered) {
-    const float *t = cv.px.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
-    const float ta = t[3];
-    const float sa = unorm8(src[3]);
-    const float a = ta + sa * (1.0f - ta);
-    filtered[3] = a;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = a > 0.0f ? (t[c] * ta + unorm8(src[c]) * sa * (1.0f - ta)) / a : 0.0f;
-    }
-  });
+  return over_source(raster, source, region, pool, selection, cv);
 }
 
 IRect apply_frame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
@@ -458,17 +463,7 @@ IRect apply_frame(Raster &raster, const FilterParams &params, ThreadPool &pool, 
   } else {
     draw_vine(cv, f, m, s);
   }
-  const int w = canvas.w;
-  return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *src, float *filtered) {
-    const float *t = cv.px.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
-    const float ta = t[3];
-    const float sa = unorm8(src[3]);
-    const float a = ta + sa * (1.0f - ta);
-    filtered[3] = a;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = a > 0.0f ? (t[c] * ta + unorm8(src[c]) * sa * (1.0f - ta)) / a : 0.0f;
-    }
-  });
+  return over_source(raster, source, region, pool, selection, cv);
 }
 
 IRect apply_flame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
@@ -517,17 +512,7 @@ IRect apply_flame(Raster &raster, const FilterParams &params, ThreadPool &pool, 
       }
     }
   }
-  const int w = canvas.w;
-  return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *src, float *filtered) {
-    const float *t = cv.px.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
-    const float ta = t[3];
-    const float sa = unorm8(src[3]);
-    const float a = ta + sa * (1.0f - ta);
-    filtered[3] = a;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = a > 0.0f ? (t[c] * ta + unorm8(src[c]) * sa * (1.0f - ta)) / a : 0.0f;
-    }
-  });
+  return over_source(raster, source, region, pool, selection, cv);
 }
 
 }

@@ -1,6 +1,7 @@
 #include "editor/operators/layer_mask.hpp"
 
 #include "editor/operators/blend.hpp"
+#include "editor/operators/kernels/thumbnail.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -133,45 +134,24 @@ std::vector<std::uint8_t> mask_thumbnail(const LayerMask &mask, int max, int &ou
                                          ThreadPool &pool) {
   const Mask &grid = *mask.grid;
   const int w = grid.width();
-  const int h = grid.height();
-  thumbnail_size(w, h, max, out_width, out_height);
-  const int tw = out_width;
-  const int th = out_height;
-  std::vector<std::uint8_t> out(static_cast<std::size_t>(tw) * static_cast<std::size_t>(th) * 4, 0);
-  std::vector<int> xmap(static_cast<std::size_t>(w));
-  for (int ox = 0; ox < tw; ++ox) {
-    int x0 = static_cast<int>(static_cast<std::int64_t>(ox) * w / tw);
-    int x1 = static_cast<int>(static_cast<std::int64_t>(ox + 1) * w / tw);
-    for (int x = x0; x < x1; ++x) {
-      xmap[static_cast<std::size_t>(x)] = ox;
-    }
-  }
-  pool.parallel_for(static_cast<std::size_t>(th), [&](std::size_t oy_index) {
-    int oy = static_cast<int>(oy_index);
-    int y0 = static_cast<int>(static_cast<std::int64_t>(oy) * h / th);
-    int y1 = static_cast<int>(static_cast<std::int64_t>(oy + 1) * h / th);
-    std::vector<std::uint64_t> sums(static_cast<std::size_t>(tw), 0);
-    std::vector<std::uint8_t> row(static_cast<std::size_t>(w));
-    for (int y = y0; y < y1; ++y) {
-      read_row(grid, mask.value, y, 0, w - 1, row.data());
-      for (int x = 0; x < w; ++x) {
-        sums[static_cast<std::size_t>(xmap[static_cast<std::size_t>(x)])] += row[static_cast<std::size_t>(x)];
-      }
-    }
-    for (int ox = 0; ox < tw; ++ox) {
-      int x0 = static_cast<int>(static_cast<std::int64_t>(ox) * w / tw);
-      int x1 = static_cast<int>(static_cast<std::int64_t>(ox + 1) * w / tw);
-      std::uint64_t count = static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0);
-      std::uint8_t v = static_cast<std::uint8_t>((sums[static_cast<std::size_t>(ox)] + count / 2) / count);
-      std::uint8_t *o =
-          out.data() + (static_cast<std::size_t>(oy) * static_cast<std::size_t>(tw) + static_cast<std::size_t>(ox)) * 4;
-      o[0] = v;
-      o[1] = v;
-      o[2] = v;
-      o[3] = 255;
-    }
-  });
-  return out;
+  return block_thumbnail<1>(
+      w, grid.height(), max, out_width, out_height, pool,
+      [&](int y0, int y1, const int *xmap, std::uint64_t *sums) {
+        std::vector<std::uint8_t> row(static_cast<std::size_t>(w));
+        for (int y = y0; y < y1; ++y) {
+          read_row(grid, mask.value, y, 0, w - 1, row.data());
+          for (int x = 0; x < w; ++x) {
+            sums[static_cast<std::size_t>(xmap[static_cast<std::size_t>(x)])] += row[static_cast<std::size_t>(x)];
+          }
+        }
+      },
+      [](const std::uint64_t *s, std::uint64_t count, std::uint8_t *o) {
+        std::uint8_t v = static_cast<std::uint8_t>((s[0] + count / 2) / count);
+        o[0] = v;
+        o[1] = v;
+        o[2] = v;
+        o[3] = 255;
+      });
 }
 
 MaskPtr mask_from_bytes(int width, int height, std::uint8_t value, const IRect &rect, const std::uint8_t *bytes,

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor/operators/kernels/hash.hpp"
+
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -65,14 +67,6 @@ constexpr float fill_neutral(BlendMode m) {
     return 0.5f;
   }
   return 0.0f;
-}
-
-inline std::uint32_t coord_hash(int x, int y) {
-  std::uint32_t h = (static_cast<std::uint32_t>(x) * 0x8da6b343u) ^ (static_cast<std::uint32_t>(y) * 0xd8163841u);
-  h ^= h >> 13;
-  h *= 0x5bd1e995u;
-  h ^= h >> 15;
-  return h;
 }
 
 inline float dissolve_noise(int x, int y) {

@@ -2,6 +2,7 @@
 
 #include "editor/operators/blend.hpp"
 #include "editor/operators/filter.hpp"
+#include "editor/operators/kernels/hash.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -79,19 +80,6 @@ inline void mix_straight(const std::uint8_t *orig, const float *filtered, float 
     out[c] = to8((unorm8(orig[c]) * a0 * (1.0f - k) + filtered[c] * a1 * k) / a);
   }
   out[3] = to8(a);
-}
-
-inline std::uint32_t pcg_hash(std::uint32_t v) {
-  const std::uint32_t state = v * 747796405u + 2891336453u;
-  const std::uint32_t word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-  return (word >> 22u) ^ word;
-}
-
-inline float unit_hash(std::uint32_t seed, int x, int y, int c, std::uint32_t k) {
-  const std::uint32_t h =
-      pcg_hash(static_cast<std::uint32_t>(x) +
-               pcg_hash(static_cast<std::uint32_t>(y) + pcg_hash(seed * 16u + static_cast<std::uint32_t>(c) * 4u + k)));
-  return static_cast<float>(h >> 8u) / 16777216.0f;
 }
 
 class PixelWindow {

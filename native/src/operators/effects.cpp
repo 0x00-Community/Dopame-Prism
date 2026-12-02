@@ -649,17 +649,6 @@ double bevel_direction_sigma(const BevelEmboss &b) {
   return b.technique == BevelTechnique::Smooth ? 0.0 : std::max(1.5, std::max(b.size, 1) / 8.0);
 }
 
-float style_noise(int x, int y, unsigned salt) {
-  std::uint32_t h = static_cast<std::uint32_t>(x) * 0x8da6b343u ^ static_cast<std::uint32_t>(y) * 0xd8163841u ^
-                    salt * 0xcb1ab31fu;
-  h ^= h >> 16;
-  h *= 0x7feb352du;
-  h ^= h >> 15;
-  h *= 0x846ca68bu;
-  h ^= h >> 16;
-  return static_cast<float>(h >> 8) * (1.0f / 16777216.0f);
-}
-
 GradientLine gradient_line(const GradientOverlay &g, const IRect &b) {
   GradientLine l;
   l.style = g.style;

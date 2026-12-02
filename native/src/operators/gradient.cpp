@@ -1,5 +1,6 @@
 #include "editor/operators/gradient.hpp"
 
+#include "editor/base/color_math.hpp"
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/blend.hpp"
 #include "editor/operators/layer_mask.hpp"
@@ -415,27 +416,14 @@ void sample_stops(const std::vector<Stop> &stops, float t, Value &&value, float 
 
 }
 
-namespace {
-
-float srgb_decode(float v) {
-  return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
-}
-
-float srgb_encode(float v) {
-  v = std::clamp(v, 0.0f, 1.0f);
-  return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
-}
-
-}
-
 void gradient_to_space(GradientInterpolation method, const float *rgb, float *out) {
   if (method == GradientInterpolation::Classic) {
     std::copy(rgb, rgb + 3, out);
     return;
   }
-  const float r = srgb_decode(rgb[0]);
-  const float g = srgb_decode(rgb[1]);
-  const float b = srgb_decode(rgb[2]);
+  const float r = srgb_to_linear(rgb[0]);
+  const float g = srgb_to_linear(rgb[1]);
+  const float b = srgb_to_linear(rgb[2]);
   if (method == GradientInterpolation::Linear) {
     out[0] = r;
     out[1] = g;
@@ -470,7 +458,7 @@ void gradient_from_space(GradientInterpolation method, const float *in, float *r
     lin[2] = -0.0041960863f * l3 - 0.7034186147f * m3 + 1.7076147010f * s3;
   }
   for (int c = 0; c < 3; ++c) {
-    rgb[c] = srgb_encode(lin[c]);
+    rgb[c] = linear_to_srgb_clamped(lin[c]);
   }
 }
 

@@ -1,6 +1,7 @@
 #include "editor/operators/raster_ops.hpp"
 
 #include "editor/operators/adjust.hpp"
+#include "editor/operators/kernels/thumbnail.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -394,64 +395,41 @@ void thumbnail_size(int width, int height, int max, int &out_width, int &out_hei
 }
 
 std::vector<std::uint8_t> thumbnail(const Raster &raster, int max, int &out_width, int &out_height, ThreadPool &pool) {
-  const int w = raster.width();
-  const int h = raster.height();
-  thumbnail_size(w, h, max, out_width, out_height);
-  const int tw = out_width;
-  const int th = out_height;
-  std::vector<std::uint8_t> out(static_cast<std::size_t>(tw) * static_cast<std::size_t>(th) * 4, 0);
-  std::vector<int> xmap(static_cast<std::size_t>(w));
-  for (int ox = 0; ox < tw; ++ox) {
-    int x0 = static_cast<int>(static_cast<std::int64_t>(ox) * w / tw);
-    int x1 = static_cast<int>(static_cast<std::int64_t>(ox + 1) * w / tw);
-    for (int x = x0; x < x1; ++x) {
-      xmap[static_cast<std::size_t>(x)] = ox;
-    }
-  }
-  pool.parallel_for(static_cast<std::size_t>(th), [&](std::size_t oy_index) {
-    int oy = static_cast<int>(oy_index);
-    int y0 = static_cast<int>(static_cast<std::int64_t>(oy) * h / th);
-    int y1 = static_cast<int>(static_cast<std::int64_t>(oy + 1) * h / th);
-    std::vector<std::uint64_t> sums(static_cast<std::size_t>(tw) * 4, 0);
-    for (int y = y0; y < y1; ++y) {
-      int ty = y / kTileSize;
-      for (int tx = 0; tx < raster.tiles_x(); ++tx) {
-        const Tile *tile = raster.tile(tx, ty);
-        if (!tile) {
-          continue;
-        }
-        IRect r = raster.tile_rect(tx, ty);
-        const std::uint8_t *p = tile_at(*tile, tx, ty, r.x, y);
-        for (int x = r.x; x < r.right(); ++x, p += 4) {
-          std::uint64_t a = p[3];
-          if (a == 0) {
-            continue;
+  return block_thumbnail<4>(
+      raster.width(), raster.height(), max, out_width, out_height, pool,
+      [&](int y0, int y1, const int *xmap, std::uint64_t *sums) {
+        for (int y = y0; y < y1; ++y) {
+          int ty = y / kTileSize;
+          for (int tx = 0; tx < raster.tiles_x(); ++tx) {
+            const Tile *tile = raster.tile(tx, ty);
+            if (!tile) {
+              continue;
+            }
+            IRect r = raster.tile_rect(tx, ty);
+            const std::uint8_t *p = tile_at(*tile, tx, ty, r.x, y);
+            for (int x = r.x; x < r.right(); ++x, p += 4) {
+              std::uint64_t a = p[3];
+              if (a == 0) {
+                continue;
+              }
+              std::uint64_t *s = sums + static_cast<std::size_t>(xmap[static_cast<std::size_t>(x)]) * 4;
+              s[0] += p[0] * a;
+              s[1] += p[1] * a;
+              s[2] += p[2] * a;
+              s[3] += a;
+            }
           }
-          std::uint64_t *s = sums.data() + static_cast<std::size_t>(xmap[static_cast<std::size_t>(x)]) * 4;
-          s[0] += p[0] * a;
-          s[1] += p[1] * a;
-          s[2] += p[2] * a;
-          s[3] += a;
         }
-      }
-    }
-    for (int ox = 0; ox < tw; ++ox) {
-      int x0 = static_cast<int>(static_cast<std::int64_t>(ox) * w / tw);
-      int x1 = static_cast<int>(static_cast<std::int64_t>(ox + 1) * w / tw);
-      std::uint64_t count = static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0);
-      const std::uint64_t *s = sums.data() + static_cast<std::size_t>(ox) * 4;
-      std::uint8_t *o =
-          out.data() + (static_cast<std::size_t>(oy) * static_cast<std::size_t>(tw) + static_cast<std::size_t>(ox)) * 4;
-      if (s[3] == 0) {
-        continue;
-      }
-      for (int c = 0; c < 3; ++c) {
-        o[c] = static_cast<std::uint8_t>((s[c] + s[3] / 2) / s[3]);
-      }
-      o[3] = static_cast<std::uint8_t>((s[3] + count / 2) / count);
-    }
-  });
-  return out;
+      },
+      [](const std::uint64_t *s, std::uint64_t count, std::uint8_t *o) {
+        if (s[3] == 0) {
+          return;
+        }
+        for (int c = 0; c < 3; ++c) {
+          o[c] = static_cast<std::uint8_t>((s[c] + s[3] / 2) / s[3]);
+        }
+        o[3] = static_cast<std::uint8_t>((s[3] + count / 2) / count);
+      });
 }
 
 }

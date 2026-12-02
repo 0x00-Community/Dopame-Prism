@@ -343,12 +343,6 @@ inline float lighten(float c, float lightness) {
   b = hsl_channel(4.0f, q, l, a);
 }
 
-inline float srgb_to_linear(float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
-
-inline float linear_to_srgb(float c) {
-  return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
-}
-
 inline float exposure(const Consts &k, float c) {
   float v = srgb_to_linear(c) * k.exposure_scale + k.offset;
   v = v <= 0.0f ? 0.0f : std::pow(v, k.exposure_inv_gamma);
