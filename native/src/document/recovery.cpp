@@ -334,25 +334,12 @@ struct Restored {
   std::vector<std::string> packed;
 };
 
-Restored restore_journal(const std::string &old_id, const std::string &wal_path, const std::string &pack_path,
-                         ThreadPool &pool) {
-  MappedFile wal(wal_path);
-  const Replay r = replay(wal.data(), wal.size());
-  if (r.records == 0 || r.width <= 0 || r.height <= 0) {
-    fail(StatusCode::Interrupted, "journal " + old_id + " has no complete record");
-  }
-  if (r.width > kMaxCanvas || r.height > kMaxCanvas) {
-    fail(StatusCode::Interrupted, "journal " + old_id + " records a canvas larger than the editor supports");
-  }
-  MappedFile pack;
-  if (file_exists(pack_path)) {
-    pack = MappedFile(pack_path);
-  }
-  std::uint64_t pack_valid = 0;
-  const std::map<std::string, PackEntry> index = index_pack(pack.data(), pack.size(), pack_valid, pool);
-  std::size_t missing = 0;
-  std::size_t restored = 0;
-  auto fetch = [&](const std::string &sha, std::size_t want) -> const PackEntry * {
+struct JournalRestore {
+  JournalRestore(const Replay &replayed, const MappedFile &pack_file,
+                 const std::map<std::string, PackEntry> &pack_index)
+      : r(replayed), pack(pack_file), index(pack_index) {}
+
+  const PackEntry *fetch(const std::string &sha, std::size_t want) {
     auto it = index.find(sha);
     if (it == index.end() || it->second.size != want) {
       ++missing;
@@ -360,42 +347,48 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     }
     ++restored;
     return &it->second;
-  };
-  const KeptLoader load_kept = [&](const std::string &sha, std::size_t size) -> KeptBytes {
+  }
+
+  KeptBytes load_kept(const std::string &sha, std::size_t size) {
     const PackEntry *e = fetch(sha, size);
     if (!e) {
       return nullptr;
     }
     return std::make_shared<const std::vector<std::uint8_t>>(pack.data() + e->offset, pack.data() + e->offset + e->size);
-  };
-  DocState state;
-  state.width = r.width;
-  state.height = r.height;
-  state.profile = profile_from_record(r.profile);
-  state.comps = r.comps;
-  state.annotations = r.annotations;
-  state.light_angle = r.light.value("angle", 120.0);
-  state.light_altitude = r.light.value("altitude", 30.0);
-  state.guides = parse_guides(r.guides);
-  state.info = r.info.is_object() ? r.info : Json::object();
-  state.psd_kept = parse_doc_kept(r.psd_kept, load_kept);
-  state.depth = r.depth == 16 ? 16 : 8;
-  state.gray = r.gray;
-  state.bitmap = r.mode == "bitmap";
-  for (const Json &p : r.palette) {
-    if (p.is_array() && p.size() == 3) {
-      state.palette.push_back({p[0].get<std::uint8_t>(), p[1].get<std::uint8_t>(), p[2].get<std::uint8_t>()});
+  }
+
+  DocState document_state() {
+    DocState state;
+    state.width = r.width;
+    state.height = r.height;
+    state.profile = profile_from_record(r.profile);
+    state.comps = r.comps;
+    state.annotations = r.annotations;
+    state.light_angle = r.light.value("angle", 120.0);
+    state.light_altitude = r.light.value("altitude", 30.0);
+    state.guides = parse_guides(r.guides);
+    state.info = r.info.is_object() ? r.info : Json::object();
+    state.psd_kept = parse_doc_kept(r.psd_kept, kept);
+    state.depth = r.depth == 16 ? 16 : 8;
+    state.gray = r.gray;
+    state.bitmap = r.mode == "bitmap";
+    for (const Json &p : r.palette) {
+      if (p.is_array() && p.size() == 3) {
+        state.palette.push_back({p[0].get<std::uint8_t>(), p[1].get<std::uint8_t>(), p[2].get<std::uint8_t>()});
+      }
     }
+    if (r.duotone.is_array() && !r.duotone.empty()) {
+      state.duotone = parse_duotone_inks(r.duotone, "duotone");
+      state.duotone_map = duotone_map(state.duotone);
+    }
+    if (!state.palette.empty()) {
+      ThreadPool pool(2);
+      state.palette_lut = palette_lut(state.palette, pool);
+    }
+    return state;
   }
-  if (r.duotone.is_array() && !r.duotone.empty()) {
-    state.duotone = parse_duotone_inks(r.duotone, "duotone");
-    state.duotone_map = duotone_map(state.duotone);
-  }
-  if (!state.palette.empty()) {
-    ThreadPool pool(2);
-    state.palette_lut = palette_lut(state.palette, pool);
-  }
-  auto load_tiles = [&](const std::string &key, Raster &raster) {
+
+  void load_tiles(const std::string &key, Raster &raster) {
     if (auto it = r.layers.find(key); it != r.layers.end()) {
       for (const auto &kv : it->second) {
         const auto [tx, ty] = kv.first;
@@ -415,8 +408,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
         }
       }
     }
-  };
-  auto load_mask_tiles = [&](const TileMap &tiles, Mask &grid, std::uint8_t value) {
+  }
+
+  void load_mask_tiles(const TileMap &tiles, Mask &grid, std::uint8_t value) {
     for (const auto &kv : tiles) {
       const auto [tx, ty] = kv.first;
       if (tx < 0 || ty < 0 || tx >= grid.tiles_x() || ty >= grid.tiles_y()) {
@@ -432,18 +426,19 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       tile->digest_valid = true;
       grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), local_of(grid.tile_rect(tx, ty), tx, ty), value));
     }
-  };
-  auto load_mask = [&](const std::string &key, Mask &grid, std::uint8_t value) {
+  }
+
+  void load_mask(const std::string &key, Mask &grid, std::uint8_t value) {
     if (auto it = r.masks.find(key); it != r.masks.end()) {
       load_mask_tiles(it->second.tiles, grid, value);
     }
-  };
-  auto load_frame = [](const Json &f) {
+  }
+
+  static IRect load_frame(const Json &f) {
     return IRect{f.value("x", 0), f.value("y", 0), f.value("w", 0), f.value("h", 0)};
-  };
-  std::uint64_t clock = 0;
-  for (const Json &node : r.nodes) {
-    Layer layer;
+  }
+
+  void read_layer_fields(Layer &layer, const Json &node) {
     layer.id = node.at("id").get<std::string>();
     layer.name = node.at("name").get<std::string>();
     layer.visible = node.at("visible").get<bool>();
@@ -469,7 +464,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       layer.artboard = parse_artboard(node.at("artboard"), Artboard{});
     }
     if (node.contains("psd_kept")) {
-      layer.psd_kept = parse_layer_kept(node.at("psd_kept"), load_kept);
+      layer.psd_kept = parse_layer_kept(node.at("psd_kept"), kept);
     }
     layer.fill = node.value("fill", 1.0);
     if (node.contains("blend_if")) {
@@ -488,6 +483,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     if (node.contains("vector_mask") && node.at("vector_mask").is_object()) {
       layer.vmask = parse_vector_mask(node.at("vector_mask"));
     }
+  }
+
+  void restore_fill_layer(Layer &layer, const Json &node) {
     if (node.contains("fill_layer") && node.at("fill_layer").is_object()) {
       layer.fill_layer = parse_fill_layer(node.at("fill_layer"));
       if (layer.fill_layer->kind == FillLayerKind::Pattern) {
@@ -496,6 +494,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
         layer.fill_layer->pattern = std::move(pattern);
       }
     }
+  }
+
+  void restore_outside(Layer &layer, const Json &node) {
     if (node.contains("outside") && node.at("outside").is_object()) {
       const Json &f = node.at("outside");
       auto outside = std::make_shared<Overflow>();
@@ -508,6 +509,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
         }
       }
     }
+  }
+
+  void restore_style(Layer &layer, const Json &node) {
     if (node.contains("style") && !node.at("style").is_null()) {
       layer.style = parse_style(node.at("style"));
       PatternOverlay &po = layer.style->pattern_overlay;
@@ -530,9 +534,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       }
       layer.style_version = 1;
     }
-    if (node.contains("text")) {
-      layer.text = node.at("text");
-    }
+  }
+
+  void restore_pixels(Layer &layer) {
     layer.raster = Raster(r.width, r.height);
     load_tiles(layer.id, layer.raster);
     if (r.depth == 16) {
@@ -560,6 +564,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       }
       layer.low_outside = std::move(low);
     }
+  }
+
+  void restore_smart(Layer &layer, const Json &node) {
     if (node.contains("smart") && node.at("smart").is_object()) {
       const Json &sm = node.at("smart");
       auto smart = std::make_shared<SmartObject>();
@@ -590,6 +597,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       layer.smart = std::move(smart);
       layer.smart_version = sm.value("version", std::uint64_t{1});
     }
+  }
+
+  void restore_mask(Layer &layer, const Json &node) {
     if (node.contains("mask")) {
       const Json &meta = node.at("mask");
       LayerMask mask;
@@ -614,46 +624,103 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       mask.grid = std::make_shared<const Mask>(std::move(grid));
       layer.mask = std::move(mask);
     }
-    state.layers.push_back(std::move(layer));
   }
-  for (const Json &meta : r.paths) {
-    if (meta.contains("vector_mask")) {
-      continue;
+
+  Layer restore_layer(const Json &node) {
+    Layer layer;
+    read_layer_fields(layer, node);
+    restore_fill_layer(layer, node);
+    restore_outside(layer, node);
+    restore_style(layer, node);
+    if (node.contains("text")) {
+      layer.text = node.at("text");
     }
-    PathItem path;
-    path.id = meta.at("id").get<std::string>();
-    path.name = meta.at("name").get<std::string>();
-    path.subpaths = parse_subpaths(meta.at("subpaths"));
-    state.paths.push_back(std::move(path));
+    restore_pixels(layer);
+    restore_smart(layer, node);
+    restore_mask(layer, node);
+    return layer;
   }
-  for (const Json &meta : r.channels) {
-    AlphaChannel ch;
-    ch.id = meta.at("id").get<std::string>();
-    ch.name = meta.at("name").get<std::string>();
-    ch.mask.value = static_cast<std::uint8_t>(meta.at("default").get<int>());
-    ch.mask.generation = meta.value("generation", std::uint64_t{0});
-    if (meta.contains("color") && meta["color"].is_array() && meta["color"].size() == 3) {
-      for (std::size_t k = 0; k < 3; ++k) {
-        ch.color[k] = static_cast<std::uint8_t>(std::clamp(meta["color"][k].get<int>(), 0, 255));
+
+  void restore_paths(DocState &state) {
+    for (const Json &meta : r.paths) {
+      if (meta.contains("vector_mask")) {
+        continue;
       }
+      PathItem path;
+      path.id = meta.at("id").get<std::string>();
+      path.name = meta.at("name").get<std::string>();
+      path.subpaths = parse_subpaths(meta.at("subpaths"));
+      state.paths.push_back(std::move(path));
     }
-    ch.opacity = std::clamp(meta.value("opacity", 0.5), 0.0, 1.0);
-    ch.selected_areas = meta.value("selected_areas", false);
-    clock = std::max(clock, ch.mask.generation);
-    Mask grid(r.width, r.height);
-    load_mask(channel_key(ch.id), grid, ch.mask.value);
-    ch.mask.grid = std::make_shared<const Mask>(std::move(grid));
-    state.channels.push_back(std::move(ch));
   }
-  if (r.selection) {
-    Mask grid(r.width, r.height);
-    load_mask_tiles(r.selection_tiles, grid, 0);
-    state.selection = std::make_shared<const Mask>(std::move(grid));
-    state.selection_generation = r.selection_generation;
-    clock = std::max(clock, r.selection_generation);
+
+  void restore_channels(DocState &state) {
+    for (const Json &meta : r.channels) {
+      AlphaChannel ch;
+      ch.id = meta.at("id").get<std::string>();
+      ch.name = meta.at("name").get<std::string>();
+      ch.mask.value = static_cast<std::uint8_t>(meta.at("default").get<int>());
+      ch.mask.generation = meta.value("generation", std::uint64_t{0});
+      if (meta.contains("color") && meta["color"].is_array() && meta["color"].size() == 3) {
+        for (std::size_t k = 0; k < 3; ++k) {
+          ch.color[k] = static_cast<std::uint8_t>(std::clamp(meta["color"][k].get<int>(), 0, 255));
+        }
+      }
+      ch.opacity = std::clamp(meta.value("opacity", 0.5), 0.0, 1.0);
+      ch.selected_areas = meta.value("selected_areas", false);
+      clock = std::max(clock, ch.mask.generation);
+      Mask grid(r.width, r.height);
+      load_mask(channel_key(ch.id), grid, ch.mask.value);
+      ch.mask.grid = std::make_shared<const Mask>(std::move(grid));
+      state.channels.push_back(std::move(ch));
+    }
   }
-  if (missing > 0) {
-    fail(StatusCode::Interrupted, "journal " + old_id + " cannot be recovered: " + std::to_string(missing) +
+
+  void restore_selection(DocState &state) {
+    if (r.selection) {
+      Mask grid(r.width, r.height);
+      load_mask_tiles(r.selection_tiles, grid, 0);
+      state.selection = std::make_shared<const Mask>(std::move(grid));
+      state.selection_generation = r.selection_generation;
+      clock = std::max(clock, r.selection_generation);
+    }
+  }
+
+  const Replay &r;
+  const MappedFile &pack;
+  const std::map<std::string, PackEntry> &index;
+  std::size_t missing = 0;
+  std::size_t restored = 0;
+  std::uint64_t clock = 0;
+  const KeptLoader kept = [this](const std::string &sha, std::size_t size) { return load_kept(sha, size); };
+};
+
+Restored restore_journal(const std::string &old_id, const std::string &wal_path, const std::string &pack_path,
+                         ThreadPool &pool) {
+  MappedFile wal(wal_path);
+  const Replay r = replay(wal.data(), wal.size());
+  if (r.records == 0 || r.width <= 0 || r.height <= 0) {
+    fail(StatusCode::Interrupted, "journal " + old_id + " has no complete record");
+  }
+  if (r.width > kMaxCanvas || r.height > kMaxCanvas) {
+    fail(StatusCode::Interrupted, "journal " + old_id + " records a canvas larger than the editor supports");
+  }
+  MappedFile pack;
+  if (file_exists(pack_path)) {
+    pack = MappedFile(pack_path);
+  }
+  std::uint64_t pack_valid = 0;
+  const std::map<std::string, PackEntry> index = index_pack(pack.data(), pack.size(), pack_valid, pool);
+  JournalRestore jr(r, pack, index);
+  DocState state = jr.document_state();
+  for (const Json &node : r.nodes) {
+    state.layers.push_back(jr.restore_layer(node));
+  }
+  jr.restore_paths(state);
+  jr.restore_channels(state);
+  jr.restore_selection(state);
+  if (jr.missing > 0) {
+    fail(StatusCode::Interrupted, "journal " + old_id + " cannot be recovered: " + std::to_string(jr.missing) +
                                       " tiles are missing from its tile pack");
   }
   refresh_effects(state, pool);
@@ -665,8 +732,8 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   out.valid_bytes = r.valid_bytes;
   out.discarded = wal.size() - r.valid_bytes;
   out.pack_valid = pack_valid;
-  out.clock = clock;
-  out.restored = restored;
+  out.clock = jr.clock;
+  out.restored = jr.restored;
   out.packed.reserve(index.size());
   for (const auto &kv : index) {
     out.packed.push_back(kv.first);
