@@ -29,11 +29,11 @@ import { GradientPicker } from './gradientPicker.tsx'
 import { SelectionModes, SelectSubjectButton } from './selectionModes.tsx'
 import { TypeOptions } from './typeOptions.tsx'
 import { ArtboardOptions } from './artboardOptions.tsx'
-import { WARP_STYLES, type WarpStyle } from '../../model/geometry/warp.ts'
 import { isBrushTool } from '../viewport/gestures/paint.ts'
 import { floatingPanels } from '../../state/panels.ts'
 import { ShapeStyleControls, useShapeTarget } from '../widgets/shapeStyle.tsx'
 import { OverflowStrip } from './overflow.tsx'
+import { MODAL_OPTIONS, SelectMaskOptions } from './modalOptions.tsx'
 
 const STYLE_SIZES = { normal: {}, ratio: { styleW: 1, styleH: 1 }, size: { styleW: 64, styleH: 64 } } as const
 
@@ -111,15 +111,8 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
   const doc = useDoc()
-  const transform = useApp((s) => s.transform)
-  const warp = useApp((s) => s.warp)
-  const tilt = useApp((s) => s.tiltShift)
-  const iris = useApp((s) => s.iris)
-  const puppet = useApp((s) => s.puppet)
-  const persp = useApp((s) => s.perspWarp)
-  const ca = useApp((s) => s.caFill)
-  const sm = useApp((s) => s.selectMask)
-  const field = useApp((s) => s.fieldBlur)
+  const modal = useApp((s) => actions.firstModal(actions.KEY_ORDER, s, (m) => m.id in MODAL_OPTIONS)?.id ?? null)
+  const sm = useApp((s) => s.selectMask !== null)
   const eyedrop = useApp((s) => s.eyedropper)
   const moveOptions = useApp((s) => s.moveOptions)
   const zoomOut = useApp((s) => s.zoomOut)
@@ -130,273 +123,10 @@ function OptionsBody({ onLayout }: { onLayout: () => void }) {
   const activePath = useApp((s) => s.activePath)
   const [chip, setChip] = useState<{ x: number; y: number } | null>(null)
   const def = TOOLS.find((t) => t.id === tool)
-  if (field) {
-    const pin = field.pins[field.selected]
-    return (
-      <div className="options-bar">
-        <span className="options-tool" title="Field Blur">
-          <Icon name="droplet" size={16} />
-        </span>
-        <span className="options-divider" />
-        <Field label="Blur:">
-          <Slider value={Math.round(pin?.blur ?? 0)} min={0} max={500} format={(v) => `${v} px`} onChange={(b) => actions.setFieldPinBlur(b)} width={160} />
-        </Field>
-        <span className="field-static">Click to add a pin, drag to move, Option-click to remove; Blur sets the selected pin</span>
-        <span className="grow" />
-        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelFieldBlur()}>
-          <Icon name="x" size={13} />
-        </button>
-        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitFieldBlur()}>
-          <Icon name="check" size={13} />
-        </button>
-      </div>
-    )
-  }
-  if (sm) {
-    return (
-      <div className="options-bar">
-        <span className="segmented" role="radiogroup" aria-label="Select and Mask tool">
-          <button className={sm.tool === 'refine' ? 'small on' : 'small'} role="radio" aria-checked={sm.tool === 'refine'} title="Refine Edge Brush Tool (R)" onClick={() => actions.setSelectMask({ tool: 'refine' })}>
-            <Icon name="brushCleaning" size={14} /> Refine Edge
-          </button>
-          <button className={sm.tool === 'brush' ? 'small on' : 'small'} role="radio" aria-checked={sm.tool === 'brush'} title="Brush Tool (B)" onClick={() => actions.setSelectMask({ tool: 'brush' })}>
-            <Icon name="brush" size={14} /> Brush
-          </button>
-        </span>
-        <span className="options-divider" />
-        <span className="segmented" role="radiogroup" aria-label="Brush mode">
-          <button className={sm.mode === 'add' ? 'small on' : 'small'} role="radio" aria-checked={sm.mode === 'add'} title="Expand detection area / add to selection" onClick={() => actions.setSelectMask({ mode: 'add' })}>
-            <Icon name="plus" size={13} />
-          </button>
-          <button className={sm.mode === 'subtract' ? 'small on' : 'small'} role="radio" aria-checked={sm.mode === 'subtract'} disabled={sm.tool === 'refine'} title="Subtract from selection (Option)" onClick={() => actions.setSelectMask({ mode: 'subtract' })}>
-            <Icon name="minus" size={13} />
-          </button>
-        </span>
-        <Field label="Size:">
-          <Slider value={sm.size} min={1} max={1000} format={(v) => `${v} px`} onChange={(size) => actions.setSelectMask({ size })} width={130} />
-        </Field>
-        <button className="small" disabled={sm.strokes.length === 0} title="Remove the last stroke (⌘Z)" onClick={() => actions.undoSelectMaskStroke()}>
-          <Icon name="undo" size={13} />
-        </button>
-        <span className="options-note muted">{sm.tool === 'refine' ? 'Paint over hair or fur to widen the refined edge' : 'Paint to add to the selection · Option subtracts'}</span>
-      </div>
-    )
-  }
-  if (ca) {
-    return (
-      <div className="options-bar">
-        <span className="options-tool" title="Content-Aware Fill">
-          <Icon name="patch" size={16} />
-        </span>
-        <span className="options-divider" />
-        <Field label="Sampling Area:">
-          <Dropdown<'auto' | 'rectangular' | 'custom'>
-            value={ca.sampling}
-            options={[
-              { id: 'auto', label: 'Auto' },
-              { id: 'rectangular', label: 'Rectangular' },
-              { id: 'custom', label: 'Custom' },
-            ]}
-            width={120}
-            onChange={(sampling) => actions.updateContentAwareFill({ sampling })}
-          />
-        </Field>
-        <Field label="Brush:">
-          <NumberField label="Sampling brush size" value={ca.brush} min={1} max={500} unit="px" onChange={(brush) => actions.updateContentAwareFill({ brush })} />
-        </Field>
-        <Field label="Output To:">
-          <Dropdown<'current' | 'new_layer'>
-            value={ca.output}
-            options={[
-              { id: 'current', label: 'Current Layer' },
-              { id: 'new_layer', label: 'New Layer' },
-            ]}
-            width={130}
-            onChange={(output) => actions.updateContentAwareFill({ output })}
-          />
-        </Field>
-        <button className="small" onClick={() => actions.previewContentAwareFill()}>
-          Preview
-        </button>
-        <span className="field-static muted">Paint the green sampling area · ⌥ subtracts</span>
-        <span className="grow" />
-        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelContentAwareFill()}>
-          <Icon name="x" size={13} />
-        </button>
-        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitContentAwareFill()}>
-          <Icon name="check" size={13} />
-        </button>
-      </div>
-    )
-  }
-  if (persp) {
-    return (
-      <div className="options-bar">
-        <span className="options-tool" title="Perspective Warp">
-          <Icon name="perspectiveCrop" size={16} />
-        </span>
-        <span className="options-divider" />
-        <span className="segmented" role="radiogroup" aria-label="Perspective Warp mode">
-          {(['layout', 'warp'] as const).map((m) => (
-            <button key={m} className={persp.mode === m ? 'small on' : 'small'} role="radio" aria-checked={persp.mode === m} onClick={() => actions.setPerspectiveWarpMode(m)}>
-              {m === 'layout' ? 'Layout' : 'Warp'}
-            </button>
-          ))}
-        </span>
-        <Field label="Planes:">
-          <span className="field-static">{persp.planes.length}</span>
-        </Field>
-        <span className="field-static">{persp.mode === 'layout' ? 'Drag to draw a plane; drag corners to fit it; new planes snap to existing corners' : 'Drag corners to change the perspective'}</span>
-        <span className="grow" />
-        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelPerspectiveWarp()}>
-          <Icon name="x" size={13} />
-        </button>
-        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitPerspectiveWarp()}>
-          <Icon name="check" size={13} />
-        </button>
-      </div>
-    )
-  }
-  if (puppet) {
-    return (
-      <div className="options-bar">
-        <span className="options-tool" title="Puppet Warp">
-          <Icon name="pointer" size={16} />
-        </span>
-        <span className="options-divider" />
-        <Field label="Mode:">
-          <span className="field-static">Rigid</span>
-        </Field>
-        <Field label="Pins:">
-          <span className="field-static">{puppet.pins.length}</span>
-        </Field>
-        <span className="field-static">Click to add a pin, drag a pin to bend, Option-click a pin to remove it</span>
-        <span className="grow" />
-        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelPuppetWarp()}>
-          <Icon name="x" size={13} />
-        </button>
-        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitPuppetWarp()}>
-          <Icon name="check" size={13} />
-        </button>
-      </div>
-    )
-  }
-  if (iris) {
-    return (
-      <div className="options-bar">
-        <span className="options-tool" title="Iris Blur">
-          <Icon name="droplet" size={16} />
-        </span>
-        <span className="options-divider" />
-        <Field label="Blur:">
-          <Slider value={Math.round(iris.blur)} min={0} max={500} format={(v) => `${v} px`} onChange={(blur) => actions.updateIrisBlur({ blur })} width={160} />
-        </Field>
-        <span className="field-static">Drag the pin to move, the white dots to resize and set the sharp area, the blue dot to rotate</span>
-        <span className="grow" />
-        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelIrisBlur()}>
-          <Icon name="x" size={13} />
-        </button>
-        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitIrisBlur()}>
-          <Icon name="check" size={13} />
-        </button>
-      </div>
-    )
-  }
-  if (tilt) {
-    return (
-      <div className="options-bar">
-        <span className="options-tool" title="Tilt-Shift">
-          <Icon name="droplet" size={16} />
-        </span>
-        <span className="options-divider" />
-        <Field label="Blur:">
-          <Slider
-            value={Math.round(tilt.blur)}
-            min={0}
-            max={500}
-            format={(v) => `${v} px`}
-            onChange={(blur) => actions.updateTiltShift({ blur })}
-            width={160}
-          />
-        </Field>
-        <span className="field-static">Drag the pin to move, the white dots to set focus and transition, the blue dot to rotate</span>
-        <span className="grow" />
-        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelTiltShift()}>
-          <Icon name="x" size={13} />
-        </button>
-        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitTiltShift()}>
-          <Icon name="check" size={13} />
-        </button>
-      </div>
-    )
-  }
-  if (warp) {
-    return (
-      <div className="options-bar">
-        <span className="options-tool" title="Warp">
-          <Icon name="move" size={16} />
-        </span>
-        <span className="options-divider" />
-        <Field label="Warp:">
-          <Dropdown<WarpStyle> value={warp.style} options={WARP_STYLES} width={110} onChange={(s) => actions.setWarpStyle(s, warp.bend)} />
-        </Field>
-        <Field label="Bend:">
-          <span className={warp.style === 'custom' ? 'disabled' : ''}>
-            <Slider value={warp.bend} min={-100} max={100} format={(v) => `${v}%`} onChange={(b) => actions.setWarpStyle(warp.style, b)} width={120} />
-          </span>
-        </Field>
-        <span className="grow" />
-        <button className="small" title="Cancel transform (Esc)" onPointerUp={() => actions.cancelWarp()}>
-          <Icon name="x" size={13} />
-        </button>
-        <button className="small primary" title="Commit transform (Enter)" onPointerUp={() => actions.commitWarp()}>
-          <Icon name="check" size={13} />
-        </button>
-      </div>
-    )
-  }
-  if (transform) {
-    const cx = transform.bounds.x + transform.bounds.w / 2 + transform.tx
-    const cy = transform.bounds.y + transform.bounds.h / 2 + transform.ty
-    const degrees = (transform.angle * 180) / Math.PI
-    const setT = (part: Partial<typeof transform>) => actions.updateTransform({ ...transform, ...part })
-    const commitKeys = { onSubmit: actions.commitTransform, onCancel: actions.cancelTransform }
-    return (
-      <div className="options-bar">
-        <span className="options-tool" title={transform.contentAware ? 'Content-Aware Scale' : 'Free Transform'}>
-          <Icon name="move" size={16} />
-        </span>
-        <span className="options-divider" />
-        <Field label="X:">
-          <NumberField {...commitKeys} value={Math.round(cx)} min={-65536} max={65536} unit="px" onChange={(x) => setT({ tx: transform.tx + x - cx })} />
-        </Field>
-        <Field label="Y:">
-          <NumberField {...commitKeys} value={Math.round(cy)} min={-65536} max={65536} unit="px" onChange={(y) => setT({ ty: transform.ty + y - cy })} />
-        </Field>
-        <span className="options-divider" />
-        <Field label="W:">
-          <NumberField {...commitKeys} value={Math.round(transform.sx * 100)} min={-10000} max={10000} unit="%" onChange={(w) => w !== 0 && setT({ sx: w / 100 })} />
-        </Field>
-        <Field label="H:">
-          <NumberField {...commitKeys} value={Math.round(transform.sy * 100)} min={-10000} max={10000} unit="%" onChange={(h) => h !== 0 && setT({ sy: h / 100 })} />
-        </Field>
-        <span className="options-divider" />
-        <Field label="∠">
-          <NumberField {...commitKeys} value={Math.round(degrees)} min={-360} max={360} unit="°" onChange={(a) => setT({ angle: (a * Math.PI) / 180 })} />
-        </Field>
-        <Field label="Interpolation:">
-          <span className="field-static">Bicubic</span>
-        </Field>
-        <span className="grow" />
-        <button className="small" title="Cancel transform (Esc)" onPointerUp={() => actions.cancelTransform()}>
-          <Icon name="x" size={13} />
-        </button>
-        <button className="small primary" title="Commit transform (Enter)" onPointerUp={() => actions.commitTransform()}>
-          <Icon name="check" size={13} />
-        </button>
-      </div>
-    )
-  }
+  const Modal = modal ? MODAL_OPTIONS[modal]! : null
+  if (Modal && modal === 'fieldBlur') return <Modal onLayout={onLayout} />
+  if (sm) return <SelectMaskOptions onLayout={onLayout} />
+  if (Modal) return <Modal onLayout={onLayout} />
   const setBucket = (patch: Partial<typeof bucket>) => store.set((s) => ({ bucket: { ...s.bucket, ...patch } }))
   const setGradient = (patch: Partial<typeof gradient>) => store.set((s) => ({ gradient: { ...s.gradient, ...patch } }))
   const setSelect = (patch: Partial<typeof select>) => store.set((s) => ({ select: { ...s.select, ...patch } }))

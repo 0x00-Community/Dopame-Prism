@@ -23,6 +23,17 @@ import { selectMaskStroke } from './selectMask.ts'
 
 export type { GestureInput } from './context.ts'
 
+const MODAL_GESTURES: Partial<Record<actions.ModalId, (ctx: GestureContext) => Gesture | null>> = {
+  fieldBlur: (ctx) => fieldBlurGesture(ctx, store.state.fieldBlur!),
+  caFill: (ctx) => sampleBrushGesture(ctx),
+  perspWarp: (ctx) => perspectiveWarpGesture(ctx, store.state.perspWarp!.mode),
+  puppet: (ctx) => puppetGesture(ctx, store.state.puppet!),
+  iris: (ctx) => irisGesture(ctx, store.state.iris!),
+  tiltShift: (ctx) => tiltShiftGesture(ctx, store.state.tiltShift!),
+  warp: (ctx) => warpGesture(ctx, store.state.warp!),
+  transform: (ctx) => transformGesture(ctx, store.state.transform!),
+}
+
 export function begin(input: GestureInput): Gesture | null {
   const { e, d, canvas } = input
   const tool = store.state.tool
@@ -36,21 +47,8 @@ export function begin(input: GestureInput): Gesture | null {
   const selectMask = store.state.selectMask
   if (selectMask && active !== 'zoom') return selectMaskStroke(ctx, selectMask)
   if (active === 'rotateView') return rotateViewGesture(ctx)
-  const field = store.state.fieldBlur
-  if (field) return fieldBlurGesture(ctx, field)
-  if (store.state.caFill) return sampleBrushGesture(ctx)
-  const persp = store.state.perspWarp
-  if (persp) return perspectiveWarpGesture(ctx, persp.mode)
-  const puppet = store.state.puppet
-  if (puppet) return puppetGesture(ctx, puppet)
-  const iris = store.state.iris
-  if (iris) return irisGesture(ctx, iris)
-  const tilt = store.state.tiltShift
-  if (tilt) return tiltShiftGesture(ctx, tilt)
-  const warp = store.state.warp
-  if (warp) return warpGesture(ctx, warp)
-  const transform = store.state.transform
-  if (transform) return transformGesture(ctx, transform)
+  const modal = actions.firstModal(actions.KEY_ORDER, store.state, (m) => m.id in MODAL_GESTURES)
+  if (modal) return MODAL_GESTURES[modal.id]!(ctx)
   if (active === 'zoom') return zoomClick(ctx)
   if (active === 'colorSampler') return colorSampler(ctx)
   if (active === 'ruler') return ruler(ctx)

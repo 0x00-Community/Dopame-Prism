@@ -105,49 +105,10 @@ function shortcut(e: KeyboardEvent): boolean {
     return true
   }
   if (key === 'escape' && !store.state.dialog && actions.cancelRunningJob()) return true
-  if (store.state.perspCrop && store.state.tool === 'perspectiveCrop') {
-    if (key === 'enter') return actions.commitPerspectiveCrop(), true
-    if (key === 'escape') return actions.setPerspectiveCrop(null), true
-  }
-  if (store.state.crop && store.state.tool === 'crop') {
-    if (key === 'enter') return actions.commitCrop(), true
-    if (key === 'escape') return actions.cancelCrop(), true
-  }
-  if (store.state.fieldBlur) {
-    if (key === 'enter') return actions.commitFieldBlur(), true
-    if (key === 'escape') return actions.cancelFieldBlur(), true
-  }
-  if (store.state.removeDraft && !store.state.removeDraft.live) {
-    if (key === 'enter') return actions.commitRemove(), true
-    if (key === 'escape') return actions.cancelRemove(), true
-  }
-  if (store.state.caFill) {
-    if (key === 'enter') return actions.commitContentAwareFill(), true
-    if (key === 'escape') return actions.cancelContentAwareFill(), true
-  }
-  if (store.state.perspWarp) {
-    if (key === 'enter') return actions.commitPerspectiveWarp(), true
-    if (key === 'escape') return actions.cancelPerspectiveWarp(), true
-  }
-  if (store.state.puppet) {
-    if (key === 'enter') return actions.commitPuppetWarp(), true
-    if (key === 'escape') return actions.cancelPuppetWarp(), true
-  }
-  if (store.state.iris) {
-    if (key === 'enter') return actions.commitIrisBlur(), true
-    if (key === 'escape') return actions.cancelIrisBlur(), true
-  }
-  if (store.state.tiltShift) {
-    if (key === 'enter') return actions.commitTiltShift(), true
-    if (key === 'escape') return actions.cancelTiltShift(), true
-  }
-  if (store.state.warp) {
-    if (key === 'enter') return actions.commitWarp(), true
-    if (key === 'escape') return actions.cancelWarp(), true
-  }
-  if (store.state.transform) {
-    if (key === 'enter') return actions.commitTransform(), true
-    if (key === 'escape') return actions.cancelTransform(), true
+  const modal = actions.keyModal()
+  if (modal) {
+    if (key === 'enter') return modal.commit(), true
+    if (key === 'escape') return modal.cancel(), true
   }
   if (store.state.tool === 'rotateView' && key === 'escape' && store.doc?.view.rotation) return actions.resetRotation(), true
   if (mod && key === 'enter' && store.state.activePath) return actions.selectionFromPath(), true
