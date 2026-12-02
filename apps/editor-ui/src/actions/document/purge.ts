@@ -1,10 +1,10 @@
-import type { PurgeKind } from '../state/types.ts'
-import { call } from '../platform/rpc.ts'
-import { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import { purgeClipboard } from './clipboard.ts'
-import { guarded } from './core/internal.ts'
-import { formatBytes } from '../model/memory.ts'
+import type { PurgeKind } from '../../state/types.ts'
+import { call } from '../../platform/rpc.ts'
+import { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import { purgeClipboard } from '../clipboard.ts'
+import { guarded } from '../core/internal.ts'
+import { formatBytes } from '../../model/memory.ts'
 
 export function askPurge(kind: PurgeKind): void {
   store.set({ dialog: 'purge', purgeKind: kind })

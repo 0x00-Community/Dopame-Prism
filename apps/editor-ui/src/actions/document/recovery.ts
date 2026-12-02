@@ -1,12 +1,12 @@
-import { viewport } from './core/internal.ts'
-import { fit } from './core/view.ts'
-import { setActiveDocument } from './core/activeDocument.ts'
-import { displayFactory } from '../session/displayFactory.ts'
-import { call, onDocumentCheck, onWorkerLost } from '../platform/rpc.ts'
-import { DocumentSession } from '../session/session.ts'
-import { store } from '../state/store.ts'
-import type { JournalEntry, Snapshot } from '../model/types.ts'
-import { notify } from '../state/notify.ts'
+import { viewport } from '../core/internal.ts'
+import { fit } from '../core/view.ts'
+import { setActiveDocument } from '../core/activeDocument.ts'
+import { displayFactory } from '../../session/displayFactory.ts'
+import { call, onDocumentCheck, onWorkerLost } from '../../platform/rpc.ts'
+import { DocumentSession } from '../../session/session.ts'
+import { store } from '../../state/store.ts'
+import type { JournalEntry, Snapshot } from '../../model/types.ts'
+import { notify } from '../../state/notify.ts'
 
 interface Recovered extends Snapshot {
   readonly recovery: { readonly restored_revision: number; readonly discarded_bytes: number; readonly tiles: number }

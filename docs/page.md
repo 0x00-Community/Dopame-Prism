@@ -54,7 +54,7 @@
 
 ### 1.6 关闭
 
-- `close(notifyWorker = true)`：置 `#closed`，清掉缩略图和通道缩略图的定时器，等队列排空后发 `document.close`（失败忽略），销毁显示后端。恢复流程（`actions/recovery.ts`）用 `close(false)`：重启后的 Worker 已经没有这个文档。
+- `close(notifyWorker = true)`：置 `#closed`，清掉缩略图和通道缩略图的定时器，等队列排空后发 `document.close`（失败忽略），销毁显示后端。恢复流程（`actions/document/recovery.ts`）用 `close(false)`：重启后的 Worker 已经没有这个文档。
 - 关闭之后才轮到执行的提交 / 撤销抛 `DocumentClosed`；`actions/core/internal.ts` 的 `report` 只记日志、不在状态栏提示它（关闭文档不应看起来像出错）。已在途的回执到达时 `#apply` 直接返回。
 - 工厂方法（`create`、`duplicate`、`fromSnapshot`、`openAsset`）首次加载失败时关闭会话再抛出，不泄漏显示资源和 Worker 文档。
 
@@ -86,7 +86,7 @@
 - `ViewState.flip`：View ▸ Flip Horizontal（里程碑 368）。
 - `setProofLut(lut, warn)`、`displaySpace`：CMYK 软校样（里程碑 378）。`lut` 是 Worker 的 `proof.lut` 转成的 `Float32Array`（`model/proofLut.ts` `lutFromWire`，每格点 RGBA，A = 色域外标志），`warn` 是 Gamut Warning。`setProof('cmyk')` 且有 LUT 时显示校样颜色；只有 `warn` 时只把色域外像素画灰。`displaySpace` 是这个文档画布的输出空间（GPU 可能是 `display-p3`，CPU 总是 `srgb`），LUT 按它生成。
 
-**校样的数据流**（`actions/proof.ts`）：`App` 的 effect 在 Proof Setup、⌘Y、⇧⌘Y、文档列表变化时调 `syncProof`：需要 LUT 时按（配置文件路径、意图、BPC、模拟、显示空间、文档配置文件哈希）为每个文档取一次 `DocumentSession.proofLut`（`WeakMap` 缓存最后一个键，过期的回复被丢掉），再交给显示后端。配置文件列表（`proof.profiles`）在第一次需要时取一次，`workingCmyk` 是 Worker 选的 Working CMYK。GPU 后端把 LUT 写进存储缓冲、在显示 pass 里采样（[gpu.md](gpu.md) §3）；CPU 后端在校样开着时用 `composite.read` 不带 `to_srgb` 读文档值，载入瓦片时用 `proofPixels` 套 LUT（只开 Gamut Warning 时多读一次 `to_srgb` 的瓦片作为显示颜色），所以每帧没有额外开销，切换时整幅重读。`App` 还订阅当前文档配置文件的哈希（`useActiveProfileHash`，`useSyncExternalStore` 只在哈希变化时重渲染），Assign / Convert 改掉当前文档的配置文件后会重取 LUT；后台文档要等切到它或切换校样开关。
+**校样的数据流**（`actions/document/proof.ts`）：`App` 的 effect 在 Proof Setup、⌘Y、⇧⌘Y、文档列表变化时调 `syncProof`：需要 LUT 时按（配置文件路径、意图、BPC、模拟、显示空间、文档配置文件哈希）为每个文档取一次 `DocumentSession.proofLut`（`WeakMap` 缓存最后一个键，过期的回复被丢掉），再交给显示后端。配置文件列表（`proof.profiles`）在第一次需要时取一次，`workingCmyk` 是 Worker 选的 Working CMYK。GPU 后端把 LUT 写进存储缓冲、在显示 pass 里采样（[gpu.md](gpu.md) §3）；CPU 后端在校样开着时用 `composite.read` 不带 `to_srgb` 读文档值，载入瓦片时用 `proofPixels` 套 LUT（只开 Gamut Warning 时多读一次 `to_srgb` 的瓦片作为显示颜色），所以每帧没有额外开销，切换时整幅重读。`App` 还订阅当前文档配置文件的哈希（`useActiveProfileHash`，`useSyncExternalStore` 只在哈希变化时重渲染），Assign / Convert 改掉当前文档的配置文件后会重取 LUT；后台文档要等切到它或切换校样开关。
 
 ### 3.1 视图坐标（`model/viewXf.ts`）
 
@@ -203,7 +203,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | 批处理类命令的临时 Worker 文档（联系表、载入堆栈、数据组、LUT、图层复合、图像处理器） | `actions/tempDoc.ts` `TempDoc` | 只能由 `TempDoc.duplicate`（先等源 `idle()`）或 `TempDoc.openFile`（上传后立即释放上传）得到；`TempDoc.use` 在 `finally` 里 `close()`（幂等） |
 | 写文件的流 | `platform/fileAccess.ts` `writeFile` | 成功时 `close()`，任何错误先 `abort()` 再抛出；资产写盘走 `session/assets.ts` `saveAsset` / `writeAsset` |
 | 解码出来的 `ImageBitmap` | 用它的代码 | Save for Web：被新结果替换或对话框关闭时 `close()`（effect 清理），过时请求的结果到达即 `close()`；替换内容：`finally` 里 `close()` |
-| 已关闭文档在 store 里的状态 | `actions/documents.ts` `closeDocument` | 关闭会话，删掉它的参考线；若它是当前文档，再清掉 `transform`、`crop`、`textEdit`、`draft`、`activePath`、`penSubpath`、`pathAnchor` |
+| 已关闭文档在 store 里的状态 | `actions/document/documents.ts` `closeDocument` | 关闭会话，删掉它的参考线；若它是当前文档，再清掉 `transform`、`crop`、`textEdit`、`draft`、`activePath`、`penSubpath`、`pathAnchor` |
 | 渲染循环 | `ui/viewport/renderLoop.ts` 的 `useRenderLoop`（`ui/viewport/viewport.tsx` 调用） | 同一时间最多一个 `requestAnimationFrame` 和一个 100 ms 的蚂蚁线定时器；卸载时取消两者、移除 resize 监听和 500 ms 的尺寸轮询，并在 `actions.viewport.invalidate` 仍指向自己时把它重置为空函数 |
 | 画布上的指针手势 | `Viewport` 的指针 effect | `pointermove` / `pointerup` / `pointercancel` 挂在 `window` 上，`pointercancel` 与 `pointerup` 同样结束手势；卸载时全部移除 |
 | 面板里的拖动（滑块、曲线、色板、图层拖放、标尺拖参考线） | `ui/widgets/drag.ts` `dragSession` | 在 `window` 上监听 `pointermove` / `pointerup` / `pointercancel`，抬起或取消时结束；返回的函数供组件卸载时调用 |
@@ -410,7 +410,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 
 ## 18. 存储：⌘S 写到哪里（M382）
 
-**规则**（纯函数 `model/saveTarget.ts` `saveTarget`，单元测试 `model/saveTarget.test.ts`；动作 `actions/files.ts` `savePsd`）：
+**规则**（纯函数 `model/saveTarget.ts` `saveTarget`，单元测试 `model/saveTarget.test.ts`；动作 `actions/document/files.ts` `savePsd`）：
 
 | 文档的来源 | ⌘S | Save As…（⇧⌘S） |
 |---|---|---|
@@ -535,11 +535,11 @@ M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换�
 | 调用方 | 场合 | 结束模态编辑 |
 |---|---|---|
 | `actions/core/view.ts` `adopt` | 新建、打开、复制、置入为新文档、编辑智能对象内容等加入一个文档 | 是 |
-| `actions/documents.ts` `askSaveChanges` | 关闭有改动的文档前，把它切到前台再问是否存储 | 是 |
-| `actions/documents.ts` `discardDocument` | 关闭文档；关的是活动文档时切到最后一个文档 | 是 |
+| `actions/document/documents.ts` `askSaveChanges` | 关闭有改动的文档前，把它切到前台再问是否存储 | 是 |
+| `actions/document/documents.ts` `discardDocument` | 关闭文档；关的是活动文档时切到最后一个文档 | 是 |
 | `actions/batch.ts` `runBatch` | 批处理已打开的文档时逐个切到前台 | 是 |
-| `actions/recovery.ts` `recoverJournals` | 从日志恢复文档 | 是 |
-| `actions/recovery.ts` `recoverOpenDocuments` | Worker 重启后用恢复出的会话替换同一个文档 | 否（`keepModals`） |
+| `actions/document/recovery.ts` `recoverJournals` | 从日志恢复文档 | 是 |
+| `actions/document/recovery.ts` `recoverOpenDocuments` | Worker 重启后用恢复出的会话替换同一个文档 | 否（`keepModals`） |
 | `ui/viewport/docTabs.tsx` | 点文档标签 | 是 |
 
 M397 之前只有点文档标签会先结束模态编辑，而且只结束一个（`endSession`）。其他入口直接改 `activeDoc`，草稿留在 store 里，被当成新文档的草稿显示和提交。现在切换文档前所有草稿都按 Esc 的方式取消，裁剪和透视裁剪的框清空；这和 Photoshop 一致，它在变换或模糊画廊开着时不允许切换文档。Worker 重启后的替换不算切换：文档还是同一个，图层 id 也不变，所以草稿保留，用户可以继续提交或取消。

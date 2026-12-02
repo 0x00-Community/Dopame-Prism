@@ -34,9 +34,9 @@
 | Filter ▸ Convert for Smart Filters；对智能对象使用滤镜 | 智能滤镜：滤镜列在图层下方，可单独或整体隐藏、删除、双击重新编辑，带滤镜蒙版 | 菜单项把像素图层转成智能对象。之后 Filter 菜单里的滤镜（对话框预览照旧，在 GPU 上叠在当前结果上，但忽略选区）都追加为智能滤镜；图层面板在图层下列出 “Smart Filters” 和每个滤镜（最新的在上），眼睛图标单独 / 整体开关，右键菜单 Disable / Enable、Delete Smart Filter、Clear Smart Filters；变换智能对象时滤镜在变换之后重算。双击滤镜行重新打开它的对话框（带原设置）：打开时先把该滤镜临时关掉，预览叠在去掉它的结果上，OK 撤销这一步后用新参数替换（历史 “Edit <滤镜名>”），Cancel 撤销；不是最后一个滤镜时预览的顺序是近似的。没有滤镜蒙版、混合选项、拖动排序；液化与变形仍要求像素图层。protocol §5.17.2 | `actions/smartFilters.ts`；`ui/panels/layers.tsx` `SmartFilterRows`；`actions/filters.ts`（`whole` 预览） |
 | Layer ▸ Smart Objects ▸ Convert to Smart Object；Layer ▸ Rasterize ▸ Smart Object | 内嵌智能对象：变换不损失原像素 | 只有内嵌（无链接、无“编辑内容”、无智能滤镜）；Free Transform 的拖动预览仍是当前像素，提交后由 Worker 从源图重画。图层缩略图右下角有标记，属性面板显示内容尺寸、缩放、角度。protocol §5.17.1 | `actions/text.ts` `convertToSmartObject`、`rasterizeType`；`ui/panels/properties.tsx` |
 | Select ▸ Select and Mask… | 工作区：调整边缘画笔 / 画笔、视图模式、边缘检测、全局调整、净化颜色、输出 | 停靠在右侧的属性式对话框（画布可见，Photoshop 的四个分区）：视图 洋葱皮 / 蚂蚁线 / 叠加 / 黑底 / 白底 / 黑白 / 图层（O M V A T K Y，F 轮换），显示边缘（J）、显示原稿（P）；半径 + 智能半径；Smooth、Feather、Contrast、Shift Edge；净化颜色 + 数量；输出到选区、图层蒙版、新图层、带蒙版的新图层、新文档、带蒙版的新文档（勾选净化颜色时只能选后四个）。对话框打开时选项栏换成调整边缘画笔（R）/ 画笔（B）、加 / 减、大小（[ ]），画布上拖动在页面里画出笔迹，松手后发一次给 Worker；⌘Z 去掉最后一笔。高品质预览、记住设置、透明度滑块没有做。protocol §5.6.1.1 | `ui/dialogs/selection.tsx` `SelectAndMaskDialog`；`ui/options/optionsBar.tsx`；`ui/viewport/gestures/selectMask.ts`；`ui/overlays/selectMask.tsx`；`actions/selection.ts` `previewRefine` / `finishRefine` / `cancelRefine` / `setSelectMask` |
-| Edit ▸ Assign Profile… | 改变颜色数值的含义（不改数值）：不做色彩管理 / 工作 RGB / 指定配置文件 | 同 PS 三个选项；配置文件只有内置的 sRGB、Display P3、Adobe RGB (1998)、ProPhoto RGB。`image.assign_profile`（protocol §3.3），可录为动作 | `ui/dialogs/profiles.tsx` `AssignProfileDialog`；`actions/profiles.ts` `assignProfile` |
+| Edit ▸ Assign Profile… | 改变颜色数值的含义（不改数值）：不做色彩管理 / 工作 RGB / 指定配置文件 | 同 PS 三个选项；配置文件只有内置的 sRGB、Display P3、Adobe RGB (1998)、ProPhoto RGB。`image.assign_profile`（protocol §3.3），可录为动作 | `ui/dialogs/profiles.tsx` `AssignProfileDialog`；`actions/document/profiles.ts` `assignProfile` |
 | Edit ▸ Convert to Profile… | 把颜色数值转换到目标配置文件，外观不变 | 意图固定为相对比色（显示但不可改），没有黑场补偿 / 仿色选项。`image.convert_profile` | `ConvertProfileDialog`；`convertProfile` |
-| File ▸ Open 时的 Embedded Profile Mismatch | 使用嵌入的 / 转换到工作空间 / 丢弃 | 同 PS 三个选项，默认“使用嵌入的”；取消则不打开。只在嵌入了受支持的非 sRGB 配置文件时出现（先用 `asset.profile` 探测） | `ProfileMismatchDialog`；`actions/files.ts` `openImage` |
+| File ▸ Open 时的 Embedded Profile Mismatch | 使用嵌入的 / 转换到工作空间 / 丢弃 | 同 PS 三个选项，默认“使用嵌入的”；取消则不打开。只在嵌入了受支持的非 sRGB 配置文件时出现（先用 `asset.profile` 探测） | `ProfileMismatchDialog`；`actions/document/files.ts` `openImage` |
 | Edit ▸ Free Transform（⌘T） | 变换框 | 有选区时只变换选中的像素（形状图层忽略选区，整层变换）。对组（M388，同 Photoshop）：组里所有像素、形状、文字、智能对象图层一起用一个外接框变换（有选区时拒绝，组里有锁定位置的图层时拒绝）；文字图层只能移动和等比缩放（改字号、行距、段落框和锚点，仍是文字，`model/textRuns.ts` `scaleText`），旋转、斜切、扭曲含文字的变换整个拒绝并说明；Warp 对组仍拒绝。单个文字图层的 Free Transform 也走同一规则。选项栏 X / Y / W / H / 角度框里（M386，同 Photoshop）：输入新值按 Enter 应用这个值，框保持焦点、文字全选，变换框不结束；再按 Enter（或值没改时按 Enter）提交变换；Esc 取消变换（输了没应用的值一起丢掉）。判定是纯函数 `ui/widgets/fieldKeys.ts` `fieldKeyAction`，`NumberField` 的 `onSubmit` / `onCancel` | `actions/transform.ts` `beginTransform` |
 | Edit ▸ Transform ▸ Scale / Rotate / Skew / Distort / Perspective | 进入对应模式的自由变换 | Scale、Rotate 就是普通变换框；Skew / Distort / Perspective 把框变成（或保持）任意四边形（`updateQuad`）。提交时，映射是仿射的（平行四边形或没有四边形）发 6 个数，否则发 3×3 矩阵（protocol §5.5），步骤名按模式取 Skew / Distort / Perspective / Free Transform | `transformMode`、`transformHomography`、`transformAffine`、`commitTransform` |
 | Image ▸ Image Rotation ▸ Arbitrary… | 任意角度旋转画布（°CW / °CCW），画布扩大到能容下旋转后的图像，背景图层露出的角用背景色 | 同 PS；一步 “Rotate Canvas”；文字、形状图层变成像素图层；protocol §5.19 | `RotateArbitraryDialog`；`rotateArbitrary` |
@@ -50,7 +50,7 @@
 
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
-| Image ▸ Duplicate… | 复制文档 | Worker 复制整个文档（`document.duplicate`，protocol §4），页面为它开新会话、新标签，名字是 “<原名> copy” | `actions/documents.ts` `duplicateDocument`；`DocumentSession.duplicate` |
+| Image ▸ Duplicate… | 复制文档 | Worker 复制整个文档（`document.duplicate`，protocol §4），页面为它开新会话、新标签，名字是 “<原名> copy” | `actions/document/documents.ts` `duplicateDocument`；`DocumentSession.duplicate` |
 | Image ▸ Apply Image… | 把源（文档 / 图层 / 通道，可反相）按混合模式与不透明度混合到当前图层；保留透明区域、蒙版 | 源是“合并”或本文档的一个图层，通道 RGB / 红 / 绿 / 蓝，反相、混合模式（图层混合模式列表）、不透明度；没有别的文档、蒙版与“保留透明区域”；Worker 预览 | `ui/dialogs/applyImage.tsx`（`image.apply`） |
 | Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | Worker 的 `canvas.trim` 合成并找出与透明（或角点颜色）不同的范围，只裁勾选的边，一个事务；没有可裁的给出提示、不留历史步骤 | `TrimDialog`（`ui/dialogs/image.tsx`）；`actions/image.ts` `trimImage` |
 | Image ▸ Reveal All | 把画布扩大到能装下所有图层（含画布外的隐藏像素） | 同（Worker `canvas.reveal_all`），背景图层新增部分填背景色；一个历史步骤 “Reveal All” | `actions/image.ts` `revealAll` |
@@ -183,8 +183,8 @@
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
 | 带预览的对话框开着时缩放、平移 | 色阶、曲线、高斯模糊等对话框开着时 ⌘+ / ⌘− / ⌘0 / ⌘1、按住空格拖动、滚轮仍作用于画布，工具不起作用 | 同：View 菜单的四条缩放命令（按用户改过的快捷键）在窗口捕获阶段处理，焦点在对话框数字框里也行；画布上中键或空格拖动平移，⌘ 空格单击放大、⌥ 空格单击缩小，滚轮按偏好缩放或平移；普通单击什么也不做。对话框以外的面板、菜单仍点不到。没做：单击画布移动滤镜小预览框（我们没有小预览框） | `ui/hooks/dialogNav.ts`；`ui/dialogs/frame.tsx`；`ui/app/app.tsx` |
-| View ▸ Proof Setup ▸ Working CMYK / Custom…，View ▸ Proof Colors（⌘Y） | 软校样：按 Proof Setup 的设备配置文件、渲染意图、黑场补偿、模拟纸色 / 黑墨显示；标题栏 “(RGB/8/CMYK)” | 同（里程碑 378）。Working CMYK = 系统 ICC 目录里第一个名字含 SWOP 或 “Generic CMYK” 的 CMYK 输出配置文件（macOS 是 ColorSync 的 Generic CMYK Profile；都没有时用内置的合成近似配置，标明 “built-in approximation”）。Custom… 是 Customize Proof Condition：Device to Simulate（系统目录里所有 CMYK 输出配置文件 + 内置近似）、四种意图、BPC、Simulate Paper Color（隐含 Black Ink）/ Black Ink；改动即时预览，Cancel 恢复。没做：Preserve Numbers、自定义校样的存储 / 载入、Working CMYK 在 Color Settings 里选择；旧的 sRGB / Mac / 色盲校样仍在同一子菜单 | `ui/dialogs/proofSetup.tsx`；`actions/proof.ts`；`ui/app/menus/view.ts` |
-| View ▸ Gamut Warning（⇧⌘Y） | 超出校样色域的颜色画成灰色（默认 50 % 灰，Preferences 里可改） | 同，灰 = (128, 128, 128)，可与 Proof Colors 同时开或单独开（单独开时其余像素照常显示）；颜色固定（没做 Preferences 里的颜色 / 不透明度）。色域来自 lcms2 的色域检查，按 33³ 格点插值后以 0.5 为界，所以边界与逐像素检查有 1–2 级的出入 | `actions/proof.ts` `toggleGamutWarning` |
+| View ▸ Proof Setup ▸ Working CMYK / Custom…，View ▸ Proof Colors（⌘Y） | 软校样：按 Proof Setup 的设备配置文件、渲染意图、黑场补偿、模拟纸色 / 黑墨显示；标题栏 “(RGB/8/CMYK)” | 同（里程碑 378）。Working CMYK = 系统 ICC 目录里第一个名字含 SWOP 或 “Generic CMYK” 的 CMYK 输出配置文件（macOS 是 ColorSync 的 Generic CMYK Profile；都没有时用内置的合成近似配置，标明 “built-in approximation”）。Custom… 是 Customize Proof Condition：Device to Simulate（系统目录里所有 CMYK 输出配置文件 + 内置近似）、四种意图、BPC、Simulate Paper Color（隐含 Black Ink）/ Black Ink；改动即时预览，Cancel 恢复。没做：Preserve Numbers、自定义校样的存储 / 载入、Working CMYK 在 Color Settings 里选择；旧的 sRGB / Mac / 色盲校样仍在同一子菜单 | `ui/dialogs/proofSetup.tsx`；`actions/document/proof.ts`；`ui/app/menus/view.ts` |
+| View ▸ Gamut Warning（⇧⌘Y） | 超出校样色域的颜色画成灰色（默认 50 % 灰，Preferences 里可改） | 同，灰 = (128, 128, 128)，可与 Proof Colors 同时开或单独开（单独开时其余像素照常显示）；颜色固定（没做 Preferences 里的颜色 / 不透明度）。色域来自 lcms2 的色域检查，按 33³ 格点插值后以 0.5 为界，所以边界与逐像素检查有 1–2 级的出入 | `actions/document/proof.ts` `toggleGamutWarning` |
 | View ▸ New Guide… | 方向、位置 | 位置以 px 为单位 | `NewGuideDialog` |
 | 从标尺拖出参考线 | 上标尺 = 水平，左标尺 = 竖直；⇧ 落到标尺刻度上；⌥ 换方向；指针旁显示位置 | 同；和移动工具拖参考线是同一个手势（`trackGuide`）。⇧ 吸附到当前缩放下标尺的细刻度（`snapToTick`，至少整像素），⌥ 按下期间换成另一方向。松开在任一标尺上、视图外或文档范围外时不建 | `ui/overlays/rulers.tsx`；`ui/viewport/gestures/guide.ts` `trackGuide` |
 | 移动工具拖参考线 | 未锁定、显示时可拖；拖回任一标尺或拖出画布删除；⇧ 吸附刻度，⌥ 换方向 | 同；命中范围 4 个屏幕像素（`actions/guides.ts` `guideAt`），参考线优先于选区和图层的移动。新位置、换方向、删除都是一步（`placeGuide`：New / Move / Delete Guide） | `ui/viewport/gestures/move.ts` `dragGuide`；`trackGuide` |
@@ -211,7 +211,7 @@
 | 6 | 抓手 / 缩放 / 旋转视图 | Fit on Screen、Fill Screen、100%、200%，Zoom In / Zoom Out 以右键点为中心 | `viewRows` |
 | 6 | 画笔类（画笔、铅笔、橡皮擦、图章、修复、减淡 / 加深 / 海绵、模糊 / 锐化 / 涂抹、混合器画笔等） | 在指针处打开画笔预设选择器（与选项栏同一组件 `BrushPickerPopover`） | `ui/options/brushPicker.tsx` |
 | 6 | 其他工具：有选区 / 没有选区 | 选区菜单（Deselect、Select Inverse、Feather…、Layer via Copy……），或常用命令（选择类工具多 Select All、Reselect） | `selectionRows`、`defaultRows` |
-| — | 文档标签右键 | Close、Close Others、Close All（有改动的文档照常询问保存，取消则停下） | `docTabMenuFor`；`ui/viewport/docTabs.tsx`；`actions/documents.ts` `closeOthers` |
+| — | 文档标签右键 | Close、Close Others、Close All（有改动的文档照常询问保存，取消则停下） | `docTabMenuFor`；`ui/viewport/docTabs.tsx`；`actions/document/documents.ts` `closeOthers` |
 
 ## 7. 窗口（Window）与面板
 
