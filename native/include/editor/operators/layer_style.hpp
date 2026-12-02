@@ -3,7 +3,7 @@
 #include "editor/base/geometry.hpp"
 #include "editor/base/tile_store.hpp"
 #include "editor/model/layer_style.hpp"
-#include "editor/operators/blend.hpp"
+#include "editor/operators/composite/blend.hpp"
 #include "editor/operators/gradient.hpp"
 #include "editor/operators/kernels/hash.hpp"
 

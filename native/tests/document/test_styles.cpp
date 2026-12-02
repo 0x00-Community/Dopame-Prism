@@ -1,9 +1,9 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/layer_style.hpp"
-#include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/operators/shape.hpp"
 #include "editor/scheduler/thread_pool.hpp"

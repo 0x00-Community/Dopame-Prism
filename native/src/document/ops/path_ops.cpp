@@ -3,7 +3,7 @@
 #include "editor/document/args.hpp"
 #include "editor/document/path.hpp"
 #include "editor/document/vector_mask.hpp"
-#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 
 #include <algorithm>

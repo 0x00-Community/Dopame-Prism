@@ -3,15 +3,15 @@
 #include "editor/base/hex.hpp"
 #include "editor/document/adjust_args.hpp"
 #include "editor/document/args.hpp"
-#include "editor/document/transaction.hpp"
 #include "editor/document/blend_if_args.hpp"
 #include "editor/document/fill_layer_args.hpp"
 #include "editor/document/gradient_args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/shape_args.hpp"
 #include "editor/document/style_args.hpp"
+#include "editor/document/transaction.hpp"
+#include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/layer_mask.hpp"
-#include "editor/operators/overflow.hpp"
 #include "editor/operators/selection.hpp"
 
 #include <algorithm>

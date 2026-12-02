@@ -5,8 +5,8 @@
 
 #include "editor/document/args.hpp"
 #include "editor/document/layer_tree.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/layer_mask.hpp"
-#include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/text/text_layout.hpp"
 

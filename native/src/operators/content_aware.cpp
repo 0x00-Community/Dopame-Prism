@@ -1,8 +1,8 @@
 #include "editor/operators/content_aware.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/kernels/hash.hpp"
-#include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

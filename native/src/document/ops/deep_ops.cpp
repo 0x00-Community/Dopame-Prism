@@ -3,7 +3,7 @@
 #include "editor/document/args.hpp"
 #include "editor/operators/adjust.hpp"
 #include "editor/operators/bitmap_mode.hpp"
-#include "editor/operators/composite.hpp"
+#include "editor/operators/composite/composite.hpp"
 #include "editor/operators/palette.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

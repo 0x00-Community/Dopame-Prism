@@ -1,4 +1,4 @@
-#include "editor/operators/blend.hpp"
+#include "editor/operators/composite/blend.hpp"
 
 namespace editor {
 

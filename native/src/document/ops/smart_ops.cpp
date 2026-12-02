@@ -2,10 +2,10 @@
 
 #include "editor/document/args.hpp"
 #include "editor/document/filter_args.hpp"
+#include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/filter.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/mask_transform.hpp"
-#include "editor/operators/overflow.hpp"
 #include "editor/operators/smart_object.hpp"
 
 #include <cmath>

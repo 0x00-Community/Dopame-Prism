@@ -1,4 +1,4 @@
-#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 
 #include "editor/operators/adjust.hpp"
 #include "editor/operators/kernels/thumbnail.hpp"

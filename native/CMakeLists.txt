@@ -77,14 +77,14 @@ target_link_libraries(editor_color PUBLIC editor_base PRIVATE editor_lcms2)
 add_library(editor_ops STATIC
   src/operators/adjust.cpp
   src/operators/adjust_auto.cpp
-  src/operators/blend.cpp
+  src/operators/composite/blend.cpp
   src/operators/brush.cpp
   src/operators/brush_heal.cpp
   src/operators/brush_replace.cpp
   src/operators/retouch.cpp
   src/operators/match_color.cpp
   src/operators/brush_smudge.cpp
-  src/operators/composite.cpp
+  src/operators/composite/composite.cpp
   src/operators/content_aware.cpp
   src/operators/effects.cpp
   src/operators/effects_update.cpp
@@ -110,7 +110,7 @@ add_library(editor_ops STATIC
   src/operators/stack_mode.cpp
   src/operators/palette.cpp
   src/operators/bitmap_mode.cpp
-  src/operators/render_tree.cpp
+  src/operators/composite/render_tree.cpp
   src/operators/find_photos.cpp
   src/operators/edge_map.cpp
   src/operators/exposure_fusion.cpp
@@ -124,10 +124,10 @@ add_library(editor_ops STATIC
   src/operators/mask_transform.cpp
   src/operators/max_flow.cpp
   src/operators/move_pixels.cpp
-  src/operators/overflow.cpp
+  src/operators/composite/overflow.cpp
   src/operators/quick_select.cpp
   src/operators/grabcut.cpp
-  src/operators/raster_ops.cpp
+  src/operators/composite/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/rotate.cpp
   src/operators/selection.cpp
@@ -143,7 +143,7 @@ target_link_libraries(editor_ops PUBLIC editor_base)
 # The vectorize(enable) hints in these files cover loops that call libm; whether those calls vectorize depends on the
 # target's vector maths library and the clang version (docs/native.md 6.80), so a missed hint is not an error.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  set_source_files_properties(src/operators/composite.cpp src/operators/gradient.cpp PROPERTIES COMPILE_OPTIONS
+  set_source_files_properties(src/operators/composite/composite.cpp src/operators/gradient.cpp PROPERTIES COMPILE_OPTIONS
                               -Wno-pass-failed)
 endif()
 
@@ -373,9 +373,9 @@ add_executable(editor_tests
   tests/document/test_color_service.cpp
   tests/base/test_tiles.cpp
   tests/operators/test_brush.cpp
-  tests/operators/test_blend.cpp
+  tests/operators/composite/test_blend.cpp
   tests/document/test_blend_if.cpp
-  tests/operators/test_ops.cpp
+  tests/operators/composite/test_ops.cpp
   tests/operators/test_fill.cpp
   tests/operators/test_resize.cpp
   tests/operators/test_transform.cpp
@@ -432,7 +432,7 @@ add_executable(editor_tests
   tests/operators/test_find_photos.cpp
   tests/support/test_worker_process.cpp
   tests/assets/test_hostile.cpp
-  tests/operators/test_depth_props.cpp
+  tests/operators/composite/test_depth_props.cpp
   tests/fuzz/fuzz_targets.cpp
   tests/service/test_faults.cpp
 )

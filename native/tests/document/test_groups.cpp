@@ -1,7 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/operators/blend.hpp"
+#include "editor/operators/composite/blend.hpp"
 
 #include <cmath>
 #include <string>

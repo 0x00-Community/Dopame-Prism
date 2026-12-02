@@ -1,8 +1,8 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/operators/blend.hpp"
-#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/composite/blend.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/resize.hpp"
 #include "editor/operators/transform.hpp"
 #include "editor/scheduler/thread_pool.hpp"

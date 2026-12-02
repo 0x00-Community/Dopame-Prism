@@ -84,9 +84,9 @@ graph TD
 | `include/editor/operators/kernels/edt.hpp` | ops | 一维平方距离变换（Felzenszwalb）`edt_1d<Capped>(f, d, n, v, z, inf)`：输入 / 输出可以是 `float` 或 `double`；`Capped` 时结果夹到 1e20（图层样式的距离场），否则不夹（快速选择）；`inf` 是包络的哨兵值，两处原来分别用 1e300 与 1e30，照旧传入 |
 | `include/editor/operators/kernels/resample.hpp` | ops | 重采样的公共件：`AxisTaps<W>` 与 `resample_taps<W>`（一条轴上按 `resample_kernel` 取的抽头，权重类型 `float` 给自由变换、`double` 给蒙版变换，和都用 `double` 累加）；`premul_texel`（8 位像素 → 预乘浮点，空瓦片为 0）与 `bilinear_premul(texel, fx, fy, acc)`（四个预乘取样的 `float` 双线性，越界规则由调用方的 `texel` 决定；镜头校正、扭曲、置换在用）。液化（`double` 权重、跳过越界取样）与艺术效果滤镜的单通道双线性运算顺序不同，没有合并 |
 | `include/editor/operators/kernels/thumbnail.hpp` | ops | `block_thumbnail<Sums>`：按块平均缩小的骨架（尺寸、列映射、按输出行并行），图层缩略图（RGBA，按 alpha 加权）与蒙版缩略图（8 位）各给一个累加函数与一个输出函数 |
-| `include/editor/operators/blend.hpp`、`src/operators/blend.cpp` | ops | 27 种混合模式（含不可分离的 HSL 与深色 / 浅色）、特殊八种的 Fill、溶解噪声 `dissolve_noise`、§6 合成公式、`dispatch_blend`（运行时模式 → 模板实例）、`v/255` 查表、8 位量化、`clamp01` |
-| `include/editor/operators/composite.hpp`、`src/operators/composite.cpp` | ops | 区域合成（`composite_region`、单瓦片 `composite_tile`）、组的背景栈、调整图层、剪贴（source-atop）、`merge_onto`（向下合并） |
-| `include/editor/operators/raster_ops.hpp`、`src/operators/raster_ops.cpp`、`raster_internal.hpp` | ops | 读写像素、填充（直写 / source-over）、清除、平移、图案平铺 `tile_pattern`、按级别读取 `read_level_rgba`、缩略图；`over_pixel` |
+| `include/editor/operators/composite/blend.hpp`、`src/operators/composite/blend.cpp` | ops | 27 种混合模式（含不可分离的 HSL 与深色 / 浅色）、特殊八种的 Fill、溶解噪声 `dissolve_noise`、§6 合成公式、`dispatch_blend`（运行时模式 → 模板实例）、`v/255` 查表、8 位量化、`clamp01` |
+| `include/editor/operators/composite/composite.hpp`、`src/operators/composite/composite.cpp` | ops | 区域合成（`composite_region`、单瓦片 `composite_tile`）、组的背景栈、调整图层、剪贴（source-atop）、`merge_onto`（向下合并） |
+| `include/editor/operators/composite/raster_ops.hpp`、`src/operators/composite/raster_ops.cpp`、`raster_internal.hpp` | ops | 读写像素、填充（直写 / source-over）、清除、平移、图案平铺 `tile_pattern`、按级别读取 `read_level_rgba`、缩略图；`over_pixel` |
 | `include/editor/operators/brush.hpp`、`src/operators/brush.cpp`、`brush_heal.cpp`、`brush_smudge.cpp`、`brush_internal.hpp` | ops | §5 笔刷流水线（按瓦片分箱、按瓦片并行；画笔 / 橡皮 / 仿制 / 历史记录 / 减淡加深海绵 / 模糊锐化）；修复画笔与污点修复（`brush_heal.cpp`）；涂抹（`brush_smudge.cpp`）；同一套覆盖率写到蒙版（`apply_stroke_mask`） |
 | `include/editor/operators/erase.hpp`、`src/operators/erase.cpp` | ops | 背景橡皮擦、魔术橡皮擦的像素算法（参数结构 `BackgroundEraseParams` / `MagicEraseParams`） |
 | `include/editor/operators/flood.hpp`、`src/operators/flood.cpp` | ops | §5.1 油漆桶与魔棒的区域查找（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
@@ -100,7 +100,7 @@ graph TD
 | `src/operators/selection.cpp`、`selection_internal.hpp` | ops | 组合模式名、色彩范围、来自 alpha、反选、平移、`selection.read` 的读出 |
 | `include/editor/operators/selection_modify.hpp`、`src/operators/selection_modify.cpp` | ops | §5.6.1 选择 > 修改、编辑 > 描边的带 |
 | `include/editor/operators/layer_mask.hpp`、`src/operators/layer_mask.cpp`、`layer_mask_internal.hpp` | ops | §5.8 图层蒙版的四种来源、瓦片访问、读出 / 缩略图 / 按级别读取、`mask_from_bytes`、`mask.apply` |
-| `include/editor/operators/plane.hpp`、`overflow.hpp`、`src/operators/overflow.cpp` | ops | 画布外像素（`OffCanvas`）的平面通用几何：平移、重采样、旋转、变换、收集 / 散开、按蒙版遮罩；只用到算子层的类型，所以和其他算子放在一起 |
+| `include/editor/operators/composite/plane.hpp`、`overflow.hpp`、`src/operators/composite/overflow.cpp` | ops | 画布外像素（`OffCanvas`）的平面通用几何：平移、重采样、旋转、变换、收集 / 散开、按蒙版遮罩；只用到算子层的类型，所以和其他算子放在一起 |
 | `include/editor/operators/mask_transform.hpp`、`src/operators/mask_transform.cpp` | ops | 蒙版跟随图层：平移 / 画布（`shift_mask`）、图像大小（`resample_mask`）、仿射与透视变换 |
 | `include/editor/operators/mask_lut.hpp`、`src/operators/mask_lut.cpp` | ops | 蒙版上的填充 / 调整：`(k, n)` 查表 `apply_mask_lut` |
 | `include/editor/operators/move_pixels.hpp`、`src/operators/move_pixels.cpp` | ops | §5.9 `pixels.move` |
@@ -2725,7 +2725,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 
 ### 12.6 8/16 位性质
 
-`tests/operators/test_depth_props.cpp`，61×37（小于一块瓦片）的随机像素，16 位输入取 lo = hi（即 v·257），比较可见像素（alpha 0 的颜色不比较：16 位路径会改写透明像素下的颜色，8 位路径不改，两者都看不见）。“取整到 8 位”是 (hi·256 + lo + 128) / 257。
+`tests/operators/composite/test_depth_props.cpp`，61×37（小于一块瓦片）的随机像素，16 位输入取 lo = hi（即 v·257），比较可见像素（alpha 0 的颜色不比较：16 位路径会改写透明像素下的颜色，8 位路径不改，两者都看不见）。“取整到 8 位”是 (hi·256 + lo + 128) / 257。
 
 | 性质 | 算子 | 容差 | 实测 |
 |---|---|---|---|

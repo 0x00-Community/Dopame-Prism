@@ -1,9 +1,9 @@
 #include "service_env.hpp"
 
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/content_aware.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/match_color.hpp"
-#include "editor/operators/raster_ops.hpp"
 #include "editor/operators/retouch.hpp"
 #include "editor/operators/selection.hpp"
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/operators/blend.hpp"
+#include "editor/operators/composite/blend.hpp"
 #include "editor/operators/resize.hpp"
 
 #include <algorithm>

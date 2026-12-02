@@ -1,9 +1,9 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter.hpp"
 #include "editor/operators/focus_area.hpp"
-#include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 

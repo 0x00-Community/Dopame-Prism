@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/model/overflow.hpp"
-#include "editor/operators/plane.hpp"
+#include "editor/operators/composite/plane.hpp"
 
 namespace editor {
 

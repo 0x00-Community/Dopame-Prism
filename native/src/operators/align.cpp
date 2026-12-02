@@ -1,7 +1,7 @@
 #include "editor/operators/align.hpp"
 
 #include "editor/base/color_math.hpp"
-#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

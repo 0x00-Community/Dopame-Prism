@@ -10,9 +10,9 @@
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_document.hpp"
 #include "editor/document/transaction.hpp"
-#include "editor/operators/composite.hpp"
+#include "editor/operators/composite/composite.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/perspective_warp.hpp"
-#include "editor/operators/raster_ops.hpp"
 
 #include <algorithm>
 #include <array>

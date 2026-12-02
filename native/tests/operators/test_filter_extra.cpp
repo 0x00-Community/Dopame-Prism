@@ -1,8 +1,8 @@
 #include "harness.hpp"
 
 #include "editor/document/filter_args.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter.hpp"
-#include "editor/operators/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <memory>

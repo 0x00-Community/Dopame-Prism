@@ -2,10 +2,10 @@
 
 #include "editor/base/tile_store.hpp"
 #include "editor/operators/adjust.hpp"
-#include "editor/operators/blend.hpp"
-#include "editor/operators/composite.hpp"
+#include "editor/operators/composite/blend.hpp"
+#include "editor/operators/composite/composite.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/gradient.hpp"
-#include "editor/operators/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/base/json_types.hpp"
-#include "editor/operators/blend_if.hpp"
+#include "editor/operators/composite/blend_if.hpp"
 
 #include <cstdint>
 

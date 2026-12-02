@@ -8,18 +8,18 @@
 #include "editor/document/style_args.hpp"
 #include "editor/operators/adjust.hpp"
 #include "editor/operators/brush.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/content_aware.hpp"
+#include "editor/operators/edge_map.hpp"
 #include "editor/operators/filter.hpp"
 #include "editor/operators/flood.hpp"
+#include "editor/operators/grabcut.hpp"
 #include "editor/operators/gradient.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/layer_style.hpp"
 #include "editor/operators/mask_transform.hpp"
 #include "editor/operators/move_pixels.hpp"
-#include "editor/operators/edge_map.hpp"
 #include "editor/operators/quick_select.hpp"
-#include "editor/operators/grabcut.hpp"
-#include "editor/operators/raster_ops.hpp"
 #include "editor/operators/resize.hpp"
 #include "editor/operators/retouch.hpp"
 #include "editor/operators/seam_carve.hpp"
@@ -29,8 +29,8 @@
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/service.hpp"
 
-#include "worker_process.hpp"
 #include "../src/assets/compression.hpp"
+#include "worker_process.hpp"
 
 #include <algorithm>
 #include <chrono>
