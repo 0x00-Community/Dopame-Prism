@@ -7,7 +7,7 @@ import { cancelIrisBlur, commitIrisBlur } from '../filters/irisBlur.ts'
 import { penFinish } from '../select/paths.ts'
 import { cancelPerspectiveWarp, commitPerspectiveWarp } from '../transform/perspectiveWarp.ts'
 import { cancelPuppetWarp, commitPuppetWarp } from '../transform/puppet.ts'
-import { cancelRemove, commitRemove } from '../paint/remove.ts'
+import { removeEdit } from '../paint/remove.ts'
 import { cancelDraft, finishPolygon } from '../select/selection.ts'
 import { cancelText, commitText } from '../paint/text.ts'
 import { cancelTiltShift, commitTiltShift } from '../filters/tiltShift.ts'
@@ -45,7 +45,7 @@ const MODAL_EDITS: { readonly [K in ModalId]: ModalEdit } = {
   puppet: { id: 'puppet', active: (s) => !!s.puppet, commit: commitPuppetWarp, cancel: cancelPuppetWarp },
   perspWarp: { id: 'perspWarp', active: (s) => !!s.perspWarp, commit: commitPerspectiveWarp, cancel: cancelPerspectiveWarp },
   caFill: caFillEdit,
-  remove: { id: 'remove', active: (s) => !!s.removeDraft && !s.removeDraft.live, commit: commitRemove, cancel: cancelRemove },
+  remove: removeEdit,
   iris: { id: 'iris', active: (s) => !!s.iris, commit: commitIrisBlur, cancel: cancelIrisBlur },
   tiltShift: { id: 'tiltShift', active: (s) => !!s.tiltShift, commit: commitTiltShift, cancel: cancelTiltShift },
   fieldBlur: { id: 'fieldBlur', active: (s) => !!s.fieldBlur, commit: commitFieldBlur, cancel: cancelFieldBlur },
