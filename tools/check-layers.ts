@@ -70,6 +70,76 @@ for (const e of all.flat()) {
 }
 
 const TEST_FILE = /\.test\.tsx?$/
+
+const BARREL_BYPASS = new Set<string>([
+  'ui/app/app.tsx -> actions/guides.ts',
+  'ui/app/app.tsx -> actions/macros.ts',
+  'ui/app/app.tsx -> actions/recovery.ts',
+  'ui/app/canvasMenu.tsx -> actions/guides.ts',
+  'ui/app/menus.ts -> actions/cleanup.ts',
+  'ui/app/menus.ts -> actions/copyCss.ts',
+  'ui/app/menus.ts -> actions/guides.ts',
+  'ui/app/menus.ts -> actions/imageAssets.ts',
+  'ui/app/menus.ts -> actions/lutExport.ts',
+  'ui/app/menus.ts -> actions/svgExport.ts',
+  'ui/app/menus.ts -> actions/text.ts',
+  'ui/dialogs/batch.tsx -> actions/batch.ts',
+  'ui/dialogs/bitmap.tsx -> actions/image.ts',
+  'ui/dialogs/conditionalMode.tsx -> actions/image.ts',
+  'ui/dialogs/contactSheet.tsx -> actions/contactSheet.ts',
+  'ui/dialogs/documents.tsx -> actions/recovery.ts',
+  'ui/dialogs/edit.tsx -> actions/guides.ts',
+  'ui/dialogs/exportAs.tsx -> actions/svgExport.ts',
+  'ui/dialogs/loadStack.tsx -> actions/loadStack.ts',
+  'ui/dialogs/mergeHdr.tsx -> actions/mergeHdr.ts',
+  'ui/dialogs/photomerge.tsx -> actions/photomerge.ts',
+  'ui/dialogs/search.tsx -> actions/text.ts',
+  'ui/dialogs/strokePath.tsx -> actions/paths.ts',
+  'ui/dialogs/variables.tsx -> actions/dataSets.ts',
+  'ui/overlays/guide.tsx -> actions/guides.ts',
+  'ui/overlays/rulers.tsx -> actions/guides.ts',
+  'ui/panels/actions.tsx -> actions/macros.ts',
+  'ui/panels/layerMenus.tsx -> actions/text.ts',
+  'ui/panels/textStyles.tsx -> actions/textStyles.ts',
+  'ui/panels/toolPresets.tsx -> actions/toolPresets.ts',
+  'ui/viewport/gestures/guide.ts -> actions/guides.ts',
+  'ui/viewport/gestures/index.ts -> actions/guides.ts',
+  'ui/viewport/gestures/move.ts -> actions/guides.ts',
+  'ui/viewport/gestures/select.ts -> actions/guides.ts',
+  'ui/viewport/gestures/shapes.ts -> actions/guides.ts',
+  'ui/viewport/viewport.tsx -> actions/guides.ts',
+])
+
+const UI_VALUE_IMPORTS = new Set<string>([
+  'ui/app/app.tsx -> render/cpu/display.ts',
+  'ui/app/app.tsx -> render/gpu/device.ts',
+  'ui/app/app.tsx -> session/protocol.ts',
+  'ui/app/app.tsx -> session/session.ts',
+  'ui/app/gpuDevice.ts -> render/gpu/budget.ts',
+  'ui/app/gpuDevice.ts -> render/gpu/device.ts',
+  'ui/app/gpuDevice.ts -> render/gpu/engine.ts',
+  'ui/dialogs/preferences.tsx -> session/session.ts',
+  'ui/viewport/gestures/select.ts -> session/magnetic.ts',
+])
+
+const stale: string[] = []
+const seen = new Set<string>()
+for (const e of all.flat()) {
+  if (!e.from.startsWith('ui/')) continue
+  const edge = `${e.from} -> ${e.to}`
+  if (e.to.startsWith('actions/') && e.to !== 'actions/index.ts' && e.to !== 'actions/internal.ts') {
+    if (BARREL_BYPASS.has(edge)) seen.add(`barrel ${edge}`)
+    else bad.push(`${edge} (forbidden: the UI imports commands only through actions/index.ts; BARREL_BYPASS only shrinks)`)
+  }
+  if (!e.typeOnly && (e.to.startsWith('render/') || e.to.startsWith('session/'))) {
+    if (UI_VALUE_IMPORTS.has(edge)) seen.add(`value ${edge}`)
+    else bad.push(`${edge} (forbidden: the UI imports only types from render/ and session/; UI_VALUE_IMPORTS only shrinks)`)
+  }
+}
+for (const edge of BARREL_BYPASS) if (!seen.has(`barrel ${edge}`)) stale.push(`BARREL_BYPASS: ${edge}`)
+for (const edge of UI_VALUE_IMPORTS) if (!seen.has(`value ${edge}`)) stale.push(`UI_VALUE_IMPORTS: ${edge}`)
+for (const entry of stale) bad.push(`${entry} (stale exception: the import is gone, remove the entry)`)
+
 for (const e of all.flat()) {
   if (TEST_FILE.test(e.to) && !TEST_FILE.test(e.from)) bad.push(`${e.from} -> ${e.to} (forbidden: only tests may import a *.test.ts file)`)
 }
@@ -121,4 +191,7 @@ if (bad.length > 0 || loops.length > 0) {
   console.error(`order, lowest first: ${order}`)
   process.exit(1)
 }
-console.log(`layer check: ok, ${files.length} files (${tests} tests, held to the same rules), no cycles (${order})`)
+console.log(
+  `layer check: ok, ${files.length} files (${tests} tests, held to the same rules), no cycles (${order}); ` +
+    `exceptions left: ${BARREL_BYPASS.size} UI imports past actions/index.ts, ${UI_VALUE_IMPORTS.size} UI value imports from render/ or session/`,
+)
