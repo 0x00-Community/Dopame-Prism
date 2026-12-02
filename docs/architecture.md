@@ -96,6 +96,8 @@ flowchart TB
 
 最关键的一条边是会话和显示之间的那条：`session/` 和 `render/` 是兄弟，互相不导入。会话只认识 `model/display.ts` 里的 `DisplayBackend` 接口，GPU 显示 `DocGpu` 和 CPU 显示 `CpuDisplay` 都实现这个接口。具体用哪一个在启动时决定：有 WebGPU 时，`ui/app/gpuDevice.ts` 通过 `setDisplayFactory` 注册新建 `DocGpu` 的工厂；没有时，`ui/app/app.tsx` 注册 `CpuDisplay` 的工厂。会话新建显示后端时只调用这个工厂，所以整个页面里只有 `ui/app/` 知道显示的实现。
 
+视口用同样的方式注入。命令需要知道视口的宽、高和设备像素比，改了显示内容以后还要请求重画，但命令在第 5 层，不能导入第 6 层的画布组件。因此 `platform/viewport.ts` 定义了 `ViewportPort` 接口，`ui/viewport/renderLoop.ts` 在挂载时用 `setViewport` 放进自己的端口，命令只通过这个接口读尺寸、请求重画。`actions/` 的单元测试也借这一点换上假的端口（[page.md](page.md) §25.2）。
+
 界面和命令之间也有两条额外的规则。`ui/` 只能从 `actions/index.ts` 导入命令，不能导入具体的命令模块。`ui/` 对 `render/` 和 `session/` 只能导入类型，例外记在 `tools/check-layers.ts` 的 `UI_VALUE_IMPORTS` 里，这张表只许缩小。
 
 | 层 | 目录 | 负责 | 文件数 |
@@ -143,7 +145,7 @@ flowchart TB
   UI --> st["state/"]
 ```
 
-`ui/app/` 是外壳：`ui/app/app.tsx` 负责启动和组装，`ui/app/menus.ts` 与 `ui/app/menus/` 是菜单树，菜单树同时是命令表，快捷键分派和右键菜单都从这里查命令（[page.md](page.md) §23.3）。`ui/viewport/` 持有画布元素，按当前工具把指针事件分派给 `ui/viewport/gestures/` 里的手势，手势在拖动时直接调用会话的显示后端画预览，松开时调用命令提交。`ui/overlays/` 是画在画布上方的 2D 叠加层，例如选区草稿、变换框和网格。对话框都在 `ui/dialogs/registry.tsx` 里登记，它把对话框 ID 映射到组件。
+`ui/app/` 是外壳：`ui/app/app.tsx` 负责启动和组装，`ui/app/menus.ts` 与 `ui/app/menus/` 是菜单树，菜单树同时是命令表，快捷键分派和右键菜单都从这里查命令（[page.md](page.md) §23.3）。`ui/viewport/` 持有画布元素，按当前工具把指针事件分派给 `ui/viewport/gestures/` 里的手势，手势在拖动时直接调用会话的显示后端画预览，松开时调用命令提交。`ui/overlays/` 是画在画布上方的 2D 叠加层，例如选区草稿、变换框和网格。选项栏 `ui/options/optionsBar.tsx` 只订阅当前工具，再从 `ui/options/tools/index.tsx` 的表里取出这个工具的选项组件，每组相近的工具在 `ui/options/tools/` 里占一个文件（[page.md](page.md) §25.1）。对话框都在 `ui/dialogs/registry.tsx` 里登记，它把对话框 ID 映射到组件。
 
 ### 2.2 命令（`actions/`）
 
@@ -542,7 +544,7 @@ Worker 退出时，Backend 让所有在途请求以 “worker exited” 失败�
 
 功能上与 Photoshop 的差距按命令记在 [commands.md](commands.md) 每一行的第三列里，这里只列结构上的问题。
 
-页面还有十一个文件超过 600 行，它们记在 `tools/check-rules.ts` 的 `LONG_FILES` 里，上限只许降低。最大的是 GPU 显示的 `render/gpu/engine.ts`（1 053 行）、CPU 显示的 `render/cpu/display.ts`（1 008 行）、`ui/widgets/adjustControls.tsx`（994 行）和选项栏 `ui/options/optionsBar.tsx`（983 行）。`session/session.ts` 拆出五个部件以后仍有 778 行，提交队列和显示程序还在主类里。
+页面还有十个文件超过 600 行，它们记在 `tools/check-rules.ts` 的 `LONG_FILES` 里，上限只许降低。最大的是 GPU 显示的 `render/gpu/engine.ts`（1 053 行）、CPU 显示的 `render/cpu/display.ts`（1 008 行）、调整控件 `ui/widgets/adjustControls.tsx`（994 行）和通用控件 `ui/widgets/widgets.tsx`（933 行）。`session/session.ts` 拆出五个部件以后仍有 778 行，提交队列和显示程序还在主类里。
 
 op 表在页面和 Worker 各有一份。`check-ops` 只对照 op 名，参数的形状要靠 `model/ops.ts` 里的类型和 [protocol.md](protocol.md) §4 人工保持一致。
 
