@@ -4,8 +4,7 @@ import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture } from './navigate.ts'
 import { isBrushTool } from './paint.ts'
-import { adjustPick, colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
-import { countGesture, noteGesture } from './annotations.ts'
+import { adjustPick, sampleColorRange } from './sample.ts'
 import { perspectiveWarpGesture } from './perspectiveWarp.ts'
 import { sampleBrushGesture } from './contentAwareFill.ts'
 import { selectMaskStroke } from './selectMask.ts'
@@ -41,10 +40,5 @@ export function begin(input: GestureInput): Gesture | null {
   if (modal) return MODAL_GESTURES[modal.id]!(ctx)
   const described = TOOL_DESCRIPTORS[active]
   if (described) return described.gesture(ctx)
-  if (active === 'colorSampler') return colorSampler(ctx)
-  if (active === 'ruler') return ruler(ctx)
-  if (active === 'note') return noteGesture(ctx)
-  if (active === 'count') return countGesture(ctx)
-  if (active === 'eyedropper') return eyedropper(ctx)
   return null
 }
