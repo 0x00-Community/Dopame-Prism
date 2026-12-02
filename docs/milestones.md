@@ -2,7 +2,22 @@
 
 > 这是开发过程的流水账：每个里程碑当时验证了什么、量到的数字、当时还没做什么。**它记录写作时的状态，不随代码更新**；文中“未完成 / 未进上游”等说法以写作时间为准。当前结构见 [architecture.md](architecture.md)，给人看的整体架构见工作区 `docs/architecture/编辑器架构.md`，当前的已知不足见 architecture.md §4。2026-11-23 起的工作见 git 提交说明。各里程碑小节的先后顺序是当时追加的位置，不完全按编号或时间。
 
+> **改名（M390，2026-12-02）**：产品从 Dopame PS 改名为 Dopame Prism，应用 id 从 `dopame-ps` 改为 `dopame-prism`。M390 之前的里程碑和 `measurements/*.txt` 是当时的记录，其中的应用 id（`dopame-ps`、`dopame-ps-m389` 等）、命令行和路径照原样保留，不改写。
+
 ## 里程碑记录（M1 起，按写作时间累积）
+
+**里程碑 390：产品改名 Dopame Prism**（2026-12-02；[page.md](page.md) §21）。产品名里用 “PS” 有商标侵权的风险，用户决定改名为 Dopame Prism；缩写 “Dp” / “DP”（工具栏左上角的 Dp 标志）不变。指 Adobe Photoshop 的 “PS”（“同 PS”“PS 2025 实测”、Photoshop 记录编号 `PS28-…`、“PS 功能树”）和文件格式 PSD / PSB、`psd_*` 代码不改。
+
+- **标识**：`acde.config.jsonc` 的应用 id `dopame-ps` → `dopame-prism`、label → Dopame Prism；`package.json` / `bun.lock` 包名；后端没有 `ACDE_APP_DATA` 时的临时目录名；动作的存储键 `dopame-prism.actions.v1`（新键没有时读旧键）；e2e 脚本与 `tools/measure-idle-memory.sh` 的默认应用 id（`drive.sh`、`filter-golden.sh`、`a11y.ts`、`os-workloads.ts` 也可以用 `ACDEV_WEB` 指定）。
+- **界面**：页面标题、开始画面、Help ▸ About Dopame Prism、About / 保存更改 / 清除对话框的标题、存 PSB 时的说明（“… and Dopame Prism saves PSD only”）。运行时的窗口标题和文件选择器标题取自 label。
+- **文档**：README（中英）、AGENTS.md、NOTICE、架构图 SVG、SPEC（标题、正文、链接）；`SPEC/Dopame-PS-*` 四个派生文件改名为 `Dopame-Prism-Atlas.html`、`Dopame-Prism-Overview.pdf`、`architecture/Dopame-Prism-Architecture.drawio`、`indexes/Dopame-Prism-Relations.xlsx`，HTML 与 drawio 里的产品名一并改了；PDF 与 xlsx 是二进制，内容里仍是旧名，重新生成时改。README 的海报图、延时 GIF 和 `poster.psd.zip` 里画着 “DOPAME PS”，没有重做。
+- **旧数据迁移**（page.md §21）：应用 id 改了以后，运行时给的数据目录和 localStorage 都是新的、空的。`dopame-prism` 第一次启动时后端把 `~/.local/share/acde/apps/dopame-ps` 里的各项（日志、资源）逐项 `rename` 进新目录并留下 `MOVED.txt`（新目录已有数据或旧 id 的 Worker 还在运行时不动，日志写明原因）；页面通过 `GET /legacy-storage` 拿到旧的 localStorage 条目（后端从临时副本读旧的 `localstorage.sqlite3`），只补自己没有的键，补了就重载一次。README “Quick start” 写了自动迁移没做时的一行手动命令。
+- **验证**（Apple M4 16 GB，`build/acdev-o22`（`acdev-o22-latest`），Bun 1.4.5，worker 0.1.0；rsync 副本，应用 id 就是 `dopame-prism`，`XDG_DATA_HOME` 指向一个临时目录，里面放了合成的旧数据：`apps/dopame-ps/{journal,assets}` 和带两条记录的 `storage/app-dopame-ps/localstorage.sqlite3`，没有碰用户真实的数据目录）：
+  - 迁移：后端日志 `data of the old app id: moved journal, assets from …/apps/dopame-ps`，旧目录只剩 `MOVED.txt`；页面里 `dopame.prefs`（主题 Medium Gray）和 `dopame-ps.actions.v1` 已导入、主题生效，标记 `dopame-prism.legacy-storage` 已设。单元测试 `apps/editor-backend/legacy.test.ts`（4）、`platform/legacyStorage.test.ts`（2）。
+  - 截图（都看过）：`measurements/2026-12-02_rename-start-title.jpg`（开始画面 “Dopame Prism”；`acdev webs` / `inspect` 的窗口标题是 “Dopame Prism”，全屏窗口截图里没有标题栏）、`…-help-menu.jpg`（Help ▸ About Dopame Prism）、`…-about.jpg`（About 对话框）、`…-save-changes.jpg`（关闭有改动的文档时的保存提示，标题 Dopame Prism）。
+  - `e2e/runtime-smoke.ts`：10 步全过（`ok: 10 steps`）。`e2e/parity.ts`（默认预算）：PASS，14 个用例 × 默认 / 16 MiB 两种预算 × 打开 / 重访 = 56 次，maxDiff ≤ 1；前缀缓存 168 次检查（72 次命中）maxDiff 0。单元测试有一次在负载约 10 时 `legacy.test.ts` 读 sqlite 的用例超过 5 s 超时，重跑与之后各次都过（单跑约 30 ms）。详细输出 `measurements/2026-12-02_rename-e2e.txt`。
+  - `bun run check` 8 步全过。
+- **没做**：GitHub 仓库名、社交预览图、海报与 GIF、`SPEC/Dopame-Prism-Overview.pdf` 与 `Relations.xlsx` 的内容；工作区（编辑器仓库以外）的文档仍写 Dopame PS。
 
 **里程碑 389：图层面板右键 / ⌘ 单击的两个缺陷；图层样式 M375 留下的发光范围 / 抖动 / 渐变、斜面的方法与纹理**（2026-12-02；[protocol.md](protocol.md) §5.12，[native.md](native.md) §6.31）。都在 rsync 副本（app id `dopame-ps-m389`，`build/acdev-o22`）里复现或查看，截图在 `measurements/2026-12-02_m389-*`：
 
