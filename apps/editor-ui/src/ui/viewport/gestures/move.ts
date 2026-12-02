@@ -1,6 +1,6 @@
 import * as actions from '../../../actions/index.ts'
 import { carriedIds, contentBounds } from '../../../model/layerTree.ts'
-import { selectGuide, snapShift, type GuideRef } from '../../../actions/guides.ts'
+import { selectGuide, snapShift, type GuideRef } from '../../../actions/index.ts'
 import { trackGuide } from './guide.ts'
 import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import * as macros from '../../actions/macros.ts'
+import { macros } from '../../actions/index.ts'
 import { store, useApp } from '../../state/store.ts'
 import type { MacroSelection } from '../../model/types.ts'
 import { Dropdown, Field, fieldKeys, Icon } from '../widgets/widgets.tsx'

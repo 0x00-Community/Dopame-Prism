@@ -1,5 +1,5 @@
 import * as actions from '../../actions/index.ts'
-import type { StrokePathTool } from '../../actions/paths.ts'
+import type { StrokePathTool } from '../../actions/index.ts'
 import { Check, Dropdown, Field } from '../widgets/widgets.tsx'
 import { DialogFrame, close } from './frame.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'

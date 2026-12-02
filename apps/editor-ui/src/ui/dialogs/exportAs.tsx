@@ -1,5 +1,5 @@
 import * as actions from '../../actions/index.ts'
-import { exportSvg } from '../../actions/svgExport.ts'
+import { exportSvg } from '../../actions/index.ts'
 import { useDoc } from '../../state/store.ts'
 import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../widgets/widgets.tsx'
 import { useCompositeThumb } from './filters/render.tsx'

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { applyDataSet, exportDataSets, parseCsv, saveVariables, savedVariables } from '../../actions/dataSets.ts'
+import { applyDataSet, exportDataSets, parseCsv, saveVariables, savedVariables } from '../../actions/index.ts'
 import type { ExportFormat } from '../../model/types.ts'
 import { useDoc } from '../../state/store.ts'
 import { Check, Dropdown, Field } from '../widgets/widgets.tsx'

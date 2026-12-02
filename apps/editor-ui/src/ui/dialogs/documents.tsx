@@ -1,5 +1,5 @@
 import * as actions from '../../actions/index.ts'
-import { discardJournals, recoverJournals } from '../../actions/recovery.ts'
+import { discardJournals, recoverJournals } from '../../actions/index.ts'
 import { store, useApp } from '../../state/store.ts'
 import { BUILTIN_PROFILES } from '../../model/colorProfile.ts'
 import { Dropdown, Field, NumberField } from '../widgets/widgets.tsx'

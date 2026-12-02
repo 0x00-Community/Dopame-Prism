@@ -1,4 +1,4 @@
-import { contactSheet, sheetCells, type ContactSheetOptions } from '../../actions/contactSheet.ts'
+import { contactSheet, sheetCells, type ContactSheetOptions } from '../../actions/index.ts'
 import { Check, Field, NumberField } from '../widgets/widgets.tsx'
 import { DialogFrame, close, Radios } from './frame.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'

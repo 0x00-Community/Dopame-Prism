@@ -71,44 +71,7 @@ for (const e of all.flat()) {
 
 const TEST_FILE = /\.test\.tsx?$/
 
-const BARREL_BYPASS = new Set<string>([
-  'ui/app/app.tsx -> actions/guides.ts',
-  'ui/app/app.tsx -> actions/macros.ts',
-  'ui/app/app.tsx -> actions/recovery.ts',
-  'ui/app/canvasMenu.tsx -> actions/guides.ts',
-  'ui/app/menus.ts -> actions/cleanup.ts',
-  'ui/app/menus.ts -> actions/copyCss.ts',
-  'ui/app/menus.ts -> actions/guides.ts',
-  'ui/app/menus.ts -> actions/imageAssets.ts',
-  'ui/app/menus.ts -> actions/lutExport.ts',
-  'ui/app/menus.ts -> actions/svgExport.ts',
-  'ui/app/menus.ts -> actions/text.ts',
-  'ui/dialogs/batch.tsx -> actions/batch.ts',
-  'ui/dialogs/bitmap.tsx -> actions/image.ts',
-  'ui/dialogs/conditionalMode.tsx -> actions/image.ts',
-  'ui/dialogs/contactSheet.tsx -> actions/contactSheet.ts',
-  'ui/dialogs/documents.tsx -> actions/recovery.ts',
-  'ui/dialogs/edit.tsx -> actions/guides.ts',
-  'ui/dialogs/exportAs.tsx -> actions/svgExport.ts',
-  'ui/dialogs/loadStack.tsx -> actions/loadStack.ts',
-  'ui/dialogs/mergeHdr.tsx -> actions/mergeHdr.ts',
-  'ui/dialogs/photomerge.tsx -> actions/photomerge.ts',
-  'ui/dialogs/search.tsx -> actions/text.ts',
-  'ui/dialogs/strokePath.tsx -> actions/paths.ts',
-  'ui/dialogs/variables.tsx -> actions/dataSets.ts',
-  'ui/overlays/guide.tsx -> actions/guides.ts',
-  'ui/overlays/rulers.tsx -> actions/guides.ts',
-  'ui/panels/actions.tsx -> actions/macros.ts',
-  'ui/panels/layerMenus.tsx -> actions/text.ts',
-  'ui/panels/textStyles.tsx -> actions/textStyles.ts',
-  'ui/panels/toolPresets.tsx -> actions/toolPresets.ts',
-  'ui/viewport/gestures/guide.ts -> actions/guides.ts',
-  'ui/viewport/gestures/index.ts -> actions/guides.ts',
-  'ui/viewport/gestures/move.ts -> actions/guides.ts',
-  'ui/viewport/gestures/select.ts -> actions/guides.ts',
-  'ui/viewport/gestures/shapes.ts -> actions/guides.ts',
-  'ui/viewport/viewport.tsx -> actions/guides.ts',
-])
+const BARREL_BYPASS = new Set<string>([])
 
 const UI_VALUE_IMPORTS = new Set<string>([
   'ui/app/app.tsx -> render/cpu/display.ts',

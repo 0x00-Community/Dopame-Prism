@@ -562,3 +562,7 @@ M397 之前只有点文档标签会先结束模态编辑，而且只结束一个
 | 用户工作区的名字 | 存在 localStorage 里，Window ▸ Workspace 子菜单列出它们 |
 
 菜单栏和 Search 对话框用的 `menus()` 不缓存，它们每次打开菜单才调用一次。以后菜单里读到新的模块级状态时，要把它加进 `commandCache.ts` 的 `commandInputs`，否则菜单项会停在旧状态。
+
+### 23.4 界面只经 `actions/index.ts` 调命令
+
+`ui/` 里的文件只从 `actions/index.ts` 引入命令，`tools/check-layers.ts` 的例外表 `BARREL_BYPASS` 从 M397 起是空的。以前有 36 处直接引入具体模块（参考线、动作、恢复、导出、文字样式、工具预设等），现在这些函数和类型都由 `actions/index.ts` 转出；动作面板用的整组函数以命名空间 `macros` 转出。动作播放器 `actions/macros.ts` 反过来要调用几十个命令，它直接从各个模块引入这些命令而不经 `index.ts`，否则 `index.ts`、`batch.ts`、`macros.ts` 会互相引用成环。

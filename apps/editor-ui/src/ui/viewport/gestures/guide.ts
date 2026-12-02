@@ -1,4 +1,4 @@
-import { placeGuide, snapToTick, type GuideAxis, type GuideRef } from '../../../actions/guides.ts'
+import { placeGuide, snapToTick, type GuideAxis, type GuideRef } from '../../../actions/index.ts'
 import type { DocumentSession } from '../../../session/session.ts'
 import { store } from '../../../state/store.ts'
 import { clearHud, px, showHud } from '../../overlays/hud.tsx'

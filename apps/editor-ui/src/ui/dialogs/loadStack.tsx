@@ -1,4 +1,4 @@
-import { loadFilesIntoStack } from '../../actions/loadStack.ts'
+import { loadFilesIntoStack } from '../../actions/index.ts'
 import { Check } from '../widgets/widgets.tsx'
 import { DialogFrame, close } from './frame.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'

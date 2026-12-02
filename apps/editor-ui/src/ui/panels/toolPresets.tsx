@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { resetToolSettings, store, useApp } from '../../state/store.ts'
-import { allToolPresets, applyToolPreset, createToolPreset, deleteToolPreset, uniquePresetName, type ToolPreset } from '../../actions/toolPresets.ts'
+import { allToolPresets, applyToolPreset, createToolPreset, deleteToolPreset, uniquePresetName, type ToolPreset } from '../../actions/index.ts'
 import { close, DialogFrame } from '../dialogs/frame.tsx'
 import { PopupMenu } from '../widgets/popupMenu.tsx'
 import { Popover, type PopoverAnchor } from '../widgets/popover.tsx'

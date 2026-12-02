@@ -1,5 +1,5 @@
 import * as actions from '../../../actions/index.ts'
-import { snapValue } from '../../../actions/guides.ts'
+import { snapValue } from '../../../actions/index.ts'
 import { store } from '../../../state/store.ts'
 import { fitShape } from '../../../state/presets/customShapes.ts'
 import { toDoc, type Gesture } from '../input.ts'

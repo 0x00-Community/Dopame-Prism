@@ -1,5 +1,5 @@
 import * as actions from '../../../actions/index.ts'
-import { guideAt, selectGuide } from '../../../actions/guides.ts'
+import { guideAt, selectGuide } from '../../../actions/index.ts'
 import { isTypeMaskTool, isTypeTool, isVerticalTypeTool, store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'

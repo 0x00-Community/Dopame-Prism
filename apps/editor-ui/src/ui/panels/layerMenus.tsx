@@ -1,7 +1,7 @@
 import { LAYER_COLORS } from '../../model/types.ts'
 import * as actions from '../../actions/index.ts'
 import { store, useDoc } from '../../state/store.ts'
-import { CONVERTIBLE } from '../../actions/text.ts'
+import { CONVERTIBLE } from '../../actions/index.ts'
 import { PopupMenu, type MenuEntry } from '../widgets/popupMenu.tsx'
 
 

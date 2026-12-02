@@ -1,5 +1,5 @@
 import * as actions from '../../actions/index.ts'
-import type { BitmapOptions } from '../../actions/image.ts'
+import type { BitmapOptions } from '../../actions/index.ts'
 import { useDoc } from '../../state/store.ts'
 import { Dropdown, Field, NumberField } from '../widgets/widgets.tsx'
 import { DialogFrame, close } from './frame.tsx'

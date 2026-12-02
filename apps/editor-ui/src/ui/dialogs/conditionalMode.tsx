@@ -1,4 +1,4 @@
-import { conditionalModeChange, type ColorModeName } from '../../actions/image.ts'
+import { conditionalModeChange, type ColorModeName } from '../../actions/index.ts'
 import { useDoc } from '../../state/store.ts'
 import { Check, Dropdown, Field } from '../widgets/widgets.tsx'
 import { DialogFrame, close } from './frame.tsx'

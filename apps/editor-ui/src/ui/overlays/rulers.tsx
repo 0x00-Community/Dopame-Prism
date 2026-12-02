@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { viewport } from '../../actions/index.ts'
-import { rulerSteps } from '../../actions/guides.ts'
+import { viewport, rulerSteps } from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { rulerColors, type RulerColors } from '../../platform/prefs.ts'
 import { dragSession } from '../widgets/drag.ts'

@@ -1,4 +1,4 @@
-import { runBatch, type BatchOptions } from '../../actions/batch.ts'
+import { runBatch, type BatchOptions } from '../../actions/index.ts'
 import type { ExportFormat } from '../../model/types.ts'
 import { useApp } from '../../state/store.ts'
 import { Dropdown, Field, Slider } from '../widgets/widgets.tsx'

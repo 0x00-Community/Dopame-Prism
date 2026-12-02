@@ -1,4 +1,5 @@
-import { characterStyles, deleteTextStyle, applyTextStyle, newTextStyle, paragraphStyles, type CharacterStyle, type ParagraphStyle } from '../../actions/textStyles.ts'
+import { characterStyles, deleteTextStyle, applyTextStyle, newTextStyle, paragraphStyles, type CharacterStyle } from '../../actions/index.ts'
+import { type ParagraphStyle } from '../../actions/index.ts'
 import { store, useApp } from '../../state/store.ts'
 import { Icon, Panel } from '../widgets/widgets.tsx'
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { setTool } from '../../actions/text.ts'
+import { setTool } from '../../actions/index.ts'
 import { store } from '../../state/store.ts'
 import { menus, type MenuEntry } from '../app/menus.ts'
 import { TOOLS } from '../app/toolDefs.ts'

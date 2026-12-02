@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { mergeToHdr } from '../../actions/mergeHdr.ts'
+import { mergeToHdr } from '../../actions/index.ts'
 import { Check } from '../widgets/widgets.tsx'
 import { DialogFrame, close } from './frame.tsx'
 

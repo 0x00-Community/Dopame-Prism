@@ -1,6 +1,6 @@
 import { visibleDocRect } from '../../model/viewXf.ts'
 import { useRef } from 'react'
-import { guidesOf, selectedGuide } from '../../actions/guides.ts'
+import { guidesOf, selectedGuide } from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { extraShown } from '../../state/extras.ts'
 import { contentBounds } from '../../model/layerTree.ts'

@@ -1,5 +1,5 @@
 import * as actions from '../../../actions/index.ts'
-import { snapValue } from '../../../actions/guides.ts'
+import { snapValue } from '../../../actions/index.ts'
 import { store, type SelectionMode } from '../../../state/store.ts'
 import type { SelectionShape } from '../../../model/ops.ts'
 import { modeOf, samplesOf, toDoc, type Gesture } from '../input.ts'

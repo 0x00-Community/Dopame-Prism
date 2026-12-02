@@ -1,5 +1,5 @@
 import * as actions from '../../actions/index.ts'
-import { placeGuide, selectGuide } from '../../actions/guides.ts'
+import { placeGuide, selectGuide } from '../../actions/index.ts'
 import { PASTEBOARDS, pasteboardOf, type Preferences } from '../../platform/prefs.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store, useApp, useDoc, type AppState, type CanvasMenuTarget, type ToolId } from '../../state/store.ts'

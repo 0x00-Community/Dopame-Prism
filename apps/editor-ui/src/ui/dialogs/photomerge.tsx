@@ -1,4 +1,4 @@
-import { photomerge } from '../../actions/photomerge.ts'
+import { photomerge } from '../../actions/index.ts'
 import { Check } from '../widgets/widgets.tsx'
 import { DialogFrame, close, Radios } from './frame.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'
