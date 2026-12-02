@@ -3,6 +3,7 @@ import * as actions from '../../../actions/index.ts'
 import type { FilterPreview } from '../../../model/types.ts'
 import { Field, NumberField, Slider } from '../../widgets/widgets.tsx'
 import { close, DialogFrame } from '../frame.tsx'
+import { useDebouncedPreview } from '../../hooks/workerPreview.ts'
 
 export const RADIUS_MIN = 0.1
 export const RADIUS_MAX = 250
@@ -42,26 +43,17 @@ export function useFilterPreview(filter: FilterPreview, preview: boolean): () =>
 }
 
 export function useWorkerPreview(filter: FilterPreview, preview: boolean, active = true, delay = 200): () => void {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const done = useRef(false)
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void actions.previewWorkerFilter(preview && active ? filter : null), delay)
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [JSON.stringify(filter), preview, active])
-  useEffect(
-    () => () => {
-      if (done.current) return
+  const settle = useDebouncedPreview(
+    [JSON.stringify(filter), preview, active],
+    () => void actions.previewWorkerFilter(preview && active ? filter : null),
+    () => {
       void actions.previewWorkerFilter(null)
       actions.cancelFilterEdit()
     },
-    [],
+    delay,
   )
   return () => {
-    if (timer.current) clearTimeout(timer.current)
-    done.current = true
+    settle()
     if (active) void actions.finishWorkerFilter(filter)
     else void actions.previewWorkerFilter(null)
     close()

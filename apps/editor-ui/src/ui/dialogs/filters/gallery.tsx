@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useDebouncedPreview } from '../../hooks/workerPreview.ts'
 import * as actions from '../../../actions/index.ts'
 import { useSticky } from '../../hooks/sticky.ts'
 import { useApp } from '../../../state/store.ts'
@@ -625,24 +625,14 @@ function effectColors(effect: Effect, fg: Rgb3, bg: Rgb3, glow: Rgb3): Partial<F
 }
 
 function useGalleryPreview(filters: readonly FilterPreview[], preview: boolean): () => void {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const done = useRef(false)
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void actions.previewWorkerFilters(preview ? filters : null), 300)
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [JSON.stringify(filters), preview])
-  useEffect(
-    () => () => {
-      if (!done.current) void actions.previewWorkerFilters(null)
-    },
-    [],
+  const settle = useDebouncedPreview(
+    [JSON.stringify(filters), preview],
+    () => void actions.previewWorkerFilters(preview ? filters : null),
+    () => void actions.previewWorkerFilters(null),
+    300,
   )
   return () => {
-    if (timer.current) clearTimeout(timer.current)
-    done.current = true
+    settle()
     void actions.finishWorkerFilters(filters)
     close()
   }

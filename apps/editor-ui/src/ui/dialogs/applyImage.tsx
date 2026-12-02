@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react'
 import * as actions from '../../actions/index.ts'
 import { op, type ChannelSourceWire, type EditOp } from '../../model/ops.ts'
 import { useSticky } from '../hooks/sticky.ts'
+import { useWorkerOpPreview } from '../hooks/workerPreview.ts'
 import { useDoc } from '../../state/store.ts'
 import { BlendFields, blendArgs, ChannelSourceFields, DEFAULT_BLEND, normalizeSource, type BlendState } from './channelSource.tsx'
 import { DialogFrame, close } from './frame.tsx'
@@ -15,24 +15,9 @@ export function ApplyImageDialog() {
   const target = doc?.activeLayerId ?? ''
   const source = normalizeSource(doc, rawSource, 'rgb')
   const edit: EditOp = op('image.apply', target, { ...source, ...blendArgs(doc, blend) })
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const done = useRef(false)
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void actions.previewWorkerOp('Apply Image', preview ? edit : null), 250)
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [JSON.stringify(edit), preview])
-  useEffect(
-    () => () => {
-      if (!done.current) void actions.previewWorkerOp('Apply Image', null)
-    },
-    [],
-  )
+  const settle = useWorkerOpPreview('Apply Image', edit, preview)
   const ok = () => {
-    if (timer.current) clearTimeout(timer.current)
-    done.current = true
+    settle()
     void actions.finishWorkerOp('Apply Image', edit)
     close()
   }

@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react'
 import * as actions from '../../actions/index.ts'
 import { op, type EditOp } from '../../model/ops.ts'
 import { useSticky } from '../hooks/sticky.ts'
+import { useWorkerOpPreview } from '../hooks/workerPreview.ts'
 import { useDoc } from '../../state/store.ts'
 import { Check, Dropdown, Field, Slider } from '../widgets/widgets.tsx'
 import { DialogFrame, close } from './frame.tsx'
@@ -19,24 +19,9 @@ export function MatchColorDialog() {
   const [source, setSource] = s(sources[0]?.id ?? '')
   const sourceId = sources.some((n) => n.id === source) ? source : (sources[0]?.id ?? '')
   const edit: EditOp | null = sourceId ? op('adjust.match_color', target, { source_id: sourceId, luminance, intensity, fade, neutralize }) : null
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const done = useRef(false)
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void actions.previewWorkerOp('Match Color', preview ? edit : null), 250)
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [JSON.stringify(edit), preview])
-  useEffect(
-    () => () => {
-      if (!done.current) void actions.previewWorkerOp('Match Color', null)
-    },
-    [],
-  )
+  const settle = useWorkerOpPreview('Match Color', edit, preview)
   const ok = () => {
-    if (timer.current) clearTimeout(timer.current)
-    done.current = true
+    settle()
     if (edit) void actions.finishWorkerOp('Match Color', edit)
     else void actions.previewWorkerOp('Match Color', null)
     close()

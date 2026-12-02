@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import * as actions from '../../actions/index.ts'
 import { op, type ChannelSourceWire, type EditOp } from '../../model/ops.ts'
 import { useSticky } from '../hooks/sticky.ts'
+import { useWorkerOpPreview } from '../hooks/workerPreview.ts'
 import { store, useDoc } from '../../state/store.ts'
 import { Dropdown, Field } from '../widgets/widgets.tsx'
 import { BlendFields, blendArgs, ChannelSourceFields, DEFAULT_BLEND, normalizeSource, type BlendState } from './channelSource.tsx'
@@ -24,28 +25,13 @@ export function CalculationsDialog() {
   const edit: EditOp = op('image.calculations', '', { ...args, result })
   const before = useRef<{ ids: Set<string>; target: string | null } | null>(null)
   if (!before.current && doc) before.current = { ids: new Set(doc.channels.map((c) => c.id)), target: doc.channelTarget }
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const done = useRef(false)
   const showMade = () => {
     const made = store.doc?.channels.find((c) => !c.quick_mask && !before.current?.ids.has(c.id))
     store.doc?.setChannelTarget(made?.id ?? before.current?.target ?? null)
   }
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void actions.previewWorkerOp('Calculations', preview ? shown : null).then(showMade), 250)
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [JSON.stringify(shown), preview])
-  useEffect(
-    () => () => {
-      if (!done.current) void actions.previewWorkerOp('Calculations', null).then(showMade)
-    },
-    [],
-  )
+  const settle = useWorkerOpPreview('Calculations', shown, preview, showMade)
   const ok = () => {
-    if (timer.current) clearTimeout(timer.current)
-    done.current = true
+    settle()
     void actions.finishWorkerOp('Calculations', edit).then(showMade)
     close()
   }
