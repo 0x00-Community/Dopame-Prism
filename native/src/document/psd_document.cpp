@@ -712,27 +712,33 @@ void import_streamed_pixels(const PsdDocument &psd, const PsdLayer &l, Layer &la
 
 }
 
-Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_layer_id, std::uint64_t &generation_clock,
-                ThreadPool &pool, TextEngine &engine) {
-  Report report;
-  const int w = state.width;
-  const int h = state.height;
-  if (psd.version == 2) {
-    report.preserved("large document format (PSB)");
+namespace {
+
+struct PsdImporter {
+  PsdImporter(const PsdDocument &document, DocState &doc_state, std::uint64_t &layer_ids, std::uint64_t &clock,
+              ThreadPool &threads, TextEngine &text_engine)
+      : psd(document), state(doc_state), next_layer_id(layer_ids), generation_clock(clock), pool(threads),
+        engine(text_engine), w(doc_state.width), h(doc_state.height), streamed(document.pixels == PsdPixels::Streamed) {}
+
+  void report_format() {
+    if (psd.version == 2) {
+      report.preserved("large document format (PSB)");
+    }
+    if (psd.depth == 16) {
+      report.preserved("16 bits per channel");
+    }
+    if (psd.color_mode == 1) {
+      report.preserved("Grayscale mode");
+    }
+    if (psd.color_mode == 0) {
+      report.preserved("Bitmap mode");
+    }
+    if (psd.color_mode == 2) {
+      report.preserved("Indexed Color mode (" + std::to_string(psd.palette.size()) + " colors)");
+    }
   }
-  if (psd.depth == 16) {
-    report.preserved("16 bits per channel");
-  }
-  if (psd.color_mode == 1) {
-    report.preserved("Grayscale mode");
-  }
-  if (psd.color_mode == 0) {
-    report.preserved("Bitmap mode");
-  }
-  if (psd.color_mode == 2) {
-    report.preserved("Indexed Color mode (" + std::to_string(psd.palette.size()) + " colors)");
-  }
-  auto ranges_of = [&](const PsdLayer &l) {
+
+  BlendIf ranges_of(const PsdLayer &l) {
     BlendIf bi = blend_if_from_psd(l.blend_ranges.data(), l.blend_ranges.size());
     if (psd.color_mode == 3 || bi.is_default()) {
       return bi;
@@ -744,17 +750,18 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     }
     report.degraded("layer " + quoted(l.name) + ": Blend If ranges of this color mode are not applied");
     return BlendIf{};
-  };
-  auto new_layer = [&](const std::string &name) {
+  }
+
+  Layer new_layer(const std::string &name) {
     Layer layer;
     layer.id = "L" + std::to_string(++next_layer_id);
     layer.name = name;
     layer.generation = ++generation_clock;
     layer.raster = Raster(w, h);
     return layer;
-  };
-  std::set<const PsdMask *> decoded;
-  auto mask_bytes = [&](const PsdMask &m, std::vector<std::uint8_t> &bytes) -> const std::vector<std::uint8_t> & {
+  }
+
+  const std::vector<std::uint8_t> &mask_bytes(const PsdMask &m, std::vector<std::uint8_t> &bytes) {
     if (!m.deferred) {
       return m.bytes;
     }
@@ -764,8 +771,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       throw PsdDecodeError(StatusCode::InvalidArgument, error);
     }
     return bytes;
-  };
-  auto pixel_mask = [&](const PsdMask &m) {
+  }
+
+  LayerMask pixel_mask(const PsdMask &m) {
     LayerMask mask;
     mask.value = m.default_color;
     mask.enabled = !m.disabled;
@@ -774,9 +782,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     const std::vector<std::uint8_t> &bytes = mask_bytes(m, scratch);
     mask.grid = mask_from_bytes(w, h, mask.value, m.rect, bytes.data(), static_cast<std::size_t>(m.rect.w), pool);
     return mask;
-  };
-  int vector_masks = 0;
-  auto import_masks = [&](Layer &layer, const PsdLayer &l, const std::string &what) {
+  }
+
+  bool import_masks(Layer &layer, const PsdLayer &l, const std::string &what) {
     bool approximated = false;
     if (std::optional<VectorMask> vm = vector_mask_from_psd(l, w, h, approximated)) {
       vm->density = density_from_byte(l.mask_params.vector_density);
@@ -799,15 +807,16 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     layer.mask->density = density_from_byte(l.mask_params.user_density);
     layer.mask->feather = feather_from_psd(l.mask_params.user_feather);
     return true;
-  };
-  auto modelled_masks = [](const Layer &layer, std::set<std::string> keys) {
+  }
+
+  static std::set<std::string> modelled_masks(const Layer &layer, std::set<std::string> keys) {
     if (layer.vmask) {
       keys.insert({"vmsk", "vsms"});
     }
     return keys;
-  };
-  const bool streamed = psd.pixels == PsdPixels::Streamed;
-  if (psd.layers.empty()) {
+  }
+
+  Json import_flat() {
     Layer layer = new_layer("Background");
     if (streamed) {
       if (psd.composite.present && psd.composite.low) {
@@ -838,118 +847,81 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     import_extras(psd, state, report, pool);
     return report.json();
   }
-  std::vector<PsdLinkedFile> linked;
-  for (const PsdBlock &g : psd.globals) {
-    if (psd_linked_key(g.key) || g.key == "lnkE") {
-      const std::vector<PsdLinkedFile> files = psd_linked_files(g.data);
-      linked.insert(linked.end(), files.begin(), files.end());
+
+  void collect_linked() {
+    for (const PsdBlock &g : psd.globals) {
+      if (psd_linked_key(g.key) || g.key == "lnkE") {
+        const std::vector<PsdLinkedFile> files = psd_linked_files(g.data);
+        linked.insert(linked.end(), files.begin(), files.end());
+      }
     }
   }
-  int smart_objects = 0;
-  int type_layers = 0;
-  PsdSmartCache smart_cache;
-  std::vector<std::string> open;
-  int pixel_layers = 0;
-  int adjustments = 0;
-  int fills = 0;
-  int styled = 0;
-  int masks = 0;
-  int groups = 0;
-  int artboards = 0;
-  int kept_blocks = 0;
-  for (std::size_t k = 0; k < psd.layers.size(); ++k) {
-    const PsdLayer &l = psd.layers[k];
-    if (l.section == PsdSection::GroupEnd) {
-      open.push_back("L" + std::to_string(++next_layer_id));
-      continue;
+
+  void import_group(const PsdLayer &l) {
+    Layer group;
+    group.id = open.empty() ? "L" + std::to_string(++next_layer_id) : open.back();
+    if (!open.empty()) {
+      open.pop_back();
     }
-    if (l.section == PsdSection::GroupOpen || l.section == PsdSection::GroupClosed) {
-      Layer group;
-      group.id = open.empty() ? "L" + std::to_string(++next_layer_id) : open.back();
-      if (!open.empty()) {
-        open.pop_back();
-      }
-      group.group = true;
-      group.name = l.name;
-      group.color_label = label_from_psd(l);
-      group.visible = l.visible;
-      group.opacity = l.opacity / 255.0;
-      group.blend_if = ranges_of(l);
-      group.locks = locks_from_protect(l.protect);
-      group.generation = ++generation_clock;
-      group.raster = Raster(w, h);
-      group.parent = open.empty() ? "" : open.back();
-      if (import_masks(group, l, "group " + quoted(l.name))) {
-        ++masks;
-      }
-      if (l.blend_key == "pass") {
-        group.pass_through = true;
-      } else {
-        group.pass_through = false;
-        if (!blend_from_key(l.blend_key, group.blend)) {
-          report.degraded("group " + quoted(l.name) + ": blend mode '" + l.blend_key + "' replaced by Normal");
-        }
-      }
-      std::set<std::string> modelled = modelled_masks(group, {});
-      if (open.empty()) {
-        group.artboard = artboard_from_psd(l.kept);
-      }
-      if (group.artboard) {
-        modelled.insert({"artb", "artd", "abdd"});
-        ++artboards;
-      }
-      kept_blocks += keep_blocks(group, l, modelled);
-      state.layers.push_back(std::move(group));
-      ++groups;
-      continue;
+    group.group = true;
+    group.name = l.name;
+    group.color_label = label_from_psd(l);
+    group.visible = l.visible;
+    group.opacity = l.opacity / 255.0;
+    group.blend_if = ranges_of(l);
+    group.locks = locks_from_protect(l.protect);
+    group.generation = ++generation_clock;
+    group.raster = Raster(w, h);
+    group.parent = open.empty() ? "" : open.back();
+    if (import_masks(group, l, "group " + quoted(l.name))) {
+      ++masks;
     }
-    const std::string name = quoted(l.name);
-    const PsdAdjustImport adj = adjust_from_psd(l.kept);
-    if (adj.found && adj.ok) {
-      Layer layer = new_layer(l.name);
-      layer.color_label = label_from_psd(l);
-      layer.parent = open.empty() ? "" : open.back();
-      layer.visible = l.visible;
-      layer.opacity = l.opacity / 255.0;
-      layer.blend_if = ranges_of(l);
-      layer.locks = locks_from_protect(l.protect);
-      layer.clipped = l.clipping;
-      layer.adjust = adj.params;
-      if (!blend_from_key(l.blend_key, layer.blend)) {
-        report.degraded("adjustment layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
+    if (l.blend_key == "pass") {
+      group.pass_through = true;
+    } else {
+      group.pass_through = false;
+      if (!blend_from_key(l.blend_key, group.blend)) {
+        report.degraded("group " + quoted(l.name) + ": blend mode '" + l.blend_key + "' replaced by Normal");
       }
-      if (!import_masks(layer, l, "adjustment layer " + name)) {
-        layer.mask = make_layer_mask(MaskSource::RevealAll, nullptr, w, h, pool);
-      }
-      for (const std::string &note : adj.notes) {
-        report.degraded("adjustment layer " + name + " (" + adj.name + "): " + note);
-      }
-      kept_blocks += keep_blocks(layer, l, modelled_masks(layer, kAdjustKeys));
-      state.layers.push_back(std::move(layer));
-      ++adjustments;
-      continue;
     }
-    const std::string adjustment = adj.found ? adj.name : adjustment_kind(l);
-    if (!adjustment.empty()) {
-      report.lost("adjustment layer " + name + " (" + adjustment + (adj.notes.empty() ? "" : ", " + adj.notes.front()) +
-                  ")");
-      continue;
+    std::set<std::string> modelled = modelled_masks(group, {});
+    if (open.empty()) {
+      group.artboard = artboard_from_psd(l.kept);
     }
+    if (group.artboard) {
+      modelled.insert({"artb", "artd", "abdd"});
+      ++artboards;
+    }
+    kept_blocks += keep_blocks(group, l, modelled);
+    state.layers.push_back(std::move(group));
+    ++groups;
+  }
+
+  void import_adjustment(const PsdLayer &l, const std::string &name, const PsdAdjustImport &adj) {
     Layer layer = new_layer(l.name);
     layer.color_label = label_from_psd(l);
     layer.parent = open.empty() ? "" : open.back();
     layer.visible = l.visible;
     layer.opacity = l.opacity / 255.0;
-    layer.fill = l.fill / 255.0;
     layer.blend_if = ranges_of(l);
     layer.locks = locks_from_protect(l.protect);
+    layer.clipped = l.clipping;
+    layer.adjust = adj.params;
     if (!blend_from_key(l.blend_key, layer.blend)) {
-      report.degraded("layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
+      report.degraded("adjustment layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
     }
-    const bool deep = streamed ? psd.depth == 16 && !l.pixels.empty() : !l.rgba_low.empty();
-    if (deep) {
-      layer.low = Raster(w, h);
+    if (!import_masks(layer, l, "adjustment layer " + name)) {
+      layer.mask = make_layer_mask(MaskSource::RevealAll, nullptr, w, h, pool);
     }
+    for (const std::string &note : adj.notes) {
+      report.degraded("adjustment layer " + name + " (" + adj.name + "): " + note);
+    }
+    kept_blocks += keep_blocks(layer, l, modelled_masks(layer, kAdjustKeys));
+    state.layers.push_back(std::move(layer));
+    ++adjustments;
+  }
+
+  void import_layer_pixels(const PsdLayer &l, Layer &layer, bool deep) {
     if (streamed) {
       import_streamed_pixels(psd, l, layer, deep, pool);
     } else if (!l.pixels.empty() && intersect(l.pixels, IRect{0, 0, w, h}) == l.pixels) {
@@ -970,12 +942,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
         layer.low_outside = scatter_content(low, l.pixels, layer.low, pool);
       }
     }
-    if (l.pixels.w * static_cast<std::int64_t>(l.pixels.h) != l.rect.w * static_cast<std::int64_t>(l.rect.h)) {
-      report.degraded("layer " + name + ": pixels outside the canvas cropped");
-    }
-    if (import_masks(layer, l, "layer " + name)) {
-      ++masks;
-    }
+  }
+
+  void import_text(const PsdLayer &l, Layer &layer, const std::string &name) {
     const PsdTextImport text = text_from_psd(l, engine);
     if (text.ok) {
       layer.text = text.spec;
@@ -987,6 +956,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     } else if (text.found) {
       report.degraded("type layer " + name + " imported as pixels (" + text.why + ")");
     }
+  }
+
+  void import_smart(const PsdLayer &l, Layer &layer, const std::string &name) {
     const PsdSmartImport smart = smart_from_psd(l, linked, smart_cache, pool, engine);
     if (smart.smart) {
       layer.smart = smart.smart;
@@ -995,6 +967,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     } else if (smart.found) {
       report.degraded("smart object " + name + " imported as pixels (" + smart.why + ")");
     }
+  }
+
+  void import_fill(const PsdLayer &l, Layer &layer, const std::string &name) {
     const PsdFillImport fill = fill_from_psd(l.kept);
     if (fill.found && fill.ok) {
       layer.fill_layer = fill.spec;
@@ -1007,6 +982,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       report.degraded("fill layer " + name + " imported as pixels" +
                       (fill.notes.empty() ? std::string() : " (" + fill.notes.front() + ")"));
     }
+  }
+
+  void import_style(const PsdLayer &l, Layer &layer, const std::string &name) {
     const PsdStyleImport fx = style_from_psd(l.kept);
     if (fx.found && fx.ok) {
       if (fx.style.any_enabled()) {
@@ -1022,6 +1000,35 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       report.lost("layer " + name + ": layer effects" +
                   (fx.notes.empty() ? std::string() : " (" + fx.notes.front() + ")"));
     }
+  }
+
+  void import_pixel_layer(const PsdLayer &l, const std::string &name) {
+    Layer layer = new_layer(l.name);
+    layer.color_label = label_from_psd(l);
+    layer.parent = open.empty() ? "" : open.back();
+    layer.visible = l.visible;
+    layer.opacity = l.opacity / 255.0;
+    layer.fill = l.fill / 255.0;
+    layer.blend_if = ranges_of(l);
+    layer.locks = locks_from_protect(l.protect);
+    if (!blend_from_key(l.blend_key, layer.blend)) {
+      report.degraded("layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
+    }
+    const bool deep = streamed ? psd.depth == 16 && !l.pixels.empty() : !l.rgba_low.empty();
+    if (deep) {
+      layer.low = Raster(w, h);
+    }
+    import_layer_pixels(l, layer, deep);
+    if (l.pixels.w * static_cast<std::int64_t>(l.pixels.h) != l.rect.w * static_cast<std::int64_t>(l.rect.h)) {
+      report.degraded("layer " + name + ": pixels outside the canvas cropped");
+    }
+    if (import_masks(layer, l, "layer " + name)) {
+      ++masks;
+    }
+    import_text(l, layer, name);
+    import_smart(l, layer, name);
+    import_fill(l, layer, name);
+    import_style(l, layer, name);
     layer.clipped = l.clipping;
     std::set<std::string> modelled = modelled_masks(layer, {});
     if (layer.fill_layer) {
@@ -1031,61 +1038,139 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     state.layers.push_back(std::move(layer));
     ++pixel_layers;
   }
-  while (!open.empty()) {
-    Layer group = new_layer("Group");
-    group.id = open.back();
-    open.pop_back();
-    group.group = true;
-    group.parent = open.empty() ? "" : open.back();
-    state.layers.push_back(std::move(group));
-    report.degraded("an unterminated group was closed at the top of the layer stack");
+
+  void import_layers() {
+    for (std::size_t k = 0; k < psd.layers.size(); ++k) {
+      const PsdLayer &l = psd.layers[k];
+      if (l.section == PsdSection::GroupEnd) {
+        open.push_back("L" + std::to_string(++next_layer_id));
+        continue;
+      }
+      if (l.section == PsdSection::GroupOpen || l.section == PsdSection::GroupClosed) {
+        import_group(l);
+        continue;
+      }
+      const std::string name = quoted(l.name);
+      const PsdAdjustImport adj = adjust_from_psd(l.kept);
+      if (adj.found && adj.ok) {
+        import_adjustment(l, name, adj);
+        continue;
+      }
+      const std::string adjustment = adj.found ? adj.name : adjustment_kind(l);
+      if (!adjustment.empty()) {
+        report.lost("adjustment layer " + name + " (" + adjustment + (adj.notes.empty() ? "" : ", " + adj.notes.front()) +
+                    ")");
+        continue;
+      }
+      import_pixel_layer(l, name);
+    }
   }
-  if (std::none_of(state.layers.begin(), state.layers.end(), [](const Layer &l) { return !l.group; })) {
-    state.layers.insert(state.layers.begin(), new_layer("Layer 1"));
+
+  void close_open_groups() {
+    while (!open.empty()) {
+      Layer group = new_layer("Group");
+      group.id = open.back();
+      open.pop_back();
+      group.group = true;
+      group.parent = open.empty() ? "" : open.back();
+      state.layers.push_back(std::move(group));
+      report.degraded("an unterminated group was closed at the top of the layer stack");
+    }
+    if (std::none_of(state.layers.begin(), state.layers.end(), [](const Layer &l) { return !l.group; })) {
+      state.layers.insert(state.layers.begin(), new_layer("Layer 1"));
+    }
   }
-  report.preserved(std::to_string(pixel_layers) + " layers with names, positions, opacity, visibility and blend modes");
-  if (adjustments > 0) {
-    report.preserved(std::to_string(adjustments) + " adjustment layers");
+
+  void report_counts() {
+    report.preserved(std::to_string(pixel_layers) + " layers with names, positions, opacity, visibility and blend modes");
+    if (adjustments > 0) {
+      report.preserved(std::to_string(adjustments) + " adjustment layers");
+    }
+    if (fills > 0) {
+      report.preserved(std::to_string(fills) + " fill layers");
+    }
+    if (styled > 0) {
+      report.preserved(std::to_string(styled) + " layer styles");
+    }
+    if (masks > 0) {
+      report.preserved(std::to_string(masks) + " layer masks");
+    }
+    if (vector_masks > 0) {
+      report.preserved(std::to_string(vector_masks) + " vector masks");
+    }
+    if (artboards > 0) {
+      report.preserved(std::to_string(artboards) + " artboards");
+    }
+    if (groups > 0) {
+      report.preserved(std::to_string(groups) + " layer groups");
+    }
+    if (type_layers > 0) {
+      report.preserved(std::to_string(type_layers) + " type layers with their text, character runs and paragraph settings");
+    }
+    if (smart_objects > 0) {
+      report.preserved(std::to_string(smart_objects) + " smart objects with their embedded contents and transforms");
+    }
+    if (kept_blocks > 0) {
+      report.preserved(std::to_string(kept_blocks) +
+                       " layer data blocks the editor does not model, written back on PSD export while their layers are unchanged");
+    }
   }
-  if (fills > 0) {
-    report.preserved(std::to_string(fills) + " fill layers");
-  }
-  if (styled > 0) {
-    report.preserved(std::to_string(styled) + " layer styles");
-  }
-  if (masks > 0) {
-    report.preserved(std::to_string(masks) + " layer masks");
-  }
-  if (vector_masks > 0) {
-    report.preserved(std::to_string(vector_masks) + " vector masks");
-  }
-  if (artboards > 0) {
-    report.preserved(std::to_string(artboards) + " artboards");
-  }
-  if (groups > 0) {
-    report.preserved(std::to_string(groups) + " layer groups");
-  }
-  if (type_layers > 0) {
-    report.preserved(std::to_string(type_layers) + " type layers with their text, character runs and paragraph settings");
-  }
-  if (smart_objects > 0) {
-    report.preserved(std::to_string(smart_objects) + " smart objects with their embedded contents and transforms");
-  }
-  if (kept_blocks > 0) {
-    report.preserved(std::to_string(kept_blocks) +
-                     " layer data blocks the editor does not model, written back on PSD export while their layers are unchanged");
-  }
-  for (const PsdLayer &l : psd.layers) {
-    for (const PsdMask *m : {&l.mask, &l.real_mask}) {
-      if (m->deferred && !decoded.count(m)) {
-        std::vector<std::uint8_t> scratch;
-        mask_bytes(*m, scratch);
+
+  void decode_remaining_masks() {
+    for (const PsdLayer &l : psd.layers) {
+      for (const PsdMask *m : {&l.mask, &l.real_mask}) {
+        if (m->deferred && !decoded.count(m)) {
+          std::vector<std::uint8_t> scratch;
+          mask_bytes(*m, scratch);
+        }
       }
     }
   }
-  import_extras(psd, state, report, pool);
+
+  const PsdDocument &psd;
+  DocState &state;
+  std::uint64_t &next_layer_id;
+  std::uint64_t &generation_clock;
+  ThreadPool &pool;
+  TextEngine &engine;
+  Report report;
+  const int w;
+  const int h;
+  const bool streamed;
+  std::set<const PsdMask *> decoded;
+  std::vector<PsdLinkedFile> linked;
+  PsdSmartCache smart_cache;
+  std::vector<std::string> open;
+  int vector_masks = 0;
+  int smart_objects = 0;
+  int type_layers = 0;
+  int pixel_layers = 0;
+  int adjustments = 0;
+  int fills = 0;
+  int styled = 0;
+  int masks = 0;
+  int groups = 0;
+  int artboards = 0;
+  int kept_blocks = 0;
+};
+
+}
+
+Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_layer_id, std::uint64_t &generation_clock,
+                ThreadPool &pool, TextEngine &engine) {
+  PsdImporter in(psd, state, next_layer_id, generation_clock, pool, engine);
+  in.report_format();
+  if (psd.layers.empty()) {
+    return in.import_flat();
+  }
+  in.collect_linked();
+  in.import_layers();
+  in.close_open_groups();
+  in.report_counts();
+  in.decode_remaining_masks();
+  import_extras(psd, state, in.report, pool);
   refresh_effects(state, pool);
-  return report.json();
+  return in.report.json();
 }
 
 namespace {
