@@ -8,7 +8,7 @@ export { newDocument, duplicateDocument, nextUntitled, closeDocument, closeAll, 
 export { saveDocumentAs, answerSaveChanges, setFileInfo } from './document/documents.ts'
 export { openImage, placeImage, exportImage, exportWithOptions, saveCopy, exportLayersToFiles, exportableLayers, exportBytes, saveBytes } from './document/files.ts'
 export { exportPdf, type ExportOptions, type LayerExportOptions } from './document/files.ts'
-export { cropAndStraighten } from './cropStraighten.ts'
+export { cropAndStraighten } from './image/cropStraighten.ts'
 export { runImageProcessor, fitSize, type ProcessorOptions, type ProcessorTarget } from './imageProcessor.ts'
 export { assignProfile, convertProfile, askProfilePolicy } from './document/profiles.ts'
 export { loadProofProfiles, setCmykProof, chooseWorkingCmyk, toggleGamutWarning, syncProof } from './document/proof.ts'
@@ -79,7 +79,7 @@ export {
   cropToSelection,
   rotateArbitrary,
   revealAll,
-} from './image.ts'
+} from './image/image.ts'
 export {
   addMask,
   deleteMask,
@@ -166,8 +166,8 @@ export { newFillLayer, updateFillLayer, createShape, updateShape, createCustomSh
 export { currentCustomShape } from './paint/shapes.ts'
 export { swapColors, resetColors } from './paint/color.ts'
 export { backgroundErase, magicErase, floodFill, applyGradient } from './paint/paint.ts'
-export { previewAdjust, applyAdjust, autoAdjust, layerHistogram, compositeHistogram, armAdjustPick, adjustPickAt } from './adjust.ts'
-export type { AdjustPick, ChannelBins } from './adjust.ts'
+export { previewAdjust, applyAdjust, autoAdjust, layerHistogram, compositeHistogram, armAdjustPick, adjustPickAt } from './image/adjust.ts'
+export type { AdjustPick, ChannelBins } from './image/adjust.ts'
 export {
   previewFilter,
   applyFilter,
@@ -246,7 +246,7 @@ export { applyDataSet, exportDataSets, parseCsv, saveVariables, savedVariables }
 export { DEFAULT_GUIDE_LAYOUT, addGuide, applyGuideLayout, clearGuides, deleteSelectedGuide, guideAt, guideLayout, guidesFromShape } from './select/guides.ts'
 export { guidesOf, placeGuide, rulerSteps, selectGuide, selectedGuide, snapShift, snapToTick, snapValue, type GuideAxis } from './select/guides.ts'
 export { type GuideLayoutSpec, type GuideRef } from './select/guides.ts'
-export { conditionalModeChange, type BitmapOptions, type ColorModeName } from './image.ts'
+export { conditionalModeChange, type BitmapOptions, type ColorModeName } from './image/image.ts'
 export { generateImageAssets, toggleGenerateAssets } from './export/imageAssets.ts'
 export { loadFilesIntoStack } from './loadStack.ts'
 export { exportColorLookup } from './export/lutExport.ts'

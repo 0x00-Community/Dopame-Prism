@@ -52,15 +52,15 @@
 |---|---|---|---|
 | Image ▸ Duplicate… | 复制文档 | Worker 复制整个文档（`document.duplicate`，protocol §4），页面为它开新会话、新标签，名字是 “<原名> copy” | `actions/document/documents.ts` `duplicateDocument`；`DocumentSession.duplicate` |
 | Image ▸ Apply Image… | 把源（文档 / 图层 / 通道，可反相）按混合模式与不透明度混合到当前图层；保留透明区域、蒙版 | 源是“合并”或本文档的一个图层，通道 RGB / 红 / 绿 / 蓝，反相、混合模式（图层混合模式列表）、不透明度；没有别的文档、蒙版与“保留透明区域”；Worker 预览 | `ui/dialogs/applyImage.tsx`（`image.apply`） |
-| Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | Worker 的 `canvas.trim` 合成并找出与透明（或角点颜色）不同的范围，只裁勾选的边，一个事务；没有可裁的给出提示、不留历史步骤 | `TrimDialog`（`ui/dialogs/image.tsx`）；`actions/image.ts` `trimImage` |
-| Image ▸ Reveal All | 把画布扩大到能装下所有图层（含画布外的隐藏像素） | 同（Worker `canvas.reveal_all`），背景图层新增部分填背景色；一个历史步骤 “Reveal All” | `actions/image.ts` `revealAll` |
+| Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | Worker 的 `canvas.trim` 合成并找出与透明（或角点颜色）不同的范围，只裁勾选的边，一个事务；没有可裁的给出提示、不留历史步骤 | `TrimDialog`（`ui/dialogs/image.tsx`）；`actions/image/image.ts` `trimImage` |
+| Image ▸ Reveal All | 把画布扩大到能装下所有图层（含画布外的隐藏像素） | 同（Worker `canvas.reveal_all`），背景图层新增部分填背景色；一个历史步骤 “Reveal All” | `actions/image/image.ts` `revealAll` |
 | 裁剪工具 ▸ 删除裁剪的像素 | 勾选时删掉画布外的像素；不勾选时保留为隐藏像素 | 同（`canvas.crop` 的 `delete_cropped`，默认勾选）；Image ▸ Crop 与裁切总是删除 | 选项栏 `OptionsBar.tsx`；`store.cropDelete` |
 | Image ▸ Image Rotation | 整个画布旋转 / 翻转 | 无损（protocol §5.19） | `rotateImage` |
 | Image ▸ Crop | 裁到选区 | 画布裁到选区边界 | `cropToSelection` |
 | Image ▸ Adjustments ▸ HDR Toning… | 局部适应：边缘光（半径、强度）、色调和细节（灰度系数、曝光、细节）、高级（阴影、高光、自然饱和度、饱和度）、色调曲线；其他方法 | 只有“局部适应”，没有色调曲线与其他三种方法；对数亮度的基础 / 细节分解（protocol §5.11）；它是滤镜种类，所以对智能对象会成为智能滤镜；Worker 预览 | `HdrToningDialog`（`tone.tsx`） |
 | Image ▸ Adjustments ▸ Match Color… | 让当前图层的颜色统计接近另一图像 / 图层：明亮度、颜色强度、渐隐、中和；源可以是别的文档 | 源只能是同一文档里的图层；YCbCr 均值 / 标准差匹配（Reinhard 式），没有“使用选区计算”的两个选项；Worker 预览（提交后撤销，通用的 `previewWorkerOp` / `finishWorkerOp`） | `ui/dialogs/matchColor.tsx` |
 | Image ▸ Adjustments ▸ 各项 | 破坏性调整，带 Preview | 共用控件（见下面“调整控件”）+ Preview，OK 时破坏性应用。Gradient Map 对话框从前景色 → 背景色开始（`initialAdjustment`） | `ui/dialogs/adjust.tsx` `AdjustDialog`；`applyAdjust` |
-| Image ▸ Auto Tone（⇧⌘L）/ Auto Contrast（⌥⇧⌘L）/ Auto Color（⇧⌘B）/ Adjustments ▸ Equalize | 从直方图算参数，立即应用 | Worker 由图层直方图计算（protocol §5.7），和 Photoshop 一样不开对话框直接应用 | `actions/adjust.ts` `autoAdjust` |
+| Image ▸ Auto Tone（⇧⌘L）/ Auto Contrast（⌥⇧⌘L）/ Auto Color（⇧⌘B）/ Adjustments ▸ Equalize | 从直方图算参数，立即应用 | Worker 由图层直方图计算（protocol §5.7），和 Photoshop 一样不开对话框直接应用 | `actions/image/adjust.ts` `autoAdjust` |
 | Image ▸ Adjustments ▸ Replace Color… | 吸取颜色，容差内的颜色改 H/S/L | 点画布取色；Fuzziness 放宽匹配（灰度预览同 Color Range）；Hue / Saturation / Lightness 改变匹配到的颜色。对话框不挡画布 | `ReplaceColorDialog` |
 
 ### 调整控件（Image ▸ Adjustments 与调整图层 Properties 共用）

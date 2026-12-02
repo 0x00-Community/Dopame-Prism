@@ -1,12 +1,12 @@
-import type { DuotoneInk } from '../model/duotone.ts'
-import { store } from '../state/store.ts'
-import { recordStep } from '../state/presets/macroStore.ts'
-import { op } from '../model/ops.ts'
-import type { Rgba } from '../model/types.ts'
-import { viewport, guarded, topLevel } from './core/internal.ts'
-import { fit } from './core/view.ts'
-import { apply3, homography, type Quad } from '../model/geometry/projective.ts'
-import { notify } from '../state/notify.ts'
+import type { DuotoneInk } from '../../model/duotone.ts'
+import { store } from '../../state/store.ts'
+import { recordStep } from '../../state/presets/macroStore.ts'
+import { op } from '../../model/ops.ts'
+import type { Rgba } from '../../model/types.ts'
+import { viewport, guarded, topLevel } from '../core/internal.ts'
+import { fit } from '../core/view.ts'
+import { apply3, homography, type Quad } from '../../model/geometry/projective.ts'
+import { notify } from '../../state/notify.ts'
 
 export async function trimImage(basis: 'transparent' | 'topLeft' | 'bottomRight', sides: { top: boolean; bottom: boolean; left: boolean; right: boolean }): Promise<void> {
   const doc = store.doc
