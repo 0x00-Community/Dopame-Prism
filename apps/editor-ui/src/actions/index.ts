@@ -57,9 +57,9 @@ export {
   nudge,
   placeLayer,
 } from './layers/layers.ts'
-export { fillWith, definePattern, fillSelection } from './fill.ts'
-export { patchSelection, contentAwareMove, fixRedEye, matting } from './retouch.ts'
-export { addRemoveDabs, beginRemoveStroke, cancelRemove, commitRemove, endRemoveStroke } from './remove.ts'
+export { fillWith, definePattern, fillSelection } from './paint/fill.ts'
+export { patchSelection, contentAwareMove, fixRedEye, matting } from './paint/retouch.ts'
+export { addRemoveDabs, beginRemoveStroke, cancelRemove, commitRemove, endRemoveStroke } from './paint/remove.ts'
 export {
   trimImage,
   setCrop,
@@ -157,15 +157,15 @@ export {
   deletePath,
   renamePath,
 } from './select/paths.ts'
-export { setTool, beginText, editTextLayer, updateText, cancelText, commitText, restyleSelectedText, rasterizeType, convertToSmartObject } from './text.ts'
-export { restyleTextLayer, styleText, setTextSelection, warpTextEdit, updateAllTextLayers, pasteLoremIpsum, toggleTextOrientation } from './text.ts'
+export { setTool, beginText, editTextLayer, updateText, cancelText, commitText, restyleSelectedText, rasterizeType, convertToSmartObject } from './paint/text.ts'
+export { restyleTextLayer, styleText, setTextSelection, warpTextEdit, updateAllTextLayers, pasteLoremIpsum, toggleTextOrientation } from './paint/text.ts'
 export { deleteHiddenLayers, findLayers, isolateLayers, setLayerColor } from './layers/layers.ts'
 export { newSmartObjectViaCopy, resetSmartTransform, replaceSmartContents, exportSmartContents } from './layers/smartObjects.ts'
-export { gradientFill, patternFill, newPresetFillLayer, placeCustomShape } from './shapes.ts'
-export { newFillLayer, updateFillLayer, createShape, updateShape, createCustomShape, defineCustomShape, deleteCustomShape } from './shapes.ts'
-export { currentCustomShape } from './shapes.ts'
-export { swapColors, resetColors } from './color.ts'
-export { backgroundErase, magicErase, floodFill, applyGradient } from './paint.ts'
+export { gradientFill, patternFill, newPresetFillLayer, placeCustomShape } from './paint/shapes.ts'
+export { newFillLayer, updateFillLayer, createShape, updateShape, createCustomShape, defineCustomShape, deleteCustomShape } from './paint/shapes.ts'
+export { currentCustomShape } from './paint/shapes.ts'
+export { swapColors, resetColors } from './paint/color.ts'
+export { backgroundErase, magicErase, floodFill, applyGradient } from './paint/paint.ts'
 export { previewAdjust, applyAdjust, autoAdjust, layerHistogram, compositeHistogram, armAdjustPick, adjustPickAt } from './adjust.ts'
 export type { AdjustPick, ChannelBins } from './adjust.ts'
 export {
@@ -220,12 +220,12 @@ export {
   transformActiveLayer,
   beginContentAwareScale,
 } from './transform.ts'
-export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset, sampleBrushTip, defineBrushPreset, importBrushes } from './brush.ts'
+export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset, sampleBrushTip, defineBrushPreset, importBrushes } from './paint/brush.ts'
 export { benchmarkReload } from './core/debug.ts'
 export { addPerspectivePlane, beginPerspectiveWarp, cancelPerspectiveWarp, commitPerspectiveWarp, movePerspectiveVertex } from './perspectiveWarp.ts'
 export { perspectiveVertexAt, setPerspectiveWarpMode } from './perspectiveWarp.ts'
 export { linkLayers, reverseLayers, selectLinkedLayers } from './layers/layers.ts'
-export { convertTextToShape, createWorkPathFromText } from './text.ts'
+export { convertTextToShape, createWorkPathFromText } from './paint/text.ts'
 export * as annotations from './select/annotations.ts'
 export { anyEffectsShown, createEffectLayers, clearLayerStyle, copyLayerStyle, pasteLayerStyle, scaleEffects, setAllEffectsVisible } from './layers/styleClipboard.ts'
 export { setEffectsVisible, setGlobalLight, styleClipboardFull } from './layers/styleClipboard.ts'
@@ -257,7 +257,7 @@ export { type StrokePathTool } from './select/paths.ts'
 export { photomerge } from './photomerge.ts'
 export { discardJournals, offerRecovery, recoverJournals, watchWorker } from './document/recovery.ts'
 export { exportSvg } from './export/svgExport.ts'
-export { CONVERTIBLE } from './text.ts'
-export { applyTextStyle, characterStyles, deleteTextStyle, newTextStyle, paragraphStyles, type CharacterStyle, type ParagraphStyle } from './textStyles.ts'
-export { allToolPresets, applyToolPreset, createToolPreset, deleteToolPreset, uniquePresetName, type ToolPreset } from './toolPresets.ts'
+export { CONVERTIBLE } from './paint/text.ts'
+export { applyTextStyle, characterStyles, deleteTextStyle, newTextStyle, paragraphStyles, type CharacterStyle, type ParagraphStyle } from './paint/textStyles.ts'
+export { allToolPresets, applyToolPreset, createToolPreset, deleteToolPreset, uniquePresetName, type ToolPreset } from './paint/toolPresets.ts'
 export { openPixelDialog } from './core/pixelDialogs.ts'

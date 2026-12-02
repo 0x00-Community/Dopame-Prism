@@ -1,14 +1,14 @@
-import { antialiasPatch, fontString, needsPagePixels, render, type TextSpec } from '../paint/text.ts'
-import { applyToAll, applyToRange, editContent, type RunStyle } from '../model/textRuns.ts'
-import type { TextWarp } from '../model/geometry/warpStyles.ts'
+import { antialiasPatch, fontString, needsPagePixels, render, type TextSpec } from '../../paint/text.ts'
+import { applyToAll, applyToRange, editContent, type RunStyle } from '../../model/textRuns.ts'
+import type { TextWarp } from '../../model/geometry/warpStyles.ts'
 
-import { isTypeMaskTool, isTypeTool, store, type ToolId } from '../state/store.ts'
-import { op, type EditOp } from '../model/ops.ts'
-import { viewport, guarded } from './core/internal.ts'
-import { call } from '../platform/rpc.ts'
-import type { Subpath } from '../model/types.ts'
-import { notify } from '../state/notify.ts'
-import { insertSlot } from '../model/layerTree.ts'
+import { isTypeMaskTool, isTypeTool, store, type ToolId } from '../../state/store.ts'
+import { op, type EditOp } from '../../model/ops.ts'
+import { viewport, guarded } from '../core/internal.ts'
+import { call } from '../../platform/rpc.ts'
+import type { Subpath } from '../../model/types.ts'
+import { notify } from '../../state/notify.ts'
+import { insertSlot } from '../../model/layerTree.ts'
 
 export function setTool(tool: ToolId): void {
   const doc = store.doc

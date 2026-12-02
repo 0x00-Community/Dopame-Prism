@@ -1,8 +1,8 @@
 import { restyleTextLayer, styleText } from './text.ts'
-import { store } from '../state/store.ts'
-import type { Rgb, TextAlign, TextSpec } from '../model/types.ts'
-import { notify } from '../state/notify.ts'
-import { persisted } from '../platform/storage.ts'
+import { store } from '../../state/store.ts'
+import type { Rgb, TextAlign, TextSpec } from '../../model/types.ts'
+import { notify } from '../../state/notify.ts'
+import { persisted } from '../../platform/storage.ts'
 
 export interface CharacterStyle {
   readonly name: string

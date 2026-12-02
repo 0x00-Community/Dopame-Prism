@@ -1,12 +1,12 @@
-import { store } from '../state/store.ts'
-import { op } from '../model/ops.ts'
-import type { FillLayerWire, ShapeKind, ShapeSpecWire, Subpath } from '../model/types.ts'
-import { allShapes, fitShape, saveUserShapes, shapeFromSubpaths, type CustomShape } from '../state/presets/customShapes.ts'
-import { pathOf } from '../model/paths.ts'
-import { isSimple, resolveGradient, type GradientDef } from '../model/gradient.ts'
-import type { Pattern } from '../model/patterns.ts'
-import { guarded, layerIndex } from './core/internal.ts'
-import { notify } from '../state/notify.ts'
+import { store } from '../../state/store.ts'
+import { op } from '../../model/ops.ts'
+import type { FillLayerWire, ShapeKind, ShapeSpecWire, Subpath } from '../../model/types.ts'
+import { allShapes, fitShape, saveUserShapes, shapeFromSubpaths, type CustomShape } from '../../state/presets/customShapes.ts'
+import { pathOf } from '../../model/paths.ts'
+import { isSimple, resolveGradient, type GradientDef } from '../../model/gradient.ts'
+import type { Pattern } from '../../model/patterns.ts'
+import { guarded, layerIndex } from '../core/internal.ts'
+import { notify } from '../../state/notify.ts'
 
 export function newFillLayer(kind: 'solid' | 'gradient' | 'pattern'): void {
   const doc = store.doc

@@ -4,7 +4,7 @@ import { corners, forward, invert, type Affine, type TransformParts } from '../m
 import { displayInverse, homography, isAffine, quadCentre, rectQuad, rotateQuad, toAffine, type Homography, type Quad, type QuadMode } from '../model/geometry/projective.ts'
 import { carriedIds, contentBounds, isGroup, ownsPixels, pixelSubtree } from '../model/layerTree.ts'
 import { scaleText } from '../model/textRuns.ts'
-import { textUpdates } from './text.ts'
+import { textUpdates } from './paint/text.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'

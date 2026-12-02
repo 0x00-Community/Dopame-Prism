@@ -1,4 +1,4 @@
-import { store } from '../state/store.ts'
+import { store } from '../../state/store.ts'
 
 export function swapColors(): void {
   store.set((s) => ({ fg: s.bg, bg: s.fg }))

@@ -1,7 +1,7 @@
 import { setTool } from './text.ts'
-import { store, TOOL_DEFAULTS, toolSettingKeys, type AppState, type ToolId, type ToolKey } from '../state/store.ts'
-import type { Rgb } from '../model/types.ts'
-import { persisted } from '../platform/storage.ts'
+import { store, TOOL_DEFAULTS, toolSettingKeys, type AppState, type ToolId, type ToolKey } from '../../state/store.ts'
+import type { Rgb } from '../../model/types.ts'
+import { persisted } from '../../platform/storage.ts'
 
 export interface ToolPreset {
   readonly name: string

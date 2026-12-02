@@ -118,7 +118,7 @@
 | `transform` | 自由变换：`selection` = 只变换选中的像素（protocol §5.5）；`outline` = Select ▸ Transform Selection（只动选区，不动像素）；`quad` = 角或边被当作任意四边形拖过（Skew / Distort / Perspective），`mode` 来自 Edit ▸ Transform 或 ⌘ 拖动 |
 | `macros` / `macroSelection` / `macroRecording` / `macroPlaying` | 动作面板：组、当前选择、正在录制 / 播放的动作 |
 | `spot` | 污点修复画笔的类型（`content_aware` / `texture` / `proximity`）与对所有图层取样，提交时作为 `stroke.apply` 的 `type` / `sample_all` |
-| `remove` / `removeDraft` | 移除工具的选项（对所有图层取样、每笔后移除）；还没提交的笔画（每笔 `{size, dabs}`，文档像素）、是否正在画、版本号。正在画的那笔的 `dabs` 由 `actions/remove.ts` 原地追加，版本号 +1 触发叠加层重画；提交成功后只删掉已提交的那几笔，提交期间新画的笔留下。`brush.size`、`spot`、`remove` 存进工具记忆（`dopame.toolbar.memory` 的 `options`），重载后恢复；`spot`、`remove` 也是工具设置键（工具预设、Reset Tool） |
+| `remove` / `removeDraft` | 移除工具的选项（对所有图层取样、每笔后移除）；还没提交的笔画（每笔 `{size, dabs}`，文档像素）、是否正在画、版本号。正在画的那笔的 `dabs` 由 `actions/paint/remove.ts` 原地追加，版本号 +1 触发叠加层重画；提交成功后只删掉已提交的那几笔，提交期间新画的笔留下。`brush.size`、`spot`、`remove` 存进工具记忆（`dopame.toolbar.memory` 的 `options`），重载后恢复；`spot`、`remove` 也是工具设置键（工具预设、Reset Tool） |
 
 ## 5. 类型说明（`model/types.ts`）
 
@@ -367,7 +367,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 ## 12. 渐变插值方法（M377）
 
 - 状态：`GradientSettings.interpolation`（工具默认 `perceptual`，同 Photoshop 2023+ 新渐变工具）；`GradientStops.interpolation`（叠加、描边渐变、渐变填充，缺省 = `classic`，与 Worker 的缺省一致，旧文档的样子不变）。
-- 发送：`actions/paint.ts` `applyGradient` → `gradientWire(def, reverse, fg, bg, method)`，非 Classic 时加 `interpolation`；样式与填充直接把字段放进规格。
+- 发送：`actions/paint/paint.ts` `applyGradient` → `gradientWire(def, reverse, fg, bg, method)`，非 Classic 时加 `interpolation`；样式与填充直接把字段放进规格。
 - 显示：`model/layerTree.ts` `gradientMeta` 在有色标或方法不是 Classic 时带 `table`（`stopsTable` → `gradientTable`），GPU 查表，着色器不变。表按（色标、两端、方法）缓存，最多 64 张。
 - 公式与参考值：`native.md` §6.84；页面与 Worker 用同一组常数，单元测试 `model/gradient.test.ts` 与 C++ 金标准测试共用参考值。
 - 控件：选项栏 Method 下拉；`ui/widgets/gradientField.tsx` `GradientMethod`（图层样式渐变叠加 / 描边渐变、Properties 渐变填充）；渐变条（`gradientSwatch` 的 `method` 参数）按所选方法画。
@@ -392,7 +392,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 ## 16. 导入 .abr（M377）
 
 - `formats/abr.ts` `parseAbr(bytes)`：只依赖字节，返回 `{version, tips: {key, name, w, h, data(8 位覆盖率，255 = 着色), diameter, spacing}[], notes}`。段结构：`u16 版本 u16 子版本`，然后一串 `8BIM tag u32 长度 …`（长度补齐到 4）。`samp` 里每条记录 `u32 长度`，先是 Pascal 串键（`$` 开头的 UUID），子版本 1 从记录头跳 47 字节、子版本 2 跳 301 字节后是 `top left bottom right`（i32）、`depth`（u16）、`compression`（u8：0 原样，1 = 每行 u16 长度表 + PackBits）。`desc` 是 `u32 16` + 动作描述符（`Objc VlLs TEXT UntF doub long bool enum type tdta UnFl comp`），预设列表在 `Brsh`；遇到别的类型就放弃名称 / 间距并写进 notes。
-- `actions/brush.ts` `importBrushes`：`pickFile(.abr)` → 解析 → 每个笔尖经 `coverageFrom` 裁边、超过 `MAX_TIP` 缩小 → 加进 `brushTips`（`localStorage`）与用户预设（组名 = 文件名，`size` = 直径或笔尖长边，`spacing` = 间距或 25 %）→ 通知（有 notes 时是“部分导入”的拒绝样式，列出未导入的动态）。
+- `actions/paint/brush.ts` `importBrushes`：`pickFile(.abr)` → 解析 → 每个笔尖经 `coverageFrom` 裁边、超过 `MAX_TIP` 缩小 → 加进 `brushTips`（`localStorage`）与用户预设（组名 = 文件名，`size` = 直径或笔尖长边，`spacing` = 间距或 25 %）→ 通知（有 notes 时是“部分导入”的拒绝样式，列出未导入的动态）。
 - 测试 `formats/abr.test.ts` 用测试里写出的 6.1 / 6.2 文件（原样与 PackBits 笔尖、描述符、动态开关、旧版本、截断）。应用里用同样方式生成的 .abr（`showOpenFilePicker` 在会话里替换成返回该文件）导入并画了两笔。
 
 
@@ -400,11 +400,11 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 
 - 工具 `verticalType`、`verticalTypeMask`（`state/store.ts` `ToolId`），在文字组里按 PS 的顺序：Horizontal Type、Vertical Type、Vertical Type Mask、Horizontal Type Mask，T / ⇧T 轮换（`ui/app/toolDefs.ts`）。图标是横排工具的字形转 90°（`ui/widgets/widgets.tsx` `QUARTER_TURN`），光标 `vertical-text`。`isTypeTool` / `isTypeMaskTool` / `isVerticalTypeTool` 在 `state/store.ts`，手势（`ui/viewport/gestures/text.ts` `typeTool(ctx, mask, vertical)`）、选项栏、`setTool` 都用它们。
 - 竖排来自工具，不再来自 `typeSettings.vertical`（这个字段删了）：`beginText(x, y, box?, mask, vertical)` 在规格里写 `vertical: true`，点文字和框文字都可以竖排（以前竖排时框被去掉）。蒙版工具提交时照旧 `render` → `selection.from_bitmap`，所以竖排蒙版就是竖排文字的覆盖率。
-- 切换方向（`actions/text.ts` `toggleTextOrientation`，选项栏第一个按钮、Type ▸ Orientation）：正在编辑时改编辑中的规格；选中文字图层时整层重排并提交（历史 “Vertical Orientation” / “Horizontal Orientation”，框文字保留框）；都没有时把当前工具换成另一方向的同类工具（PS 的行为），并记进 `groupTool.type`。
+- 切换方向（`actions/paint/text.ts` `toggleTextOrientation`，选项栏第一个按钮、Type ▸ Orientation）：正在编辑时改编辑中的规格；选中文字图层时整层重排并提交（历史 “Vertical Orientation” / “Horizontal Orientation”，框文字保留框）；都没有时把当前工具换成另一方向的同类工具（PS 的行为），并记进 `groupTool.type`。
 - 插入点与选区（`paint/text.ts`）：竖排时 `caretAt` 给横跨列宽的一条横线，`selectionRects` 每列一个矩形。换列处的下标（前一列 `end` = 后一列 `start`）在 `carets` 里存的是后一列的顶，所以选区到前一列末尾时用 `baseline + width`（横排用 `x + width`）作终点；以前横排框文字的选区跨行时会把这一行行首到选区起点也涂上，同一处修好。
 - 方向键（`ui/overlays/text.tsx`）：竖排时 ↑ / ↓ 沿列移动一个 UTF-16 单位（跨过代理对），← / → 到下一列 / 上一列中离当前高度最近的插入点（`verticalCaretMove`），最左列再按 ← 到文末、最右列按 → 到文首；⇧ 扩展选区（`selectionDirection` 记锚点）。⌘ / ⌥ / ⌃ 组合交给 textarea 原来的行为。
 - 输入法锚点：隐藏 `textarea` 的位置在竖排时取插入点所在列的右缘、插入点的 y（`imeAnchor`，文档像素，再经 `docToScreen`，与 M368 的视图变换相同），候选窗跟着插入点走；横排仍在锚点 `(x, y)`。运行时的 `acdev input` 只有 `text` 事件（直接插入），没有组合输入事件，候选窗的位置没有在应用里看过。
-- 字符面板（`ui/panels/type.tsx`）在竖排文字上多两个勾选：Standard Vertical Roman Alignment（`upright_roman`）和 Tate-Chu-Yoko（`tcy`），作用于选中的字或整层，两者互斥（PS 把它们放在字符面板菜单里）。它们是 run 字段（`model/textRuns.ts` `RUN_KEYS`、`actions/text.ts` `CHARACTER_KEYS`）。`applyToAll` 在没有 run 的文字上改非基础字段（这两个、下划线、仿粗体等）时也写进 run，不写到层上：以前写到层上的下划线不能再按选区关掉，PSD 导出也不带它。
+- 字符面板（`ui/panels/type.tsx`）在竖排文字上多两个勾选：Standard Vertical Roman Alignment（`upright_roman`）和 Tate-Chu-Yoko（`tcy`），作用于选中的字或整层，两者互斥（PS 把它们放在字符面板菜单里）。它们是 run 字段（`model/textRuns.ts` `RUN_KEYS`、`actions/paint/text.ts` `CHARACTER_KEYS`）。`applyToAll` 在没有 run 的文字上改非基础字段（这两个、下划线、仿粗体等）时也写进 run，不写到层上：以前写到层上的下划线不能再按选区关掉，PSD 导出也不带它。
 - 段落按钮（选项栏、段落面板）在竖排时换成顶 / 中 / 底对齐的图标与提示（`alignButtons`，图标是左 / 中 / 右的字形转 90°），值仍是 `left` / `center` / `right`。
 - 测试 `paint/text.test.ts`（6 个）：竖排插入点、跨两列的选区、换列处的选区终点（竖排与横排）、方向键移动（含代理对）、输入法锚点（含 scale 2）；`model/textRuns.test.ts` 加 1 个（整层的字符标志进 run、可以再关掉）。
 
@@ -453,9 +453,9 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 ## 20. 图层次序、文字图层与组变换的 Photoshop 规则（M388）
 
 - **活动图层的接替**（`session/session.ts` 回执处理，纯函数 `model/layerTree.ts` `nextActive`）：回执删掉活动图层时（Merge Down、Delete Layer、删组），活动图层改为它原位置下面最近的留存图层，没有时取上面最近的，再没有才取最上层。Merge Down 后因此选中结果（下面那层），再按 ⌘E 合并的是结果与它下面的层；以前取最上层，第二次 ⌘E 合并了错误的两层。回执带新建图层时仍选新建的。
-- **新文字图层的位置**（`actions/text.ts` `commitText`，纯函数 `insertSlot`）：在活动图层正上方、同一父级；活动图层是组时进组、在组内最上面（`text.create` 的 `parent`，protocol §5.10，空组也对）。以前总放在整个图层栈最上面。
+- **新文字图层的位置**（`actions/paint/text.ts` `commitText`，纯函数 `insertSlot`）：在活动图层正上方、同一父级；活动图层是组时进组、在组内最上面（`text.create` 的 `parent`，protocol §5.10，空组也对）。以前总放在整个图层栈最上面。
 - **文字工具点中已有文字图层**（`ui/viewport/gestures/text.ts`，纯函数 `typeLayerAt` / `effectivelyVisible`）：从上往下找第一个可见（自己和所有祖先组都可见）的文字图层，按文字框判定（段落文字是框，点文字是已排版的字形框；还没在页面排过版的用图层像素范围）。其他图层的范围不参与，隐藏组里的文字图层不会被点中。
-- **选项栏的字体、字形、大小、行距、字距、对齐、消除锯齿**（`ui/options/typeOptions.tsx`，纯函数 `ui/options/typePatch.ts` `textPatch`）：编辑中改编辑中的文字（有选中范围时只改范围）；没在编辑时改所有选中的文字图层（`actions/text.ts` `restyleSelectedText`，一个事务，历史 “Character”），同时仍记作下一次的默认值。没在编辑、活动图层是文字图层时，选项栏显示这个图层的值。
+- **选项栏的字体、字形、大小、行距、字距、对齐、消除锯齿**（`ui/options/typeOptions.tsx`，纯函数 `ui/options/typePatch.ts` `textPatch`）：编辑中改编辑中的文字（有选中范围时只改范围）；没在编辑时改所有选中的文字图层（`actions/paint/text.ts` `restyleSelectedText`，一个事务，历史 “Character”），同时仍记作下一次的默认值。没在编辑、活动图层是文字图层时，选项栏显示这个图层的值。
 - **⌘[ / ⌘]**（`actions/layers/layers.ts` `arrangeLayer`，纯函数 `arrangeStep`）：一次一格，遇到组就进组（向下时成为组的最上层，向上时成为组的最下层），在组的边上再走一步就出组（到组的正下 / 正上方）。画板不进组；Background 上面是底线。⇧⌘[ / ⇧⌘] 仍在兄弟之间到底 / 到顶。
 - **组的 Free Transform**（`actions/transform.ts` `beginGroupTransform`、`commitTransform`）：目标是组里所有拥有像素的后代（像素、形状、文字、智能对象、填充图层；调整图层和空图层不算），外接框是它们内容范围的并集；预览与提交走多层变换的同一条路（`layerId` + `also`）。文字图层不能发 `layer.transform`，改用 `text.update`：`model/textRuns.ts` `scaleText` 把等比缩放加平移换算成字号、行距、段落框、各段字号与基线偏移和锚点；旋转、斜切、翻转、非等比与透视都返回 null，整个提交拒绝并说出是哪个文字图层（不部分提交）。组有选区时拒绝；Warp、Content-Aware Scale 对组仍拒绝。形状图层带蒙版时 Worker 的 `layer.transform` 本来就要求先栅格化，这会作为错误报出。
 - **Canvas Size 的锚点格**（`styles/app.css` `.anchor-grid`）：改成 `grid-template-columns: repeat(3, 24px)`，格子 `box-sizing: border-box`。以前是 78 px 宽的 flex 换行，格子 24 px 加 1 px 边框是 26 px，三格加两个间距 86 px 放不下，排成两列。四个界面亮度、三种字号下都核对过 3×3（截图 `measurements/2026-12-02_m388-8-canvas-size-after-themes-fonts.jpg`）。

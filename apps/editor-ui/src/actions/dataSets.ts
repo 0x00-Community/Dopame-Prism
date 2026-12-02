@@ -1,4 +1,4 @@
-import { textOp } from './text.ts'
+import { textOp } from './paint/text.ts'
 import { editContent } from '../model/textRuns.ts'
 import { op, type EditOp } from '../model/ops.ts'
 import type { DocumentSession } from '../session/session.ts'
