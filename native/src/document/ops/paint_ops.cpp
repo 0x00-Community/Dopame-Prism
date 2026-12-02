@@ -33,6 +33,22 @@ namespace ops {
 
 namespace {
 
+constexpr NameEntry<ToneRange> kToneRanges[] = {
+    {"shadows", ToneRange::Shadows}, {"midtones", ToneRange::Midtones}, {"highlights", ToneRange::Highlights}};
+
+constexpr NameEntry<ToneTool> kSpongeModes[] = {{"saturate", ToneTool::Saturate}, {"desaturate", ToneTool::Desaturate}};
+
+constexpr NameEntry<bool> kTextureModes[] = {{"multiply", false}, {"subtract", true}};
+
+constexpr NameEntry<bool> kContentAwareOutputs[] = {{"current", false}, {"new_layer", true}};
+
+constexpr NameEntry<bool> kPatchModes[] = {{"source", false}, {"destination", true}};
+
+enum class Matting : std::uint8_t { Defringe, RemoveBlack, RemoveWhite };
+
+constexpr NameEntry<Matting> kMattingModes[] = {
+    {"defringe", Matting::Defringe}, {"remove_black", Matting::RemoveBlack}, {"remove_white", Matting::RemoveWhite}};
+
 
 bool parse_clip(const Json &args, const IRect &canvas, IRect &out) {
   if (!has_field(args, "clip")) {
@@ -99,20 +115,9 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.spot_type = get_enum_or(args, "type", kSpotTypes, SpotType::Proximity);
   } else if (tool == "dodge" || tool == "burn") {
     p.tone = tool == "dodge" ? ToneTool::Dodge : ToneTool::Burn;
-    const std::string range = get_string_or(args, "range", "midtones");
-    if (range == "shadows") {
-      p.range = ToneRange::Shadows;
-    } else if (range == "highlights") {
-      p.range = ToneRange::Highlights;
-    } else if (range != "midtones") {
-      fail(StatusCode::InvalidArgument, "range must be \"shadows\", \"midtones\" or \"highlights\"");
-    }
+    p.range = name_to_enum(get_string_or(args, "range", "midtones"), kToneRanges, "range", true);
   } else if (tool == "sponge") {
-    const std::string mode = get_string_or(args, "mode", "desaturate");
-    if (mode != "saturate" && mode != "desaturate") {
-      fail(StatusCode::InvalidArgument, "mode must be \"saturate\" or \"desaturate\"");
-    }
-    p.tone = mode == "saturate" ? ToneTool::Saturate : ToneTool::Desaturate;
+    p.tone = name_to_enum(get_string_or(args, "mode", "desaturate"), kSpongeModes, "mode", true);
   } else if (tool == "history") {
     p.clone = true;
   } else if (tool == "smudge") {
@@ -366,11 +371,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     }
     params.tex_scale = static_cast<float>(scale);
     params.tex_depth = static_cast<float>(depth);
-    const std::string mode = get_string_or(tex, "mode", "multiply");
-    if (mode != "multiply" && mode != "subtract") {
-      fail(StatusCode::InvalidArgument, "texture mode must be \"multiply\" or \"subtract\"");
-    }
-    params.tex_subtract = mode == "subtract";
+    params.tex_subtract = name_to_enum(get_string_or(tex, "mode", "multiply"), kTextureModes, "texture mode", true);
     params.tex_each = get_bool_or(tex, "each_tip", true);
   }
   Layer &layer = c.state.layers[idx];
@@ -494,13 +495,10 @@ void op_fill_content_aware(OpContext &c, const Json &op, const Json &args) {
                              static_cast<std::size_t>(c.state.width), c.pool);
     params.sample = sample.get();
   }
-  const std::string output = get_string_or(args, "output", "current");
-  if (output != "current" && output != "new_layer") {
-    fail(StatusCode::InvalidArgument, "output must be current or new_layer");
-  }
+  const bool to_new_layer = name_to_enum(get_string_or(args, "output", "current"), kContentAwareOutputs, "output");
   std::string error;
   ContentAwareStats stats;
-  if (output == "new_layer") {
+  if (to_new_layer) {
     Raster work = c.state.layers[idx].raster;
     content_aware_fill(work, *selection, params, c.pool, &stats, error);
     if (!error.empty()) {
@@ -619,13 +617,10 @@ void op_patch_apply(OpContext &c, const Json &op, const Json &args) {
   require_paintable(c, idx);
   const int dx = static_cast<int>(get_int_in(args, "dx", -kMaxCanvas, kMaxCanvas));
   const int dy = static_cast<int>(get_int_in(args, "dy", -kMaxCanvas, kMaxCanvas));
-  const std::string mode = get_string_or(args, "mode", "source");
-  if (mode != "source" && mode != "destination") {
-    fail(StatusCode::InvalidArgument, "mode must be \"source\" or \"destination\"");
-  }
+  const bool destination = name_to_enum(get_string_or(args, "mode", "source"), kPatchModes, "mode", true);
   Layer &layer = c.state.layers[idx];
   const IRect patched = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
-    return apply_patch(layer.raster, *selection, dx, dy, mode == "destination", c.pool);
+    return apply_patch(layer.raster, *selection, dx, dy, destination, c.pool);
   });
   add_rect(c, layer.id, patched);
 }
@@ -658,10 +653,7 @@ void op_match_color(OpContext &c, const Json &op, const Json &args) {
 void op_layer_matting(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_paintable(c, idx);
-  const std::string mode = get_string(args, "mode");
-  if (mode != "defringe" && mode != "remove_black" && mode != "remove_white") {
-    fail(StatusCode::InvalidArgument, "mode must be \"defringe\", \"remove_black\" or \"remove_white\"");
-  }
+  const Matting mode = get_enum(args, "mode", kMattingModes, true);
   const int width = static_cast<int>(has_field(args, "width") ? get_int_in(args, "width", 1, 200) : 1);
   Layer &layer = c.state.layers[idx];
   const int w = c.state.width;
@@ -669,7 +661,7 @@ void op_layer_matting(OpContext &c, const Json &op, const Json &args) {
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
   std::vector<std::uint8_t> px(n * 4);
   read_pixels(layer.raster, IRect{0, 0, w, h}, px.data(), static_cast<std::size_t>(w) * 4, c.pool);
-  if (mode == "defringe") {
+  if (mode == Matting::Defringe) {
     std::vector<int> from(n, -1);
     std::vector<int> frontier;
     for (std::size_t i = 0; i < n; ++i) {
@@ -713,7 +705,7 @@ void op_layer_matting(OpContext &c, const Json &op, const Json &args) {
       px[i * 4 + 2] = px[s + 2];
     }
   } else {
-    const bool white = mode == "remove_white";
+    const bool white = mode == Matting::RemoveWhite;
     for (std::size_t i = 0; i < n; ++i) {
       const std::uint8_t a8 = px[i * 4 + 3];
       if (a8 == 0 || a8 == 255) {
@@ -805,17 +797,14 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   if (has_field(args, "blend") && !parse_blend_mode(get_string(args, "blend"), p.blend)) {
     fail(StatusCode::InvalidArgument, "blend must be a layer blend mode");
   }
-  std::string sample = get_string_or(args, "sample", "layer");
-  if (sample != "layer" && sample != "composite") {
-    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
-  }
+  const bool composite_source = composite_sample(args, "layer");
   p.has_clip = parse_clip(args, canvas, p.clip);
   p.antialias = get_bool_or(args, "antialias", false);
   Layer &layer = c.state.layers[idx];
   const IRect rect = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
     std::vector<CompositeLayer> layers;
     const std::vector<CompositeLayer> *composite = nullptr;
-    if (sample == "composite") {
+    if (composite_source) {
       layers = composite_layers(c.state);
       composite = &layers;
     }
@@ -932,13 +921,10 @@ void op_pixels_magic_erase(OpContext &c, const Json &op, const Json &args) {
   p.contiguous = get_bool_or(args, "contiguous", true);
   const bool antialias = get_bool_or(args, "antialias", true);
   const float opacity = static_cast<float>(get_unit(args, "opacity", 1.0, false));
-  std::string sample = get_string_or(args, "sample", "layer");
-  if (sample != "layer" && sample != "composite") {
-    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
-  }
+  const bool composite_source = composite_sample(args, "layer");
   Layer &layer = c.state.layers[idx];
   Mask region;
-  if (sample == "composite") {
+  if (composite_source) {
     std::vector<CompositeLayer> layers = composite_layers(c.state);
     region = flood_select(layer.raster, p, &layers, c.pool);
   } else {
