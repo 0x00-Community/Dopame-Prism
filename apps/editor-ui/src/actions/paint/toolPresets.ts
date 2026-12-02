@@ -1,5 +1,5 @@
 import { setTool } from './text.ts'
-import { store, TOOL_DEFAULTS, toolSettingKeys, type AppState, type ToolId, type ToolKey } from '../../state/store.ts'
+import { store, TOOL_DEFAULTS, type AppState, type ToolId, type ToolKey } from '../../state/store.ts'
 import type { Rgb } from '../../model/types.ts'
 import { persisted } from '../../platform/storage.ts'
 
@@ -55,9 +55,9 @@ export function allToolPresets(): readonly ToolPreset[] {
   return [...builtinToolPresets(), ...readUser()]
 }
 
-export function createToolPreset(name: string, includeColor: boolean): ToolPreset {
+export function createToolPreset(name: string, includeColor: boolean, keys: readonly ToolKey[]): ToolPreset {
   const s = store.state
-  const settings = Object.fromEntries(toolSettingKeys(s.tool).map((k) => [k, s[k]])) as Partial<Pick<AppState, ToolKey>>
+  const settings = Object.fromEntries(keys.map((k) => [k, s[k]])) as Partial<Pick<AppState, ToolKey>>
   const preset: ToolPreset = { name, tool: s.tool, settings, ...(includeColor ? { color: s.fg } : {}), user: true }
   writeUser([...readUser(), preset])
   store.set({ toolPresetsVersion: s.toolPresetsVersion + 1, activeToolPreset: name })

@@ -25,9 +25,9 @@ function measured(Body: ComponentType): ComponentType<ToolOptionsProps> {
   }
 }
 
-const Artboard = measured(ArtboardOptions)
-const Mixer = measured(MixerOptions)
-const Ruler = measured(RulerOptions)
+export const Artboard = measured(ArtboardOptions)
+export const Mixer = measured(MixerOptions)
+export const Ruler = measured(RulerOptions)
 
 export const TOOL_OPTIONS = {
   move: MoveOptions,

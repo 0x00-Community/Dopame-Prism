@@ -1,12 +1,10 @@
 import * as actions from '../../../actions/index.ts'
-import { guideAt, selectGuide } from '../../../actions/index.ts'
+import { selectGuide } from '../../../actions/index.ts'
 import { isTypeMaskTool, isTypeTool, isVerticalTypeTool, store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
 import { crop, perspectiveCrop } from './crop.ts'
-import { artboardTool } from './artboard.ts'
 import { bucket, gradient, magicEraser } from './fill.ts'
-import { dragGuide, moveLayers, movePixels } from './move.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
 import { isBrushTool, paintGuard, stroke } from './paint.ts'
 import { curvaturePen, editAnchor, pathSelect, pen } from './paths.ts'
@@ -20,6 +18,7 @@ import { perspectiveWarpGesture } from './perspectiveWarp.ts'
 import { sampleBrushGesture } from './contentAwareFill.ts'
 import { removeGesture } from './remove.ts'
 import { selectMaskStroke } from './selectMask.ts'
+import { TOOL_DESCRIPTORS } from '../../tools/index.ts'
 
 export type { GestureInput } from './context.ts'
 
@@ -49,6 +48,8 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'rotateView') return rotateViewGesture(ctx)
   const modal = actions.activeModal(store.state, (m) => m.id in MODAL_GESTURES)
   if (modal) return MODAL_GESTURES[modal.id]!(ctx)
+  const described = TOOL_DESCRIPTORS[active]
+  if (described) return described.gesture(ctx)
   if (active === 'zoom') return zoomClick(ctx)
   if (active === 'colorSampler') return colorSampler(ctx)
   if (active === 'ruler') return ruler(ctx)
@@ -73,7 +74,6 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'remove') return removeGesture(ctx)
   if (isTypeTool(active)) return typeTool(ctx, isTypeMaskTool(active), isVerticalTypeTool(active))
   if (active === 'crop') return crop(ctx)
-  if (active === 'artboard') return artboardTool(ctx)
   if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
   if (active === 'wand') return wand(ctx)
   if (active === 'backgroundEraser') return backgroundEraser(ctx)
@@ -81,16 +81,10 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'bucket') return bucket(ctx)
   if (active === 'magicEraser') return magicEraser(ctx)
   if (active === 'gradient') return gradient(ctx)
-  if (active === 'move') {
-    const hit = store.state.lockGuides ? null : guideAt(d, start.x, start.y)
-    if (hit) return dragGuide(ctx, hit)
-  }
   if (store.state.guideSelected) selectGuide(d, null)
   const layerId = d.activeLayerId
   const toning = active === 'dodge' || active === 'burn' || active === 'sponge' || active === 'blur' || active === 'sharpen' || active === 'smudge' || active === 'mixer'
   if (!paintGuard(ctx, toning)) return null
-  if (active === 'move' && d.selection) return movePixels(ctx, layerId)
-  if (active === 'move') return moveLayers(ctx)
   if (isBrushTool(active) || toning) {
     return stroke(ctx, active, layerId, toning)
   }

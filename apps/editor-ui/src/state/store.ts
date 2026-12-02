@@ -112,8 +112,7 @@ export function toolSettingKeys(tool: string): readonly ToolKey[] {
   return TOOL_GROUPS[tool] ?? (/marquee|lasso|polygon|ellipse/i.test(tool) ? ['select'] : ['brush'])
 }
 
-export function resetToolSettings(tool: string | null): void {
-  const keys = tool === null ? TOOL_KEYS : toolSettingKeys(tool)
+export function resetToolSettings(keys: readonly ToolKey[] = TOOL_KEYS): void {
   store.set(Object.fromEntries(keys.map((k) => [k, TOOL_DEFAULTS[k]])) as Partial<AppState>)
 }
 

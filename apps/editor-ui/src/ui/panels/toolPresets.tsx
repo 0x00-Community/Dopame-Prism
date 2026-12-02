@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { resetToolSettings, store, useApp } from '../../state/store.ts'
+import { resetTool } from '../tools/index.ts'
 import { allToolPresets, applyToolPreset, deleteToolPreset, type ToolPreset } from '../../actions/index.ts'
 import { close } from '../dialogs/frame.tsx'
 import { PopupMenu } from '../widgets/popupMenu.tsx'
@@ -95,8 +96,8 @@ export function ToolPresetPicker({ anchor, onClose }: { anchor: PopoverAnchor; o
             { label: 'New Tool Preset…', run: () => (onClose(), newPreset()) },
             { label: 'Delete Tool Preset', run: () => active && deleteToolPreset(active), disabled: !deletable(active) },
             'separator',
-            { label: 'Reset Tool', run: () => resetToolSettings(tool) },
-            { label: 'Reset All Tools', run: () => resetToolSettings(null) },
+            { label: 'Reset Tool', run: () => resetTool(tool) },
+            { label: 'Reset All Tools', run: () => resetToolSettings() },
           ]}
           x={menu.x}
           y={menu.y}
