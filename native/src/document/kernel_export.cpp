@@ -36,6 +36,16 @@ using kernel_internal::opaque_pixels;
 
 namespace {
 
+enum class ExportFormat : std::uint8_t { Png, Jpeg, Gif, Tiff, Bmp, Psd };
+
+constexpr NameEntry<ExportFormat> kExportFormats[] = {
+    {"png", ExportFormat::Png}, {"jpeg", ExportFormat::Jpeg}, {"gif", ExportFormat::Gif},
+    {"tiff", ExportFormat::Tiff}, {"bmp", ExportFormat::Bmp}, {"psd", ExportFormat::Psd}};
+
+constexpr NameEntry<ExportFormat> kExportExtensions[] = {
+    {".png", ExportFormat::Png}, {".jpg", ExportFormat::Jpeg}, {".gif", ExportFormat::Gif},
+    {".tif", ExportFormat::Tiff}, {".bmp", ExportFormat::Bmp}, {".psd", ExportFormat::Psd}};
+
 DocState solo_layer(const DocState &state, const std::string &id) {
   const int target = find_layer(state, id);
   if (target < 0) {
@@ -114,9 +124,9 @@ Reply Kernel::export_png(const Json &payload) {
 
 Reply Kernel::export_asset(const Json &payload) {
   Document &doc = document_for(payload);
-  const std::string format = get_string_or(payload, "format", "png");
-  if (format != "png" && format != "jpeg" && format != "psd" && format != "gif" && format != "tiff" && format != "bmp") {
-    fail(StatusCode::Unsupported, "export format must be png, jpeg, gif, tiff, bmp or psd");
+  ExportFormat format = ExportFormat::Png;
+  if (!find_name(kExportFormats, get_string_or(payload, "format", "png"), format)) {
+    fail(StatusCode::Unsupported, "export format must be " + name_list(kExportFormats, false));
   }
   std::int64_t quality = get_int_or(payload, "quality", 90);
   if (quality < 1 || quality > 100) {
@@ -124,7 +134,7 @@ Reply Kernel::export_asset(const Json &payload) {
   }
   const std::string solo = get_string_or(payload, "layer", "");
   const bool trim = get_bool_or(payload, "trim", false);
-  if (format == "psd" && (!solo.empty() || trim)) {
+  if (format == ExportFormat::Psd && (!solo.empty() || trim)) {
     fail(StatusCode::InvalidArgument, "layer and trim do not apply to psd export");
   }
   const double factor = has_field(payload, "scale") ? get_number_in(payload, "scale", 0.01, 16.0) : 1.0;
@@ -143,7 +153,7 @@ Reply Kernel::export_asset(const Json &payload) {
                      : board ? intersect(board->artboard->rect, canvas)
                              : canvas;
   if (area.empty()) {
-    return {Json{{"empty", true}, {"width", 0}, {"height", 0}, {"format", format}}, {}};
+    return {Json{{"empty", true}, {"width", 0}, {"height", 0}, {"format", name_of(kExportFormats, format)}}, {}};
   }
   const int ox = area.x;
   const int oy = area.y;
@@ -151,8 +161,8 @@ Reply Kernel::export_asset(const Json &payload) {
   const int dh = area.h;
   const int sw = std::max(1, static_cast<int>(std::lround(dw * factor)));
   const int sh = std::max(1, static_cast<int>(std::lround(dh * factor)));
-  const int w = format == "psd" ? dw : static_cast<int>(get_int_or(payload, "width", sw));
-  const int h = format == "psd" ? dh : static_cast<int>(get_int_or(payload, "height", sh));
+  const int w = format == ExportFormat::Psd ? dw : static_cast<int>(get_int_or(payload, "width", sw));
+  const int h = format == ExportFormat::Psd ? dh : static_cast<int>(get_int_or(payload, "height", sh));
   if (w < 1 || h < 1 || w > kMaxCanvas || h > kMaxCanvas) {
     fail(StatusCode::InvalidArgument, "export width and height must be 1.." + std::to_string(kMaxCanvas));
   }
@@ -173,14 +183,8 @@ Reply Kernel::export_asset(const Json &payload) {
     }
     resized = std::move(resample_layers({&full}, w, h, Resample::Bicubic, pool_).front());
   }
-  const std::string ext = format == "png"    ? ".png"
-                          : format == "psd"  ? ".psd"
-                          : format == "gif"  ? ".gif"
-                          : format == "tiff" ? ".tif"
-                          : format == "bmp"  ? ".bmp"
-                                             : ".jpg";
-  const std::string name = get_string_or(payload, "name", doc.name + ext);
-  const bool to_srgb = get_bool_or(payload, "convert_srgb", false) && format != "psd";
+  const std::string name = get_string_or(payload, "name", doc.name + name_of(kExportExtensions, format));
+  const bool to_srgb = get_bool_or(payload, "convert_srgb", false) && format != ExportFormat::Psd;
   const ColorProfile *profile = to_srgb ? srgb_profile().get() : doc.state.profile.get();
   const bool convert = to_srgb && !is_srgb(doc.state.profile.get());
   const ColorTransform transform(doc.state.profile ? *doc.state.profile : *srgb_profile(), *srgb_profile());
@@ -213,13 +217,13 @@ Reply Kernel::export_asset(const Json &payload) {
   };
   AssetInfo info;
   Json report;
-  if (format == "psd") {
+  if (format == ExportFormat::Psd) {
     OutputAsset out(assets_, name, "image/vnd.adobe.photoshop");
     report = export_psd(
         doc.state, layers, [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, pool_,
         typeset_);
     info = out.close();
-  } else if (format == "png") {
+  } else if (format == ExportFormat::Png) {
     OutputAsset out(assets_, name, "image/png");
     const bool deep = doc.state.depth == 16 && !convert && !scaled && !matte;
     const std::size_t line = static_cast<std::size_t>(w) * 8;
@@ -249,17 +253,17 @@ Reply Kernel::export_asset(const Json &payload) {
       fail(StatusCode::InternalError, "png encoding failed");
     }
     info = out.close();
-  } else if (format == "tiff" || format == "bmp") {
+  } else if (format == ExportFormat::Tiff || format == ExportFormat::Bmp) {
     const std::size_t stride = static_cast<std::size_t>(w) * 4;
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));
     constexpr int kBand = 256;
     for (int y = 0; y < h; y += kBand) {
       composite_rows(y, std::min(kBand, h - y), rgba.data() + static_cast<std::size_t>(y) * stride, stride);
     }
-    const std::vector<std::uint8_t> encoded =
-        format == "tiff" ? encode_tiff_rgba(w, h, rgba.data(), icc, xmp) : encode_bmp_rgb(w, h, rgba.data());
-    info = assets_.put(name, format == "tiff" ? "image/tiff" : "image/bmp", encoded.data(), encoded.size());
-  } else if (format == "gif") {
+    const std::vector<std::uint8_t> encoded = format == ExportFormat::Tiff ? encode_tiff_rgba(w, h, rgba.data(), icc, xmp)
+                                                                           : encode_bmp_rgb(w, h, rgba.data());
+    info = assets_.put(name, format == ExportFormat::Tiff ? "image/tiff" : "image/bmp", encoded.data(), encoded.size());
+  } else if (format == ExportFormat::Gif) {
     const std::size_t stride = static_cast<std::size_t>(w) * 4;
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));
     constexpr int kBand = 256;
@@ -327,7 +331,7 @@ Reply Kernel::export_asset(const Json &payload) {
   result["height"] = h;
   result["x"] = ox;
   result["y"] = oy;
-  result["format"] = format;
+  result["format"] = name_of(kExportFormats, format);
   result["profile"] = icc.empty() ? Json(nullptr) : Json(profile->name);
   if (!report.is_null()) {
     result["export_report"] = std::move(report);
