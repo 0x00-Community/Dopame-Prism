@@ -20,7 +20,6 @@ const LONG_FILES: Readonly<Record<string, number>> = {
   'apps/editor-ui/src/state/store.ts': 933,
   'apps/editor-ui/src/model/types.ts': 900,
   'apps/editor-ui/src/render/gpu/atlas.ts': 873,
-  'apps/editor-ui/src/ui/dialogs/filters/gallery.tsx': 772,
   'apps/editor-ui/src/render/gpu/shaders/filter.ts': 766,
   'apps/editor-ui/src/ui/dialogs/layer/layerStyle.tsx': 722,
   'e2e/parity-cases.ts': 706,
