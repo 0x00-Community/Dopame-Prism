@@ -1,0 +1,239 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="-apple-system, 'Segoe UI', 'Helvetica Neue', Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3d4a68"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c26a00"/></marker>
+<radialGradient id="bg" cx="0.68" cy="0.38" r="0.85"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f3f6fc"/></radialGradient>
+<linearGradient id="sp" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#0a8fb0"/><stop offset="0.333333" stop-color="#6a45e0"/><stop offset="0.666667" stop-color="#d02d78"/><stop offset="1" stop-color="#c26a00"/></linearGradient>
+<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0 H0 V32" fill="none" stroke="#0b1328" stroke-opacity="0.035" stroke-width="1"/></pattern>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="18" fill="url(#bg)"/>
+<rect x="0" y="0" width="1280" height="720" rx="18" fill="url(#grid)"/>
+<text x="32" y="54" font-size="24" fill="#0b1328" font-weight="700">Dopame Prism architecture</text>
+<rect x="32" y="70" width="220" height="3" rx="1.5" fill="url(#sp)"/>
+<text x="1248" y="54" font-size="13" fill="#475676" text-anchor="end">depends on</text>
+<path d="M1162.92,40 L1162.92,56" fill="none" stroke="#3d4a68" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="1132.92" y="54" font-size="13" fill="#475676" text-anchor="end">check</text>
+<path d="M1057.82,50 L1087.82,50" fill="none" stroke="#c26a00" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#g)"/>
+<text x="1035.82" y="54" font-size="13" fill="#475676" text-anchor="end">data</text>
+<path d="M967.74,50 L997.74,50" fill="none" stroke="#3d4a68" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="24" y="96" width="536" height="600" rx="16" fill="#5f6f92" fill-opacity="0.06" stroke="#5f6f92" stroke-width="1.2" stroke-opacity="0.6" stroke-dasharray="6 5"/>
+<text x="42" y="122" font-size="12" fill="#475676" font-weight="700" letter-spacing="2.4">DOPAME RUNTIME</text>
+<text x="542" y="122" font-size="12" fill="#7a87a6" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end">acdev · acdes</text>
+<rect x="64" y="138" width="480" height="452" rx="14" fill="#ffffff" fill-opacity="0.92" stroke="#0a8fb0" stroke-width="1.5" stroke-opacity="0.55"/>
+<rect x="65" y="139" width="478" height="4" rx="2" fill="#0a8fb0" fill-opacity="0.85"/>
+<text x="80" y="170" font-size="17" fill="#0b1328" font-weight="700">page isolate</text>
+<text x="197.712" y="170" font-size="13" fill="#475676">V8 · React 19 · TypeScript</text>
+<rect x="76" y="198" width="456" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="76" y="206" width="3" height="24" rx="1.5" fill="#0a8fb0" fill-opacity="0.9"/>
+<text x="90" y="222.5" font-size="13.5" fill="#0a8fb0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">ui/</text>
+<rect x="248" y="207" width="51.12" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="273.56" y="222.3" font-size="12" fill="#0b1328" text-anchor="middle">menus</text>
+<rect x="305.12" y="207" width="54.6" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="332.42" y="222.3" font-size="12" fill="#0b1328" text-anchor="middle">dialogs</text>
+<rect x="365.72" y="207" width="51" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="391.22" y="222.3" font-size="12" fill="#0b1328" text-anchor="middle">panels</text>
+<rect x="422.72" y="207" width="67.68" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="456.56" y="222.3" font-size="12" fill="#0b1328" text-anchor="middle">viewport</text>
+<text x="520" y="222.5" font-size="12.5" fill="#7a87a6" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end">6</text>
+<rect x="76" y="246" width="456" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="76" y="254" width="3" height="24" rx="1.5" fill="#0a8fb0" fill-opacity="0.9"/>
+<text x="90" y="270.5" font-size="13.5" fill="#0a8fb0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">actions/</text>
+<rect x="248" y="255" width="40.92" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="268.46" y="270.3" font-size="12" fill="#0b1328" text-anchor="middle">core</text>
+<rect x="294.92" y="255" width="51" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="320.42" y="270.3" font-size="12" fill="#0b1328" text-anchor="middle">layers</text>
+<rect x="351.92" y="255" width="44.52" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="374.18" y="270.3" font-size="12" fill="#0b1328" text-anchor="middle">paint</text>
+<rect x="402.44" y="255" width="54.6" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="429.74" y="270.3" font-size="12" fill="#0b1328" text-anchor="middle">filters</text>
+<rect x="463.04" y="255" width="29.16" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="477.62" y="270.3" font-size="12" fill="#0b1328" text-anchor="middle">+6</text>
+<text x="520" y="270.5" font-size="12.5" fill="#7a87a6" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end">5</text>
+<rect x="76" y="294" width="456" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="76" y="302" width="3" height="24" rx="1.5" fill="#0a8fb0" fill-opacity="0.9"/>
+<text x="90" y="318.5" font-size="13.5" fill="#0a8fb0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">state/</text>
+<rect x="248" y="303" width="48.12" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="272.06" y="318.3" font-size="12" fill="#0b1328" text-anchor="middle">slices</text>
+<rect x="302.12" y="303" width="60.36" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="332.3" y="318.3" font-size="12" fill="#0b1328" text-anchor="middle">presets</text>
+<text x="520" y="318.5" font-size="12.5" fill="#7a87a6" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end">4</text>
+<rect x="76" y="342" width="456" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="76" y="350" width="3" height="24" rx="1.5" fill="#0a8fb0" fill-opacity="0.9"/>
+<text x="90" y="366.5" font-size="13.5" fill="#0a8fb0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">session/</text>
+<rect x="248" y="351" width="57.48" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="276.74" y="366.3" font-size="12" fill="#0b1328" text-anchor="middle">receipt</text>
+<rect x="311.48" y="351" width="57.48" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="340.22" y="366.3" font-size="12" fill="#0b1328" text-anchor="middle">history</text>
+<rect x="374.96" y="351" width="51" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="400.46" y="366.3" font-size="12" fill="#0b1328" text-anchor="middle">verify</text>
+<rect x="431.96" y="351" width="65.28" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="464.6" y="366.3" font-size="12" fill="#0b1328" text-anchor="middle">tempDoc</text>
+<text x="520" y="366.5" font-size="12.5" fill="#7a87a6" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end">3</text>
+<rect x="76" y="390" width="456" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="76" y="398" width="3" height="24" rx="1.5" fill="#0a8fb0" fill-opacity="0.9"/>
+<text x="90" y="414.5" font-size="13.5" fill="#0a8fb0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">render/</text>
+<rect x="248" y="399" width="43.8" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="269.9" y="414.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">gpu/</text>
+<rect x="297.8" y="399" width="48.24" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="321.92" y="414.3" font-size="12" fill="#0b1328" text-anchor="middle">WGSL</text>
+<rect x="352.04" y="399" width="43.8" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="373.94" y="414.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">cpu/</text>
+<text x="520" y="414.5" font-size="12.5" fill="#7a87a6" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end">3</text>
+<rect x="76" y="438" width="456" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="76" y="446" width="3" height="24" rx="1.5" fill="#0a8fb0" fill-opacity="0.9"/>
+<text x="90" y="462.5" font-size="13.5" fill="#0a8fb0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">paint/</text>
+<rect x="248" y="447" width="40.92" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="268.46" y="462.3" font-size="12" fill="#0b1328" text-anchor="middle">dabs</text>
+<rect x="294.92" y="447" width="67.68" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="328.76" y="462.3" font-size="12" fill="#0b1328" text-anchor="middle">dynamics</text>
+<text x="520" y="462.5" font-size="12.5" fill="#7a87a6" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end">2</text>
+<rect x="76" y="486" width="456" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="76" y="494" width="3" height="24" rx="1.5" fill="#0a8fb0" fill-opacity="0.9"/>
+<text x="90" y="510.5" font-size="13.5" fill="#0a8fb0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">platform/ formats/</text>
+<rect x="248" y="495" width="34.44" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="265.22" y="510.3" font-size="12" fill="#0b1328" text-anchor="middle">rpc</text>
+<rect x="288.44" y="495" width="47.4" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="312.14" y="510.3" font-size="12" fill="#0b1328" text-anchor="middle">prefs</text>
+<rect x="341.84" y="495" width="34.44" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="359.06" y="510.3" font-size="12" fill="#0b1328" text-anchor="middle">pdf</text>
+<text x="520" y="510.5" font-size="12.5" fill="#7a87a6" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end">1</text>
+<rect x="76" y="534" width="456" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="76" y="542" width="3" height="24" rx="1.5" fill="#0a8fb0" fill-opacity="0.9"/>
+<text x="90" y="558.5" font-size="13.5" fill="#0a8fb0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">model/</text>
+<rect x="248" y="543" width="51" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="273.5" y="558.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">wire/</text>
+<rect x="305" y="543" width="34.44" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="322.22" y="558.3" font-size="12" fill="#0b1328" text-anchor="middle">ops</text>
+<rect x="345.44" y="543" width="71.64" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="381.26" y="558.3" font-size="12" fill="#0b1328" text-anchor="middle">layerTree</text>
+<rect x="423.08" y="543" width="54.6" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="450.38" y="558.3" font-size="12" fill="#0b1328" text-anchor="middle">display</text>
+<text x="520" y="558.5" font-size="12.5" fill="#7a87a6" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="end">0</text>
+<rect x="64" y="618" width="480" height="44" rx="12" fill="#5f6f92" fill-opacity="0.10" stroke="#5f6f92" stroke-width="1" stroke-opacity="0.35"/>
+<rect x="80" y="629" width="61.2" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="110.6" y="644.3" font-size="12" fill="#0b1328" text-anchor="middle">WebGPU</text>
+<rect x="149.2" y="629" width="72.84" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="185.62" y="644.3" font-size="12" fill="#0b1328" text-anchor="middle">2D canvas</text>
+<rect x="230.04" y="629" width="30.36" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="245.22" y="644.3" font-size="12" fill="#0b1328" text-anchor="middle">V8</text>
+<rect x="268.4" y="629" width="94.32" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="315.56" y="644.3" font-size="12" fill="#0b1328" text-anchor="middle">acde: modules</text>
+<rect x="370.72" y="629" width="80.52" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="410.98" y="644.3" font-size="12" fill="#0b1328" text-anchor="middle">unix socket</text>
+<path d="M76,410 L46,410 L46,640 L78,640" fill="none" stroke="#3d4a68" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="38" y="525" font-size="12.5" fill="#475676" text-anchor="middle" transform="rotate(-90 38 525)">GPU display</text>
+<rect x="610" y="138" width="208" height="256" rx="14" fill="#ffffff" fill-opacity="0.92" stroke="#6a45e0" stroke-width="1.5" stroke-opacity="0.55"/>
+<rect x="611" y="139" width="206" height="4" rx="2" fill="#6a45e0" fill-opacity="0.85"/>
+<text x="626" y="170" font-size="17" fill="#0b1328" font-weight="700">app backend</text>
+<text x="742.59" y="170" font-size="13" fill="#475676">Bun</text>
+<rect x="622" y="198" width="184" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="622" y="206" width="3" height="24" rx="1.5" fill="#6a45e0" fill-opacity="0.9"/>
+<text x="636" y="223" font-size="13.5" fill="#6a45e0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">worker.ts</text>
+<rect x="718" y="207" width="76.92" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="756.46" y="222.3" font-size="12" fill="#0b1328" text-anchor="middle">supervisor</text>
+<rect x="622" y="246" width="184" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="622" y="254" width="3" height="24" rx="1.5" fill="#6a45e0" fill-opacity="0.9"/>
+<text x="636" y="271" font-size="13.5" fill="#6a45e0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">frames.ts</text>
+<rect x="718" y="255" width="45.72" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="740.86" y="270.3" font-size="12" fill="#0b1328" text-anchor="middle">DPF1</text>
+<rect x="622" y="294" width="184" height="88" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="622" y="302" width="3" height="72" rx="1.5" fill="#6a45e0" fill-opacity="0.9"/>
+<text x="636" y="319" font-size="13.5" fill="#6a45e0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">server.ts</text>
+<rect x="636" y="333" width="43.8" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="657.9" y="348.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">/rpc</text>
+<rect x="685.8" y="333" width="65.4" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="718.5" y="348.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">/health</text>
+<rect x="636" y="360" width="87" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="679.5" y="375.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">/agent 501</text>
+<rect x="896" y="138" width="364" height="452" rx="14" fill="#ffffff" fill-opacity="0.92" stroke="#d02d78" stroke-width="1.5" stroke-opacity="0.55"/>
+<rect x="897" y="139" width="362" height="4" rx="2" fill="#d02d78" fill-opacity="0.85"/>
+<text x="912" y="170" font-size="17" fill="#0b1328" font-weight="700">editor-worker</text>
+<text x="1054.58" y="170" font-size="13" fill="#475676">C++17</text>
+<rect x="908" y="198" width="340" height="88" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="908" y="206" width="3" height="72" rx="1.5" fill="#d02d78" fill-opacity="0.9"/>
+<text x="922" y="223" font-size="13.5" fill="#d02d78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">worker/</text>
+<rect x="1008" y="217" width="41.76" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1028.88" y="232.3" font-size="12" fill="#0b1328" text-anchor="middle">main</text>
+<rect x="1055.76" y="217" width="57.48" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1084.5" y="232.3" font-size="12" fill="#0b1328" text-anchor="middle">service</text>
+<rect x="1008" y="245" width="72.6" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1044.3" y="260.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">methods/</text>
+<rect x="908" y="294" width="340" height="88" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="908" y="302" width="3" height="72" rx="1.5" fill="#d02d78" fill-opacity="0.9"/>
+<text x="922" y="319" font-size="13.5" fill="#d02d78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">document/</text>
+<rect x="1008" y="300" width="65.4" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1040.7" y="315.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">kernel/</text>
+<rect x="1079.4" y="300" width="43.8" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1101.3" y="315.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">ops/</text>
+<rect x="1129.2" y="300" width="51" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1154.7" y="315.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">args/</text>
+<rect x="1186.2" y="300" width="43.8" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1208.1" y="315.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">psd/</text>
+<rect x="1008" y="327" width="52.2" height="22" rx="11" fill="#d02d78" fill-opacity="0.16" stroke="#d02d78" stroke-width="1" stroke-opacity="0.7"/>
+<text x="1034.1" y="342.3" font-size="12" fill="#d02d78" font-weight="600" text-anchor="middle">Kernel</text>
+<rect x="1066.2" y="327" width="58.68" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1095.54" y="342.3" font-size="12" fill="#0b1328" text-anchor="middle">History</text>
+<rect x="1130.88" y="327" width="84.6" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1173.18" y="342.3" font-size="12" fill="#0b1328" text-anchor="middle">Persistence</text>
+<rect x="1008" y="354" width="61.56" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1038.78" y="369.3" font-size="12" fill="#0b1328" text-anchor="middle">Readers</text>
+<rect x="1075.56" y="354" width="74.52" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1112.82" y="369.3" font-size="12" fill="#0b1328" text-anchor="middle">Exporters</text>
+<rect x="908" y="390" width="340" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="908" y="398" width="3" height="24" rx="1.5" fill="#d02d78" fill-opacity="0.9"/>
+<text x="922" y="414.5" font-size="13.5" fill="#d02d78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">operators/</text>
+<rect x="1008" y="399" width="58.2" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1037.1" y="414.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">paint/</text>
+<rect x="1072.2" y="399" width="65.4" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1104.9" y="414.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">filter/</text>
+<rect x="1143.6" y="399" width="58.2" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1172.7" y="414.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">style/</text>
+<rect x="1207.8" y="399" width="29.16" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1222.38" y="414.3" font-size="12" fill="#0b1328" text-anchor="middle">+5</text>
+<rect x="908" y="438" width="340" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="908" y="446" width="3" height="24" rx="1.5" fill="#d02d78" fill-opacity="0.9"/>
+<text x="922" y="462.5" font-size="13.5" fill="#d02d78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600">assets/</text>
+<rect x="1008" y="447" width="65.4" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1040.7" y="462.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">codecs/</text>
+<rect x="1079.4" y="447" width="43.8" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1101.3" y="462.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">psd/</text>
+<rect x="1129.2" y="447" width="58.2" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1158.3" y="462.3" font-size="12" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">store/</text>
+<rect x="908" y="486" width="166" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="908" y="494" width="3" height="24" rx="1.5" fill="#d02d78" fill-opacity="0.9"/>
+<text x="993" y="510.5" font-size="13.5" fill="#d02d78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600" text-anchor="middle">text/</text>
+<rect x="1082" y="486" width="166" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="1082" y="494" width="3" height="24" rx="1.5" fill="#d02d78" fill-opacity="0.9"/>
+<text x="1167" y="510.5" font-size="13.5" fill="#d02d78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600" text-anchor="middle">color/</text>
+<rect x="908" y="534" width="166" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="908" y="542" width="3" height="24" rx="1.5" fill="#d02d78" fill-opacity="0.9"/>
+<text x="993" y="558.5" font-size="13.5" fill="#d02d78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600" text-anchor="middle">model/</text>
+<rect x="1082" y="534" width="166" height="40" rx="9" fill="#f4f6fb" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<rect x="1082" y="542" width="3" height="24" rx="1.5" fill="#d02d78" fill-opacity="0.9"/>
+<text x="1167" y="558.5" font-size="13.5" fill="#d02d78" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="600" text-anchor="middle">base/</text>
+<path d="M532,353 L622,353" fill="none" stroke="#3d4a68" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M622,371 L532,371" fill="none" stroke="#3d4a68" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="577" y="346" font-size="12.5" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">/rpc op</text>
+<text x="577" y="388" font-size="12.5" fill="#475676" text-anchor="middle">receipt</text>
+<path d="M806,218 L908,218" fill="none" stroke="#3d4a68" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="857" y="210" font-size="12.5" fill="#475676" text-anchor="middle">spawn</text>
+<path d="M806,266 L908,266" fill="none" stroke="#3d4a68" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="857" y="258" font-size="12.5" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">DPF1</text>
+<text x="857" y="284" font-size="12.5" fill="#475676" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">stdio</text>
+<path d="M532,410 L908,410" fill="none" stroke="#c26a00" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#g)" marker-start="url(#g)"/>
+<text x="720" y="432" font-size="13" fill="#c26a00" font-weight="600" text-anchor="middle">golden check · diff ≤ 1</text>
+<rect x="896" y="640" width="364" height="56" rx="14" fill="#5f6f92" fill-opacity="0.06" stroke="#5f6f92" stroke-width="1.2" stroke-opacity="0.6" stroke-dasharray="6 5"/>
+<text x="914" y="672.5" font-size="12" fill="#475676" font-weight="700" letter-spacing="2.4">DISK</text>
+<rect x="976.4" y="657" width="57.48" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1005.14" y="672.3" font-size="12" fill="#0b1328" text-anchor="middle">journal</text>
+<rect x="1041.88" y="657" width="38.04" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1060.9" y="672.3" font-size="12" fill="#0b1328" text-anchor="middle">PSD</text>
+<rect x="1087.92" y="657" width="38.04" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1106.94" y="672.3" font-size="12" fill="#0b1328" text-anchor="middle">PNG</text>
+<rect x="1133.96" y="657" width="45.72" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1156.82" y="672.3" font-size="12" fill="#0b1328" text-anchor="middle">JPEG</text>
+<rect x="1187.68" y="657" width="38.04" height="22" rx="11" fill="#e6ebf6" stroke="#0b1328" stroke-width="1" stroke-opacity="0.14"/>
+<text x="1206.7" y="672.3" font-size="12" fill="#0b1328" text-anchor="middle">PDF</text>
+<path d="M1078,590 L1078,640" fill="none" stroke="#3d4a68" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="1088" y="619.5" font-size="12.5" fill="#475676">fsync every step</text>
+</svg>

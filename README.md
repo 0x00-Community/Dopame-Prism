@@ -2,17 +2,19 @@
   <img src="docs/readme/poster.png" alt="Dopame Prism poster: the title in perspective behind a glass prism that splits a beam into a spectrum, four measured numbers on glass panels, made in Dopame Prism" width="100%">
 </p>
 
+<h1 align="center">Dopame Prism</h1>
+
 <p align="center">
-  <b>A professional, layered image editor for Dopame OS.</b><br>
-  The GPU draws the preview, a C++ worker computes the result, and the two are checked against each other pixel by pixel.
+  A layered image editor for Dopame OS.<br>
+  The GPU draws the preview, a C++ worker computes the result, and the editor checks one against the other pixel by pixel.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-0b1328?style=flat-square&labelColor=070b16" alt="platform: macOS | Linux">
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
-  <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript">
-  <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU">
-  <img src="https://img.shields.io/badge/tests-636%20native%20%2B%20280%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 636 native + 280 page passing">
+  <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
+  <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU and WGSL">
+  <img src="https://img.shields.io/badge/tests-671%20native%20%2B%20348%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 671 native and 348 page tests passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -21,174 +23,205 @@
   <a href="#how-it-compares">How it compares</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#repository-layout">Layout</a> ·
   <a href="#documentation">Docs</a> ·
   <a href="README.zh-CN.md">中文</a>
 </p>
 
 <p align="center"><sub>
   The poster above was made in Dopame Prism with keyboard and mouse input only.
-  Layered source: <a href="docs/readme/poster/poster.psd.zip">poster.psd</a> (36 top-level groups and layers) ·
-  <a href="docs/readme/poster/layers.jpg">the PSD reopened in the editor</a> ·
-  <a href="#made-with-dopame-prism">how it was made</a>
+  Its layered source is <a href="docs/readme/poster/poster.psd.zip">poster.psd</a>, and <a href="#made-with-dopame-prism">Made with Dopame Prism</a> describes how it was built.
 </sub></p>
 
-> Status: in development, private. Milestones are recorded up to M386 in [docs/milestones.md](docs/milestones.md). Every commit passes the 8-step `bun run check` gate.
+> Status: in development, private repository. Milestones up to M405 are recorded in [docs/milestones.md](docs/milestones.md). Every commit passes the 10-step `bun run check` gate.
 
 ## Highlights
 
-Every clip below is a recording of the real editor running in the Dopame runtime (`acdev`, Apple M4, 16 GB). Input comes from `acdev input` only; frames are `acdev shot` screenshots.
+Every clip is a recording of the real editor running in the Dopame runtime (`acdev`) on an Apple M4 with 16 GB. Input came only from `acdev input`, and every frame is an `acdev shot` screenshot.
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <b>Opacity drag on 60 layers</b><br>
-      A 3840 × 2160 document with 60 layers. Dragging the top layer's opacity costs 8.5 ms of GPU time per frame (p50, this recording) because everything below the active layer is cached for the current view. With the cache off (<code>?prefix=0</code>) the same drag costs 155 ms per frame. The machine was shared with other jobs; M370 measured 5.6 ms on a quieter run.<br><br>
-      <img src="docs/readme/layers-60.gif" alt="Dragging the opacity of the top layer in a 60-layer 4K document">
+    <td width="50%" valign="bottom">
+      <b>Layer styles, edited live</b><br>
+      <sub>A gradient stroke and an outer glow on the poster title. Each change reaches the screen 43 ms (p50) after the dialog sends it.</sub><br><br>
+      <img src="docs/readme/layer-style.gif" width="100%" alt="Adding a spectrum gradient stroke and a cyan outer glow to the poster title in the Layer Style dialog">
     </td>
-    <td width="50%" valign="top">
-      <b>Worker crash and recovery</b><br>
-      Three strokes, then <code>kill -9</code> on the C++ worker from a terminal. The backend restarts it, the worker rebuilds the document from its journal, and the page shows it at its last step 2.4 s after the kill. Painting continues on the recovered document.<br><br>
-      <img src="docs/readme/crash-recovery.gif" alt="Killing the editor worker mid-edit and recovering the document">
+    <td width="50%" valign="bottom">
+      <b>In-app pixel checks</b><br>
+      <sub>The GPU composite of the poster is compared with the worker's on 2,880,000 pixels. The largest difference is 1 of 255.</sub><br><br>
+      <img src="docs/readme/pixel-check.gif" width="100%" alt="Painting on the poster, then running the in-app GPU versus worker pixel checks">
     </td>
   </tr>
   <tr>
-    <td width="50%" valign="top">
-      <b>Opening a large PSD</b><br>
-      An 8192 × 8192 PSD with 8 layers (1.55 GB file). Channels are decoded in 256-row strips straight into tiles; the worker's footprint peaks at 1.86 GB in this recording. Before strip decoding (M369), a file of the same size and layer count peaked at 5.3 GB.<br><br>
-      <img src="docs/readme/big-psd.gif" alt="Opening an 8192 by 8192, 8-layer PSD with the worker memory shown">
+    <td width="50%" valign="bottom">
+      <b>Opacity drag on 60 layers</b><br>
+      <sub>Dragging the top layer of a 3840 × 2160 document costs 8.5 ms of GPU time per frame. Without the prefix cache it costs 155 ms.</sub><br><br>
+      <img src="docs/readme/layers-60.gif" width="100%" alt="Dragging the opacity of the top layer in a 60-layer 4K document">
     </td>
-    <td width="50%" valign="top">
-      <b>In-app pixel checks</b><br>
-      Two strokes on the poster document; each GPU stroke preview is compared with the worker's result (max diff 0, then 1 of 255). Ctrl+Alt+G then compares the whole GPU composite with the worker's: 2,880,000 pixels, max diff 1, none above 1. Ctrl+Alt+Shift+P checks the prefix cache against a full recomposite: max diff 0.<br><br>
-      <img src="docs/readme/pixel-check.gif" alt="Painting on the poster, then running the in-app GPU versus worker pixel checks">
+    <td width="50%" valign="bottom">
+      <b>Worker crash and recovery</b><br>
+      <sub>The C++ worker is killed with <code>kill -9</code> after three strokes. The document is back at its last step 2.4 s later.</sub><br><br>
+      <img src="docs/readme/crash-recovery.gif" width="100%" alt="Killing the editor worker mid-edit and recovering the document">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="bottom">
+      <b>Opening a large PSD</b><br>
+      <sub>An 8192 × 8192 PSD with 8 layers opens at a 1.86 GB peak. Before strip decoding the same file needed 5.3 GB.</sub><br><br>
+      <img src="docs/readme/big-psd.gif" width="100%" alt="Opening an 8192 by 8192, 8-layer PSD with the worker memory shown">
+    </td>
+    <td width="50%" valign="bottom">
+      <b>Making an earlier version of the poster</b><br>
+      <sub>The v4 poster is built from an empty 2400 × 1200 document. The 29 minutes of scripted input are shown as a timelapse.</sub><br><br>
+      <img src="docs/readme/make-poster.gif" width="100%" alt="Timelapse of the earlier v4 poster being made in the editor">
     </td>
   </tr>
 </table>
 
+The layer style number comes from the 12 edits in that recording. It is the time from sending the edit to the worker until the changed pixels are uploaded to the GPU, and the debounce of the dialog is not included. The worker's own share was 17 ms (p50). The opacity drag was recorded while other jobs shared the machine, and M370 measured 5.6 ms per frame on a quieter run. The poster timelapse shows the v4 poster, which was later reworked into the one at the top, and its caption bar still carries the old product name.
+
 ## How it compares
 
-[PhotoCraft](https://github.com/storytold/photocraft) (Rust + egui, MIT / Apache-2.0) is the most complete open-source Photoshop-style editor we know of. We read its source area by area at commit `e22facf45` (we did not build or run it).
+[PhotoCraft](https://github.com/storytold/photocraft) (Rust and egui, MIT or Apache-2.0) is the most complete open-source Photoshop-style editor we know of. We read its source area by area at commit `e22facf45`. We did not build or run it.
 
-Where PhotoCraft leads: it is about six times our size (901k lines of Rust, 15,454 tests), has all 68 tools, CMYK / Lab / 32-bit documents, an MCP server and CLI, and wasm plugins. We do not have these yet, or have only part of them.
+PhotoCraft leads in breadth. The table below lists where it is ahead of us today.
 
-Where we are ahead:
-
-| | Dopame Prism | PhotoCraft |
+| Area | Dopame Prism | PhotoCraft |
 |---|---|---|
-| Edits | Atomic transactions with an `expected_revision` guard; idempotent | Op / Transaction is in the design docs, not in the code; `command_batch` is not atomic and has no revision guard |
-| Preview vs result | GPU preview and worker result compared pixel by pixel (golden ≤ 1); a C++ reference for every WGSL operator | Two compositors kept in step by a "keep them in sync" comment; some features fall back to the CPU for the whole canvas |
-| Crash recovery | Journal fsync on every step (`F_FULLFSYNC` at checkpoints); reopens at the last step | Undo keeps a full `Arc<Document>` per step; no equivalent on-disk journal |
-| Interaction (measured) | 3840 × 2160, 60 layers, dragging the top layer's opacity: 5.6 ms GPU per frame, independent of layer count | Its own scorecard: 3 of 84 performance scenarios within budget; property edits p95 423–535 ms against a 10–25 ms budget |
-| Memory | 8192² × 8-layer PSD opens at a 1.8 GB peak (was 5.3 GB) | — |
-| Layering | 8 page layers, dependency direction and cycles checked per file | Checked per crate only; `engine-core` is 188k lines, `ui-egui` 279k |
-| Docs | `check-docs` fails the build if a documented source path is missing | 33 of 114 documented source paths no longer exist; rates itself "about 45 % usable for real work" |
+| Code size | About one sixth of PhotoCraft | 901k lines of Rust |
+| Tests | 671 native and 348 page tests | 15,454 tests |
+| Document modes | RGB documents, with CMYK only as soft proofing | CMYK, Lab and 32-bit documents |
+| Automation | No agent interface yet | MCP server and CLI |
+| Extensions | No plugin interface yet | wasm plugins |
 
-The numbers come from different machines and workloads; read them as orders of magnitude. We also took a lot from PhotoCraft: the Quick Selection model and constants and the Magnetic Lasso edge features and live wire are ported from it (see [NOTICE](NOTICE)), and several of our gates and test methods follow its lead.
+We are ahead in how an edit is made safe and how the result is checked.
+
+| Area | Dopame Prism | PhotoCraft |
+|---|---|---|
+| Edit model | Every edit is an atomic transaction | `command_batch` is not atomic |
+| Concurrent edits | Every transaction carries `expected_revision` | No revision guard |
+| Preview and result | GPU preview and worker result are compared pixel by pixel | Two compositors are kept in step by a code comment |
+| Operator reference | Every WGSL operator has a C++ reference with a golden test | Some features fall back to the CPU for the whole canvas |
+| Crash recovery | The journal is fsynced on every step | Undo keeps a full `Arc<Document>` per step, with no journal on disk |
+| Interaction | 60 layers at 3840 × 2160 cost 5.6 ms of GPU time per frame | Its own scorecard has 3 of 84 performance scenarios within budget |
+| Memory | An 8192² PSD with 8 layers opens at a 1.8 GB peak | Not published |
+| Layering | 8 page layers, checked per file | Checked per crate, and `engine-core` alone has 188k lines |
+| Documentation | `check-docs` fails when a documented source path is missing | 33 of 114 documented source paths no longer exist |
+
+The two columns come from different machines and workloads, so they compare orders of magnitude only. We also learned a lot from PhotoCraft. The Quick Selection model and the Magnetic Lasso edge features are ported from it (see [NOTICE](NOTICE)), and several of our gates follow its lead.
 
 ## Architecture
 
-<p align="center">
-  <img src="docs/readme/architecture.svg" alt="Dopame Prism architecture: page, app backend and C++ worker on the Dopame runtime" width="100%">
-</p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/architecture-light.svg">
+  <img src="docs/readme/architecture.svg" width="100%" alt="Dopame Prism architecture: the page isolate inside the Dopame runtime, the app backend and the C++ worker, with their modules and the channels between them">
+</picture>
 
-Three processes, one job each:
+The editor runs as three processes. The page is React 19 and TypeScript inside the runtime's V8 isolate, and it draws the viewport with WebGPU. The app backend is a Bun process that starts the worker, restarts it after a crash and forwards `/rpc` frames. The editor-worker is a C++17 process and the only owner of the document.
 
-1. **Page** (React 19 + TypeScript, V8 inside the Dopame runtime). The Photoshop-style UI and a WebGPU viewport (WGSL compositing, strokes, display). Without a GPU it falls back to a CPU display. Per-frame feedback such as brush strokes and drag previews stays on the GPU and never leaves the process.
-2. **App backend** (Bun). Starts and supervises the worker and forwards `/rpc` frames. An `/agent/*` entry is reserved and returns 501 until Dopame OS ships its agent interface.
-3. **editor-worker** (C++17). The only owner of the document. Every change is an atomic transaction with `expected_revision`, written to a journal that is fsynced on every step. Every WGSL operator has a CPU reference here.
+One edit goes through all three. The page draws the preview on the GPU while the pointer moves, and it sends the operation to the worker when the pointer is released. The worker applies it in a transaction, writes it to the journal and returns the changed rectangles in a receipt. The page then replaces its preview with the worker's pixels in a single frame, and golden tests and `e2e/parity.ts` compare the two.
 
-One edit: the page draws a preview on the GPU, sends the op to the worker on release, the worker computes it in a transaction, logs it and returns the changed rectangles, and the page swaps in the worker's pixels in one frame. Golden tests and `e2e/parity.ts` compare the two results.
-
-When the editor hits a platform limit, the fix goes into the runtime repositories (libacde-next, acdev-next, blitz), not into a workaround in the editor. Module notes: [docs/architecture.md](docs/architecture.md).
+Inside each process the modules form layers that may only depend downwards. The page has eight ranks from `ui/` down to `model/`, and `tools/check-layers.ts` checks every import. The worker builds each layer as its own static library, and a link check fails the build when a lower library calls a higher one. When the editor reaches a limit of the platform, the fix goes into the runtime repositories (libacde-next, acdev-next, blitz) rather than into a workaround here. [docs/architecture.md](docs/architecture.md) lists every module.
 
 ## Features
 
 | Area | What works |
 |---|---|
-| Interface | Photoshop layout and shortcuts; 4 UI brightness themes and 3 font sizes; spring-loaded tools (hold a tool key ≥ 300 ms); menus, dropdowns and context menus work from the keyboard (F10 / ⌃F2); the canvas can be zoomed and panned while a dialog is open |
-| Painting | Brush (pressure, shape dynamics, scattering, dual brush, texture, colour dynamics, wet edges), eraser, clone stamp, healing, spot healing with content-aware fill, Remove tool, gradient (Perceptual / Linear / Classic), paint bucket; 27 blend modes; `.abr` brush import (sampled tips) |
-| Selection | Marquee, lasso, magnetic lasso with a sub-pixel live wire, Quick Selection (graph cut), Object Selection and Select Subject (GrabCut), Select and Mask (refine edge, smart radius, decontaminate colours) |
-| Layers | Groups, masks, clipping, adjustment layers (per-channel curves and levels, hue / saturation with 6 ranges…), Blend If, layer styles (contours, noise, gradient and pattern strokes, 5 gradient styles, up to 10 instances of 5 effects), smart objects, artboards (clipped, with backgrounds, export to PNG, PSD round trip) |
-| Shapes and paths | Rectangle, rounded rectangle, ellipse, triangle (corner radius), polygon, line, custom shape; Pen and Curvature Pen |
-| Type | Shaped in the worker with HarfBuzz + FreeType; per-character styles; CJK line breaking; Vertical Type and Vertical Type Mask (HarfBuzz vertical shaping, tate-chū-yoko, upright roman); PSD type layers round-trip, vertical included |
-| Files | PSD / PSB read and write (unknown blocks written back unchanged; smart objects, type and layer styles round-trip), streamed strip decoding; ⌘S writes back to the file the document came from; PNG, JPEG (EXIF orientation); PDF export |
-| Colour | CMYK soft proofing: View ▸ Proof Setup with the system's CMYK profiles, Proof Colors (⌘Y) through a 33³ LUT built by Little CMS in the worker, Gamut Warning (⇧⌘Y); the same LUT on the GPU and CPU displays |
-| Display | WebGPU viewport with 256² pages streamed by view, a viewport prefix cache and sharp bilinear sampling; the CPU display repaints only what changed and draws without clip layers |
+| Interface | Photoshop layout and shortcuts, 4 UI brightness themes, 3 font sizes, spring-loaded tools, keyboard access to every menu |
+| Painting | Brush with pressure, dynamics, dual brush and texture, eraser, clone stamp, healing, spot healing, Remove tool, perceptual gradients, paint bucket, 27 blend modes, `.abr` import |
+| Selection | Marquee, lasso, magnetic lasso, Quick Selection, Object Selection, Select Subject, Select and Mask |
+| Layers | Groups, masks, clipping, adjustment layers, Blend If, layer styles with up to 10 instances of 5 effects, smart objects, artboards |
+| Shapes and paths | Rectangle, rounded rectangle, ellipse, triangle, polygon, line, custom shape, Pen, Curvature Pen |
+| Type | HarfBuzz and FreeType shaping in the worker, per-character styles, CJK line breaking, vertical type |
+| Files | PSD and PSB read and write, PNG, JPEG, PDF export, ⌘S back to the source file |
+| Colour | CMYK soft proofing through a 33³ Little CMS LUT, Gamut Warning |
+| Display | WebGPU viewport streamed in 256² pages, a viewport prefix cache, a CPU display for machines without a GPU |
 
-Not yet: CMYK / Lab / 32-bit document modes (soft proofing exists, the modes do not), knockout, an agent interface (MCP / CLI).
+The editor does not have CMYK, Lab or 32-bit document modes yet, and it has no knockout and no agent interface.
 
 ## Quick start
 
-Requirements: macOS (Apple Silicon) or Linux; Clang ≥ 20 or GCC, CMake, Ninja, HarfBuzz, FreeType, fontconfig, zlib; [Bun](https://bun.sh); the Dopame runtime's developer tool `acdev` (built from `Akira-TL/acdev-next`).
+You need macOS on Apple Silicon or Linux, Clang 20 or newer or GCC, CMake, Ninja, HarfBuzz, FreeType, fontconfig, zlib and [Bun](https://bun.sh). You also need `acdev`, the developer tool of the Dopame runtime, built from `Akira-TL/acdev-next`.
 
 ```bash
-tools/build-native.sh   # build the worker, run the native tests → public/bin/<os>-<arch>/editor-worker
+tools/build-native.sh   # builds the worker, runs the native tests, copies it to public/bin/<os>-<arch>/
 bun install
-bun run dev             # open the editor in acdev (expects acdev at ../build/acdev-o22; edit package.json for yours)
+bun run dev             # opens the editor in acdev (expects ../build/acdev-o22; edit package.json for yours)
 ```
 
-Upgrading from the old app id `dopame-ps`: the first start of `dopame-prism` moves `~/.local/share/acde/apps/dopame-ps` (journals, recovery) into the new app dir and copies the old preferences, presets and actions ([docs/page.md](docs/page.md) §21). If it reports that it left the old dir alone, quit the editor and run `mv ~/.local/share/acde/apps/dopame-ps/* ~/.local/share/acde/apps/dopame-prism/`.
-
-The editor runs only in the Dopame runtime, not in a browser: the page uses `acde:` system modules (files, pickers) and the runtime's WebGPU and 2D canvas.
+The editor runs only in the Dopame runtime and not in a browser, because the page uses the runtime's `acde:` system modules for files and pickers. A data directory left by the old app id `dopame-ps` is moved into `dopame-prism` on the first start, as [docs/page.md](docs/page.md) §21 describes.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `apps/editor-ui/` | Page: React + TypeScript, WebGPU viewport and WGSL (`src/render/gpu/`); layering rules in [AGENTS.md](AGENTS.md) |
-| `apps/editor-backend/` | App backend: worker supervisor, `/rpc` frame proxy |
-| `native/` | C++17 worker: document graph, transactions, undo, tiles, operators, codecs, type; tests in `native/tests/` |
-| `SPEC/` | Product specs: ARCH-EDIT-001, SPEC-01–13, PLATFORM-BASELINE, kernel contracts |
-| `docs/` | Design notes and measurements (see [Documentation](#documentation)) |
-| `e2e/` | End-to-end checks that drive the real editor through `acdev` (GPU / worker parity, runtime smoke) |
-| `tools/` | Build, gates, performance and measurement scripts |
+| `apps/editor-ui/src/ui/` | React interface: `app/` with one file per menu in `app/menus/`, `dialogs/` in folders by menu, `panels/`, `viewport/` |
+| `apps/editor-ui/src/actions/` | Every user command, in 10 folders from `core/` to `automate/` |
+| `apps/editor-ui/src/state/` | Application store, split into `slices/` |
+| `apps/editor-ui/src/session/` | One open document and its receipt, history, verify and thumbnail parts |
+| `apps/editor-ui/src/render/` | WebGPU display engine in `gpu/` and the CPU display in `cpu/` |
+| `apps/editor-ui/src/model/` | Pure data and maths, with the wire types in `wire/` |
+| `apps/editor-backend/` | Worker supervisor and `/rpc` frame proxy |
+| `native/src/worker/` | Request loop and the protocol methods in `methods/` |
+| `native/src/document/` | Document model with `kernel/`, `ops/`, `args/` and `psd/` |
+| `native/src/operators/` | CPU operators in 8 folders such as `paint/`, `filter/` and `style/` |
+| `native/src/assets/` | Image codecs, the PSD byte layer and the journal store |
+| `native/src/text/`, `native/src/color/` | Type layout and ICC colour |
+| `native/include/editor/model/` | Header-only document data types |
+| `native/tests/` | Native unit and end-to-end tests |
+| `e2e/` | Checks that drive the running editor through `acdev` |
+| `tools/` | Build, gate and measurement scripts |
+| `docs/`, `SPEC/` | Design notes, measurements and product specs |
 
 ## Quality gates
 
-- `bun run check` runs 8 steps: tsc → layer check → design tokens and contrast → page unit tests → native build and tests → docs source paths → op table against the worker → PSD composites against their merged images (psd-tools corpus, a floor that may only rise). It must pass before every commit.
-- `bun run perf` compares 24 benchmark scenarios with a baseline (digests must match, nothing may get slower) under a load guard.
-- `e2e/parity.ts` compares GPU and worker composites in the running editor, including the prefix-cache self-check.
-- Rules ([AGENTS.md](AGENTS.md)): no comments in code, explanations go into `docs/`; tests are never weakened to pass a check; moving code and changing behaviour go in separate commits; pixels never travel in JSON.
+`bun run check` must pass before every commit. It runs these 10 steps in order and stops at the first failure.
+
+| Step | Check |
+|---|---|
+| 1 | `tsc --noEmit` |
+| 2 | Page layer order and import rules |
+| 3 | File length, storage and path rules |
+| 4 | Unused exports |
+| 5 | Design tokens and contrast |
+| 6 | Page and backend unit tests |
+| 7 | Native build and `editor_tests` |
+| 8 | Every source path named in `docs/` exists |
+| 9 | The page's op table matches the worker |
+| 10 | PSD composites match their merged images |
+
+`bun run perf` compares 24 benchmark scenarios with a baseline. Their output digests must match, and no scenario may get slower. `e2e/parity.ts` compares GPU and worker composites in the running editor. The working rules in [AGENTS.md](AGENTS.md) keep comments out of the code, never weaken a test to pass a check, and keep moving code and changing behaviour in separate commits.
 
 ## Roadmap
 
-From the PhotoCraft comparison matrix (`docs/research/photocraft/README.md` §4 in the workspace), in the order we plan to do them:
-
 | Next | Item |
 |---|---|
-| Agent interface | Headless `apps/editor-cli` with an MCP shell mapped 1:1 to validate / preview / commit / undo; `capabilities.list` with JSON Schema; declared read and write roots; principal and approval recorded in the journal |
-| Colour | LUT-based ICC profiles (CMYK soft proofing shipped in M378) |
-| Features | Knockout, Photomerge with feature matching and multi-band blending, WebP |
-| Engine | One command registry for menus, macros, search and agents; prefix cache inside groups; parser fuzzing and journal replay tests |
-| Extensions | wasm plugin ABI v1 in a page-side worker, with cancellation |
+| Agent interface | A headless `apps/editor-cli` with an MCP shell mapped to validate, preview, commit and undo |
+| Colour | LUT-based ICC profiles |
+| Features | Knockout, Photomerge with feature matching, WebP |
+| Engine | One command registry for menus, macros, search and agents |
+| Extensions | A wasm plugin ABI in a page-side worker |
 
 ## Documentation
 
 | Document | What it covers |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Module map |
-| [docs/protocol.md](docs/protocol.md) | Wire protocol between page and worker (normative) |
-| [docs/native.md](docs/native.md) | Worker internals: document, transactions, operators, codecs |
-| [docs/gpu.md](docs/gpu.md) | WebGPU display: paging, compositing, prefix cache, golden checks |
-| [docs/page.md](docs/page.md) | Page invariants: session, layer tree, UI |
-| [docs/commands.md](docs/commands.md) | Every user command, Photoshop behaviour vs ours |
+| [docs/protocol.md](docs/protocol.md) | Wire protocol between page and worker |
+| [docs/native.md](docs/native.md) | Worker internals |
+| [docs/gpu.md](docs/gpu.md) | WebGPU display |
+| [docs/page.md](docs/page.md) | Page invariants and source folders |
+| [docs/commands.md](docs/commands.md) | Every user command compared with Photoshop |
 | [docs/milestones.md](docs/milestones.md) | What each milestone did and how it was measured |
 
 ## Made with Dopame Prism
 
-The poster at the top was made in the editor by scripted keyboard, mouse and pen input through `acdev input`. The scene was built from an empty 2400 × 1200 document; the title, the panels and the credit were then reworked over several passes on the saved PSD. The only imported images are three crops of the editor's own UI (Curves, Layers, histogram) and the Dopame logo (an SVG, placed). What it uses:
+The poster at the top was made in the editor by scripted keyboard, mouse and pen input through `acdev input`. The scene started from an empty 2400 × 1200 document, and the title, the panels and the credit were reworked over several passes on the saved PSD. The only imported images are three crops of the editor's own UI and the Dopame logo.
 
-- One camera: the horizon is at y = 600 with vanishing points at (2900, 600) and (−841, 600). The floor grid, the title, the prism, the glass panels and the UI cards are all fitted to it with Edit ▸ Transform ▸ Distort, corners computed from the two vanishing points
-- Title: type rasterized and distorted into perspective; a solid extrusion of 32 copies stepped toward the vanishing point, darkened with Brightness/Contrast as they recede, then merged; Gradient Overlay on the face, a clipped colour layer on "PRISM", and a 2 px rim from Select ▸ Modify ▸ Border
-- Glass panels: rounded rectangles (Select ▸ Modify ▸ Smooth), frosted with Copy Merged, Paste in Place, Gaussian Blur and Add Noise clipped to the glass, a Bevel & Emboss rim, a sheen gradient, a drop shadow, and floor reflections (Flip Vertical, Distort, gradient layer mask)
-- Light: perceptual gradients, large soft brushes, Gaussian and Motion Blur for bloom and god rays, blend modes (Screen, Linear Dodge, Color, Soft Light, Multiply), offset red / cyan copies for chromatic aberration
-- The "powered by Dopame" credit: the Dopame logo via Place Embedded and a lightning chain drawn with pressure-tapered brush strokes, a white core and two glow layers
-- 36 top-level groups and layers, finished with a Soft Light colour grade
+Everything sits in one perspective. The horizon is at y = 600 with vanishing points at (2900, 600) and (−841, 600), and the floor grid, the title, the prism and the glass panels were fitted to it with Edit ▸ Transform ▸ Distort. The title's depth is 32 copies stepped toward the vanishing point and darkened as they recede. The glass panels are frosted with Copy Merged, Gaussian Blur and Add Noise clipped to the glass, and the light uses perceptual gradients, Motion Blur and Screen and Linear Dodge blending. The finished file has 36 top-level groups and layers.
 
-Source: [docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip) (the PSD is 60.4 MB, so it is zipped). [The PSD reopened in Dopame Prism](docs/readme/poster/layers.jpg).
-
-The Chinese README uses [docs/readme/poster.zh-CN.png](docs/readme/poster.zh-CN.png), the same PSD with the kicker and panel labels retyped in PingFang SC. [docs/readme/social-preview.png](docs/readme/social-preview.png) (1280 × 640) is the PSD after Image Size; GitHub does not read it from the repository, so it is uploaded in the repository settings (Settings ▸ General ▸ Social preview).
+The source is [docs/readme/poster/poster.psd.zip](docs/readme/poster/poster.psd.zip), zipped because the PSD is 60.4 MB, and [layers.jpg](docs/readme/poster/layers.jpg) shows it reopened in the editor. The Chinese README uses [poster.zh-CN.png](docs/readme/poster.zh-CN.png), the same PSD with the labels retyped in PingFang SC. [social-preview.png](docs/readme/social-preview.png) is uploaded in the repository settings, because GitHub does not read it from the repository. The architecture figures are generated by `tools/readme-architecture.py`.
 
 ## License
 
-Private project, all rights reserved (`package.json`: `UNLICENSED`). Third-party material and ported code are listed in [NOTICE](NOTICE).
+This is a private project and all rights are reserved (`package.json` says `UNLICENSED`). Third-party material and ported code are listed in [NOTICE](NOTICE).
