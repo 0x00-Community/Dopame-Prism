@@ -12,7 +12,6 @@ const MAX_LINES = 600
 
 const LONG_FILES: Readonly<Record<string, number>> = {
   'apps/editor-ui/src/render/gpu/shaders/filter.ts': 766,
-  'apps/editor-ui/src/ui/dialogs/layer/layerStyle.tsx': 722,
   'e2e/parity-cases.ts': 706,
   'apps/editor-ui/src/ui/panels/layers.tsx': 695,
   'apps/editor-ui/src/model/ops.ts': 692,
