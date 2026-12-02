@@ -2,7 +2,6 @@ import * as actions from '../../../actions/index.ts'
 import { isTypeMaskTool, isTypeTool, isVerticalTypeTool, store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
-import { crop, perspectiveCrop } from './crop.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
 import { isBrushTool } from './paint.ts'
 import { curvaturePen, editAnchor, pathSelect, pen } from './paths.ts'
@@ -60,7 +59,5 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'triangleShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
   if (active === 'customShape') return drawCustomShape(ctx)
   if (isTypeTool(active)) return typeTool(ctx, isTypeMaskTool(active), isVerticalTypeTool(active))
-  if (active === 'crop') return crop(ctx)
-  if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
   return null
 }
