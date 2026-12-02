@@ -28,13 +28,6 @@ namespace editor {
 class Interrupt;
 class ThreadPool;
 
-struct Reply {
-  Json result;
-  Blob binary;
-};
-
-Reply text_layout_reply(TextEngine &typeset, const Json &payload);
-
 enum class ProfilePolicy : std::uint8_t { Keep, Convert, Discard };
 
 inline constexpr NameEntry<ProfilePolicy> kProfilePolicies[] = {
@@ -265,7 +258,6 @@ public:
   std::uint64_t process_budget() const;
 
 private:
-  Document &document_for(const Json &payload);
   Document &install_document(std::unique_ptr<Document> doc, const std::string &kind);
   Json hash_tiles(const std::vector<TileChange> &changes);
   Json selection_record(const DocState &from, const DocState &to);

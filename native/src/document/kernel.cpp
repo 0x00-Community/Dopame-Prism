@@ -127,8 +127,6 @@ const Document *Kernel::document(const std::string &id) const {
   return it == docs_.end() ? nullptr : it->second.get();
 }
 
-Document &Kernel::document_for(const Json &payload) { return find_document(get_string(payload, "document_id")); }
-
 Document &Kernel::find_document(const std::string &id) {
   auto it = docs_.find(id);
   if (it == docs_.end()) {
