@@ -1184,73 +1184,71 @@ bool flat_pixel_image(const DocState &state) {
          l.visible && l.opacity >= 1.0 && l.blend == BlendMode::Normal;
 }
 
+Json export_flat(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
+                 ThreadPool &pool, bool indexed) {
+  Report report;
+  std::vector<PsdResource> resources;
+  if (state.profile && indexed) {
+    resources.push_back({1039, "", state.profile->icc});
+  }
+  if (!state.guides.h.empty() || !state.guides.v.empty()) {
+    resources.push_back({1032, "", guide_records(state.guides)});
+  }
+  if (!state.info.empty()) {
+    const std::string xmp = info_xmp(state.info);
+    resources.push_back({1060, "", std::vector<std::uint8_t>(xmp.begin(), xmp.end())});
+  }
+  for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
+    const PathItem &p = state.paths[i];
+    resources.push_back(
+        {static_cast<std::uint16_t>(2000 + i), p.name, path_records(p.subpaths, state.width, state.height)});
+  }
+  KeptWriter flat_kept{report, 0, {}, {}, {}};
+  flat_kept.documents(state, resources, nullptr);
+  std::vector<std::array<std::uint8_t, 3>> palette(state.palette.begin(), state.palette.end());
+  const int w = state.width;
+  write_psd_flat(
+      state.width, state.height, state.bitmap ? 0 : 2, palette,
+      [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+        composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
+      },
+      sink, pool, resources);
+  report.preserved(state.bitmap ? std::string("Bitmap mode (1 bit per pixel)")
+                                : "Indexed Color mode (" + std::to_string(palette.size()) + " colors)");
+  if (state.layers.size() > 1) {
+    report.degraded("Bitmap images have no layers: the image was saved flattened");
+  }
+  if (!state.channels.empty()) {
+    report.lost("alpha channels (" + std::string(state.bitmap ? "Bitmap" : "Indexed Color") + " files have none)");
+  }
+  return report.json();
 }
 
-Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
-                ThreadPool &pool, TextEngine &engine) {
-  Report report;
-  const IRect canvas{0, 0, state.width, state.height};
-  const bool indexed = !state.palette.empty() && state.depth == 8 && flat_pixel_image(state);
-  if (state.bitmap || indexed) {
-    std::vector<PsdResource> resources;
-    if (state.profile && indexed) {
-      resources.push_back({1039, "", state.profile->icc});
+struct PsdExporter {
+  PsdExporter(const DocState &doc_state, const std::vector<CompositeLayer> &layers, const PsdSink &psd_sink,
+              ThreadPool &threads, TextEngine &text_engine)
+      : state(doc_state), visible(layers), sink(psd_sink), pool(threads), engine(text_engine),
+        canvas{0, 0, doc_state.width, doc_state.height} {}
+
+  void report_conversions() {
+    if (!state.palette.empty()) {
+      report.degraded("Indexed Color saved as RGB because the document has layers, masks or effects");
     }
-    if (!state.guides.h.empty() || !state.guides.v.empty()) {
-      resources.push_back({1032, "", guide_records(state.guides)});
-    }
-    if (!state.info.empty()) {
-      const std::string xmp = info_xmp(state.info);
-      resources.push_back({1060, "", std::vector<std::uint8_t>(xmp.begin(), xmp.end())});
-    }
-    for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
-      const PathItem &p = state.paths[i];
-      resources.push_back(
-          {static_cast<std::uint16_t>(2000 + i), p.name, path_records(p.subpaths, state.width, state.height)});
-    }
-    KeptWriter flat_kept{report, 0, {}, {}, {}};
-    flat_kept.documents(state, resources, nullptr);
-    std::vector<std::array<std::uint8_t, 3>> palette(state.palette.begin(), state.palette.end());
-    const int w = state.width;
-    write_psd_flat(
-        state.width, state.height, state.bitmap ? 0 : 2, palette,
-        [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
-          composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
-        },
-        sink, pool, resources);
-    report.preserved(state.bitmap ? std::string("Bitmap mode (1 bit per pixel)")
-                                  : "Indexed Color mode (" + std::to_string(palette.size()) + " colors)");
-    if (state.layers.size() > 1) {
-      report.degraded("Bitmap images have no layers: the image was saved flattened");
-    }
-    if (!state.channels.empty()) {
-      report.lost("alpha channels (" + std::string(state.bitmap ? "Bitmap" : "Indexed Color") + " files have none)");
-    }
-    return report.json();
-  }
-  if (!state.palette.empty()) {
-    report.degraded("Indexed Color saved as RGB because the document has layers, masks or effects");
-  }
-  if (!state.duotone.empty()) {
-    report.lost("duotone inks (saved as Grayscale)");
-  }
-  std::vector<PsdOutLayer> out;
-  int masks = 0;
-  std::map<std::size_t, int> dividers;
-  for (std::size_t i = 0; i < state.layers.size(); ++i) {
-    if (state.layers[i].group) {
-      ++dividers[subtree_start(state, i)];
+    if (!state.duotone.empty()) {
+      report.lost("duotone inks (saved as Grayscale)");
     }
   }
-  int groups = 0;
-  int adjust_layers = 0;
-  int fill_layers = 0;
-  int styled_layers = 0;
-  int vector_masks = 0;
-  int smart_layers = 0;
-  int type_layers = 0;
-  KeptWriter kept{report, 0, {}, {}, {}};
-  auto attach_mask = [&](PsdOutLayer &o, const Layer &layer) {
+
+  void count_dividers() {
+    for (std::size_t i = 0; i < state.layers.size(); ++i) {
+      if (state.layers[i].group) {
+        ++dividers[subtree_start(state, i)];
+      }
+    }
+  }
+
+  void attach_mask(PsdOutLayer &o, const Layer &layer) {
+    ThreadPool &pool = this->pool;
     if (layer.vmask) {
       o.blocks.push_back({"vmsk", vector_mask_block(*layer.vmask, state.width, state.height)});
       ++vector_masks;
@@ -1280,75 +1278,66 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       read_layer_mask(*mask, IRect{mrect.x, mrect.y + y, mrect.w, rows}, dst, stride, pool);
     };
     ++masks;
-  };
-  for (std::size_t li = 0; li < state.layers.size(); ++li) {
-    const Layer &layer = state.layers[li];
-    for (int n = dividers.count(li) ? dividers[li] : 0; n > 0; --n) {
-      PsdOutLayer divider;
-      divider.name = "</Layer group>";
-      divider.section = PsdSection::GroupEnd;
-      divider.visible = true;
-      divider.blend_key = "pass";
-      out.push_back(std::move(divider));
-    }
-    if (layer.group) {
-      PsdOutLayer folder;
-      folder.name = layer.name;
-      folder.section = PsdSection::GroupOpen;
-      folder.visible = layer.visible;
-      folder.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
-      folder.blend_key = layer.pass_through ? "pass" : key_from_blend(layer.blend);
-      folder.protect = protect_from_locks(layer.locks);
-      put_blend_ranges(folder, layer);
-      attach_mask(folder, layer);
-      put_label(folder.blocks, layer.color_label);
-      if (layer.artboard) {
-        folder.blocks.push_back(artboard_to_psd(*layer.artboard));
+  }
+
+  void push_dividers(std::size_t li) {
+      for (int n = dividers.count(li) ? dividers[li] : 0; n > 0; --n) {
+        PsdOutLayer divider;
+        divider.name = "</Layer group>";
+        divider.section = PsdSection::GroupEnd;
+        divider.visible = true;
+        divider.blend_key = "pass";
+        out.push_back(std::move(divider));
       }
-      kept.attach(folder, layer);
-      out.push_back(std::move(folder));
-      ++groups;
-      continue;
+  }
+
+  void export_group(const Layer &layer) {
+    PsdOutLayer folder;
+    folder.name = layer.name;
+    folder.section = PsdSection::GroupOpen;
+    folder.visible = layer.visible;
+    folder.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
+    folder.blend_key = layer.pass_through ? "pass" : key_from_blend(layer.blend);
+    folder.protect = protect_from_locks(layer.locks);
+    put_blend_ranges(folder, layer);
+    attach_mask(folder, layer);
+    put_label(folder.blocks, layer.color_label);
+    if (layer.artboard) {
+      folder.blocks.push_back(artboard_to_psd(*layer.artboard));
     }
-    if (layer.adjust) {
-      std::vector<std::string> notes;
-      std::vector<PsdBlock> blocks = adjust_to_psd(*layer.adjust, notes);
-      if (blocks.empty()) {
-        report.lost("adjustment layer " + quoted(layer.name) + " (" + (notes.empty() ? "" : notes.front()) +
-                    "; its effect is in the merged image)");
-        continue;
-      }
-      PsdOutLayer a;
-      a.name = layer.name;
-      a.visible = layer.visible;
-      a.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
-      a.blend_key = key_from_blend(layer.blend);
-      a.clipping = layer.clipped;
-      a.protect = protect_from_locks(layer.locks);
-      put_blend_ranges(a, layer);
-      a.blocks = std::move(blocks);
-      attach_mask(a, layer);
-      for (const std::string &note : notes) {
-        report.degraded("adjustment layer " + quoted(layer.name) + ": " + note);
-      }
-      put_label(a.blocks, layer.color_label);
-      kept.attach(a, layer);
-      out.push_back(std::move(a));
-      ++adjust_layers;
-      continue;
+    kept.attach(folder, layer);
+    out.push_back(std::move(folder));
+    ++groups;
+  }
+
+  void export_adjustment(const Layer &layer) {
+    std::vector<std::string> notes;
+    std::vector<PsdBlock> blocks = adjust_to_psd(*layer.adjust, notes);
+    if (blocks.empty()) {
+      report.lost("adjustment layer " + quoted(layer.name) + " (" + (notes.empty() ? "" : notes.front()) +
+                  "; its effect is in the merged image)");
+      return;
     }
-    PsdOutLayer o;
-    o.name = layer.name;
-    o.rect = layer.outside ? content_bounds(layer.raster, layer.outside) : intersect(layer.raster.bounds(), canvas);
-    o.visible = layer.visible;
-    o.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
-    o.blend_key = key_from_blend(layer.blend);
-    o.clipping = layer.clipped;
-    o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
-    o.protect = protect_from_locks(layer.locks);
-    put_blend_ranges(o, layer);
-    put_label(o.blocks, layer.color_label);
-    const bool style_kept = kept.attach(o, layer);
+    PsdOutLayer a;
+    a.name = layer.name;
+    a.visible = layer.visible;
+    a.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
+    a.blend_key = key_from_blend(layer.blend);
+    a.clipping = layer.clipped;
+    a.protect = protect_from_locks(layer.locks);
+    put_blend_ranges(a, layer);
+    a.blocks = std::move(blocks);
+    attach_mask(a, layer);
+    for (const std::string &note : notes) {
+      report.degraded("adjustment layer " + quoted(layer.name) + ": " + note);
+    }
+    put_label(a.blocks, layer.color_label);
+    kept.attach(a, layer);
+    out.push_back(std::move(a));
+    ++adjust_layers;
+  }
+
+  void put_style(PsdOutLayer &o, const Layer &layer, bool style_kept) {
     if (layer.style && layer.style->any_enabled()) {
       if (!style_kept) {
         const std::vector<PsdBlock> fx = style_to_psd(*layer.style, layer.fx_hidden);
@@ -1362,7 +1351,10 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       }
       ++styled_layers;
     }
-    const IRect rect = o.rect;
+  }
+
+  void put_pixels(PsdOutLayer &o, const Layer &layer, const IRect &rect) {
+    ThreadPool &pool = this->pool;
     if (state.depth == 16 && layer.low.width() == layer.raster.width()) {
       auto hi = std::make_shared<Raster>(gather_content(layer.raster, layer.outside, rect, pool));
       auto lo = std::make_shared<Raster>(gather_content(layer.low, layer.low_outside, rect, pool));
@@ -1393,6 +1385,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
         read_pixels(*raster, IRect{rect.x, rect.y + y, rect.w, rows}, dst, stride, pool);
       };
     }
+  }
+
+  void put_gray(PsdOutLayer &o, const Layer &layer, const IRect &rect) {
     if (state.gray) {
       const bool deep = state.depth == 16 && layer.low.width() == layer.raster.width();
       o.rgba = [inner = std::move(o.rgba), rect, deep](int y, int rows, std::uint8_t *dst, std::size_t stride) {
@@ -1413,7 +1408,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
         }
       };
     }
-    attach_mask(o, layer);
+  }
+
+  void put_text(PsdOutLayer &o, const Layer &layer, const IRect &rect) {
     if (layer.text) {
       const bool original = std::any_of(o.kept.begin(), o.kept.end(), [](const PsdBlock &b) { return b.key == "TySh"; });
       if (!original) {
@@ -1422,9 +1419,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       }
       ++type_layers;
     }
-    if (layer.shape) {
-      report.degraded("shape layer " + quoted(layer.name) + " saved as pixels");
-    }
+  }
+
+  void put_smart(PsdOutLayer &o, const Layer &layer) {
     if (layer.smart) {
       const bool original = std::any_of(o.kept.begin(), o.kept.end(), [](const PsdBlock &b) { return smart_key(b.key); });
       if (!original) {
@@ -1440,6 +1437,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       }
       ++smart_layers;
     }
+  }
+
+  void put_fill(PsdOutLayer &o, const Layer &layer) {
     if (layer.fill_layer && layer.fill_layer->kind == FillLayerKind::Pattern) {
       report.degraded("pattern fill layer " + quoted(layer.name) + " saved as pixels");
     } else if (layer.fill_layer) {
@@ -1447,92 +1447,188 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       o.blocks.insert(o.blocks.begin(), fill.begin(), fill.end());
       ++fill_layers;
     }
+  }
+
+  void export_pixel_layer(const Layer &layer) {
+    PsdOutLayer o;
+    o.name = layer.name;
+    o.rect = layer.outside ? content_bounds(layer.raster, layer.outside) : intersect(layer.raster.bounds(), canvas);
+    o.visible = layer.visible;
+    o.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
+    o.blend_key = key_from_blend(layer.blend);
+    o.clipping = layer.clipped;
+    o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
+    o.protect = protect_from_locks(layer.locks);
+    put_blend_ranges(o, layer);
+    put_label(o.blocks, layer.color_label);
+    const bool style_kept = kept.attach(o, layer);
+    put_style(o, layer, style_kept);
+    const IRect rect = o.rect;
+    put_pixels(o, layer, rect);
+    put_gray(o, layer, rect);
+    attach_mask(o, layer);
+    put_text(o, layer, rect);
+    if (layer.shape) {
+      report.degraded("shape layer " + quoted(layer.name) + " saved as pixels");
+    }
+    put_smart(o, layer);
+    put_fill(o, layer);
     out.push_back(std::move(o));
   }
-  const int w = state.width;
-  std::vector<PsdOutChannel> channels;
-  for (const AlphaChannel &ch : state.channels) {
-    if (ch.id == kQuickMaskId) {
-      continue;
+
+  void export_layers() {
+    for (std::size_t li = 0; li < state.layers.size(); ++li) {
+      const Layer &layer = state.layers[li];
+      push_dividers(li);
+      if (layer.group) {
+        export_group(layer);
+        continue;
+      }
+      if (layer.adjust) {
+        export_adjustment(layer);
+        continue;
+      }
+      export_pixel_layer(layer);
     }
-    const LayerMask *m = &ch.mask;
-    channels.push_back({ch.name, [m, &pool, w](int y, int rows, std::uint8_t *dst, std::size_t stride) {
-                          read_layer_mask(*m, IRect{0, y, w, rows}, dst, stride, pool);
-                        }});
   }
-  std::vector<PsdResource> resources;
-  if (state.profile) {
-    resources.push_back({1039, "", state.profile->icc});
+
+  std::vector<PsdOutChannel> alpha_channels() {
+    ThreadPool &pool = this->pool;
+    const int w = state.width;
+    std::vector<PsdOutChannel> channels;
+    for (const AlphaChannel &ch : state.channels) {
+      if (ch.id == kQuickMaskId) {
+        continue;
+      }
+      const LayerMask *m = &ch.mask;
+      channels.push_back({ch.name, [m, &pool, w](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+                            read_layer_mask(*m, IRect{0, y, w, rows}, dst, stride, pool);
+                          }});
+    }
+    return channels;
   }
-  if (!state.guides.h.empty() || !state.guides.v.empty()) {
-    resources.push_back({1032, "", guide_records(state.guides)});
+
+  std::vector<PsdResource> document_resources() {
+    std::vector<PsdResource> resources;
+    if (state.profile) {
+      resources.push_back({1039, "", state.profile->icc});
+    }
+    if (!state.guides.h.empty() || !state.guides.v.empty()) {
+      resources.push_back({1032, "", guide_records(state.guides)});
+    }
+    if (!state.info.empty()) {
+      const std::string xmp = info_xmp(state.info);
+      resources.push_back({1060, "", std::vector<std::uint8_t>(xmp.begin(), xmp.end())});
+    }
+    for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
+      const PathItem &p = state.paths[i];
+      resources.push_back(
+          {static_cast<std::uint16_t>(2000 + i), p.name, path_records(p.subpaths, state.width, state.height)});
+    }
+    return resources;
   }
-  if (!state.info.empty()) {
-    const std::string xmp = info_xmp(state.info);
-    resources.push_back({1060, "", std::vector<std::uint8_t>(xmp.begin(), xmp.end())});
+
+  void write(const std::vector<PsdOutChannel> &channels, const std::vector<PsdResource> &resources,
+             const std::vector<PsdBlock> &globals) {
+    const int w = state.width;
+    write_psd(
+        state.width, state.height, out,
+        [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+          if (state.depth == 16) {
+            composite_region_deep(visible, IRect{0, y, w, rows}, dst, stride, pool);
+          } else {
+            composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
+          }
+        },
+        sink, pool, channels, resources, state.depth == 16 ? 16 : 8, state.gray, globals);
   }
-  for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
-    const PathItem &p = state.paths[i];
-    resources.push_back(
-        {static_cast<std::uint16_t>(2000 + i), p.name, path_records(p.subpaths, state.width, state.height)});
+
+  void report_counts(const std::vector<PsdOutChannel> &channels) {
+    report.preserved(std::to_string(out.size() - static_cast<std::size_t>(groups) * 2) +
+                     " layers with names, positions, opacity, visibility and blend modes");
+    if (masks > 0) {
+      report.preserved(std::to_string(masks) + " layer masks");
+    }
+    if (vector_masks > 0) {
+      report.preserved(std::to_string(vector_masks) + " vector masks");
+    }
+    if (groups > 0) {
+      report.preserved(std::to_string(groups) + " layer groups");
+    }
+    if (state.selection) {
+      report.lost("the selection (PSD alpha channels are not written)");
+    }
+    if (!channels.empty()) {
+      report.preserved(std::to_string(channels.size()) + " alpha channels");
+    }
+    if (state.profile) {
+      report.preserved("the color profile " + state.profile->name);
+    }
+    if (adjust_layers > 0) {
+      report.preserved(std::to_string(adjust_layers) + " adjustment layers");
+    }
+    if (fill_layers > 0) {
+      report.preserved(std::to_string(fill_layers) + " fill layers");
+    }
+    if (styled_layers > 0) {
+      report.preserved(std::to_string(styled_layers) + " layer styles");
+    }
+    if (type_layers > 0) {
+      report.preserved(std::to_string(type_layers) + " type layers with their text and character runs");
+    }
+    if (smart_layers > 0) {
+      report.preserved(std::to_string(smart_layers) + " smart objects with their embedded contents and transforms");
+    }
+    if (state.paths.size() > 0) {
+      report.preserved(std::to_string(std::min<std::size_t>(state.paths.size(), 998)) + " paths");
+    }
+    if (!state.guides.h.empty() || !state.guides.v.empty()) {
+      report.preserved(std::to_string(state.guides.h.size() + state.guides.v.size()) + " guides");
+    }
+    if (kept.written > 0) {
+      report.preserved(std::to_string(kept.written) + " Photoshop data blocks from the opened file, unchanged");
+    }
   }
+
+  const DocState &state;
+  const std::vector<CompositeLayer> &visible;
+  const PsdSink &sink;
+  ThreadPool &pool;
+  TextEngine &engine;
+  Report report;
+  const IRect canvas;
+  std::vector<PsdOutLayer> out;
+  std::map<std::size_t, int> dividers;
+  int masks = 0;
+  int groups = 0;
+  int adjust_layers = 0;
+  int fill_layers = 0;
+  int styled_layers = 0;
+  int vector_masks = 0;
+  int smart_layers = 0;
+  int type_layers = 0;
+  KeptWriter kept{report, 0, {}, {}, {}};
+};
+
+}
+
+Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
+                ThreadPool &pool, TextEngine &engine) {
+  const bool indexed = !state.palette.empty() && state.depth == 8 && flat_pixel_image(state);
+  if (state.bitmap || indexed) {
+    return export_flat(state, visible, sink, pool, indexed);
+  }
+  PsdExporter ex(state, visible, sink, pool, engine);
+  ex.report_conversions();
+  ex.count_dividers();
+  ex.export_layers();
+  const std::vector<PsdOutChannel> channels = ex.alpha_channels();
+  std::vector<PsdResource> resources = ex.document_resources();
   std::vector<PsdBlock> globals;
-  kept.documents(state, resources, &globals);
-  write_psd(
-      state.width, state.height, out,
-      [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
-        if (state.depth == 16) {
-          composite_region_deep(visible, IRect{0, y, w, rows}, dst, stride, pool);
-        } else {
-          composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
-        }
-      },
-      sink, pool, channels, resources, state.depth == 16 ? 16 : 8, state.gray, globals);
-  report.preserved(std::to_string(out.size() - static_cast<std::size_t>(groups) * 2) +
-                   " layers with names, positions, opacity, visibility and blend modes");
-  if (masks > 0) {
-    report.preserved(std::to_string(masks) + " layer masks");
-  }
-  if (vector_masks > 0) {
-    report.preserved(std::to_string(vector_masks) + " vector masks");
-  }
-  if (groups > 0) {
-    report.preserved(std::to_string(groups) + " layer groups");
-  }
-  if (state.selection) {
-    report.lost("the selection (PSD alpha channels are not written)");
-  }
-  if (!channels.empty()) {
-    report.preserved(std::to_string(channels.size()) + " alpha channels");
-  }
-  if (state.profile) {
-    report.preserved("the color profile " + state.profile->name);
-  }
-  if (adjust_layers > 0) {
-    report.preserved(std::to_string(adjust_layers) + " adjustment layers");
-  }
-  if (fill_layers > 0) {
-    report.preserved(std::to_string(fill_layers) + " fill layers");
-  }
-  if (styled_layers > 0) {
-    report.preserved(std::to_string(styled_layers) + " layer styles");
-  }
-  if (type_layers > 0) {
-    report.preserved(std::to_string(type_layers) + " type layers with their text and character runs");
-  }
-  if (smart_layers > 0) {
-    report.preserved(std::to_string(smart_layers) + " smart objects with their embedded contents and transforms");
-  }
-  if (state.paths.size() > 0) {
-    report.preserved(std::to_string(std::min<std::size_t>(state.paths.size(), 998)) + " paths");
-  }
-  if (!state.guides.h.empty() || !state.guides.v.empty()) {
-    report.preserved(std::to_string(state.guides.h.size() + state.guides.v.size()) + " guides");
-  }
-  if (kept.written > 0) {
-    report.preserved(std::to_string(kept.written) + " Photoshop data blocks from the opened file, unchanged");
-  }
-  return report.json();
+  ex.kept.documents(state, resources, &globals);
+  ex.write(channels, resources, globals);
+  ex.report_counts(channels);
+  return ex.report.json();
 }
 
 }
