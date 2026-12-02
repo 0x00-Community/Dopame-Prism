@@ -464,11 +464,6 @@ void squared_distance_transform(std::vector<float> &g, int w, int h, ThreadPool 
   });
 }
 
-bool Contour::identity() const {
-  return points.size() == 2 && points[0].x == 0.0 && points[0].y == 0.0 && points[1].x == 255.0 &&
-         points[1].y == 255.0;
-}
-
 double contour_eval(const Contour &c, double x) {
   const std::vector<ContourPoint> &p = c.points;
   const std::size_t n = p.size();

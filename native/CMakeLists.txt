@@ -67,6 +67,15 @@ target_include_directories(editor_base SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_compile_definitions(editor_base PUBLIC EDITOR_WORKER_VERSION="${PROJECT_VERSION}")
 target_link_libraries(editor_base PUBLIC Threads::Threads)
 
+add_library(editor_model STATIC
+  src/model/adjust.cpp
+  src/model/blend_mode.cpp
+  src/model/gradient.cpp
+  src/model/layer_style.cpp
+  src/model/mask.cpp
+)
+target_link_libraries(editor_model PUBLIC editor_base)
+
 add_library(editor_color STATIC
   src/color/color_convert.cpp
   src/color/color_profile.cpp
@@ -139,7 +148,7 @@ add_library(editor_ops STATIC
   src/operators/style/smart_object.cpp
   src/operators/geometry/transform.cpp
 )
-target_link_libraries(editor_ops PUBLIC editor_base)
+target_link_libraries(editor_ops PUBLIC editor_model editor_base)
 # The vectorize(enable) hints in these files cover loops that call libm; whether those calls vectorize depends on the
 # target's vector maths library and the clang version (docs/native.md 6.80), so a missed hint is not an error.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -303,7 +312,7 @@ add_library(editor_document STATIC
   src/document/ops/smart_ops.cpp
   src/document/ops/text_ops.cpp
 )
-target_link_libraries(editor_document PUBLIC editor_color editor_ops editor_io editor_text)
+target_link_libraries(editor_document PUBLIC editor_model editor_color editor_ops editor_io editor_text)
 
 add_library(editor_service STATIC
   src/worker/service.cpp
@@ -325,10 +334,10 @@ foreach(layer base color ops io text document service)
   target_link_libraries(editor_layer_check_${layer} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,editor_${layer}>")
 endforeach()
 target_link_libraries(editor_layer_check_color PRIVATE editor_base)
-target_link_libraries(editor_layer_check_ops PRIVATE editor_base)
+target_link_libraries(editor_layer_check_ops PRIVATE editor_model editor_base)
 target_link_libraries(editor_layer_check_io PRIVATE editor_base)
 target_link_libraries(editor_layer_check_text PRIVATE editor_base)
-target_link_libraries(editor_layer_check_document PRIVATE editor_color editor_ops editor_io editor_text)
+target_link_libraries(editor_layer_check_document PRIVATE editor_model editor_color editor_ops editor_io editor_text)
 target_link_libraries(editor_layer_check_service PRIVATE editor_document)
 
 set(EDITOR_MODEL_CHECK ${CMAKE_CURRENT_BINARY_DIR}/model_check)
@@ -346,9 +355,11 @@ foreach(header ${EDITOR_MODEL_HEADERS} ${CMAKE_CURRENT_SOURCE_DIR}/include/edito
   file(CONFIGURE OUTPUT ${EDITOR_MODEL_CHECK}/${stem} CONTENT "#include \"${rel}\"\n")
   list(APPEND EDITOR_MODEL_CHECK_SOURCES ${EDITOR_MODEL_CHECK}/${stem})
 endforeach()
-add_library(editor_layer_check_model OBJECT ${EDITOR_MODEL_CHECK_SOURCES})
-target_include_directories(editor_layer_check_model PRIVATE ${EDITOR_MODEL_CHECK}/include)
-target_include_directories(editor_layer_check_model SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+add_library(editor_layer_check_model_headers OBJECT ${EDITOR_MODEL_CHECK_SOURCES})
+target_include_directories(editor_layer_check_model_headers PRIVATE ${EDITOR_MODEL_CHECK}/include)
+target_include_directories(editor_layer_check_model_headers SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+add_executable(editor_layer_check_model ${EDITOR_LAYER_STUB} $<TARGET_OBJECTS:editor_layer_check_model_headers>)
+target_link_libraries(editor_layer_check_model PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,editor_model>" editor_base)
 
 add_executable(editor-worker src/worker/main.cpp)
 target_link_libraries(editor-worker PRIVATE editor_service)

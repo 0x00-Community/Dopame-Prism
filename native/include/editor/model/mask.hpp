@@ -64,4 +64,15 @@ private:
 using SelectionPtr = std::shared_ptr<const Mask>;
 using MaskPtr = std::shared_ptr<const Mask>;
 
+inline const std::uint8_t *mask_row(const MaskTile &tile, int local_x, int local_y) {
+  return tile.px + static_cast<std::size_t>(local_y) * kTileSize + static_cast<std::size_t>(local_x);
+}
+
+inline IRect mask_tile_bounds(const MaskTile &tile, int tx, int ty) {
+  IRect b = tile.bounds;
+  b.x += tx * kTileSize;
+  b.y += ty * kTileSize;
+  return b;
+}
+
 }

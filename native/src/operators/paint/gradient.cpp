@@ -467,32 +467,6 @@ void gradient_from_space(GradientInterpolation method, const float *in, float *r
   }
 }
 
-bool parse_gradient_interpolation(const std::string &name, GradientInterpolation &method) {
-  static const std::pair<const char *, GradientInterpolation> kNames[] = {
-      {"classic", GradientInterpolation::Classic},
-      {"linear", GradientInterpolation::Linear},
-      {"perceptual", GradientInterpolation::Perceptual}};
-  for (const auto &[n, m] : kNames) {
-    if (name == n) {
-      method = m;
-      return true;
-    }
-  }
-  return false;
-}
-
-const char *gradient_interpolation_name(GradientInterpolation method) {
-  switch (method) {
-  case GradientInterpolation::Linear:
-    return "linear";
-  case GradientInterpolation::Perceptual:
-    return "perceptual";
-  case GradientInterpolation::Classic:
-    break;
-  }
-  return "classic";
-}
-
 std::vector<GradientColorStop> two_color_stops(const Rgba8 &from, const Rgba8 &to) {
   return {{0.0f, 0.5f, {{from[0], from[1], from[2], 255}}}, {1.0f, 0.5f, {{to[0], to[1], to[2], 255}}}};
 }
