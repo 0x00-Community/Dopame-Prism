@@ -748,6 +748,25 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 字段约定：颜色是 8 位 sRGB，不透明度 0..1，尺寸是文档像素。`angle` 是光源方向（度）；`spread` / `choke` 是尺寸的百分比，在模糊之前做硬收缩；斜面的 `depth` 是百分比（1..1000）；渐变叠加的 `angle` 是从 `from` 指向的方向、`scale` 是百分比。缺省值取 Photoshop 的缺省值（`parse_style` 补齐，`style_json` 写全部效果，`parse_style(style_json(s)) == s`）。
 
+投影与内阴影共用 `ShadowFields` 里的 11 个字段，各自只多一个收缩量：投影叫 `spread`，内阴影叫 `choke`，PSD 里两者都是 `Ckmt`。样式有四份字段映射，每份都用一对公共函数处理这 11 个字段，收缩量的键和引用由调用方传入（里程碑 398）：
+
+```
+ShadowFields（enabled、global、color、opacity、mode、angle、distance、size、contour、anti_aliased、noise）
+ ├── DropShadow  + spread
+ └── InnerShadow + choke
+
+            JSON（style_args.cpp）          PSD（psd_layers.cpp）
+  读        parse_style → read_common       style_from_psd → read_common
+  写        style_json  → write_common      style_to_psd   → write_common（投影再加 layerConceals）
+```
+
+| 映射 | 顺序约束 | 原因 |
+|---|---|---|
+| JSON 读 | 按原来的顺序读字段 | 坏样式先报哪个错由读的顺序决定 |
+| JSON 写 | 无 | `Json` 的对象按键排序 |
+| PSD 读 | 无 | 只有混合模式会追加报告条目，读的顺序不影响结果 |
+| PSD 写 | 按原来的顺序插入键 | `Descriptor` 是 `ordered_json`，键的插入顺序就是 `lfx2` 里的字节顺序 |
+
 各效果：
 
 - **投影**：投射形状 = 图层 + 描边（和 Photoshop 一样，描边也投影）。模糊是 `gaussian_like_blur`：每个方向三次方框（Kutskir 的 “boxes for Gauss”，宽度 w 与 w + 2 使方差相加），平面外为 0，每像素代价与尺寸无关；水平一遍 O(1)/像素，竖直一遍按 64 列一组读，使每步读一行的连续段而不是沿列跨步。按 Photoshop 的缺省“图层挖空投影”：图层自身形状下没有阴影，所以低填充或软边处不会透出。阴影像素 (x, y) 落到 (x + dx, y + dy)。

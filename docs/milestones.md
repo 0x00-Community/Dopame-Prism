@@ -6,6 +6,35 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 398：图层样式映射去重与 `kernel*.cpp` 的名字表（N5）**（2026-12-02；[native.md](native.md) §6.31 开头的映射图与顺序表）。按原生审计（`audit` 分支 `docs/audit/2026-12-02_native-audit.md`）重构计划的第 15 步处理 D8，再补上 M395 第 16 步（D10）留下的 `kernel*.cpp` 里 13 处字符串比较链。两步都是行为中性的重构：回执、错误码与错误消息、导出字节都不变，每个提交前 `bun run check` 10 步通过。
+
+| 步骤 | 提交 | 改了什么 | 新抽象 |
+|---|---|---|---|
+| 15（D8） | 结构体 | 投影与内阴影的 11 个相同字段移进公共基类，各自只留 `spread` / `choke` | `ShadowFields` |
+| 15（D8） | JSON 映射 | `parse_style` 与 `style_json` 里两份逐字段的块换成一对函数，收缩量的键由调用方传入 | `read_common`、`write_common`（`style_args.cpp`） |
+| 15（D8） | PSD 映射 | `style_from_psd` 与 `style_to_psd` 里两份逐字段的块换成一对 lambda，`Ckmt` 取 `spread` 或 `choke`，只有投影再加 `layerConceals` | `read_common`、`write_common`（`psd_layers.cpp`） |
+| 16（D10） | `kernel.cpp` | 打开文件的 `profile_policy` 和新建文档的字符串背景 | `ProfilePolicy`、`kProfilePolicies`、`kBackgrounds` |
+| 16（D10） | `kernel_export.cpp` | 导出格式的校验链与之后的九处分支，扩展名的三元链 | `ExportFormat`、`kExportFormats`、`kExportExtensions` |
+| 16（D10） | `kernel_read.cpp` | `layer.read` 与 `layer.thumbnail` 的通道名 | `ReadChannel`、`kReadChannels`、`ThumbnailChannel`、`kThumbnailChannels` |
+
+样式映射的对照：`Descriptor` 是 `ordered_json`，键的插入顺序就是 PSD 字节，所以 `write_common` 照原来的顺序插入键，JSON 读也照原来的顺序读字段（它决定坏样式先报哪个错），PSD 读同样照旧（那里只有混合模式会追加报告条目，顺序不影响结果）。一个脚本分别驱动改前（`main` 的 `a08f1a90`）和改后的 Worker：8 个随机样式文档（每个 12 个图层，投影、内阴影及其多实例的每个字段随机取值或省略，含自定义等高线）先读 `layer.style.get` 的 JSON、导出 PSD、重新打开再导出；21 个坏样式记下错误码与消息；psd-tools 语料的 269 个可打开文件重新导出，其中 27 个带样式的文件把每个样式改一个无关字段后再经 `style_to_psd` 导出并重新打开。同一个 Worker 连跑两次结果相同；样式的三个提交和 `kernel_export.cpp` 的提交之后各与改前比较一次，所有导出文件 `cmp` 无差异、日志 JSON 完全相同。
+
+名字表：每张表按原来报错消息里的顺序排列，`name_list` 生成的文字与原来的字符串相同；导出格式的错误码仍是 `UNSUPPORTED`，所以用 `find_name` 加原来的错误码，没有用 `name_to_enum`。两处消息保留原来的字面文字，因为它们不只列出表里的名字：背景还写着 `[r,g,b,a]`，`layer.read` 的通道列出的是效果通道（表在 `effects.cpp` 里，当时 N4 正在改那个文件，`is_effect_channel` 照旧使用），不含 `mask_gray` 和 `smart_source`；未知通道仍在层级与矩形检查之后报错。剩下两处 `!=` 比较不是名字到枚举的映射（`profile != "none"` 之后按名字查内置配置文件，`image.place` 是 op 名检查）。另一个脚本对照改前改后的回执：`document.create` 的 9 种背景，`document.open` 对 sRGB、Display P3、Adobe RGB 与无配置文件的 PSD、PNG、JPEG、TIFF 各用 8 种 `profile_policy`，`document.export` 的 12 种格式值乘 6 组选项，`layer.read` 的 15 种通道值乘 6 组选项、`layer.thumbnail` 乘 3 组，共 360 条回执（含二进制长度）和导出的文件逐字节相同。
+
+| 验证 | 结果 |
+|---|---|
+| `bun run check` | 每个提交前 10 步全过（含 `psd-oracle.py` 那一步） |
+| 导出 PSD 字节 | 样式三个提交与 `kernel_export.cpp` 之后：312 个导出文件（随机文档 16、语料 269、改过样式的语料 27）与改前 `cmp` 相同 |
+| `tools/psd-oracle.py --json` | 309 个文件、打开 247、94 个处处 ≤ 3；JSON 与改前完全相同 |
+| `tools/psd-check.py` | `layers` 26 / 26；`roundtrip` 对 20 个样式文件 15 / 20，输出与改前逐行相同（5 个失败改前就有） |
+| `bun run perf` | 24 个摘要与基线相同；时间在每核负载 2.5–4 时全部判为“慢于容差”。同一时段与 `main` 的 `editor-bench --gate --iterations 5` 交替跑两轮，摘要相同，各项中位数之比 0.70–1.32、中位 1.01 |
+| GCC 16（Arch x86_64，Rosetta，podman `n5-arch`） | 全部提交之后：构建 0 告警，ctest 两项（`editor_tests` 671 个测试、`editor_e2e`）通过；镜像里没有 Ninja，用的是 Unix Makefiles 生成器 |
+| ASan + UBSan | 全部提交之后：671 个测试里 670 个通过，没有 ASan / UBSan 报告；`every_op_survives_adversarial_arguments` 的 10 s 时间上限在 load 20–40 时失败（最慢一例 16.8 s，巨型数组参数的 JSON 处理）。单独重跑这一项、与 `main` 的 ASan 构建交替：load 5–7 时两边都通过（改后 5.7、6.1 s，改前 4.9、6.1 s），load 10–30 时改后三次 10.8、11.4、14.0 s 失败（另有一次 6.3 s 通过）、改前同期 4.8–6.3 s。这次的改动不在 JSON 解析和 `filter.apply` 的路径上，低负载时两边相同，判断是负载造成 |
+| `leaks --atExit -- editor_tests` | 全部提交之后：671 个测试通过，0 泄漏 |
+
+- **测量环境**：Apple M4、Apple clang，load 在 7 到 53 之间（N4、R3 同时在跑）。
+- **没做**：PSD 映射里其余效果（外发光与内发光、描边、叠加）的块没有合并，它们的字段与键各不相同，不在 D8 的范围内；没有跑 fuzz。
+
 **里程碑 396：原生 Worker 的长函数按阶段拆分（N4）**（2026-12-02；[native.md](native.md) §6.90，§6.29 的 `choke_blur` / `edge_light` 一句与 §6.39 的恢复一句）。按原生审计（`audit` 分支 `docs/audit/2026-12-02_native-audit.md`）§3.3 把 300 行以上的函数按阶段拆成具名函数，包括重构计划第 19 步的前一半（`apply_gallery` 每个滤镜分支一个函数，只移动）。`parse_filter` 和 `FilterParams` 留给第 19 步的后一半。每个函数一个提交，都只移动代码：函数体逐字搬走，闭包捕获的局部变量变成文件内结构体的成员，原函数按原顺序调用各阶段；没有遇到需要改行为才能编译的地方。另有一个只改空白的提交，把拆分后能放进 120 列的 18 处折行合成一行。
 
 | 函数 | 原行数 | 拆成几段 | 最长的一段 |
