@@ -6,6 +6,17 @@
 
 一个会话对应 Worker 里的一个文档，加上一个显示后端（`DisplayBackend`，由启动时注入的 `DisplayFactory` 创建，见第 7 节）。
 
+M403 起 `DocumentSession` 由五个部件组成。每个部件是一个类或一组函数，私有字段跟着用到它们的方法一起搬了过去。`DocumentSession` 持有部件的实例，公开方法和字段原样保留，只是转给部件，所以调用点没有改。部件通过构造时传入的会话本身读写快照、显示后端和当前图层，会话的私有方法（`#pushLayers`、`#readPixels`、`#readTiles`、新建显示后端）以闭包的形式交给回执部件。
+
+| 文件 | 部件 | 负责什么 | 行数 |
+|---|---|---|---:|
+| `session/session.ts` | `DocumentSession` | 工厂方法、提交队列、预览、取消、显示程序 `#pushLayers`、移动残影、蒙版视图、多选、读取与导出、关闭 | 778 |
+| `session/history.ts` | `SessionHistory` | 历史列表与游标、`historyView`、历史画笔的源与伪图层、存盘点（`modified`、`markSaved`）、历史快照 | 115 |
+| `session/thumbs.ts` | `SessionThumbs` | 图层、蒙版、通道与颜色缩略图，两个防抖定时器，关闭时停掉它们 | 114 |
+| `session/channels.ts` | `ChannelView` | 当前通道、单通道显示、快速蒙版，以及灰度、双色调、通道视图和快速蒙版在显示程序末尾追加的伪图层 | 110 |
+| `session/receipt.ts` | `ReceiptApplier` | 回执应用 `apply`、画布尺寸变化 `#reshape`、全量载入 `loadAll`、选区 mask 与图层蒙版的读取和代次、`#local` 计数 | 279 |
+| `session/verify.ts` | 四个函数 | 本地笔迹与蒙版的 golden 对照、整幅合成对照、预览对照 | 48 |
+
 ### 1.1 提交队列
 
 - `commit`、`undo`、`redo` 都串在同一个 `#queue` 上，严格按调用顺序执行；前一个失败不影响后一个（`then(run, run)`），队列本身吞掉错误，调用者拿到的 promise 仍然会 reject。
@@ -15,7 +26,7 @@
 - **取消长提交**：`commit` 带 `cancellable: true` 时（滤镜：`applyFilter` 的提交和 `previewWorkerFilter` 的预览提交），会话在 `edit.commit` 在途期间记下它的 `transaction_id`；`cancelRunning()` 发 `job.cancel {transaction_id}`（protocol §3），Worker 回 `CANCELLED`，这次提交像其他失败的提交一样 reject，文档、历史、回执和恢复都不受影响。`actions.cancelRunningJob()` 调它，并在没有菜单和对话框时由 Esc 触发；状态栏显示 Cancelled，不弹拒绝提示。`previewWorkerFilter` 每次被调用（参数变了或对话框关闭）先取消还在跑的旧预览；按了 OK 之后再按 Esc，`finishWorkerFilter` 发现预览已被取消就不再重新提交。
 - `idle()` 在队列里所有已排的提交、撤销、重做都应用完之后 resolve；动作播放每步之间等它。
 
-### 1.2 回执的应用顺序（`#apply`）
+### 1.2 回执的应用顺序（`session/receipt.ts` `ReceiptApplier.apply`）
 
 1. 会话已关闭则直接返回；画布尺寸变了走 `#reshape`（新建显示后端、全部重载，旧后端无论成败都在 `finally` 里销毁）。
 2. **先取齐数据**：对回执里每个受影响的矩形，按显示后端当前驻留的级别（`residentRects`）读像素；同时读选区 mask 和图层蒙版（并发上限 `PARALLEL` = 6）。`channel` 为 `mask`、`fill` 的矩形不在这里读；效果通道（`shadow`、`stroke`、`glow`、`inner`、`inner_glow`、`satin`、`bevel_highlight`、`bevel_shadow`）换成效果伪图层 id。
@@ -25,7 +36,7 @@
 
 ### 1.3 本地提交计数（`#local`）
 
-`commitLocal`（`actions/core/internal.ts`）先在 GPU 上把结果 bake 进图层，再提交，提交带 `localLayer`。`#local` 记每个图层还在排队的本地提交数：入队时加一，回执应用后减一，减到 0 时 `display.unpin(layer)`（笔画期间钉住的页可以淘汰了）。回执应用时若该层还有更新的本地提交在排队（计数 > 1），就**不重读**这一层的像素（画面上已经是更新的状态，重读会闪回旧值），`localMask` 时也不重读它的蒙版，golden 也只对最后一个做。提交失败时 `commitLocal` 报错并 `reloadLayers` 整体重读。
+`commitLocal`（`actions/core/internal.ts`）先在 GPU 上把结果 bake 进图层，再提交，提交带 `localLayer`。`#local` 在 `ReceiptApplier` 里，记每个图层还在排队的本地提交数：`commit` 入队时调 `queueLocal` 加一，回执应用后减一，减到 0 时 `display.unpin(layer)`（笔画期间钉住的页可以淘汰了）。回执应用时若该层还有更新的本地提交在排队（计数 > 1），就**不重读**这一层的像素（画面上已经是更新的状态，重读会闪回旧值），`localMask` 时也不重读它的蒙版，golden 也只对最后一个做。提交失败时 `commitLocal` 报错并 `reloadLayers` 整体重读。
 
 ### 1.4 显示用的伪图层 id
 
@@ -46,7 +57,7 @@
 ### 1.5 其他状态
 
 - **选区 mask** 的 CPU 副本（`mask`）：按 `generation` 判断是否要重读，按行分块读（每块 ≤ 8 MiB）；`selected(x, y)` 以 128 为界。
-- **图层蒙版** 的代次记在 `#layerMaskGen`。第一次读蒙版或通道时只读 Worker 实际存了值的区域（`stored`），其余是缺省值，由显示后端填（未加载的页取槽的填充值）；之后的整体刷新（撤销、缺省值改变）读全部（`session/sessionUtil.ts` `firstRegion`）。快速蒙版通道走同一条路径。
+- **图层蒙版** 的代次记在 `ReceiptApplier` 的 `#layerMaskGen`。第一次读蒙版或通道时只读 Worker 实际存了值的区域（`stored`），其余是缺省值，由显示后端填（未加载的页取槽的填充值）；之后的整体刷新（撤销、缺省值改变）读全部（`session/sessionUtil.ts` `firstRegion`）。快速蒙版通道走同一条路径。
 - **`maskTarget`**：调整图层没有像素，选中它时总是以蒙版为目标（`setActive`）；当前图层没有蒙版时清掉。
 - **多选**：`selectedIds` 总是包含当前图层；`selectedTop` 是作为整体移动的那些（自上而下，所选组里面的图层不单独列出）。
 - **`#adjusting`**：Properties 面板编辑调整图层时的参数，`adjustment.update` 提交生效之前只用于显示（`previewAdjustment`）。
@@ -55,12 +66,12 @@
 ### 1.6 关闭
 
 - `close(notifyWorker = true)`：置 `#closed`，清掉缩略图和通道缩略图的定时器，等队列排空后发 `document.close`（失败忽略），销毁显示后端。恢复流程（`actions/document/recovery.ts`）用 `close(false)`：重启后的 Worker 已经没有这个文档。
-- 关闭之后才轮到执行的提交 / 撤销抛 `DocumentClosed`；`actions/core/internal.ts` 的 `report` 只记日志、不在状态栏提示它（关闭文档不应看起来像出错）。已在途的回执到达时 `#apply` 直接返回。
+- 关闭之后才轮到执行的提交 / 撤销抛 `DocumentClosed`；`actions/core/internal.ts` 的 `report` 只记日志、不在状态栏提示它（关闭文档不应看起来像出错）。已在途的回执到达时 `ReceiptApplier.apply` 直接返回。
 - 工厂方法（`create`、`duplicate`、`fromSnapshot`、`openAsset`）首次加载失败时关闭会话再抛出，不泄漏显示资源和 Worker 文档。
 
 ### 1.7 换显示后端（`replaceDisplay`）
 
-`replaceDisplay(factory)` 换掉会话的显示工厂，用新工厂建一个显示后端，再走与 `#reshape` 相同的全量重载（`#loadAll`：图层程序、各图层失效、选区、图层蒙版、历史、缩略图），旧后端在 `finally` 里销毁。它排在提交队列里，所以不会和在途的提交、撤销交错。只属于旧后端的显示状态在重建前清掉：历史画笔的伪图层、移动残影、效果图层集合，以及快速蒙版 / 通道视图 / 双色调“已显示”的标记（重建后由 `#pushLayers` 按当前状态重新放进程序）；蒙版视图在重载后重新失效一次。目前唯一的调用者是 GPU 设备丢失后的恢复（[gpu.md](gpu.md) §9）。
+`replaceDisplay(factory)` 换掉会话的显示工厂，用新工厂建一个显示后端，再走与 `#reshape` 相同的全量重载（`ReceiptApplier.loadAll`：图层程序、各图层失效、选区、图层蒙版、历史、缩略图），旧后端在 `finally` 里销毁。它排在提交队列里，所以不会和在途的提交、撤销交错。只属于旧后端的显示状态在重建前清掉：历史画笔的伪图层、移动残影、效果图层集合，以及快速蒙版 / 通道视图 / 双色调“已显示”的标记（重建后由 `#pushLayers` 按当前状态重新放进程序）；蒙版视图在重载后重新失效一次。目前唯一的调用者是 GPU 设备丢失后的恢复（[gpu.md](gpu.md) §9）。
 
 ## 2. 图层树：扁平顺序（`model/layerTree.ts`）
 
@@ -96,7 +107,22 @@
 
 ## 4. 应用状态（`state/store.ts` `AppState`）
 
-只列含义不明显的字段：
+M403 起 `AppState` 的字段按用途分在 `state/slices/` 的八个文件里。每个文件导出一个 `XxxState` 接口和它的初值 `XXX_DEFAULTS`，只属于这一片的类型和常量也放在同一个文件里。`state/store.ts` 用这八个接口拼出 `AppState`，把八份初值展开成 store 的初始状态，并转出调用点用到的类型和常量，所以 `store`、`useApp` 和所有 import 都没有改。`state/store.test.ts` 把初始状态和 `state/initialState.snapshot.json` 逐字段比较，改初值时要同时更新这份快照。
+
+| 文件 | 切片 | 放什么 | 字段数 |
+|---|---|---|---:|
+| `state/slices/docs.ts` | `DocsState` | 打开的文档、当前文档、显示后端与 Worker 信息、HUD、恢复日志 | 8 |
+| `state/slices/ui.ts` | `UiState` | 菜单、状态栏、提示、面板与标签、屏幕模式、工作区、工具栏、图层筛选、快捷键、首选项 | 18 |
+| `state/slices/dialogs.ts` | `DialogsState` | 当前对话框 `dialog`、图层样式的页、拾色器，以及只给某个对话框用的参数 | 7 |
+| `state/slices/tools.ts` | `ToolsState` | 当前工具、工具预设，以及选区、形状、渐变、油漆桶、吸管、移动、裁剪、文字等工具的设置 | 29 |
+| `state/slices/paint.ts` | `PaintState` | 前景色和背景色，画笔、橡皮擦、混合器画笔、减淡加深、模糊锐化、修复与仿制图章的设置 | 24 |
+| `state/slices/modal.ts` | `ModalState` | 还没提交的草稿：选区与路径草稿、变换、变形、操控变形、透视变形、模糊画廊、裁剪、文字编辑、参考线、标尺、取样点 | 33 |
+| `state/slices/view.ts` | `ViewState` | 标尺、参考线、网格、额外内容、吸附、校样、像素网格、测量与计数 | 26 |
+| `state/slices/presets.ts` | `PresetsState` | 画笔、形状、渐变、图案、文字样式、动作等预设，上一次滤镜，当前图层复合 | 13 |
+
+对话框 id 是 `state/slices/dialogs.ts` 里的常量数组 `DIALOG_IDS`，`DialogId` 由它推出。`ui/dialogs/registry.tsx` 的对话框表带 `satisfies Record<DialogId, ComponentType>`，少登记一个对话框时 `tsc` 报错。
+
+下表只列含义不明显的字段：
 
 | 字段 | 含义 |
 |---|---|
@@ -400,7 +426,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 
 ## 17. 竖排文字工具与竖排文字蒙版（M381）
 
-- 工具 `verticalType`、`verticalTypeMask`（`state/store.ts` `ToolId`），在文字组里按 PS 的顺序：Horizontal Type、Vertical Type、Vertical Type Mask、Horizontal Type Mask，T / ⇧T 轮换（`ui/app/toolDefs.ts`）。图标是横排工具的字形转 90°（`ui/widgets/widgets.tsx` `QUARTER_TURN`），光标 `vertical-text`。`isTypeTool` / `isTypeMaskTool` / `isVerticalTypeTool` 在 `state/store.ts`，手势（`ui/viewport/gestures/text.ts` `typeTool(ctx, mask, vertical)`）、选项栏、`setTool` 都用它们。
+- 工具 `verticalType`、`verticalTypeMask`（`state/slices/tools.ts` `ToolId`），在文字组里按 PS 的顺序：Horizontal Type、Vertical Type、Vertical Type Mask、Horizontal Type Mask，T / ⇧T 轮换（`ui/app/toolDefs.ts`）。图标是横排工具的字形转 90°（`ui/widgets/widgets.tsx` `QUARTER_TURN`），光标 `vertical-text`。`isTypeTool` / `isTypeMaskTool` / `isVerticalTypeTool` 在 `state/store.ts`，手势（`ui/viewport/gestures/text.ts` `typeTool(ctx, mask, vertical)`）、选项栏、`setTool` 都用它们。
 - 竖排来自工具，不再来自 `typeSettings.vertical`（这个字段删了）：`beginText(x, y, box?, mask, vertical)` 在规格里写 `vertical: true`，点文字和框文字都可以竖排（以前竖排时框被去掉）。蒙版工具提交时照旧 `render` → `selection.from_bitmap`，所以竖排蒙版就是竖排文字的覆盖率。
 - 切换方向（`actions/paint/text.ts` `toggleTextOrientation`，选项栏第一个按钮、Type ▸ Orientation）：正在编辑时改编辑中的规格；选中文字图层时整层重排并提交（历史 “Vertical Orientation” / “Horizontal Orientation”，框文字保留框）；都没有时把当前工具换成另一方向的同类工具（PS 的行为），并记进 `groupTool.type`。
 - 插入点与选区（`paint/text.ts`）：竖排时 `caretAt` 给横跨列宽的一条横线，`selectionRects` 每列一个矩形。换列处的下标（前一列 `end` = 后一列 `start`）在 `carets` 里存的是后一列的顶，所以选区到前一列末尾时用 `baseline + width`（横排用 `x + width`）作终点；以前横排框文字的选区跨行时会把这一行行首到选区起点也涂上，同一处修好。
@@ -454,7 +480,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 
 ## 20. 图层次序、文字图层与组变换的 Photoshop 规则（M388）
 
-- **活动图层的接替**（`session/session.ts` 回执处理，纯函数 `model/layerTree.ts` `nextActive`）：回执删掉活动图层时（Merge Down、Delete Layer、删组），活动图层改为它原位置下面最近的留存图层，没有时取上面最近的，再没有才取最上层。Merge Down 后因此选中结果（下面那层），再按 ⌘E 合并的是结果与它下面的层；以前取最上层，第二次 ⌘E 合并了错误的两层。回执带新建图层时仍选新建的。
+- **活动图层的接替**（`session/receipt.ts` 回执处理，纯函数 `model/layerTree.ts` `nextActive`）：回执删掉活动图层时（Merge Down、Delete Layer、删组），活动图层改为它原位置下面最近的留存图层，没有时取上面最近的，再没有才取最上层。Merge Down 后因此选中结果（下面那层），再按 ⌘E 合并的是结果与它下面的层；以前取最上层，第二次 ⌘E 合并了错误的两层。回执带新建图层时仍选新建的。
 - **新文字图层的位置**（`actions/paint/text.ts` `commitText`，纯函数 `insertSlot`）：在活动图层正上方、同一父级；活动图层是组时进组、在组内最上面（`text.create` 的 `parent`，protocol §5.10，空组也对）。以前总放在整个图层栈最上面。
 - **文字工具点中已有文字图层**（`ui/viewport/gestures/text.ts`，纯函数 `typeLayerAt` / `effectivelyVisible`）：从上往下找第一个可见（自己和所有祖先组都可见）的文字图层，按文字框判定（段落文字是框，点文字是已排版的字形框；还没在页面排过版的用图层像素范围）。其他图层的范围不参与，隐藏组里的文字图层不会被点中。
 - **选项栏的字体、字形、大小、行距、字距、对齐、消除锯齿**（`ui/options/typeOptions.tsx`，纯函数 `ui/options/typePatch.ts` `textPatch`）：编辑中改编辑中的文字（有选中范围时只改范围）；没在编辑时改所有选中的文字图层（`actions/paint/text.ts` `restyleSelectedText`，一个事务，历史 “Character”），同时仍记作下一次的默认值。没在编辑、活动图层是文字图层时，选项栏显示这个图层的值。

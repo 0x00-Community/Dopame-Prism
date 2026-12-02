@@ -36,7 +36,7 @@
 | 文件 | 层 | 职责 | 依据 |
 |---|---|---|---|
 | `platform/rpc.ts` | S1 客户端 | HTTP 帧体（`u32 json_len · json · bin`）、请求 ID、trace ID、耗时拆分（总耗时 / Backend / Worker） | SPEC-06 M2、SPEC-12 M1 |
-| `session/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、回执应用（先取齐受影响区域和选区 mask，再在同一个同步块里上传 GPU，不出现半应用的帧）、undo/redo、历史、缩略图、CPU↔GPU golden 校验；选区 mask 的 CPU 副本（点在选区内的判断） | SPEC-02、SPEC-05 M3 |
+| `session/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、undo/redo、选区 mask 的 CPU 副本（点在选区内的判断）；回执应用（先取齐受影响区域和选区 mask，再在同一个同步块里上传 GPU，不出现半应用的帧）在 `session/receipt.ts`，历史在 `session/history.ts`，缩略图在 `session/thumbs.ts`，通道视图在 `session/channels.ts`，CPU↔GPU golden 校验在 `session/verify.ts`（[page.md](page.md) §1） | SPEC-02、SPEC-05 M3 |
 | `actions/*`（`actions/index.ts` 统一导出） | S6 | 所有用户命令（菜单、快捷键、面板共用），按功能分在十个子目录里（`actions/core/`、`actions/document/`、`actions/export/`、`actions/layers/`、`actions/select/`、`actions/paint/`、`actions/image/`、`actions/filters/`、`actions/transform/`、`actions/automate/`，见 [page.md](page.md) §24），常用的模块有：`documents`（新建 / 关闭；显示工厂注入点 `setDisplayFactory` 在 `session/displayFactory.ts`）、`files`、`layers`、`selection`、`masks`、`paths`、`text`、`shapes`、`fill`、`image`、`adjust`、`filters`、`transform`、`paint`、`brush`、`clipboard`、`history`、`view`、`color`、`profiles`、`debug`，公共部分在 `internal`、`guard`。`guardLayer`：隐藏 / 文字 / 蒙版目标的拒绝提示集中在这里；`commitLocal`：先在本地 bake，再提交并做 golden，出错时提示并重读图层；`commitStroke`：画布只负责逐帧的笔迹，提交在这里 | — |
 | `model/ops.ts` | S6 | 编辑 op 的类型：`OpArgs`（op 名 → 参数形状，按 protocol §4）、`op(name, target, args)`、`OP_NAMES`（`Record<OpName, true>`，漏掉任何 op 都编译不过） | protocol §4 |
 | `model/filterArgs.ts` | S6 | 滤镜设置（`FilterPreview`）→ `filter.apply` 参数的映射表：按全部滤镜种类列出，漏一种就编译不过（原先是 `applyFilter` 里落空到高斯模糊的长条件表达式） | protocol §5.11 |
@@ -49,7 +49,7 @@
 | `model/styles.ts` | S6 | 图层样式的默认值（与 Photoshop 相同）、对话框的页、`styleOf` / `hasEffects` | protocol §5.12 |
 | `model/adjustments.ts` | S6 | 调整的两种形式互转（线上是扁平的 `{kind, ...params, lut?, points?}`，页面是 `{kind, params, lut, points}`）、名字、新调整图层的默认值、菜单里的种类顺序 | protocol §5.7 |
 | `session/protocol.ts` | S6 | 启动时用 `capabilities.list` 核对页面的 op 名与 `BLEND_INDEX` 的顺序，不一致时 `console.warn` | — |
-| `state/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
+| `state/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`）；字段和初值按用途分在 `state/slices/`（[page.md](page.md) §4） | — |
 | `platform/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
 | `session/assets.ts` | S1 客户端 | 分块数据通道（protocol §3.1）：`uploadFile` 把 File 按 8 MiB 切片、3 路并行、每块 `crypto.subtle` SHA-256、可重试错误重发、块摘要清单提交；`downloadAsset` 按 8 MiB 顺序取回（预取一块）写进保存流 | SPEC-07 |
 | `render/gpu/atlas.ts` | S5-GPU | `PageAtlas`：每个图集两个页池（0 级；1–4 级用 rgba8，GPU 可写），2048² 纸、每页 256²；一张页表按“槽 × 级别 × 瓦片”排，条目 = 空（透明 / 蒙版 255）/ 缺（在 Worker 里，不在显存）/ 页号；每页记最近使用的帧号；页池从 0 张纸开始，长纸要向所有文档共用的预算（`render/gpu/budget.ts` `GpuMemory`，默认内存的 25 %，`?budget=MiB` 测试用）申请，后台文档在当前文档需要时按 LRU 淘汰并压缩纹理（gpu.md §2.1），本帧用过的与钉住的页不淘汰 | SPEC-03 M4、ARCH §6.4 |
@@ -77,7 +77,7 @@ pointerup   ─► DocGpu.endStroke(): 复制图层区域 → BAKE（写回图�
 receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结果；HUD 打开时先回读 GPU 比对（golden Δ）
 ```
 
-页面上的 GPU 结果只是预览；文档的唯一真相在 Worker（ARCH ADR-001）。同一图层上还有更新的本地笔迹未确认时，旧回执不覆盖该图层（`session.ts` 的 `#local` 计数），避免闪回。
+页面上的 GPU 结果只是预览；文档的唯一真相在 Worker（ARCH ADR-001）。同一图层上还有更新的本地笔迹未确认时，旧回执不覆盖该图层（`session/receipt.ts` 的 `#local` 计数），避免闪回。
 
 ## 3. 与平台缺口的关系
 
@@ -103,7 +103,7 @@ receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结
 - **钢笔与形状**：没有自由钢笔、橡皮筋模式、自定形状；形状图层只有矩形 / 圆角矩形 / 椭圆，不能旋转，PSD 里存成像素。
 - **颜色深度**：只有 8 位 sRGB；PSD 的 16 位通道转成 8 位；嵌入的智能对象作为智能对象打开和保存（native §6.74），外链、带智能滤镜或变形的仍按像素导入。
 - **动作**还不能录画笔（变换、调整图层修改、图层样式已在 M201 补上）。
-- **结构**：`session/session.ts` 仍较大（类的私有字段让它不便机械拆分）。快捷键已在 M198 合成一张命令表（菜单项的 `keys`）。
+- **结构**：`session/session.ts` 在 M403 拆出历史、缩略图、通道视图、回执和校验五个部件后仍有 778 行，提交队列和显示程序还在里面。快捷键已在 M198 合成一张命令表（菜单项的 `keys`）。
 - **文档语言**：`protocol.md` 是英文，其余中文。
 - 只在 macOS 宿主上运行过；Linux、Dopame OS 会话、Windows 都没跑。
 
