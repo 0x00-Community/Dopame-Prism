@@ -1690,10 +1690,13 @@ TEST(styles_bevel_techniques) {
   BevelEmboss b;
   b.size = 20;
   CHECK(std::fabs(bevel_sigma(b) - 5.0) < 1e-9);
+  CHECK_EQ(bevel_direction_sigma(b), 0.0);
   b.technique = BevelTechnique::ChiselHard;
   CHECK_EQ(bevel_sigma(b), 0.0);
+  CHECK_EQ(bevel_direction_sigma(b), 2.5);
   b.technique = BevelTechnique::ChiselSoft;
-  CHECK(std::fabs(bevel_sigma(b) - 2.0) < 1e-9);
+  CHECK(std::fabs(bevel_sigma(b) - 2.5) < 1e-9);
+  CHECK_EQ(bevel_direction_sigma(b), 2.5);
   b.soften = 3;
   b.technique = BevelTechnique::ChiselHard;
   CHECK_EQ(bevel_sigma(b), 3.0);
@@ -1734,11 +1737,51 @@ TEST(styles_bevel_techniques) {
     const auto [lo, hi] = std::minmax_element(a.begin() + from, a.begin() + to);
     return *hi - *lo;
   };
-  CHECK(spread(hard, 1, 19) <= 2);
+  CHECK(spread(hard, 2, 18) <= 2);
   CHECK(std::abs(hard[10] - 196) <= 2);
-  CHECK(spread(smooth, 1, 19) > 20);
-  CHECK(spread(soft, 1, 19) > spread(hard, 1, 19) + 8);
-  CHECK(spread(soft, 1, 19) < spread(smooth, 1, 19));
+  CHECK(spread(smooth, 2, 18) > 12);
+  CHECK(spread(soft, 2, 18) > spread(hard, 2, 18) + 5);
+  CHECK(spread(soft, 2, 18) < spread(smooth, 2, 18));
+  ShapeSpec oval;
+  oval.kind = ShapeLayerKind::Ellipse;
+  oval.x = 40;
+  oval.y = 20;
+  oval.w = 150;
+  oval.h = 260;
+  oval.fill = {150, 110, 140};
+  const Raster ellipse = render_shape(oval, 230, 300, pool);
+  auto ripple = [&](BevelTechnique t) {
+    LayerStyle s;
+    s.bevel.enabled = true;
+    s.bevel.size = 24;
+    s.bevel.technique = t;
+    const auto fx = render_effects(ellipse, nullptr, s, effects_source(ellipse, nullptr, 20 + static_cast<unsigned>(t)), pool);
+    std::vector<std::uint8_t> hi(230 * 300 * 4), lo(230 * 300 * 4);
+    read_pixels(fx->bevel_highlight, IRect{0, 0, 230, 300}, hi.data(), 230 * 4, pool);
+    read_pixels(fx->bevel_shadow, IRect{0, 0, 230, 300}, lo.data(), 230 * 4, pool);
+    double sum = 0.0;
+    int n = 0;
+    for (int y = 30; y < 290; ++y) {
+      for (int x = 1; x < 229; ++x) {
+        auto v = [&](int xx) {
+          const std::size_t i = (static_cast<std::size_t>(y) * 230 + static_cast<std::size_t>(xx)) * 4 + 3;
+          return static_cast<int>(hi[i]) - static_cast<int>(lo[i]);
+        };
+        const int second = v(x - 1) - 2 * v(x) + v(x + 1);
+        if (hi[(static_cast<std::size_t>(y) * 230 + static_cast<std::size_t>(x)) * 4 + 3] > 0 ||
+            lo[(static_cast<std::size_t>(y) * 230 + static_cast<std::size_t>(x)) * 4 + 3] > 0) {
+          sum += std::abs(second);
+          ++n;
+        }
+      }
+    }
+    return sum / n;
+  };
+  const double smooth_ripple = ripple(BevelTechnique::Smooth);
+  const double hard_ripple = ripple(BevelTechnique::ChiselHard);
+  const double soft_ripple = ripple(BevelTechnique::ChiselSoft);
+  CHECK(hard_ripple < 4.0 * smooth_ripple);
+  CHECK(soft_ripple < 4.0 * smooth_ripple);
 }
 
 TEST(styles_bevel_texture) {

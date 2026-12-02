@@ -177,7 +177,8 @@ int reach(unsigned bit, const LayerStyle &s) {
   case kBevel: {
     const float size = static_cast<float>(std::max(s.bevel.size, 1));
     const double sigma = bevel_sigma(s.bevel);
-    return static_cast<int>(size) + 3 + (sigma >= 0.5 ? blur_reach(sigma) : 0);
+    const double dir = bevel_direction_sigma(s.bevel);
+    return static_cast<int>(size) + 3 + (sigma >= 0.5 ? blur_reach(sigma) : 0) + (dir > 0.0 ? blur_reach(dir) + 1 : 0);
   }
   default:
     return 0;

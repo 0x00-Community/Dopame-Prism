@@ -212,6 +212,7 @@ struct BevelEmboss {
 };
 
 double bevel_sigma(const BevelEmboss &b);
+double bevel_direction_sigma(const BevelEmboss &b);
 
 enum class StrokePosition : std::uint8_t { Outside, Inside, Center };
 enum class StrokeFill : std::uint8_t { Color, Gradient, Pattern };

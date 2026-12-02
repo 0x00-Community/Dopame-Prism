@@ -639,10 +639,14 @@ double bevel_sigma(const BevelEmboss &b) {
   case BevelTechnique::ChiselHard:
     return soften;
   case BevelTechnique::ChiselSoft:
-    return std::sqrt(std::pow(std::max(1.0, size / 10.0), 2.0) + soften * soften);
+    return std::sqrt(std::pow(std::max(2.0, size / 8.0), 2.0) + soften * soften);
   default:
     return std::sqrt(std::pow(size / 4.0, 2.0) + soften * soften);
   }
+}
+
+double bevel_direction_sigma(const BevelEmboss &b) {
+  return b.technique == BevelTechnique::Smooth ? 0.0 : std::max(1.5, std::max(b.size, 1) / 8.0);
 }
 
 float style_noise(int x, int y, unsigned salt) {
@@ -999,8 +1003,32 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     if (sigma >= 0.5) {
       gaussian_like_blur(h, r.w, r.h, sigma, pool);
     }
+    std::vector<float> tex;
     if (b.texture_enabled && b.texture.pattern && b.texture_depth != 0) {
-      add_bevel_texture(h, alpha, dout, r, b, pixels.bounds(), pool);
+      tex.assign(n, 0.0f);
+      add_bevel_texture(tex, alpha, dout, r, b, pixels.bounds(), pool);
+    }
+    auto sample = [&](const std::vector<float> &v, int x, int y) {
+      x = std::clamp(x, 0, r.w - 1);
+      y = std::clamp(y, 0, r.h - 1);
+      return v[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)];
+    };
+    std::vector<float> dir_x;
+    std::vector<float> dir_y;
+    const double dir_sigma = bevel_direction_sigma(b);
+    if (dir_sigma > 0.0) {
+      dir_x.resize(n);
+      dir_y.resize(n);
+      pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
+        const int y = static_cast<int>(row);
+        for (int x = 0; x < r.w; ++x) {
+          const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
+          dir_x[i] = (sample(h, x + 1, y) - sample(h, x - 1, y)) * 0.5f;
+          dir_y[i] = (sample(h, x, y + 1) - sample(h, x, y - 1)) * 0.5f;
+        }
+      });
+      gaussian_like_blur(dir_x, r.w, r.h, dir_sigma, pool);
+      gaussian_like_blur(dir_y, r.w, r.h, dir_sigma, pool);
     }
     const double th = b.angle * kPi / 180.0;
     const double ph = b.altitude * kPi / 180.0;
@@ -1009,11 +1037,7 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     const float lz = static_cast<float>(std::sin(ph));
     std::vector<float> hi(n, 0.0f);
     std::vector<float> lo(n, 0.0f);
-    auto at = [&](int x, int y) {
-      x = std::clamp(x, 0, r.w - 1);
-      y = std::clamp(y, 0, r.h - 1);
-      return h[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)];
-    };
+    auto at = [&](int x, int y) { return sample(h, x, y); };
     pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
       const int y = static_cast<int>(row);
       for (int x = 0; x < r.w; ++x) {
@@ -1024,8 +1048,20 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
         if (region <= 0.0f) {
           continue;
         }
-        const float gx = (at(x + 1, y) - at(x - 1, y)) * 0.5f;
-        const float gy = (at(x, y + 1) - at(x, y - 1)) * 0.5f;
+        float gx = (at(x + 1, y) - at(x - 1, y)) * 0.5f;
+        float gy = (at(x, y + 1) - at(x, y - 1)) * 0.5f;
+        if (!dir_x.empty()) {
+          const float m = std::sqrt(gx * gx + gy * gy);
+          const float l = std::sqrt(dir_x[i] * dir_x[i] + dir_y[i] * dir_y[i]);
+          if (l > 1e-6f) {
+            gx = dir_x[i] / l * m;
+            gy = dir_y[i] / l * m;
+          }
+        }
+        if (!tex.empty()) {
+          gx += (sample(tex, x + 1, y) - sample(tex, x - 1, y)) * 0.5f;
+          gy += (sample(tex, x, y + 1) - sample(tex, x, y - 1)) * 0.5f;
+        }
         const float len = std::sqrt(gx * gx + gy * gy + 1.0f);
         const float shade = (-gx * lx - gy * ly + lz) / len;
         float light = shade > lz ? std::clamp((shade - lz) / std::max(1.0f - lz, 1e-3f), 0.0f, 1.0f)
