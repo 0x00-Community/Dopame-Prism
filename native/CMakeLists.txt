@@ -53,6 +53,7 @@ set_target_properties(editor_lcms2 PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT
 add_library(editor_base STATIC
   src/base/color_profile.cpp
   src/base/proof_lut.cpp
+  src/base/scratch.cpp
   src/base/durable.cpp
   src/base/mapped_file.cpp
   src/base/memory.cpp
@@ -326,6 +327,7 @@ add_executable(editor_tests
   tests/support/test_main.cpp
   tests/support/alloc_fault.cpp
   tests/base/test_handles.cpp
+  tests/base/test_scratch.cpp
   tests/base/test_sha256.cpp
   tests/base/test_color.cpp
   tests/base/test_proof.cpp

@@ -2,6 +2,7 @@
 #include "editor/assets/png_codec.hpp"
 #include "editor/assets/psd_codec.hpp"
 #include "editor/base/mapped_file.hpp"
+#include "editor/base/scratch.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/kernel.hpp"
 #include "editor/document/style_args.hpp"
@@ -2943,6 +2944,39 @@ int packbits_bench(Bench &b, const std::vector<std::string> &files, int iteratio
   return 0;
 }
 
+int scratch_bench(Bench &b, int size) {
+  ShapeSpec shape;
+  shape.kind = ShapeLayerKind::RoundedRect;
+  shape.x = size * 0.1;
+  shape.y = size * 0.1;
+  shape.w = size * 0.8;
+  shape.h = size * 0.8;
+  shape.radius = size * 0.05;
+  shape.fill = {40, 90, 200};
+  const double mib = 1024.0 * 1024.0;
+  const double start = static_cast<double>(process_footprint()) / mib;
+  {
+    const Raster pixels = render_shape(shape, size, size, b.pool);
+    LayerEffects::Source source;
+    source.style_version = 1;
+    const auto t0 = Clock::now();
+    render_effects(pixels, nullptr, all_effects_style(), source, b.pool);
+    std::printf("all effects %d x %d: %.1f ms\n", size, size, ms_since(t0));
+    const auto t1 = Clock::now();
+    feather_selection(*select_ellipse(0.0, b.pool), 250.0, b.pool);
+    std::printf("feather 250 of a 4000 x 3000 ellipse: %.1f ms\n", ms_since(t1));
+  }
+  release_free_heap();
+  const double before = static_cast<double>(process_footprint()) / mib;
+  const std::size_t trimmed = trim_scratch(0);
+  release_free_heap();
+  const double after = static_cast<double>(process_footprint()) / mib;
+  std::printf("footprint: start %.1f MiB, after the job and heap relief %.1f MiB, scratch freed %.1f MiB, "
+              "after trim_scratch and heap relief %.1f MiB\n",
+              start, before, static_cast<double>(trimmed) / mib, after);
+  return 0;
+}
+
 int run(int argc, char **argv) {
   std::string loop;
   int iterations = 9;
@@ -2958,6 +2992,7 @@ int run(int argc, char **argv) {
   bool adjust_only = false;
   bool mask_only = false;
   bool styles_only = false;
+  bool scratch_only = false;
   bool filter_only = false;
   bool seam_only = false;
   bool remove_only = false;
@@ -3035,6 +3070,8 @@ int run(int argc, char **argv) {
       worker_args = {"--read-threads", argv[++i]};
     } else if (a == "--styles") {
       styles_only = true;
+    } else if (a == "--scratch") {
+      scratch_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else if (a == "--commit-sync" && i + 1 < argc &&
@@ -3044,7 +3081,7 @@ int run(int argc, char **argv) {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
                    "[--selection] [--quick] [--object [--image in.png] [--box x y w h]] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
-                   "[--gate] [--json out.json] [--packbits file.psd...] "
+                   "[--gate] [--json out.json] [--packbits file.psd...] [--scratch] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
@@ -3095,6 +3132,10 @@ int run(int argc, char **argv) {
   if (object_only || loop == "object-box" || loop == "subject") {
     std::printf("editor-bench object selection: %u threads\n", b.pool.threads());
     return object_bench(b, iterations, loop, seconds, object_image, object_box, dump);
+  }
+  if (scratch_only) {
+    std::printf("editor-bench scratch: %d x %d, %u threads\n", size, size, b.pool.threads());
+    return scratch_bench(b, size);
   }
   if (styles_only || loop == "style-all") {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());
