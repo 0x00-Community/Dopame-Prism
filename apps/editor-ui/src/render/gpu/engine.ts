@@ -1,7 +1,7 @@
 import type { ColorProfileInfo, DisplaySpace, ProofSetup } from '../../model/colorProfile.ts'
 import type { ProofLut } from '../../model/proofLut.ts'
 import { ColorPipeline } from './colorPipeline.ts'
-import { sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
+import { visibleDocRect } from '../../model/viewXf.ts'
 import { perf } from '../../platform/perf.ts'
 import { type DisplayBackend, displayLevel, type FloatMove, type LayerDisplayMeta, MAX_LEVEL, type PageKind, type PageLoader, type PrefixCheck, type ViewState } from '../../model/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../../model/types.ts'
@@ -15,19 +15,17 @@ import { logProbe, readAtlas, readTexture } from './readback.ts'
 import { Residency } from './residency.ts'
 import { CompositeProgram } from './compositeProgram.ts'
 import { AdjustLut } from './adjustLut.ts'
+import { DisplayPass } from './displayPass.ts'
 import { StrokePipeline } from './stroke.ts'
 import { programDepth } from '../../model/layerTree.ts'
 import { GROUP_STACK } from './shaders/composite.ts'
-import { MAX_BOARDS } from './shaders/display.ts'
 import { firstChange } from './prefix.ts'
 import { PrefixPass } from './prefixPass.ts'
 import { Verifier } from './verify.ts'
-import { DisplayTimer, PassTimer } from './timers.ts'
+import { PassTimer } from './timers.ts'
 import { nextRegion, type Region } from './region.ts'
 
 export { GpuEngine } from './device.ts'
-
-const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
 
 export class DocGpu implements DisplayBackend {
   readonly kind = 'gpu' as const
@@ -52,7 +50,6 @@ export class DocGpu implements DisplayBackend {
   #selection: GPUTexture
   #selBounds: Rect | null = null
   readonly #program: CompositeProgram
-  readonly #viewUniform: GPUBuffer
   readonly #color: ColorPipeline
   #order: LayerDisplayMeta[] = []
   #activeId: string | null = null
@@ -64,7 +61,7 @@ export class DocGpu implements DisplayBackend {
   #parkedLevel = 0
   readonly #account: BudgetAccount
   readonly #timer: PassTimer
-  readonly #displayTimer: DisplayTimer
+  readonly #display: DisplayPass
   readonly #pass: PrefixPass
   readonly #verify: Verifier
 
@@ -180,7 +177,6 @@ export class DocGpu implements DisplayBackend {
       timestamps: () => this.#timer.writes(),
       retire: (buffer) => this.#retired.push(buffer),
     })
-    const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#pass = new PrefixPass(device, width, height, {
       engine,
       account: this.#account,
@@ -196,8 +192,17 @@ export class DocGpu implements DisplayBackend {
       compositePass: (encoder, target, uniform, dirty, origin, level, span) => this.#program.pass(encoder, target, uniform, dirty, origin, level, span),
     })
     this.#timer = new PassTimer(device)
-    this.#displayTimer = new DisplayTimer(device)
-    this.#viewUniform = uniform('view', 512)
+    this.#display = new DisplayPass({
+      engine,
+      width,
+      height,
+      region: () => this.#region,
+      selBounds: () => this.#selBounds,
+      composite: () => this.#composite,
+      selection: () => this.#selection,
+      colorUniform: () => this.#color.uniform,
+      colorLut: () => this.#color.lut,
+    })
     this.#color = new ColorPipeline(engine)
     this.#verify = new Verifier({
       engine,
@@ -364,8 +369,7 @@ export class DocGpu implements DisplayBackend {
     this.#adjustLut.destroy()
     this.#pass.destroy()
     this.#timer.destroy()
-    this.#displayTimer.destroy()
-    this.#viewUniform.destroy()
+    this.#display.destroy()
     this.#color.destroy()
     for (const b of this.#retired) b.destroy()
     this.#retired = []
@@ -619,76 +623,14 @@ export class DocGpu implements DisplayBackend {
     const timing = perf.logging ? this.#timer.begin() : null
     const stat = this.#pass.encode(encoder)
     const verify = this.engine.prefixVerify && stat && (stat.mode === 'hit' || stat.mode === 'build') ? this.#verify.encodeFrame(encoder, stat) : null
-    const data = new ArrayBuffer(512)
-    const f = new Float32Array(data)
-    const u = new Uint32Array(data)
-    const sel = this.#selBounds
-    const boards = view.artboards ?? []
-    boards.slice(0, MAX_BOARDS).forEach((r, i) => f.set([r.x, r.y, r.w, r.h], 64 + i * 4))
-    const ov = view.cloneOverlay
-    if (ov) {
-      f.set(ov.m.slice(0, 6), 52)
-      f[58] = ov.opacity
-      u[59] = 1 | (ov.clip ? 2 : 0) | (ov.invert ? 4 : 0)
-      if (ov.clip) f.set(ov.clip, 60)
-    }
-    f.set([view.checker.cell, view.checker.light, view.checker.dark, boards.length], 48)
-    f.set([canvas.width, canvas.height, this.width, this.height, view.panX, view.panY, view.zoom, view.dpr], 0)
-    if (sel) f.set([sel.x, sel.y, sel.x + sel.w, sel.y + sel.h], 8)
-    if (view.cursor) f.set([view.cursor.x, view.cursor.y, view.cursor.radius], 12)
-    if (view.cursor?.roundness !== undefined && view.cursor.roundness < 1) {
-      const a = ((view.cursor.angle ?? 0) * Math.PI) / 180
-      f.set([Math.cos(a), Math.sin(a), view.cursor.roundness], 37)
-    }
-    f[15] = view.time
-    const bg = view.background ? view.background.map((c) => c / 255) : BACKGROUND
-    f.set([bg[0]!, bg[1]!, bg[2]!, 1], 16)
-    u[20] = sel && !view.hideSelection ? 1 : 0
-    u[21] = view.cursor ? 1 : 0
-    u[22] = view.line ? 1 : 0
-    u[23] = view.selectionView ?? 0
-    if (view.line) f.set([view.line.x0, view.line.y0, view.line.x1, view.line.y1], 24)
-    f.set(view.selectionOffset, 28)
-    const turn = ((view.rotation ?? 0) * Math.PI) / 180
-    f.set([Math.cos(turn), Math.sin(turn)], 30)
-    u[47] = (view.flip ? 1 : 0) | (view.zoom * view.dpr >= 1 && !sharpSampling(view, view.dpr) ? 2 : 0)
-    if (view.selectionInverse) {
-      f.set(view.selectionInverse.slice(0, 6), 40)
-      u[46] = 1
-    }
-    const region = this.#region
-    if (region) f.set([region.x, region.y, region.w, region.h, 2 ** region.level], 32)
-    device.queue.writeBuffer(this.#viewUniform, 0, data)
-    const pass = encoder.beginRenderPass({
-      label: 'display',
-      colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-      ...this.#displayTimer.writes(),
-    })
-    pass.setPipeline(this.engine.displayPipeline)
-    pass.setBindGroup(
-      0,
-      device.createBindGroup({
-        layout: this.engine.displayPipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: this.#composite.createView() },
-          { binding: 1, resource: this.engine.sampler },
-          { binding: 2, resource: { buffer: this.#viewUniform } },
-          { binding: 3, resource: this.#selection.createView() },
-          { binding: 4, resource: { buffer: this.#color.uniform } },
-          { binding: 5, resource: { buffer: this.#color.lut } },
-        ],
-      }),
-    )
-    pass.draw(3)
-    pass.end()
-    this.#displayTimer.resolve(encoder)
+    this.#display.encode(encoder, view, canvas, context)
     const probe = this.#verify.probe(encoder)
     if (timing && stat) this.#timer.resolve(encoder)
     this.#submit(encoder)
     perf.sample('gpu:encode', performance.now() - t0)
     if (timing && stat) this.#timer.report(stat, this.#region?.level ?? 0)
     else if (timing) this.#timer.cancel()
-    this.#displayTimer.report({ w: canvas.width, h: canvas.height, ...this.#color.report })
+    this.#display.report({ w: canvas.width, h: canvas.height, ...this.#color.report })
     if (probe) void logProbe(probe)
     if (verify) void verify()
   }
