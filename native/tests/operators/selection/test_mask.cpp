@@ -1,6 +1,6 @@
 #include "harness.hpp"
 
-#include "editor/operators/adjust/adjust.hpp"
+#include "editor/model/adjust.hpp"
 #include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/geometry/transform.hpp"

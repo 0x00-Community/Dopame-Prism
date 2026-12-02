@@ -1,8 +1,8 @@
 #include "harness.hpp"
 
 #include "editor/base/tile_store.hpp"
+#include "editor/model/blend_mode.hpp"
 #include "editor/operators/adjust/adjust.hpp"
-#include "editor/operators/composite/blend.hpp"
 #include "editor/operators/composite/composite.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/paint/gradient.hpp"

@@ -1,6 +1,6 @@
 #include "harness.hpp"
 
-#include "editor/operators/composite/blend.hpp"
+#include "editor/model/blend_mode.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/geometry/resize.hpp"
 #include "editor/scheduler/thread_pool.hpp"
