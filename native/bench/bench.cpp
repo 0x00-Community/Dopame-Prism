@@ -1846,22 +1846,22 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"lens_blur r100 hex",
                  FilterParams(FilterKind::LensBlur, LensBlurParams{100, 6, 0, 0, 30, 200, 0, 0, false, 0, nullptr})});
   out.push_back(
-      {"gallery crosshatch 50", make(FilterKind::Crosshatch, [](FilterParams &p) { p.art = {50.0, 20.0, 3.0}; })});
+      {"gallery crosshatch 50", FilterParams(FilterKind::Crosshatch, GalleryParams{{50.0, 20.0, 3.0}})});
   out.push_back(
-      {"gallery dry_brush 10", make(FilterKind::DryBrush, [](FilterParams &p) { p.art = {10.0, 10.0, 3.0}; })});
+      {"gallery dry_brush 10", FilterParams(FilterKind::DryBrush, GalleryParams{{10.0, 10.0, 3.0}})});
   out.push_back(
-      {"gallery watercolor 1", make(FilterKind::Watercolor, [](FilterParams &p) { p.art = {1.0, 10.0, 3.0}; })});
+      {"gallery watercolor 1", FilterParams(FilterKind::Watercolor, GalleryParams{{1.0, 10.0, 3.0}})});
   out.push_back(
-      {"gallery graphic_pen 15", make(FilterKind::GraphicPen, [](FilterParams &p) { p.art = {15.0, 50.0, 0.0}; })});
-  out.push_back({"gallery spatter 25", make(FilterKind::Spatter, [](FilterParams &p) { p.art = {25.0, 15.0, 0.0}; })});
+      {"gallery graphic_pen 15", FilterParams(FilterKind::GraphicPen, GalleryParams{{15.0, 50.0, 0.0}})});
+  out.push_back({"gallery spatter 25", FilterParams(FilterKind::Spatter, GalleryParams{{25.0, 15.0, 0.0}})});
   out.push_back(
-      {"gallery stained_glass 2", make(FilterKind::StainedGlass, [](FilterParams &p) { p.art = {2.0, 20.0, 10.0}; })});
+      {"gallery stained_glass 2", FilterParams(FilterKind::StainedGlass, GalleryParams{{2.0, 20.0, 10.0}})});
   out.push_back(
-      {"gallery neon_glow 24", make(FilterKind::NeonGlow, [](FilterParams &p) { p.art = {24.0, 50.0, 0.0}; })});
-  out.push_back({"glass 5 3 100", make(FilterKind::Glass, [](FilterParams &p) { p.art = {5.0, 3.0, 100.0}; })});
-  out.push_back({"ocean_ripple 9 9", make(FilterKind::OceanRipple, [](FilterParams &p) { p.art = {9.0, 9.0, 0.0}; })});
+      {"gallery neon_glow 24", FilterParams(FilterKind::NeonGlow, GalleryParams{{24.0, 50.0, 0.0}})});
+  out.push_back({"glass 5 3 100", FilterParams(FilterKind::Glass, GalleryParams{{5.0, 3.0, 100.0}})});
+  out.push_back({"ocean_ripple 9 9", FilterParams(FilterKind::OceanRipple, GalleryParams{{9.0, 9.0, 0.0}})});
   out.push_back(
-      {"diffuse_glow 6 10 15", make(FilterKind::DiffuseGlow, [](FilterParams &p) { p.art = {6.0, 10.0, 15.0}; })});
+      {"diffuse_glow 6 10 15", FilterParams(FilterKind::DiffuseGlow, GalleryParams{{6.0, 10.0, 15.0}})});
   out.push_back({"smart_blur r10 t25 high", FilterParams(FilterKind::SmartBlur, SmartBlurParams{10.0, 25.0, 2, 0})});
   out.push_back({"smart_blur r10 t25 low", FilterParams(FilterKind::SmartBlur, SmartBlurParams{10.0, 25.0, 0, 0})});
   out.push_back({"surface_blur r10 t25", FilterParams(FilterKind::SurfaceBlur, SurfaceBlurParams{10.0, 25})});

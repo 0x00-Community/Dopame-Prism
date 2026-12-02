@@ -703,9 +703,7 @@ TEST(filter_color_halftone_and_oil_paint) {
     }
   }
   Raster o = raster_of(w, h, step);
-  FilterParams oil;
-  oil.kind = FilterKind::OilPaint;
-  oil.oil = {4.0, 0.0, 1.0, 0.0};
+  FilterParams oil(FilterKind::OilPaint, OilPaintParams{4.0, 0.0, 0.0, 0.0});
   apply_filter(o, oil, fpool());
   const Bytes painted = pixels_of(o);
   auto at = [&](int x, int y) { return +painted[(static_cast<std::size_t>(y) * w + x) * 4]; };
@@ -738,9 +736,7 @@ TEST(filter_hdr_toning_compresses_and_keeps_detail) {
     }
   }
   Raster r = raster_of(w, h, img);
-  FilterParams hdr;
-  hdr.kind = FilterKind::HdrToning;
-  hdr.hdr = {16.0, 0.52, 2.0, 0.0, 50.0, 0.0, 0.0};
+  FilterParams hdr(FilterKind::HdrToning, HdrToningParams{16.0, 0.52, 2.0, 0.0, 50.0, 0.0, 0.0, 0.0, 0.0});
   apply_filter(r, hdr, fpool());
   const Bytes out = pixels_of(r);
   auto mean = [&](const Bytes &px, int x0, int x1) {
@@ -807,26 +803,26 @@ TEST(filter_gallery_effects) {
   }
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
   Raster g = raster_of(w, h, split);
-  FilterParams glow;
-  glow.kind = FilterKind::GlowingEdges;
-  glow.art = {2.0, 6.0, 1.0};
+  GalleryParams glow_art;
+  glow_art.sliders = {2.0, 6.0, 1.0};
+  FilterParams glow(FilterKind::GlowingEdges, glow_art);
   apply_filter(g, glow, fpool());
   const Bytes glowing = pixels_of(g);
   CHECK(at(glowing, 5, 16) < 10);
   CHECK(at(glowing, 58, 16) < 10);
   CHECK(at(glowing, w / 2, 16) > 150);
   Raster pe = raster_of(w, h, split);
-  FilterParams poster;
-  poster.kind = FilterKind::PosterEdges;
-  poster.art = {2.0, 8.0, 2.0};
+  GalleryParams poster_art;
+  poster_art.sliders = {2.0, 8.0, 2.0};
+  FilterParams poster(FilterKind::PosterEdges, poster_art);
   apply_filter(pe, poster, fpool());
   const Bytes edged = pixels_of(pe);
   CHECK(at(edged, w / 2, 16) < 100);
   CHECK(at(edged, 58, 16) == 255);
   Raster c = raster_of(w, h, ramp);
-  FilterParams cut;
-  cut.kind = FilterKind::Cutout;
-  cut.art = {4.0, 0.0, 3.0};
+  GalleryParams cut_art;
+  cut_art.sliders = {4.0, 0.0, 3.0};
+  FilterParams cut(FilterKind::Cutout, cut_art);
   apply_filter(c, cut, fpool());
   const Bytes cutout = pixels_of(c);
   std::set<int> values;
@@ -853,17 +849,17 @@ TEST(filter_gallery_photocopy_grain_ink) {
   }
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
   Raster pc = raster_of(w, h, split);
-  FilterParams photo;
-  photo.kind = FilterKind::Photocopy;
-  photo.art = {7.0, 8.0, 0.0};
+  GalleryParams photo_art;
+  photo_art.sliders = {7.0, 8.0, 0.0};
+  FilterParams photo(FilterKind::Photocopy, photo_art);
   apply_filter(pc, photo, fpool());
   const Bytes copy = pixels_of(pc);
   CHECK(at(copy, 3, 16) > 240);
   CHECK(at(copy, w / 2 - 2, 16) < 120);
   Raster gr = raster_of(w, h, grey);
-  FilterParams grain;
-  grain.kind = FilterKind::Grain;
-  grain.art = {60.0, 0.0, 0.0};
+  GalleryParams grain_art;
+  grain_art.sliders = {60.0, 0.0, 0.0};
+  FilterParams grain(FilterKind::Grain, grain_art);
   apply_filter(gr, grain, fpool());
   const Bytes grained = pixels_of(gr);
   std::set<int> values;
@@ -875,9 +871,9 @@ TEST(filter_gallery_photocopy_grain_ink) {
   CHECK(values.size() > 10);
   CHECK(std::abs(sum / w - 128) < 6);
   Raster io = raster_of(w, h, split);
-  FilterParams ink;
-  ink.kind = FilterKind::InkOutlines;
-  ink.art = {4.0, 40.0, 0.0};
+  GalleryParams ink_art;
+  ink_art.sliders = {4.0, 40.0, 0.0};
+  FilterParams ink(FilterKind::InkOutlines, ink_art);
   apply_filter(io, ink, fpool());
   const Bytes inked = pixels_of(io);
   CHECK(at(inked, w / 2, 16) < 60);
@@ -1041,9 +1037,9 @@ TEST(filter_gallery_glass_ocean_ripple_diffuse_glow) {
   }
   auto run = [&](FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, stripes);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
+    GalleryParams art_args;
+    art_args.sliders = art;
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1171,11 +1167,11 @@ TEST(filter_gallery_sketch_uses_foreground_and_background) {
   }
   auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
-    p.foreground = {200, 0, 0};
-    p.background = {0, 0, 200};
+    GalleryParams art_args;
+    art_args.sliders = art;
+    art_args.foreground = {200, 0, 0};
+    art_args.background = {0, 0, 200};
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1221,9 +1217,9 @@ TEST(filter_gallery_artistic_film_grain_dry_brush_plastic_wrap_watercolor) {
   }
   auto run = [&](FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, split);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
+    GalleryParams art_args;
+    art_args.sliders = art;
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1260,9 +1256,9 @@ TEST(filter_gallery_brush_strokes_accented_dark_spatter_crosshatch) {
   }
   auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
+    GalleryParams art_args;
+    art_args.sliders = art;
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1303,9 +1299,9 @@ TEST(filter_gallery_texture_stained_glass_craquelure_tiles_patchwork) {
   }
   auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
+    GalleryParams art_args;
+    art_args.sliders = art;
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1349,11 +1345,11 @@ TEST(filter_gallery_sketch_charcoal_chalk_bas_relief_chrome) {
   }
   auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
-    p.foreground = {200, 0, 0};
-    p.background = {0, 0, 200};
+    GalleryParams art_args;
+    art_args.sliders = art;
+    art_args.foreground = {200, 0, 0};
+    art_args.background = {0, 0, 200};
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1392,10 +1388,10 @@ TEST(filter_gallery_artistic_paint_daubs_palette_knife_sponge_neon_glow) {
   }
   auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
-    p.foreground = {255, 0, 0};
+    GalleryParams art_args;
+    art_args.sliders = art;
+    art_args.foreground = {255, 0, 0};
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1436,11 +1432,11 @@ TEST(filter_gallery_sketch_graphic_pen_halftone_plaster_water_paper) {
   }
   auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
-    p.foreground = {200, 0, 0};
-    p.background = {0, 0, 200};
+    GalleryParams art_args;
+    art_args.sliders = art;
+    art_args.foreground = {200, 0, 0};
+    art_args.background = {0, 0, 200};
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1483,11 +1479,11 @@ TEST(filter_gallery_conte_angled_sprayed_sumi_e) {
   }
   auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
-    p.foreground = {200, 0, 0};
-    p.background = {0, 0, 200};
+    GalleryParams art_args;
+    art_args.sliders = art;
+    art_args.foreground = {200, 0, 0};
+    art_args.background = {0, 0, 200};
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1522,10 +1518,10 @@ TEST(filter_gallery_pencil_fresco_pastels_smudge_underpainting_texturizer) {
   }
   auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
-    p.background = {0, 0, 200};
+    GalleryParams art_args;
+    art_args.sliders = art;
+    art_args.background = {0, 0, 200};
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1569,9 +1565,9 @@ TEST(filter_gallery_graphic_pen_direction_and_halftone_pattern) {
   }
   auto run = [&](FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, flat);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
+    GalleryParams art_args;
+    art_args.sliders = art;
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1609,9 +1605,9 @@ TEST(filter_gallery_light_and_spray_directions) {
   }
   auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
     Raster r = raster_of(s, s, src);
-    FilterParams p;
-    p.kind = kind;
-    p.art = art;
+    GalleryParams art_args;
+    art_args.sliders = art;
+    FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
@@ -1634,9 +1630,9 @@ TEST(filter_gallery_texturizer_textures_differ) {
   std::vector<Bytes> outs;
   for (double texture : {0.0, 1.0, 2.0, 3.0}) {
     Raster r = raster_of(s, s, flat);
-    FilterParams p;
-    p.kind = FilterKind::Texturizer;
-    p.art = {100.0, 50.0, texture};
+    GalleryParams art_args;
+    art_args.sliders = {100.0, 50.0, texture};
+    FilterParams p(FilterKind::Texturizer, art_args);
     apply_filter(r, p, fpool());
     outs.push_back(pixels_of(r));
     CHECK(outs.back() != flat);
@@ -1657,9 +1653,9 @@ TEST(filter_gallery_paint_daubs_brush_types) {
   }
   auto run = [&](double type) {
     Raster r = raster_of(s, s, flat);
-    FilterParams p;
-    p.kind = FilterKind::PaintDaubs;
-    p.art = {8.0, 20.0, type};
+    GalleryParams art_args;
+    art_args.sliders = {8.0, 20.0, type};
+    FilterParams p(FilterKind::PaintDaubs, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };

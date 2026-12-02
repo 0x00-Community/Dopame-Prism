@@ -418,13 +418,39 @@ struct LensFlareParams {
   double y = 0.0;
 };
 
+struct GalleryParams {
+  std::array<double, 3> sliders{4.0, 4.0, 2.0};
+  std::array<std::uint8_t, 3> foreground{0, 0, 0};
+  std::array<std::uint8_t, 3> background{255, 255, 255};
+};
+
+struct OilPaintParams {
+  double stylization = 2.5;
+  double cleanliness = 5.0;
+  double shine = 1.0;
+  double angle = 0.0;
+};
+
+struct HdrToningParams {
+  double radius = 16.0;
+  double strength = 0.52;
+  double gamma = 1.0;
+  double exposure = 0.0;
+  double detail = 30.0;
+  double shadow = 0.0;
+  double highlight = 0.0;
+  double vibrance = 0.0;
+  double saturation = 0.0;
+};
+
 using FilterArgs =
     std::variant<std::monostate, RadiusParams, UnsharpMaskParams, MotionBlurParams, SurfaceBlurParams, SmartBlurParams,
                  TiltShiftParams, IrisBlurParams, FieldBlurParams, LensBlurParams, RadialBlurParams, ShapeBlurParams,
                  SmartSharpenParams, AddNoiseParams, MedianParams, ReduceNoiseParams, DistortParams, ShearParams,
                  DisplaceParams, LensCorrectionParams, OffsetParams, EmbossParams, WindParams, TraceContourParams,
                  TilesParams, ExtrudeParams, MosaicParams, CrystallizeParams, MezzotintParams, ColorHalftoneParams,
-                 CloudsParams, FibersParams, LensFlareParams, LightingParams, TreeParams, FrameParams, FlameParams>;
+                 CloudsParams, FibersParams, LensFlareParams, LightingParams, TreeParams, FrameParams, FlameParams,
+                 GalleryParams, OilPaintParams, HdrToningParams>;
 
 struct FilterParams {
   FilterParams() = default;

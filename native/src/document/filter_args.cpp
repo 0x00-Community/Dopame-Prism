@@ -511,6 +511,162 @@ void parse_lens_flare(FilterParams &p, const Json &args, const ParseScope &) {
   f.y = get_number_in(args, "y", -1.0e5, 1.0e5);
 }
 
+void parse_gallery(FilterParams &p, const Json &args, const ParseScope &) {
+  GalleryParams &g = p.args.emplace<GalleryParams>();
+  struct Spec {
+    FilterKind kind;
+    const char *keys[3];
+    double lo[3];
+    double hi[3];
+    double def[3];
+  };
+  static const Spec kSpecs[] = {
+      {FilterKind::Cutout, {"levels", "simplicity", "fidelity"}, {2, 0, 1}, {8, 10, 3}, {4, 4, 2}},
+      {FilterKind::PosterEdges, {"thickness", "intensity", "posterization"}, {0, 0, 0}, {10, 10, 6}, {2, 1, 2}},
+      {FilterKind::GlowingEdges, {"width", "brightness", "smoothness"}, {1, 0, 1}, {14, 20, 15}, {2, 6, 5}},
+      {FilterKind::Photocopy, {"detail", "darkness", "unused"}, {1, 1, 0}, {24, 50, 0}, {7, 8, 0}},
+      {FilterKind::Grain, {"intensity", "contrast", "unused"}, {0, 0, 0}, {100, 100, 0}, {40, 50, 0}},
+      {FilterKind::InkOutlines, {"stroke_length", "dark", "light"}, {1, 0, 0}, {50, 50, 50}, {4, 20, 10}},
+      {FilterKind::Glass, {"distortion", "smoothness", "scaling"}, {0, 1, 50}, {20, 15, 200}, {5, 3, 100}},
+      {FilterKind::OceanRipple, {"ripple_size", "ripple_magnitude", "unused"}, {1, 0, 0}, {15, 20, 0}, {9, 9, 0}},
+      {FilterKind::DiffuseGlow, {"graininess", "glow_amount", "clear_amount"}, {0, 0, 0}, {10, 20, 20}, {6, 10, 15}},
+      {FilterKind::Stamp, {"light_dark_balance", "smoothness", "unused"}, {0, 1, 0}, {50, 50, 0}, {25, 5, 0}},
+      {FilterKind::TornEdges, {"image_balance", "smoothness", "contrast"}, {0, 1, 1}, {50, 15, 25}, {25, 11, 17}},
+      {FilterKind::Reticulation,
+       {"density", "foreground_level", "background_level"},
+       {0, 0, 0},
+       {50, 50, 50},
+       {12, 40, 5}},
+      {FilterKind::NotePaper, {"image_balance", "graininess", "relief"}, {0, 0, 0}, {50, 20, 25}, {25, 10, 11}},
+      {FilterKind::FilmGrain, {"grain", "highlight_area", "intensity"}, {0, 0, 0}, {20, 20, 10}, {4, 0, 10}},
+      {FilterKind::DryBrush, {"brush_size", "brush_detail", "texture"}, {0, 0, 1}, {10, 10, 3}, {2, 8, 1}},
+      {FilterKind::PlasticWrap, {"highlight_strength", "detail", "smoothness"}, {0, 1, 1}, {20, 15, 15}, {15, 9, 7}},
+      {FilterKind::Watercolor, {"brush_detail", "shadow_intensity", "texture"}, {1, 0, 1}, {14, 10, 3}, {9, 1, 1}},
+      {FilterKind::AccentedEdges,
+       {"edge_width", "edge_brightness", "smoothness"},
+       {1, 0, 1},
+       {14, 50, 15},
+       {2, 38, 5}},
+      {FilterKind::DarkStrokes,
+       {"balance", "black_intensity", "white_intensity"},
+       {0, 0, 0},
+       {10, 10, 10},
+       {5, 6, 2}},
+      {FilterKind::Spatter, {"spray_radius", "smoothness", "unused"}, {0, 1, 0}, {25, 15, 0}, {10, 5, 0}},
+      {FilterKind::Crosshatch, {"stroke_length", "sharpness", "strength"}, {3, 0, 1}, {50, 20, 3}, {9, 6, 1}},
+      {FilterKind::StainedGlass,
+       {"cell_size", "border_thickness", "light_intensity"},
+       {2, 1, 0},
+       {50, 20, 10},
+       {10, 4, 3}},
+      {FilterKind::Craquelure,
+       {"crack_spacing", "crack_depth", "crack_brightness"},
+       {2, 0, 0},
+       {100, 10, 10},
+       {15, 6, 9}},
+      {FilterKind::MosaicTiles, {"tile_size", "grout_width", "lighten_grout"}, {2, 1, 0}, {100, 15, 10}, {12, 3, 9}},
+      {FilterKind::Patchwork, {"square_size", "relief", "unused"}, {0, 0, 0}, {10, 25, 0}, {4, 8, 0}},
+      {FilterKind::Charcoal, {"thickness", "detail", "balance"}, {1, 0, 0}, {7, 5, 100}, {1, 5, 50}},
+      {FilterKind::ChalkCharcoal, {"charcoal_area", "chalk_area", "pressure"}, {0, 0, 0}, {20, 20, 5}, {6, 6, 1}},
+      {FilterKind::BasRelief, {"detail", "smoothness", "light"}, {1, 1, 0}, {15, 15, 7}, {13, 3, 0}},
+      {FilterKind::Chrome, {"detail", "smoothness", "unused"}, {0, 0, 0}, {10, 10, 0}, {4, 7, 0}},
+      {FilterKind::PaintDaubs, {"brush_size", "sharpness", "brush_type"}, {1, 0, 0}, {50, 40, 5}, {8, 7, 0}},
+      {FilterKind::PaletteKnife, {"stroke_size", "stroke_detail", "softness"}, {1, 1, 0}, {50, 3, 10}, {25, 3, 0}},
+      {FilterKind::Sponge, {"brush_size", "definition", "smoothness"}, {0, 0, 1}, {10, 25, 15}, {2, 12, 5}},
+      {FilterKind::NeonGlow, {"glow_size", "glow_brightness", "unused"}, {-24, 0, 0}, {24, 50, 0}, {5, 15, 0}},
+      {FilterKind::GraphicPen, {"stroke_length", "balance", "direction"}, {1, 0, 0}, {15, 100, 3}, {15, 50, 0}},
+      {FilterKind::HalftonePattern, {"size", "contrast", "pattern"}, {1, 0, 0}, {12, 50, 2}, {1, 5, 0}},
+      {FilterKind::Plaster, {"image_balance", "smoothness", "light"}, {0, 1, 0}, {50, 15, 7}, {20, 2, 4}},
+      {FilterKind::WaterPaper, {"fiber_length", "brightness", "contrast"}, {3, 0, 0}, {50, 100, 100}, {15, 60, 80}},
+      {FilterKind::ConteCrayon,
+       {"foreground_level", "background_level", "unused"},
+       {1, 1, 0},
+       {15, 15, 0},
+       {11, 7, 0}},
+      {FilterKind::AngledStrokes,
+       {"direction_balance", "stroke_length", "sharpness"},
+       {0, 3, 0},
+       {100, 50, 10},
+       {50, 15, 3}},
+      {FilterKind::SprayedStrokes,
+       {"stroke_length", "spray_radius", "direction"},
+       {0, 0, 0},
+       {20, 25, 3},
+       {12, 7, 0}},
+      {FilterKind::SumiE, {"stroke_width", "stroke_pressure", "contrast"}, {3, 0, 0}, {15, 15, 40}, {10, 2, 16}},
+      {FilterKind::ColoredPencil,
+       {"pencil_width", "stroke_pressure", "paper_brightness"},
+       {1, 0, 0},
+       {24, 15, 50},
+       {4, 8, 25}},
+      {FilterKind::Fresco, {"brush_size", "brush_detail", "texture"}, {0, 0, 1}, {10, 10, 3}, {2, 8, 1}},
+      {FilterKind::RoughPastels, {"stroke_length", "stroke_detail", "relief"}, {0, 1, 0}, {40, 20, 50}, {6, 4, 20}},
+      {FilterKind::SmudgeStick,
+       {"stroke_length", "highlight_area", "intensity"},
+       {0, 0, 0},
+       {10, 20, 10},
+       {2, 0, 10}},
+      {FilterKind::Underpainting, {"brush_size", "texture_coverage", "relief"}, {0, 0, 0}, {40, 40, 50}, {6, 16, 4}},
+      {FilterKind::Texturizer, {"scaling", "relief", "texture"}, {50, 0, 0}, {200, 50, 3}, {100, 4, 2}},
+  };
+  for (const Spec &spec : kSpecs) {
+    if (spec.kind != p.kind) {
+      continue;
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+      g.sliders[i] =
+          has_field(args, spec.keys[i]) ? get_number_in(args, spec.keys[i], spec.lo[i], spec.hi[i]) : spec.def[i];
+    }
+  }
+  const bool sketch =
+      p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges || p.kind == FilterKind::Charcoal ||
+      p.kind == FilterKind::ChalkCharcoal || p.kind == FilterKind::BasRelief || p.kind == FilterKind::Reticulation ||
+      p.kind == FilterKind::NotePaper || p.kind == FilterKind::GraphicPen || p.kind == FilterKind::HalftonePattern ||
+      p.kind == FilterKind::Plaster || p.kind == FilterKind::ConteCrayon;
+  if ((p.kind == FilterKind::DiffuseGlow || sketch) && has_field(args, "background")) {
+    const Rgba8 bg = parse_color(args["background"], 3, "background");
+    g.background = {bg[0], bg[1], bg[2]};
+  }
+  if (p.kind == FilterKind::NeonGlow) {
+    const Rgba8 glow = has_field(args, "color") ? parse_color(args["color"], 3, "color") : Rgba8{37, 116, 255, 255};
+    g.foreground = {glow[0], glow[1], glow[2]};
+  }
+  if (p.kind == FilterKind::ColoredPencil && has_field(args, "background")) {
+    const Rgba8 bg = parse_color(args["background"], 3, "background");
+    g.background = {bg[0], bg[1], bg[2]};
+  }
+  if ((sketch || p.kind == FilterKind::StainedGlass) && has_field(args, "foreground")) {
+    const Rgba8 fg = parse_color(args["foreground"], 3, "foreground");
+    g.foreground = {fg[0], fg[1], fg[2]};
+  }
+}
+
+void parse_oil_paint(FilterParams &p, const Json &args, const ParseScope &) {
+  OilPaintParams &o = p.args.emplace<OilPaintParams>();
+  o.stylization = get_number_in(args, "stylization", 0.1, 10.0);
+  o.cleanliness = get_number_in(args, "cleanliness", 0.0, 10.0);
+  o.shine = get_number_in(args, "shine", 0.0, 10.0);
+  o.angle = has_field(args, "angle") ? get_number_in(args, "angle", -180.0, 180.0) : -60.0;
+}
+
+void parse_hdr_toning(FilterParams &p, const Json &args, const ParseScope &) {
+  HdrToningParams &h = p.args.emplace<HdrToningParams>();
+  static const char *kKeys[7] = {"radius", "strength", "gamma", "exposure", "detail", "shadow", "highlight"};
+  static double HdrToningParams::*const kFields[7] = {&HdrToningParams::radius,   &HdrToningParams::strength,
+                                                      &HdrToningParams::gamma,    &HdrToningParams::exposure,
+                                                      &HdrToningParams::detail,   &HdrToningParams::shadow,
+                                                      &HdrToningParams::highlight};
+  static const double kLo[7] = {1, 0.1, 0.1, -5, -100, -100, -100};
+  static const double kHi[7] = {500, 4, 2, 5, 300, 100, 100};
+  for (std::size_t i = 0; i < 7; ++i) {
+    if (has_field(args, kKeys[i])) {
+      h.*kFields[i] = get_number_in(args, kKeys[i], kLo[i], kHi[i]);
+    }
+  }
+  h.vibrance = has_field(args, "vibrance") ? get_number_in(args, "vibrance", -100, 100) : 0.0;
+  h.saturation = has_field(args, "saturation") ? get_number_in(args, "saturation", -100, 100) : 20.0;
+}
+
 const KindParse kKindParse[] = {
     {FilterKind::GaussianBlur, parse_gaussian},
     {FilterKind::HighPass, parse_gaussian},
@@ -571,170 +727,58 @@ const KindParse kKindParse[] = {
     {FilterKind::Tree, parse_tree},
     {FilterKind::PictureFrame, parse_picture_frame},
     {FilterKind::Flame, parse_flame},
+    {FilterKind::Cutout, parse_gallery},
+    {FilterKind::PosterEdges, parse_gallery},
+    {FilterKind::GlowingEdges, parse_gallery},
+    {FilterKind::Photocopy, parse_gallery},
+    {FilterKind::Grain, parse_gallery},
+    {FilterKind::InkOutlines, parse_gallery},
+    {FilterKind::Glass, parse_gallery},
+    {FilterKind::OceanRipple, parse_gallery},
+    {FilterKind::DiffuseGlow, parse_gallery},
+    {FilterKind::Stamp, parse_gallery},
+    {FilterKind::TornEdges, parse_gallery},
+    {FilterKind::Reticulation, parse_gallery},
+    {FilterKind::NotePaper, parse_gallery},
+    {FilterKind::FilmGrain, parse_gallery},
+    {FilterKind::DryBrush, parse_gallery},
+    {FilterKind::PlasticWrap, parse_gallery},
+    {FilterKind::Watercolor, parse_gallery},
+    {FilterKind::AccentedEdges, parse_gallery},
+    {FilterKind::DarkStrokes, parse_gallery},
+    {FilterKind::Spatter, parse_gallery},
+    {FilterKind::Crosshatch, parse_gallery},
+    {FilterKind::StainedGlass, parse_gallery},
+    {FilterKind::Craquelure, parse_gallery},
+    {FilterKind::MosaicTiles, parse_gallery},
+    {FilterKind::Patchwork, parse_gallery},
+    {FilterKind::Charcoal, parse_gallery},
+    {FilterKind::ChalkCharcoal, parse_gallery},
+    {FilterKind::BasRelief, parse_gallery},
+    {FilterKind::Chrome, parse_gallery},
+    {FilterKind::PaintDaubs, parse_gallery},
+    {FilterKind::PaletteKnife, parse_gallery},
+    {FilterKind::Sponge, parse_gallery},
+    {FilterKind::NeonGlow, parse_gallery},
+    {FilterKind::GraphicPen, parse_gallery},
+    {FilterKind::HalftonePattern, parse_gallery},
+    {FilterKind::Plaster, parse_gallery},
+    {FilterKind::WaterPaper, parse_gallery},
+    {FilterKind::ConteCrayon, parse_gallery},
+    {FilterKind::AngledStrokes, parse_gallery},
+    {FilterKind::SprayedStrokes, parse_gallery},
+    {FilterKind::SumiE, parse_gallery},
+    {FilterKind::ColoredPencil, parse_gallery},
+    {FilterKind::Fresco, parse_gallery},
+    {FilterKind::RoughPastels, parse_gallery},
+    {FilterKind::SmudgeStick, parse_gallery},
+    {FilterKind::Underpainting, parse_gallery},
+    {FilterKind::Texturizer, parse_gallery},
+    {FilterKind::OilPaint, parse_oil_paint},
+    {FilterKind::HdrToning, parse_hdr_toning},
 };
 
 void parse_legacy(FilterParams &p, const Json &args, const ParseScope &) {
-  if (p.kind == FilterKind::Cutout || p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges ||
-      p.kind == FilterKind::Photocopy || p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines ||
-      p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple || p.kind == FilterKind::DiffuseGlow ||
-      p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges || p.kind == FilterKind::Reticulation ||
-      p.kind == FilterKind::NotePaper || p.kind == FilterKind::FilmGrain || p.kind == FilterKind::DryBrush ||
-      p.kind == FilterKind::PlasticWrap || p.kind == FilterKind::Watercolor || p.kind == FilterKind::AccentedEdges ||
-      p.kind == FilterKind::DarkStrokes || p.kind == FilterKind::Spatter || p.kind == FilterKind::Crosshatch ||
-      p.kind == FilterKind::StainedGlass || p.kind == FilterKind::Craquelure || p.kind == FilterKind::MosaicTiles ||
-      p.kind == FilterKind::Patchwork || p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal ||
-      p.kind == FilterKind::BasRelief || p.kind == FilterKind::Chrome || p.kind == FilterKind::PaintDaubs ||
-      p.kind == FilterKind::PaletteKnife || p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow ||
-      p.kind == FilterKind::GraphicPen || p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster ||
-      p.kind == FilterKind::WaterPaper || p.kind == FilterKind::ConteCrayon || p.kind == FilterKind::AngledStrokes ||
-      p.kind == FilterKind::SprayedStrokes || p.kind == FilterKind::SumiE || p.kind == FilterKind::ColoredPencil ||
-      p.kind == FilterKind::Fresco || p.kind == FilterKind::RoughPastels || p.kind == FilterKind::SmudgeStick ||
-      p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer) {
-    struct Spec {
-      FilterKind kind;
-      const char *keys[3];
-      double lo[3];
-      double hi[3];
-      double def[3];
-    };
-    static const Spec kSpecs[] = {
-        {FilterKind::Cutout, {"levels", "simplicity", "fidelity"}, {2, 0, 1}, {8, 10, 3}, {4, 4, 2}},
-        {FilterKind::PosterEdges, {"thickness", "intensity", "posterization"}, {0, 0, 0}, {10, 10, 6}, {2, 1, 2}},
-        {FilterKind::GlowingEdges, {"width", "brightness", "smoothness"}, {1, 0, 1}, {14, 20, 15}, {2, 6, 5}},
-        {FilterKind::Photocopy, {"detail", "darkness", "unused"}, {1, 1, 0}, {24, 50, 0}, {7, 8, 0}},
-        {FilterKind::Grain, {"intensity", "contrast", "unused"}, {0, 0, 0}, {100, 100, 0}, {40, 50, 0}},
-        {FilterKind::InkOutlines, {"stroke_length", "dark", "light"}, {1, 0, 0}, {50, 50, 50}, {4, 20, 10}},
-        {FilterKind::Glass, {"distortion", "smoothness", "scaling"}, {0, 1, 50}, {20, 15, 200}, {5, 3, 100}},
-        {FilterKind::OceanRipple, {"ripple_size", "ripple_magnitude", "unused"}, {1, 0, 0}, {15, 20, 0}, {9, 9, 0}},
-        {FilterKind::DiffuseGlow, {"graininess", "glow_amount", "clear_amount"}, {0, 0, 0}, {10, 20, 20}, {6, 10, 15}},
-        {FilterKind::Stamp, {"light_dark_balance", "smoothness", "unused"}, {0, 1, 0}, {50, 50, 0}, {25, 5, 0}},
-        {FilterKind::TornEdges, {"image_balance", "smoothness", "contrast"}, {0, 1, 1}, {50, 15, 25}, {25, 11, 17}},
-        {FilterKind::Reticulation,
-         {"density", "foreground_level", "background_level"},
-         {0, 0, 0},
-         {50, 50, 50},
-         {12, 40, 5}},
-        {FilterKind::NotePaper, {"image_balance", "graininess", "relief"}, {0, 0, 0}, {50, 20, 25}, {25, 10, 11}},
-        {FilterKind::FilmGrain, {"grain", "highlight_area", "intensity"}, {0, 0, 0}, {20, 20, 10}, {4, 0, 10}},
-        {FilterKind::DryBrush, {"brush_size", "brush_detail", "texture"}, {0, 0, 1}, {10, 10, 3}, {2, 8, 1}},
-        {FilterKind::PlasticWrap, {"highlight_strength", "detail", "smoothness"}, {0, 1, 1}, {20, 15, 15}, {15, 9, 7}},
-        {FilterKind::Watercolor, {"brush_detail", "shadow_intensity", "texture"}, {1, 0, 1}, {14, 10, 3}, {9, 1, 1}},
-        {FilterKind::AccentedEdges,
-         {"edge_width", "edge_brightness", "smoothness"},
-         {1, 0, 1},
-         {14, 50, 15},
-         {2, 38, 5}},
-        {FilterKind::DarkStrokes,
-         {"balance", "black_intensity", "white_intensity"},
-         {0, 0, 0},
-         {10, 10, 10},
-         {5, 6, 2}},
-        {FilterKind::Spatter, {"spray_radius", "smoothness", "unused"}, {0, 1, 0}, {25, 15, 0}, {10, 5, 0}},
-        {FilterKind::Crosshatch, {"stroke_length", "sharpness", "strength"}, {3, 0, 1}, {50, 20, 3}, {9, 6, 1}},
-        {FilterKind::StainedGlass,
-         {"cell_size", "border_thickness", "light_intensity"},
-         {2, 1, 0},
-         {50, 20, 10},
-         {10, 4, 3}},
-        {FilterKind::Craquelure,
-         {"crack_spacing", "crack_depth", "crack_brightness"},
-         {2, 0, 0},
-         {100, 10, 10},
-         {15, 6, 9}},
-        {FilterKind::MosaicTiles, {"tile_size", "grout_width", "lighten_grout"}, {2, 1, 0}, {100, 15, 10}, {12, 3, 9}},
-        {FilterKind::Patchwork, {"square_size", "relief", "unused"}, {0, 0, 0}, {10, 25, 0}, {4, 8, 0}},
-        {FilterKind::Charcoal, {"thickness", "detail", "balance"}, {1, 0, 0}, {7, 5, 100}, {1, 5, 50}},
-        {FilterKind::ChalkCharcoal, {"charcoal_area", "chalk_area", "pressure"}, {0, 0, 0}, {20, 20, 5}, {6, 6, 1}},
-        {FilterKind::BasRelief, {"detail", "smoothness", "light"}, {1, 1, 0}, {15, 15, 7}, {13, 3, 0}},
-        {FilterKind::Chrome, {"detail", "smoothness", "unused"}, {0, 0, 0}, {10, 10, 0}, {4, 7, 0}},
-        {FilterKind::PaintDaubs, {"brush_size", "sharpness", "brush_type"}, {1, 0, 0}, {50, 40, 5}, {8, 7, 0}},
-        {FilterKind::PaletteKnife, {"stroke_size", "stroke_detail", "softness"}, {1, 1, 0}, {50, 3, 10}, {25, 3, 0}},
-        {FilterKind::Sponge, {"brush_size", "definition", "smoothness"}, {0, 0, 1}, {10, 25, 15}, {2, 12, 5}},
-        {FilterKind::NeonGlow, {"glow_size", "glow_brightness", "unused"}, {-24, 0, 0}, {24, 50, 0}, {5, 15, 0}},
-        {FilterKind::GraphicPen, {"stroke_length", "balance", "direction"}, {1, 0, 0}, {15, 100, 3}, {15, 50, 0}},
-        {FilterKind::HalftonePattern, {"size", "contrast", "pattern"}, {1, 0, 0}, {12, 50, 2}, {1, 5, 0}},
-        {FilterKind::Plaster, {"image_balance", "smoothness", "light"}, {0, 1, 0}, {50, 15, 7}, {20, 2, 4}},
-        {FilterKind::WaterPaper, {"fiber_length", "brightness", "contrast"}, {3, 0, 0}, {50, 100, 100}, {15, 60, 80}},
-        {FilterKind::ConteCrayon,
-         {"foreground_level", "background_level", "unused"},
-         {1, 1, 0},
-         {15, 15, 0},
-         {11, 7, 0}},
-        {FilterKind::AngledStrokes,
-         {"direction_balance", "stroke_length", "sharpness"},
-         {0, 3, 0},
-         {100, 50, 10},
-         {50, 15, 3}},
-        {FilterKind::SprayedStrokes,
-         {"stroke_length", "spray_radius", "direction"},
-         {0, 0, 0},
-         {20, 25, 3},
-         {12, 7, 0}},
-        {FilterKind::SumiE, {"stroke_width", "stroke_pressure", "contrast"}, {3, 0, 0}, {15, 15, 40}, {10, 2, 16}},
-        {FilterKind::ColoredPencil,
-         {"pencil_width", "stroke_pressure", "paper_brightness"},
-         {1, 0, 0},
-         {24, 15, 50},
-         {4, 8, 25}},
-        {FilterKind::Fresco, {"brush_size", "brush_detail", "texture"}, {0, 0, 1}, {10, 10, 3}, {2, 8, 1}},
-        {FilterKind::RoughPastels, {"stroke_length", "stroke_detail", "relief"}, {0, 1, 0}, {40, 20, 50}, {6, 4, 20}},
-        {FilterKind::SmudgeStick,
-         {"stroke_length", "highlight_area", "intensity"},
-         {0, 0, 0},
-         {10, 20, 10},
-         {2, 0, 10}},
-        {FilterKind::Underpainting, {"brush_size", "texture_coverage", "relief"}, {0, 0, 0}, {40, 40, 50}, {6, 16, 4}},
-        {FilterKind::Texturizer, {"scaling", "relief", "texture"}, {50, 0, 0}, {200, 50, 3}, {100, 4, 2}},
-    };
-    for (const Spec &spec : kSpecs) {
-      if (spec.kind != p.kind) {
-        continue;
-      }
-      for (std::size_t i = 0; i < 3; ++i) {
-        p.art[i] =
-            has_field(args, spec.keys[i]) ? get_number_in(args, spec.keys[i], spec.lo[i], spec.hi[i]) : spec.def[i];
-      }
-    }
-    const bool sketch =
-        p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges || p.kind == FilterKind::Charcoal ||
-        p.kind == FilterKind::ChalkCharcoal || p.kind == FilterKind::BasRelief || p.kind == FilterKind::Reticulation ||
-        p.kind == FilterKind::NotePaper || p.kind == FilterKind::GraphicPen || p.kind == FilterKind::HalftonePattern ||
-        p.kind == FilterKind::Plaster || p.kind == FilterKind::ConteCrayon;
-    if ((p.kind == FilterKind::DiffuseGlow || sketch) && has_field(args, "background")) {
-      const Rgba8 bg = parse_color(args["background"], 3, "background");
-      p.background = {bg[0], bg[1], bg[2]};
-    }
-    if (p.kind == FilterKind::NeonGlow) {
-      const Rgba8 glow = has_field(args, "color") ? parse_color(args["color"], 3, "color") : Rgba8{37, 116, 255, 255};
-      p.foreground = {glow[0], glow[1], glow[2]};
-    }
-    if (p.kind == FilterKind::ColoredPencil && has_field(args, "background")) {
-      const Rgba8 bg = parse_color(args["background"], 3, "background");
-      p.background = {bg[0], bg[1], bg[2]};
-    }
-    if ((sketch || p.kind == FilterKind::StainedGlass) && has_field(args, "foreground")) {
-      const Rgba8 fg = parse_color(args["foreground"], 3, "foreground");
-      p.foreground = {fg[0], fg[1], fg[2]};
-    }
-  }
-  if (p.kind == FilterKind::HdrToning) {
-    static const char *kKeys[7] = {"radius", "strength", "gamma", "exposure", "detail", "shadow", "highlight"};
-    static const double kLo[7] = {1, 0.1, 0.1, -5, -100, -100, -100};
-    static const double kHi[7] = {500, 4, 2, 5, 300, 100, 100};
-    for (std::size_t i = 0; i < 7; ++i) {
-      if (has_field(args, kKeys[i])) {
-        p.hdr[i] = get_number_in(args, kKeys[i], kLo[i], kHi[i]);
-      }
-    }
-    p.raw[9] = has_field(args, "vibrance") ? get_number_in(args, "vibrance", -100, 100) : 0.0;
-    p.raw[10] = has_field(args, "saturation") ? get_number_in(args, "saturation", -100, 100) : 20.0;
-  }
-  if (p.kind == FilterKind::OilPaint) {
-    p.oil[0] = get_number_in(args, "stylization", 0.1, 10.0);
-    p.oil[1] = get_number_in(args, "cleanliness", 0.0, 10.0);
-    p.oil[3] = get_number_in(args, "shine", 0.0, 10.0);
-    p.angle = has_field(args, "angle") ? get_number_in(args, "angle", -180.0, 180.0) : -60.0;
-  }
   if (p.kind == FilterKind::CameraRaw) {
     static const char *const kNames[11] = {"temperature", "tint",   "exposure", "contrast", "highlights", "shadows",
                                            "whites",      "blacks", "clarity",  "vibrance", "saturation"};
