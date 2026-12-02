@@ -1785,6 +1785,25 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 - **PSD**：读取组的打开记录里的 `artb` / `artd` / `abdd`（依次找，取第一个能解析、带 `artboardRect` 的描述符；只在顶层组上认画板），`artboardRect` 的 Left/Top/Rght/Btom、`artboardBackgroundType`、`Clr `（RGBC）、`artboardPresetName`（去掉末尾的 NUL）。这三个块因此算“已建模”，不再进 `psd_kept`。写出时组的打开记录带一个 `artb`（描述符版本 16，类 `artboard`：`artboardRect`（`classFloatRect`）、`guideIndeces` 空表、`artboardPresetName`、`Clr `、`artboardBackgroundType`）；不写 `artd` / `abdd`。导出报告在读入时多一行 “N artboards”。
 - **验证**：`test_artboards.cpp`（7 个）：裁剪与三种背景（按协议公式逐像素的期望，±1）、穿透画板里滤色子层与自定背景混合、级别读的块中心规则、画布向右长与向左平移（散图层像素跟着移）、移动 / 改矩形 / 撤销、顶层规则的拒绝与 Artboard from Group、导出裁到画板、PSD 往返（节点的 `artboard` 逐字段相同、合成逐字节相同）；`test_recovery.cpp` `recovery_keeps_artboards`（含一个让画布向左平移的画板）。`tools/psd-check.py artboards`：在 Worker 里建的四种背景画板与语料里的 `artboard.psd`、`artboard-bgcolor.psd` 打开再存出，psd-tools 1.11 读成 `Artboard`，矩形、背景、预设、子图层一致。`tools/psd-oracle.py`：`artboard-bgcolor.psd` 的合成与 Photoshop 存的合并图最大差 1（以前不裁剪、不画背景，45 % 的像素差到 255），`artboard.psd` 99.46 % 在 3 以内，剩下的只在文字层的范围里（文字是 Worker 重新排的）；语料 `within3` 93 → 94。没有在 Photoshop 里打开我们写的文件。
 
+### 6.89 资源所有权与异常安全（里程碑 393）
+
+规则：**每个 C / 操作系统句柄都由一个所有者对象持有，不写手工释放**；释放只发生在析构里，所以提前 `return` 和抛异常（主要是 `std::bad_alloc` 和 `fail()` 的 `Error`）都不会漏。所有者都是只能移动的，空句柄的析构什么都不做。
+
+| 所有者 | 在哪 | 管什么 |
+|---|---|---|
+| `CHandle<T, &Destroy>` | `include/editor/base/c_handle.hpp` | `std::unique_ptr` 加函数删除器 `FnDeleter`（空指针不调用）；各库的别名放在用它的模块里：`text/text_internal.hpp` 的 `FtLibrary`、`FtFace`、`HbBlob`、`HbFace`、`HbFont`、`HbBuffer`，`font_source.cpp` 的 `FcPatternHandle`、`FcCharSetHandle`（只在 Linux 编），`proof_lut.cpp` 的 `LcmsContext`、`LcmsProfile`、`LcmsTransform`、`LcmsMlu`、`LcmsPipeline`、`LcmsStage` |
+| `UniqueDir`、`UniqueFile` | 同上 | `DIR*`（`closedir`）、`FILE*`（`fclose`） |
+| `CFRef<Ref>`、`cf_adopt`、`cf_retain` | `include/editor/base/cf_ref.hpp`（只在 Apple 上） | CoreFoundation / CoreText 对象；`cf_adopt` 接手 Create / Copy 规则返回的引用，`cf_retain` 给 Get 规则的引用再加一次计数 |
+| `DepthGuard` | `include/editor/base/scope_guard.hpp` | 递归深度这类计数器（构造 `++`、析构 `--`），用于 `psd_smart.cpp` 的嵌套 PSD 解码 |
+| `UniqueFd`、`MappedFile`、`TempFile`、`Blob`、`InflateStream` / `DeflateStream`、`HeapPtr` | 已有（§6.18 等） | 文件描述符、映射、临时文件、页分配块、zlib、stb 缓冲 |
+
+- **文字引擎**：`Face` 自己持有 FreeType 面与 HarfBuzz 面 / 字体（成员顺序 `ft`、`hb`、`font`，析构时先 `font` 后 `ft`）；`FaceRegistry` 没有手写析构，`lib_` 声明在 `faces_` 之前，所以 FreeType 库最后释放；`FT_Init_FreeType` 失败时库句柄为空，之后打开面都失败（文字按没有字体处理）。CoreText 的 `CFRelease(nullptr)`（原来 `resolve` 在描述符为空、`fallback` 在 `CFStringCreateWithCharacters` 失败时会崩）不再可能。
+- **lcms2**：`Lcms::open` / `keep` 先把新句柄放进所有者再 `push_back`，向量扩容抛异常时句柄随所有者释放；`make_synthetic_cmyk` 检查 MLU、管线和 CLUT 阶段的分配，CLUT 阶段只有插进管线成功后才交出所有权（`insert_clut`）。生成的配置文件逐字节不变。
+- **帧循环**（`src/worker/main.cpp`）：`serve()` 建线程池、journal、内核和服务，`CloseJournal` 保证任何退出路径都先 `journal.close_all()`（fsync）；帧循环包在 `pump_guarded()` 里，逃出来的异常（不应发生）写一行 stderr、回一个 `request_id` 为 null 的 `INTERNAL_ERROR` 帧、停读线程并以退出码 70 结束；启动阶段（线程池、管道、journal 目录）抛异常时 `main` 打一行 `fatal:` 并以 70 退出，不再是 `std::terminate` 的 SIGABRT（protocol.md 开头）。`Dispatcher::submit` 把排队时的 `bad_alloc` 变成该请求的 `OUT_OF_BUDGET` 回执（请求先放进局部的 `Waiting`，`deque::push_back` 失败时它还在）；构造时先起 job 线程再登记取消回调，登记失败就停掉线程再抛。
+- **解析错误**：`ParseError : Error`（`status.hpp`，码 `INVALID_ARGUMENT`）是文件内容有问题的统一类型，`PsdError`、`ByteRangeError`、描述符、EngineData 与调整图层读取器都抛它（消息不变）。把解析失败降级成说明或 `false` 的 `catch` 先问 `parse_failure(e)`：`std::bad_alloc` 和非解析的 `Error`（取消、`MemoryRefusal`）照原样重抛，于是内存不足回 `OUT_OF_BUDGET`，不再被报成“unreadable”。用在 `psd_text.cpp`（2 处）、`psd_layers.cpp`、`psd_descriptor.cpp`、`psd_read.cpp` `estimate_psd`、`psd_smart.cpp`（3 处）。行为变化只在失败路径：以前漏到服务层的 `ByteRangeError`（例如 TIFF 读取越界）回 `INTERNAL_ERROR`，现在回 `INVALID_ARGUMENT`。
+- **故障注入测试**：`editor_tests` 自带一个替换的全局 `operator new`（`tests/support/alloc_fault.cpp`），`AllocFault(k, min_size)` 让本线程第 k 个（不小于 `min_size` 字节的）分配抛 `std::bad_alloc`，`AllocCount` 数分配。`sweep_faults` 对 k = 0, 1, 2… 逐个注入，要求每次要么抛 `bad_alloc`、要么结果与无故障时相同（`test_faults.cpp`：PSD 文字 / 描述符 / EngineData / 调整图层读取、`document.open`、`proof_transform`、`Dispatcher` 排队；`test_text_faults.cpp`：`FaceRegistry` 打开面、回退字体与 PostScript 名，只在启用文字引擎时编）。配合 `leaks --atExit` / LSan 检查这些路径不漏句柄。
+- **已知限制**：nlohmann::json 的析构在销毁非空数组 / 对象时会分配一个展平用的栈（`json.hpp` `json_value::destroy`），这次分配失败就在 `noexcept` 析构里 `std::terminate`。所以对大量使用 `Json` 的代码，注入只能针对 ≥ 4 KiB 的分配（`kOutsideJson`），`document.open` 只扫前 12 个这样的分配；真正内存耗尽时 Worker 仍可能在销毁大 JSON 时终止。暂存的 `thread_local` 缓冲（审计 R6）与这个限制都没在本里程碑处理。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
