@@ -694,7 +694,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - 描边：`size + 2`（覆盖率在到形状 / 到外部的距离 ≥ size + 1 时为 0）。
   - 投影：`|distance| + 描边 + 收缩 + blur((size − c)/3)`，`c = round(size · spread / 100)`、收缩 `c > 0 ? c + 2 : 0`；投射形状含描边，所以要加描边的半径（只算 size + distance + spread 会漏掉它）。
   - 外发光：`描边 + 收缩 + blur`；内阴影：`|distance| + 收缩 + blur`；内发光：`收缩 + blur`；光泽：`|distance| + blur(size/3)`。
-  - 这五个效果的收缩量、模糊 σ 与位移距离来自同一张描述 `effect_shape(bit, style)`（`effects_internal.hpp` 的 `EffectShape`：`distance`、`choke`、`size`、是否叠在描边投射形状上 `cast`；`blurs()` / `sigma()` 是 `size − choke ≥ 1` 与 `(size − choke) / 3`）。`render_planes` 的投影 / 外发光（`choke_blur`：扩展 → 收缩 → `gaussian_like_blur`）与内阴影 / 内发光 / 光泽（`edge_light`）按它做收缩与模糊，`reach` 按它算半径，改一个效果的收缩或模糊只改这一处。
+  - 这五个效果的收缩量、模糊 σ 与位移距离来自同一张描述 `effect_shape(bit, style)`（`effects_internal.hpp` 的 `EffectShape`：`distance`、`choke`、`size`、是否叠在描边投射形状上 `cast`；`blurs()` / `sigma()` 是 `size − choke ≥ 1` 与 `(size − choke) / 3`）。`render_planes` 的投影 / 外发光（静态函数 `choke_blur`：扩展 → 收缩 → `gaussian_like_blur`）与内阴影 / 内发光 / 光泽（静态函数 `edge_light`）按它做收缩与模糊，`reach` 按它算半径，改一个效果的收缩或模糊只改这一处。
   - 斜面：`max(size,1) + 3 + blur(√((size/4)² + soften²))`（有向距离在 size + ½ 处饱和，再加中心差分的 1）；比 “size + soften” 大，因为模糊半径约是 3σ。
   - 渐变 / 颜色 / 图案叠加：0（逐瓦片、逐像素）。
 - **窗口**：通道 c 的输出瓦片集 O_c = 与某块变化瓦片的瓦片距离 ≤ ⌈R_c / 256⌉ 的瓦片；计算窗口 W = (所有平面通道 O 的外接矩形外扩 R_max) ∩ r。在 W 上跑与整块重算同一个 `render_planes`（步骤一字不改），只把 O_c 内的瓦片写进旧栅格的写时复制副本；新瓦片与旧瓦片逐字节相同时保留旧指针，O_c 外的瓦片全部共享。叠加通道只重算 D 的外接矩形里的瓦片（图案只渲染这些瓦片）。为什么逐字节相同：每一步都是局部的（盒式滑动和、截断距离、平移、斜面的 ±1 差分）；W 的边要么与 r 的边重合（同样的 0 填充、内阴影 / 内发光 / 光泽的 1.0 外圈、斜面的夹边），要么离 O 至少 R，窗口边上的假值（包括内效果在窗口内边上的 1.0 外圈，那里本应是真实像素）只影响离边 R 以内的像素。距离变换只看窗口里的种子，得到的距离 ≥ 真值，最近种子在阈值内时两者相等，超过阈值时两边都被夹到同一个值。
@@ -857,7 +857,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - **检查点的内容**：一条记录装下整个当前状态（和文档的第一条记录一样）加清单，瓦片包只含活着的瓦片。**触发**：一步之后，包超过 `compact_min_` 且大于活瓦片的 `compact_ratio_` 倍；活瓦片大小只在包又长了 `compact_min_` 之后重算（`compact_checked`）。检查点只是优化：失败时这一步已经写进 journal。
 - **记录**：`Kernel::step_record` 生成 commit 与 undo / redo 共用的 WAL 记录（ids、revision、时间、瓦片摘要、画布、选区、蒙版、通道、路径、节点），commit 另带 `transaction`；`Json` 的键按字典序保存，所以记录逐字节不变。
 - **amend**（对话框通过多次提交预览）：上一步标签与来源相同时这一步替换它，一次撤销就回到第一次预览之前的状态；revision 仍然前进。被替换的步要在撤销 / 重做时报告两步的变化（矩形取并集）。
-- **恢复与改名**：恢复出的文档先放进文档表，再把 journal 改名为新 id；改名失败时从文档表中去掉。`Journal::rename` 检查瓦片包的改名：包不存在没关系，其他失败把 WAL 改回旧名并报 `INTERNAL_ERROR`，使旧 journal 仍可恢复（以前忽略这个错误时，新 id 的 WAL 引用的瓦片留在旧包里，下一次检查点跳过它们，下一次恢复报告瓦片缺失）。回放、建索引和还原在 `restore_journal` 里完成，WAL 与包的映射在它返回时释放，然后才截断。
+- **恢复与改名**：恢复出的文档先放进文档表，再把 journal 改名为新 id；改名失败时从文档表中去掉。`Journal::rename` 检查瓦片包的改名：包不存在没关系，其他失败把 WAL 改回旧名并报 `INTERNAL_ERROR`，使旧 journal 仍可恢复（以前忽略这个错误时，新 id 的 WAL 引用的瓦片留在旧包里，下一次检查点跳过它们，下一次恢复报告瓦片缺失）。回放、建索引和还原在 `restore_journal` 里完成（逐层还原的各步是 `JournalRestore` 的成员函数，§6.90），WAL 与包的映射在它返回时释放，然后才截断。
 - **导出**：PSD / PNG 导出通过 `OutputAsset`：构造时打开输出资产，`close()` 提交，没提交就析构时释放并吞掉释放的错误，所以页面看到的总是使导出停止的那个错误。
 
 ### 6.40 PSD 细节（`psd_codec.hpp`、`psd_read.cpp`、`psd_write.cpp`、`psd_document.cpp`）
@@ -1839,6 +1839,23 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 - **解析错误**：`ParseError : Error`（`status.hpp`，码 `INVALID_ARGUMENT`）是文件内容有问题的统一类型，`PsdError`、`ByteRangeError`、描述符、EngineData 与调整图层读取器都抛它（消息不变）。把解析失败降级成说明或 `false` 的 `catch` 先问 `parse_failure(e)`：`std::bad_alloc` 和非解析的 `Error`（取消、`MemoryRefusal`）照原样重抛，于是内存不足回 `OUT_OF_BUDGET`，不再被报成“unreadable”。用在 `psd_text.cpp`（2 处）、`psd_layers.cpp`、`psd_descriptor.cpp`、`psd_read.cpp` `estimate_psd`、`psd_smart.cpp`（3 处）。行为变化只在失败路径：以前漏到服务层的 `ByteRangeError`（例如 TIFF 读取越界）回 `INTERNAL_ERROR`，现在回 `INVALID_ARGUMENT`。
 - **故障注入测试**：`editor_tests` 自带一个替换的全局 `operator new`（`tests/support/alloc_fault.cpp`），`AllocFault(k, min_size)` 让本线程第 k 个（不小于 `min_size` 字节的）分配抛 `std::bad_alloc`，`AllocCount` 数分配。`sweep_faults` 对 k = 0, 1, 2… 逐个注入，要求每次要么抛 `bad_alloc`、要么结果与无故障时相同（`test_faults.cpp`：PSD 文字 / 描述符 / EngineData / 调整图层读取、`document.open`、`proof_transform`、`Dispatcher` 排队；`test_text_faults.cpp`：`FaceRegistry` 打开面、回退字体与 PostScript 名，只在启用文字引擎时编）。配合 `leaks --atExit` / LSan 检查这些路径不漏句柄。
 - **已知限制**：nlohmann::json 的析构在销毁非空数组 / 对象时会分配一个展平用的栈（`json.hpp` `json_value::destroy`），这次分配失败就在 `noexcept` 析构里 `std::terminate`。所以对大量使用 `Json` 的代码，注入只能针对 ≥ 4 KiB 的分配（`kOutsideJson`），`document.open` 只扫前 12 个这样的分配；真正内存耗尽时 Worker 仍可能在销毁大 JSON 时终止。暂存的 `thread_local` 缓冲（审计 R6）与这个限制都没在本里程碑处理。
+
+### 6.90 长函数按阶段拆分（`filter_art.cpp`、`selection_refine.cpp`、`effects.cpp`、`grabcut.cpp`、`psd_document.cpp`、`psd_write.cpp`、`recovery.cpp`，里程碑 396）
+
+原生审计（2026-12-02）§3.3 列出的九个 300 行以上的函数里，八个按阶段拆成了具名函数，只移动代码、不改行为；`parse_filter` 留给按滤镜的参数结构那一步（审计计划第 19 步后半），所以 `FilterParams` 也没动。拆法统一：函数体逐字搬进新函数，原来闭包按引用捕获的局部变量变成一个文件内结构体的成员（或新函数的参数），原函数只按原来的顺序调用各阶段。因为顺序不变，导入导出报告的条目顺序、generation 编号、恢复时取瓦片的计数都与拆分前一样。
+
+| 原函数 | 共享状态放在 | 拆出的阶段 |
+|---|---|---|
+| `apply_gallery` | `Gallery`（参数、柔化后的像素、边缘平面与比例、复印的暗部、色阶） | `gallery_soften`、`gallery_edges`、`dilate_edges`、`photocopy_dark`、`edge_scale`、`gallery_levels`；每个滤镜分支一个 `gallery_<名字>`，`gallery_pixel` 是只做分发的 `switch` |
+| `refine_selection_tiles` | `RefineJob`（输入与引导缓存）、`RefineTile`（一块瓦片的缓冲） | `active_tiles`、`cache_guide`、`read_guide`、`paint_strokes`、`matte_band`（`solve_band`、`limit_smart_radius`）、`adjust_alpha`、`decontaminate`、`refine_tile` |
+| `render_planes` | `Planes`（区域、alpha、投射形状、两张按需计算的距离场） | `plane_alpha`、`render_stroke`、`choke_blur`、`render_shadow`、`render_glow`、`edge_light`、`render_inner`、`render_satin`、`render_inner_glow`、`render_bevel`（`bevel_height`、`bevel_directions`、`bevel_shade`） |
+| `refine_level` | `BandNodes`（带内节点、颜色、端点代价、β）、`PiecePlan`、`PieceWindow` | `upsample_level`、`clip_to_region`、`band_strips`、`collect_members`、`band_colours`、`band_beta`、`terminal_costs`、`plan_pieces`、`cut_piece`（`piece_window`、`add_piece_edges`） |
+| `import_psd` | `PsdImporter`（报告、计数器、已解码的延迟蒙版、链接文件、打开的组栈） | `report_format`、`import_flat`、`collect_linked`、`import_layers`（`import_group`、`import_adjustment`、`import_pixel_layer`）、`close_open_groups`、`report_counts`、`decode_remaining_masks` |
+| `export_psd` | `PsdExporter`（报告、输出图层、组分隔、计数器、`KeptWriter`） | `export_flat`、`report_conversions`、`export_layers`（`export_group`、`export_adjustment`、`export_pixel_layer` 与它的 `put_*`）、`alpha_channels`、`document_resources`、`write`、`report_counts` |
+| `write_psd` | 无（`Prepared` 移到文件作用域） | `prepare_layers`（`prepare_layer`）、`matted_rows`、`merged_planes_of`、`alpha_planes_of`、`channel_resources`、`write_header`、`write_layer_records`、`write_layer_channels`、`write_globals`、`write_row_counts`、`write_merged_pixels`、`write_alpha_pixels` |
+| `restore_journal` | `JournalRestore`（回放结果、瓦片包索引、缺失与还原计数、generation 时钟） | `document_state`、`load_tiles`、`load_mask`、`restore_layer`（`read_layer_fields`、`restore_fill_layer`、`restore_outside`、`restore_style`、`restore_pixels`、`restore_smart`、`restore_mask`）、`restore_paths`、`restore_channels`、`restore_selection` |
+
+在成员函数里建、稍后才调用的读行闭包（`PsdOutLayer::rgba`、蒙版和 Alpha 通道的读取器）原来按引用捕获 `export_psd` 的 `pool` 参数；成员函数里先声明 `ThreadPool &pool = this->pool` 再按引用捕获它，捕获到的是同一个线程池对象（引用按引用捕获时指向被引用的对象），所以这些闭包在 `write_psd` 里调用时仍然有效，ASan 构建的 PSD 测试覆盖这条路径。
 
 ## 7. 测量
 

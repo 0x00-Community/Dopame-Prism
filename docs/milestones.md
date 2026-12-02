@@ -6,6 +6,48 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 396：原生 Worker 的长函数按阶段拆分（N4）**（2026-12-02；[native.md](native.md) §6.90，§6.29 的 `choke_blur` / `edge_light` 一句与 §6.39 的恢复一句）。按原生审计（`audit` 分支 `docs/audit/2026-12-02_native-audit.md`）§3.3 把 300 行以上的函数按阶段拆成具名函数，包括重构计划第 19 步的前一半（`apply_gallery` 每个滤镜分支一个函数，只移动）。`parse_filter` 和 `FilterParams` 留给第 19 步的后一半。每个函数一个提交，都只移动代码：函数体逐字搬走，闭包捕获的局部变量变成文件内结构体的成员，原函数按原顺序调用各阶段；没有遇到需要改行为才能编译的地方。另有一个只改空白的提交，把拆分后能放进 120 列的 18 处折行合成一行。
+
+| 函数 | 原行数 | 拆成几段 | 最长的一段 |
+|---|---|---|---|
+| `apply_gallery` | 761 | 44 | 78 行（`gallery_pixel`，只分发）；滤镜本身最长 67 行（`gallery_texture`） |
+| `import_psd` | 375 | 22 | 39 行（`import_group`） |
+| `refine_selection_tiles` | 348 | 11 | 69 行（`decontaminate`） |
+| `export_psd` | 348 | 20 | 46 行（`report_counts`） |
+| `restore_journal` | 339 | 19 | 46 行（`read_layer_fields`） |
+| `write_psd` | 308 | 19 | 58 行（`write_layer_extra`） |
+| `refine_level` | 301 | 13 | 57 行（`add_piece_edges`） |
+| `render_planes` | 300 | 17 | 52 行（`bevel_shade`） |
+
+行数用审计的 `scripts/func_len.py` 量（拆前 ≥ 300 行 9 个、≥ 200 行 17 个，拆后 1 个和 9 个，剩下的是 `parse_filter`）；它不量缩进的成员函数，结构体成员另用同样的括号配对数过。
+
+验证的思路是每一步都和拆分前的库或 Worker 逐字节对照，而不是只看测试。`apply_gallery`、`refine_selection_tiles`、`render_planes`、`refine_level` 各写了一个只链接 `editor_ops` 等库的小驱动，分别链接改前（`81765f95`）和改后的库跑同一组输入；PSD 与恢复用改前（`a08f1a90`）与改后的 Worker 走协议对照。
+
+| 对照 | 输入 | 结果 |
+|---|---|---|
+| 滤镜库 | `Cutout` 到 `Texturizer` 的 53 种 × 7 组 `art` 参数，263 × 197 测试图 | 371 个输出摘要相同（323 个互不相同） |
+| `editor-bench --filter` | 原有 43 个滤镜，整图与羽化选区 | 86 个摘要相同 |
+| 选择并遮住 | 700 × 530 场景，9 组参数（半径、智能半径、平滑、羽化、对比度、移边、净化颜色、精修 / 添加 / 减去笔画）× 引导缓存开 / 关 | alpha、边带与净化颜色瓦片的摘要相同 |
+| 图层样式 | `editor-bench --styles` 的 11 个摘要；另 12 组全部平面效果（扩展 / 收缩、描边位置与渐变、发光源、光泽反相、四种斜面样式与方法、等高线与杂色），含光泽栅格 | 全部相同 |
+| GrabCut | 1500 × 1100，`object_select` 8 组参数（16 到 57 块图割、不细化、多边形种子、硬边）与 `subject_select` 2 次 | 覆盖、矩形与节点 / 边带 / 分块计数相同 |
+| PSD 打开与导出 | psd-tools 语料与夹具 313 个文件（273 个能打开） | `document.open` 结果、快照、导出 PSD 字节相同；40 个拒绝的消息相同 |
+| `psd-check.py` | `layers`、`text`、`artboards`、`roundtrip` | 输出相同，导出文件字节相同 |
+| PSD oracle | 309 个文件 | 打开 247、处处 ≤ 3 的 94 个、99 % ≤ 3 的 114 个；逐文件 JSON 与改前相同 |
+| 恢复 | 改前 Worker 打开 59 个语料 PSD 后被杀，留下 59 个 journal | 两个 Worker 恢复出的快照、恢复信息与导出字节相同 |
+
+| 门禁与工具 | 结果 |
+|---|---|
+| `bun run check` | 每个提交前 10 步全过（最后一次 671 个测试） |
+| `bun run perf` | 24 个摘要与基线相同；时间在每核负载 1.0–1.4 时有与本批次无关的项（笔刷、涂抹、变换、调整）判为“慢于容差” |
+| 与 `a08f1a90` 交替跑 `editor-bench --gate --iterations 5`（5 轮） | 样式全效果中位数 60.7 对 61.9 ms，PSD 导出 371 对 366 ms，PSD 打开 20.2 对 22.0 ms；单轮之比 0.33–1.41，没有一致的方向 |
+| 四个对照驱动计时（3 轮交替） | 滤镜 1.44–1.59 s 对 1.44–1.69 s，选择并遮住 2.16–2.27 对 2.15–2.61 s，样式 0.20–0.26 对 0.21–0.32 s，GrabCut 0.45–0.46 对 0.46–0.51 s |
+| GCC 16.2.1（Arch x86_64，Rosetta，podman `n4-arch`，用完删除） | 构建 0 告警；`unit` 与 `e2e_worker` 通过 |
+| ASan + UBSan | 671 个测试里 670 个通过，没有 ASan / UBSan 报告；`every_op_survives_adversarial_arguments` 的 10 s 时间上限在负载 24–50 时失败（最慢的是 `adjustment.create` 与 `filter.apply` 解析超大数组参数，20–35 s，不经过拆分的函数）。负载降到 5–8 后与 `a08f1a90` 的 ASan 构建交替各跑两次：改前 5.8 / 5.7 s，改后 5.5 / 5.7 s，都通过 |
+| `leaks --atExit -- editor_tests` | 0 泄漏 |
+
+- **测量环境**：Apple M4、Apple clang，load 8 到 50 之间（同机有 GCC 与 ASan 构建和其他会话）。
+- **没做**：`parse_filter` 与按滤镜的参数结构（第 19 步后半）；`apply_filter`、`text_to_psd` 等 200–300 行的函数不在本批次范围；没有跑 fuzz（PSD 读写的输入输出已与改前逐字节对照）。
+
 **里程碑 395：原生 Worker 的 op 元数据、名字表、PSD 通道解码与文字引擎实例（N3）**（2026-12-02；[native.md](native.md) §1.3、§1.2 的 `args.hpp` 行、§6.77 的“引擎实例”，[protocol.md](protocol.md) 的 Unknown keys 一段）。按原生审计（`audit` 分支 `docs/audit/2026-12-02_native-audit.md`）重构计划的第 8、17、16、21 步，按这个顺序做，每步之后门禁通过；都是行为中性的重构，回执、错误码与错误消息、像素都不变。
 
 | 步骤 | 改了什么 | 新抽象 | 验证 |
