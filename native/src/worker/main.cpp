@@ -164,6 +164,78 @@ private:
   std::thread thread_;
 };
 
+void pump(ReaderThread &reader, editor::Dispatcher &dispatcher, const bool &write_failed) {
+  while (!write_failed) {
+    QueuedFrame item;
+    const ReaderThread::Event event = reader.next(item);
+    if (event == ReaderThread::Event::End) {
+      dispatcher.drain();
+      return;
+    }
+    if (event == ReaderThread::Event::Wake) {
+      dispatcher.poll();
+    } else {
+      dispatcher.submit(std::move(item.frame), item.status);
+    }
+  }
+}
+
+int serve(const std::string &data_dir, unsigned threads, unsigned read_threads, bool verbose) {
+  editor::ThreadPool pool(threads);
+  editor::ThreadPool read_pool(read_threads);
+  editor::Journal journal(data_dir);
+  editor::AssetStore assets(data_dir);
+  editor::Kernel kernel(pool, journal, assets);
+  editor::Service service(kernel, verbose);
+  std::fprintf(stderr, "[editor-worker] ready: %u threads (+%u for reads during a job), data-dir %s\n",
+               pool.threads(), read_pool.threads(), data_dir.c_str());
+
+  ReaderThread reader;
+  int exit_code = 0;
+  bool write_failed = false;
+  {
+    editor::Dispatcher dispatcher(
+        service, &read_pool,
+        [&](editor::OutFrame &&out) {
+          if (write_failed) {
+            return;
+          }
+          if (!editor::write_frame(STDOUT_FILENO, out.json, out.binary.bytes(), out.binary.size)) {
+            std::fprintf(stderr, "[editor-worker] stdout closed: %s\n", std::strerror(errno));
+            write_failed = true;
+            exit_code = 1;
+          }
+        },
+        [&] { reader.wake(); });
+    pump(reader, dispatcher, write_failed);
+  }
+  if (write_failed) {
+    reader.stop();
+  } else {
+    switch (reader.join()) {
+    case editor::ReadStatus::BadMagic: {
+      std::fprintf(stderr, "[editor-worker] bad frame magic on stdin; stopping\n");
+      std::string json = "{\"protocol_version\":\"1.0\",\"request_id\":null,\"ok\":false,\"error\":{\"code\":"
+                         "\"INVALID_ARGUMENT\",\"message\":\"bad frame magic\",\"retryable\":false},\"worker_ms\":0}";
+      editor::write_frame(STDOUT_FILENO, json, nullptr, 0);
+      exit_code = 2;
+      break;
+    }
+    case editor::ReadStatus::Truncated:
+      std::fprintf(stderr, "[editor-worker] stdin closed in the middle of a frame; frame dropped\n");
+      break;
+    case editor::ReadStatus::IoError:
+      std::fprintf(stderr, "[editor-worker] stdin read error; stopping\n");
+      exit_code = 1;
+      break;
+    default:
+      break;
+    }
+  }
+  journal.close_all();
+  return exit_code;
+}
+
 void usage() {
   std::fprintf(stderr, "usage: editor-worker --data-dir <dir> [--threads N] [--read-threads N] [--verbose]\n"
                        "speaks DPF1 frames on stdin/stdout (docs/protocol.md); exits 0 on stdin EOF\n");
@@ -207,70 +279,7 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "[editor-worker] no --data-dir given; journal goes to %s\n", data_dir.c_str());
   }
 
-  editor::ThreadPool pool(threads);
-  editor::ThreadPool read_pool(read_threads);
-  editor::Journal journal(data_dir);
-  editor::AssetStore assets(data_dir);
-  editor::Kernel kernel(pool, journal, assets);
-  editor::Service service(kernel, verbose);
-  std::fprintf(stderr, "[editor-worker] ready: %u threads (+%u for reads during a job), data-dir %s\n",
-               pool.threads(), read_pool.threads(), data_dir.c_str());
-
-  ReaderThread reader;
-  int exit_code = 0;
-  bool write_failed = false;
-  {
-    editor::Dispatcher dispatcher(
-        service, &read_pool,
-        [&](editor::OutFrame &&out) {
-          if (write_failed) {
-            return;
-          }
-          if (!editor::write_frame(STDOUT_FILENO, out.json, out.binary.bytes(), out.binary.size)) {
-            std::fprintf(stderr, "[editor-worker] stdout closed: %s\n", std::strerror(errno));
-            write_failed = true;
-            exit_code = 1;
-          }
-        },
-        [&] { reader.wake(); });
-    while (!write_failed) {
-      QueuedFrame item;
-      const ReaderThread::Event event = reader.next(item);
-      if (event == ReaderThread::Event::End) {
-        dispatcher.drain();
-        break;
-      }
-      if (event == ReaderThread::Event::Wake) {
-        dispatcher.poll();
-      } else {
-        dispatcher.submit(std::move(item.frame), item.status);
-      }
-    }
-  }
-  if (write_failed) {
-    reader.stop();
-  } else {
-    switch (reader.join()) {
-    case editor::ReadStatus::BadMagic: {
-      std::fprintf(stderr, "[editor-worker] bad frame magic on stdin; stopping\n");
-      std::string json = "{\"protocol_version\":\"1.0\",\"request_id\":null,\"ok\":false,\"error\":{\"code\":"
-                         "\"INVALID_ARGUMENT\",\"message\":\"bad frame magic\",\"retryable\":false},\"worker_ms\":0}";
-      editor::write_frame(STDOUT_FILENO, json, nullptr, 0);
-      exit_code = 2;
-      break;
-    }
-    case editor::ReadStatus::Truncated:
-      std::fprintf(stderr, "[editor-worker] stdin closed in the middle of a frame; frame dropped\n");
-      break;
-    case editor::ReadStatus::IoError:
-      std::fprintf(stderr, "[editor-worker] stdin read error; stopping\n");
-      exit_code = 1;
-      break;
-    default:
-      break;
-    }
-  }
-  journal.close_all();
+  const int exit_code = serve(data_dir, threads, read_threads, verbose);
   if (verbose) {
     std::fprintf(stderr, "[editor-worker] exit %d\n", exit_code);
   }
