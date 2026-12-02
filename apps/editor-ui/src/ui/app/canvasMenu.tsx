@@ -15,10 +15,15 @@ const SELECT_TOOLS = new Set<ToolId>(['marquee', 'ellipse', 'rowMarquee', 'colum
 const TONING_TOOLS = new Set<ToolId>(['backgroundEraser', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge', 'mixer'])
 const VIEW_TOOLS = new Set<ToolId>(['hand', 'zoom', 'rotateView'])
 
-function fromMenu(path: string, patch: Partial<PopupItem> = {}): PopupItem {
-  const item = menuCommand(path)
-  const label = path.slice(path.lastIndexOf('>') + 1)
-  return { label: item?.label ?? label, ...(item?.run ? { run: item.run } : {}), disabled: !item || !!item.disabled, ...(item?.check !== undefined ? { check: item.check } : {}), ...patch }
+function fromMenu(id: string, patch: Partial<PopupItem> = {}): PopupItem {
+  const item = menuCommand(id)
+  return {
+    label: item?.label ?? id,
+    ...(item?.run ? { run: item.run } : {}),
+    disabled: !item || !!item.disabled,
+    ...(item?.check !== undefined ? { check: item.check } : {}),
+    ...patch,
+  }
 }
 
 function setPrefs(patch: Partial<Preferences>): void {
@@ -28,19 +33,19 @@ function setPrefs(patch: Partial<Preferences>): void {
 function transformRows(s: AppState): MenuEntry[] {
   const mode = s.transform?.mode
   return [
-    fromMenu('Edit>Transform>Scale'),
-    fromMenu('Edit>Transform>Rotate'),
-    fromMenu('Edit>Transform>Skew', { check: mode === 'skew' }),
-    fromMenu('Edit>Transform>Distort', { check: mode === 'distort' }),
-    fromMenu('Edit>Transform>Perspective', { check: mode === 'perspective' }),
-    fromMenu('Edit>Transform>Warp'),
+    fromMenu('edit.transform.scale'),
+    fromMenu('edit.transform.rotate'),
+    fromMenu('edit.transform.skew', { check: mode === 'skew' }),
+    fromMenu('edit.transform.distort', { check: mode === 'distort' }),
+    fromMenu('edit.transform.perspective', { check: mode === 'perspective' }),
+    fromMenu('edit.transform.warp'),
     'separator',
-    fromMenu('Edit>Transform>Rotate 180°'),
-    fromMenu('Edit>Transform>Rotate 90° Clockwise'),
-    fromMenu('Edit>Transform>Rotate 90° Counter Clockwise'),
+    fromMenu('edit.transform.rotate180'),
+    fromMenu('edit.transform.rotate90Clockwise'),
+    fromMenu('edit.transform.rotate90CounterClockwise'),
     'separator',
-    fromMenu('Edit>Transform>Flip Horizontal'),
-    fromMenu('Edit>Transform>Flip Vertical'),
+    fromMenu('edit.transform.flipHorizontal'),
+    fromMenu('edit.transform.flipVertical'),
     'separator',
     { label: 'Commit Transform', run: actions.commitTransform },
     { label: 'Cancel Transform', run: actions.cancelTransform },
@@ -62,7 +67,7 @@ function modalRows(s: AppState, doc: DocumentSession): MenuEntry[] | null {
 
 function textRows(): MenuEntry[] {
   return [
-    fromMenu('Type>Paste Lorem Ipsum'),
+    fromMenu('type.pasteLoremIpsum'),
     'separator',
     { label: 'Commit Text', run: actions.commitText },
     { label: 'Cancel Text Editing', run: actions.cancelText },
@@ -80,9 +85,9 @@ function guideRows(doc: DocumentSession, guide: { readonly axis: 'h' | 'v'; read
     },
     { label: 'Delete Guide', run: () => placeGuide(doc, guide, null), disabled: store.state.lockGuides },
     'separator',
-    fromMenu('View>Lock Guides'),
-    fromMenu('View>Clear Guides'),
-    fromMenu('View>New Guide…'),
+    fromMenu('view.lockGuides'),
+    fromMenu('view.clearGuides'),
+    fromMenu('view.newGuide'),
   ]
 }
 
@@ -106,49 +111,49 @@ function pasteboardRows(s: AppState): MenuEntry[] {
 
 function viewRows(cssX: number, cssY: number): MenuEntry[] {
   return [
-    fromMenu('View>Fit on Screen'),
+    fromMenu('view.fitOnScreen'),
     { label: 'Fill Screen', run: () => actions.fillScreen() },
-    fromMenu('View>100%'),
-    fromMenu('View>200%'),
+    fromMenu('view.100Percent'),
+    fromMenu('view.200Percent'),
     'separator',
-    fromMenu('View>Zoom In', { run: () => actions.zoomAt(2, cssX, cssY) }),
-    fromMenu('View>Zoom Out', { run: () => actions.zoomAt(0.5, cssX, cssY) }),
+    fromMenu('view.zoomIn', { run: () => actions.zoomAt(2, cssX, cssY) }),
+    fromMenu('view.zoomOut', { run: () => actions.zoomAt(0.5, cssX, cssY) }),
   ]
 }
 
 function selectionRows(): MenuEntry[] {
   return [
-    fromMenu('Select>Deselect'),
-    fromMenu('Select>Inverse', { label: 'Select Inverse' }),
-    fromMenu('Select>Modify>Feather…', { label: 'Feather…' }),
-    fromMenu('Select>Select and Mask…'),
+    fromMenu('select.deselect'),
+    fromMenu('select.inverse', { label: 'Select Inverse' }),
+    fromMenu('select.modify.feather', { label: 'Feather…' }),
+    fromMenu('select.selectAndMask'),
     'separator',
-    fromMenu('Select>Save Selection…'),
+    fromMenu('select.saveSelection'),
     { label: 'Make Work Path…', run: () => actions.pathFromSelection() },
     'separator',
-    fromMenu('Layer>New>Layer via Copy'),
-    fromMenu('Layer>New>Layer via Cut'),
-    fromMenu('Layer>New Layer', { label: 'New Layer…' }),
+    fromMenu('layer.new.layerViaCopy'),
+    fromMenu('layer.new.layerViaCut'),
+    fromMenu('layer.newLayer', { label: 'New Layer…' }),
     'separator',
-    fromMenu('Edit>Free Transform'),
-    fromMenu('Select>Transform Selection'),
+    fromMenu('edit.freeTransform'),
+    fromMenu('select.transformSelection'),
     'separator',
-    fromMenu('Edit>Fill…'),
-    fromMenu('Edit>Stroke…'),
+    fromMenu('edit.fill'),
+    fromMenu('edit.stroke'),
   ]
 }
 
 function defaultRows(tool: ToolId): MenuEntry[] {
   return [
-    ...(SELECT_TOOLS.has(tool) ? [fromMenu('Select>All', { label: 'Select All' }), fromMenu('Select>Reselect'), 'separator' as const] : []),
-    fromMenu('Layer>New Layer', { label: 'New Layer…' }),
-    fromMenu('Layer>Duplicate Layer'),
-    fromMenu('Edit>Free Transform'),
+    ...(SELECT_TOOLS.has(tool) ? [fromMenu('select.all', { label: 'Select All' }), fromMenu('select.reselect'), 'separator' as const] : []),
+    fromMenu('layer.newLayer', { label: 'New Layer…' }),
+    fromMenu('layer.duplicateLayer'),
+    fromMenu('edit.freeTransform'),
     'separator',
-    fromMenu('Edit>Undo'),
-    fromMenu('Edit>Redo'),
+    fromMenu('edit.undo'),
+    fromMenu('edit.redo'),
     'separator',
-    fromMenu('Edit>Fill…'),
+    fromMenu('edit.fill'),
   ]
 }
 
@@ -169,7 +174,7 @@ export function docTabMenuFor(id: string, docs: readonly { readonly id: string }
   return [
     { label: 'Close', run: () => void actions.closeDocument(id) },
     { label: 'Close Others', run: () => void actions.closeOthers(id), disabled: docs.length < 2 },
-    fromMenu('File>Close All'),
+    fromMenu('file.closeAll'),
   ]
 }
 

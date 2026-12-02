@@ -6,14 +6,16 @@ export function panelsMenu({ hasDoc, gray }: MenuContext): MenuEntry[] {
     {
       label: 'Channels',
       items: [
-        { label: gray ? 'Gray' : 'RGB', keys: '⌘2', run: () => store.doc?.setChannelTarget(null), disabled: !hasDoc },
+        { id: 'panels.channels.composite', label: gray ? 'Gray' : 'RGB', keys: '⌘2', run: () => store.doc?.setChannelTarget(null), disabled: !hasDoc },
         ...(['red', 'green', 'blue'] as const).map((c, i) => ({
+          id: `panels.channels.${c}`,
           label: c[0]!.toUpperCase() + c.slice(1),
           keys: `⌘${i + 3}`,
           run: () => store.doc?.setChannelTarget(c),
           disabled: !hasDoc || gray,
         })),
         ...[0, 1, 2, 3].map((i) => ({
+          id: `panels.channels.alphaChannel${i + 1}`,
           label: `Alpha Channel ${i + 1}`,
           keys: `⌘${i + 6}`,
           run: () => {

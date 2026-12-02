@@ -2,14 +2,15 @@ import { pathOf } from '../../../model/paths.ts'
 import { bitDepth } from '../../../model/colorProfile.ts'
 import { store } from '../../../state/store.ts'
 
-export interface MenuItem {
+interface MenuItemBase {
   readonly label: string
   readonly keys?: string
-  readonly run?: () => void
   readonly disabled?: boolean
   readonly check?: boolean
   readonly items?: readonly MenuEntry[]
 }
+
+export type MenuItem = MenuItemBase & ({ readonly id: string; readonly run: () => void } | { readonly id?: undefined; readonly run?: undefined })
 
 export type MenuEntry = MenuItem | 'separator'
 

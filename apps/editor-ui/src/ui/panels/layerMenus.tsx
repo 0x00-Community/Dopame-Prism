@@ -3,6 +3,7 @@ import * as actions from '../../actions/index.ts'
 import { store, useDoc } from '../../state/store.ts'
 import { CONVERTIBLE } from '../../actions/index.ts'
 import { PopupMenu, type MenuEntry } from '../widgets/popupMenu.tsx'
+import type { MenuEntry as CommandEntry } from '../app/menus/types.ts'
 
 
 export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: number; close: () => void; rename: (id: string) => void }) {
@@ -98,19 +99,29 @@ export function VectorMaskMenu({ id, x, y, close }: { id: string; x: number; y: 
   return <PopupMenu items={items} x={x} y={y} close={close} />
 }
 
-export function styleManagementItems(): MenuEntry[] {
+export function styleManagementItems(): CommandEntry[] {
   const doc = store.doc
   const styled = !!doc?.selectedTop.some((id) => doc.layers.find((n) => n.id === id)?.style)
   return [
-    { label: 'Copy Layer Style', run: actions.copyLayerStyle, disabled: !doc?.activeLayer?.style },
-    { label: 'Paste Layer Style', run: actions.pasteLayerStyle, disabled: !doc || !actions.styleClipboardFull() },
-    { label: 'Clear Layer Style', run: actions.clearLayerStyle, disabled: !styled },
+    { id: 'layer.layerStyle.copyLayerStyle', label: 'Copy Layer Style', run: actions.copyLayerStyle, disabled: !doc?.activeLayer?.style },
+    { id: 'layer.layerStyle.pasteLayerStyle', label: 'Paste Layer Style', run: actions.pasteLayerStyle, disabled: !doc || !actions.styleClipboardFull() },
+    { id: 'layer.layerStyle.clearLayerStyle', label: 'Clear Layer Style', run: actions.clearLayerStyle, disabled: !styled },
     'separator',
-    { label: 'Global Light…', run: () => store.set({ dialog: 'globalLight' }), disabled: !doc },
-    { label: 'Create Layers', run: actions.createEffectLayers, disabled: !doc?.activeLayer?.style || !!doc.activeLayer.effects_hidden },
+    { id: 'layer.layerStyle.globalLight', label: 'Global Light…', run: () => store.set({ dialog: 'globalLight' }), disabled: !doc },
+    {
+      id: 'layer.layerStyle.createLayers',
+      label: 'Create Layers',
+      run: actions.createEffectLayers,
+      disabled: !doc?.activeLayer?.style || !!doc.activeLayer.effects_hidden,
+    },
     actions.anyEffectsShown()
-      ? { label: 'Hide All Effects', run: () => actions.setAllEffectsVisible(false) }
-      : { label: 'Show All Effects', run: () => actions.setAllEffectsVisible(true), disabled: !doc?.layers.some((n) => n.effects_hidden) },
-    { label: 'Scale Effects…', run: () => store.set({ dialog: 'scaleEffects' }), disabled: !styled },
+      ? { id: 'layer.layerStyle.toggleAllEffects', label: 'Hide All Effects', run: () => actions.setAllEffectsVisible(false) }
+      : {
+        id: 'layer.layerStyle.toggleAllEffects',
+        label: 'Show All Effects',
+        run: () => actions.setAllEffectsVisible(true),
+        disabled: !doc?.layers.some((n) => n.effects_hidden),
+      },
+    { id: 'layer.layerStyle.scaleEffects', label: 'Scale Effects…', run: () => store.set({ dialog: 'scaleEffects' }), disabled: !styled },
   ]
 }

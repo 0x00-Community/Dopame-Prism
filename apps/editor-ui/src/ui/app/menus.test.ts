@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { commands, menuShortcut } from './menus.ts'
+import { commands, menuCommand, menuShortcut } from './menus.ts'
 import { parseKeys } from './shortcuts.ts'
 import { store } from '../../state/store.ts'
 
@@ -36,5 +36,24 @@ describe('menu shortcuts', () => {
       second.map((c) => [c.path, c.keys, c.item.disabled]),
       first.map((c) => [c.path, c.keys, c.item.disabled]),
     )
+  })
+})
+
+describe('command ids', () => {
+  test('every menu command has an id, and no two commands share one', () => {
+    const ids = commands().map((c) => c.id)
+    assert.ok(ids.length > 400)
+    for (const c of commands()) assert.match(c.id, /^(file|edit|image|layer|type|select|filter|view|window|panels|help)(\.[A-Za-z0-9_]+)+$/, c.path)
+    assert.deepEqual(
+      ids.filter((id, i) => ids.indexOf(id) !== i),
+      [],
+    )
+  })
+
+  test('menuCommand finds each command by its id', () => {
+    for (const c of commands()) assert.equal(menuCommand(c.id), c.item)
+    assert.equal(menuCommand('Edit>Undo'), null)
+    assert.equal(menuCommand('edit.undo')?.label, 'Undo')
+    assert.equal(menuCommand('filter.blur.gaussianBlur')?.label, 'Gaussian Blur…')
   })
 })

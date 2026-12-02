@@ -9,7 +9,7 @@ export interface NavPointer {
   readonly altKey: boolean
 }
 
-export const VIEW_COMMANDS: readonly string[] = ['View>Zoom In', 'View>Zoom Out', 'View>Fit on Screen', 'View>100%']
+export const VIEW_COMMANDS: readonly string[] = ['view.zoomIn', 'view.zoomOut', 'view.fitOnScreen', 'view.100Percent']
 
 export function navGesture(e: NavPointer, space: boolean): NavGesture | null {
   if (e.button === 1) return 'pan'

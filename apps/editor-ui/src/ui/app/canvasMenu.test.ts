@@ -3,7 +3,9 @@ import { describe, test } from 'node:test'
 import type { DocumentSession } from '../../session/session.ts'
 import { store, type AppState, type CanvasMenuTarget } from '../../state/store.ts'
 import type { MenuEntry } from '../widgets/popupMenu.tsx'
+import { readFileSync } from 'node:fs'
 import { canvasMenuFor, docTabMenuFor, type CanvasMenuModel } from './canvasMenu.tsx'
+import { menuCommand } from './menus.ts'
 
 const target: CanvasMenuTarget = { x: 10, y: 10, cssX: 100, cssY: 100, inside: true, guide: null, layers: null }
 
@@ -82,5 +84,17 @@ describe('docTabMenuFor', () => {
   test('Close Others is disabled with one document', () => {
     assert.equal(item(docTabMenuFor('D1', [{ id: 'D1' }]), 'Close Others')?.disabled, true)
     assert.equal(item(docTabMenuFor('D1', [{ id: 'D1' }, { id: 'D2' }]), 'Close Others')?.disabled, false)
+  })
+})
+
+describe('canvas menu commands', () => {
+  test('every command the canvas menus take from the menu bar exists', () => {
+    const source = readFileSync(new URL('./canvasMenu.tsx', import.meta.url), 'utf8')
+    const ids = [...source.matchAll(/fromMenu\('([^']+)'/g)].map((m) => m[1]!)
+    assert.ok(ids.length > 30)
+    assert.deepEqual(
+      ids.filter((id) => !menuCommand(id)),
+      [],
+    )
   })
 })

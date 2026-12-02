@@ -20,6 +20,7 @@ export type { MenuEntry, MenuItem }
 export const PANEL_MENUS = 'Panel Menus'
 
 export interface Command {
+  readonly id: string
   readonly path: string
   readonly title: string
   readonly label: string
@@ -42,9 +43,20 @@ export function menus(): Array<[string, MenuEntry[]]> {
   return baseMenus().map(([title, items]) => [title, overrideKeys(items, title, overrides)])
 }
 
-export const commands = (): Command[] => cachedCommands(buildCommands)
+interface CommandTable {
+  readonly list: Command[]
+  readonly byId: ReadonlyMap<string, Command>
+}
 
-function buildCommands(): Command[] {
+const table = (): CommandTable => cachedCommands(buildTable)
+
+export const commands = (): Command[] => table().list
+
+function commandById(id: string): Command | undefined {
+  return table().byId.get(id)
+}
+
+function buildTable(): CommandTable {
   const out: Command[] = []
   const walk = (entries: readonly MenuEntry[], defaults: readonly MenuEntry[], title: string, prefix: string, trail: string) => {
     entries.forEach((e, i) => {
@@ -53,16 +65,16 @@ function buildCommands(): Command[] {
       const path = `${prefix}>${e.label}`
       const label = trail ? `${trail} > ${e.label}` : e.label
       if (e.items && d.items) walk(e.items, d.items, title, path, label)
-      else if (e.run) out.push({ path, title, label, keys: e.keys, defaultKeys: d.keys, item: e })
+      else if (e.run) out.push({ id: e.id, path, title, label, keys: e.keys, defaultKeys: d.keys, item: e })
     })
   }
   const base = baseMenus()
   menus().forEach(([title, items], i) => walk(items, base[i]![1], title, title, ''))
-  return out
+  return { list: out, byId: new Map(out.map((c) => [c.id, c])) }
 }
 
-export function menuCommand(path: string): MenuItem | null {
-  return commands().find((c) => c.path === path)?.item ?? null
+export function menuCommand(id: string): MenuItem | null {
+  return commandById(id)?.item ?? null
 }
 
 export function menuShortcut(e: KeyboardEvent): MenuItem | null {
@@ -76,7 +88,7 @@ export function menuShortcut(e: KeyboardEvent): MenuItem | null {
 
 export function viewShortcut(e: KeyboardEvent): MenuItem | null {
   for (const c of commands()) {
-    if (!c.keys || !VIEW_COMMANDS.includes(c.path)) continue
+    if (!c.keys || !VIEW_COMMANDS.includes(c.id)) continue
     const combo = parseKeys(c.keys)
     if (combo && comboMatches(combo, e)) return c.item
   }

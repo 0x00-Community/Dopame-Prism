@@ -4,6 +4,7 @@ import { floatingPanels, isFloating } from '../../state/panels.ts'
 type PanelKey = keyof AppState['panels']
 
 export interface PanelItem {
+  readonly id: string
   readonly label: string
   readonly panel: PanelKey
   readonly tab: string
@@ -13,33 +14,33 @@ export interface PanelItem {
 
 
 export const PANEL_ITEMS: readonly PanelItem[] = [
-  { label: 'Actions', panel: 'history', tab: 'history', index: 1, keys: '⌥F9' },
-  { label: 'Adjustments', panel: 'properties', tab: 'properties', index: 1 },
-  { label: 'Brush Settings', panel: 'brush', tab: 'brushSettings', index: 0, keys: 'F5' },
-  { label: 'Brushes', panel: 'brush', tab: 'brushSettings', index: 1 },
-  { label: 'Channels', panel: 'layers', tab: 'layers', index: 1 },
-  { label: 'Character', panel: 'type', tab: 'type', index: 0 },
-  { label: 'Character Styles', panel: 'textStyles', tab: 'textStyles', index: 0 },
-  { label: 'Clone Source', panel: 'cloneSource', tab: 'cloneSource', index: 0 },
-  { label: 'Color', panel: 'color', tab: 'color', index: 0, keys: 'F6' },
-  { label: 'Glyphs', panel: 'glyphs', tab: 'glyphs', index: 0 },
-  { label: 'Gradients', panel: 'gradients', tab: 'gradients', index: 0 },
-  { label: 'Histogram', panel: 'histogram', tab: 'histogram', index: 0 },
-  { label: 'History', panel: 'history', tab: 'history', index: 0 },
-  { label: 'Info', panel: 'info', tab: 'info', index: 0, keys: 'F8' },
-  { label: 'Layer Comps', panel: 'comps', tab: 'comps', index: 0 },
-  { label: 'Layers', panel: 'layers', tab: 'layers', index: 0, keys: 'F7' },
-  { label: 'Measurement Log', panel: 'measure', tab: 'measure', index: 0 },
-  { label: 'Navigator', panel: 'navigator', tab: 'navigator', index: 0 },
-  { label: 'Notes', panel: 'notes', tab: 'notes', index: 0 },
-  { label: 'Paragraph', panel: 'type', tab: 'type', index: 1 },
-  { label: 'Paragraph Styles', panel: 'textStyles', tab: 'textStyles', index: 1 },
-  { label: 'Paths', panel: 'layers', tab: 'layers', index: 2 },
-  { label: 'Patterns', panel: 'patterns', tab: 'patterns', index: 0 },
-  { label: 'Properties', panel: 'properties', tab: 'properties', index: 0 },
-  { label: 'Shapes', panel: 'shapes', tab: 'shapes', index: 0 },
-  { label: 'Swatches', panel: 'color', tab: 'color', index: 1 },
-  { label: 'Tool Presets', panel: 'toolPresets', tab: 'toolPresets', index: 0 },
+  { id: 'actions', label: 'Actions', panel: 'history', tab: 'history', index: 1, keys: '⌥F9' },
+  { id: 'adjustments', label: 'Adjustments', panel: 'properties', tab: 'properties', index: 1 },
+  { id: 'brushSettings', label: 'Brush Settings', panel: 'brush', tab: 'brushSettings', index: 0, keys: 'F5' },
+  { id: 'brushes', label: 'Brushes', panel: 'brush', tab: 'brushSettings', index: 1 },
+  { id: 'channels', label: 'Channels', panel: 'layers', tab: 'layers', index: 1 },
+  { id: 'character', label: 'Character', panel: 'type', tab: 'type', index: 0 },
+  { id: 'characterStyles', label: 'Character Styles', panel: 'textStyles', tab: 'textStyles', index: 0 },
+  { id: 'cloneSource', label: 'Clone Source', panel: 'cloneSource', tab: 'cloneSource', index: 0 },
+  { id: 'color', label: 'Color', panel: 'color', tab: 'color', index: 0, keys: 'F6' },
+  { id: 'glyphs', label: 'Glyphs', panel: 'glyphs', tab: 'glyphs', index: 0 },
+  { id: 'gradients', label: 'Gradients', panel: 'gradients', tab: 'gradients', index: 0 },
+  { id: 'histogram', label: 'Histogram', panel: 'histogram', tab: 'histogram', index: 0 },
+  { id: 'history', label: 'History', panel: 'history', tab: 'history', index: 0 },
+  { id: 'info', label: 'Info', panel: 'info', tab: 'info', index: 0, keys: 'F8' },
+  { id: 'layerComps', label: 'Layer Comps', panel: 'comps', tab: 'comps', index: 0 },
+  { id: 'layers', label: 'Layers', panel: 'layers', tab: 'layers', index: 0, keys: 'F7' },
+  { id: 'measurementLog', label: 'Measurement Log', panel: 'measure', tab: 'measure', index: 0 },
+  { id: 'navigator', label: 'Navigator', panel: 'navigator', tab: 'navigator', index: 0 },
+  { id: 'notes', label: 'Notes', panel: 'notes', tab: 'notes', index: 0 },
+  { id: 'paragraph', label: 'Paragraph', panel: 'type', tab: 'type', index: 1 },
+  { id: 'paragraphStyles', label: 'Paragraph Styles', panel: 'textStyles', tab: 'textStyles', index: 1 },
+  { id: 'paths', label: 'Paths', panel: 'layers', tab: 'layers', index: 2 },
+  { id: 'patterns', label: 'Patterns', panel: 'patterns', tab: 'patterns', index: 0 },
+  { id: 'properties', label: 'Properties', panel: 'properties', tab: 'properties', index: 0 },
+  { id: 'shapes', label: 'Shapes', panel: 'shapes', tab: 'shapes', index: 0 },
+  { id: 'swatches', label: 'Swatches', panel: 'color', tab: 'color', index: 1 },
+  { id: 'toolPresets', label: 'Tool Presets', panel: 'toolPresets', tab: 'toolPresets', index: 0 },
 ]
 
 export function panelItem(label: string): PanelItem {
