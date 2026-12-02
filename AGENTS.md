@@ -27,7 +27,7 @@ A file may import from its own directory tree and from any lower layer, never up
 | 3 | `render/`, `session/` | GPU display engine (`render/gpu`) and CPU fallback (`render/cpu`); one open document talking to the worker (`session/session.ts`, with its history, thumbnails, channel view, receipt and verify parts beside it), view-less temporary documents (`session/tempDoc.ts`), asset channel, protocol check |
 | 4 | `state/` | Application store, its fields and defaults by slice (`slices/`), its value types (`types.ts`), presets persisted in `localStorage` (`presets/`), dialog memory |
 | 5 | `actions/` | Every user command (menus, shortcuts, panels and macros call the same functions), in folders by function: `core/` (shared internals, guards, modal registry, active document, view), `document/`, `export/`, `layers/`, `select/`, `paint/`, `image/`, `filters/`, `transform/`, `automate/`; `actions/index.ts` is the public barrel |
-| 6 | `ui/` | React: `app/` (shell, menus with one file per top-level menu in `app/menus/`, tool table, shortcuts), `viewport/`, `overlays/`, `panels/`, `dialogs/` (in folders by menu), `options/` (options bar; one component per tool or tool group in `options/tools/`), `widgets/` (shared controls), `hooks/` |
+| 6 | `ui/` | React: `app/` (shell, menus with one file per top-level menu in `app/menus/`, tool table, shortcuts), `viewport/`, `overlays/`, `panels/`, `dialogs/` (in folders by menu), `options/` (options bar; one component per tool or tool group in `options/tools/`), `tools/` (one descriptor per tool: gesture, options component, settings keys; docs/page.md §26), `widgets/` (shared controls), `hooks/` |
 | 7 | `main.tsx` | Entry |
 
 ## Conventions

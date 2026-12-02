@@ -229,7 +229,7 @@ flowchart TB
 
 ### 0.4 界面（`ui/`）
 
-`ui/` 按界面的部位分成八个目录。`ui/app/app.tsx` 是唯一的组合根：它建显示引擎、注入显示工厂、读入偏好与预设，再画出菜单栏、工具栏、选项栏、面板、视口和当前对话框。下图画出从入口往下的组装关系，以及各部位对共用控件的引用。
+`ui/` 按界面的部位分成九个目录。`ui/app/app.tsx` 是唯一的组合根：它建显示引擎、注入显示工厂、读入偏好与预设，再画出菜单栏、工具栏、选项栏、面板、视口和当前对话框。下图画出从入口往下的组装关系，以及各部位对共用控件的引用。
 
 ```mermaid
 flowchart TB
@@ -250,6 +250,7 @@ flowchart TB
     viewport["viewport.tsx"]
     gestures["gestures/<br/>画布手势"]
   end
+  desc["tools/<br/>工具描述对象"]
   overlays["overlays/<br/>画布叠加层"]
   widgets["widgets/<br/>共用控件"]
   hooks["hooks/<br/>共用 hook"]
@@ -264,6 +265,9 @@ flowchart TB
   apptsx --> viewport
   viewport --> gestures
   viewport --> overlays
+  gestures --> desc
+  bar --> desc
+  desc --> tools
   options --> widgets
   panels --> widgets
   dialogs --> widgets
@@ -277,7 +281,8 @@ flowchart TB
 | `ui/app/` | 外壳、菜单栏、工具栏、工具表、快捷键、右键菜单、浮动面板、GPU 设备 | `app.tsx` |
 | `ui/app/menus/` | 每个顶层菜单一个文件，`types.ts` 放菜单项类型与共用状态 | `ui/app/menus.ts` |
 | `ui/options/` | 选项栏、溢出菜单、画笔与渐变选择器 | `optionsBar.tsx` |
-| `ui/options/tools/` | 每个工具或工具组一个选项组件，表 `TOOL_OPTIONS`（§25.1） | `index.tsx` |
+| `ui/options/tools/` | 每个工具或工具组一个选项组件（§25.1），由工具描述对象引用 | 无 |
+| `ui/tools/` | 每个工具一个描述对象：手势、选项组件、设置键（§26） | `index.ts` |
 | `ui/panels/` | Layers、Channels、History、Properties 等面板 | `index.tsx` |
 | `ui/dialogs/` | 按菜单分的九个子目录，外框 `frame.tsx`，对话框表 `registry.tsx` | `index.tsx` |
 | `ui/viewport/` | 画布、文档标签、渲染循环、开始屏幕 | `viewport.tsx` |
@@ -1131,3 +1136,94 @@ M406 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 18、21�
 | `actions/core/activeDocument.test.ts`（补充） | 注册 `endAllModals` 后切换文档会取消内容识别填充和模糊画廊草稿、清掉裁剪框 |
 
 `actions/core/modal.test.ts` 和 `actions/core/pixelDialogs.test.ts` 在 M397 已有，没有重复。
+
+## 26. 工具描述对象（M408）
+
+M408 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) §2.3 与第 7 节第 23 步，把一个工具的手势、选项组件和设置键收进一个描述对象。以前这些知识分在四处：`ui/viewport/gestures/index.ts` 里约 45 行 `if (active === '…')`，`ui/options/tools/` 的 `TOOL_OPTIONS` 表，`state/store.ts` 的 `TOOL_GROUPS` 加一条正则兜底，以及新建工具预设对话框里一份能包含颜色的工具名单。现在每个工具在 `ui/tools/` 里有一个 `ToolDescriptor`，表 `TOOL_DESCRIPTORS`（`ui/tools/index.ts`）带 `satisfies Record<ToolId, ToolDescriptor>`，漏登记一个工具时 `tsc` 报错。迁移逐组进行，每组一个提交，全部不改行为。
+
+### 26.1 描述对象的字段
+
+| 字段 | 含义 | 使用方 |
+|---|---|---|
+| `id` | 工具 id，与表里的键相同 | 单元测试 |
+| `gesture` | 在画布上按下时开始的手势，返回 `Gesture` 或 `null` | `ui/viewport/gestures/index.ts` 的 `begin` |
+| `Options` | 选项栏组件 | `ui/options/optionsBar.tsx` 的 `OptionsBody` |
+| `settings` | Reset Tool 复位、新建工具预设保存的状态键 | `ui/tools/index.ts` 的 `resetTool`、`saveToolPreset` |
+| `presetColor` | 新建工具预设时能否勾选 Include Color | `ui/dialogs/edit/toolPreset.tsx` |
+
+`ui/tools/descriptor.ts` 的 `tools(ids, gesture, Options, settings, presetColor)` 给一组共用同样内容的工具生成描述对象。同一个选项组件服务多个工具时，各描述对象引用的是同一个组件，所以在这些工具之间切换时选项栏的组件实例保留，和 M406 相同。
+
+### 26.2 手势分派
+
+```mermaid
+flowchart TB
+  down["指针按下"]
+  pre["begin 的前置规则"]
+  modal["MODAL_GESTURES"]
+  table["TOOL_DESCRIPTORS"]
+  group["ui/tools/ 的组文件"]
+  fn["ui/viewport/gestures/ 的手势函数"]
+  down --> pre
+  pre --> modal
+  pre --> table
+  table --> group
+  group --> fn
+```
+
+`begin` 在查表之前仍按原来的顺序处理不属于某个工具的规则：
+
+| 顺序 | 条件 | 手势 |
+|---|---|---|
+| 1 | 调整对话框的取样模式 | `adjustPick` |
+| 2 | 色彩范围或替换颜色对话框开着 | `sampleColorRange` |
+| 3 | 抓手工具、按住空格或中键 | `pan` |
+| 4 | Select and Mask 开着，且当前工具不是缩放 | `selectMaskStroke` |
+| 5 | 旋转视图工具 | `rotateViewGesture` |
+| 6 | 有登记了手势的模态编辑 | `MODAL_GESTURES` |
+| 7 | 其余情况 | `TOOL_DESCRIPTORS[active].gesture` |
+
+抓手和旋转视图也有描述对象，`gesture` 就是第 3、5 行的同一个函数，但它们排在 Select and Mask 和模态编辑之前，所以由前置规则先接住。把这两行也改成查表需要给描述对象加优先级字段，这一轮没有做。
+
+移动工具和画笔类工具以前共用 if 链之后的一段尾巴：取消选中的参考线，读当前图层，跑 `paintGuard`，再开始移动或笔画。这段尾巴现在在 `ui/tools/move.ts` 的 `move` 和 `ui/tools/paint.ts` 的 `strokeWith(tool, toning)` 里，顺序不变。
+
+| 文件 | 工具 |
+|---|---|
+| `ui/tools/move.ts` | 移动、画板 |
+| `ui/tools/select.ts` | 选框、单行与单列选框、套索、多边形与磁性套索、对象选择、快速选择、魔棒 |
+| `ui/tools/paint.ts` | 画笔、铅笔、颜色替换、混合器画笔、仿制与图案图章、历史记录画笔、橡皮擦、背景橡皮擦、减淡、加深、海绵、模糊、锐化、涂抹 |
+| `ui/tools/retouch.ts` | 污点修复、修复画笔、移除、修补、内容感知移动、红眼 |
+| `ui/tools/fill.ts` | 油漆桶、渐变、魔术橡皮擦 |
+| `ui/tools/crop.ts` | 裁剪、透视裁剪 |
+| `ui/tools/type.ts` | 四个文字工具 |
+| `ui/tools/shape.ts` | 钢笔类与路径选择类工具、六个形状工具、自定形状 |
+| `ui/tools/view.ts` | 抓手、旋转视图、缩放 |
+| `ui/tools/annotate.ts` | 吸管、颜色取样器、标尺、注释、计数 |
+
+### 26.3 设置键与工具预设
+
+设置键放在界面层，因为只有界面调用 Reset Tool 和新建工具预设。`state/store.ts` 的 `resetToolSettings(keys)` 和 `actions/paint/toolPresets.ts` 的 `createToolPreset(name, includeColor, keys)` 改为接收键；不带参数的 `resetToolSettings()` 是 Reset All Tools。应用预设（`applyToolPreset`）不查描述对象，它写回预设里存下的键，所以 `localStorage` 里已有的预设照旧可用。
+
+每个工具的键与删掉的 `toolSettingKeys` 给出的结果逐个相同，包括兜底规则的结果：
+
+| 工具 | 键 | 来源 |
+|---|---|---|
+| 画板、透视裁剪、钢笔与路径类、文字、注释、计数、标尺、抓手、旋转视图等 | `brush` | 不在 `TOOL_GROUPS` 里的工具都落到 `['brush']` |
+| 椭圆形状、多边形形状 | `select` | 正则 `/marquee\|lasso\|polygon\|ellipse/i` 也匹配了这两个形状工具 |
+
+这两条看起来不合理，但改掉会改变 Reset Tool 复位的内容和新存的预设，属于行为改动，要单独提交。
+
+### 26.4 还没进描述对象的工具知识
+
+| 知识 | 位置 |
+|---|---|
+| 图标、名称、快捷键、工具栏分组 | `ui/app/toolDefs.ts` |
+| 光标 | `ui/viewport/input.ts` 的 `CURSORS` |
+| 右键菜单的工具分组 | `ui/app/canvasMenu.tsx` |
+| 笔的橡皮擦端换成橡皮擦的工具范围 | `ui/viewport/gestures/index.ts` 的 `isBrushTool` 判断 |
+
+### 26.5 单元测试
+
+| 测试文件 | 测什么 |
+|---|---|
+| `ui/tools/index.test.ts` | 65 个工具每个都有描述对象且登记在自己的 id 下；设置键、选项组件和 Include Color 规则与迁移前的 `toolSettingKeys`、`TOOL_OPTIONS`、对话框名单逐个相同 |
+| `ui/tools/gestures.test.ts` | 用假会话和假 `ViewportPort` 跑描述对象的手势：仿制图章 Option 点按设置取样点、没有取样点时仿制图章与修复画笔拒绝、调色类工具与混合器画笔在蒙版上拒绝、缩放工具点按放大、Option 点按与 Zoom Out 设置缩小 |
