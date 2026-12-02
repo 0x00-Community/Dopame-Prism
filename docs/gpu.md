@@ -298,7 +298,7 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 
 ## 8. 与 Worker 的一致性（golden）
 
-每个 WGSL 算子都有 C++ 参考实现，页面在提交后对照（`platform/golden.ts` `GoldenDiff`）：逐字节比较 Worker 的结果与 GPU 的结果，记最大差（`maxDiff`）和差大于 1 的字节数（`over1`），日志 `[golden]`。**合格标准是最大差 ≤ 1**（8 位量化和浮点运算顺序带来的一个色阶）。对照的入口：
+每个 WGSL 算子都有 C++ 参考实现，页面在提交后对照（`platform/golden.ts` `GoldenDiff`，差值统计用 `model/pixelDiff.ts` 的 `pixelDiff`，引擎的 `diffStats`、`e2e/parity-cases.ts` 和 `tools/proof-check.ts` 也用它）：逐字节比较 Worker 的结果与 GPU 的结果，记最大差（`maxDiff`）和差大于 1 的字节数（`over1`），日志 `[golden]`。**合格标准是最大差 ≤ 1**（8 位量化和浮点运算顺序带来的一个色阶）。对照的入口：
 
 - 笔画 / 本地 bake：`DocumentSession.#verify`、`#verifyMask`（HUD 打开时，`commitLocal` 带 `verify`，只对没有更新的本地提交排队时做）；
 - 滤镜预览：`DocumentSession.verifyPreview`；
