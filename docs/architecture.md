@@ -242,13 +242,14 @@ flowchart TB
     doc --> shared
   end
   subgraph C["render/cpu/"]
-    cpu["CpuDisplay<br/>2D 画布显示"] --> plane["plane.ts、damage.ts<br/>块画布、损坏区"]
+    cpu["CpuDisplay<br/>瓦片队列、每帧顺序"] --> cparts["ChunkPlane、StrokePreview、CpuMarks、drawUnder<br/>块画布、笔迹、标记、棋盘格"]
+    cparts --> plane["plane.ts、damage.ts、upscale.ts<br/>纯函数"]
   end
 ```
 
 `DocGpu` 是一个文档在 GPU 上的全部资源。它自己只保留各部件共用的东西（两个页图集、合成纹理、选区纹理、调整 LUT）和每帧的顺序，笔迹、前缀缓存、颜色、自检、计时、取页和滤镜预览各在一个部件里。部件不读 `DocGpu` 的私有字段，而是在构造时拿到一个宿主接口，通过它读图集、调用合成 pass。`GpuEngine` 是全局唯一的，所有文档共用它的设备、管线和显存预算。部件之间的引用、每帧的顺序和每个文件的职责见 [gpu.md](gpu.md) §1–1.3。
 
-`CpuDisplay` 不做实时预览，它显示 Worker 用 `composite.read` 按显示级别合成好的 256² 块，每帧只重画变了的区域。它的做法和运行时 2D 画布的约束见 [page.md](page.md) §8。
+`CpuDisplay` 不做实时预览，它显示 Worker 用 `composite.read` 按显示级别合成好的 256² 块，每帧只重画变了的区域。它自己保留瓦片队列和每帧的顺序，块画布、笔迹覆盖层、标记画布和棋盘格各在一个部件里（M415），部件不读 `CpuDisplay` 的私有字段，构造时拿到要用的瓦片表、帧号或回调。它的做法和运行时 2D 画布的约束见 [page.md](page.md) §8。
 
 ## 3. App Backend
 
@@ -544,9 +545,9 @@ Worker 退出时，Backend 让所有在途请求以 “worker exited” 失败�
 
 功能上与 Photoshop 的差距按命令记在 [commands.md](commands.md) 每一行的第三列里，这里只列结构上的问题。
 
-页面还有八个文件超过 600 行，它们记在 `tools/check-rules.ts` 的 `LONG_FILES` 里，上限只许降低。最大的是 CPU 显示的 `render/cpu/display.ts`（1 008 行）、调整控件 `ui/widgets/adjustControls.tsx`（994 行）和通用控件 `ui/widgets/widgets.tsx`（933 行）。GPU 显示的 `render/gpu/engine.ts`（580 行）和会话的 `session/session.ts`（579 行）在 M414 拆分后已不在表里。
+页面和 e2e 脚本里已经没有超过 600 行的 TypeScript 文件：M415 拆完了最后九个，`tools/check-rules.ts` 的 `LONG_FILES` 是空表，新文件超过 600 行时门禁直接失败。拆出的文件见 [page.md](page.md) §24。
 
-op 表在页面和 Worker 各有一份。`check-ops` 只对照 op 名，参数的形状要靠 `model/ops.ts` 里的类型和 [protocol.md](protocol.md) §4 人工保持一致。
+op 表在页面和 Worker 各有一份。`check-ops` 只对照 op 名，参数的形状要靠 `model/opArgs.ts` 里的类型和 [protocol.md](protocol.md) §4 人工保持一致。
 
 Worker 里仍有一些审计记下的耦合没有处理，例如 `SmartFilter` 的参数和 PSD 描述符仍以 JSON 出现在文档层以下。审计的结论和剩下的步骤见 `docs/audit/2026-12-02_native-audit.md`，页面一侧见 `docs/audit/2026-12-02_ts-audit.md`。
 

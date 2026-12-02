@@ -649,7 +649,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 |---|---|---|
 | `GpuEngine`（设备、各程序的管线） | 启动流程（`ui/app/app.tsx` `boot`，唯一的组合根）：创建引擎，用 `setDisplayFactory`（`session/displayFactory.ts`）注入 `DisplayFactory`，把调试参数（`platform/flags.ts` 的 `GpuDebugFlags`：`?probe`、`?prefix=0`、`?prefixverify`、`?pagedelay`，§22）在创建时交给引擎，并在拿到 Worker 握手里的内存大小后设页预算总额（`ui/app/gpuDevice.ts` `applyGpuBudget`：偏好 `gpuMemory` 或 `?budget`，gpu.md §2.1）；store 只存适配器名字符串 `gpuAdapter`。`session/`、`state/`、`actions/` 只依赖 `model/display.ts` 的 `DisplayBackend` 接口，不 import `render/`（`tools/check-layers.ts` 检查） | 页面生命周期 |
 | 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`render/gpu/engine.ts`）和它持有的部件（gpu.md §1.1）；LUT 由 `AdjustLut`、meta 缓冲由 `CompositeProgram`、视图 uniform 由 `DisplayPass` 管；笔迹的缓冲由 `StrokePipeline`（`render/gpu/stroke.ts`）管，笔迹页、页表和 `accum` 由 `StrokePipeline` 持有的 `StrokeBuffer`（`render/gpu/strokeBuffer.ts`）管 | `destroy()` 幂等，全部释放（各部件的 `destroy()`，笔迹部分最后经 `StrokeBuffer.dispose()`；同时经 `Residency.dispose()` 调 `PageStreamer.dispose()`，之后不再发起页面加载，已排队的仍会兑现）。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`render/gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
-| CPU 显示的瓦片缓存与重试定时器 | `CpuDisplay`（`render/cpu/display.ts`） | `destroy()`；重试定时器同一时间只有一个，销毁时取消 |
+| CPU 显示的瓦片缓存、块画布与重试定时器 | `CpuDisplay`（`render/cpu/display.ts`）；块画布由它持有的 `ChunkPlane`（`render/cpu/chunkPlane.ts`）管，重试定时器由 `StrokePreview`（`render/cpu/strokes.ts`）管 | `destroy()`，依次调 `StrokePreview.destroy()` 和 `ChunkPlane.destroy()`；重试定时器同一时间只有一个，销毁时取消 |
 | 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 和 `replaceDisplay` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
 | Worker 里的文档、会话的定时器 | `DocumentSession` | `close()`（见 §1.6）；工厂方法首次加载失败时也会 `close()` |
 | 新会话在交给 store 之前的第一批编辑（拉直裁剪的副本、编辑内容的子文档） | `actions/core/view.ts` `adoptWhenReady` | 编辑抛错时 `close()` 会话再抛出，成功后才 `adopt`；`DocumentSession.duplicate` 先等源文档 `idle()` |
@@ -683,15 +683,15 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
   - **局部重画**：损坏记在文档坐标里（`#damage`）：瓦片到达（该瓦片的矩形，任何级别）、实时笔迹新增的点（新点的外接框加半径）、改色（整笔）、笔迹覆盖层被撤掉（刷新到了或超时，整笔的外接框）、`endStroke` 时还没画的点。每帧换算成设备像素框（`damage.ts` 的 `boxOf`，经视图旋转取四角外接框，四周加 2 px），`mergeBoxes` 合并相交或合并后不更大的框，多于 8 个就合成一个。每个框：裁剪到框，画背景、棋盘格（只画框与文档的交）、与框相交的瓦片、与框相交的笔迹点。
   - **不画**：没有损坏、视图没变。以前有选区时渲染循环每 100 ms 唤醒一次（给 GPU 的蚂蚁线动画），CPU 显示每次都整张重画，现在这种帧什么都不画。
   - 每帧仍然遍历可见瓦片：标记使用（LRU 淘汰只看可见范围，与画没画无关）、请求缺的和过期的瓦片。
-  - **光标、蚂蚁线、直线参考线**画在 `viewport.tsx` 里叠在主画布上的第二张画布 `viewport-marks`（`pointer-events: none`，GPU 显示时宽高为 0，不用）。`#marksOf` 把视图键、选区版本与偏移 / 变换、光标位置与半径、参考线拼成一个键，键变了才重画这张画布。画布只有标记的外接框那么大（`#marksBox`：蚂蚁线图经选区变换和视图旋转后的四角、光标圆、参考线两端，加 2·dpr + 2 px，裁到主画布），用行内样式 `left` / `top` / `width` / `height` 放到位置上，绘制时平移 −框原点：运行时把每张 canvas 当作一个自己的图层合成（blitz `draw_canvas_picture`），整个视口大的透明画布每帧也要合成一层；只有光标时这张画布约 (2r + 8·dpr)²。什么标记都没有时宽高为 0。`DisplayBackend.attach(canvas, overlay?)` 多了这个参数；没给第二张画布时退回画在主画布上，标记一变就整张重画。
+  - **光标、蚂蚁线、直线参考线**画在 `viewport.tsx` 里叠在主画布上的第二张画布 `viewport-marks`（`pointer-events: none`，GPU 显示时宽高为 0，不用）。`CpuMarks.key`（`render/cpu/marks.ts`）把视图键、选区版本与偏移 / 变换、光标位置与半径、参考线拼成一个键，键变了才重画这张画布。画布只有标记的外接框那么大（`CpuMarks` 的 `#box`：蚂蚁线图经选区变换和视图旋转后的四角、光标圆、参考线两端，加 2·dpr + 2 px，裁到主画布），用行内样式 `left` / `top` / `width` / `height` 放到位置上，绘制时平移 −框原点：运行时把每张 canvas 当作一个自己的图层合成（blitz `draw_canvas_picture`），整个视口大的透明画布每帧也要合成一层；只有光标时这张画布约 (2r + 8·dpr)²。什么标记都没有时宽高为 0。`DisplayBackend.attach(canvas, overlay?)` 多了这个参数；没给第二张画布时退回画在主画布上，标记一变就整张重画。
   - **锐利取样的预放大画布**（gpu.md §7.1）以前在小画布上 `drawImage` 最近邻放大，是矢量画布，画到主画布时运行时当作图片来源并为它开裁剪层；里程碑 371 改成 `upscale.ts` 按 k 倍复制像素后 `putImageData`，是位图来源（O25，工作区 `docs/os/o25-cpu-canvas-path.md` §9）。
   - **瓦片平面**（里程碑 373，gpu.md §7.1）：瓦片像素留在 JS 的 `ImageData` 里，不再每块一张画布；可见瓦片用 `putImageData` 拼进几张 1024 像素、固定在网格上的块画布（只写变了的格，平移时只写新露出的块），主画布每帧把这几块按视图变换各 `drawImage` 一次。块画布只被 `putImageData` 写过，是纯位图（O26 的运行时上原地写）；每帧都被画到主画布（借出），所以瓦片到达后的第一次写入在 GPU 运行时上要先复制那一块（1024² 约 4 MB）。旋转视图不再有 256 像素一格的细缝；局部重画也画整块（被裁剪框限住）。
   - **CPU 光栅运行时上每帧的绘制量**（里程碑 380，工作区 `docs/os/o29-cpu-raster-pan.md` §8）：vello_cpu 把 `clip()` 和带源矩形的 `drawImage` 变成裁剪层，层里不做遮挡剔除，以前每帧的背景、棋盘格、照片三层都光栅、都合成。现在：
-    - 块画布从网格格点开始，只向右、向下带 4 像素的 `APRON`（`plane.ts` 的 `chunkAt`：`cw` = 格宽 + 4）；在文档右 / 下边，这 4 像素是边上那列 / 行像素的重复（`upscale.ts` 的 `extend`，`#edged`），所以每块都是一次不带源矩形的整张 `drawImage(canvas, x, y, w, h)`。
+    - 块画布从网格格点开始，只向右、向下带 4 像素的 `APRON`（`plane.ts` 的 `chunkAt`：`cw` = 格宽 + 4）；在文档右 / 下边，这 4 像素是边上那列 / 行像素的重复（`upscale.ts` 的 `extend`，`ChunkPlane` 的 `#edged`），所以每块都是一次不带源矩形的整张 `drawImage(canvas, x, y, w, h)`。
     - 不旋转、不翻转且平移是整设备像素时（`alignPan` 保证）不开文档区域的 `clip()`：文档占的设备像素按 GPU 着色器的判定取（像素中心落在文档里，`damage.ts` 的 `centres`），先画棋盘格（只画不全不透明的瓦片的设备框，合并后最多 8 个；瓦片到达时扫一遍 alpha 记 `opaque`，降级显示的父级瓦片用父级的标志，还没有内容的格也画棋盘格），再画块和笔迹，最后把背景画成文档四周最多 4 条整像素矩形（`boxMinus`），顺带切掉文档边外的重复像素。不透明照片满屏时一帧是 `clearRect` + 块数次 `drawImage` + 0–4 次背景 `fillRect`，没有层。
-    - 块里有不全不透明的瓦片时，这一块单独裁剪到整像素的接缝框（`#seams`：两边都取 `ceil`，前一块的 4 像素重叠盖住接缝像素，后一块从接缝像素开始），不然重叠区里的半透明像素会叠两次（里程碑 373 记下的缝，实际宽 4 个纹素，透明文档上是一条明显的线）。整像素矩形裁剪在 O29 的运行时（C）上不开层；只有透明内容的块付这个代价。
+    - 块里有不全不透明的瓦片时，这一块单独裁剪到整像素的接缝框（`ChunkPlane` 的 `#seams`：两边都取 `ceil`，前一块的 4 像素重叠盖住接缝像素，后一块从接缝像素开始），不然重叠区里的半透明像素会叠两次（里程碑 373 记下的缝，实际宽 4 个纹素，透明文档上是一条明显的线）。整像素矩形裁剪在 O29 的运行时（C）上不开层；只有透明内容的块付这个代价。
     - 局部重画（整像素框裁剪，O29 C 不开层）只画与框相交的块。旋转或翻转的视图仍按以前的做法（背景整块、文档区域裁剪），块也画整张，棋盘格在裁剪内按设备坐标画（见下）。
-    - **棋盘格不再用图案填充**：两个运行时上 `createPattern` 都不可用——O29 的 CPU 宿主替身上用矢量命令画过的画布做图案源时填出不透明黑色（`putImageData` 写的源正常），GPU 运行时（acdev-o22）上 `?cpu` 时连 `putImageData` 写的源也是黑色（里程碑 380 实测）；所以 main 的 CPU 显示透明处没有棋盘格（替身上露出背景，acdev-o22 上未测 main）。现在是一张与主画布一样大的棋盘格位图（`putImageData` 一次，画布尺寸、格子大小或颜色变了才重写，所有文档共用一张，模块里的 `checkerTile`），每个棋盘格框 `drawImage` 同一个框（源矩形 = 目标矩形，整像素，1:1），格子的原点与 GPU 着色器相同（设备像素 0,0）。这是带源矩形的 `drawImage`：在没有 O29 A 的运行时上每个框开一个裁剪层，只有画面里有不全不透明的瓦片时才有。旋转视图里在文档裁剪内按设备坐标画，格子不随视图转（与 GPU 相同；以前随视图转）。
+    - **棋盘格不再用图案填充**：两个运行时上 `createPattern` 都不可用——O29 的 CPU 宿主替身上用矢量命令画过的画布做图案源时填出不透明黑色（`putImageData` 写的源正常），GPU 运行时（acdev-o22）上 `?cpu` 时连 `putImageData` 写的源也是黑色（里程碑 380 实测）；所以 main 的 CPU 显示透明处没有棋盘格（替身上露出背景，acdev-o22 上未测 main）。现在是一张与主画布一样大的棋盘格位图（`putImageData` 一次，画布尺寸、格子大小或颜色变了才重写，所有文档共用一张，`render/cpu/checker.ts` 模块里的 `checkerTile`），每个棋盘格框 `drawImage` 同一个框（源矩形 = 目标矩形，整像素，1:1），格子的原点与 GPU 着色器相同（设备像素 0,0）。这是带源矩形的 `drawImage`：在没有 O29 A 的运行时上每个框开一个裁剪层，只有画面里有不全不透明的瓦片时才有。旋转视图里在文档裁剪内按设备坐标画，格子不随视图转（与 GPU 相同；以前随视图转）。
   - `?perf`：`cpu:frame` 是每帧 `frame()` 的时间，`cpu:painted` 是画了的帧里重画面积占画布的比例。
 - **画布叠加层只在输入变化时重画**（里程碑 373）：`ui/overlays/*` 的 `transform-overlay` 画布在 `useEffect`（不带依赖）里清空重画，`Viewport` 每次重新渲染都会跑一遍；指针移动时 `Viewport` 为状态栏坐标 `setDocPoint`，于是悬停的每一帧参考线、路径两张视口大小的画布各被清空一次、参考线画布再 `stroke` 一次（空路径），运行时每帧要重新合成这两层。现在这些叠加层由 `ui/viewport/canvasOverlays.tsx` 的 `CanvasOverlays`（`memo`，没有属性）挂载，只有它们自己订阅的东西变了才重新渲染：`useDoc()`（文档版本；视图的缩放、平移、旋转和视口尺寸变化都经 `doc.changed()`）和各自的 `useApp` 选择器。叠加层不读未订阅的 `store.state`（`ui/overlays/` 里只有事件处理函数读它），所以不靠父组件顺带重画。
 - **移除工具的洞图复用一张画布**（里程碑 373，O26 编辑器建议 1）：`ui/overlays/removeStrokes.tsx` 以前每次预览 `document.createElement('canvas')` 新建一张、按行带 `putImageData`。现在每个叠加层实例一张（`surface` ref），像素先在 JS 里按行带算完（仍每带让出一次），算完时与这张画布上次的像素逐带比较，只 `putImageData` 变了的行带；尺寸变了才改宽高（清空，全部非空的带重写）。写入都在算完的同一个任务里，叠加层不会画到写了一半的图。这张画布只被 `putImageData` 写，不叠矢量；每次预览后被 `drawImage` 到叠加层一次（借出），下一次写入时 O26 的运行时复制一次（洞图很小）。
@@ -901,7 +901,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - **选项栏**（`ui/options/artboardOptions.tsx`）：Size 预设、W / H（改尺寸不移动内容）、宽高互换、Background（White / Black / Transparent / Other + 取色）、Add New Artboard（当前画板的尺寸，放在最右边）。
 - **菜单与对话框**（`ui/dialogs/layer/artboards.tsx`）：Layer ▸ New ▸ Artboard…（名字、预设、宽高、背景）、Artboard from Group（当前图层是顶层普通组时）、Artboard from Layers（所选顶层图层）；File ▸ Export ▸ Artboards to Files…（文件名前缀，每个画板一个 PNG-24，`document.export` 带 `layer` = 画板 id，Worker 裁到画板矩形；只有画板自己的内容和背景，散图层不在内）。图层面板里画板是组，图标换成画板（lucide `frame`）；属性面板标题是 Artboard，W / H / X / Y 是画板矩形。
 - **画布随画板长**（native.md §6.88）：画布向左 / 上长时 Worker 平移整个文档。会话的 `#reshape` 平常让画布中心不动；画板命令提交前把预计的平移量放进 `DocumentSession.reshapeShift`，`#reshape` 用它把 pan 反向移，屏幕上的内容不跳。`#reshape` 现在也和普通回执一样把新建的图层（`affected.created` 的最后一个）设为当前图层，所以让画布变大的新画板会被选中。
-- **粘贴板**：`ViewState.artboards` 不空时，GPU 显示只在画板矩形里画棋盘格（gpu.md §7.4）；CPU 显示（`render/cpu/display.ts` `#under`）先用粘贴板底色填，再在每个画板矩形（不旋转时取整到像素中心 `centres`，不开裁剪层；旋转 / 翻转时用矩形裁剪）里画棋盘格，帧缓存的键带上画板矩形。CPU 显示显示 Worker 的合成，所以裁剪和背景自动一致；拖动画板时 CPU 显示没有内容预览（`setOffset` 在 CPU 后端是空操作，与移动工具相同），松开后更新。
+- **粘贴板**：`ViewState.artboards` 不空时，GPU 显示只在画板矩形里画棋盘格（gpu.md §7.4）；CPU 显示（`render/cpu/checker.ts` `drawUnder`）先用粘贴板底色填，再在每个画板矩形（不旋转时取整到像素中心 `centres`，不开裁剪层；旋转 / 翻转时用矩形裁剪）里画棋盘格，帧缓存的键带上画板矩形。CPU 显示显示 Worker 的合成，所以裁剪和背景自动一致；拖动画板时 CPU 显示没有内容预览（`setOffset` 在 CPU 后端是空操作，与移动工具相同），松开后更新。
 - **没做的**：画板的参考线、Photoshop 的“自动嵌套到画板”（拖图层到画板上方时自动进画板）、画板内容的“剪切内容”开关（总是裁剪）、导出时的“包含重叠区域”、按画板的 Export As、画板背景在 PSD 之外的格式里单独存。改大小时 GPU 显示只画草稿框，松开后才重合成。
 
 ## 20. 图层次序、文字图层与组变换的 Photoshop 规则（M388）
@@ -1089,6 +1089,32 @@ M401 做完了审计第 7 节的第 14、16 步。菜单表按顶层菜单拆成
 以前写在面板文件里的四个对话框也移进了 `ui/dialogs/`。New Action 在 `ui/dialogs/automate/newAction.tsx`，New Brush 和 Define Brush 在 `ui/dialogs/edit/brushPresets.tsx`，New Tool Preset 在 `ui/dialogs/edit/toolPreset.tsx`。因此 `ui/dialogs/registry.tsx` 不再引入 `ui/panels/` 和 `ui/app/`。
 
 GPU 显示引擎在 M404 拆开了：`render/gpu/engine.ts` 的 `DocGpu` 仍是唯一的入口，笔迹、前缀缓存、颜色与校样、自检、计时各搬进 `render/gpu/` 里的一个文件。M412 又把驻留、合成 pass、调整 LUT 和显示 pass 各搬进一个文件，`engine.ts` 从 1 053 行降到 664 行；M414 拆出选区纹理并让各部件共用一个宿主对象，降到 580 行。各文件放什么、怎样和 `DocGpu` 交互，见 [gpu.md](gpu.md) §1.1。
+
+M415 把剩下的九个长文件拆到 600 行以内，`tools/check-rules.ts` 的 `LONG_FILES` 从此为空。各文件按职责拆成同目录的模块，私有状态跟着用它的方法走，原文件的导出不变：`widgets.tsx` 和 `model/ops.ts` 转出搬走的名字，所以引用它们的文件没有改。新文件如下：
+
+| 原文件 | 新文件 | 放什么 |
+|---|---|---|
+| `render/cpu/display.ts` | `render/cpu/chunkPlane.ts` | `ChunkPlane`：块画布、锐利取样缓存、父级瓦片的放大 |
+| `render/cpu/display.ts` | `render/cpu/strokes.ts` | `StrokePreview`：实时笔迹、等刷新的笔迹与重试定时器 |
+| `render/cpu/display.ts` | `render/cpu/marks.ts` | `CpuMarks`：选区蚂蚁线、光标、参考线与标记画布 |
+| `render/cpu/display.ts` | `render/cpu/checker.ts` | `drawUnder`：棋盘格位图与画板底色 |
+| `render/gpu/atlas.ts` | `render/gpu/pagePool.ts` | `PagePool`：一个级别的页池 |
+| `render/gpu/atlas.ts` | `render/gpu/atlasGeometry.ts` | 纸与级别的常量、瓦片几何 |
+| `render/gpu/shaders/filter.ts` | `render/gpu/shaders/filterDistort.ts` | 滤镜里扭曲与镜头光晕的 WGSL 函数 |
+| `model/ops.ts` | `model/opArgs.ts` | `OpArgs`：每个 op 的参数类型 |
+| `ui/widgets/adjustControls.tsx` | `ui/widgets/adjustShared.tsx` | 共用的属性类型、直方图、取样按钮、参数滑块 |
+| `ui/widgets/adjustControls.tsx` | `ui/widgets/adjustCurves.tsx` | 曲线 |
+| `ui/widgets/adjustControls.tsx` | `ui/widgets/adjustLevels.tsx` | 色阶与三角滑块 |
+| `ui/widgets/adjustControls.tsx` | `ui/widgets/adjustHue.tsx` | 色相 / 饱和度与色相条 |
+| `ui/widgets/adjustControls.tsx` | `ui/widgets/adjustColor.tsx` | 黑白、色彩平衡、照片滤镜、通道混合器、可选颜色、渐变映射 |
+| `ui/widgets/widgets.tsx` | `ui/widgets/icons.tsx` | 图标字形表与 `Icon` |
+| `ui/widgets/widgets.tsx` | `ui/widgets/dropdown.tsx` | `Dropdown` |
+| `ui/widgets/widgets.tsx` | `ui/widgets/panel.tsx` | `Panel`、`Section` 与记住的折叠和高度 |
+| `ui/widgets/widgets.tsx` | `ui/widgets/fieldLabel.ts` | `Field` 提供、`Dropdown` 读取的标签上下文 |
+| `ui/dialogs/layer/layerStyle.tsx` | `ui/dialogs/layer/styleFields.tsx` | 各效果页共用的小字段 |
+| `ui/dialogs/layer/layerStyle.tsx` | `ui/dialogs/layer/blendIfSection.tsx` | Blend If 色带 |
+| `ui/panels/layers.tsx` | `ui/panels/layerLocks.tsx` | 锁按钮与行尾的锁标 |
+| `ui/panels/layers.tsx` | `ui/panels/layerSubRows.tsx` | 图层下方的效果行与智能滤镜行 |
 
 ## 25. 选项栏的工具组件、视口端口与命令的单元测试（M406）
 

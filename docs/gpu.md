@@ -193,7 +193,9 @@ sequenceDiagram
 |---|---|---|---|
 | `device.ts` | `GpuEngine` | 适配器、设备、全部管线和页预算，全局一份 | §9 |
 | `budget.ts` | `GpuMemory`、`budgetBytes`、`shareBudget`、`waterFill` | 所有文档共用的页预算与挤压 | §2.1 |
-| `atlas.ts` | `PageAtlas`、`PagePool` | 分级分页的纹理图集与页表 | §2 |
+| `atlas.ts` | `PageAtlas`、`shrinkAtlases`、`atlasBytes`、`pinnedBytes` | 分级分页的纹理图集与页表，按预算淘汰 | §2 |
+| `pagePool.ts` | `PagePool` | 一个级别的页池：按纸增长、整理、共享的均匀页、填充缓冲 | §2 |
+| `atlasGeometry.ts` | `SHEET`、`LEVELS`、`MISSING`、`levelGeometry`、`tilesOf`、`cellOf`、`levelRect` | 纸与级别的常量、瓦片几何，都是纯函数 | §2 |
 | `pageQueue.ts` | `pickNext`、`UploadMeter` | 加载顺序与每 16 ms 的上传上限，都是纯函数 | §2.2 |
 | `prefix.ts` | `prefixCut`、`ownerOf`、`firstChange`、`metaChanged` | 视口前缀缓存的检查点与失效判断，都是纯函数 | §7.2 |
 | `region.ts` | `nextRegion` | 合成区域的选择，是纯函数 | §7.3 |
@@ -214,12 +216,12 @@ WGSL 程序每个模块一个，都在 `shaders/` 下。共用的页表查找、
 | `COMPOSITE`、`COMPOSITE_PREFIX` | `composite.ts` | 计算 | `CompositeProgram.pass` |
 | `ADJUST` | `adjust.ts` | 计算 | `AdjustLut.bake` |
 | `DOWNSAMPLE` | `downsample.ts` | 计算 | `Residency.downsample` |
-| `filterShader` | `filter.ts` | 计算 | `FilterPass` |
+| `filterShader` | `filter.ts`，扭曲与镜头光晕的函数在 `filterDistort.ts` | 计算 | `FilterPass` |
 | `DISPLAY` | `display.ts` | 渲染 | `DisplayPass.encode` |
 
 ## 2. 页图集与页表
 
-常量在 `atlas.ts`：一张纸 `SHEET` = 2048²，每张纸 `PAGES_PER_SHEET` = 64 页，级别 `LEVELS` = `MAX_LEVEL + 1` = 5（0–4 级，第 L 级是 1/2^L）；瓦片 `TILE` = 256 和 `MAX_LEVEL` = 4 定义在 `model/display.ts`，GPU、CPU 显示和 Worker 读回共用（M392）。
+常量在 `atlasGeometry.ts`：一张纸 `SHEET` = 2048²，每张纸 `PAGES_PER_SHEET` = 64 页，级别 `LEVELS` = `MAX_LEVEL + 1` = 5（0–4 级，第 L 级是 1/2^L）；瓦片 `TILE` = 256 和 `MAX_LEVEL` = 4 定义在 `model/display.ts`，GPU、CPU 显示和 Worker 读回共用（M392）。
 
 - **两个页池。** 每个 `PageAtlas` 有 0 级池（图层为 `rgba8unorm`，蒙版为 `r8unorm`）和 1–4 级池（一律 `rgba8unorm`，带 `STORAGE_BINDING`，由 GPU 降采样写入）。池从 0 张纸开始（只有一个 1×1 的占位纹理，空文档不占页内存），按纸增长（`PagePool.#growFor`：先向全局预算申请多长 1/4 的纸，不批准就只申请刚好够的；`#grow` 整体拷贝到更大的纹理数组），预算不批准时先淘汰本文档最久没用的页（本帧用过的、钉住的不淘汰），实在腾不出就照样增长并打印一次 “exceed the GPU budget”。
 - **页表。** 一个 `u32` 数组，按“槽 × 级别 × 瓦片”排：`entryIndex(slot, l, q) = slot * Lv.stride + lvOffset(l) + ty * lvTx(l) + tx`（`shaders/common.ts` 的 `LEVEL_LOOKUP`；偏移和每行瓦片数来自 `levelGeometry`，经 `LEVELS_STRUCT` 的 `Levels` uniform 传入，4 级单独放在 `offset4` / `tx4`）。条目取值：`0` = 空（图层透明，蒙版取槽的填充值），`MISSING`（`0xffffffff`）= 在 Worker 里但不在显存，其他 = 页号 + 1。

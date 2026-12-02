@@ -66,7 +66,7 @@
 
 ### 调整控件（Image ▸ Adjustments 与调整图层 Properties 共用）
 
-`ui/widgets/adjustControls.tsx` 的 `AdjustControlsProps`：`onChange` 每次编辑都触发（预览），`onCommit` 在一次手势结束时触发（松开滑块或曲线、离开输入框或按 Enter），Properties 面板就在这时记一个历史步骤。
+`ui/widgets/adjustShared.tsx` 的 `AdjustControlsProps`：`onChange` 每次编辑都触发（预览），`onCommit` 在一次手势结束时触发（松开滑块或曲线、离开输入框或按 Enter），Properties 面板就在这时记一个历史步骤。
 
 | 调整 | Photoshop | 本实现 |
 |---|---|---|
@@ -108,7 +108,7 @@
 | Layer ▸ Layer Style ▸ Blending Options… | 不透明度、填充、Blend If（灰色 / 红 / 绿 / 蓝，本图层与下一图层两条带三角的色带，⌥ 拖动分开三角）、挖空、通道限制等 | 不透明度、填充、Blend If 四个通道两侧（⌥ 拖动把三角分成两半，数值显示为 “lo / hi”；拖动未分开的三角两半一起动；分开的两半可以再合上）；组和调整图层也能打开，只有混合选项页（没有填充和效果）。没有挖空、通道限制、内部效果混合成组、剪贴图层混合成组等其它高级混合选项；Blend If 不影响图层效果 | `openLayerStyle`、`previewLayerStyle`（带 `layer.blend_if.set`）；`ui/dialogs/layer/layerStyle.tsx` `BlendIfSection` |
 | Layer ▸ Layer Style ▸ … | 效果列表 + 设置 | 只有有像素的图层能加样式。打开某个效果时自动勾上它（同 Photoshop）。每次修改（防抖后）提交预览，第一次新步骤、之后 amend；OK 留一个 “Layer Style” 步骤，Cancel 撤销。各效果默认值同 Photoshop（`model/styles.ts` `DEFAULT_STYLE`），没有样式的图层从全部关闭开始 | `openLayerStyle`、`previewLayerStyle`；`ui/dialogs/layer/layerStyle.tsx` |
 | Layers 面板的混合模式下拉框；选项栏的 Mode（画笔 / 铅笔、渐变、油漆桶）；图层样式里各效果的混合模式 | Photoshop 的 27 种模式，按菜单顺序分 6 组：Normal、Dissolve │ Darken、Multiply、Color Burn、Linear Burn、Darker Color │ Lighten、Screen、Color Dodge、Linear Dodge (Add)、Lighter Color │ Overlay、Soft Light、Hard Light、Vivid Light、Linear Light、Pin Light、Hard Mix │ Difference、Exclusion、Subtract、Divide │ Hue、Saturation、Color、Luminosity；组用 Pass Through 开头；画笔的 Behind、Clear 跟在 Dissolve 后面 | 全部 27 种，Worker 与 GPU 同一套公式（protocol §6）。Fill 对特殊八种（Color Burn、Linear Burn、Color Dodge、Linear Dodge、Vivid Light、Linear Light、Hard Mix、Difference）按 Photoshop 的方式起作用：源色拉向中性色、不减覆盖率。Apply Image / Calculations 的列表去掉 Dissolve、色相 / 饱和度 / 颜色 / 明度和（与算术 Subtract 重名的）Subtract，与 Photoshop 一样；SVG 导出没有对应 CSS 的模式按 Normal 画并在提示里报出。列表比窗口下方的空间长时会盖住按钮，所以打开列表的那次按下若原地松开不选任何项（`Dropdown` 记下按下位置，移动超过 4 px 或在列表里重新按下才生效），按住拖到某项再松开仍可选择 | `model/wire/layer.ts` `BLEND_MODES` / `BLEND_INDEX` / `FILL_SPECIAL`；`ui/panels/layers.tsx`；`ui/options/optionsBar.tsx` `PAINT_MODES`；`ui/dialogs/image/channelSource.tsx` `CALC_BLENDS` |
-| Layers 面板的锁按钮 | 四把锁：透明像素、像素、位置、全部 | 顺序同 Photoshop（`ui/panels/layers.tsx` `LOCK_BUTTONS`）；只因所在组或“全部”而生效的锁显示为开但变暗。行尾的锁标：全部锁定时实心，部分锁定时浅色（`LockBadge`）。protocol §5.14 | `toggleLock` |
+| Layers 面板的锁按钮 | 四把锁：透明像素、像素、位置、全部 | 顺序同 Photoshop（`ui/panels/layerLocks.tsx` `LOCK_BUTTONS`）；只因所在组或“全部”而生效的锁显示为开但变暗。行尾的锁标：全部锁定时实心，部分锁定时浅色（`LockBadge`）。protocol §5.14 | `toggleLock` |
 | Layer ▸ Create / Release Clipping Mask（⌥⌘G） | 剪贴到下一层 | 切换当前层对下方图层的剪贴；面板上剪贴组的基底层名字加下划线（`isClipBase`） | `toggleClippingMask` |
 | Layers 面板：Shift / ⌘ 点击 | 范围选 / 增减 | Shift 选当前行到点击行之间的所有行；⌘ 加入或移出这一层（至少保留一层） | `ui/panels/layers.tsx` |
 | Layers 面板：拖放 | 拖到行上 / 行间 | 组的行中间一半表示“放进组”，其他行按中线分上下；拖到最后一行下面表示放到它下面。落点换算见 [page.md](page.md) 的图层树一节 | `dropAt`；`model/layerTree.ts` `planDrop` |
