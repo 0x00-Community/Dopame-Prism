@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "types": ["node", "@webgpu/types"]
   },
-  "include": ["apps/editor-ui/src", "apps/editor-backend", "packages/contracts/*.ts", "e2e", "tools/*.ts"]
+  "include": ["apps/editor-ui/src", "apps/editor-backend", "packages/contracts/*.ts", "e2e", "tools/*.ts", "tools/lib/*.ts"]
 }
