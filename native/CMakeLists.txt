@@ -324,6 +324,7 @@ enable_testing()
 
 add_executable(editor_tests
   tests/support/test_main.cpp
+  tests/support/alloc_fault.cpp
   tests/base/test_handles.cpp
   tests/base/test_sha256.cpp
   tests/base/test_color.cpp
@@ -396,9 +397,14 @@ add_executable(editor_tests
   tests/assets/test_hostile.cpp
   tests/operators/test_depth_props.cpp
   tests/fuzz/fuzz_targets.cpp
+  tests/service/test_faults.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 target_include_directories(editor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
+if(EDITOR_TEXT)
+  target_sources(editor_tests PRIVATE tests/text/test_text_faults.cpp)
+  target_include_directories(editor_tests SYSTEM PRIVATE ${HARFBUZZ_INCLUDE_DIR} ${FREETYPE_INCLUDE_DIRS})
+endif()
 if(ZLIB_FOUND)
   target_compile_definitions(editor_tests PRIVATE EDITOR_HAVE_ZLIB=1)
 endif()
