@@ -1,6 +1,6 @@
 # 用户命令对照（Photoshop → 本实现）
 
-每一行是一个用户能触发的命令：菜单路径 / 工具 / 快捷键，Photoshop 里它做什么，我们怎么做、有什么限制，以及入口函数。入口函数都在 `apps/editor-ui/src` 下：命令在 `actions/*`（经 `actions/index.ts` 汇出，菜单、快捷键、面板共用），菜单表在 `ui/app/menus.ts`，全局快捷键在 `ui/app/app.tsx` 的 `shortcut`，画布上的手势在 `ui/viewport/viewport.tsx`。线协议的章节号指 [protocol.md](protocol.md)。
+每一行是一个用户能触发的命令：菜单路径 / 工具 / 快捷键，Photoshop 里它做什么，我们怎么做、有什么限制，以及入口函数。入口函数都在 `apps/editor-ui/src` 下：命令在 `actions/*`（经 `actions/index.ts` 汇出，菜单、快捷键、面板共用），菜单表在 `ui/app/menus/`（每个顶层菜单一个文件，`ui/app/menus.ts` 按顺序拼装并查命令），全局快捷键在 `ui/app/app.tsx` 的 `shortcut`，画布上的手势在 `ui/viewport/viewport.tsx`。线协议的章节号指 [protocol.md](protocol.md)。
 
 共同规则：
 
@@ -183,7 +183,7 @@
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
 | 带预览的对话框开着时缩放、平移 | 色阶、曲线、高斯模糊等对话框开着时 ⌘+ / ⌘− / ⌘0 / ⌘1、按住空格拖动、滚轮仍作用于画布，工具不起作用 | 同：View 菜单的四条缩放命令（按用户改过的快捷键）在窗口捕获阶段处理，焦点在对话框数字框里也行；画布上中键或空格拖动平移，⌘ 空格单击放大、⌥ 空格单击缩小，滚轮按偏好缩放或平移；普通单击什么也不做。对话框以外的面板、菜单仍点不到。没做：单击画布移动滤镜小预览框（我们没有小预览框） | `ui/hooks/dialogNav.ts`；`ui/dialogs/frame.tsx`；`ui/app/app.tsx` |
-| View ▸ Proof Setup ▸ Working CMYK / Custom…，View ▸ Proof Colors（⌘Y） | 软校样：按 Proof Setup 的设备配置文件、渲染意图、黑场补偿、模拟纸色 / 黑墨显示；标题栏 “(RGB/8/CMYK)” | 同（里程碑 378）。Working CMYK = 系统 ICC 目录里第一个名字含 SWOP 或 “Generic CMYK” 的 CMYK 输出配置文件（macOS 是 ColorSync 的 Generic CMYK Profile；都没有时用内置的合成近似配置，标明 “built-in approximation”）。Custom… 是 Customize Proof Condition：Device to Simulate（系统目录里所有 CMYK 输出配置文件 + 内置近似）、四种意图、BPC、Simulate Paper Color（隐含 Black Ink）/ Black Ink；改动即时预览，Cancel 恢复。没做：Preserve Numbers、自定义校样的存储 / 载入、Working CMYK 在 Color Settings 里选择；旧的 sRGB / Mac / 色盲校样仍在同一子菜单 | `ui/dialogs/proofSetup.tsx`；`actions/proof.ts`；`ui/app/menus.ts` |
+| View ▸ Proof Setup ▸ Working CMYK / Custom…，View ▸ Proof Colors（⌘Y） | 软校样：按 Proof Setup 的设备配置文件、渲染意图、黑场补偿、模拟纸色 / 黑墨显示；标题栏 “(RGB/8/CMYK)” | 同（里程碑 378）。Working CMYK = 系统 ICC 目录里第一个名字含 SWOP 或 “Generic CMYK” 的 CMYK 输出配置文件（macOS 是 ColorSync 的 Generic CMYK Profile；都没有时用内置的合成近似配置，标明 “built-in approximation”）。Custom… 是 Customize Proof Condition：Device to Simulate（系统目录里所有 CMYK 输出配置文件 + 内置近似）、四种意图、BPC、Simulate Paper Color（隐含 Black Ink）/ Black Ink；改动即时预览，Cancel 恢复。没做：Preserve Numbers、自定义校样的存储 / 载入、Working CMYK 在 Color Settings 里选择；旧的 sRGB / Mac / 色盲校样仍在同一子菜单 | `ui/dialogs/proofSetup.tsx`；`actions/proof.ts`；`ui/app/menus/view.ts` |
 | View ▸ Gamut Warning（⇧⌘Y） | 超出校样色域的颜色画成灰色（默认 50 % 灰，Preferences 里可改） | 同，灰 = (128, 128, 128)，可与 Proof Colors 同时开或单独开（单独开时其余像素照常显示）；颜色固定（没做 Preferences 里的颜色 / 不透明度）。色域来自 lcms2 的色域检查，按 33³ 格点插值后以 0.5 为界，所以边界与逐像素检查有 1–2 级的出入 | `actions/proof.ts` `toggleGamutWarning` |
 | View ▸ New Guide… | 方向、位置 | 位置以 px 为单位 | `NewGuideDialog` |
 | 从标尺拖出参考线 | 上标尺 = 水平，左标尺 = 竖直；⇧ 落到标尺刻度上；⌥ 换方向；指针旁显示位置 | 同；和移动工具拖参考线是同一个手势（`trackGuide`）。⇧ 吸附到当前缩放下标尺的细刻度（`snapToTick`，至少整像素），⌥ 按下期间换成另一方向。松开在任一标尺上、视图外或文档范围外时不建 | `ui/overlays/rulers.tsx`；`ui/viewport/gestures/guide.ts` `trackGuide` |
