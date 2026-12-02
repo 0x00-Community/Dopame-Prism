@@ -4,6 +4,7 @@
 #include "editor/base/hex.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/psd_document.hpp"
+#include "editor/text/text_layout.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
@@ -29,6 +30,11 @@ using Bytes = std::vector<std::uint8_t>;
 ThreadPool &spool() {
   static ThreadPool p(4);
   return p;
+}
+
+TextEngine &stypeset() {
+  static TextEngine t;
+  return t;
 }
 
 struct Out {
@@ -405,7 +411,7 @@ Outcome open_with(const Bytes &file, PsdPixels pixels, bool fetch = false) {
   std::uint64_t ids = 0;
   std::uint64_t clock = 0;
   try {
-    out.report = import_psd(psd, state, ids, clock, spool()).dump();
+    out.report = import_psd(psd, state, ids, clock, spool(), stypeset()).dump();
   } catch (const PsdDecodeError &e) {
     out.error = e.what();
     return out;
@@ -662,7 +668,7 @@ TEST(psd_streamed_import_fails_cleanly_when_the_file_cannot_be_read) {
     std::uint64_t ids = 0;
     std::uint64_t clock = 0;
     try {
-      import_psd(psd, state, ids, clock, spool());
+      import_psd(psd, state, ids, clock, spool(), stypeset());
     } catch (const PsdDecodeError &e) {
       CHECK_EQ(std::string(e.what()), std::string("PSD file could not be read"));
       ++failed;

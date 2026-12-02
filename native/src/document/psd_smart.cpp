@@ -206,7 +206,7 @@ std::optional<Raster> decode_flat(const std::uint8_t *data, std::size_t size, Th
   return out;
 }
 
-std::optional<Raster> decode_nested(const std::uint8_t *data, std::size_t size, ThreadPool &pool) {
+std::optional<Raster> decode_nested(const std::uint8_t *data, std::size_t size, ThreadPool &pool, TextEngine &typeset) {
   if (nesting >= kMaxNesting) {
     return std::nullopt;
   }
@@ -224,7 +224,7 @@ std::optional<Raster> decode_nested(const std::uint8_t *data, std::size_t size, 
   {
     const DepthGuard depth(nesting);
     try {
-      import_psd(psd, state, ids, clock, pool);
+      import_psd(psd, state, ids, clock, pool, typeset);
     } catch (const PsdDecodeError &) {
       return std::nullopt;
     }
@@ -380,7 +380,7 @@ std::string psd_smart_id(const std::string &key, const std::vector<std::uint8_t>
 }
 
 PsdSmartImport smart_from_psd(const PsdLayer &l, const std::vector<PsdLinkedFile> &files, PsdSmartCache &cache,
-                              ThreadPool &pool) {
+                              ThreadPool &pool, TextEngine &typeset) {
   PsdSmartImport out;
   const PsdBlock *sold = find_block(l, "SoLd");
   const PsdBlock *sole = find_block(l, "SoLE");
@@ -448,7 +448,7 @@ PsdSmartImport smart_from_psd(const PsdLayer &l, const std::vector<PsdLinkedFile
     std::optional<Raster> source;
     const bool nested = file->data_size >= 4 && std::memcmp(bytes, "8BPS", 4) == 0;
     if (nested) {
-      source = decode_nested(bytes, file->data_size, pool);
+      source = decode_nested(bytes, file->data_size, pool, typeset);
     } else if (sniff_image(bytes, file->data_size) != ImageFormat::Unknown) {
       source = decode_flat(bytes, file->data_size, pool);
     }

@@ -147,7 +147,7 @@ TEST(every_op_survives_adversarial_arguments) {
       const Json ops = Json::array({{{"op", name}, {"target_id", s.layer}, {"args", args}}});
       ++calls;
       try {
-        (void)apply_operations(*doc, ops, slices, next_id, env.pool);
+        (void)apply_operations(*doc, ops, slices, next_id, env.pool, env.kernel.typeset());
         return std::string();
       } catch (const Error &e) {
         if (e.code() == StatusCode::InternalError) {

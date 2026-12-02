@@ -44,6 +44,11 @@ ThreadPool &pool() {
   return p;
 }
 
+TextEngine &typeset() {
+  static TextEngine t;
+  return t;
+}
+
 bool fits(int w, int h) {
   return w > 0 && h > 0 && static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) <= kMaxFuzzPixels;
 }
@@ -120,7 +125,7 @@ void psd_import(const std::uint8_t *data, std::size_t size) {
   state.height = psd.height;
   std::uint64_t ids = 0;
   std::uint64_t clock = 0;
-  import_psd(psd, state, ids, clock, pool());
+  import_psd(psd, state, ids, clock, pool(), typeset());
   if (psd.depth == 16) {
     complete_low_planes(state);
   }

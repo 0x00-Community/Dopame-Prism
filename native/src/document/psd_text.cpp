@@ -377,6 +377,7 @@ double rounded(double v, double step) { return std::round(v / step) * step; }
 
 struct Importer {
   PsdTextImport &out;
+  TextEngine &typeset;
   std::map<std::string, std::string> fonts;
   std::set<std::string> noted;
   bool vertical = false;
@@ -395,7 +396,7 @@ struct Importer {
     std::string family;
     bool bold = false;
     bool italic = false;
-    if (!text_font_from_postscript(ps, family, bold, italic)) {
+    if (!typeset.font_from_postscript(ps, family, bold, italic)) {
       guess_font(ps, family, bold, italic);
       note("font " + ps + " is not installed; it is shown as " + family + " when the text is edited");
     }
@@ -545,7 +546,7 @@ std::vector<std::uint8_t> write_engine_data(const Descriptor &value) {
   return std::vector<std::uint8_t>(out.begin(), out.end());
 }
 
-PsdTextImport text_from_psd(const PsdLayer &l) {
+PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset) {
   PsdTextImport out;
   const PsdBlock *block = nullptr;
   for (const PsdBlock &b : l.kept) {
@@ -614,7 +615,7 @@ PsdTextImport text_from_psd(const PsdLayer &l) {
     return out;
   }
 
-  Importer im{out, {}, {}, desc_enum_value(ty.text, "Ornt") == "Vrtc"};
+  Importer im{out, typeset, {}, {}, desc_enum_value(ty.text, "Ornt") == "Vrtc"};
   std::vector<std::uint16_t> units = utf8_to_utf16(text->get<std::string>());
   while (!units.empty() && units.back() == '\r') {
     units.pop_back();
@@ -861,7 +862,7 @@ Json text_effective_runs(const Json &spec) {
   return out;
 }
 
-PsdBlock text_to_psd(const Json &spec, const IRect &pixels) {
+PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset) {
   std::vector<std::uint16_t> units = utf8_to_utf16(spec.value("content", std::string()));
   for (std::uint16_t &u : units) {
     if (u == '\n') {
@@ -877,7 +878,7 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels) {
     bool bold = false;
     bool italic = false;
     parse_font(font, family, bold, italic);
-    std::string ps = text_font_postscript_name(family, bold, italic);
+    std::string ps = typeset.font_postscript_name(family, bold, italic);
     if (ps.empty()) {
       ps = guess_postscript(family, bold, italic);
     }

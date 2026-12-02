@@ -8,6 +8,7 @@
 #include "editor/document/read_cache.hpp"
 #include "editor/document/transaction.hpp"
 #include "editor/operators/raster_ops.hpp"
+#include "editor/text/text_layout.hpp"
 
 #include <cstdint>
 #include <map>
@@ -26,7 +27,7 @@ struct Reply {
   Blob binary;
 };
 
-Reply text_layout_reply(const Json &payload);
+Reply text_layout_reply(TextEngine &typeset, const Json &payload);
 
 struct StagedOpen {
   std::unique_ptr<Document> doc;
@@ -108,6 +109,7 @@ public:
   }
   ThreadPool &pool() { return pool_; }
   AssetStore &assets() { return assets_; }
+  TextEngine &typeset() { return typeset_; }
   void set_memory(std::uint64_t physical, std::uint64_t (*footprint)()) {
     physical_ = physical;
     footprint_ = footprint;
@@ -156,6 +158,7 @@ private:
   double compact_ratio_ = 3.0;
   std::uint64_t next_layer_id_ = 0;
   ReadCache read_cache_;
+  TextEngine typeset_;
 };
 
 }

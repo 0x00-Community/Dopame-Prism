@@ -11,6 +11,8 @@
 
 namespace editor {
 
+class TextEngine;
+
 bool parse_engine_data(const std::uint8_t *data, std::size_t size, Descriptor &out, std::string &error);
 std::vector<std::uint8_t> write_engine_data(const Descriptor &value);
 
@@ -22,8 +24,8 @@ struct PsdTextImport {
   std::vector<std::string> notes;
 };
 
-PsdTextImport text_from_psd(const PsdLayer &l);
-PsdBlock text_to_psd(const Json &spec, const IRect &pixels);
+PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset);
+PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset);
 Json text_effective_runs(const Json &spec);
 
 }

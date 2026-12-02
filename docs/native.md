@@ -1446,6 +1446,17 @@ TextSpec（原字段不变，是“基础样式”）
 
 **确定性**：同一字体文件、同一 HarfBuzz / FreeType 版本下，字形位置与像素逐字节确定（无 hint、无多线程归约）。golden 测试用 `native/tests/fixtures/fonts/` 里的 Noto Sans / Noto Sans SC 子集（OFL 1.1，许可证在同目录），位置用整数 1/64 像素比较，像素用 SHA-256 比较；HarfBuzz / FreeType 换版本时像素摘要可能变，位置摘要一般不变。
 
+**引擎实例**（里程碑 395）：文字引擎是 `TextEngine`（`include/editor/text/text_layout.hpp`），不再有进程级的 `registry()` / `engine_mutex()`。一个实例持有一个 `FaceRegistry`（FreeType 库、字体来源、已打开的面）和保护它的互斥锁，`layout`、`rasterize`、`font_from_postscript`、`font_postscript_name`、`set_font_dir` 都在这把锁下进行；字体目录也是实例的，构造时取 `EDITOR_FONT_DIR`，没设就用系统字体。`Kernel` 持有 Worker 唯一的实例（`typeset_`），交给用到文字的地方：
+
+| 用的地方 | 怎么拿到 |
+|---|---|
+| op（`text.create`、`text.update` 不带像素时） | `OpContext::typeset`，由 `apply_operations` 的参数传入 |
+| `text.layout` 方法 | `text_layout_reply(kernel.typeset(), payload)` |
+| PSD 导入的字体名解析 | `import_psd` → `text_from_psd`，嵌套 PSD 智能对象经 `smart_from_psd` → `decode_nested` 再传给内层的 `import_psd` |
+| PSD 导出的 PostScript 名 | `export_psd` → `text_to_psd` |
+
+所以文字调用只在同一个 Kernel 里串行，测试各自设置自己 Env 的字体目录（`env.kernel.typeset().set_font_dir(...)`），不再靠先跑的测试留下的全局状态。
+
 **依赖与构建**：CMake 选项 `EDITOR_TEXT`（默认开）。FreeType 用 CMake 的 `FindFreetype`，HarfBuzz 用 `find_path` / `find_library`；`EDITOR_TEXT_STATIC`（默认开）优先链接 `.a` 并补上它们的私有依赖（libpng、brotli、bzip2、zlib；Apple 上加 `-lhvf` 和 CoreText / ApplicationServices 框架，Linux 上加 fontconfig）。macOS 上 HarfBuzz 由 CMake 从固定版本的源码构建（`EDITOR_HARFBUZZ_SOURCE`，Apple 上默认开，§6.80），不再链接 Homebrew 的 HarfBuzz 和 graphite2；Dopame OS 上用发行版的库：找不到静态 HarfBuzz 时 FreeType 也改用共享库（静态 FreeType 配共享 HarfBuzz 会链接失败），这时 Worker 依赖 `libharfbuzz`、`libfreetype`、`libfontconfig`、`libgraphite2` 的共享库。Debian trixie（HarfBuzz 10.2、FreeType 2.13）上 golden 的位置和像素摘要与 macOS（15.2 / 2.15）相同。关掉 `EDITOR_TEXT` 时 `text.layout` 和不带像素的 `text.create` / `text.update` 返回 `UNSUPPORTED`。
 
 ### 6.78 Blend If（混合颜色带）（`blend_if.hpp`、`blend_if_args.cpp`、`composite.cpp`、`layer_tree.cpp`、`psd_document.cpp`，里程碑 364）

@@ -18,6 +18,7 @@
 namespace editor {
 
 class Mask;
+class TextEngine;
 class ThreadPool;
 struct LayerMask;
 
@@ -33,6 +34,7 @@ struct OpContext {
   const std::vector<BinarySlice> &binaries;
   std::uint64_t &next_layer_id;
   ThreadPool &pool;
+  TextEngine &typeset;
   std::string prefix;
 };
 

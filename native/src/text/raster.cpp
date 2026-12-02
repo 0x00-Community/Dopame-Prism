@@ -10,16 +10,10 @@
 
 namespace editor {
 
-namespace text {
-
-TextLayout layout_entry(const Json &spec, double scale);
-
-}
-
 namespace {
 
 using text::Face;
-using text::registry;
+using text::FaceRegistry;
 
 struct Bitmap {
   std::int64_t x = 0;
@@ -30,8 +24,8 @@ struct Bitmap {
   std::size_t run = 0;
 };
 
-bool render_glyph(const PlacedGlyph &g, const TextPaint &paint, Bitmap &out) {
-  Face &face = registry().face(g.face);
+bool render_glyph(FaceRegistry &reg, const PlacedGlyph &g, const TextPaint &paint, Bitmap &out) {
+  Face &face = reg.face(g.face);
   if (!face.ft) {
     return false;
   }
@@ -84,7 +78,7 @@ bool render_glyph(const PlacedGlyph &g, const TextPaint &paint, Bitmap &out) {
   bmp.buffer = out.cover.data();
   bmp.num_grays = 256;
   bmp.pixel_mode = FT_PIXEL_MODE_GRAY;
-  if (FT_Outline_Get_Bitmap(registry().library(), &outline, &bmp) != 0) {
+  if (FT_Outline_Get_Bitmap(reg.library(), &outline, &bmp) != 0) {
     return false;
   }
   out.x = static_cast<std::int64_t>(fx) + x0;
@@ -145,33 +139,43 @@ double num(const Json &o, const char *key, double fallback) {
 
 bool text_engine_available() { return true; }
 
-void set_text_font_dir(const std::string &dir) {
-  std::lock_guard<std::mutex> lock(text::engine_mutex());
-  registry().set_dir(dir);
+struct TextEngine::State {
+  std::mutex mutex;
+  FaceRegistry registry;
+};
+
+TextEngine::TextEngine() : state_(std::make_unique<State>()) {}
+
+TextEngine::~TextEngine() = default;
+
+void TextEngine::set_font_dir(const std::string &dir) {
+  std::lock_guard<std::mutex> lock(state_->mutex);
+  state_->registry.set_dir(dir);
 }
 
-std::string text_font_dir() {
-  std::lock_guard<std::mutex> lock(text::engine_mutex());
-  return registry().dir();
+std::string TextEngine::font_dir() {
+  std::lock_guard<std::mutex> lock(state_->mutex);
+  return state_->registry.dir();
 }
 
-bool text_font_from_postscript(const std::string &name, std::string &family, bool &bold, bool &italic) {
-  std::lock_guard<std::mutex> lock(text::engine_mutex());
-  return registry().postscript(name, family, bold, italic);
+bool TextEngine::font_from_postscript(const std::string &name, std::string &family, bool &bold, bool &italic) {
+  std::lock_guard<std::mutex> lock(state_->mutex);
+  return state_->registry.postscript(name, family, bold, italic);
 }
 
-std::string text_font_postscript_name(const std::string &family, bool bold, bool italic) {
-  std::lock_guard<std::mutex> lock(text::engine_mutex());
-  return registry().postscript_name(family, bold, italic);
+std::string TextEngine::font_postscript_name(const std::string &family, bool bold, bool italic) {
+  std::lock_guard<std::mutex> lock(state_->mutex);
+  return state_->registry.postscript_name(family, bold, italic);
 }
 
-TextLayout layout_text(const Json &spec, double scale) {
-  std::lock_guard<std::mutex> lock(text::engine_mutex());
-  return text::layout_entry(spec, scale);
+TextLayout TextEngine::layout(const Json &spec, double scale) {
+  std::lock_guard<std::mutex> lock(state_->mutex);
+  return text::layout_entry(state_->registry, spec, scale);
 }
 
-TextRaster rasterize_text(const Json &spec, const TextLayout &layout, const TextRect *clip) {
-  std::lock_guard<std::mutex> lock(text::engine_mutex());
+TextRaster TextEngine::rasterize(const Json &spec, const TextLayout &layout, const TextRect *clip) {
+  std::lock_guard<std::mutex> lock(state_->mutex);
+  FaceRegistry &reg = state_->registry;
   std::vector<Bitmap> parts;
   parts.reserve(layout.glyphs.size() + layout.decorations.size());
   auto outside = [&](double x0, double y0, double x1, double y1) {
@@ -183,7 +187,7 @@ TextRaster rasterize_text(const Json &spec, const TextLayout &layout, const Text
       continue;
     }
     Bitmap b;
-    if (render_glyph(g, layout.paints[g.run], b)) {
+    if (render_glyph(reg, g, layout.paints[g.run], b)) {
       parts.push_back(std::move(b));
     }
   }

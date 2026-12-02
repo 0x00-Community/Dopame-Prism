@@ -116,10 +116,11 @@ const std::vector<std::string> &incomplete_arg_ops() {
 }
 
 TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,
-                           std::uint64_t &next_layer_id, ThreadPool &pool, int channel) {
+                           std::uint64_t &next_layer_id, ThreadPool &pool, TextEngine &typeset, int channel) {
   TxOutcome out;
   out.state = doc.state;
-  OpContext c{doc, out.state, out.rects, out.mask_rects, out.touched, out.warnings, binaries, next_layer_id, pool, ""};
+  OpContext c{doc, out.state, out.rects, out.mask_rects, out.touched, out.warnings, binaries, next_layer_id, pool,
+              typeset, ""};
   for (std::size_t i = 0; i < operations.size(); ++i) {
     const Json &op = operations[i];
     std::string label = "operations[" + std::to_string(i) + "]";

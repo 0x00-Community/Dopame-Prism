@@ -148,7 +148,7 @@ Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &bin
   MappedFile mapped;
   std::vector<BinarySlice> binaries = binaries_for(ops, binary, mapped);
   admit_places(ops, binaries);
-  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_, parse_tx_channel(tx));
+  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_, typeset_, parse_tx_channel(tx));
   return {Json{{"warnings", outcome.warnings}}, {}};
 }
 
@@ -186,7 +186,8 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   const Document &doc = *job.doc;
   {
     InterruptScope scope(interrupt);
-    job.outcome = apply_operations(doc, (*job.tx)["operations"], job.binaries, job.next_layer_id, pool_, job.channel);
+    job.outcome =
+        apply_operations(doc, (*job.tx)["operations"], job.binaries, job.next_layer_id, pool_, typeset_, job.channel);
     Interrupt::check();
   }
   job.affected =

@@ -5,6 +5,7 @@
 #include <hb.h>
 
 #include "editor/base/c_handle.hpp"
+#include "editor/text/text_layout.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -91,8 +92,7 @@ private:
   std::unordered_map<std::string, std::size_t> fallbacks_;
 };
 
-FaceRegistry &registry();
-std::mutex &engine_mutex();
+TextLayout layout_entry(FaceRegistry &reg, const Json &spec, double scale);
 
 std::string lower(std::string s);
 

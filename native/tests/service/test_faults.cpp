@@ -142,8 +142,9 @@ TEST(fault_psd_parsers_pass_allocation_failures_on_instead_of_reporting_bad_data
     }
   }
   REQUIRE(text != nullptr);
+  TextEngine typeset;
   test_support::sweep_faults("text_from_psd", kOutsideJson, [&] {
-    const PsdTextImport t = text_from_psd(*text);
+    const PsdTextImport t = text_from_psd(*text, typeset);
     return std::to_string(t.found) + std::to_string(t.ok) + t.why + t.spec.dump();
   });
   const PsdBlock *tysh = nullptr;

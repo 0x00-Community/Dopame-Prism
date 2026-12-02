@@ -216,7 +216,8 @@ Reply Kernel::export_asset(const Json &payload) {
   if (format == "psd") {
     OutputAsset out(assets_, name, "image/vnd.adobe.photoshop");
     report = export_psd(
-        doc.state, layers, [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, pool_);
+        doc.state, layers, [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, pool_,
+        typeset_);
     info = out.close();
   } else if (format == "png") {
     OutputAsset out(assets_, name, "image/png");

@@ -39,7 +39,7 @@ Bytes fixture(const std::string &name) {
   return Bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
-void use_test_fonts() { set_text_font_dir(fixtures() + "fonts"); }
+void use_test_fonts(Env &env) { env.kernel.typeset().set_font_dir(fixtures() + "fonts"); }
 
 template <typename Caller>
 std::string upload(Caller &env, const Bytes &bytes) {
@@ -184,8 +184,8 @@ TEST(engine_data_from_photoshop_reads_and_rewrites_to_the_same_tree) {
 }
 
 TEST(psd_type_layer_from_photoshop_opens_as_editable_text_with_its_pixels_and_saves_unchanged) {
-  use_test_fonts();
   Env env;
+  use_test_fonts(env);
   const Bytes file = fixture("psd-tools-type-layer.psd");
   REQUIRE(!file.empty());
   const PsdDocument original = parsed(file);
@@ -239,8 +239,8 @@ TEST(psd_type_layer_from_photoshop_opens_as_editable_text_with_its_pixels_and_sa
 }
 
 TEST(psd_point_text_with_paragraphs_opens_with_its_lines_and_position) {
-  use_test_fonts();
   Env env;
+  use_test_fonts(env);
   Call opened = env.call("document.open", {{"asset_id", upload(env, fixture("psd-tools-text.psd"))}});
   REQUIRE(opened.ok());
   const Json *layer = nullptr;
@@ -260,8 +260,8 @@ TEST(psd_point_text_with_paragraphs_opens_with_its_lines_and_position) {
 }
 
 TEST(psd_type_layers_made_in_the_editor_save_their_runs_and_reopen_as_the_same_text) {
-  use_test_fonts();
   Env env;
+  use_test_fonts(env);
   Json snap = env.create(200, 120, "white");
   const std::string doc = snap["document_id"];
   Json t = Json{{"content", u8"Ab 中\nsecond"},
@@ -305,6 +305,7 @@ TEST(psd_type_layers_made_in_the_editor_save_their_runs_and_reopen_as_the_same_t
   CHECK_EQ(with_tysh, 2);
 
   Env env2;
+  use_test_fonts(env2);
   Call reopened = env2.call("document.open", {{"asset_id", upload(env2, file)}});
   REQUIRE(reopened.ok());
   CHECK(!mentions(reopened.result()["import_report"]["degraded"], "type layer"));
@@ -346,8 +347,8 @@ TEST(psd_type_layers_made_in_the_editor_save_their_runs_and_reopen_as_the_same_t
 }
 
 TEST(psd_vertical_type_layers_save_vertical_orientation_and_reopen_as_vertical_point_and_box_text) {
-  use_test_fonts();
   Env env;
+  use_test_fonts(env);
   Json snap = env.create(300, 300, "white");
   const std::string doc = snap["document_id"];
   Json point = Json{{"content", u8"中文，测试。\nAbc12"}, {"font", "\"Noto Sans SC\""}, {"size", 30},
@@ -395,6 +396,7 @@ TEST(psd_vertical_type_layers_save_vertical_orientation_and_reopen_as_vertical_p
   CHECK_EQ(vertical, 2);
 
   Env env2;
+  use_test_fonts(env2);
   Call reopened = env2.call("document.open", {{"asset_id", upload(env2, file)}});
   REQUIRE(reopened.ok());
   CHECK(!mentions(reopened.result()["import_report"]["degraded"], "type layer"));
@@ -426,8 +428,8 @@ TEST(psd_vertical_type_layers_save_vertical_orientation_and_reopen_as_vertical_p
 }
 
 TEST(psd_type_layer_edited_after_opening_writes_new_type_data_and_rasterized_writes_none) {
-  use_test_fonts();
   Env env;
+  use_test_fonts(env);
   const Bytes file = fixture("psd-tools-type-layer.psd");
   const PsdDocument original = parsed(file);
   Call opened = env.call("document.open", {{"asset_id", upload(env, file)}});
@@ -454,7 +456,7 @@ TEST(psd_type_layer_edited_after_opening_writes_new_type_data_and_rasterized_wri
   const PsdBlock *ty = block(bl->kept, "TySh");
   REQUIRE(ty != nullptr);
   CHECK(ty->data != block(original.layers.back().kept, "TySh")->data);
-  const PsdTextImport again = text_from_psd(*bl);
+  const PsdTextImport again = text_from_psd(*bl, env.kernel.typeset());
   REQUIRE(again.ok);
   CHECK(again.spec["content"] == "AB");
   CHECK(text_effective_runs(again.spec) == text_effective_runs(t));
@@ -468,8 +470,8 @@ TEST(psd_type_layer_edited_after_opening_writes_new_type_data_and_rasterized_wri
 }
 
 TEST(psd_type_layer_rasterized_right_after_opening_drops_its_type_data) {
-  use_test_fonts();
   Env env;
+  use_test_fonts(env);
   Call opened = env.call("document.open", {{"asset_id", upload(env, fixture("psd-tools-type-layer.psd"))}});
   REQUIRE(opened.ok());
   const std::string doc = opened.result()["document_id"];
@@ -486,6 +488,7 @@ TEST(psd_type_layer_rasterized_right_after_opening_drops_its_type_data) {
 }
 
 TEST(psd_type_transform_scale_multiplies_sizes_and_rotation_keeps_pixels) {
+  TextEngine typeset;
   const PsdDocument psd = parsed(fixture("psd-tools-type-layer.psd"));
   PsdLayer l;
   for (const PsdLayer &x : psd.layers) {
@@ -508,7 +511,7 @@ TEST(psd_type_transform_scale_multiplies_sizes_and_rotation_keeps_pixels) {
   put(0, 2.0);
   put(3, 2.0);
   put(4, 10.0);
-  const PsdTextImport scaled = text_from_psd(l);
+  const PsdTextImport scaled = text_from_psd(l, typeset);
   REQUIRE(scaled.ok);
   CHECK(near(scaled.spec["size"], 60.0));
   CHECK(near(scaled.spec["leading"], 105.0));
@@ -516,7 +519,7 @@ TEST(psd_type_transform_scale_multiplies_sizes_and_rotation_keeps_pixels) {
   CHECK(near(scaled.spec["x"], 10.0));
   CHECK(near(scaled.spec["runs"][0]["baseline_shift"], -1.18692));
   put(1, 0.5);
-  const PsdTextImport rotated = text_from_psd(l);
+  const PsdTextImport rotated = text_from_psd(l, typeset);
   CHECK(rotated.found);
   CHECK(!rotated.ok);
   CHECK(rotated.why.find("rotated") != std::string::npos);

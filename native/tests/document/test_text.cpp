@@ -420,9 +420,9 @@ TEST(text_paragraph_fields_validate_and_round_trip) {
 
 namespace {
 
-void use_test_fonts() {
+void use_test_fonts(Env &env) {
   const std::string here = __FILE__;
-  set_text_font_dir(here.substr(0, here.rfind("/document/")) + "/fixtures/fonts");
+  env.kernel.typeset().set_font_dir(here.substr(0, here.rfind("/document/")) + "/fixtures/fonts");
 }
 
 Json noto(const std::string &content) {
@@ -434,8 +434,8 @@ Json noto(const std::string &content) {
 }
 
 TEST(text_create_without_pixels_is_shaped_by_the_worker) {
-  use_test_fonts();
   Env env;
+  use_test_fonts(env);
   Json snap = env.create(120, 50, "transparent");
   const std::string doc = snap["document_id"];
   Json t = noto(u8"Ab 中");
@@ -463,8 +463,8 @@ TEST(text_create_without_pixels_is_shaped_by_the_worker) {
 }
 
 TEST(text_runs_are_validated) {
-  use_test_fonts();
   Env env;
+  use_test_fonts(env);
   Json snap = env.create(40, 40, "transparent");
   const std::string doc = snap["document_id"];
   auto code = [&](Json runs) {
@@ -485,8 +485,8 @@ TEST(text_runs_are_validated) {
 }
 
 TEST(text_warped_without_pixels_is_refused) {
-  use_test_fonts();
   Env env;
+  use_test_fonts(env);
   Json snap = env.create(40, 40, "transparent");
   Json t = noto("w");
   t["warp"] = {{"style", "arc"}, {"bend", 0.5}, {"horizontal", 0}, {"vertical", 0}, {"orientation", "horizontal"}};

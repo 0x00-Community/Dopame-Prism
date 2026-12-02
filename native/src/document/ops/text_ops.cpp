@@ -157,8 +157,8 @@ Raster engine_raster(OpContext &c, const Json &text) {
   if (warped(text)) {
     fail(StatusCode::InvalidArgument, "warped text needs the page's pixels (rect and binary_index)");
   }
-  TextLayout layout = layout_text(text, 1.0);
-  TextRaster r = rasterize_text(text, layout);
+  TextLayout layout = c.typeset.layout(text, 1.0);
+  TextRaster r = c.typeset.rasterize(text, layout);
   Raster raster(c.state.width, c.state.height);
   IRect target = clip_rect64(r.rect.x, r.rect.y, r.rect.w, r.rect.h, canvas_of(c.state));
   if (!target.empty()) {
@@ -288,12 +288,12 @@ void op_layer_rasterize(OpContext &c, const Json &op) {
 
 }
 
-Reply text_layout_reply(const Json &payload) {
+Reply text_layout_reply(TextEngine &typeset, const Json &payload) {
   Json probe{{"text", payload.contains("text") ? payload["text"] : Json()}};
   Json text = ops::parse_text(probe);
   const double scale = has_field(payload, "scale") ? get_number_in(payload, "scale", 0.05, 16.0) : 1.0;
   const bool raster = has_field(payload, "raster") && get_bool(payload, "raster");
-  TextLayout layout = layout_text(text, scale);
+  TextLayout layout = typeset.layout(text, scale);
   if (!raster) {
     return Reply{text_layout_json(layout, nullptr), {}};
   }
@@ -305,7 +305,7 @@ Reply text_layout_reply(const Json &payload) {
     clip = {get_int_in(c, "x", -lim, lim), get_int_in(c, "y", -lim, lim), get_int_in(c, "w", 0, lim),
             get_int_in(c, "h", 0, lim)};
   }
-  TextRaster r = rasterize_text(text, layout, clipped ? &clip : nullptr);
+  TextRaster r = typeset.rasterize(text, layout, clipped ? &clip : nullptr);
   Json result = text_layout_json(layout, &r);
   return Reply{std::move(result), blob_from(std::move(r.rgba))};
 }

@@ -54,6 +54,11 @@ ThreadPool &ppool() {
   return p;
 }
 
+TextEngine &ptypeset() {
+  static TextEngine t;
+  return t;
+}
+
 std::string upload(Env &env, const Bytes &bytes) {
   Call b = env.call("asset.begin", {{"name", "in.psd"}, {"size", bytes.size()}, {"chunk_bytes", kMinChunkBytes}});
   if (!b.ok()) {
@@ -459,7 +464,7 @@ TEST(psd_import_maps_groups_and_reports_unsupported_content) {
     state.height = h;
     std::uint64_t next = 0;
     std::uint64_t clock = 0;
-    Json report = import_psd(psd, state, next, clock, ppool());
+    Json report = import_psd(psd, state, next, clock, ppool(), ptypeset());
     REQUIRE(state.layers.size() == 4);
     CHECK_EQ(state.layers[0].name, std::string("Child"));
     CHECK(state.layers[0].visible);
@@ -551,7 +556,7 @@ TEST(psd_flat_file_uses_the_rle_composite) {
   state.height = h;
   std::uint64_t next = 0;
   std::uint64_t clock = 0;
-  import_psd(psd, state, next, clock, ppool());
+  import_psd(psd, state, next, clock, ppool(), ptypeset());
   REQUIRE(state.layers.size() == 1);
   const std::uint8_t *px = state.layers[0].raster.pixel(4, 2);
   REQUIRE(px != nullptr);

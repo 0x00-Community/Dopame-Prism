@@ -309,7 +309,7 @@ LowTwin run_low_twin(OpContext &c, const Json &op, void (*apply)(OpContext &, co
   TouchedSet touched;
   std::vector<std::string> warnings;
   std::uint64_t ids = c.next_layer_id;
-  OpContext s{c.doc, shadow, rects, mask_rects, touched, warnings, c.binaries, ids, c.pool, c.prefix};
+  OpContext s{c.doc, shadow, rects, mask_rects, touched, warnings, c.binaries, ids, c.pool, c.typeset, c.prefix};
   apply(s, op);
   LowTwin out;
   for (Layer &l : shadow.layers) {

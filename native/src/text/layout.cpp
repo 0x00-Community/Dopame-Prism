@@ -131,9 +131,9 @@ struct Paragraph {
   std::vector<Glyph> glyphs;
 };
 
-std::vector<std::size_t> faces_for(const Paragraph &p, const std::u32string &cps, const std::vector<std::size_t> &run_of,
-                                   const std::vector<Style> &styles, std::vector<std::uint32_t> &missing) {
-  FaceRegistry &reg = registry();
+std::vector<std::size_t> faces_for(FaceRegistry &reg, const Paragraph &p, const std::u32string &cps,
+                                   const std::vector<std::size_t> &run_of, const std::vector<Style> &styles,
+                                   std::vector<std::uint32_t> &missing) {
   const std::size_t n = p.end - p.start;
   std::vector<std::size_t> face_of(n);
   for (std::size_t i = 0; i < n; ++i) {
@@ -155,9 +155,9 @@ double em_ascent(const Face &face, double em) {
 
 enum Flow : std::uint8_t { Sideways = 0, Upright = 1, Across = 2 };
 
-void shape(Paragraph &p, const std::u32string &cps, const std::vector<std::size_t> &run_of, std::vector<Style> &styles,
-           double scale, const std::vector<std::size_t> &face_of, const std::vector<std::uint8_t> *flow) {
-  FaceRegistry &reg = registry();
+void shape(FaceRegistry &reg, Paragraph &p, const std::u32string &cps, const std::vector<std::size_t> &run_of,
+           std::vector<Style> &styles, double scale, const std::vector<std::size_t> &face_of,
+           const std::vector<std::uint8_t> *flow) {
   const std::size_t n = p.end - p.start;
   if (n == 0) {
     return;
@@ -290,9 +290,9 @@ bool vert_substitutes(Face &face, char32_t cp, double px) {
   return count >= 1 && info[0].codepoint != nominal;
 }
 
-std::vector<std::uint8_t> vertical_flow(const Paragraph &p, std::u32string &cps, const std::vector<std::size_t> &run_of,
-                                        const std::vector<Style> &styles, double scale, const std::vector<std::size_t> &face_of) {
-  FaceRegistry &reg = registry();
+std::vector<std::uint8_t> vertical_flow(FaceRegistry &reg, const Paragraph &p, std::u32string &cps,
+                                        const std::vector<std::size_t> &run_of, const std::vector<Style> &styles,
+                                        double scale, const std::vector<std::size_t> &face_of) {
   const std::size_t n = p.end - p.start;
   std::vector<std::uint8_t> flow(n, Sideways);
   for (std::size_t i = 0; i < n; ++i) {
@@ -380,10 +380,9 @@ std::vector<LineSpan> wrap(const Paragraph &p, const std::u32string &cps, double
   return out;
 }
 
-void layout_vertical(const Json &spec, double scale, const std::u32string &cps, const std::vector<std::size_t> &u16,
-                     const std::vector<std::size_t> &run_of, std::vector<Style> &styles, std::vector<Paragraph> &paras,
-                     TextLayout &out) {
-  FaceRegistry &reg = registry();
+void layout_vertical(FaceRegistry &reg, const Json &spec, double scale, const std::u32string &cps,
+                     const std::vector<std::size_t> &u16, const std::vector<std::size_t> &run_of,
+                     std::vector<Style> &styles, std::vector<Paragraph> &paras, TextLayout &out) {
   const double leading = num(spec, "leading", num(spec, "size", 12.0) * 1.2) * scale;
   const double x0 = num(spec, "x", 0.0) * scale;
   const double y0 = num(spec, "y", 0.0) * scale;
@@ -399,9 +398,9 @@ void layout_vertical(const Json &spec, double scale, const std::u32string &cps, 
   double first_half = -1.0;
   std::size_t column = 0;
   for (Paragraph &p : paras) {
-    const std::vector<std::size_t> face_of = faces_for(p, cps, run_of, styles, out.missing);
-    const std::vector<std::uint8_t> flow = vertical_flow(p, shaped, run_of, styles, scale, face_of);
-    shape(p, shaped, run_of, styles, scale, face_of, &flow);
+    const std::vector<std::size_t> face_of = faces_for(reg, p, cps, run_of, styles, out.missing);
+    const std::vector<std::uint8_t> flow = vertical_flow(reg, p, shaped, run_of, styles, scale, face_of);
+    shape(reg, p, shaped, run_of, styles, scale, face_of, &flow);
     for (const LineSpan &ls : wrap(p, cps, box_h, boxed)) {
       TextLine line;
       line.start = u16[ls.start];
@@ -506,8 +505,7 @@ void layout_vertical(const Json &spec, double scale, const std::u32string &cps, 
 
 }
 
-TextLayout layout_impl(const Json &spec, double scale, std::vector<Style> &styles) {
-  FaceRegistry &reg = registry();
+TextLayout layout_impl(FaceRegistry &reg, const Json &spec, double scale, std::vector<Style> &styles) {
   TextLayout out;
   out.scale = scale;
   out.vertical = flag(spec, "vertical", false);
@@ -568,7 +566,7 @@ TextLayout layout_impl(const Json &spec, double scale, std::vector<Style> &style
     return styles[cp < run_of.size() ? run_of[cp] : (run_of.empty() ? 0 : run_of.back())];
   };
   if (out.vertical) {
-    layout_vertical(spec, scale, cps, u16, run_of, styles, paras, out);
+    layout_vertical(reg, spec, scale, cps, u16, run_of, styles, paras, out);
     return out;
   }
   const bool boxed = spec.contains("box") && spec["box"].is_object();
@@ -578,7 +576,7 @@ TextLayout layout_impl(const Json &spec, double scale, std::vector<Style> &style
   double first_ascent = -1.0;
   std::size_t line_no = 0;
   for (Paragraph &p : paras) {
-    shape(p, cps, run_of, styles, scale, faces_for(p, cps, run_of, styles, out.missing), nullptr);
+    shape(reg, p, cps, run_of, styles, scale, faces_for(reg, p, cps, run_of, styles, out.missing), nullptr);
     for (const LineSpan &ls : wrap(p, cps, box_w, boxed)) {
       TextLine line;
       line.start = u16[ls.start];
@@ -687,9 +685,9 @@ TextLayout layout_impl(const Json &spec, double scale, std::vector<Style> &style
 
 namespace text {
 
-TextLayout layout_entry(const Json &spec, double scale) {
+TextLayout layout_entry(FaceRegistry &reg, const Json &spec, double scale) {
   std::vector<Style> styles;
-  return layout_impl(spec, scale, styles);
+  return layout_impl(reg, spec, scale, styles);
 }
 
 }

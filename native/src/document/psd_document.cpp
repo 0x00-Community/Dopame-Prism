@@ -713,7 +713,7 @@ void import_streamed_pixels(const PsdDocument &psd, const PsdLayer &l, Layer &la
 }
 
 Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_layer_id, std::uint64_t &generation_clock,
-                ThreadPool &pool) {
+                ThreadPool &pool, TextEngine &engine) {
   Report report;
   const int w = state.width;
   const int h = state.height;
@@ -976,7 +976,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (import_masks(layer, l, "layer " + name)) {
       ++masks;
     }
-    const PsdTextImport text = text_from_psd(l);
+    const PsdTextImport text = text_from_psd(l, engine);
     if (text.ok) {
       layer.text = text.spec;
       ++layer.text_version;
@@ -987,7 +987,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     } else if (text.found) {
       report.degraded("type layer " + name + " imported as pixels (" + text.why + ")");
     }
-    const PsdSmartImport smart = smart_from_psd(l, linked, smart_cache, pool);
+    const PsdSmartImport smart = smart_from_psd(l, linked, smart_cache, pool, engine);
     if (smart.smart) {
       layer.smart = smart.smart;
       ++layer.smart_version;
@@ -1102,7 +1102,7 @@ bool flat_pixel_image(const DocState &state) {
 }
 
 Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
-                ThreadPool &pool) {
+                ThreadPool &pool, TextEngine &engine) {
   Report report;
   const IRect canvas{0, 0, state.width, state.height};
   const bool indexed = !state.palette.empty() && state.depth == 8 && flat_pixel_image(state);
@@ -1332,7 +1332,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     if (layer.text) {
       const bool original = std::any_of(o.kept.begin(), o.kept.end(), [](const PsdBlock &b) { return b.key == "TySh"; });
       if (!original) {
-        o.blocks.push_back(text_to_psd(*layer.text, rect));
+        o.blocks.push_back(text_to_psd(*layer.text, rect, engine));
         kept.text_generated = true;
       }
       ++type_layers;

@@ -555,16 +555,6 @@ std::size_t FaceRegistry::for_codepoint(std::size_t primary_id, char32_t cp, con
   return id;
 }
 
-FaceRegistry &registry() {
-  static FaceRegistry r;
-  return r;
-}
-
-std::mutex &engine_mutex() {
-  static std::mutex m;
-  return m;
-}
-
 }
 
 }

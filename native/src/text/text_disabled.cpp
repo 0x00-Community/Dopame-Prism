@@ -14,19 +14,25 @@ namespace {
 
 bool text_engine_available() { return false; }
 
-void set_text_font_dir(const std::string &) {}
+struct TextEngine::State {};
 
-std::string text_font_dir() { return {}; }
+TextEngine::TextEngine() = default;
 
-TextLayout layout_text(const Json &, double) { unavailable(); }
+TextEngine::~TextEngine() = default;
 
-TextRaster rasterize_text(const Json &, const TextLayout &, const TextRect *) { unavailable(); }
+void TextEngine::set_font_dir(const std::string &) {}
+
+std::string TextEngine::font_dir() { return {}; }
+
+TextLayout TextEngine::layout(const Json &, double) { unavailable(); }
+
+TextRaster TextEngine::rasterize(const Json &, const TextLayout &, const TextRect *) { unavailable(); }
+
+bool TextEngine::font_from_postscript(const std::string &, std::string &, bool &, bool &) { return false; }
+
+std::string TextEngine::font_postscript_name(const std::string &, bool, bool) { return {}; }
 
 Json text_layout_json(const TextLayout &, const TextRaster *) { unavailable(); }
-
-bool text_font_from_postscript(const std::string &, std::string &, bool &, bool &) { return false; }
-
-std::string text_font_postscript_name(const std::string &, bool, bool) { return {}; }
 
 std::size_t utf16_length(const std::string &utf8) {
   std::size_t n = 0;

@@ -12,6 +12,7 @@
 
 namespace editor {
 
+class TextEngine;
 class ThreadPool;
 
 struct PsdLinkedFile {
@@ -41,7 +42,7 @@ struct PsdSmartImport {
 using PsdSmartCache = std::map<std::string, SmartPtr>;
 
 PsdSmartImport smart_from_psd(const PsdLayer &l, const std::vector<PsdLinkedFile> &files, PsdSmartCache &cache,
-                              ThreadPool &pool);
+                              ThreadPool &pool, TextEngine &typeset);
 std::shared_ptr<const SmartFile> smart_file_for(const SmartObject &smart, const std::string &name, ThreadPool &pool);
 std::vector<PsdBlock> smart_to_psd(const SmartObject &smart, const SmartFile &file, const std::string &seed);
 
