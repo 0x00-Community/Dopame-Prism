@@ -12,7 +12,6 @@
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/composite/plane.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/fill_layer.hpp"
 #include "editor/operators/geometry/liquify.hpp"
 #include "editor/operators/geometry/resize.hpp"
 #include "editor/operators/geometry/rotate.hpp"
@@ -22,8 +21,9 @@
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/mask_transform.hpp"
 #include "editor/operators/selection/selection.hpp"
-#include "editor/operators/shape.hpp"
-#include "editor/operators/smart_object.hpp"
+#include "editor/operators/style/fill_layer.hpp"
+#include "editor/operators/style/shape.hpp"
+#include "editor/operators/style/smart_object.hpp"
 
 #include <algorithm>
 #include <cmath>

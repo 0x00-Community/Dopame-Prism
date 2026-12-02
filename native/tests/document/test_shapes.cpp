@@ -1,7 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
-#include "editor/operators/shape.hpp"
+#include "editor/operators/style/shape.hpp"
 
 #include <cmath>
 #include <string>

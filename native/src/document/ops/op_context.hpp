@@ -5,7 +5,7 @@
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/geometry/rotate.hpp"
 #include "editor/operators/selection/selection.hpp"
-#include "editor/operators/smart_object.hpp"
+#include "editor/operators/style/smart_object.hpp"
 
 #include <cstddef>
 #include <cstdint>

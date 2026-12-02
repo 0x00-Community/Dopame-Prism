@@ -1,4 +1,4 @@
-#include "editor/operators/fill_layer.hpp"
+#include "editor/operators/style/fill_layer.hpp"
 
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"

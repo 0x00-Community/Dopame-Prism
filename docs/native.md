@@ -106,9 +106,9 @@ graph TD
 | `include/editor/operators/paint/move_pixels.hpp`、`src/operators/paint/move_pixels.cpp` | ops | §5.9 `pixels.move` |
 | `include/editor/operators/adjust/adjust.hpp`、`src/operators/adjust/adjust.cpp`、`adjust_auto.cpp` | ops | §5.7 调整（逐通道查表、SoA 浮点行、选区遮罩、共享瓦片分组）、`AdjustMap`（调整图层）；自动色调 / 对比度 / 颜色与色调均化（`adjust_auto.cpp`） |
 | `include/editor/operators/filter/filter.hpp`、`src/operators/filter*.cpp`、`filter_internal.hpp` | ops | §5.11 滤镜：`filter.cpp`（名字表、分发、高斯 / USM / 高反差 / 方框核心）、`filter_blur.cpp`（动感、3×3 / 5×5、中间值、最小 / 最大值）、`filter_stylize.cpp`（浮雕 / 查找边缘、扩散 / 风、等高线、拼贴、马赛克 / 曝光过度、晶格化 / 点状化）、`filter_distort.cpp`（扭曲、位移）、`filter_render.cpp`（添加杂色、云彩、纤维）、`filter_other.cpp`（自定、平均、HSB/HSL）；共用的 `run_pixel_filter` / `run_window_filter` 骨架（§6.30.1） |
-| `include/editor/operators/layer_style.hpp`、`src/operators/effects.cpp` | ops | §5.12 图层样式与派生栅格 `render_effects`、距离变换、类高斯模糊；效果通道表 `kEffectsBelow` / `kEffectsAbove` / `kEffectChannels`（§6.31） |
-| `include/editor/operators/shape.hpp`、`src/operators/shape.cpp` | ops | §5.13 形状图层的光栅化 |
-| `include/editor/operators/fill_layer.hpp`、`src/operators/fill_layer.cpp` | ops | §5.17 填充图层的光栅化 `render_fill_layer` |
+| `include/editor/operators/style/layer_style.hpp`、`src/operators/style/effects.cpp` | ops | §5.12 图层样式与派生栅格 `render_effects`、距离变换、类高斯模糊；效果通道表 `kEffectsBelow` / `kEffectsAbove` / `kEffectChannels`（§6.31） |
+| `include/editor/operators/style/shape.hpp`、`src/operators/style/shape.cpp` | ops | §5.13 形状图层的光栅化 |
+| `include/editor/operators/style/fill_layer.hpp`、`src/operators/style/fill_layer.cpp` | ops | §5.17 填充图层的光栅化 `render_fill_layer` |
 | `include/editor/assets/png_codec.hpp`、`src/assets/png_codec.cpp` | io | PNG 编解码（并行编码：行滤波 + 分块 zlib）、JPEG 编码、`flatten_over_white` |
 | `include/editor/assets/image_codec.hpp`、`src/assets/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测、解码前的内存估算 `estimate_image` / `tile_grid_bytes`（§6.70）；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
 | `include/editor/assets/psd_codec.hpp`、`src/assets/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版、alpha 通道由 `psd_mask_bytes` / `psd_alpha_bytes` 在导入时逐个解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |

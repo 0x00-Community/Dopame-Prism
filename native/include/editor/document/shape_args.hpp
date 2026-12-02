@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/document/args.hpp"
-#include "editor/operators/shape.hpp"
+#include "editor/operators/style/shape.hpp"
 
 namespace editor {
 

@@ -2,8 +2,8 @@
 
 #include "editor/assets/psd_codec.hpp"
 #include "editor/operators/adjust/adjust.hpp"
-#include "editor/operators/fill_layer.hpp"
-#include "editor/operators/layer_style.hpp"
+#include "editor/operators/style/fill_layer.hpp"
+#include "editor/operators/style/layer_style.hpp"
 
 #include <array>
 #include <cstdint>

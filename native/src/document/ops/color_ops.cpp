@@ -2,7 +2,7 @@
 
 #include "editor/color/color_convert.hpp"
 #include "editor/document/args.hpp"
-#include "editor/operators/fill_layer.hpp"
+#include "editor/operators/style/fill_layer.hpp"
 
 #include <string>
 

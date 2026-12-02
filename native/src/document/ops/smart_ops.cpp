@@ -6,7 +6,7 @@
 #include "editor/operators/filter/filter.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/mask_transform.hpp"
-#include "editor/operators/smart_object.hpp"
+#include "editor/operators/style/smart_object.hpp"
 
 #include <cmath>
 

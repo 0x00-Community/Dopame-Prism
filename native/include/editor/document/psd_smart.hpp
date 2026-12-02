@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/assets/psd_codec.hpp"
-#include "editor/operators/smart_object.hpp"
+#include "editor/operators/style/smart_object.hpp"
 
 #include <cstddef>
 #include <cstdint>

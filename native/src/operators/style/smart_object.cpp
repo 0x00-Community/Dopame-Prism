@@ -1,4 +1,4 @@
-#include "editor/operators/smart_object.hpp"
+#include "editor/operators/style/smart_object.hpp"
 
 #include "editor/scheduler/thread_pool.hpp"
 

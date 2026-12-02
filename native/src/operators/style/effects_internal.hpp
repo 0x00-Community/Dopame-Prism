@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/operators/layer_style.hpp"
+#include "editor/operators/style/layer_style.hpp"
 
 namespace editor::effects_detail {
 

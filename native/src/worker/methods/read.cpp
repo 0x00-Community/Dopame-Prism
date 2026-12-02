@@ -6,9 +6,9 @@
 #include "editor/document/vector_mask.hpp"
 #include "editor/operators/composite/overflow.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/layer_style.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/selection.hpp"
+#include "editor/operators/style/layer_style.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

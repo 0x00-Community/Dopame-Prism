@@ -1,6 +1,6 @@
 #include "editor/document/history_memory.hpp"
 
-#include "editor/operators/layer_style.hpp"
+#include "editor/operators/style/layer_style.hpp"
 
 #include <algorithm>
 #include <numeric>

@@ -12,7 +12,6 @@
 #include "editor/operators/geometry/resize.hpp"
 #include "editor/operators/geometry/seam_carve.hpp"
 #include "editor/operators/geometry/transform.hpp"
-#include "editor/operators/layer_style.hpp"
 #include "editor/operators/paint/brush.hpp"
 #include "editor/operators/paint/content_aware.hpp"
 #include "editor/operators/paint/flood.hpp"
@@ -25,7 +24,8 @@
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/mask_transform.hpp"
 #include "editor/operators/selection/selection.hpp"
-#include "editor/operators/shape.hpp"
+#include "editor/operators/style/layer_style.hpp"
+#include "editor/operators/style/shape.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/service.hpp"
 

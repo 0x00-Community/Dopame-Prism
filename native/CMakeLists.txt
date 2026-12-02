@@ -86,10 +86,10 @@ add_library(editor_ops STATIC
   src/operators/paint/brush_smudge.cpp
   src/operators/composite/composite.cpp
   src/operators/paint/content_aware.cpp
-  src/operators/effects.cpp
-  src/operators/effects_update.cpp
+  src/operators/style/effects.cpp
+  src/operators/style/effects_update.cpp
   src/operators/paint/erase.cpp
-  src/operators/fill_layer.cpp
+  src/operators/style/fill_layer.cpp
   src/operators/filter/filter.cpp
   src/operators/filter/filter_blur.cpp
   src/operators/filter/filter_tone.cpp
@@ -135,8 +135,8 @@ add_library(editor_ops STATIC
   src/operators/selection/selection_modify.cpp
   src/operators/selection/selection_refine.cpp
   src/operators/selection/selection_shape.cpp
-  src/operators/shape.cpp
-  src/operators/smart_object.cpp
+  src/operators/style/shape.cpp
+  src/operators/style/smart_object.cpp
   src/operators/geometry/transform.cpp
 )
 target_link_libraries(editor_ops PUBLIC editor_base)

@@ -1,14 +1,14 @@
-#include "editor/operators/layer_style.hpp"
+#include "editor/operators/style/layer_style.hpp"
 
 #include "effects_internal.hpp"
 
 #include "editor/base/color_math.hpp"
 #include "editor/base/scratch.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
-#include "editor/operators/fill_layer.hpp"
 #include "editor/operators/kernels/box_blur.hpp"
 #include "editor/operators/kernels/edt.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
+#include "editor/operators/style/fill_layer.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>

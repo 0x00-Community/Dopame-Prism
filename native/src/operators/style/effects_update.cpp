@@ -1,4 +1,4 @@
-#include "editor/operators/layer_style.hpp"
+#include "editor/operators/style/layer_style.hpp"
 
 #include "effects_internal.hpp"
 
