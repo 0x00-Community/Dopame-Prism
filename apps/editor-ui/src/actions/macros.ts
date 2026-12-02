@@ -1,4 +1,11 @@
-import * as actions from './index.ts'
+import { applyAdjust, autoAdjust } from './adjust.ts'
+import { applyAdjustmentEdit, applyLayerStyle, deleteLayer, duplicateLayer, flattenImage, mergeDown, mergeVisible, newAdjustmentLayer, newLayer, stampSelected, stampVisible } from './layers.ts'
+import { applyFilter } from './filters.ts'
+import { assignProfile, convertProfile } from './profiles.ts'
+import { cropToSelection, resizeCanvas, resizeImage, rotateImage, trimImage } from './image.ts'
+import { deselect, featherSelection, invertSelection, selectAll } from './selection.ts'
+import { fillWith } from './fill.ts'
+import { transformActiveLayer } from './transform.ts'
 import { ADJUST_LABELS } from '../model/adjustments.ts'
 import { store } from '../state/store.ts'
 import { profileLabel } from '../model/colorProfile.ts'
@@ -92,47 +99,47 @@ export function deleteSelected(): void {
 function run(cmd: MacroCommand): void | Promise<void> {
   switch (cmd.kind) {
     case 'filter':
-      return actions.applyFilter(cmd.filter)
+      return applyFilter(cmd.filter)
     case 'adjust':
-      return actions.applyAdjust(cmd.adj)
+      return applyAdjust(cmd.adj)
     case 'autoAdjust':
-      return actions.autoAdjust(cmd.mode)
+      return autoAdjust(cmd.mode)
     case 'adjustmentLayer':
-      return actions.newAdjustmentLayer(cmd.adjKind)
+      return newAdjustmentLayer(cmd.adjKind)
     case 'imageSize':
-      return actions.resizeImage(cmd.width, cmd.height, cmd.resample)
+      return resizeImage(cmd.width, cmd.height, cmd.resample)
     case 'canvasSize':
-      return actions.resizeCanvas(cmd.width, cmd.height, cmd.anchor)
+      return resizeCanvas(cmd.width, cmd.height, cmd.anchor)
     case 'rotate':
-      return actions.rotateImage(cmd.rotation)
+      return rotateImage(cmd.rotation)
     case 'profile':
-      return cmd.mode === 'assign' ? actions.assignProfile(cmd.profile) : actions.convertProfile(cmd.profile)
+      return cmd.mode === 'assign' ? assignProfile(cmd.profile) : convertProfile(cmd.profile)
     case 'trim':
-      return actions.trimImage(cmd.basis, cmd.sides)
+      return trimImage(cmd.basis, cmd.sides)
     case 'cropToSelection':
-      return actions.cropToSelection()
+      return cropToSelection()
     case 'fill':
-      return actions.fillWith(cmd.contents, cmd.opacity, cmd.patternId)
+      return fillWith(cmd.contents, cmd.opacity, cmd.patternId)
     case 'feather':
-      return actions.featherSelection(cmd.radius)
+      return featherSelection(cmd.radius)
     case 'select':
-      return cmd.command === 'all' ? actions.selectAll() : cmd.command === 'deselect' ? actions.deselect() : actions.invertSelection()
+      return cmd.command === 'all' ? selectAll() : cmd.command === 'deselect' ? deselect() : invertSelection()
     case 'transform':
-      return actions.transformActiveLayer(cmd.label, cmd.matrix)
+      return transformActiveLayer(cmd.label, cmd.matrix)
     case 'layerStyle':
-      return actions.applyLayerStyle(cmd.style, cmd.fill, cmd.opacity, cmd.blendIf ?? null)
+      return applyLayerStyle(cmd.style, cmd.fill, cmd.opacity, cmd.blendIf ?? null)
     case 'adjustmentEdit':
-      return actions.applyAdjustmentEdit(cmd.adj)
+      return applyAdjustmentEdit(cmd.adj)
     case 'layer': {
       const layer = {
-        new: actions.newLayer,
-        duplicate: actions.duplicateLayer,
-        delete: () => actions.deleteLayer(),
-        mergeDown: actions.mergeDown,
-        mergeVisible: actions.mergeVisible,
-        stampVisible: actions.stampVisible,
-        stampSelected: actions.stampSelected,
-        flatten: actions.flattenImage,
+        new: newLayer,
+        duplicate: duplicateLayer,
+        delete: () => deleteLayer(),
+        mergeDown: mergeDown,
+        mergeVisible: mergeVisible,
+        stampVisible: stampVisible,
+        stampSelected: stampSelected,
+        flatten: flattenImage,
       }
       return layer[cmd.command]()
     }
