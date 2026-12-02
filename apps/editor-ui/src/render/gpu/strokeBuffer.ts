@@ -1,5 +1,5 @@
 import type { Rect } from '../../model/types.ts'
-import { tilesOf } from './atlas.ts'
+import { tilesOf } from './atlasGeometry.ts'
 
 const STROKE_PAGE_BYTES = 256 * 256 * 4
 const STROKE_PAGES_INITIAL = 16

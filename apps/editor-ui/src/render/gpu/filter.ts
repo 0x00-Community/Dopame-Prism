@@ -1,6 +1,7 @@
 import { perf } from '../../platform/perf.ts'
 import type { FilterPreview } from '../../model/types.ts'
-import { LEVELS, type PageAtlas } from './atlas.ts'
+import type { PageAtlas } from './atlas.ts'
+import { LEVELS } from './atlasGeometry.ts'
 import { FILTER_PARAMS, FILTER_PASS } from './layout.ts'
 import { filterShader } from './shaders.ts'
 

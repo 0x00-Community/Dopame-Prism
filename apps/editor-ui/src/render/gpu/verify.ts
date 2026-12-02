@@ -1,6 +1,7 @@
 import type { LayerDisplayMeta, PrefixCheck } from '../../model/display.ts'
 import type { Rect } from '../../model/types.ts'
-import { levelRect, MISSING, type PageAtlas, tilesOf } from './atlas.ts'
+import type { PageAtlas } from './atlas.ts'
+import { levelRect, MISSING, tilesOf } from './atlasGeometry.ts'
 import type { GpuEngine } from './device.ts'
 import { COMPOSITE_PARAMS } from './layout.ts'
 import { toBase } from './pageStreamer.ts'
