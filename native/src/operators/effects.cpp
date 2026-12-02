@@ -279,6 +279,57 @@ void shape_coverage(std::vector<float> &cov, const IRect &at, const Contour &con
   });
 }
 
+void glow_coverage(std::vector<float> &cov, const IRect &at, const Contour &contour, bool anti_aliased, double noise,
+                   int range, unsigned salt, ThreadPool &pool) {
+  if (range != 50) {
+    each(pool, cov.size(), 65536, [&](std::size_t i) { cov[i] = glow_range(cov[i], range); });
+  }
+  shape_coverage(cov, at, contour, anti_aliased, noise, salt, pool);
+}
+
+template <class G>
+Raster glow_gradient_raster(const std::vector<float> &cov, const std::vector<float> *alpha, const IRect &at, int width,
+                            int height, const G &glow, unsigned salt, ThreadPool &pool) {
+  const GradientOverlay &g = glow.gradient;
+  const std::vector<float> table = overlay_table(g);
+  const float jitter = static_cast<float>(glow.jitter);
+  std::vector<std::uint8_t> rgba(cov.size() * 4, 0);
+  each(pool, cov.size(), 65536, [&](std::size_t i) {
+    const float v = cov[i];
+    const float region = alpha ? (*alpha)[i] : 1.0f;
+    if (quantize8(v) == 0 || region <= 0.0f) {
+      return;
+    }
+    float t = 1.0f - v;
+    if (jitter > 0.0f) {
+      const int x = at.x + static_cast<int>(i % static_cast<std::size_t>(at.w));
+      const int y = at.y + static_cast<int>(i / static_cast<std::size_t>(at.w));
+      t = std::clamp(t + jitter * (style_noise(x, y, salt + 8u) - 0.5f), 0.0f, 1.0f);
+    }
+    if (g.reverse) {
+      t = 1.0f - t;
+    }
+    std::uint8_t *o = rgba.data() + i * 4;
+    if (!table.empty()) {
+      const float *e = table.data() + static_cast<std::size_t>(t * (kGradientLut - 1) + 0.5f) * 4;
+      for (int c = 0; c < 3; ++c) {
+        o[c] = quantize8(e[c]);
+      }
+      o[3] = quantize8(e[3] * region);
+    } else {
+      for (int c = 0; c < 3; ++c) {
+        const float a = unorm8(g.from[static_cast<std::size_t>(c)]);
+        const float b = unorm8(g.to[static_cast<std::size_t>(c)]);
+        o[c] = quantize8(a + (b - a) * t);
+      }
+      o[3] = quantize8(static_cast<float>(g.from_alpha + (g.to_alpha - g.from_alpha) * t) * region);
+    }
+  });
+  Raster out(width, height);
+  write_pixels(out, at.x, at.y, rgba.data(), at.w, at.h, static_cast<std::size_t>(at.w) * 4, pool);
+  return out;
+}
+
 }
 
 namespace effects_detail {
@@ -530,6 +581,23 @@ float ContourTable::operator()(float x) const {
   return v[static_cast<std::size_t>(i)] + (v[static_cast<std::size_t>(i) + 1] - v[static_cast<std::size_t>(i)]) * w;
 }
 
+float glow_range(float v, int range) {
+  return std::min(1.0f, v * 50.0f / static_cast<float>(std::max(range, 1)));
+}
+
+double bevel_sigma(const BevelEmboss &b) {
+  const double size = static_cast<double>(std::max(b.size, 1));
+  const double soften = static_cast<double>(b.soften);
+  switch (b.technique) {
+  case BevelTechnique::ChiselHard:
+    return soften;
+  case BevelTechnique::ChiselSoft:
+    return std::sqrt(std::pow(std::max(1.0, size / 10.0), 2.0) + soften * soften);
+  default:
+    return std::sqrt(std::pow(size / 4.0, 2.0) + soften * soften);
+  }
+}
+
 float style_noise(int x, int y, unsigned salt) {
   std::uint32_t h = static_cast<std::uint32_t>(x) * 0x8da6b343u ^ static_cast<std::uint32_t>(y) * 0xd8163841u ^
                     salt * 0xcb1ab31fu;
@@ -767,8 +835,9 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     if (g.size - choke >= 1) {
       gaussian_like_blur(d, r.w, r.h, (g.size - choke) / 3.0, pool);
     }
-    shape_coverage(d, r, g.contour, g.anti_aliased, g.noise, 3, pool);
-    fx->glow = coverage_raster(d, r, width, height, g.color, pool);
+    glow_coverage(d, r, g.contour, g.anti_aliased, g.noise, g.range, 3, pool);
+    fx->glow = g.gradient_fill ? glow_gradient_raster(d, nullptr, r, width, height, g, 3, pool)
+                               : coverage_raster(d, r, width, height, g.color, pool);
     fx->has_glow = true;
   }
   auto edge_light = [&](int size, int choke_px, int dx, int dy) {
@@ -836,9 +905,13 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
     if (g.source == GlowSource::Center) {
       each(pool, n, 65536, [&](std::size_t i) { cov[i] = 1.0f - cov[i]; });
     }
-    shape_coverage(cov, r, g.contour, g.anti_aliased, g.noise, 4, pool);
-    each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
-    fx->inner_glow = coverage_raster(cov, r, width, height, g.color, pool);
+    glow_coverage(cov, r, g.contour, g.anti_aliased, g.noise, g.range, 4, pool);
+    if (g.gradient_fill) {
+      fx->inner_glow = glow_gradient_raster(cov, &alpha, r, width, height, g, 4, pool);
+    } else {
+      each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
+      fx->inner_glow = coverage_raster(cov, r, width, height, g.color, pool);
+    }
     fx->has_inner_glow = true;
   }
   if (style.bevel.enabled && (want & kBevel)) {
@@ -875,7 +948,7 @@ void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle
         h[i] = v * size * static_cast<float>(b.depth) / 100.0f * (b.up ? 1.0f : -1.0f);
       }
     });
-    const double sigma = std::sqrt(std::pow(size / 4.0, 2.0) + std::pow(static_cast<double>(b.soften), 2.0));
+    const double sigma = bevel_sigma(b);
     if (sigma >= 0.5) {
       gaussian_like_blur(h, r.w, r.h, sigma, pool);
     }

@@ -569,6 +569,49 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    name: 'glow-range-bevel-technique',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const cone = contour('Cone')
+      const styles: Json[] = [
+        { outer_glow: { size: 30, range: 20, color: [255, 200, 60] } },
+        { outer_glow: { size: 34, range: 90, contour: cone, fill_type: 'gradient', gradient: { from: [255, 40, 0], to: [0, 120, 255], to_opacity: 0 } } },
+        { outer_glow: { size: 30, jitter: 0.6, fill_type: 'gradient', gradient: { from: [255, 255, 0], to: [200, 0, 255] }, mode: 'normal', opacity: 1 } },
+        { inner_glow: { size: 24, range: 35, fill_type: 'gradient', gradient: { from: [255, 255, 255], to: [255, 0, 120], to_opacity: 0.4 }, jitter: 0.3 } },
+        { inner_glow: { size: 20, source: 'center', range: 75, color: [120, 255, 160] } },
+        { bevel_emboss: { size: 24, technique: 'chisel_hard' } },
+        { bevel_emboss: { size: 24, technique: 'chisel_soft', soften: 2 } },
+        { bevel_emboss: { size: 24, technique: 'chisel_hard', style: 'outer_bevel', depth: 300 } },
+        { bevel_emboss: { size: 20, technique: 'chisel_soft', style: 'pillow_emboss' } },
+        { outer_glow: { size: 24, range: 40, fill_type: 'gradient', gradient: { from: [0, 255, 200], to: [0, 0, 0], to_opacity: 0 } }, bevel_emboss: { size: 16, technique: 'chisel_hard', contour_enabled: true, contour: cone } },
+      ]
+      for (const [i, style] of styles.entries()) {
+        const id = await d.layer(`glow bevel ${i}`)
+        const x = 40 + (i % 5) * 195
+        const y = 60 + Math.floor(i / 5) * 360
+        await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'ellipse', x, y, w: 150, h: 260 }, antialias: true, feather: 0 })
+        await d.op('fill.apply', id, { color: [60 + i * 18, 120, 220 - i * 15, 255] })
+        await d.op('selection.clear', null, {})
+        await d.op('layer.style.set', id, { style })
+      }
+    },
+    expect: (s) => {
+      const styled = s.nodes.filter((x) => x.style !== undefined && x.style !== null)
+      const chisel = styled.filter((x) => (x.style as { bevel_emboss?: { technique?: string; enabled?: boolean } }).bevel_emboss?.enabled && (x.style as { bevel_emboss?: { technique?: string } }).bevel_emboss?.technique !== 'smooth').length
+      const gradientGlows = styled.filter((x) => {
+        const st = x.style as { outer_glow?: { enabled?: boolean; fill_type?: string }; inner_glow?: { enabled?: boolean; fill_type?: string } }
+        return (st.outer_glow?.enabled && st.outer_glow.fill_type === 'gradient') || (st.inner_glow?.enabled && st.inner_glow.fill_type === 'gradient')
+      }).length
+      return [
+        ...(styled.length === 10 ? [] : [`expected 10 styled layers, found ${styled.length}`]),
+        ...(chisel === 5 ? [] : [`expected 5 chisel bevels, found ${chisel}`]),
+        ...(gradientGlows === 4 ? [] : [`expected 4 gradient glows, found ${gradientGlows}`]),
+      ]
+    },
+  },
+  {
     name: 'deep-16bit',
     width: 1024,
     height: 768,

@@ -291,6 +291,12 @@ export interface ContourFields {
 export interface NoiseFields extends ContourFields {
   readonly noise?: number
 }
+export interface GlowFields extends NoiseFields {
+  readonly range?: number
+  readonly jitter?: number
+  readonly fill_type?: 'color' | 'gradient'
+  readonly gradient?: GradientStops
+}
 export type GradientStyleName = 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond'
 export type StyleGradient = GradientStops & { readonly style: GradientStyleName; readonly angle: number; readonly scale: number; readonly reverse: boolean }
 export interface LayerStyleSpec {
@@ -307,13 +313,14 @@ export interface LayerStyleSpec {
     readonly pattern?: { readonly pattern_id: string; readonly w: number; readonly h: number; readonly scale: number; readonly binary_index?: number }
   }
   readonly color_overlay: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
-  readonly outer_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly spread: number; readonly size: number } & NoiseFields
+  readonly outer_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly spread: number; readonly size: number } & GlowFields
   readonly inner_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly choke: number; readonly size: number; readonly use_global_light?: boolean } & NoiseFields
-  readonly inner_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly source: 'edge' | 'center'; readonly choke: number; readonly size: number } & NoiseFields
+  readonly inner_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly source: 'edge' | 'center'; readonly choke: number; readonly size: number } & GlowFields
   readonly satin: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly size: number; readonly invert: boolean } & ContourFields
   readonly bevel_emboss: {
     readonly enabled: boolean
     readonly style: 'inner_bevel' | 'outer_bevel' | 'emboss' | 'pillow_emboss'
+    readonly technique?: 'smooth' | 'chisel_hard' | 'chisel_soft'
     readonly depth: number
     readonly direction: 'up' | 'down'
     readonly size: number

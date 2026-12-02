@@ -1117,6 +1117,17 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
                         "% drawn as 50%");
     }
   };
+  auto glow_fill = [&](const Descriptor &e, auto &x) {
+    x.range = clampi(desc_number(e, "Inpr", 50.0), 1, 100);
+    x.jitter = std::clamp(desc_number(e, "ShdN", 0.0) / 100.0, 0.0, 1.0);
+    x.gradient.from = x.color;
+    x.gradient.to = x.color;
+    x.gradient.to_alpha = 0.0;
+    if (e.contains("Grad") && e["Grad"].is_object()) {
+      x.gradient_fill = true;
+      read_gradient(e, x.gradient, r.notes);
+    }
+  };
   each("DrSh", "dropShadowMulti", "drop shadow", st.shadow, st.more_shadows, [&](const Descriptor &ed, DropShadow &x) {
     const Descriptor *e = &ed;
     x.enabled = desc_bool(*e, "enab", true);
@@ -1149,11 +1160,8 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.opacity = pct(*e, "Opct", x.opacity);
     x.spread = px(*e, "Ckmt", x.spread, 100);
     x.size = px(*e, "blur", x.size, 250);
-    if (e->contains("Grad")) {
-      r.notes.push_back("outer glow gradient drawn with its colour");
-    }
     shape(*e, x);
-    range(*e, "outer glow");
+    glow_fill(*e, x);
   }
   if (const Descriptor *e = effect("IrGl", nullptr, "inner glow")) {
     InnerGlow &x = st.inner_glow;
@@ -1165,7 +1173,7 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
     x.size = px(*e, "blur", x.size, 250);
     x.source = desc_enum_value(*e, "glwS") == "SrcC" ? GlowSource::Center : GlowSource::Edge;
     shape(*e, x);
-    range(*e, "inner glow");
+    glow_fill(*e, x);
   }
   if (const Descriptor *e = effect("ebbl", nullptr, "bevel")) {
     BevelEmboss &x = st.bevel;
@@ -1202,7 +1210,10 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
       r.notes.push_back("bevel texture not applied");
     }
     const std::string technique = desc_enum_value(*e, "bvlT");
-    if (!technique.empty() && technique != "SfBL") {
+    x.technique = technique == "PrBL"   ? BevelTechnique::ChiselHard
+                  : technique == "Slmt" ? BevelTechnique::ChiselSoft
+                                        : BevelTechnique::Smooth;
+    if (!technique.empty() && technique != "SfBL" && technique != "PrBL" && technique != "Slmt") {
       r.notes.push_back("bevel technique '" + technique + "' drawn as Smooth");
     }
   }
@@ -1366,10 +1377,13 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["Ckmt"] = pxu(x.spread);
     e["blur"] = pxu(x.size);
     e["Nose"] = desc_unit("#Prc", x.noise * 100.0);
-    e["ShdN"] = desc_unit("#Prc", 0.0);
+    e["ShdN"] = desc_unit("#Prc", x.jitter * 100.0);
     e["AntA"] = x.anti_aliased;
     e["TrnS"] = contour_descriptor(x.contour);
-    e["Inpr"] = desc_unit("#Prc", 50.0);
+    e["Inpr"] = desc_unit("#Prc", static_cast<double>(x.range));
+    if (x.gradient_fill) {
+      e["Grad"] = gradient_descriptor(x.gradient);
+    }
     d["OrGl"] = e;
   }
   {
@@ -1382,10 +1396,13 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["Ckmt"] = pxu(x.choke);
     e["blur"] = pxu(x.size);
     e["Nose"] = desc_unit("#Prc", x.noise * 100.0);
-    e["ShdN"] = desc_unit("#Prc", 0.0);
+    e["ShdN"] = desc_unit("#Prc", x.jitter * 100.0);
     e["AntA"] = x.anti_aliased;
     e["TrnS"] = contour_descriptor(x.contour);
-    e["Inpr"] = desc_unit("#Prc", 50.0);
+    e["Inpr"] = desc_unit("#Prc", static_cast<double>(x.range));
+    if (x.gradient_fill) {
+      e["Grad"] = gradient_descriptor(x.gradient);
+    }
     e["glwS"] = desc_enum("IGSr", x.source == GlowSource::Center ? "SrcC" : "SrcE");
     d["IrGl"] = e;
   }
@@ -1398,7 +1415,9 @@ std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
     e["sdwM"] = mode(x.shadow_mode);
     e["sdwC"] = rgb_object(x.shadow_color);
     e["sdwO"] = pct(x.shadow_opacity);
-    e["bvlT"] = desc_enum("bvlT", "SfBL");
+    e["bvlT"] = desc_enum("bvlT", x.technique == BevelTechnique::ChiselHard   ? "PrBL"
+                                  : x.technique == BevelTechnique::ChiselSoft ? "Slmt"
+                                                                              : "SfBL");
     e["bvlS"] = desc_enum("BESl", x.style == BevelStyle::Outer    ? "OtrB"
                                   : x.style == BevelStyle::Emboss ? "Embs"
                                   : x.style == BevelStyle::Pillow ? "PlEb"

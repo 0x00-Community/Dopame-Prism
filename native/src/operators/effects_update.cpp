@@ -92,6 +92,11 @@ template <class E> bool same_shape(const E &a, const E &b) {
   return a.contour == b.contour && a.anti_aliased == b.anti_aliased && a.noise == b.noise;
 }
 
+template <class G> bool same_glow_fill(const G &a, const G &b) {
+  return a.range == b.range && a.gradient_fill == b.gradient_fill &&
+         (!a.gradient_fill || (a.jitter == b.jitter && same_gradient(a.gradient, b.gradient)));
+}
+
 bool same_pixels(unsigned bit, const LayerStyle &a, const LayerStyle &b) {
   switch (bit) {
   case kShadow:
@@ -112,20 +117,20 @@ bool same_pixels(unsigned bit, const LayerStyle &a, const LayerStyle &b) {
     return a.pattern_overlay.pattern == b.pattern_overlay.pattern && a.pattern_overlay.scale == b.pattern_overlay.scale;
   case kGlow:
     return same_cast(a.stroke, b.stroke) && a.glow.color == b.glow.color && a.glow.spread == b.glow.spread &&
-           a.glow.size == b.glow.size && same_shape(a.glow, b.glow);
+           a.glow.size == b.glow.size && same_shape(a.glow, b.glow) && same_glow_fill(a.glow, b.glow);
   case kInner:
     return a.inner.color == b.inner.color && a.inner.angle == b.inner.angle && a.inner.distance == b.inner.distance &&
            a.inner.choke == b.inner.choke && a.inner.size == b.inner.size && same_shape(a.inner, b.inner);
   case kInnerGlow:
     return a.inner_glow.color == b.inner_glow.color && a.inner_glow.source == b.inner_glow.source &&
            a.inner_glow.choke == b.inner_glow.choke && a.inner_glow.size == b.inner_glow.size &&
-           same_shape(a.inner_glow, b.inner_glow);
+           same_shape(a.inner_glow, b.inner_glow) && same_glow_fill(a.inner_glow, b.inner_glow);
   case kSatin:
     return a.satin.color == b.satin.color && a.satin.angle == b.satin.angle && a.satin.distance == b.satin.distance &&
            a.satin.size == b.satin.size && a.satin.invert == b.satin.invert && a.satin.contour == b.satin.contour &&
            a.satin.anti_aliased == b.satin.anti_aliased;
   case kBevel:
-    return a.bevel.style == b.bevel.style && a.bevel.depth == b.bevel.depth && a.bevel.up == b.bevel.up &&
+    return a.bevel.style == b.bevel.style && a.bevel.technique == b.bevel.technique && a.bevel.depth == b.bevel.depth && a.bevel.up == b.bevel.up &&
            a.bevel.size == b.bevel.size && a.bevel.soften == b.bevel.soften && a.bevel.angle == b.bevel.angle &&
            a.bevel.altitude == b.bevel.altitude && a.bevel.highlight_color == b.bevel.highlight_color &&
            a.bevel.shadow_color == b.bevel.shadow_color && a.bevel.gloss == b.bevel.gloss &&
@@ -166,8 +171,7 @@ int reach(unsigned bit, const LayerStyle &s) {
     return std::abs(s.satin.distance) + blur_of(s.satin.size, 0);
   case kBevel: {
     const float size = static_cast<float>(std::max(s.bevel.size, 1));
-    const double sigma =
-        std::sqrt(std::pow(size / 4.0, 2.0) + std::pow(static_cast<double>(s.bevel.soften), 2.0));
+    const double sigma = bevel_sigma(s.bevel);
     return static_cast<int>(size) + 3 + (sigma >= 0.5 ? blur_reach(sigma) : 0);
   }
   default:

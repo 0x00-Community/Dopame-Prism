@@ -6116,3 +6116,9 @@ input:disabled {
   fill: var(--paper);
   stroke: var(--ink-soft);
 }
+
+.glow-fill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s4);
+}

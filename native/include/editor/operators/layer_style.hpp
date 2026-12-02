@@ -46,6 +46,26 @@ ContourTable contour_table(const Contour &c, bool anti_aliased);
 double contour_eval(const Contour &c, double x);
 
 float style_noise(int x, int y, unsigned salt);
+float glow_range(float v, int range);
+
+enum class GradientStyle : std::uint8_t { Linear, Radial, Angle, Reflected, Diamond };
+
+struct GradientOverlay {
+  bool enabled = false;
+  std::array<std::uint8_t, 3> from{0, 0, 0};
+  std::array<std::uint8_t, 3> to{255, 255, 255};
+  double from_alpha = 1.0;
+  double to_alpha = 1.0;
+  double opacity = 1.0;
+  BlendMode mode = BlendMode::Normal;
+  GradientStyle style = GradientStyle::Linear;
+  double angle = 90.0;
+  int scale = 100;
+  bool reverse = false;
+  std::vector<GradientColorStop> stops;
+  std::vector<GradientAlphaStop> alpha_stops;
+  GradientInterpolation interpolation = GradientInterpolation::Classic;
+};
 
 struct DropShadow {
   bool enabled = false;
@@ -73,6 +93,10 @@ struct OuterGlow {
   Contour contour;
   bool anti_aliased = false;
   double noise = 0.0;
+  int range = 50;
+  double jitter = 0.0;
+  bool gradient_fill = false;
+  GradientOverlay gradient;
 };
 
 struct InnerShadow {
@@ -103,6 +127,10 @@ struct InnerGlow {
   Contour contour;
   bool anti_aliased = false;
   double noise = 0.0;
+  int range = 50;
+  double jitter = 0.0;
+  bool gradient_fill = false;
+  GradientOverlay gradient;
 };
 
 struct Satin {
@@ -119,11 +147,13 @@ struct Satin {
 };
 
 enum class BevelStyle : std::uint8_t { Inner, Outer, Emboss, Pillow };
+enum class BevelTechnique : std::uint8_t { Smooth, ChiselHard, ChiselSoft };
 
 struct BevelEmboss {
   bool enabled = false;
   bool global = true;
   BevelStyle style = BevelStyle::Inner;
+  BevelTechnique technique = BevelTechnique::Smooth;
   int depth = 100;
   bool up = true;
   int size = 5;
@@ -143,24 +173,7 @@ struct BevelEmboss {
   bool contour_anti_aliased = false;
 };
 
-enum class GradientStyle : std::uint8_t { Linear, Radial, Angle, Reflected, Diamond };
-
-struct GradientOverlay {
-  bool enabled = false;
-  std::array<std::uint8_t, 3> from{0, 0, 0};
-  std::array<std::uint8_t, 3> to{255, 255, 255};
-  double from_alpha = 1.0;
-  double to_alpha = 1.0;
-  double opacity = 1.0;
-  BlendMode mode = BlendMode::Normal;
-  GradientStyle style = GradientStyle::Linear;
-  double angle = 90.0;
-  int scale = 100;
-  bool reverse = false;
-  std::vector<GradientColorStop> stops;
-  std::vector<GradientAlphaStop> alpha_stops;
-  GradientInterpolation interpolation = GradientInterpolation::Classic;
-};
+double bevel_sigma(const BevelEmboss &b);
 
 struct GradientLine {
   GradientStyle style = GradientStyle::Linear;

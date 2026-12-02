@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import { DEFAULT_STYLE, MAX_INSTANCES, STYLE_PAGES, effectOfPage, instancePage, isMultiKind, moreKey, styleOf, type EffectKey, type MultiKind, type StylePage } from '../../model/styles.ts'
-import { BLEND_MODES, type BlendIfChannel, type BlendIfWire, type BlendMode, type BlendRangeWire, type ContourWire, type GradientStyleName, type LayerStyleSpec, type StyleGradient } from '../../model/types.ts'
+import { BLEND_MODES, type BlendIfChannel, type BlendIfWire, type BlendMode, type BlendRangeWire, type ContourWire, type GlowFields, type GradientStyleName, type LayerStyleSpec, type Rgb3, type StyleGradient } from '../../model/types.ts'
 import { BLEND_IF_CHANNELS, dragHandle, formatRange, rangeOf, withRange, type BlendHandle } from '../../model/blendIf.ts'
 import { ownsPixels } from '../../model/layerTree.ts'
 import { GradientField, GradientMethod } from '../widgets/gradientField.tsx'
@@ -72,6 +72,37 @@ function GradientFields({ value, onChange }: { value: StyleGradient; onChange: (
       </Field>
       <Pixels label="Angle:" value={value.angle} min={-180} max={180} unit="°" onChange={(angle) => onChange({ angle })} />
       <Pixels label="Scale:" value={value.scale} min={10} max={150} unit="%" onChange={(scale) => onChange({ scale })} />
+    </>
+  )
+}
+
+type GlowPatch = Partial<GlowFields> & { color?: Rgb3 }
+
+function GlowFill({ value, onChange }: { value: GlowFields & { readonly color: Rgb3 }; onChange: (patch: GlowPatch) => void }) {
+  const gradient = value.gradient ?? { from: value.color, to: value.color, from_opacity: 1, to_opacity: 0 }
+  const isGradient = value.fill_type === 'gradient'
+  return (
+    <Field label="Fill:">
+      <span className="glow-fill">
+        <span className={isGradient ? 'radio' : 'radio on'} role="radio" aria-checked={!isGradient} aria-label="Solid color" tabIndex={0} onPointerUp={() => onChange({ fill_type: 'color' })}>
+          <span className="radio-dot" />
+        </span>
+        <ColorField value={value.color} onChange={(color) => onChange({ color })} />
+        <span className={isGradient ? 'radio on' : 'radio'} role="radio" aria-checked={isGradient} aria-label="Gradient" tabIndex={0} onPointerUp={() => onChange({ fill_type: 'gradient', gradient })}>
+          <span className="radio-dot" />
+        </span>
+        <GradientField value={gradient} width={110} onChange={(g) => onChange({ fill_type: 'gradient', gradient: g })} />
+      </span>
+    </Field>
+  )
+}
+
+function GlowQuality({ value, onChange }: { value: GlowFields; onChange: (patch: GlowPatch) => void }) {
+  return (
+    <>
+      <Quality contour={value.contour} antiAliased={!!value.anti_aliased} onChange={onChange} />
+      <Pixels label="Range:" value={value.range ?? 50} min={1} max={100} unit="%" onChange={(range) => onChange({ range })} />
+      <Percent label="Jitter:" value={value.jitter ?? 0} onChange={(jitter) => onChange({ jitter })} />
     </>
   )
 }
@@ -486,17 +517,16 @@ export function LayerStyleDialog() {
         ) : null}
         {page === 'outer_glow' ? (
           <>
+            <span className="muted">Structure</span>
             <Mode value={s.outer_glow.mode} onChange={(mode) => set('outer_glow', { mode })} />
             <Percent label="Opacity:" value={s.outer_glow.opacity} onChange={(opacity) => set('outer_glow', { opacity })} />
             <Percent label="Noise:" value={s.outer_glow.noise ?? 0} onChange={(noise) => set('outer_glow', { noise })} />
-            <Field label="Color:">
-              <ColorField value={s.outer_glow.color} onChange={(color) => set('outer_glow', { color })} />
-            </Field>
+            <GlowFill value={s.outer_glow} onChange={(patch) => set('outer_glow', patch)} />
             <span className="muted">Elements</span>
             <Pixels label="Spread:" value={s.outer_glow.spread} min={0} max={100} unit="%" onChange={(spread) => set('outer_glow', { spread })} />
             <Pixels label="Size:" value={s.outer_glow.size} min={0} max={250} onChange={(size) => set('outer_glow', { size })} />
             <span className="muted">Quality</span>
-            <Quality contour={s.outer_glow.contour} antiAliased={!!s.outer_glow.anti_aliased} onChange={(patch) => set('outer_glow', patch)} />
+            <GlowQuality value={s.outer_glow} onChange={(patch) => set('outer_glow', patch)} />
           </>
         ) : null}
         {page === 'inner_shadow' ? (
@@ -547,9 +577,16 @@ export function LayerStyleDialog() {
               />
             </Field>
             <Field label="Technique:">
-              <span className="muted" title="Chisel Hard and Chisel Soft are not available yet">
-                Smooth
-              </span>
+              <Dropdown<'smooth' | 'chisel_hard' | 'chisel_soft'>
+                value={s.bevel_emboss.technique ?? 'smooth'}
+                options={[
+                  { id: 'smooth', label: 'Smooth' },
+                  { id: 'chisel_hard', label: 'Chisel Hard' },
+                  { id: 'chisel_soft', label: 'Chisel Soft' },
+                ]}
+                width={150}
+                onChange={(technique) => set('bevel_emboss', { technique })}
+              />
             </Field>
             <Pixels label="Depth:" value={s.bevel_emboss.depth} min={1} max={1000} unit="%" onChange={(depth) => set('bevel_emboss', { depth })} />
             <Field label="Direction:">
@@ -589,11 +626,12 @@ export function LayerStyleDialog() {
         ) : null}
         {page === 'inner_glow' ? (
           <>
+            <span className="muted">Structure</span>
             <Mode value={s.inner_glow.mode} onChange={(mode) => set('inner_glow', { mode })} />
             <Percent label="Opacity:" value={s.inner_glow.opacity} onChange={(opacity) => set('inner_glow', { opacity })} />
-            <Field label="Color:">
-              <ColorField value={s.inner_glow.color} onChange={(color) => set('inner_glow', { color })} />
-            </Field>
+            <Percent label="Noise:" value={s.inner_glow.noise ?? 0} onChange={(noise) => set('inner_glow', { noise })} />
+            <GlowFill value={s.inner_glow} onChange={(patch) => set('inner_glow', patch)} />
+            <span className="muted">Elements</span>
             <Field label="Source:">
               <Dropdown<'edge' | 'center'>
                 value={s.inner_glow.source}
@@ -608,8 +646,7 @@ export function LayerStyleDialog() {
             <Pixels label="Choke:" value={s.inner_glow.choke} min={0} max={100} unit="%" onChange={(choke) => set('inner_glow', { choke })} />
             <Pixels label="Size:" value={s.inner_glow.size} min={0} max={250} onChange={(size) => set('inner_glow', { size })} />
             <span className="muted">Quality</span>
-            <Quality contour={s.inner_glow.contour} antiAliased={!!s.inner_glow.anti_aliased} onChange={(patch) => set('inner_glow', patch)} />
-            <Percent label="Noise:" value={s.inner_glow.noise ?? 0} onChange={(noise) => set('inner_glow', { noise })} />
+            <GlowQuality value={s.inner_glow} onChange={(patch) => set('inner_glow', patch)} />
           </>
         ) : null}
         {page === 'gradient_overlay' ? (

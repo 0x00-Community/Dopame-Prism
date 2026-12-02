@@ -551,6 +551,9 @@ TEST(styles_bevel_and_emboss) {
   CHECK(alpha("bevel_shadow", 17, 30) > 20);
 
   CHECK_EQ(d.commit(style_op(sq, {{"bevel_emboss", {{"style", "chisel"}}}})).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit(style_op(sq, {{"bevel_emboss", {{"technique", "chisel"}}}})).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit(style_op(sq, {{"outer_glow", {{"range", 0}}}})).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit(style_op(sq, {{"inner_glow", {{"fill_type", "pattern"}}}})).code(), std::string("INVALID_ARGUMENT"));
   CHECK_EQ(d.commit(style_op(sq, {{"bevel_emboss", {{"altitude", 91}}}})).code(), std::string("INVALID_ARGUMENT"));
 
   REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 5}, {"soften", 2}}}, {"stroke", {{"size", 2}}}})).ok());
@@ -752,6 +755,11 @@ void tweak_style(LayerStyle &s, std::mt19937 &rng, bool big) {
     break;
   }
   case 12:
+    s.glow.range = pick(rng, 1, 100);
+    s.inner_glow.gradient_fill = pick(rng, 0, 1) == 1;
+    s.inner_glow.gradient.from = random_rgb(rng);
+    s.inner_glow.jitter = pick(rng, 0, 2) / 2.0;
+    s.bevel.technique = static_cast<BevelTechnique>(pick(rng, 0, 2));
     s.stroke.fill = pick(rng, 0, 1) ? StrokeFill::Gradient : StrokeFill::Color;
     s.stroke.gradient.style = static_cast<GradientStyle>(pick(rng, 0, 4));
     s.stroke.gradient.angle = pick(rng, -180, 180);
@@ -1334,11 +1342,20 @@ TEST(styles_contours_noise_and_gradients_round_trip_through_psd) {
   const Json style = {
       {"drop_shadow", {{"size", 6}, {"contour", cone}, {"anti_aliased", true}, {"noise", 0.25}}},
       {"inner_shadow", {{"size", 5}, {"contour", ring}, {"noise", 0.5}}},
-      {"outer_glow", {{"size", 7}, {"contour", ring}, {"anti_aliased", true}, {"noise", 0.1}}},
-      {"inner_glow", {{"size", 4}, {"contour", cone}, {"noise", 0.75}}},
+      {"outer_glow",
+       {{"size", 7},
+        {"contour", ring},
+        {"anti_aliased", true},
+        {"noise", 0.1},
+        {"range", 30},
+        {"jitter", 0.25},
+        {"fill_type", "gradient"},
+        {"gradient", {{"from", {255, 0, 0}}, {"to", {0, 0, 255}}, {"to_opacity", 0.5}}}}},
+      {"inner_glow", {{"size", 4}, {"contour", cone}, {"noise", 0.75}, {"range", 80}}},
       {"satin", {{"contour", ring}, {"anti_aliased", false}}},
       {"bevel_emboss",
        {{"gloss_contour", ring},
+        {"technique", "chisel_soft"},
         {"gloss_anti_aliased", true},
         {"contour_enabled", true},
         {"contour", cone},
@@ -1551,4 +1568,175 @@ TEST(styles_merge_down_onto_a_styled_layer_rasterizes_its_style) {
   CHECK(d.composite() == before);
   REQUIRE(d.commit({{{"op", "mask.add"}, {"target_id", sq}, {"args", {{"from", "reveal_all"}}}}}).ok());
   CHECK_EQ(d.commit({{{"op", "layer.merge_down"}, {"target_id", top}}}).code(), std::string("UNSUPPORTED"));
+}
+
+TEST(styles_glow_range_jitter_and_gradient_follow_the_cpu_reference) {
+  ThreadPool pool(4);
+  ShapeSpec shape;
+  shape.kind = ShapeLayerKind::Ellipse;
+  shape.x = 60;
+  shape.y = 50;
+  shape.w = 180;
+  shape.h = 140;
+  shape.fill = {40, 90, 200};
+  const Raster pixels = render_shape(shape, 320, 260, pool);
+  const IRect all{0, 0, 320, 260};
+  auto bytes = [&](const Raster &r) {
+    std::vector<std::uint8_t> out(320 * 260 * 4);
+    read_pixels(r, all, out.data(), 320 * 4, pool);
+    return out;
+  };
+  const std::vector<std::uint8_t> src = bytes(pixels);
+  LayerStyle plain;
+  plain.glow.enabled = plain.inner_glow.enabled = true;
+  plain.glow.size = 24;
+  plain.inner_glow.size = 18;
+  const auto base = render_effects(pixels, nullptr, plain, effects_source(pixels, nullptr, 1), pool);
+  const std::vector<std::uint8_t> glow0 = bytes(base->glow);
+  const std::vector<std::uint8_t> inner0 = bytes(base->inner_glow);
+  unsigned source = 2;
+  auto render = [&](const LayerStyle &s) {
+    return render_effects(pixels, nullptr, s, effects_source(pixels, nullptr, source++), pool);
+  };
+
+  CHECK_EQ(glow_range(0.3f, 50), 0.3f);
+  CHECK_EQ(glow_range(0.3f, 25), 0.6f);
+  CHECK_EQ(glow_range(0.8f, 25), 1.0f);
+  for (const int range : {10, 25, 100}) {
+    LayerStyle s = plain;
+    s.glow.range = s.inner_glow.range = range;
+    const auto fx = render(s);
+    const std::vector<std::uint8_t> g = bytes(fx->glow);
+    int worst = 0, lit = 0;
+    for (std::size_t i = 3; i < g.size(); i += 4) {
+      if (src[i] > 0 || glow0[i] == 0) {
+        continue;
+      }
+      const int want = static_cast<int>(std::lround(255.0f * glow_range(glow0[i] / 255.0f, range)));
+      worst = std::max(worst, std::abs(want - static_cast<int>(g[i])));
+      ++lit;
+    }
+    CHECK(lit > 1000);
+    CHECK(worst <= 2 + 50 / range);
+  }
+
+  LayerStyle same = plain;
+  same.glow.gradient_fill = same.inner_glow.gradient_fill = true;
+  same.glow.gradient.from = same.glow.gradient.to = same.glow.color;
+  same.glow.gradient.to_alpha = 0.0;
+  same.inner_glow.gradient = same.glow.gradient;
+  const auto fs = render(same);
+  CHECK(max_diff(raster_bytes(base->glow, pool), raster_bytes(fs->glow, pool)) <= 1);
+  CHECK(max_diff(raster_bytes(base->inner_glow, pool), raster_bytes(fs->inner_glow, pool)) <= 1);
+
+  LayerStyle redblue = plain;
+  redblue.glow.gradient_fill = redblue.inner_glow.gradient_fill = true;
+  redblue.glow.gradient.from = {255, 0, 0};
+  redblue.glow.gradient.to = {0, 0, 255};
+  redblue.glow.gradient.from_alpha = redblue.glow.gradient.to_alpha = 1.0;
+  redblue.inner_glow.gradient = redblue.glow.gradient;
+  const auto rb = render(redblue);
+  const std::vector<std::uint8_t> g = bytes(rb->glow);
+  const std::vector<std::uint8_t> ig = bytes(rb->inner_glow);
+  int worst = 0, counted = 0;
+  for (std::size_t i = 0; i < g.size(); i += 4) {
+    if (src[i + 3] > 0 || glow0[i + 3] < 2) {
+      continue;
+    }
+    ++counted;
+    worst = std::max(worst, std::abs(static_cast<int>(g[i]) - static_cast<int>(glow0[i + 3])));
+    worst = std::max(worst, std::abs(static_cast<int>(g[i + 2]) - (255 - static_cast<int>(glow0[i + 3]))));
+    CHECK_EQ(static_cast<int>(g[i + 3]), 255);
+  }
+  CHECK(counted > 1000);
+  CHECK(worst <= 2);
+  int inner_worst = 0;
+  for (std::size_t i = 0; i < ig.size(); i += 4) {
+    if (src[i + 3] < 255 || inner0[i + 3] < 2) {
+      continue;
+    }
+    inner_worst = std::max(inner_worst, std::abs(static_cast<int>(ig[i]) - static_cast<int>(inner0[i + 3])));
+  }
+  CHECK(inner_worst <= 2);
+
+  LayerStyle jittered = redblue;
+  jittered.glow.jitter = 0.5;
+  const auto j1 = render(jittered);
+  const auto j2 = render(jittered);
+  CHECK(raster_bytes(j1->glow, pool) == raster_bytes(j2->glow, pool));
+  const std::vector<std::uint8_t> jg = bytes(j1->glow);
+  int changed = 0, total = 0, bounded = 0;
+  double sum0 = 0.0, sum1 = 0.0;
+  for (std::size_t i = 0; i < jg.size(); i += 4) {
+    if (src[i + 3] > 0 || glow0[i + 3] < 70 || glow0[i + 3] > 185) {
+      continue;
+    }
+    ++total;
+    changed += jg[i] != g[i] ? 1 : 0;
+    bounded += std::abs(static_cast<int>(jg[i]) - static_cast<int>(g[i])) <= 65 ? 1 : 0;
+    sum0 += g[i];
+    sum1 += jg[i];
+  }
+  CHECK(total > 1000);
+  CHECK(changed > total / 2);
+  CHECK_EQ(bounded, total);
+  CHECK(std::abs(sum1 / sum0 - 1.0) < 0.03);
+  LayerStyle solid_jitter = plain;
+  solid_jitter.glow.jitter = 0.5;
+  CHECK(raster_bytes(render(solid_jitter)->glow, pool) == raster_bytes(base->glow, pool));
+}
+
+TEST(styles_bevel_techniques) {
+  BevelEmboss b;
+  b.size = 20;
+  CHECK(std::fabs(bevel_sigma(b) - 5.0) < 1e-9);
+  b.technique = BevelTechnique::ChiselHard;
+  CHECK_EQ(bevel_sigma(b), 0.0);
+  b.technique = BevelTechnique::ChiselSoft;
+  CHECK(std::fabs(bevel_sigma(b) - 2.0) < 1e-9);
+  b.soften = 3;
+  b.technique = BevelTechnique::ChiselHard;
+  CHECK_EQ(bevel_sigma(b), 3.0);
+
+  ThreadPool pool(4);
+  Raster pixels(200, 200);
+  {
+    std::vector<std::uint8_t> px(200 * 200 * 4, 0);
+    for (int y = 40; y < 160; ++y) {
+      for (int x = 40; x < 160; ++x) {
+        std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * 200 + static_cast<std::size_t>(x)) * 4;
+        p[0] = 120;
+        p[1] = 120;
+        p[2] = 120;
+        p[3] = 255;
+      }
+    }
+    write_pixels(pixels, 0, 0, px.data(), 200, 200, 200 * 4, pool);
+  }
+  auto column = [&](BevelTechnique t) {
+    LayerStyle s;
+    s.bevel.enabled = true;
+    s.bevel.size = 20;
+    s.bevel.technique = t;
+    const auto fx = render_effects(pixels, nullptr, s, effects_source(pixels, nullptr, 7 + static_cast<unsigned>(t)), pool);
+    std::vector<std::uint8_t> px(20 * 4);
+    read_pixels(fx->bevel_highlight, IRect{100, 40, 1, 20}, px.data(), 4, pool);
+    std::vector<int> a;
+    for (int i = 0; i < 20; ++i) {
+      a.push_back(px[static_cast<std::size_t>(i) * 4 + 3]);
+    }
+    return a;
+  };
+  const std::vector<int> hard = column(BevelTechnique::ChiselHard);
+  const std::vector<int> smooth = column(BevelTechnique::Smooth);
+  const std::vector<int> soft = column(BevelTechnique::ChiselSoft);
+  auto spread = [](const std::vector<int> &a, int from, int to) {
+    const auto [lo, hi] = std::minmax_element(a.begin() + from, a.begin() + to);
+    return *hi - *lo;
+  };
+  CHECK(spread(hard, 1, 19) <= 2);
+  CHECK(std::abs(hard[10] - 196) <= 2);
+  CHECK(spread(smooth, 1, 19) > 20);
+  CHECK(spread(soft, 1, 19) > spread(hard, 1, 19) + 8);
+  CHECK(spread(soft, 1, 19) < spread(smooth, 1, 19));
 }

@@ -170,6 +170,33 @@ Json gradient_fields(const GradientOverlay &g) {
   return out;
 }
 
+template <class G> void read_glow_fill(const Json &obj, G &g, const char *label) {
+  g.range = int_in(obj, "range", 1, 100, g.range);
+  g.jitter = get_unit(obj, "jitter", 0.0, false);
+  const std::string fill = get_string_or(obj, "fill_type", "color");
+  if (fill != "color" && fill != "gradient") {
+    fail(StatusCode::InvalidArgument, std::string(label) + ".fill_type: must be color or gradient");
+  }
+  g.gradient_fill = fill == "gradient";
+  g.gradient.from = g.color;
+  g.gradient.to = g.color;
+  g.gradient.to_alpha = 0.0;
+  if (has_field(obj, "gradient")) {
+    const Json &grad = obj["gradient"];
+    if (!grad.is_object()) {
+      fail(StatusCode::InvalidArgument, std::string(label) + ".gradient: must be an object");
+    }
+    read_gradient_fields(grad, g.gradient, (std::string(label) + ".gradient").c_str());
+  }
+}
+
+template <class G> void put_glow_fill(Json &out, const G &g) {
+  out["range"] = g.range;
+  out["jitter"] = g.jitter;
+  out["fill_type"] = g.gradient_fill ? "gradient" : "color";
+  out["gradient"] = gradient_fields(g.gradient);
+}
+
 const char *position_name(StrokePosition p) {
   return p == StrokePosition::Inside ? "inside" : p == StrokePosition::Center ? "center" : "outside";
 }
@@ -249,6 +276,7 @@ LayerStyle parse_style(const Json &style) {
   out.glow.spread = int_in(glow, "spread", 0, 100, out.glow.spread);
   out.glow.size = int_in(glow, "size", 0, 250, out.glow.size);
   read_shape(glow, out.glow, "outer_glow");
+  read_glow_fill(glow, out.glow, "outer_glow");
 
   const Json &inner = effect(style, "inner_shadow");
   out.inner.enabled = get_bool_or(inner, "enabled", has_field(style, "inner_shadow"));
@@ -279,6 +307,7 @@ LayerStyle parse_style(const Json &style) {
   out.inner_glow.choke = int_in(iglow, "choke", 0, 100, out.inner_glow.choke);
   out.inner_glow.size = int_in(iglow, "size", 0, 250, out.inner_glow.size);
   read_shape(iglow, out.inner_glow, "inner_glow");
+  read_glow_fill(iglow, out.inner_glow, "inner_glow");
 
   const Json &satin = effect(style, "satin");
   out.satin.enabled = get_bool_or(satin, "enabled", has_field(style, "satin"));
@@ -320,6 +349,16 @@ LayerStyle parse_style(const Json &style) {
     out.bevel.style = BevelStyle::Pillow;
   } else {
     fail(StatusCode::InvalidArgument, "bevel_emboss.style: must be inner_bevel, outer_bevel, emboss or pillow_emboss");
+  }
+  const std::string technique = get_string_or(bevel, "technique", "smooth");
+  if (technique == "smooth") {
+    out.bevel.technique = BevelTechnique::Smooth;
+  } else if (technique == "chisel_hard") {
+    out.bevel.technique = BevelTechnique::ChiselHard;
+  } else if (technique == "chisel_soft") {
+    out.bevel.technique = BevelTechnique::ChiselSoft;
+  } else {
+    fail(StatusCode::InvalidArgument, "bevel_emboss.technique: must be smooth, chisel_hard or chisel_soft");
   }
   out.bevel.depth = int_in(bevel, "depth", 1, 1000, out.bevel.depth);
   const std::string direction = get_string_or(bevel, "direction", "up");
@@ -495,6 +534,9 @@ Json style_json(const LayerStyle &s) {
                        : s.bevel.style == BevelStyle::Outer  ? "outer_bevel"
                        : s.bevel.style == BevelStyle::Emboss ? "emboss"
                                                              : "pillow_emboss"},
+             {"technique", s.bevel.technique == BevelTechnique::ChiselHard   ? "chisel_hard"
+                           : s.bevel.technique == BevelTechnique::ChiselSoft ? "chisel_soft"
+                                                                              : "smooth"},
              {"depth", s.bevel.depth},
              {"direction", s.bevel.up ? "up" : "down"},
              {"size", s.bevel.size},
@@ -513,6 +555,8 @@ Json style_json(const LayerStyle &s) {
              {"contour_enabled", s.bevel.contour_enabled},
              {"contour", contour_json(s.bevel.contour)},
              {"contour_anti_aliased", s.bevel.contour_anti_aliased}}}};
+  put_glow_fill(out["outer_glow"], s.glow);
+  put_glow_fill(out["inner_glow"], s.inner_glow);
   auto more = [&](const char *key, const char *single, const auto &list, auto put) {
     if (list.empty()) {
       return;
