@@ -3287,7 +3287,8 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/model/found_photo.hpp` | model | 找照片的结果 `FoundPhoto`（中心、宽高与角度） |
 | `include/editor/model/layer_style.hpp`、`src/model/layer_style.cpp` | model | `LayerStyle`、各效果的结构体与等高线 `Contour`（`Contour::identity`） |
 | `include/editor/model/fill_layer.hpp` | model | 填充图层 `FillLayerSpec` |
-| `include/editor/model/filter.hpp` | model | 滤镜种类 `FilterKind`、各滤镜的参数结构与 `FilterParams`（§6.19.1） |
+| `include/editor/model/filter_kind.hpp` | model | 滤镜种类 `FilterKind`（里程碑 425 从 `filter.hpp` 移出，Filter Gallery 的参数结构要用它） |
+| `include/editor/model/filter.hpp` | model | 各滤镜的参数结构与 `FilterParams`（§6.19.1） |
 | `include/editor/model/smart_object.hpp` | model | `SmartObject`、`SmartFile`、`SmartFilter`（已解析的 `Parsed<FilterParams>` 与指向原始参数的共享指针，§6.91） |
 | `include/editor/operators/kernels/hash.hpp` | ops | 决定像素的哈希与噪声：`coord_hash`（溶解、笔刷抖动）、`cell_hash`（污点修复的纹理格）、`hash3`（内容识别的随机选点）、`pcg_hash` / `unit_hash`（滤镜的杂色、纤维、晶格）、`style_noise`（图层样式的杂色）；各自的常数不同，集中在一处但算法不合并 |
 | `include/editor/operators/kernels/box_blur.hpp` | ops | 滑动窗口方框均值 `box_line<Edge, Norm, Acc, Lanes>`：一条线上 `n` 个位置，每个位置 `Lanes` 个相邻的值（行方向是一个像素的通道，列方向是一条带的整行）；边界规则 `BoxClamp`（重复边上的值）、`BoxZero`（界外按 0）、`BoxShrink`（窗口在边上收缩、按实际个数平均）；归一 `BoxScale`（乘 `1 / 窗口宽` 的 `float`）或 `BoxDivide`（用累加类型除）；累加类型 `float` / `double`。各调用点原来的运算顺序（夹边时先算两数之差再累加，按 0 时分开加减）都保留，所以输出逐字节不变 |
