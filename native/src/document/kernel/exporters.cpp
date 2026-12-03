@@ -3,6 +3,7 @@
 #include "editor/assets/codecs/gif_codec.hpp"
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
+#include "editor/assets/codecs/pnm_codec.hpp"
 #include "editor/assets/codecs/raster_formats.hpp"
 #include "editor/assets/codecs/tga_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
@@ -241,6 +242,42 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
       degraded.push_back("16 bits per channel saved as 8");
     }
     if (!doc.state.palette.empty()) {
+      degraded.push_back("Indexed Color saved as RGB");
+    }
+    report = Json{{"preserved", preserved}, {"degraded", degraded}, {"lost", Json::array()}};
+  } else if (format == ExportFormat::Pbm || format == ExportFormat::Pgm || format == ExportFormat::Ppm ||
+             format == ExportFormat::Pam) {
+    PnmOptions pnm;
+    pnm.kind = format == ExportFormat::Pbm   ? PnmKind::Pbm
+               : format == ExportFormat::Pgm ? PnmKind::Pgm
+               : format == ExportFormat::Ppm ? PnmKind::Ppm
+                                             : PnmKind::Pam;
+    pnm.ascii = options.ascii;
+    pnm.gray = doc.state.gray;
+    const bool deep = doc.state.depth == 16 && !convert && !scaled && !matte && pnm.kind != PnmKind::Pbm;
+    pnm.depth = deep ? 16 : 8;
+    static const char *const kMime[] = {"image/x-portable-bitmap", "image/x-portable-graymap", "image/x-portable-pixmap",
+                                        "image/x-portable-arbitrarymap"};
+    OutputAsset out(assets_, name, kMime[static_cast<int>(pnm.kind)]);
+    encode_pnm(w, h, pnm, deep ? BandSource(deep_rows) : BandSource(composite_rows),
+               [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); });
+    info = out.close();
+    const bool bitmap = pnm.kind == PnmKind::Pbm;
+    Json preserved = Json::array({bitmap ? std::string("1 bit per pixel") : std::to_string(pnm.depth) + " bits per channel"});
+    Json degraded = Json::array();
+    if (pnm.kind == PnmKind::Pam) {
+      preserved.push_back("transparency");
+    } else {
+      degraded.push_back("transparency flattened over white");
+    }
+    if (doc.state.depth == 16 && !deep) {
+      degraded.push_back("16 bits per channel saved as 8");
+    }
+    if (bitmap && !doc.state.bitmap) {
+      degraded.push_back("tones thresholded to black and white at 50%");
+    } else if (pnm.kind == PnmKind::Pgm && !doc.state.gray) {
+      degraded.push_back("color converted to grayscale");
+    } else if (!doc.state.palette.empty()) {
       degraded.push_back("Indexed Color saved as RGB");
     }
     report = Json{{"preserved", preserved}, {"degraded", degraded}, {"lost", Json::array()}};

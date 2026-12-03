@@ -1,12 +1,15 @@
 import * as actions from '../../../actions/index.ts'
+import { netpbmFormat, type NetpbmFormat } from '../../../formats/fileNames.ts'
 import type { ExportFormat } from '../../../model/types.ts'
 import { useDoc } from '../../../state/store.ts'
 import { Check, Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
 import { DialogFrame, close } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 
-type CopyFormat = ExportFormat | 'pdf'
+type CopyFormat = Exclude<ExportFormat, NetpbmFormat> | 'pdf' | 'netpbm'
 type TgaBits = '16' | '24' | '32'
+type NetpbmType = 'standard' | 'pam'
+type Encoding = 'binary' | 'ascii'
 
 const FORMATS: readonly { id: CopyFormat; label: string; note: string }[] = [
   { id: 'psd', label: 'Photoshop (*.PSD)', note: 'Layers, masks, styles, channels and paths are kept.' },
@@ -16,6 +19,7 @@ const FORMATS: readonly { id: CopyFormat; label: string; note: string }[] = [
   { id: 'jpeg', label: 'JPEG (*.JPG)', note: 'Flattened over white; no transparency.' },
   { id: 'pdf', label: 'Photoshop PDF (*.PDF)', note: 'One page at the document size (72 ppi = 1 pt per pixel), the flattened image embedded as JPEG.' },
   { id: 'png', label: 'PNG (*.PNG)', note: 'Flattened with transparency.' },
+  { id: 'netpbm', label: 'Portable Bit Map (*.PBM;*.PGM;*.PPM;*.PAM)', note: 'Flattened, 16 bits per channel when the document is. Standard picks PBM, PGM or PPM from the image mode and flattens transparency over white (PBM thresholds at 50%); Portable Any Map keeps transparency.' },
   { id: 'tga', label: 'Targa (*.TGA)', note: 'Flattened, 8 bits per channel. 32 bits/pixel keeps transparency; 16 and 24 flatten it over white (16 keeps it as one bit). Grayscale documents are saved as 8-bit grayscale.' },
   { id: 'tiff', label: 'TIFF (*.TIF)', note: 'Flattened RGBA, uncompressed, with the colour profile.' },
 ]
@@ -24,6 +28,16 @@ const TGA_BITS: readonly { id: TgaBits; label: string }[] = [
   { id: '16', label: '16 bits/pixel' },
   { id: '24', label: '24 bits/pixel' },
   { id: '32', label: '32 bits/pixel' },
+]
+
+const NETPBM_TYPES: readonly { id: NetpbmType; label: string }[] = [
+  { id: 'standard', label: 'Standard (PBM/PGM/PPM)' },
+  { id: 'pam', label: 'Portable Any Map (PAM)' },
+]
+
+const ENCODINGS: readonly { id: Encoding; label: string }[] = [
+  { id: 'binary', label: 'Binary' },
+  { id: 'ascii', label: 'ASCII' },
 ]
 
 const PROFILE_FORMATS: readonly CopyFormat[] = ['png', 'jpeg', 'tiff']
@@ -36,10 +50,17 @@ export function SaveCopyDialog() {
   const [embed, setEmbed] = keep(true)
   const [tgaBits, setTgaBits] = keep<TgaBits>('24')
   const [rle, setRle] = keep(false)
+  const [netpbmType, setNetpbmType] = keep<NetpbmType>('standard')
+  const [encoding, setEncoding] = keep<Encoding>('binary')
   const info = FORMATS.find((f) => f.id === format)!
   const gray = doc?.snapshot.color_mode === 'gray' || doc?.snapshot.color_mode === 'bitmap'
   const ok = () => {
     close()
+    if (format === 'netpbm') {
+      const pam = netpbmType === 'pam'
+      void actions.saveCopy(netpbmFormat(doc?.snapshot.color_mode, pam), quality, embed, { ascii: !pam && encoding === 'ascii' })
+      return
+    }
     void actions.saveCopy(format, quality, embed, format === 'tga' ? { tga_bits: Number(tgaBits) as 16 | 24 | 32, rle } : {})
   }
   return (
@@ -60,6 +81,18 @@ export function SaveCopyDialog() {
             </Field>
           )}
           <Check label="Compress (RLE)" checked={rle} onChange={setRle} />
+        </>
+      ) : null}
+      {format === 'netpbm' ? (
+        <>
+          <Field label="File Type:">
+            <Dropdown<NetpbmType> value={netpbmType} options={NETPBM_TYPES} width={190} onChange={setNetpbmType} />
+          </Field>
+          {netpbmType === 'standard' ? (
+            <Field label="Encoding:">
+              <Dropdown<Encoding> value={encoding} options={ENCODINGS} width={150} onChange={setEncoding} />
+            </Field>
+          ) : null}
         </>
       ) : null}
       {PROFILE_FORMATS.includes(format) ? <Check label="Embed Color Profile" checked={embed} onChange={setEmbed} /> : null}

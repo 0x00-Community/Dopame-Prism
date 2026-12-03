@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { EXTENSION, fileSafe, safeStem, stem, stripImageExtension, uniqueNamer } from './fileNames.ts'
+import { EXTENSION, fileSafe, netpbmFormat, safeStem, stem, stripImageExtension, uniqueNamer } from './fileNames.ts'
 
 describe('file names', () => {
   test('stem drops only the last extension and keeps dot files', () => {
@@ -14,6 +14,10 @@ describe('file names', () => {
     assert.equal(stripImageExtension('scan.tif'), 'scan')
     assert.equal(stripImageExtension('big.psb'), 'big')
     assert.equal(stripImageExtension('sprite.TGA'), 'sprite')
+    assert.equal(stripImageExtension('scan.PGM'), 'scan')
+    assert.equal(stripImageExtension('any.pnm'), 'any')
+    assert.equal(stripImageExtension('alpha.pam'), 'alpha')
+    assert.equal(stripImageExtension('map.pdm'), 'map.pdm')
     assert.equal(stripImageExtension('notes.txt'), 'notes.txt')
     assert.equal(stripImageExtension('png'), 'png')
   })
@@ -36,5 +40,15 @@ describe('file names', () => {
     assert.equal(EXTENSION.jpeg, 'jpg')
     assert.equal(EXTENSION.tiff, 'tif')
     assert.equal(EXTENSION.psb, 'psb')
+    assert.equal(EXTENSION.pam, 'pam')
+  })
+
+  test('netpbmFormat follows the document mode unless Portable Any Map is chosen', () => {
+    assert.equal(netpbmFormat('bitmap', false), 'pbm')
+    assert.equal(netpbmFormat('gray', false), 'pgm')
+    assert.equal(netpbmFormat('rgb', false), 'ppm')
+    assert.equal(netpbmFormat('indexed', false), 'ppm')
+    assert.equal(netpbmFormat(undefined, false), 'ppm')
+    assert.equal(netpbmFormat('bitmap', true), 'pam')
   })
 })

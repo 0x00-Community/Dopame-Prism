@@ -18,7 +18,7 @@ import { refuseInWorkspace } from '../core/modal.ts'
 
 const IMAGE_TYPES = [
   {
-    description: 'Images (PSD, PSB, PNG, JPEG, GIF, BMP, TIFF, Targa, SVG)',
+    description: 'Images (PSD, PSB, PNG, JPEG, GIF, BMP, TIFF, Targa, Portable Bit Map, SVG)',
     accept: {
       'image/vnd.adobe.photoshop': ['.psd', '.psb'],
       'image/png': ['.png'],
@@ -27,6 +27,7 @@ const IMAGE_TYPES = [
       'image/bmp': ['.bmp'],
       'image/tiff': ['.tif', '.tiff'],
       'image/x-tga': ['.tga', '.vda', '.icb', '.vst'],
+      'image/x-portable-anymap': ['.pbm', '.pgm', '.ppm', '.pnm', '.pam'],
       'image/svg+xml': ['.svg'],
     },
   },
@@ -40,6 +41,10 @@ const EXPORT_TYPES = {
   psd: { description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } },
   psb: { description: 'Large Document Format', accept: { 'image/vnd.adobe.photoshop': ['.psb'] } },
   tga: { description: 'Targa', accept: { 'image/x-tga': ['.tga'] } },
+  pbm: { description: 'Portable Bit Map', accept: { 'image/x-portable-bitmap': ['.pbm'] } },
+  pgm: { description: 'Portable Gray Map', accept: { 'image/x-portable-graymap': ['.pgm'] } },
+  ppm: { description: 'Portable Pixel Map', accept: { 'image/x-portable-pixmap': ['.ppm'] } },
+  pam: { description: 'Portable Any Map', accept: { 'image/x-portable-arbitrarymap': ['.pam'] } },
 }
 function fileBase(doc: DocumentSession): string {
   return doc.source ? stem(doc.source.name) : doc.snapshot.name

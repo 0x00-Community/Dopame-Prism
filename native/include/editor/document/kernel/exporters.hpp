@@ -16,7 +16,7 @@ namespace editor {
 class TextEngine;
 class ThreadPool;
 
-enum class ExportFormat : std::uint8_t { Png, Jpeg, Gif, Tiff, Bmp, Psd, Psb, Tga };
+enum class ExportFormat : std::uint8_t { Png, Jpeg, Gif, Tiff, Bmp, Psd, Psb, Tga, Pbm, Pgm, Ppm, Pam };
 
 struct ExportPlan {
   DocState solo_state;
@@ -37,6 +37,7 @@ struct ExportOptions {
   Parsed<std::int64_t> colors;
   int tga_bits = 24;
   bool rle = false;
+  bool ascii = false;
 };
 
 struct ExportResult {

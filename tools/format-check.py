@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Cross-checks the worker's flat image codecs against Pillow (an independent encoder and decoder).
-#   format-check.py <editor-worker> [tga]...
+#   format-check.py <editor-worker> [tga|pnm]...
 # For each format: files written by Pillow are opened in the worker and compared with Pillow's own decode, and files
 # exported by the worker are decoded by Pillow and compared with the worker's composite. Run it with the Python that
 # has Pillow and numpy (the psd-tools venv, docs/native.md 12).
@@ -153,7 +153,112 @@ def check_tga(w):
     return problems
 
 
-CHECKS = {'tga': check_tga}
+def luma(rgb):
+    rgb = rgb.astype(np.uint32)
+    return ((30 * rgb[..., 0] + 59 * rgb[..., 1] + 11 * rgb[..., 2] + 50) // 100).astype(np.uint8)
+
+
+def plain(magic, img, maxval):
+    h, w = img.shape[:2]
+    head = f'P{magic}\n# plain\n{w} {h}\n' + ('' if magic == 1 else f'{maxval}\n')
+    values = img.reshape(h, -1)
+    return (head + '\n'.join(' '.join(str(int(v)) for v in row) for row in values) + '\n').encode()
+
+
+def pam(img, tupltype, maxval=255):
+    h, w = img.shape[:2]
+    depth = img.shape[2] if img.ndim == 3 else 1
+    head = f'P7\nWIDTH {w}\nHEIGHT {h}\nDEPTH {depth}\nMAXVAL {maxval}\nTUPLTYPE {tupltype}\nENDHDR\n'.encode()
+    return head + (img.astype('>u2') if maxval > 255 else img.astype(np.uint8)).tobytes()
+
+
+def read_pam(blob):
+    end = blob.index(b'ENDHDR\n') + 7
+    fields = dict(line.split(' ', 1) for line in blob[:end].decode().splitlines()[1:-1])
+    w, h, d, m = (int(fields[k]) for k in ('WIDTH', 'HEIGHT', 'DEPTH', 'MAXVAL'))
+    data = np.frombuffer(blob[end:], '>u2' if m > 255 else np.uint8)
+    return data.reshape(h, w, d), fields['TUPLTYPE'], m
+
+
+def check_pnm(w):
+    problems = []
+    img = sample(53, 37, 11)
+    flat = over_white(img)
+    gray = luma(flat[..., :3])
+    bits = np.where(gray >= 128, 255, 0).astype(np.uint8)
+    wide = np.random.default_rng(3).integers(0, 65536, img.shape[:2] + (3,), dtype=np.uint16)
+    thousand = (gray.astype(np.int64) * 1000 + 127) // 255
+
+    def pillow_file(mode, array=None):
+        buf = io.BytesIO()
+        (Image.fromarray(array) if array is not None else Image.fromarray(flat[..., :3]).convert(mode)).save(buf, 'PPM')
+        return buf.getvalue()
+
+    cases = [('pillow P6', pillow_file('RGB'), 'rgb', None), ('pillow P5', pillow_file('L'), 'gray', None),
+             ('pillow P4', pillow_file('1'), 'bitmap', None),
+             ('pillow P5 16-bit', pillow_file('I;16', wide[..., 0]), 'gray', np.repeat((wide[..., :1] >> 8).astype(np.uint8), 3, 2)),
+             ('plain P3', plain(3, flat[..., :3], 255), 'rgb', None),
+             ('plain P2 maxval 1000', plain(2, thousand, 1000), 'gray', np.repeat(((thousand * 65535 + 500) // 1000 >> 8)[..., None], 3, 2).astype(np.uint8)),
+             ('plain P1', plain(1, (bits == 0).astype(np.uint8), 1), 'bitmap', None),
+             ('PAM RGB_ALPHA', pam(img, 'RGB_ALPHA'), 'rgb', img),
+             ('PAM GRAYSCALE_ALPHA', pam(np.dstack([gray, img[..., 3]]), 'GRAYSCALE_ALPHA'), 'gray',
+              np.dstack([gray, gray, gray, img[..., 3]])),
+             ('PAM RGB 16-bit', pam(wide, 'RGB', 65535), 'rgb', np.dstack([(wide >> 8).astype(np.uint8), np.full(img.shape[:2], 255, np.uint8)]))]
+    for label, blob, mode, expect in cases:
+        opened = w.open(blob)
+        got = w.composite(opened['document_id'], img.shape[1], img.shape[0])
+        want = expect if expect is not None else pillow_rgba(blob)
+        if want.shape[2] == 3:
+            want = np.dstack([want, np.full(want.shape[:2], 255, np.uint8)])
+        diff = worst_visible(got, want)
+        ok = diff == 0 and opened['color_mode'] == mode
+        if not ok:
+            problems.append(f'{label}: worker max difference {diff}, color mode {opened["color_mode"]}')
+        print(f'{"OK  " if ok else "FAIL"} {label}: {len(blob)} bytes, max difference {diff}, {opened["color_mode"]}, depth {w.call("document.snapshot", {"document_id": opened["document_id"]})[0].get("bit_depth")}')
+        w.call('document.close', {'document_id': opened['document_id']})
+    doc = make_document(w, img)
+    shown = w.composite(doc, img.shape[1], img.shape[0])
+    shown_flat = over_white(shown)
+    for fmt in ('ppm', 'pgm', 'pbm', 'pam'):
+        for ascii in ((False, True) if fmt != 'pam' else (False,)):
+            blob, out = w.export(doc, {'format': fmt, 'ascii': ascii})
+            if fmt == 'pam':
+                data, tupltype, _ = read_pam(blob)
+                diff = worst_visible(data, shown) if tupltype == 'RGB_ALPHA' else 999
+            else:
+                got = np.array(Image.open(io.BytesIO(blob)).convert('RGB'))
+                g = luma(shown_flat[..., :3]).astype(int)
+                want = {'ppm': shown_flat[..., :3], 'pgm': np.dstack([g] * 3).astype(np.uint8),
+                        'pbm': np.dstack([np.where(g * 2 < 255, 0, 255).astype(np.uint8)] * 3)}[fmt]
+                diff = worst(got, want)
+            label = f'worker {fmt}{" ascii" if ascii else ""}'
+            if diff:
+                problems.append(f'{label}: Pillow vs worker max difference {diff}')
+            print(f'{"OK  " if diff == 0 else "FAIL"} {label}: {len(blob)} bytes, max difference {diff}, report {out.get("export_report", {}).get("degraded")}')
+    w.call('document.close', {'document_id': doc})
+    deep = make_document(w, np.dstack([(wide >> 8).astype(np.uint8), np.full(img.shape[:2], 255, np.uint8)]))
+    snap = w.call('document.snapshot', {'document_id': deep})[0]
+    tx = {'schema_version': '1.0', 'transaction_id': 'deep', 'document_id': deep, 'expected_revision': snap['revision'],
+          'origin': 'human', 'label': 'depth', 'policy': {'principal': 'user', 'scopes': ['document:write'], 'approved': True},
+          'operations': [{'op': 'image.mode', 'target_id': '', 'args': {'depth': 16}}]}
+    w.call('edit.commit', {'document_id': deep, 'transaction': tx})
+    blob, _ = w.export(deep, {'format': 'pam'})
+    data, _, maxval = read_pam(blob)
+    shown = w.composite(deep, img.shape[1], img.shape[0])
+    diff = worst((data[..., :4] >> 8).astype(np.uint8), shown) if maxval == 65535 else 999
+    for again in (blob, w.export(deep, {'format': 'ppm'})[0]):
+        opened = w.open(again)
+        depth = w.call('document.snapshot', {'document_id': opened['document_id']})[0]['bit_depth']
+        diff = max(diff, worst(w.composite(opened['document_id'], img.shape[1], img.shape[0]), shown), 0 if depth == 16 else 999)
+        w.call('document.close', {'document_id': opened['document_id']})
+    if diff:
+        problems.append(f'worker 16-bit pam/ppm: max difference {diff}')
+    print(f'{"OK  " if diff == 0 else "FAIL"} worker 16-bit pam and ppm: maxval {maxval}, reopened at 16 bits, max difference {diff}')
+    w.call('document.close', {'document_id': deep})
+    return problems
+
+
+CHECKS = {'tga': check_tga, 'pnm': check_pnm}
 
 
 def main():

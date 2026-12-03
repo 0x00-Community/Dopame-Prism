@@ -8,7 +8,7 @@
 
 namespace editor {
 
-enum class ImageFormat { Unknown, Png, Jpeg, Gif, Bmp, Tiff, Tga };
+enum class ImageFormat { Unknown, Png, Jpeg, Gif, Bmp, Tiff, Pnm, Tga };
 
 enum class ImageMode { Rgb, Gray, Bitmap };
 

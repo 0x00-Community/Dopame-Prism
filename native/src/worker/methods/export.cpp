@@ -16,12 +16,14 @@ namespace {
 constexpr NameEntry<ExportFormat> kExportFormats[] = {
     {"png", ExportFormat::Png}, {"jpeg", ExportFormat::Jpeg}, {"gif", ExportFormat::Gif},
     {"tiff", ExportFormat::Tiff}, {"bmp", ExportFormat::Bmp}, {"psd", ExportFormat::Psd},
-    {"psb", ExportFormat::Psb}, {"tga", ExportFormat::Tga}};
+    {"psb", ExportFormat::Psb}, {"tga", ExportFormat::Tga}, {"pbm", ExportFormat::Pbm},
+    {"pgm", ExportFormat::Pgm}, {"ppm", ExportFormat::Ppm}, {"pam", ExportFormat::Pam}};
 
 constexpr NameEntry<ExportFormat> kExportExtensions[] = {
     {".png", ExportFormat::Png}, {".jpg", ExportFormat::Jpeg}, {".gif", ExportFormat::Gif},
     {".tif", ExportFormat::Tiff}, {".bmp", ExportFormat::Bmp}, {".psd", ExportFormat::Psd},
-    {".psb", ExportFormat::Psb}, {".tga", ExportFormat::Tga}};
+    {".psb", ExportFormat::Psb}, {".tga", ExportFormat::Tga}, {".pbm", ExportFormat::Pbm},
+    {".pgm", ExportFormat::Pgm}, {".ppm", ExportFormat::Ppm}, {".pam", ExportFormat::Pam}};
 
 Reply export_asset(Kernel &k, const Json &payload) {
   Document &doc = k.documents().find(get_string(payload, "document_id"));
@@ -75,6 +77,10 @@ Reply export_asset(Kernel &k, const Json &payload) {
     fail(StatusCode::InvalidArgument, "tga_bits must be 16, 24 or 32");
   }
   options.rle = get_bool_or(payload, "rle", false);
+  options.ascii = get_bool_or(payload, "ascii", false);
+  if (options.ascii && format == ExportFormat::Pam) {
+    fail(StatusCode::InvalidArgument, "pam has no ascii encoding");
+  }
   ExportResult exported = k.exporters().export_asset(doc, plan, options);
   Json result = asset_json(exported.info);
   result["width"] = w;

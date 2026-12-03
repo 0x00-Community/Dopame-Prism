@@ -9,6 +9,10 @@ export const EXTENSION: Readonly<Record<ExportFormat | 'svg' | 'pdf', string>> =
   psd: 'psd',
   psb: 'psb',
   tga: 'tga',
+  pbm: 'pbm',
+  pgm: 'pgm',
+  ppm: 'ppm',
+  pam: 'pam',
   svg: 'svg',
   pdf: 'pdf',
 }
@@ -21,7 +25,15 @@ export function stem(name: string): string {
 }
 
 export function stripImageExtension(name: string): string {
-  return name.replace(/\.(png|jpe?g|gif|bmp|tiff?|psd|psb|tga)$/i, '')
+  return name.replace(/\.(png|jpe?g|gif|bmp|tiff?|psd|psb|tga|p[bgpna]m)$/i, '')
+}
+
+export type NetpbmFormat = 'pbm' | 'pgm' | 'ppm' | 'pam'
+
+export function netpbmFormat(colorMode: string | undefined, anyMap: boolean): NetpbmFormat {
+  if (anyMap) return 'pam'
+  if (colorMode === 'bitmap') return 'pbm'
+  return colorMode === 'gray' ? 'pgm' : 'ppm'
 }
 
 export function fileSafe(name: string, fallback: string): string {

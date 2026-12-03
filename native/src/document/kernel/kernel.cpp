@@ -261,7 +261,7 @@ StagedOpen Kernel::stage_open_asset(const std::string &asset_id, const OpenOptio
   int w = 0;
   int h = 0;
   if (!image_dimensions(file.data(), file.size(), w, h)) {
-    fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PNG, JPEG, GIF, BMP, TIFF or Targa image");
+    fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PNG, JPEG, GIF, BMP, TIFF, Portable Bit Map or Targa image");
   }
   return open_flat(options, file.data(), file.size(), w, h, "open_asset");
 }

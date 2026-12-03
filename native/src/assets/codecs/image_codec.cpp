@@ -1,4 +1,5 @@
 #include "editor/assets/codecs/image_codec.hpp"
+#include "editor/assets/codecs/pnm_codec.hpp"
 #include "editor/assets/codecs/tga_codec.hpp"
 #include "editor/assets/codecs/tiff_codec.hpp"
 
@@ -418,6 +419,9 @@ ImageFormat sniff_image(const std::uint8_t *data, std::size_t size) {
                     (data[0] == 'M' && data[1] == 'M' && data[2] == 0 && data[3] == 42))) {
     return ImageFormat::Tiff;
   }
+  if (pnm_signature(data, size)) {
+    return ImageFormat::Pnm;
+  }
   int w = 0;
   int h = 0;
   if (tga_dimensions(data, size, w, h)) {
@@ -427,7 +431,11 @@ ImageFormat sniff_image(const std::uint8_t *data, std::size_t size) {
 }
 
 ImageMode image_mode(const std::uint8_t *data, std::size_t size) {
-  if (sniff_image(data, size) == ImageFormat::Tga && tga_grayscale(data, size)) {
+  const ImageFormat format = sniff_image(data, size);
+  if (format == ImageFormat::Pnm) {
+    return pnm_mode(data, size);
+  }
+  if (format == ImageFormat::Tga && tga_grayscale(data, size)) {
     return ImageMode::Gray;
   }
   return ImageMode::Rgb;
@@ -445,6 +453,8 @@ const char *image_format_name(ImageFormat format) {
     return "bmp";
   case ImageFormat::Tiff:
     return "tiff";
+  case ImageFormat::Pnm:
+    return "pnm";
   case ImageFormat::Tga:
     return "tga";
   default:
@@ -459,6 +469,9 @@ bool image_dimensions(const std::uint8_t *data, std::size_t size, int &width, in
   }
   if (format == ImageFormat::Tga) {
     return tga_dimensions(data, size, width, height);
+  }
+  if (format == ImageFormat::Pnm) {
+    return pnm_dimensions(data, size, width, height);
   }
   if (format == ImageFormat::Png) {
     PngInfo info;
@@ -637,8 +650,8 @@ bool estimate_image(const std::uint8_t *data, std::size_t size, ImportEstimate &
   const ImageFormat format = sniff_image(data, size);
   const auto pixels = static_cast<std::uint64_t>(out.width) * static_cast<std::uint64_t>(out.height);
   const bool png = format == ImageFormat::Png && size > 28;
-  const std::uint64_t planes = png && data[24] == 16 ? 2 : 1;
-  std::uint64_t workspace = png && data[28] == 0 ? 0 : pixels * 4;
+  const std::uint64_t planes = (png && data[24] == 16) || (format == ImageFormat::Pnm && pnm_deep(data, size)) ? 2 : 1;
+  std::uint64_t workspace = (png && data[28] == 0) || format == ImageFormat::Pnm ? 0 : pixels * 4;
   if (format == ImageFormat::Gif) {
     workspace += pixels * 8;
   }
@@ -672,7 +685,7 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
                   DecodeStats *stats, const RowSink *low) {
   ImageFormat format = sniff_image(data, size);
   if (format == ImageFormat::Unknown) {
-    error = "file is not a PNG, JPEG, GIF, BMP, TIFF or Targa image";
+    error = "file is not a PNG, JPEG, GIF, BMP, TIFF, Portable Bitmap or Targa image";
     return false;
   }
   int width = 0;
@@ -686,6 +699,9 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
   }
   if (format == ImageFormat::Tga) {
     return decode_tga(data, size, sink, error);
+  }
+  if (format == ImageFormat::Pnm) {
+    return decode_pnm(data, size, sink, error, low);
   }
 #if defined(EDITOR_HAVE_ZLIB)
   if (format == ImageFormat::Png) {

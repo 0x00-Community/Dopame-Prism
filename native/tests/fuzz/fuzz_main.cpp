@@ -3,6 +3,7 @@
 #include "editor/assets/codecs/gif_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/codecs/raster_formats.hpp"
+#include "editor/assets/codecs/pnm_codec.hpp"
 #include "editor/assets/codecs/tga_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
@@ -634,6 +635,17 @@ int seeds(const fs::path &out, int argc, char **argv, int from) {
     editor::encode_tga(17, 11, o, pattern_rows, [&tga](const std::uint8_t *d, std::size_t n) { tga.insert(tga.end(), d, d + n); });
     images.push_back(std::move(tga));
   }
+  for (const editor::PnmOptions &o :
+       {editor::PnmOptions{editor::PnmKind::Pbm, false, 8, false}, editor::PnmOptions{editor::PnmKind::Pbm, true, 8, false},
+        editor::PnmOptions{editor::PnmKind::Pgm, true, 8, false}, editor::PnmOptions{editor::PnmKind::Ppm, false, 8, false},
+        editor::PnmOptions{editor::PnmKind::Pam, false, 8, false}, editor::PnmOptions{editor::PnmKind::Pam, false, 8, true}}) {
+    Bytes pnm;
+    editor::encode_pnm(17, 11, o, pattern_rows, [&pnm](const std::uint8_t *d, std::size_t n) { pnm.insert(pnm.end(), d, d + n); });
+    images.push_back(std::move(pnm));
+  }
+  const std::string deep_pgm = "P5\n# deep\n3 2 1000\n";
+  images.push_back(Bytes(deep_pgm.begin(), deep_pgm.end()));
+  images.back().resize(images.back().size() + 12, 0x83);
   for (const Bytes &img : images) {
     write_file(out / "image" / name_of(img), img);
     write_file(out / "image-stb" / name_of(img), img);
