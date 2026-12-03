@@ -297,7 +297,7 @@ flowchart TB
 
 | 引用方 | 被引用的文件 | 取什么 |
 |---|---|---|
-| `ui/options/`、`ui/panels/`、`ui/dialogs/` | `ui/app/toolDefs.ts` | 工具表 |
+| `ui/options/`、`ui/panels/`、`ui/dialogs/` | `ui/app/toolDefs.ts` | 工具表（M416 起是按 `TOOL_FACES` 顺序排的描述对象） |
 | `ui/dialogs/prefs/` | `ui/app/menus.ts`、`ui/app/shortcuts.ts`、`ui/app/shortcutOverrides.ts` | 快捷键对话框要的命令表、组合键格式与覆盖的存储 |
 | `ui/dialogs/prefs/preferences.tsx` | `ui/app/gpuDevice.ts` | 改 GPU 页预算 |
 | `ui/panels/layerMenus.tsx` | `ui/app/menus/types.ts` | 菜单项类型，样式管理项与 Layer ▸ Layer Style 共用并带命令 id |
@@ -1253,8 +1253,13 @@ M408 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) §2.3 与第 7 节第
 | `settings` | Reset Tool 复位、新建工具预设保存的状态键 | `ui/tools/index.ts` 的 `resetTool`、`saveToolPreset` |
 | `presetColor` | 新建工具预设时能否勾选 Include Color | `ui/dialogs/edit/toolPreset.tsx` |
 | `priority` | 手势在 `begin` 里排在哪一步：`beforeSelectMask` 排在 Select and Mask 之前，`beforeModal` 排在模态编辑之前，`normal` 在最后查表（M412） | `ui/viewport/gestures/index.ts` 的 `begin` |
+| `label` | 工具名，工具栏提示、搜索、工具预设里显示（M416） | `ui/app/toolDefs.ts` 的 `TOOLS` 与 `GROUPS` |
+| `icon` | 工具栏图标（M416） | `ui/app/toolbar.tsx` |
+| `key` | 单字母快捷键，空字符串表示没有（M416） | `ui/app/toolDefs.ts` 的 `toolForKey` |
+| `cursor` | 画布上的 CSS 光标，`none` 表示画笔轮廓（M416） | `ui/viewport/viewport.tsx` |
+| `canvasMenu` | 右键菜单的工具分组：`view` 给缩放与视图项，`brush` 给画笔选取器，`select` 在默认菜单前加 Select All 与 Reselect，`plain` 只有默认菜单（M416） | `ui/app/canvasMenu.tsx` 的 `canvasMenuFor` |
 
-`ui/tools/descriptor.ts` 的 `tools(ids, gesture, Options, settings, presetColor, priority)` 给一组共用同样内容的工具生成描述对象，`priority` 缺省为 `normal`。同一个选项组件服务多个工具时，各描述对象引用的是同一个组件，所以在这些工具之间切换时选项栏的组件实例保留，和 M406 相同。
+`ui/tools/descriptor.ts` 的 `tools(ids, gesture, Options, settings, presetColor, priority)` 给一组共用同样内容的工具生成描述对象，`priority` 缺省为 `normal`。后五个字段每个工具各不相同，写在 `ui/tools/faces.ts` 的 `TOOL_FACES` 里，表带 `satisfies Record<ToolId, ToolFace>`，`tools` 按 id 把它们并进描述对象。同一个选项组件服务多个工具时，各描述对象引用的是同一个组件，所以在这些工具之间切换时选项栏的组件实例保留，和 M406 相同。
 
 ### 26.2 手势分派
 
@@ -1322,19 +1327,25 @@ flowchart TB
 
 这两条看起来不合理，但改掉会改变 Reset Tool 复位的内容和新存的预设，属于行为改动，要单独提交。
 
-### 26.4 还没进描述对象的工具知识
+### 26.4 名称、图标、快捷键、光标与右键菜单（M416）
 
-| 知识 | 位置 |
-|---|---|
-| 图标、名称、快捷键、工具栏分组 | `ui/app/toolDefs.ts` |
-| 光标 | `ui/viewport/input.ts` 的 `CURSORS` |
-| 右键菜单的工具分组 | `ui/app/canvasMenu.tsx` |
-| 笔的橡皮擦端换成橡皮擦的工具范围 | `ui/viewport/gestures/index.ts` 的 `isBrushTool` 判断 |
+M416 把剩下的三处工具知识收进描述对象，一个工具从此只在 `TOOL_FACES` 的一行里描述：
+
+| 知识 | M416 以前 | 现在 |
+|---|---|---|
+| 图标、名称、快捷键 | `ui/app/toolDefs.ts` 的 `T` 表 | `TOOL_FACES` 的 `icon`、`label`、`key` |
+| 光标 | `ui/viewport/input.ts` 的 `CURSORS` | `TOOL_FACES` 的 `cursor` |
+| 右键菜单的工具分组 | `ui/app/canvasMenu.tsx` 的 `SELECT_TOOLS`、`TONING_TOOLS`、`VIEW_TOOLS` 与 `isBrushTool` | `TOOL_FACES` 的 `canvasMenu` |
+
+`TOOL_FACES` 的行序就是以前 `T` 表的顺序，`toolDefs.ts` 的 `TOOLS` 按这个顺序列出描述对象，所以搜索、工具预设面板和新建预设对话框里工具的先后不变。`GROUPS` 仍在 `toolDefs.ts` 里，它引用描述对象，决定工具栏怎样分组和排列，这是工具栏的布局，不属于某个工具。
+
+还在描述对象之外的只有一项：笔的橡皮擦端换成橡皮擦的工具范围，仍是 `ui/viewport/gestures/index.ts` 里的 `isBrushTool` 判断加六个调色工具，它和右键菜单的 `brush` 分组差了混合器画笔与背景橡皮擦，合并会改变行为。
 
 ### 26.5 单元测试
 
 | 测试文件 | 测什么 |
 |---|---|
+| `ui/tools/faces.test.ts`（M416） | 每个工具的图标、名称、快捷键与以前的 `T` 表逐行相同且顺序相同；光标与以前的 `CURSORS` 相同；右键菜单分组与以前的三组工具加 `isBrushTool` 得出的相同 |
 | `ui/tools/index.test.ts` | 65 个工具每个都有描述对象且登记在自己的 id 下；设置键、选项组件和 Include Color 规则与迁移前的 `toolSettingKeys`、`TOOL_OPTIONS`、对话框名单逐个相同 |
 | `ui/tools/gestures.test.ts` | 用假会话和假 `ViewportPort` 跑描述对象的手势：仿制图章 Option 点按设置取样点、没有取样点时仿制图章与修复画笔拒绝、调色类工具与混合器画笔在蒙版上拒绝、缩放工具点按放大、Option 点按与 Zoom Out 设置缩小；`begin` 的先后顺序：把每个描述对象的手势换成带标记的假手势，在 Select and Mask、自由变换、裁剪框开着时按下抓手、空格、中键、旋转视图、缩放和画笔，看哪一步接住（M412） |
 

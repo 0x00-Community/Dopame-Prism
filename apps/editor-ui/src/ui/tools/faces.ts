@@ -1,0 +1,80 @@
+import type { ToolId } from '../../state/store.ts'
+import type { IconName } from '../widgets/widgets.tsx'
+
+type CanvasMenuKind = 'view' | 'brush' | 'select' | 'plain'
+
+export interface ToolFace {
+  readonly label: string
+  readonly icon: IconName
+  readonly key: string
+  readonly cursor: string
+  readonly canvasMenu: CanvasMenuKind
+}
+
+export const TOOL_FACES = {
+  move: { label: 'Move Tool', icon: 'move', key: 'V', cursor: 'move', canvasMenu: 'plain' },
+  artboard: { label: 'Artboard Tool', icon: 'artboard', key: 'V', cursor: 'default', canvasMenu: 'plain' },
+  marquee: { label: 'Rectangular Marquee Tool', icon: 'marquee', key: 'M', cursor: 'crosshair', canvasMenu: 'select' },
+  ellipse: { label: 'Elliptical Marquee Tool', icon: 'ellipse', key: 'M', cursor: 'crosshair', canvasMenu: 'select' },
+  rowMarquee: { label: 'Single Row Marquee Tool', icon: 'rowMarquee', key: '', cursor: 'crosshair', canvasMenu: 'select' },
+  columnMarquee: { label: 'Single Column Marquee Tool', icon: 'columnMarquee', key: '', cursor: 'crosshair', canvasMenu: 'select' },
+  lasso: { label: 'Lasso Tool', icon: 'lasso', key: 'L', cursor: 'crosshair', canvasMenu: 'select' },
+  polygon: { label: 'Polygonal Lasso Tool', icon: 'polygon', key: 'L', cursor: 'crosshair', canvasMenu: 'select' },
+  magneticLasso: { label: 'Magnetic Lasso Tool', icon: 'magnet', key: 'L', cursor: 'crosshair', canvasMenu: 'select' },
+  objectSelection: { label: 'Object Selection Tool', icon: 'objectSel', key: 'W', cursor: 'crosshair', canvasMenu: 'select' },
+  quickSelection: { label: 'Quick Selection Tool', icon: 'quickSel', key: 'W', cursor: 'none', canvasMenu: 'select' },
+  wand: { label: 'Magic Wand Tool', icon: 'wand', key: 'W', cursor: 'crosshair', canvasMenu: 'select' },
+  crop: { label: 'Crop Tool', icon: 'crop', key: 'C', cursor: 'crosshair', canvasMenu: 'plain' },
+  perspectiveCrop: { label: 'Perspective Crop Tool', icon: 'perspectiveCrop', key: 'C', cursor: 'crosshair', canvasMenu: 'plain' },
+  pen: { label: 'Pen Tool', icon: 'pen', key: 'P', cursor: 'crosshair', canvasMenu: 'plain' },
+  freeformPen: { label: 'Freeform Pen Tool', icon: 'freeformPen', key: 'P', cursor: 'crosshair', canvasMenu: 'plain' },
+  curvaturePen: { label: 'Curvature Pen Tool', icon: 'curvaturePen', key: 'P', cursor: 'crosshair', canvasMenu: 'plain' },
+  addAnchor: { label: 'Add Anchor Point Tool', icon: 'plus', key: 'P', cursor: 'crosshair', canvasMenu: 'plain' },
+  deleteAnchor: { label: 'Delete Anchor Point Tool', icon: 'minus', key: 'P', cursor: 'crosshair', canvasMenu: 'plain' },
+  convertPoint: { label: 'Convert Point Tool', icon: 'chevronUp', key: 'P', cursor: 'crosshair', canvasMenu: 'plain' },
+  type: { label: 'Horizontal Type Tool', icon: 'type', key: 'T', cursor: 'text', canvasMenu: 'plain' },
+  typeMask: { label: 'Horizontal Type Mask Tool', icon: 'typeMask', key: 'T', cursor: 'text', canvasMenu: 'plain' },
+  verticalType: { label: 'Vertical Type Tool', icon: 'verticalType', key: 'T', cursor: 'vertical-text', canvasMenu: 'plain' },
+  verticalTypeMask: { label: 'Vertical Type Mask Tool', icon: 'verticalTypeMask', key: 'T', cursor: 'vertical-text', canvasMenu: 'plain' },
+  pathSelect: { label: 'Path Selection Tool', icon: 'pathSelect', key: 'A', cursor: 'default', canvasMenu: 'plain' },
+  directSelect: { label: 'Direct Selection Tool', icon: 'directSelect', key: 'A', cursor: 'default', canvasMenu: 'plain' },
+  rectangle: { label: 'Rectangle Tool', icon: 'rectShape', key: 'U', cursor: 'crosshair', canvasMenu: 'plain' },
+  roundedRect: { label: 'Rounded Rectangle Tool', icon: 'roundRectShape', key: 'U', cursor: 'crosshair', canvasMenu: 'plain' },
+  ellipseShape: { label: 'Ellipse Tool', icon: 'ellipseShape', key: 'U', cursor: 'crosshair', canvasMenu: 'plain' },
+  triangleShape: { label: 'Triangle Tool', icon: 'triangleShape', key: 'U', cursor: 'crosshair', canvasMenu: 'plain' },
+  polygonShape: { label: 'Polygon Tool', icon: 'polygonShape', key: 'U', cursor: 'crosshair', canvasMenu: 'plain' },
+  lineShape: { label: 'Line Tool', icon: 'lineShape', key: 'U', cursor: 'crosshair', canvasMenu: 'plain' },
+  eyedropper: { label: 'Eyedropper Tool', icon: 'eyedropper', key: 'I', cursor: 'crosshair', canvasMenu: 'plain' },
+  colorSampler: { label: 'Color Sampler Tool', icon: 'sampler', key: 'I', cursor: 'crosshair', canvasMenu: 'plain' },
+  ruler: { label: 'Ruler Tool', icon: 'ruler', key: 'I', cursor: 'crosshair', canvasMenu: 'plain' },
+  note: { label: 'Note Tool', icon: 'note', key: 'I', cursor: 'default', canvasMenu: 'plain' },
+  count: { label: 'Count Tool', icon: 'count', key: 'I', cursor: 'crosshair', canvasMenu: 'plain' },
+  brush: { label: 'Brush Tool', icon: 'brush', key: 'B', cursor: 'none', canvasMenu: 'brush' },
+  pencil: { label: 'Pencil Tool', icon: 'pencil', key: 'B', cursor: 'none', canvasMenu: 'brush' },
+  colorReplace: { label: 'Color Replacement Tool', icon: 'colorReplace', key: 'B', cursor: 'none', canvasMenu: 'brush' },
+  mixer: { label: 'Mixer Brush Tool', icon: 'mixer', key: 'B', cursor: 'none', canvasMenu: 'brush' },
+  spotHealing: { label: 'Spot Healing Brush Tool', icon: 'sparkles', key: 'J', cursor: 'none', canvasMenu: 'brush' },
+  remove: { label: 'Remove Tool', icon: 'brushCleaning', key: 'J', cursor: 'none', canvasMenu: 'plain' },
+  healing: { label: 'Healing Brush Tool', icon: 'bandage', key: 'J', cursor: 'none', canvasMenu: 'brush' },
+  patch: { label: 'Patch Tool', icon: 'patch', key: 'J', cursor: 'crosshair', canvasMenu: 'plain' },
+  contentAwareMove: { label: 'Content-Aware Move Tool', icon: 'contentAwareMove', key: 'J', cursor: 'crosshair', canvasMenu: 'plain' },
+  redEye: { label: 'Red Eye Tool', icon: 'redEye', key: 'J', cursor: 'crosshair', canvasMenu: 'plain' },
+  cloneStamp: { label: 'Clone Stamp Tool', icon: 'stamp', key: 'S', cursor: 'none', canvasMenu: 'brush' },
+  patternStamp: { label: 'Pattern Stamp Tool', icon: 'patternStamp', key: 'S', cursor: 'none', canvasMenu: 'brush' },
+  historyBrush: { label: 'History Brush Tool', icon: 'history', key: 'Y', cursor: 'none', canvasMenu: 'brush' },
+  dodge: { label: 'Dodge Tool', icon: 'sunDim', key: 'O', cursor: 'none', canvasMenu: 'brush' },
+  burn: { label: 'Burn Tool', icon: 'flame', key: 'O', cursor: 'none', canvasMenu: 'brush' },
+  sponge: { label: 'Sponge Tool', icon: 'blend', key: 'O', cursor: 'none', canvasMenu: 'brush' },
+  blur: { label: 'Blur Tool', icon: 'droplet', key: '', cursor: 'none', canvasMenu: 'brush' },
+  sharpen: { label: 'Sharpen Tool', icon: 'triangle', key: '', cursor: 'none', canvasMenu: 'brush' },
+  smudge: { label: 'Smudge Tool', icon: 'pointer', key: '', cursor: 'none', canvasMenu: 'brush' },
+  eraser: { label: 'Eraser Tool', icon: 'eraser', key: 'E', cursor: 'none', canvasMenu: 'brush' },
+  backgroundEraser: { label: 'Background Eraser Tool', icon: 'eraser', key: 'E', cursor: 'none', canvasMenu: 'brush' },
+  magicEraser: { label: 'Magic Eraser Tool', icon: 'wand', key: 'E', cursor: 'crosshair', canvasMenu: 'plain' },
+  gradient: { label: 'Gradient Tool', icon: 'gradient', key: 'G', cursor: 'crosshair', canvasMenu: 'plain' },
+  bucket: { label: 'Paint Bucket Tool', icon: 'bucket', key: 'G', cursor: 'crosshair', canvasMenu: 'plain' },
+  customShape: { label: 'Custom Shape Tool', icon: 'shapes', key: 'U', cursor: 'crosshair', canvasMenu: 'plain' },
+  hand: { label: 'Hand Tool', icon: 'hand', key: 'H', cursor: 'grab', canvasMenu: 'view' },
+  rotateView: { label: 'Rotate View Tool', icon: 'rotateCw', key: 'R', cursor: 'grab', canvasMenu: 'view' },
+  zoom: { label: 'Zoom Tool', icon: 'zoom', key: 'Z', cursor: 'zoom-in', canvasMenu: 'view' },
+} as const satisfies Record<ToolId, ToolFace>

@@ -9,7 +9,8 @@ import { clearHud, PointerHud } from '../overlays/hud.tsx'
 import { CanvasOverlays } from './canvasOverlays.tsx'
 import { dismissedPopover } from '../widgets/popover.tsx'
 import { Icon } from '../widgets/widgets.tsx'
-import { CURSORS, InputMeter, toDoc, type Gesture } from './input.ts'
+import { InputMeter, toDoc, type Gesture } from './input.ts'
+import { TOOL_DESCRIPTORS } from '../tools/index.ts'
 import { PerfReadout } from './perfReadout.tsx'
 import { StartScreen } from './startScreen.tsx'
 import { ZoomField } from './zoomField.tsx'
@@ -164,7 +165,7 @@ export function Viewport() {
   return (
     <div className="document-area">
       {screen === 'standard' ? <DocTabs active={doc?.id} /> : null}
-      <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : picking ? 'crosshair' : masking ? 'none' : canvasCursor(CURSORS[tool], CURSORS[tool] === 'none', prefs) }}>
+      <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : picking ? 'crosshair' : masking ? 'none' : canvasCursor(TOOL_DESCRIPTORS[tool].cursor, TOOL_DESCRIPTORS[tool].cursor === 'none', prefs) }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
         <canvas ref={overlayRef} className="viewport-marks" width={0} height={0} />
         <CanvasOverlays />

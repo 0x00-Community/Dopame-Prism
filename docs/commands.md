@@ -315,7 +315,7 @@ flowchart TB
 | Brushes 面板 ▸ Import Brushes…（.abr） | 导入 Photoshop 画笔文件：笔尖、预设名、大小、间距及全部动态设置，放进以文件名命名的组 | 读 ABR 6.1 / 6.2（Photoshop 7 起的格式，也接受版本号 10）：`samp` 段的取样笔尖（8 / 16 位，原样或 PackBits），`desc` 段里每个预设的名称、`Dmtr` 直径、`Spcn` 间距（按 `sampledData` 键对上笔尖）；超过 512 px 的笔尖缩小（与 Define Brush 相同）。形状动态、散布、纹理、双重画笔、颜色动态、传递等不导入，提示里按名字列出并标成“部分导入”；计算出的（非取样）笔尖、旧的 ABR 1 / 2、图案段不读；读不出的笔尖逐个跳过并说明。只用合成的 ABR 文件测过（这台机器上没有 Photoshop 存的 .abr） | `formats/abr.ts` `parseAbr`；`actions/paint/brush.ts` `importBrushes`；`ui/panels/brushes.tsx` |
 | 画笔类笔尖 | Brush Preset 选择器：Size、Hardness、Angle、Roundness；Spacing 在 Brush Settings 面板 | 选择器里一起给出 Spacing；预览按 Worker 画一个印点的方式生成（`tipPixels`）。Spacing 是笔尖短轴的比例，扁笔尖也能画出连续笔画 | `ui/options/brushPicker.tsx`；`ui/viewport/viewport.tsx` |
 | Dodge / Burn / Sponge | Range + Exposure；Sponge 的 Mode + Flow | 用画笔的大小和硬度；Exposure（Sponge 为 Flow）作为笔画强度 | `store.tone`；`Viewport` |
-| Blur / Sharpen / Smudge | Strength 每个工具单独记 | 同（`store.focus`）；Blur 组在 Photoshop 没有默认快捷键（`ui/app/toolDefs.ts`） | — |
+| Blur / Sharpen / Smudge | Strength 每个工具单独记 | 同（`store.focus`）；Blur 组在 Photoshop 没有默认快捷键（`ui/tools/faces.ts`） | — |
 | Smudge | Strength、Finger Painting | 每 5% 笔尖大小一个印点，使涂抹平滑；每个印点的拾取率取 Strength^(间距 / (size/4))，让单位距离的涂抹长度与常规 25% 间距时相同。笔尖保持圆形（和 Worker 的涂抹一样）。Finger Painting 从前景色开始 | `Viewport` |
 | Clone Stamp | ⌥ 点击设源；没有源时提示 | Aligned：源偏移由设源后的第一笔确定，直到下一次 ⌥ 点击（`store.cloneSource` / `cloneOffset`） | `Viewport` |
 | History Brush | 从历史步骤画回 | 等于偏移为 0 的仿制，源是历史源步骤时的图层（`DocumentSession.historySourceId`） | `Viewport` |

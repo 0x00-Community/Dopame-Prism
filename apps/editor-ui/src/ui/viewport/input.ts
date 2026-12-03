@@ -3,79 +3,11 @@ import * as actions from '../../actions/index.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { perf } from '../../platform/perf.ts'
 import type { DocumentSession } from '../../session/session.ts'
-import { store, type SelectionMode, type ToolId } from '../../state/store.ts'
+import { store, type SelectionMode } from '../../state/store.ts'
 
 export interface Gesture {
   move(e: PointerEvent): void
   up(e: PointerEvent): void
-}
-
-export const CURSORS: Record<ToolId, string> = {
-  move: 'move',
-  artboard: 'default',
-  marquee: 'crosshair',
-  ellipse: 'crosshair',
-  lasso: 'crosshair',
-  polygon: 'crosshair',
-  magneticLasso: 'crosshair',
-  wand: 'crosshair',
-  quickSelection: 'none',
-  objectSelection: 'crosshair',
-  crop: 'crosshair',
-  pen: 'crosshair',
-  freeformPen: 'crosshair',
-  curvaturePen: 'crosshair',
-  rowMarquee: 'crosshair',
-  columnMarquee: 'crosshair',
-  addAnchor: 'crosshair',
-  deleteAnchor: 'crosshair',
-  convertPoint: 'crosshair',
-  pathSelect: 'default',
-  directSelect: 'default',
-  type: 'text',
-  typeMask: 'text',
-  verticalType: 'vertical-text',
-  verticalTypeMask: 'vertical-text',
-  rectangle: 'crosshair',
-  roundedRect: 'crosshair',
-  ellipseShape: 'crosshair',
-  polygonShape: 'crosshair',
-  triangleShape: 'crosshair',
-  lineShape: 'crosshair',
-  customShape: 'crosshair',
-  perspectiveCrop: 'crosshair',
-  eyedropper: 'crosshair',
-  ruler: 'crosshair',
-  note: 'default',
-  count: 'crosshair',
-  colorSampler: 'crosshair',
-  brush: 'none',
-  pencil: 'none',
-  patternStamp: 'none',
-  colorReplace: 'none',
-  cloneStamp: 'none',
-  historyBrush: 'none',
-  healing: 'none',
-  spotHealing: 'none',
-  remove: 'none',
-  patch: 'crosshair',
-  contentAwareMove: 'crosshair',
-  redEye: 'crosshair',
-  dodge: 'none',
-  burn: 'none',
-  sponge: 'none',
-  blur: 'none',
-  sharpen: 'none',
-  smudge: 'none',
-  mixer: 'none',
-  eraser: 'none',
-  bucket: 'crosshair',
-  magicEraser: 'crosshair',
-  backgroundEraser: 'none',
-  gradient: 'crosshair',
-  hand: 'grab',
-  rotateView: 'grab',
-  zoom: 'zoom-in',
 }
 
 export function toDoc(

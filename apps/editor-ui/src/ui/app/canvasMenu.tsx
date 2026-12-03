@@ -4,16 +4,13 @@ import { PASTEBOARDS, pasteboardOf, type Preferences } from '../../platform/pref
 import type { DocumentSession } from '../../session/session.ts'
 import { store, useApp, useDoc, type AppState, type CanvasMenuTarget, type ToolId } from '../../state/store.ts'
 import { BrushPickerPopover } from '../options/brushPicker.tsx'
-import { isBrushTool } from '../viewport/gestures/paint.ts'
+import { TOOL_DESCRIPTORS } from '../tools/index.ts'
 import { openColorPicker } from '../widgets/pickerRequest.ts'
 import { PopupMenu, type MenuEntry, type PopupItem } from '../widgets/popupMenu.tsx'
 import { menuCommand } from './menus.ts'
 
 export type CanvasMenuModel = readonly MenuEntry[] | 'brushPicker'
 
-const SELECT_TOOLS = new Set<ToolId>(['marquee', 'ellipse', 'rowMarquee', 'columnMarquee', 'lasso', 'polygon', 'magneticLasso', 'objectSelection', 'quickSelection', 'wand'])
-const TONING_TOOLS = new Set<ToolId>(['backgroundEraser', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge', 'mixer'])
-const VIEW_TOOLS = new Set<ToolId>(['hand', 'zoom', 'rotateView'])
 
 function fromMenu(id: string, patch: Partial<PopupItem> = {}): PopupItem {
   const item = menuCommand(id)
@@ -145,7 +142,7 @@ function selectionRows(): MenuEntry[] {
 
 function defaultRows(tool: ToolId): MenuEntry[] {
   return [
-    ...(SELECT_TOOLS.has(tool) ? [fromMenu('select.all', { label: 'Select All' }), fromMenu('select.reselect'), 'separator' as const] : []),
+    ...(TOOL_DESCRIPTORS[tool].canvasMenu === 'select' ? [fromMenu('select.all', { label: 'Select All' }), fromMenu('select.reselect'), 'separator' as const] : []),
     fromMenu('layer.newLayer', { label: 'New Layer…' }),
     fromMenu('layer.duplicateLayer'),
     fromMenu('edit.freeTransform'),
@@ -164,8 +161,9 @@ export function canvasMenuFor(target: CanvasMenuTarget, tool: ToolId, s: AppStat
   if (target.guide) return guideRows(doc, target.guide)
   if (target.layers) return layerRows(doc, target.layers)
   if (!target.inside) return pasteboardRows(s)
-  if (VIEW_TOOLS.has(tool)) return viewRows(target.cssX, target.cssY)
-  if (isBrushTool(tool) || TONING_TOOLS.has(tool)) return 'brushPicker'
+  const kind = TOOL_DESCRIPTORS[tool].canvasMenu
+  if (kind === 'view') return viewRows(target.cssX, target.cssY)
+  if (kind === 'brush') return 'brushPicker'
   if (doc.selection) return selectionRows()
   return defaultRows(tool)
 }
