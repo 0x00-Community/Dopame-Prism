@@ -20,6 +20,7 @@ export interface WorkerOptions {
   readonly sessionId?: string
   readonly stderr?: 'pipe' | 'inherit' | 'ignore'
   readonly timeoutMs?: number
+  readonly args?: readonly string[]
 }
 
 export function workerCandidates(): string[] {
@@ -43,7 +44,7 @@ export class WorkerClient {
   constructor(binary: string, options: WorkerOptions) {
     this.#options = options
     this.#dir = mkdtempSync(join(tmpdir(), options.tempPrefix))
-    this.#proc = spawn(binary, ['--data-dir', this.#dir], { stdio: ['pipe', 'pipe', options.stderr ?? 'pipe'] })
+    this.#proc = spawn(binary, ['--data-dir', this.#dir, ...(options.args ?? [])], { stdio: ['pipe', 'pipe', options.stderr ?? 'pipe'] })
     this.#proc.stdout!.on('data', (chunk: Buffer) => {
       this.#frames.push(...this.#decoder.push(chunk))
       const wake = this.#wake

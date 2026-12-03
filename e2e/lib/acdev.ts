@@ -8,8 +8,16 @@ export const CLI = process.env.ACDEV_CLI ?? join(ROOT, '..', 'build', 'acdev-o36
 export const WEB = process.env.ACDEV_WEB ?? appId()
 export const RECOVER = 'Recover Documents'
 
+export const E2E_SCREEN = { width: 1280, height: 800 } as const
+
 export type InputEvent = Record<string, unknown>
 export type Point = readonly [number, number]
+
+export interface Screen {
+  readonly width: number
+  readonly height: number
+  readonly dpr: number
+}
 
 export interface ConsoleLine {
   readonly seq: number
@@ -127,5 +135,18 @@ export class Acdev {
 
   modal(): string | null {
     return this.page<string | null>(MODAL)
+  }
+
+  screen(): Screen {
+    return this.page<Screen>('({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio })')
+  }
+
+  requireScreen(): Screen {
+    const s = this.screen()
+    if (s.width === E2E_SCREEN.width && s.height === E2E_SCREEN.height) return s
+    throw new Error(
+      `the page is ${s.width} x ${s.height}, not ${E2E_SCREEN.width} x ${E2E_SCREEN.height}: start the session with bun run dev:e2e, ` +
+        'which pins the screen with ACDE_SIZE; on a screen the OS sizes, canvas-relative input lands on other document pixels',
+    )
   }
 }

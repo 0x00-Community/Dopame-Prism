@@ -69,7 +69,7 @@ export class EditorUi {
       this.acdev.input([{ type: 'move', x: xy[0], y: xy[1] }])
       await sleep(400)
     }
-    await this.clickText('[role=menu] [role=menuitem]', path[path.length - 1]!)
+    await this.clickText('[role=menu] [role^=menuitem]', path[path.length - 1]!)
   }
 
   activeTool(): string {

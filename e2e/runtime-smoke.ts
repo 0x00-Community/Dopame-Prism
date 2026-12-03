@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Acdev, CLI, ROOT, sleep } from './lib/acdev.ts'
+import { Acdev, CLI, ROOT, type Screen, sleep } from './lib/acdev.ts'
 import { centre, DIALOG_OPEN } from './lib/dom.ts'
 import { EditorUi, type Rect } from './lib/ui.ts'
 
@@ -23,7 +23,7 @@ const session = args[args.indexOf('--session') + 1] ?? process.env.ACDEV_SESSION
 const out = args.includes('--out') ? args[args.indexOf('--out') + 1]! : join(ROOT, 'smoke-out')
 if (!session || args.indexOf('--session') < 0) {
   console.error('usage: bun e2e/runtime-smoke.ts --session <acdev dev pid> [--out dir]')
-  console.error('Needs a running acdev dev of this repo with no document open; ACDEV_CLI picks the CLI wrapper.')
+  console.error('Needs a running bun run dev:e2e of this repo (screen pinned to 1280 x 800) with no document open; ACDEV_CLI picks the CLI wrapper.')
   process.exit(2)
 }
 mkdirSync(out, { recursive: true })
@@ -34,6 +34,7 @@ const ui = new EditorUi(acdev)
 const until = ui.until.bind(ui)
 
 const steps: Step[] = []
+let screen: Screen | null = null
 let t0 = Date.now()
 
 async function record(name: string, note = ''): Promise<void> {
@@ -66,6 +67,7 @@ function docPoint(px: number, py: number, size: number): [number, number] {
 }
 
 async function run(): Promise<void> {
+  screen = acdev.requireScreen()
   await ui.settle()
   if (ui.tabs() !== 0) throw new Error(`${ui.tabs()} documents are open; start from a fresh session`)
 
@@ -149,6 +151,6 @@ try {
   } catch {}
 }
 const errors = acdev.console('--level', 'errors').trim()
-writeFileSync(join(out, 'steps.json'), JSON.stringify({ cli: CLI, session, failure, steps, errors }, null, 2))
+writeFileSync(join(out, 'steps.json'), JSON.stringify({ cli: CLI, session, screen, failure, steps, errors }, null, 2))
 console.log(failure ? `FAILED: ${failure}` : `ok: ${steps.length} steps, ${out}`)
 process.exit(failure ? 1 : 0)
