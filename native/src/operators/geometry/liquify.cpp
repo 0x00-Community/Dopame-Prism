@@ -26,13 +26,27 @@ void sample(const Raster &src, double x, double y, float *out) {
   const double ty = fy - y0;
   double acc[4] = {0, 0, 0, 0};
   const double w[4] = {(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty};
-  const int xs[4] = {x0, x0 + 1, x0, x0 + 1};
-  const int ys[4] = {y0, y0, y0 + 1, y0 + 1};
-  for (int k = 0; k < 4; ++k) {
-    if (xs[k] < 0 || ys[k] < 0 || xs[k] >= src.width() || ys[k] >= src.height()) {
-      continue;
+  const std::uint8_t *taps[4] = {nullptr, nullptr, nullptr, nullptr};
+  if (x0 >= 0 && y0 >= 0 && x0 + 1 < src.width() && y0 + 1 < src.height() && (x0 + 1) % kTileSize != 0 &&
+      (y0 + 1) % kTileSize != 0) {
+    if (const Tile *t = src.tile(x0 / kTileSize, y0 / kTileSize)) {
+      taps[0] =
+          t->px + static_cast<std::size_t>(y0 % kTileSize) * kTileStride + static_cast<std::size_t>(x0 % kTileSize) * 4;
+      taps[1] = taps[0] + 4;
+      taps[2] = taps[0] + kTileStride;
+      taps[3] = taps[2] + 4;
     }
-    const std::uint8_t *p = src.pixel(xs[k], ys[k]);
+  } else {
+    const int xs[4] = {x0, x0 + 1, x0, x0 + 1};
+    const int ys[4] = {y0, y0, y0 + 1, y0 + 1};
+    for (int k = 0; k < 4; ++k) {
+      if (xs[k] >= 0 && ys[k] >= 0 && xs[k] < src.width() && ys[k] < src.height()) {
+        taps[k] = src.pixel(xs[k], ys[k]);
+      }
+    }
+  }
+  for (int k = 0; k < 4; ++k) {
+    const std::uint8_t *p = taps[k];
     if (!p) {
       continue;
     }
