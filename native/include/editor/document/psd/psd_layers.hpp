@@ -2,6 +2,7 @@
 
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/model/adjust.hpp"
+#include "editor/model/blend_mode.hpp"
 #include "editor/model/fill_layer.hpp"
 #include "editor/model/layer_style.hpp"
 
@@ -45,5 +46,8 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks);
 std::vector<PsdBlock> style_to_psd(const LayerStyle &style, bool hidden = false);
 
 std::array<std::uint8_t, 256> curve_lut(const std::vector<std::array<int, 2>> &points);
+
+bool psd_blend_from_enum(const std::string &value, BlendMode &out);
+const char *psd_blend_enum(BlendMode mode);
 
 }

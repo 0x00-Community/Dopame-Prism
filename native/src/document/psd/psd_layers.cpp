@@ -630,6 +630,10 @@ void put_gradient(Descriptor &d, const GradientOverlay &g) {
 
 }
 
+bool psd_blend_from_enum(const std::string &value, BlendMode &out) { return blend_from_enum(value, out); }
+
+const char *psd_blend_enum(BlendMode mode) { return blend_enum(mode); }
+
 std::array<std::uint8_t, 256> curve_lut(const std::vector<std::array<int, 2>> &input) {
   std::vector<std::array<int, 2>> pts = input;
   std::sort(pts.begin(), pts.end(), [](const auto &a, const auto &b) { return a[0] < b[0]; });
