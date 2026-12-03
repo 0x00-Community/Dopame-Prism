@@ -3,7 +3,8 @@ import { afterEach, describe, test } from 'node:test'
 import type { EditOp } from '../../model/ops.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store, type AppState } from '../../state/store.ts'
-import { finishWorkerFilters } from './filters.ts'
+import { setSmartFilter } from '../layers/smartFilters.ts'
+import { editSmartFilter, finishWorkerFilters, smartFilterLabel } from './filters.ts'
 
 const OLD_UI = { dialog: 'filterGallery', slots: ['charcoal', {}, true, [37, 116, 255], [], 0] }
 
@@ -59,5 +60,29 @@ describe('editing a Filter Gallery smart filter', () => {
       ['filter.apply', later],
       ['layer.smart.filter.set', { index: 4, enabled: false }],
     ])
+  })
+})
+
+describe('a Photoshop smart filter the editor keeps without applying', () => {
+  const { docs, activeDoc, dialog, filterEdit, status, notice } = store.state
+  afterEach(() => store.set({ docs, activeDoc, dialog, filterEdit, status, notice }))
+  const kept = { kind: 'psd_kept', name: 'Liquify...', class: 'LqFy', enabled: false, descriptor: '00' }
+
+  test('is labelled by its Photoshop name and our filters by their own label', () => {
+    assert.equal(smartFilterLabel(kept), 'Liquify')
+    assert.equal(smartFilterLabel({ kind: 'psd_kept' }), 'Photoshop Filter')
+    assert.equal(smartFilterLabel({ kind: 'gaussian_blur', radius: 2 }), 'Gaussian Blur')
+  })
+
+  test('refuses to be edited or enabled and commits nothing', () => {
+    const commits: Array<{ label: string; ops: readonly EditOp[] }> = []
+    store.set({ docs: [smartDoc([{ args: kept, enabled: false }], commits)] as AppState['docs'], activeDoc: 'd', dialog: null, filterEdit: null })
+    editSmartFilter('L1', 0)
+    assert.equal(store.state.dialog, null)
+    assert.match(store.state.notice?.text ?? '', /^Liquify is a Photoshop smart filter/)
+    setSmartFilter('L1', 0, true)
+    assert.match(store.state.notice?.text ?? '', /stays off/)
+    setSmartFilter('L1', 0, false)
+    assert.deepEqual(commits.map((c) => c.label), ['Disable Smart Filter'])
   })
 })

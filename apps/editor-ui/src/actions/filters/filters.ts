@@ -29,6 +29,14 @@ export function filterLabel(kind: string): string {
   return (FILTER_LABELS as Record<string, string>)[kind] ?? kind
 }
 
+export const keptFilter = (args: { readonly kind: string }): boolean => args.kind === 'psd_kept'
+
+export function smartFilterLabel(args: { readonly kind: string } & Readonly<Record<string, unknown>>): string {
+  if (!keptFilter(args)) return filterLabel(args.kind)
+  const name = typeof args.name === 'string' && args.name ? args.name : 'Photoshop Filter'
+  return name.replace(/(\.\.\.|…)$/, '')
+}
+
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
   if (!doc) return
@@ -217,6 +225,10 @@ export function editSmartFilter(layerId: string, index: number): void {
   const f = node?.smart?.filters?.[index]
   if (!doc || !f) return
   const ui = f.args.ui as FilterUi | undefined
+  if (keptFilter(f.args)) {
+    notify('refusal', `${smartFilterLabel(f.args)} is a Photoshop smart filter the editor cannot apply; it is kept in the file unchanged.`)
+    return
+  }
   if (!ui) {
     notify('refusal', `${filterLabel(f.args.kind)} has no settings to edit.`)
     return

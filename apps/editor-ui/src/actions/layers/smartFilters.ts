@@ -3,11 +3,17 @@ import { op } from '../../model/ops.ts'
 import type { BlendMode } from '../../model/types.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { guarded } from '../core/internal.ts'
-import { filterLabel } from '../filters/filters.ts'
+import { keptFilter, smartFilterLabel } from '../filters/filters.ts'
+import { notify } from '../../state/notify.ts'
 
 export function setSmartFilter(layerId: string, index: number, enabled: boolean): void {
   const doc = store.doc
   if (!doc) return
+  const kept = doc.layers.find((n) => n.id === layerId)?.smart?.filters?.[index]
+  if (enabled && kept && keptFilter(kept.args)) {
+    notify('refusal', `${smartFilterLabel(kept.args)} is a Photoshop smart filter the editor cannot apply; it stays off and is kept in the file.`)
+    return
+  }
   const label = index < 0 ? (enabled ? 'Enable Smart Filters' : 'Disable Smart Filters') : enabled ? 'Enable Smart Filter' : 'Disable Smart Filter'
   void guarded(() => doc.commit(label, [op('layer.smart.filter.set', layerId, { index, enabled })]))
 }
@@ -23,7 +29,7 @@ export function openSmartFilterBlending(layerId: string, index: number): void {
   const f = doc?.layers.find((n) => n.id === layerId)?.smart?.filters?.[index]
   if (!doc || !f) return
   doc.setActive(layerId)
-  store.set({ filterBlend: { layerId, index, label: filterLabel(f.args.kind) }, dialog: 'smartFilterBlend' })
+  store.set({ filterBlend: { layerId, index, label: smartFilterLabel(f.args) }, dialog: 'smartFilterBlend' })
 }
 
 export function previewSmartFilterBlending(target: { readonly layerId: string; readonly index: number }, blend: BlendMode, opacity: number, first: boolean): Promise<void> {
