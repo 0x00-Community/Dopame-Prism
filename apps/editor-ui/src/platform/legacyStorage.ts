@@ -1,13 +1,28 @@
 export const LEGACY_MARK = 'dopame-prism.legacy-storage'
+export const LEGACY_RELOADED = 'legacy-storage-reloaded'
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>
 
-export function legacyImportPending(storage: Storage | undefined = globalThis.localStorage): boolean {
+function reloaded(href: string): boolean {
   try {
-    return !!storage && storage.getItem(LEGACY_MARK) === null
+    return new URL(href).searchParams.has(LEGACY_RELOADED)
   } catch {
     return false
   }
+}
+
+export function legacyImportPending(storage: Storage | undefined = globalThis.localStorage, href: string = globalThis.location?.href ?? ''): boolean {
+  try {
+    return !!storage && storage.getItem(LEGACY_MARK) === null && !reloaded(href)
+  } catch {
+    return false
+  }
+}
+
+export function legacyReloadUrl(href: string): string {
+  const url = new URL(href)
+  url.searchParams.set(LEGACY_RELOADED, '1')
+  return url.href
 }
 
 export async function importLegacyStorage(storage: Storage = globalThis.localStorage, get: typeof fetch = fetch, timeoutMs = 3000): Promise<number> {
@@ -32,7 +47,8 @@ export async function importLegacyStorage(storage: Storage = globalThis.localSto
       copied++
     }
     storage.setItem(LEGACY_MARK, new Date().toISOString())
+    return storage.getItem(LEGACY_MARK) === null ? 0 : copied
   } catch {
+    return 0
   }
-  return copied
 }
