@@ -100,6 +100,8 @@ export const DOC_UI_KEYS = [
   'cloneXf',
   'cloneSlot',
   'cloneSlots',
+  'guideSelected',
+  'noteSelected',
 ] as const satisfies readonly (keyof (ModalState & PaintState))[]
 
 export type DocUiKey = (typeof DOC_UI_KEYS)[number]

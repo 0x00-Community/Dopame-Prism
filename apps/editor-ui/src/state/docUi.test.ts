@@ -84,6 +84,22 @@ describe('per-document drafts', () => {
     assert.deepEqual(switchDocUi(cleared, 'b', ['a', 'b']).docUi, {})
   })
 
+  test('the selected guide and the selected note stay with their document', () => {
+    const guide = { doc: 'a', axis: 'v' as const, index: 1, pos: 40 }
+    const s = state({ activeDoc: 'a', guideSelected: guide, noteSelected: 2, docUi: {} })
+    const out = switchDocUi(s, 'b', ['a', 'b'])
+    assert.equal(out.guideSelected, null)
+    assert.equal(out.noteSelected, null)
+    assert.equal(out.docUi.a?.guideSelected, guide)
+    assert.equal(out.docUi.a?.noteSelected, 2)
+    const inB = { ...s, ...out, activeDoc: 'b', noteSelected: 0 } as AppState
+    const back = switchDocUi(inB, 'a', ['a', 'b'])
+    assert.equal(back.guideSelected, guide)
+    assert.equal(back.noteSelected, 2)
+    assert.equal(back.docUi.b?.noteSelected, 0)
+    assert.deepEqual(switchDocUi(state({ activeDoc: 'a', guideSelected: null, noteSelected: null, docUi: {} }), 'b', ['a', 'b']).docUi, {})
+  })
+
   test('renameDocUi moves an entry to the replacement session id', () => {
     const parked = { ...DOC_UI_DEFAULTS, warp }
     assert.deepEqual(renameDocUi({ old: parked }, 'old', 'new'), { new: parked })
