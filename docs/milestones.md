@@ -33,7 +33,7 @@
 
 看过的截图有 `runtime-smoke` 的第 2 步和第 9 步、`parity` 的调整图层用例和 `drive.sh` 的笔画。升到 1.1.2 之后 SDK 配对的提示没有了，运行时日志里仍有两行 V8 不认的参数（`--js-float16array`、`--inspector-live-edit`）。
 
-2.0 的运行时和 CLI 由工作区的 `os/topics/o38-acdev2/build.sh` 构建（release 构建 18 分 41 秒），版本都是 2.0.7，`build/acdev2` 是指向它们的包装脚本。2.0 没有 `acdev dev`，1.x 的 `acdev` 也认不得 2.0 的开发 socket，它报 “nothing answers” 并删掉了登记项和 socket。所以 e2e 用 `$TMPDIR` 里一个临时的兼容层驱动：它照 1.x 的命令行收 `eval`、`input`、`shot`、`choose`、`console`，转成 2.0 开发 socket 上的 JSON 请求。包的应用 id 是 `dopame-prism-m424a`，`acdev check` 报告 macOS 上每个必需的能力都有。`/health` 报告运行时 `acde`、Worker `ready`，可执行文件是包里 `backend/workers/darwin-arm64/editor-worker`。
+2.0 的运行时和 CLI 由工作区的 `os/topics/o38-acdev2/build.sh` 构建（release 构建 18 分 41 秒），版本都是 2.0.7。2.0 没有 `acdev dev`，1.x 的 `acdev` 也认不得 2.0 的开发 socket，它报 “nothing answers” 并删掉了登记项和 socket。所以 e2e 用 `$TMPDIR` 里一个临时的兼容层驱动：它照 1.x 的命令行收 `eval`、`input`、`shot`、`choose`、`console`，转成 2.0 开发 socket 上的 JSON 请求。包的应用 id 是 `dopame-prism-m424a`，`acdev check` 报告 macOS 上每个必需的能力都有。`/health` 报告运行时 `acde`、Worker `ready`，可执行文件是包里 `backend/workers/darwin-arm64/editor-worker`。
 
 | 原样 2.0 上的检查 | 结果 |
 |---|---|
