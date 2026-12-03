@@ -1,0 +1,77 @@
+M428 flame summaries: tools/flame-native.sh (sample, 12-20 s, all threads) on the scratch warp program and editor-bench, 2026-12-03.
+Self share of the top frames. inferno shortens frames in the anonymous namespace to 'editor::' (in warp: newton and bernstein).
+SVGs stay local (docs/measurements/**/*.svg is ignored): 2026-12-03_m428-flame-<case>-{before,after}.svg.
+before = main 8838ae50; warp after = ded39acc; CA after = b1202c2d (output byte-identical to main).
+
+== warp-wave5-before
+samples 9363
+self  62.3% warp-main`editor::
+self  17.7% warp-main`std::__function::__func<editor::warp_grid_raster
+self   9.6% warp-main`editor::Raster::pixel
+self   9.2% warp-main`editor::warp_solve
+self   0.3% warp-main`editor::Raster::finish
+self   0.3% libsystem_platform`_platform_memmove
+self   0.2% <waiting>
+== warp-wave5-after
+samples 1085
+self  34.9% warp-sH6`editor::
+self  23.7% libsystem_platform`__bzero
+self  16.9% <waiting>
+self  14.3% warp-sH6`editor::Raster::finish
+self   2.8% libsystem_kernel`__munmap
+self   2.2% warp-sH6`std::__function::__func<void editor::
+self   1.3% warp-sH6`editor::Raster::pixel
+== warp-twist30-before
+samples 7023
+self  67.6% warp-main`editor::
+self  15.9% warp-main`std::__function::__func<editor::warp_grid_raster
+self   9.1% warp-main`editor::warp_solve
+self   5.3% warp-main`editor::Raster::pixel
+self   0.7% libsystem_platform`__bzero
+self   0.5% libsystem_platform`_platform_memmove
+self   0.3% warp-main`editor::Raster::finish
+== warp-twist30-after
+samples 977
+self  36.7% warp-sH6`editor::
+self  20.8% libsystem_platform`__bzero
+self  13.4% warp-sH6`editor::Raster::finish
+self   7.4% warp-sH6`std::__function::__func<void editor::
+self   6.2% <waiting>
+self   4.1% libsystem_malloc`malloc_type_malloc
+self   2.9% libsystem_malloc`_xzm_xzone_malloc_tiny
+== warp-wave1-before
+samples 9711
+self  55.5% warp-main`editor::
+self  16.8% warp-main`std::__function::__func<editor::warp_raster
+self  10.8% warp-main`editor::Raster::pixel
+self   5.9% warp-main`editor::warp_solve
+self   5.1% libsystem_platform`__bzero
+self   2.6% libsystem_platform`_platform_memmove
+self   1.3% warp-main`editor::Raster::finish
+== warp-wave1-after
+samples 23447
+self  58.4% warp-sH6`editor::
+self  34.9% warp-sH6`std::__function::__func<void editor::
+self   4.6% warp-sH6`editor::warp_solve
+self   1.0% libsystem_platform`__bzero
+self   0.7% warp-sH6`editor::Raster::finish
+self   0.2% <waiting>
+self   0.1% libsystem_kernel`__munmap
+== ca-all-before
+samples 17154
+self  37.8% t_aware_internal::TransformMatcher::distance_as<false, true>
+self  22.5% ain`editor::content_aware_internal::TransformMatcher::sample
+self  14.0% _func<editor::content_aware_internal::TransformMatcher::vote
+self  10.9% nt_aware_internal::TransformMatcher::distance_as<true, true>
+self   3.2% libsystem_m`__sincosf_stret
+self   2.4% <waiting>
+self   1.5% tor::content_aware_internal::TransformMatcher::try_candidate
+== ca-all-after
+samples 41376
+self  34.2% t_aware_internal::TransformMatcher::distance_as<false, true>
+self  30.8% _func<editor::content_aware_internal::TransformMatcher::vote
+self  10.6% nt_aware_internal::TransformMatcher::distance_as<true, true>
+self   5.4% A6d`editor::content_aware_internal::TransformMatcher::sample
+self   4.6% libsystem_m`__sincosf_stret
+self   2.5% ::content_aware_internal::TransformMatcher::TransformMatcher
+self   2.1% tor::content_aware_internal::TransformMatcher::try_candidate

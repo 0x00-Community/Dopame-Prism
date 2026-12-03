@@ -1,0 +1,131 @@
+M428 instruction counts, Apple M4, 10 threads, 2026-12-03, machine load 5-26 during the runs.
+Ginstr/iter = (instructions retired at N=12 - at N=2) / 10 from /usr/bin/time -l; rssMB = peak RSS at N=12; best_ms = fastest of 12.
+Warp: native/src/operators/geometry/liquify.cpp linked into a scratch program, 3840x2160 noise layer, box = canvas.
+warp-main = main 8838ae50; warp-sA..sE = commits 826b214f, 01f233c7, 89155230, fa04ebf7, ad9f6549; warp-sH6 = ded39acc.
+Meshes: wave-1x1 = Wave on one patch; wave-5 = Wave fitted on a 5x5 grid; twist-app = Twist refined to 30x30; arc-5 = Arc on 5x5.
+
+warp-main wave-1x1 Ginstr/iter=13.759 rssMB=172 best_ms=161.5
+warp-sA wave-1x1 Ginstr/iter=13.760 rssMB=171 best_ms=164.0
+warp-sB wave-1x1 Ginstr/iter=13.761 rssMB=174 best_ms=166.8
+warp-sC wave-1x1 Ginstr/iter=12.672 rssMB=172 best_ms=169.2
+warp-sD wave-1x1 Ginstr/iter=7.805 rssMB=175 best_ms=80.4
+warp-sE wave-1x1 Ginstr/iter=7.749 rssMB=149 best_ms=81.7
+warp-sE wave-1x1 Ginstr/iter=7.750 rssMB=150 best_ms=81.6
+warp-sD wave-1x1 Ginstr/iter=7.805 rssMB=176 best_ms=86.5
+warp-sC wave-1x1 Ginstr/iter=12.672 rssMB=172 best_ms=171.9
+warp-sB wave-1x1 Ginstr/iter=13.759 rssMB=175 best_ms=179.8
+warp-sA wave-1x1 Ginstr/iter=13.760 rssMB=172 best_ms=176.8
+warp-main wave-1x1 Ginstr/iter=13.761 rssMB=170 best_ms=182.7
+warp-main wave-5 Ginstr/iter=23.165 rssMB=172 best_ms=269.4
+warp-sA wave-5 Ginstr/iter=9.510 rssMB=172 best_ms=96.0
+warp-sB wave-5 Ginstr/iter=7.965 rssMB=178 best_ms=78.9
+warp-sC wave-5 Ginstr/iter=6.889 rssMB=173 best_ms=72.5
+warp-sD wave-5 Ginstr/iter=6.890 rssMB=175 best_ms=73.4
+warp-sE wave-5 Ginstr/iter=6.847 rssMB=151 best_ms=72.7
+warp-sE wave-5 Ginstr/iter=6.848 rssMB=151 best_ms=69.6
+warp-sD wave-5 Ginstr/iter=6.888 rssMB=171 best_ms=71.9
+warp-sC wave-5 Ginstr/iter=6.889 rssMB=179 best_ms=74.2
+warp-sB wave-5 Ginstr/iter=7.966 rssMB=178 best_ms=76.3
+warp-sA wave-5 Ginstr/iter=9.512 rssMB=174 best_ms=118.0
+warp-main wave-5 Ginstr/iter=23.164 rssMB=171 best_ms=309.6
+warp-main twist-app Ginstr/iter=53.163 rssMB=173 best_ms=693.8
+warp-sA twist-app Ginstr/iter=20.990 rssMB=177 best_ms=257.7
+warp-sB twist-app Ginstr/iter=8.973 rssMB=176 best_ms=103.3
+warp-sC twist-app Ginstr/iter=7.849 rssMB=177 best_ms=92.8
+warp-sD twist-app Ginstr/iter=7.848 rssMB=180 best_ms=91.5
+warp-sE twist-app Ginstr/iter=7.812 rssMB=154 best_ms=91.0
+warp-sE twist-app Ginstr/iter=7.814 rssMB=154 best_ms=90.5
+warp-sD twist-app Ginstr/iter=7.853 rssMB=183 best_ms=99.3
+warp-sC twist-app Ginstr/iter=7.852 rssMB=179 best_ms=100.8
+warp-sB twist-app Ginstr/iter=8.973 rssMB=177 best_ms=94.6
+warp-sA twist-app Ginstr/iter=20.972 rssMB=174 best_ms=268.9
+warp-main twist-app Ginstr/iter=53.248 rssMB=172 best_ms=745.4
+warp-main arc-5 Ginstr/iter=56.029 rssMB=166 best_ms=871.7
+warp-sA arc-5 Ginstr/iter=11.437 rssMB=169 best_ms=211.4
+warp-sB arc-5 Ginstr/iter=7.775 rssMB=171 best_ms=107.2
+warp-sC arc-5 Ginstr/iter=6.733 rssMB=177 best_ms=103.0
+warp-sD arc-5 Ginstr/iter=6.732 rssMB=176 best_ms=96.3
+warp-sE arc-5 Ginstr/iter=6.704 rssMB=153 best_ms=100.1
+warp-sE arc-5 Ginstr/iter=6.711 rssMB=153 best_ms=95.1
+warp-sD arc-5 Ginstr/iter=6.744 rssMB=157 best_ms=111.1
+warp-sC arc-5 Ginstr/iter=6.741 rssMB=170 best_ms=111.8
+warp-sB arc-5 Ginstr/iter=7.781 rssMB=169 best_ms=109.9
+warp-sA arc-5 Ginstr/iter=11.431 rssMB=170 best_ms=194.4
+warp-main arc-5 Ginstr/iter=56.012 rssMB=150 best_ms=1400.9
+
+warp-sE wave-1x1 Ginstr/iter=7.757 rssMB=151 best_ms=83.2
+warp-sH6 wave-1x1 Ginstr/iter=7.750 rssMB=149 best_ms=86.7
+warp-sH6 wave-1x1 Ginstr/iter=7.754 rssMB=150 best_ms=85.9
+warp-sE wave-1x1 Ginstr/iter=7.758 rssMB=150 best_ms=83.8
+warp-sE wave-5 Ginstr/iter=6.862 rssMB=150 best_ms=66.8
+warp-sH6 wave-5 Ginstr/iter=7.142 rssMB=151 best_ms=72.0
+warp-sH6 wave-5 Ginstr/iter=7.148 rssMB=151 best_ms=74.3
+warp-sE wave-5 Ginstr/iter=6.853 rssMB=150 best_ms=70.7
+warp-sE twist-app Ginstr/iter=7.816 rssMB=154 best_ms=80.7
+warp-sH6 twist-app Ginstr/iter=8.683 rssMB=153 best_ms=92.3
+warp-sH6 twist-app Ginstr/iter=8.684 rssMB=154 best_ms=93.6
+warp-sE twist-app Ginstr/iter=7.815 rssMB=154 best_ms=84.0
+warp-sE arc-5 Ginstr/iter=6.698 rssMB=151 best_ms=70.3
+warp-sH6 arc-5 Ginstr/iter=7.230 rssMB=151 best_ms=75.1
+warp-sH6 arc-5 Ginstr/iter=7.239 rssMB=150 best_ms=75.7
+warp-sE arc-5 Ginstr/iter=6.700 rssMB=151 best_ms=69.6
+warp-sE fisheye-app Ginstr/iter=7.665 rssMB=153 best_ms=83.8
+warp-sH6 fisheye-app Ginstr/iter=8.066 rssMB=154 best_ms=88.9
+warp-sH6 fisheye-app Ginstr/iter=8.070 rssMB=154 best_ms=87.4
+warp-sE fisheye-app Ginstr/iter=7.666 rssMB=154 best_ms=82.3
+
+Content-Aware Fill: editor-bench --remove --loop remove-<setting>, 4K synthetic stripes + gradient + noise, 304 px round hole, seed 7.
+Ginstr/iter = difference of a 2 s and an 8 s loop divided by the iteration difference; ms/iter from the same difference.
+bench-main = main 8838ae50; CA1..CA6d = commits 702b82c3, fe1fe3ea, 75597b9e, 3e136588, d4189d54, b1202c2d.
+
+bench-main all-adaptations n=6/22 Ginstr/iter=27.89 rssMB=214 ms/iter=375
+bench-CA1 all-adaptations n=5/19 Ginstr/iter=27.25 rssMB=211 ms/iter=428
+bench-CA2 all-adaptations n=5/19 Ginstr/iter=26.71 rssMB=221 ms/iter=428
+bench-CA3 all-adaptations n=5/19 Ginstr/iter=26.48 rssMB=213 ms/iter=428
+bench-CA4 all-adaptations n=5/17 Ginstr/iter=26.18 rssMB=213 ms/iter=500
+bench-CA5s all-adaptations n=5/19 Ginstr/iter=21.69 rssMB=214 ms/iter=428
+bench-CA6d all-adaptations n=6/22 Ginstr/iter=18.24 rssMB=212 ms/iter=375
+bench-CA6d all-adaptations n=5/19 Ginstr/iter=18.25 rssMB=212 ms/iter=428
+bench-CA5s all-adaptations n=5/19 Ginstr/iter=21.67 rssMB=213 ms/iter=428
+bench-CA4 all-adaptations n=5/17 Ginstr/iter=26.14 rssMB=218 ms/iter=500
+bench-CA3 all-adaptations n=5/17 Ginstr/iter=26.50 rssMB=211 ms/iter=500
+bench-CA2 all-adaptations n=5/18 Ginstr/iter=26.73 rssMB=212 ms/iter=461
+bench-CA1 all-adaptations n=5/14 Ginstr/iter=27.25 rssMB=219 ms/iter=666
+bench-main all-adaptations n=4/14 Ginstr/iter=27.93 rssMB=220 ms/iter=600
+bench-main defaults n=10/47 Ginstr/iter=6.99 rssMB=232 ms/iter=162
+bench-CA6d defaults n=13/46 Ginstr/iter=7.00 rssMB=234 ms/iter=181
+bench-CA6d defaults n=13/55 Ginstr/iter=6.99 rssMB=227 ms/iter=142
+bench-main defaults n=15/51 Ginstr/iter=6.99 rssMB=230 ms/iter=166
+bench-main rotation-low n=6/27 Ginstr/iter=15.48 rssMB=210 ms/iter=285
+bench-CA6d rotation-low n=9/38 Ginstr/iter=10.60 rssMB=211 ms/iter=206
+bench-CA6d rotation-low n=10/32 Ginstr/iter=10.60 rssMB=216 ms/iter=272
+bench-main rotation-low n=6/26 Ginstr/iter=15.47 rssMB=210 ms/iter=300
+bench-main rotation-medium n=7/22 Ginstr/iter=17.08 rssMB=213 ms/iter=400
+bench-CA6d rotation-medium n=8/31 Ginstr/iter=11.83 rssMB=220 ms/iter=260
+bench-CA6d rotation-medium n=7/28 Ginstr/iter=11.83 rssMB=196 ms/iter=285
+bench-main rotation-medium n=6/22 Ginstr/iter=17.10 rssMB=212 ms/iter=375
+bench-main rotation-high n=5/19 Ginstr/iter=17.63 rssMB=213 ms/iter=428
+bench-CA6d rotation-high n=7/28 Ginstr/iter=12.20 rssMB=210 ms/iter=285
+bench-CA6d rotation-high n=7/30 Ginstr/iter=12.21 rssMB=212 ms/iter=260
+bench-main rotation-high n=6/20 Ginstr/iter=17.61 rssMB=214 ms/iter=428
+bench-main rotation-full n=6/20 Ginstr/iter=17.00 rssMB=212 ms/iter=428
+bench-CA6d rotation-full n=7/23 Ginstr/iter=11.73 rssMB=216 ms/iter=375
+bench-CA6d rotation-full n=6/24 Ginstr/iter=11.74 rssMB=212 ms/iter=333
+bench-main rotation-full n=4/18 Ginstr/iter=16.98 rssMB=212 ms/iter=428
+bench-main scale n=5/18 Ginstr/iter=16.64 rssMB=216 ms/iter=461
+bench-CA6d scale n=6/23 Ginstr/iter=11.39 rssMB=211 ms/iter=352
+bench-CA6d scale n=6/25 Ginstr/iter=11.37 rssMB=215 ms/iter=315
+bench-main scale n=6/17 Ginstr/iter=16.60 rssMB=218 ms/iter=545
+bench-main mirror n=6/22 Ginstr/iter=12.01 rssMB=217 ms/iter=375
+bench-CA6d mirror n=8/30 Ginstr/iter=8.90 rssMB=209 ms/iter=272
+bench-CA6d mirror n=8/33 Ginstr/iter=8.91 rssMB=211 ms/iter=240
+bench-main mirror n=8/27 Ginstr/iter=12.02 rssMB=212 ms/iter=315
+bench-main colour-high n=6/26 Ginstr/iter=15.12 rssMB=217 ms/iter=300
+bench-CA6d colour-high n=9/31 Ginstr/iter=10.37 rssMB=209 ms/iter=272
+bench-CA6d colour-high n=7/33 Ginstr/iter=10.37 rssMB=213 ms/iter=230
+bench-main colour-high n=7/26 Ginstr/iter=15.12 rssMB=216 ms/iter=315
+bench-main colour-very-high n=7/24 Ginstr/iter=16.49 rssMB=224 ms/iter=352
+bench-CA6d colour-very-high n=9/27 Ginstr/iter=11.03 rssMB=210 ms/iter=333
+bench-CA6d colour-very-high n=7/28 Ginstr/iter=11.01 rssMB=220 ms/iter=285
+bench-main colour-very-high n=7/20 Ginstr/iter=16.44 rssMB=216 ms/iter=461
+22:00  up 142 days, 20:04, 1 user, load averages: 10.67 10.88 10.83
