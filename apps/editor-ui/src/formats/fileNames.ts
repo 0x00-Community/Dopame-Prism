@@ -75,6 +75,11 @@ export function safeStem(name: string, fallback = 'Untitled'): string {
   return fileSafe(stem(name), fallback)
 }
 
+export function untitledCount(count: number, name: string): number {
+  const n = /^Untitled-(\d+)$/.exec(name.trim())
+  return n ? Math.max(count, Number(n[1])) : count
+}
+
 export function uniqueNamer(): (name: string) => string {
   const used = new Map<string, number>()
   return (name) => {

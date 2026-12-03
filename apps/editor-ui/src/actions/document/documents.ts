@@ -8,6 +8,7 @@ import { savePsd } from './files.ts'
 import { adopt, adoptWhenReady } from '../core/view.ts'
 import { notify } from '../../state/notify.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
+import { untitledCount } from '../../formats/fileNames.ts'
 
 let untitled = 0
 
@@ -15,7 +16,9 @@ export function newDocument(name: string, width: number, height: number, backgro
   if (refuseInWorkspace('create a document')) return Promise.resolve()
   return guarded(async () => {
     store.set({ status: `Creating ${width} × ${height}…`, dialog: null })
-    adopt(await DocumentSession.create(displayFactory(), name || `Untitled-${++untitled}`, width, height, background, profile))
+    const title = name || `Untitled-${untitled + 1}`
+    untitled = untitledCount(untitled, title)
+    adopt(await DocumentSession.create(displayFactory(), title, width, height, background, profile))
   }) as Promise<void>
 }
 

@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { EXTENSION, fileSafe, formatLabel, formatOfName, netpbmFormat, safeStem, stem, stripImageExtension, uniqueNamer } from './fileNames.ts'
+import { EXTENSION, fileSafe, formatLabel, formatOfName, netpbmFormat, safeStem, stem, stripImageExtension, uniqueNamer, untitledCount } from './fileNames.ts'
 
 describe('file names', () => {
+  test('untitledCount advances past every Untitled-N name a new document takes, so the next one is numbered after it', () => {
+    assert.equal(untitledCount(0, 'Untitled-1'), 1)
+    assert.equal(untitledCount(1, 'Untitled-2'), 2)
+    assert.equal(untitledCount(2, 'Untitled-7'), 7)
+    assert.equal(untitledCount(7, 'Untitled-3'), 7)
+    assert.equal(untitledCount(2, 'Poster'), 2)
+    assert.equal(untitledCount(2, 'Untitled-2 copy'), 2)
+  })
+
   test('formatOfName reads the format from the extension, so the compatibility report can name it', () => {
     assert.equal(formatOfName('copy.ppm'), 'ppm')
     assert.equal(formatOfName('shot.JPG'), 'jpeg')

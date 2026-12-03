@@ -81,6 +81,7 @@ flowchart TB
 | Edit ▸ Paste（⌘V） | 贴到新图层 | 在当前图层上面新建图层，放回复制时的位置 | `paste` |
 | Edit ▸ Paste Special ▸ Paste in Place（⇧⌘V）/ Paste Into（⌥⇧⌘V）/ Paste Outside | 原位粘贴；贴入：以选区为图层蒙版、内容居中在选区里；外部粘贴：以反选为蒙版 | 同；贴入 / 外部粘贴把剪贴板矩形移到选区外接矩形的中心，`pixels.paste` 的 `mask`，选区随后取消（可 Reselect）。⌘V 本身仍是原位粘贴（Photoshop 是贴到视图中心） | `paste(kind)` |
 | Edit ▸ Toggle Last State（⌥⌘Z） | 在当前状态与上一状态之间来回切换 | 第一次撤销一步并记住光标，紧接着再按就重做回来 | `toggleLastState` |
+| File ▸ New…（⌘N） | 新建文档，名称默认 Untitled-1、Untitled-2……，每次启动从 1 数起 | 同；对话框建议下一个编号，用 `Untitled-N` 这个名字建文档后计数前进到 N，改成别的名字不占编号（M430 前计数只在名字为空时前进，第二次新建又建议 Untitled-1） | `newDocument`、`nextUntitled` |
 | File ▸ Revert（F12） | 回到上次存储的版本 | 没有“上次存储”的概念：一路撤销回打开时的状态（仍可重做） | `revert` |
 | File ▸ Close All（⌥⌘W） | 关闭全部文档 | 同（逐个关闭，不提示保存） | `closeAll` |
 | File ▸ Open…（⌘O） | 打开 Photoshop 认识的所有格式 | 选择器列出 PSD、PSB、PNG、JPEG、GIF、BMP、TIFF、Targa（.tga / .vda / .icb / .vst）、Portable Bit Map（.pbm / .pgm / .ppm / .pnm / .pam）、Photoshop Raw（.raw）、SVG；Worker 按内容嗅探格式，扩展名只用于选择器过滤，只有 .raw 先出“Photoshop Raw Options”对话框描述版式（宽、高、通道数、交错、8 / 16 位、字节顺序、文件头，Swap 与 Guess 按钮）。灰度 Targa、PGM 打开成灰度文档，PBM 打开成位图文档，`maxval` 大于 255 的 Portable Bit Map 打开成 16 位文档（protocol §3.1.1） | `openImage` |
