@@ -98,7 +98,7 @@ export function sessionModal(s: AppState = store.state): ModalEdit | null {
 onDocumentSwitch({ end: (all) => (all ? endAllModals() : endBlockingModals()), editing: (s) => activeModal(s) !== null })
 
 export function workspaceOpen(s: AppState = store.state): string | null {
-  return activeModal(s, (m) => !!m.blocksSwitch)?.blocksSwitch ?? null
+  return activeModal(s, (m) => !!m.blocksSwitch)?.blocksSwitch ?? (s.selectMask ? 'Select and Mask' : null)
 }
 
 export function refuseInWorkspace(verb: string): boolean {

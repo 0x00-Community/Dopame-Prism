@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { DocumentSession } from '../../session/session.ts'
 import { store, type AppState } from '../../state/store.ts'
-import { workspaceOpen } from '../core/modal.ts'
+import { switchDocument, workspaceOpen } from '../core/modal.ts'
 import { closeAll, closeDocument, closeOthers, duplicateDocument, editSmartContents, newDocument } from './documents.ts'
 import { openImage } from './files.ts'
 import { cropAndStraighten } from '../image/cropStraighten.ts'
@@ -86,6 +86,23 @@ describe('document commands while the Blur Gallery or Content-Aware Fill is open
     await cropAndStraighten()
     assert.deepEqual(calls, ['read a', 'idle a'])
     assert.equal(workspaceOpen(), null)
+  })
+
+  test('Select and Mask is a workspace: switching, closing and duplicating documents refuse while it is open', async () => {
+    const calls: string[] = []
+    const selectMask = { tool: 'refine', mode: 'add', size: 60, strokes: [], live: null, pending: null } as const
+    store.set({ docs: [fake('a', calls), fake('b', calls)] as AppState['docs'], activeDoc: 'a', docUi: {}, notice: null, status: '', selectMask })
+    assert.equal(workspaceOpen(), 'Select and Mask')
+    assert.equal(switchDocument('b'), false)
+    assert.equal(store.state.activeDoc, 'a')
+    assert.equal(await closeDocument('b'), false)
+    await duplicateDocument()
+    assert.deepEqual(calls, [])
+    assert.deepEqual(store.state.selectMask, selectMask)
+    assert.equal(store.state.notice?.text, 'Could not duplicate a document while Select and Mask is open. Apply or cancel it first.')
+    store.set({ selectMask: null })
+    assert.equal(switchDocument('b'), true)
+    assert.equal(store.state.activeDoc, 'b')
   })
 
   test('without the workspace the same commands close documents as before', async () => {
