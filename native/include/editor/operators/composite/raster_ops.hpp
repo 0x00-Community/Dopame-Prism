@@ -30,6 +30,8 @@ IRect write_plane(Raster &raster, int x, int y, const std::uint8_t *src, int wid
                   ThreadPool &pool);
 IRect write_pixels(Raster &raster, int x, int y, const std::uint8_t *src, int width, int height, std::size_t stride,
                    ThreadPool &pool);
+void fade_raster(Raster &dst, const Raster &before, const Raster &after, const IRect &rect, float opacity, BlendMode mode,
+                 ThreadPool &pool);
 void fill_raw(Raster &raster, const Rgba8 &color);
 IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPool &pool, const Mask *mask = nullptr);
 IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool, const Mask *mask = nullptr);

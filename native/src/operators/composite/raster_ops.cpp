@@ -93,6 +93,42 @@ IRect write_plane(Raster &raster, int x, int y, const std::uint8_t *src, int wid
   return target;
 }
 
+void fade_raster(Raster &dst, const Raster &before, const Raster &after, const IRect &rect, float opacity, BlendMode mode,
+                 ThreadPool &pool) {
+  if (mode != BlendMode::Normal) {
+    Raster out = before;
+    merge_onto(out, after, opacity, mode, pool, nullptr, 255);
+    dst = std::move(out);
+    return;
+  }
+  if (rect.empty()) {
+    return;
+  }
+  const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
+  std::vector<std::uint8_t> o(stride * static_cast<std::size_t>(rect.h));
+  std::vector<std::uint8_t> n(o.size());
+  read_pixels(before, rect, o.data(), stride, pool);
+  read_pixels(after, rect, n.data(), stride, pool);
+  pool.parallel_for(static_cast<std::size_t>(rect.h), [&](std::size_t r) {
+    for (int x = 0; x < rect.w; ++x) {
+      std::uint8_t *p = o.data() + r * stride + static_cast<std::size_t>(x) * 4;
+      const std::uint8_t *q = n.data() + r * stride + static_cast<std::size_t>(x) * 4;
+      const float ao = unorm8(p[3]);
+      const float an = unorm8(q[3]);
+      const float am = ao + (an - ao) * opacity;
+      for (int k = 0; k < 3; ++k) {
+        const float v = unorm8(p[k]) * ao + (unorm8(q[k]) * an - unorm8(p[k]) * ao) * opacity;
+        p[k] = am > 0.0f ? quantize8(std::min(v / am, 1.0f)) : 0;
+      }
+      p[3] = quantize8(am);
+      if (p[3] == 0) {
+        p[0] = p[1] = p[2] = 0;
+      }
+    }
+  });
+  write_pixels(dst, rect.x, rect.y, o.data(), rect.w, rect.h, stride, pool);
+}
+
 void fill_raw(Raster &raster, const Rgba8 &color) {
   bool zero = color[0] == 0 && color[1] == 0 && color[2] == 0 && color[3] == 0;
   TilePtr full;

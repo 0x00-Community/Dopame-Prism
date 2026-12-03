@@ -675,35 +675,7 @@ void op_history_fade(OpContext &c, const Json &op, const Json &args) {
   const Raster &old_px = before.layers[static_cast<std::size_t>(b)].raster;
   const Raster &new_px = after.layers[static_cast<std::size_t>(a)].raster;
   const IRect rect = unite(unite(old_px.bounds(), new_px.bounds()), layer.raster.bounds());
-  if (mode != BlendMode::Normal) {
-    Raster out = old_px;
-    merge_onto(out, new_px, opacity, mode, c.pool, nullptr, 255);
-    layer.raster = std::move(out);
-  } else if (!rect.empty()) {
-    const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
-    std::vector<std::uint8_t> o(stride * static_cast<std::size_t>(rect.h));
-    std::vector<std::uint8_t> n(o.size());
-    read_pixels(old_px, rect, o.data(), stride, c.pool);
-    read_pixels(new_px, rect, n.data(), stride, c.pool);
-    c.pool.parallel_for(static_cast<std::size_t>(rect.h), [&](std::size_t r) {
-      for (int x = 0; x < rect.w; ++x) {
-        std::uint8_t *p = o.data() + r * stride + static_cast<std::size_t>(x) * 4;
-        const std::uint8_t *q = n.data() + r * stride + static_cast<std::size_t>(x) * 4;
-        const float ao = unorm8(p[3]);
-        const float an = unorm8(q[3]);
-        const float am = ao + (an - ao) * opacity;
-        for (int k = 0; k < 3; ++k) {
-          const float v = unorm8(p[k]) * ao + (unorm8(q[k]) * an - unorm8(p[k]) * ao) * opacity;
-          p[k] = am > 0.0f ? quantize8(std::min(v / am, 1.0f)) : 0;
-        }
-        p[3] = quantize8(am);
-        if (p[3] == 0) {
-          p[0] = p[1] = p[2] = 0;
-        }
-      }
-    });
-    write_pixels(layer.raster, rect.x, rect.y, o.data(), rect.w, rect.h, stride, c.pool);
-  }
+  fade_raster(layer.raster, old_px, new_px, rect, opacity, mode, c.pool);
   add_rect(c, layer.id, rect);
 }
 
