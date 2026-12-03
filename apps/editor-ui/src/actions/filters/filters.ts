@@ -8,7 +8,7 @@ import { docState } from '../core/docState.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { guardLayer } from '../core/guard.ts'
 import { filterArgs } from '../../model/filterArgs.ts'
-import type { EditOp } from '../../model/ops.ts'
+import type { EditOp, OpArgs } from '../../model/ops.ts'
 import { notify } from '../../state/notify.ts'
 import { RpcError } from '../../platform/rpc.ts'
 import type { DocumentSession } from '../../session/session.ts'
@@ -173,6 +173,7 @@ export function finishWorkerFilters(filters: readonly FilterPreview[]): Promise<
   const state = previews(doc)
   const dialog = store.state.dialog
   const ui = dialog ? { dialog, slots: stickySlots(dialog) } : null
+  if (store.state.filterEdit) return finishStackEdit(filters, ui)
   state.worker = state.worker
     .then(async () => {
       const top = filters[filters.length - 1]
@@ -243,6 +244,43 @@ function finishFilterEdit(filter: FilterPreview, ui: FilterUi | null): void {
       viewport.invalidate()
     }),
   )
+}
+
+function stackEditOps(nodes: DocumentSession['layers'], layerId: string, index: number, filters: readonly FilterPreview[], ui: FilterUi | null): EditOp[] | null {
+  const list = nodes.find((n) => n.id === layerId)?.smart?.filters ?? []
+  const edited = list[index]
+  if (!edited) return null
+  const key = JSON.stringify(edited.args.ui ?? null)
+  const same = (i: number) => JSON.stringify(list[i]!.args.ui ?? null) === key
+  let first = index
+  while (first > 0 && same(first - 1)) first--
+  let end = index + 1
+  while (end < list.length && same(end)) end++
+  const ops: EditOp[] = []
+  for (let i = list.length - 1; i >= first; i--) ops.push(op('layer.smart.filter.delete', layerId, { index: i }))
+  for (const f of filters) ops.push(op('filter.apply', layerId, { ...filterArgs(f), ...(ui ? { ui } : {}) } as unknown as OpArgs['filter.apply']))
+  list.slice(end).forEach((f, i) => {
+    ops.push(op('filter.apply', layerId, f.args as unknown as OpArgs['filter.apply']))
+    if (!f.enabled) ops.push(op('layer.smart.filter.set', layerId, { index: first + filters.length + i, enabled: false }))
+  })
+  return ops
+}
+
+function finishStackEdit(filters: readonly FilterPreview[], ui: FilterUi | null): Promise<unknown> {
+  const doc = store.doc
+  const edit = store.state.filterEdit
+  const top = filters[filters.length - 1]
+  store.set({ filterEdit: null, ...(top ? { lastFilter: { filter: top, ui } } : {}) })
+  if (!doc || !edit) return Promise.resolve()
+  const state = previews(doc)
+  state.edit = state.edit.then(() =>
+    guarded(async () => {
+      await doc.dropPreview()
+      const ops = stackEditOps(doc.layers, edit.layerId, edit.index, filters, ui)
+      if (ops) await doc.commit(`Edit ${edit.label}`, ops)
+    }).finally(() => viewport.invalidate()),
+  )
+  return state.edit
 }
 
 export function cancelFilterEdit(): void {

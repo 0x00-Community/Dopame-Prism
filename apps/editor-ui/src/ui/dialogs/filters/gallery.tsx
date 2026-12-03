@@ -25,7 +25,10 @@ function useGalleryPreview(filters: readonly FilterPreview[], preview: boolean):
   const settle = useDebouncedPreview(
     [JSON.stringify(filters), preview],
     () => void actions.previewWorkerFilters(preview ? filters : null),
-    () => void actions.previewWorkerFilters(null),
+    () => {
+      void actions.previewWorkerFilters(null)
+      actions.cancelFilterEdit()
+    },
     300,
   )
   return () => {
