@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU 与 WGSL">
-  <img src="https://img.shields.io/badge/tests-685%20native%20%2B%20458%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 685 个、页面 458 个全部通过">
+  <img src="https://img.shields.io/badge/tests-685%20native%20%2B%20454%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 685 个、页面 454 个全部通过">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="许可：私有">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 | 方面 | Dopame Prism | PhotoCraft |
 |---|---|---|
 | 代码量 | 约为 PhotoCraft 的六分之一 | 90.1 万行 Rust |
-| 测试 | 原生 685 个，页面 458 个 | 15,454 个 |
+| 测试 | 原生 685 个，页面 454 个 | 15,454 个 |
 | 文档模式 | RGB 文档，CMYK 只有软校样 | CMYK、Lab 和 32 位文档 |
 | 自动化 | 还没有 Agent 接口 | MCP 服务和 CLI |
 | 扩展 | 还没有插件接口 | wasm 插件 |
@@ -150,8 +150,6 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 ```
 
 编辑器只能跑在 Dopame 运行时里，浏览器不行，因为页面要用运行时的 `acde:` 系统模块访问文件和选择器。旧应用 id `dopame-ps` 留下的数据目录会在第一次启动时移进 `dopame-prism`，做法见 [docs/page.md](docs/page.md) §21。
-
-编辑器也能为 acdev 2.0 打包，那里的后端跑在运行时里，不用 Bun。`bun run build:acde` 打包页面并写出 2.0 的包，怎么打开见 [docs/architecture.md](docs/architecture.md) §3.1。原样的 2.0 还没有 `acdev dev`，也缺一些运行时修复，所以默认仍是 1.x。
 
 ## 仓库结构
 

@@ -8,6 +8,8 @@
 
 **里程碑 424：编辑器默认跑在 `build/acdev-o36` 上，后端加上 acde 2.0 适配层（acdev 2.0 迁移 M2）**（2026-12-03；[architecture.md](architecture.md) §1 里 Backend 的一句、§3 整节与新增的 §3.1、§6 的查找表、§7 里 2.0 的一段；[page.md](page.md) 里 save-target 的说明；[gpu.md](gpu.md) 的对照命令；`AGENTS.md` 的运行方式、目录表、约定和门禁说明；README 两种语言的 acdev 来源与测试数）。这一批分两部分。第一部分把 `bun run dev` 从 `build/acdev-o22` 换到 `build/acdev-o36`（acdev 1.x 线末端 `d93379c3` 加上已经进 libacde `main` 的运行时修复），`build/acdev-o22` 留作 `bun run dev:o22`，指向更老的 `acdev-next` 的 `dev:old` 删掉，`.acde-sdk` 升到 `@acde/api` 1.1.2。第二部分写 acde 适配层和 2.0 的打包脚本，在从 acdev `main`（`ac586b16`，链接 crates.io 的 libacde 1.1.10）原样构建的 2.0 运行时上验证。每个提交前 `bun run check` 通过，单元测试从 451 个增加到 455 个，原生测试从 671 个增加到 672 个。变基到含 M420 的 `main`（`1961a443`）之后，合计原生测试 685 个，页面与后端的单元测试 458 个。
 
+**撤回（2026-12-03）**：同一天按用户的要求撤掉了编辑器对 acdev 2.0 的适配，因为 acdev 2.0 还有大问题。撤掉的是 acde 适配层（`162b14e4`）、2.0 的打包脚本 `bun run build:acde`（`bd1fa596`），以及文档里讲 2.0 的部分：architecture.md 的 §3.1 和 §1、§3、§6、§7 里关于 2.0 的句子，README 两种语言的 2.0 段落。`tools/check-layers.ts` 和 `tools/tsconfig.backend-core.json` 对 `apps/editor-backend/acde/` 的覆盖随适配层的提交一起撤掉，页面与后端的单元测试因此少了适配层的 4 个，从 458 个回到 454 个。留下的有第一部分（默认 `build/acdev-o36`、`dev:o22` 退路、`@acde/api` 1.1.2、e2e 的修复）、Worker 在 `HOME` 为空时查密码库（`c74dd30b`）、请求体按实际字节数判断 413（`955be462`），以及 M423 的核心与 Bun 适配层的拆分。下面记的 2.0 构建、检查和吞吐都是撤回前做的，适配层确实在原样的 2.0 上构建并测过，经过和数字另见工作区 `docs/os/acdev2-migration-study.md` §6。
+
 | 提交 | 改前 | 改后 |
 |---|---|---|
 | `build(dev)`（`a5fb3847`） | `dev` 是 `acdev-o22`，e2e 和 `tools/` 的脚本默认也是它 | `dev` 是 `acdev-o36`，`dev:o22` 留作退路，脚本和文档一起换 |
