@@ -51,11 +51,11 @@ async function recoverGpu(lost: GpuEngine): Promise<void> {
     const ms = Math.round(performance.now() - t0)
     console.log(`[gpu] device recreated in ${ms} ms, ${store.state.docs.length} document(s) redisplayed${failed.length ? `, failed: ${failed.join('; ')}` : ''}`)
     store.set({ gpuAdapter: next.info.adapter })
-    if (failed.length > 0) notify('refusal', `WebGPU device recreated, but ${failed.length} document(s) could not be redisplayed: ${failed.join('; ')}`)
+    if (failed.length > 0) notify('refusal', `WebGPU device recreated, but ${failed.length} document(s) could not be redisplayed: ${failed.join('; ')}`, 'app')
     else notify('status', `WebGPU device lost and recreated in ${ms} ms`)
     return
   }
   console.log(`[gpu] device lost and not recreated: ${error}`)
   store.set({ gpuError: `device lost and not recreated: ${error}` })
-  notify('refusal', `The WebGPU device was lost and could not be recreated (${error}). Save your work and reload the editor.`)
+  notify('refusal', `The WebGPU device was lost and could not be recreated (${error}). Save your work and reload the editor.`, 'app')
 }

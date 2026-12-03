@@ -10,24 +10,32 @@ function pick(s: Pick<AppState, DocUiKey>): DocUiState {
 const DOC_UI_DEFAULTS: DocUiState = pick(MODAL_DEFAULTS)
 
 function idle(ui: DocUiState): boolean {
-  return DOC_UI_KEYS.every((k) => ui[k] === DOC_UI_DEFAULTS[k])
+  return DOC_UI_KEYS.every((k) => k === 'docStatus' || ui[k] === DOC_UI_DEFAULTS[k])
+}
+
+export function ownedStatus(s: Pick<AppState, 'status' | 'docStatus'>): string | null {
+  return s.docStatus !== null && s.docStatus === s.status ? s.status : null
 }
 
 function only(map: DocUiMap, open: readonly string[]): DocUiMap {
   return Object.fromEntries(Object.entries(map).filter(([id]) => open.includes(id)))
 }
 
-export function switchDocUi(s: AppState, to: string | null, open: readonly string[]): Pick<AppState, DocUiKey | 'docUi'> {
+export function switchDocUi(s: AppState, to: string | null, open: readonly string[], parked: string | null = null): Pick<AppState, DocUiKey | 'docUi' | 'status'> & Partial<Pick<AppState, 'notice'>> {
   const from = s.activeDoc
   const map: Record<string, DocUiState> = { ...s.docUi }
   if (from !== null) {
-    const ui = pick(s)
+    const ui = { ...pick(s), docStatus: parked }
     if (idle(ui)) delete map[from]
     else map[from] = ui
   }
   const incoming = to !== null ? map[to] : undefined
   if (to !== null) delete map[to]
-  return { ...(incoming ?? DOC_UI_DEFAULTS), docUi: only(map, open) }
+  const next = incoming ?? DOC_UI_DEFAULTS
+  const owned = ownedStatus(s)
+  const status = next.docStatus ?? (owned !== null ? '' : s.status)
+  const notice = owned !== null && s.notice?.text === owned ? { notice: null } : {}
+  return { ...next, status, ...notice, docUi: only(map, open) }
 }
 
 export function keepDocUi(s: AppState, open: readonly string[]): Pick<AppState, 'docUi'> {

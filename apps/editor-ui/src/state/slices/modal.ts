@@ -67,6 +67,7 @@ export interface ModalState {
   readonly activePath: string | null
   readonly penSubpath: number | null
   readonly noteSelected: number | null
+  readonly docStatus: string | null
   readonly docUi: Readonly<Record<string, DocUiState>>
 }
 
@@ -90,6 +91,7 @@ export const DOC_UI_KEYS = [
   'pathAnchor',
   'penDrag',
   'pathPreview',
+  'docStatus',
 ] as const satisfies readonly (keyof ModalState)[]
 
 export type DocUiKey = (typeof DOC_UI_KEYS)[number]
@@ -130,5 +132,6 @@ export const MODAL_DEFAULTS: ModalState = {
   activePath: null,
   penSubpath: null,
   noteSelected: null,
+  docStatus: null,
   docUi: {},
 }

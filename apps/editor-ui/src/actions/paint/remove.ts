@@ -5,6 +5,7 @@ import { guarded } from '../core/internal.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { patchDocUi } from '../../state/docUi.ts'
 import type { ModalEdit } from '../core/modal.ts'
+import { hint } from '../../state/notify.ts'
 
 function draftOf(): readonly RemoveStroke[] {
   return store.state.removeDraft?.strokes ?? []
@@ -58,7 +59,7 @@ class RemoveEdit implements ModalEdit {
     }
     bump(strokes, false)
     if (store.state.remove.eachStroke) this.commit()
-    else store.set({ status: 'Brush over more, then press Enter (✓) to remove or Esc to cancel.' })
+    else hint('Brush over more, then press Enter (✓) to remove or Esc to cancel.')
   }
 
   readonly commit = (): void => {
@@ -66,9 +67,9 @@ class RemoveEdit implements ModalEdit {
     const strokes = draftOf().filter((s) => s.dabs.length >= 2)
     if (!doc || strokes.length === 0 || this.#live) return
     const args = { strokes, seed: Math.floor(Math.random() * 0x7fffffff), ...(store.state.remove.sampleAll ? { sample_all: true } : {}) }
-    store.set({ status: 'Removing…' })
+    hint('Removing…')
     void guarded(() => doc.commit('Remove Tool', [op('stroke.remove', doc.activeLayerId, args)])).then(() => {
-      store.set((s) => ({ ...patchDocUi(s, doc.id, (ui) => ({ removeDraft: leftAfter(ui.removeDraft, strokes) })), status: '' }))
+      store.set((s) => ({ ...patchDocUi(s, doc.id, (ui) => ({ removeDraft: leftAfter(ui.removeDraft, strokes), docStatus: null })), ...(s.activeDoc === doc.id ? { status: '' } : {}) }))
       viewport.invalidate()
     })
   }

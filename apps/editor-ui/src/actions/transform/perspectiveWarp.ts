@@ -4,7 +4,7 @@ import { rectQuad8, warped, warpField, type Quad8, type WarpPlane } from '../../
 import { guardLayer } from '../core/guard.ts'
 import { guarded } from '../core/internal.ts'
 import { viewport } from '../../platform/viewport.ts'
-import { notify } from '../../state/notify.ts'
+import { hint, notify } from '../../state/notify.ts'
 
 const SNAP = 12
 
@@ -33,7 +33,8 @@ export function beginPerspectiveWarp(): void {
     locks: { verb: 'use Perspective Warp', refuse: ['pixels', 'position'] },
   })
   if (!layer) return
-  store.set({ perspWarp: { layerId: layer.id, mode: 'layout', planes: [] }, menu: null, status: 'Draw a plane, then switch to Warp and drag its corners.' })
+  store.set({ perspWarp: { layerId: layer.id, mode: 'layout', planes: [] }, menu: null })
+  hint('Draw a plane, then switch to Warp and drag its corners.')
   viewport.invalidate()
 }
 

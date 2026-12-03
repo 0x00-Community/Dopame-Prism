@@ -48,6 +48,18 @@ describe('per-document drafts', () => {
     assert.deepEqual(patchDocUi(s, 'z', () => ({ crop: box })), {})
   })
 
+  test('a document message is parked only when given and comes back as the status', () => {
+    const s = state({ activeDoc: 'a', transform, status: 'Press Enter', docStatus: 'Press Enter', notice: null, docUi: {} })
+    const out = switchDocUi(s, 'b', ['a', 'b'], 'Press Enter')
+    assert.equal(out.status, '')
+    assert.equal(out.docUi.a?.docStatus, 'Press Enter')
+    const back = switchDocUi({ ...s, ...out, activeDoc: 'b', status: 'Saved' } as AppState, 'a', ['a', 'b'])
+    assert.equal(back.status, 'Press Enter')
+    assert.equal(back.docStatus, 'Press Enter')
+    assert.equal(switchDocUi(state({ activeDoc: 'a', status: 'Saved', docStatus: 'Press Enter', docUi: {} }), 'b', ['a', 'b']).status, 'Saved')
+    assert.deepEqual(switchDocUi(state({ activeDoc: 'a', status: 'No', docStatus: 'No', docUi: {} }), 'b', ['a', 'b'], 'No').docUi, {})
+  })
+
   test('renameDocUi moves an entry to the replacement session id', () => {
     const parked = { ...DOC_UI_DEFAULTS, warp }
     assert.deepEqual(renameDocUi({ old: parked }, 'old', 'new'), { new: parked })

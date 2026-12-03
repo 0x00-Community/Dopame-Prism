@@ -74,7 +74,7 @@ export async function recoverJournals(entries: readonly JournalEntry[]): Promise
       setActiveDocument(session.id, (s) => ({ docs: [...s.docs, session] }), { modals: 'end' })
       fit(session)
     } catch (error) {
-      notify('refusal', `Could not recover “${entry.name}”: ${String(error)}`)
+      notify('refusal', `Could not recover “${entry.name}”: ${String(error)}`, 'app')
     }
   }
   viewport.invalidate()

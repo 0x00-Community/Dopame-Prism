@@ -95,7 +95,7 @@ export function sessionModal(s: AppState = store.state): ModalEdit | null {
   return activeModal(s, (m) => !m.tool)
 }
 
-onDocumentSwitch((all) => (all ? endAllModals() : endBlockingModals()))
+onDocumentSwitch({ end: (all) => (all ? endAllModals() : endBlockingModals()), editing: (s) => activeModal(s) !== null })
 
 export function switchDocument(id: string): boolean {
   if (id === store.state.activeDoc) return true
