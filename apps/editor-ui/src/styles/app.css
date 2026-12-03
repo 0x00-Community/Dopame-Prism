@@ -5936,7 +5936,7 @@ input:disabled {
   top: 28px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 40;
+  z-index: 110;
   max-width: min(560px, calc(100% - 64px));
   padding: var(--s3) var(--s5);
   border: 1px solid var(--surface-border);

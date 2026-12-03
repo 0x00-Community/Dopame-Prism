@@ -661,7 +661,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
   - 按住 ⌥ 时 Cancel 变成 Reset，恢复打开时的值：值来自 `ui/hooks/sticky.ts` 的 `useSticky`（记住、OK 时写入 localStorage `dopame.dialog.<id>`，Cancel 不写）或 `useDialogValues`（只供 Reset，不记住）；读回时逐项按当前默认值校验，缺的、类型不符的、非 JSON 的（类型化数组）或超过 64 KB 的都回到默认值；
   - 叠在别的对话框上的（渐变编辑器、拾色器）带自己的 `id`，位置和值不与下面的对话框混用。Search 是命令面板，不用外框。
   - `Radios` 是一列单选（Photoshop 的 “Operation” 组）。
-- `state/notify.ts` `notify(kind, text)`：`refusal`（刚才的操作被拒绝，例如“目标图层已隐藏”）和 `info`（导出完成、恢复了文档）在画布顶部显示约 3 秒的提示条（`ui/viewport/notice.tsx`，不接收点击，不挡回放），文字同时写入状态栏；`status` 只写状态栏（进度、复制完成等）。动作回放照旧：被拒绝的命令不产生新步骤，回放就此停下。
+- `state/notify.ts` `notify(kind, text)`：`refusal`（刚才的操作被拒绝，例如“目标图层已隐藏”）和 `info`（导出完成、恢复了文档）在画布顶部显示约 3 秒的提示条（`ui/viewport/notice.tsx`，不接收点击，不挡回放；M430 起叠在对话框之上，`z-index` 110 高于对话框背板的 100，低于弹出菜单的 120，所以对话框开着时被拒绝的操作也看得见提示），文字同时写入状态栏；`status` 只写状态栏（进度、复制完成等）。动作回放照旧：被拒绝的命令不产生新步骤，回放就此停下。
 
 ## 7. 资源归属
 
