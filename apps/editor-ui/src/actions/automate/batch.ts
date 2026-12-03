@@ -7,6 +7,7 @@ import { buildSvg } from '../export/svgExport.ts'
 import { fileIn, pickFolder, pickImages, writeBytes } from '../../platform/fileAccess.ts'
 import { adopt } from '../core/view.ts'
 import { setActiveDocument } from '../core/activeDocument.ts'
+import { anyModalEdit } from '../core/modal.ts'
 import { playSteps } from './macros.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
@@ -45,11 +46,12 @@ export function runBatch(o: BatchOptions): Promise<void> {
     const steps = macro.steps.filter((st) => st.enabled)
     let items: { name: string; get: () => Promise<DocumentSession>; opened: boolean }[]
     if (o.source === 'open') {
+      const front = anyModalEdit()
       items = store.state.docs.map((d) => ({
         name: d.snapshot.name,
         opened: false,
         get: async () => {
-          setActiveDocument(d.id, () => ({}), { modals: 'end' })
+          if (front) setActiveDocument(d.id, () => ({}), { modals: 'end' })
           return d
         },
       }))
@@ -77,7 +79,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
         let doc: DocumentSession | null = null
         try {
           doc = await item.get()
-          const error = await playSteps(set, macro, steps)
+          const error = await playSteps(set, macro, steps, doc)
           if (error) throw new Error(error)
           await doc.idle()
           if (dir) {

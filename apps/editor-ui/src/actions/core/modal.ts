@@ -83,6 +83,10 @@ export function activeModal(s: AppState = store.state, accept: (m: ModalEdit) =>
   return null
 }
 
+export function anyModalEdit(s: AppState = store.state): boolean {
+  return activeModal(s) !== null || Object.values(s.docUi).some((ui) => activeModal({ ...s, ...ui }) !== null)
+}
+
 export function keyModal(s: AppState = store.state): ModalEdit | null {
   return activeModal(s, (m) => m.keys !== false && (!m.tool || m.tool === s.tool))
 }

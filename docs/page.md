@@ -1002,14 +1002,14 @@ M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换�
 | `actions/core/view.ts` `adopt` | 新建、打开、复制、置入为新文档、编辑智能对象内容等加入一个文档 | `park` |
 | `actions/document/documents.ts` `askSaveChanges` | 关闭有改动的文档前，把它切到前台再问是否存储 | `park` |
 | `actions/document/documents.ts` `discardDocument` | 关闭文档；关的是活动文档时切到最后一个文档 | `close` |
-| `actions/automate/batch.ts` `runBatch` | 批处理已打开的文档时逐个切到前台 | `end` |
+| `actions/automate/batch.ts` `runBatch` | 批处理已打开的文档时，只在开始时有模态编辑开着或停着的情况下逐个切到前台（M416，§25.4） | `end` |
 | `actions/document/recovery.ts` `recoverJournals` | 从日志恢复文档 | `end` |
 | `actions/document/recovery.ts` `recoverOpenDocuments` | Worker 重启后用恢复出的会话替换同一个文档 | `keep`，`docUi` 的条目换到新会话 id |
 | `ui/viewport/docTabs.tsx` 经 `switchDocument`（`actions/core/modal.ts`） | 点文档标签 | 模糊画廊或内容识别填充开着时拒绝并提示，否则 `park` |
 
 M413 之前（M397 起）所有入口都先结束全部模态编辑。现在按 Photoshop 的做法分两类。自由变换和 Edit ▸ Transform 的各种模式、变形、操控变形、透视变形、移除工具攒着的笔画、裁剪框、文字编辑、多边形套索的未闭合草稿和钢笔的开放子路径在 Photoshop 里都是文档上的待定编辑：切到别的文档再切回来，编辑还开着，可以继续拖、提交或取消。模糊画廊（Iris、Tilt-Shift、Field）和内容识别填充是占住整个窗口的工作区，开着时 Photoshop 不能激活别的文档，所以点标签被拒绝，提示用户先应用或取消；从菜单新建、打开文档或关闭别的文档时 Photoshop 根本走不到这一步，这里沿用以前的做法把它们取消。关闭文档时它的模态编辑随之结束；没在前台的文档关闭时，它停着的草稿直接丢掉，草稿在显示后端上的预览随会话一起销毁。
 
-批处理要在每个文档上播放动作，动作里的命令看见开着的草稿会改变行为，所以批处理切到的文档两边的草稿都取消，和以前一样。Worker 重启后的替换不算切换：文档还是同一个，图层 id 也不变，所以草稿保留，用户可以继续提交或取消。
+批处理要在每个文档上播放动作，动作里的命令看见开着的草稿会改变行为，所以批处理切到的文档两边的草稿都取消，和以前一样。M416 起批处理把文档作为参数传给动作的命令，只在开始时有草稿开着或停着时才逐个切换（§25.4）。Worker 重启后的替换不算切换：文档还是同一个，图层 id 也不变，所以草稿保留，用户可以继续提交或取消。
 
 草稿停着时，它在文档上的预览（`display` 上的变换、滤镜场、隐藏的文字图层）留在那个文档的显示后端上，不需要重做。异步提交返回时可能已经换了文档：移除工具的提交完成后用 `patchDocUi` 只从发起提交的那个文档的笔画里删掉已提交的几笔，不碰当前文档的草稿。其他模态编辑在提交时同步清掉自己的草稿，不受影响。
 
@@ -1183,7 +1183,27 @@ M406 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 18、21�
 | `applyAdjust`、`autoAdjust` | `actions/image/adjust.ts` |
 | `selectionOp`、`selectAll`、`deselect`、`invertSelection`、`featherSelection` | `actions/select/selection.ts` |
 
-`playSteps` 传的就是它每一步开头取到的 `store.doc`，所以播放结果不变。批处理仍然先把文档切到前台（§23.2）：滤镜、图像大小、填充、变换等步骤的命令还读 `store.doc`，要等它们也接受文档参数后才能去掉这一步。菜单项的 `run` 都以无参数调用（`item.run?.()`），加在末尾的可选参数不会收到事件对象。
+M416 给其余的动作步骤也加上了文档参数，动作能录下的每一种步骤现在都作用在传入的文档上：
+
+| 命令 | 文件 |
+|---|---|
+| `applyFilter`（第三个参数） | `actions/filters/filters.ts` |
+| `resizeImage`、`resizeCanvas`、`rotateImage`、`trimImage`、`cropToSelection` | `actions/image/image.ts` |
+| `fillWith` | `actions/paint/fill.ts` |
+| `transformActiveLayer` | `actions/transform/transform.ts` |
+| `assignProfile`、`convertProfile` | `actions/document/profiles.ts` |
+| `newAdjustmentLayer`、`commitAdjustment`、`applyAdjustmentEdit`、`applyLayerStyle`、`deleteLayer`、`mergeDown`、`stampSelected` | `actions/layers/layers.ts` |
+
+`playSteps(set, macro, steps, target?)` 的第四个参数是要播放的文档。不给时和以前一样，每一步开头取 `store.doc`；给了时每一步都用它，文档在播放中被关掉就停下并报告文档已关闭。旋转、裁切、按选区裁剪之后的适合窗口改为 `fit(doc)`，作用在命令的文档上，而不是提交返回时的前台文档。
+
+批处理把每个文档传给 `playSteps`，不再逐个切到前台，前台文档在整个批处理中不变。只有两种情况仍要切换：
+
+| 情况 | 为什么还要切到前台 | 做法 |
+|---|---|---|
+| 开始时有文档开着或停着模态编辑（`anyModalEdit`） | 以前的切换（`end`）会取消两边的草稿，取消命令只作用在前台文档上，所以整个批处理照旧逐个切换 | `setActiveDocument(id, …, { modals: 'end' })` |
+| 删除图层这一步遇到的文档正在编辑带蒙版图层的蒙版 | `deleteLayer` 这时打开 Delete Mask 对话框，对话框作用在前台文档上 | 这一步之前切到前台，同上 |
+
+菜单项的 `run` 都以无参数调用（`item.run?.()`、弹出菜单与搜索对话框的 `run()`），所以 `run: actions.cropToSelection`、`run: actions.mergeDown` 这样直接引用函数的菜单项不会把事件对象当成文档。
 
 ### 25.5 `actions/` 的单元测试
 

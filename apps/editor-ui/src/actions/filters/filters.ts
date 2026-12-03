@@ -10,6 +10,7 @@ import { filterArgs } from '../../model/filterArgs.ts'
 import type { EditOp } from '../../model/ops.ts'
 import { notify } from '../../state/notify.ts'
 import { RpcError } from '../../platform/rpc.ts'
+import type { DocumentSession } from '../../session/session.ts'
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
@@ -52,8 +53,7 @@ function withDistortBox(snap: Snapshot, filter: FilterPreview, useSelection = tr
   return { ...filter, box, canvas: { w: snap.width, h: snap.height } }
 }
 
-export function applyFilter(filter: FilterPreview, given?: FilterUi | null): void {
-  const doc = store.doc
+export function applyFilter(filter: FilterPreview, given?: FilterUi | null, doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const dialog = store.state.dialog
   const ui = given !== undefined ? given : dialog ? { dialog, slots: stickySlots(dialog) } : null

@@ -14,6 +14,7 @@ import type { Macro, MacroCommand, MacroSelection, MacroSet, MacroStep } from '.
 import type { DocumentSession } from '../../session/session.ts'
 import { newId, setReplaying, update, mapMacro, findMacro } from '../../state/presets/macroStore.ts'
 import { notify } from '../../state/notify.ts'
+import { setActiveDocument } from '../core/activeDocument.ts'
 
 export { loadMacros, findMacro, recordStep } from '../../state/presets/macroStore.ts'
 
@@ -101,51 +102,56 @@ export function deleteSelected(): void {
 function run(cmd: MacroCommand, doc: DocumentSession): void | Promise<void> {
   switch (cmd.kind) {
     case 'filter':
-      return applyFilter(cmd.filter)
+      return applyFilter(cmd.filter, undefined, doc)
     case 'adjust':
       return applyAdjust(cmd.adj, doc)
     case 'autoAdjust':
       return autoAdjust(cmd.mode, doc)
     case 'adjustmentLayer':
-      return newAdjustmentLayer(cmd.adjKind)
+      return newAdjustmentLayer(cmd.adjKind, doc)
     case 'imageSize':
-      return resizeImage(cmd.width, cmd.height, cmd.resample)
+      return resizeImage(cmd.width, cmd.height, cmd.resample, doc)
     case 'canvasSize':
-      return resizeCanvas(cmd.width, cmd.height, cmd.anchor)
+      return resizeCanvas(cmd.width, cmd.height, cmd.anchor, doc)
     case 'rotate':
-      return rotateImage(cmd.rotation)
+      return rotateImage(cmd.rotation, doc)
     case 'profile':
-      return cmd.mode === 'assign' ? assignProfile(cmd.profile) : convertProfile(cmd.profile)
+      return cmd.mode === 'assign' ? assignProfile(cmd.profile, doc) : convertProfile(cmd.profile, doc)
     case 'trim':
-      return trimImage(cmd.basis, cmd.sides)
+      return trimImage(cmd.basis, cmd.sides, doc)
     case 'cropToSelection':
-      return cropToSelection()
+      return cropToSelection(doc)
     case 'fill':
-      return fillWith(cmd.contents, cmd.opacity, cmd.patternId)
+      return fillWith(cmd.contents, cmd.opacity, cmd.patternId, doc)
     case 'feather':
       return featherSelection(cmd.radius, doc)
     case 'select':
       return cmd.command === 'all' ? selectAll(doc) : cmd.command === 'deselect' ? deselect(doc) : invertSelection(doc)
     case 'transform':
-      return transformActiveLayer(cmd.label, cmd.matrix)
+      return transformActiveLayer(cmd.label, cmd.matrix, doc)
     case 'layerStyle':
-      return applyLayerStyle(cmd.style, cmd.fill, cmd.opacity, cmd.blendIf ?? null)
+      return applyLayerStyle(cmd.style, cmd.fill, cmd.opacity, cmd.blendIf ?? null, doc)
     case 'adjustmentEdit':
-      return applyAdjustmentEdit(cmd.adj)
+      return applyAdjustmentEdit(cmd.adj, doc)
     case 'layer': {
       const layer = {
         new: () => newLayer(doc),
         duplicate: () => duplicateLayer(doc),
-        delete: () => deleteLayer(),
-        mergeDown: mergeDown,
+        delete: () => deleteLayer(undefined, dialogFront(doc, !!doc.maskTarget && !!doc.activeLayer?.mask)),
+        mergeDown: () => mergeDown(doc),
         mergeVisible: () => mergeVisible(doc),
         stampVisible: () => stampVisible(doc),
-        stampSelected: stampSelected,
+        stampSelected: () => stampSelected(doc),
         flatten: () => flattenImage(doc),
       }
       return layer[cmd.command]()
     }
   }
+}
+
+function dialogFront(doc: DocumentSession, dialog: boolean): DocumentSession {
+  if (dialog && store.state.activeDoc !== doc.id) setActiveDocument(doc.id, () => ({}), { modals: 'end' })
+  return doc
 }
 
 export async function play(): Promise<void> {
@@ -168,12 +174,12 @@ export async function play(): Promise<void> {
   }
 }
 
-export async function playSteps(set: MacroSet, macro: Macro, steps: readonly MacroStep[]): Promise<string | null> {
+export async function playSteps(set: MacroSet, macro: Macro, steps: readonly MacroStep[], target: DocumentSession | null = null): Promise<string | null> {
   setReplaying(true)
   try {
     for (const st of steps) {
       if (store.state.macroPlaying !== macro.id) return `Stopped "${macro.name}".`
-      const doc = store.doc
+      const doc = target ? (store.state.docs.includes(target) ? target : null) : store.doc
       if (!doc) return `"${macro.name}" stopped: the document was closed.`
       store.set({ macroSelection: { set: set.id, macro: macro.id, step: st.id } })
       const before = doc.snapshot.revision

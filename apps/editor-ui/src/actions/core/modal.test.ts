@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { store, type AppState } from '../../state/store.ts'
-import { activeModal, keyModal, sessionModal } from './modal.ts'
+import { activeModal, anyModalEdit, keyModal, sessionModal } from './modal.ts'
 
 function state(patch: Record<string, unknown>): AppState {
   return { ...store.state, ...patch } as AppState
@@ -20,6 +20,14 @@ describe('modal edits', () => {
     assert.equal(activeModal(state({})), null)
     assert.equal(keyModal(state({})), null)
     assert.equal(sessionModal(state({})), null)
+  })
+
+  test('a batch sees drafts on the front document and parked on other documents', () => {
+    assert.equal(anyModalEdit(state({ docUi: {} })), false)
+    assert.equal(anyModalEdit(state({ docUi: {}, transform: {} })), true)
+    assert.equal(anyModalEdit(state({ docUi: {}, crop: box })), true)
+    assert.equal(anyModalEdit(state({ docUi: { b: { warp: {} } } })), true)
+    assert.equal(anyModalEdit(state({ docUi: { b: { activePath: 'p' } } })), false)
   })
 
   test('one priority order decides between open drafts', () => {

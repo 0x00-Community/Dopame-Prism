@@ -25,8 +25,7 @@ export function duplicateLayer(doc: DocumentSession | null = store.doc): void {
   void guarded(() => doc.commit('Duplicate Layer', [op('layer.duplicate', layer.id, { name: `${layer.name} copy` })]))
 }
 
-export function deleteLayer(id?: string): void {
-  const doc = store.doc
+export function deleteLayer(id?: string, doc: DocumentSession | null = store.doc): void {
   if (!doc || doc.layers.length <= 1) return
   const ids = id ? [id] : doc.selectedTop
   if (ids.length === 0) return
@@ -38,8 +37,7 @@ export function deleteLayer(id?: string): void {
   void guarded(() => doc.commit(ids.length > 1 ? 'Delete Layers' : 'Delete Layer', ids.map((l) => op('layer.delete', l, {}))))
 }
 
-export function mergeDown(): void {
-  const doc = store.doc
+export function mergeDown(doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const top = doc.selectedTop
   if (top.length > 1) {
@@ -72,8 +70,7 @@ export function stampVisible(doc: DocumentSession | null = store.doc): void {
   void guarded(() => doc.commit('Stamp Visible', [op('layer.stamp', doc.activeLayerId, { name: `Layer ${count}` })]))
 }
 
-export function stampSelected(): void {
-  const doc = store.doc
+export function stampSelected(doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const top = doc.selectedTop
   if (top.length < 2) {
@@ -273,8 +270,7 @@ export function groupLayer(empty = false): void {
   void guarded(() => doc.commit(empty ? 'New Group' : 'Group Layers', [op('layer.group', layer.id, empty ? { empty: true } : {})]))
 }
 
-export function newAdjustmentLayer(kind: Adjustment['kind']): void {
-  const doc = store.doc
+export function newAdjustmentLayer(kind: Adjustment['kind'], doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const count = doc.layers.filter((n) => n.adjustment?.kind === kind).length + 1
   const name = `${ADJUST_LABELS[kind]} ${count}`
@@ -284,8 +280,7 @@ export function newAdjustmentLayer(kind: Adjustment['kind']): void {
   void guarded(() => doc.commit(`New ${ADJUST_LABELS[kind]} Layer`, [op('adjustment.create', '', { ...adjustArgs(defaultAdjustment(kind)), name, index })]))
 }
 
-export function commitAdjustment(id: string, adj: Adjustment): void {
-  const doc = store.doc
+export function commitAdjustment(id: string, adj: Adjustment, doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   recordStep(`Modify ${ADJUST_LABELS[adj.kind]} Layer`, { kind: 'adjustmentEdit', adj })
   doc.previewAdjustment(id, adj)
@@ -388,8 +383,7 @@ export function keepLayerStyle(style?: LayerStyleSpec, fill = 1, opacity = 1, bl
   store.doc?.keepPreview('layer-style')
 }
 
-export function applyLayerStyle(style: LayerStyleSpec | null, fill: number, opacity: number, blendIf: BlendIfWire | null = null): void {
-  const doc = store.doc
+export function applyLayerStyle(style: LayerStyleSpec | null, fill: number, opacity: number, blendIf: BlendIfWire | null = null, doc: DocumentSession | null = store.doc): void {
   const layer = doc?.activeLayer
   if (!doc || !layer) return
   const effects = ownsPixels(layer)
@@ -404,13 +398,13 @@ export function applyLayerStyle(style: LayerStyleSpec | null, fill: number, opac
   void guarded(() => doc.commit('Set Layer Styles', ops, bin ? { bin } : {})).finally(() => viewport.invalidate())
 }
 
-export function applyAdjustmentEdit(adj: Adjustment): void {
-  const layer = store.doc?.activeLayer
-  if (!layer || layer.kind !== 'adjustment' || layer.adjustment?.kind !== adj.kind) {
+export function applyAdjustmentEdit(adj: Adjustment, doc: DocumentSession | null = store.doc): void {
+  const layer = doc?.activeLayer
+  if (!doc || !layer || layer.kind !== 'adjustment' || layer.adjustment?.kind !== adj.kind) {
     notify('refusal', `Select a ${ADJUST_LABELS[adj.kind]} adjustment layer to play this step.`)
     return
   }
-  commitAdjustment(layer.id, adj)
+  commitAdjustment(layer.id, adj, doc)
 }
 
 export function linkLayers(): void {

@@ -8,13 +8,13 @@ import { viewport } from '../../platform/viewport.ts'
 import { fit } from '../core/view.ts'
 import { apply3, homography, type Quad } from '../../model/geometry/projective.ts'
 import { notify } from '../../state/notify.ts'
+import type { DocumentSession } from '../../session/session.ts'
 
-export async function trimImage(basis: 'transparent' | 'topLeft' | 'bottomRight', sides: { top: boolean; bottom: boolean; left: boolean; right: boolean }): Promise<void> {
-  const doc = store.doc
+export async function trimImage(basis: 'transparent' | 'topLeft' | 'bottomRight', sides: { top: boolean; bottom: boolean; left: boolean; right: boolean }, doc: DocumentSession | null = store.doc): Promise<void> {
   if (!doc) return
   const based_on = basis === 'topLeft' ? 'top_left' : basis === 'bottomRight' ? 'bottom_right' : 'transparent'
   recordStep('Trim', { kind: 'trim', basis, sides })
-  await guarded(() => doc.commit('Trim', [op('canvas.trim', '', { based_on, ...sides })])).then(() => fit())
+  await guarded(() => doc.commit('Trim', [op('canvas.trim', '', { based_on, ...sides })])).then(() => fit(doc))
 }
 
 export function setCrop(rect: { x: number; y: number; w: number; h: number } | null): void {
@@ -39,15 +39,13 @@ export function commitCrop(): void {
   })
 }
 
-export function resizeImage(width: number, height: number, resample: 'bicubic' | 'bilinear' | 'nearest'): void {
-  const doc = store.doc
+export function resizeImage(width: number, height: number, resample: 'bicubic' | 'bilinear' | 'nearest', doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   recordStep('Image Size', { kind: 'imageSize', width, height, resample })
   void guarded(() => doc.commit('Image Size', [op('image.resize', '', { width, height, resample })]))
 }
 
-export function resizeCanvas(width: number, height: number, anchor: readonly [number, number]): void {
-  const doc = store.doc
+export function resizeCanvas(width: number, height: number, anchor: readonly [number, number], doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   recordStep('Canvas Size', { kind: 'canvasSize', width, height, anchor: [anchor[0], anchor[1]] })
   const fill: Rgba | undefined = doc.layers[0]?.name === 'Background' ? [...store.state.bg, 255] : undefined
@@ -94,12 +92,11 @@ export function setBitDepth(depth: 8 | 16): void {
   void guarded(() => doc.commit(`${depth} Bits/Channel`, [op('image.mode', '', { depth })]))
 }
 
-export function rotateImage(rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'): void {
-  const doc = store.doc
+export function rotateImage(rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v', doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const labels = { cw90: 'Rotate 90° Clockwise', ccw90: 'Rotate 90° Counter Clockwise', '180': 'Rotate 180°', flip_h: 'Flip Canvas Horizontal', flip_v: 'Flip Canvas Vertical' }
   recordStep(labels[rotation], { kind: 'rotate', rotation })
-  void guarded(() => doc.commit(labels[rotation], [op('image.rotate', '', { rotation })])).then(() => fit())
+  void guarded(() => doc.commit(labels[rotation], [op('image.rotate', '', { rotation })])).then(() => fit(doc))
 }
 
 export function rotateArbitrary(angle: number): void {
@@ -117,12 +114,11 @@ export function revealAll(): void {
   void guarded(() => doc.commit('Reveal All', [op('canvas.reveal_all', '', fill ? { fill } : {})])).then(() => fit())
 }
 
-export function cropToSelection(): void {
-  const doc = store.doc
+export function cropToSelection(doc: DocumentSession | null = store.doc): void {
   const sel = doc?.selection
   if (!doc || !sel) return
   recordStep('Crop', { kind: 'cropToSelection' })
-  void guarded(() => doc.commit('Crop', [op('canvas.crop', '', { x: sel.x, y: sel.y, w: sel.w, h: sel.h })])).then(() => fit())
+  void guarded(() => doc.commit('Crop', [op('canvas.crop', '', { x: sel.x, y: sel.y, w: sel.w, h: sel.h })])).then(() => fit(doc))
 }
 
 export function setPerspectiveCrop(quad: Quad | null): void {

@@ -4,9 +4,9 @@ import { recordStep } from '../../state/presets/macroStore.ts'
 import { op } from '../../model/ops.ts'
 import { lockBlocks, guarded, channelArg } from '../core/internal.ts'
 import { notify } from '../../state/notify.ts'
+import type { DocumentSession } from '../../session/session.ts'
 
-export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern' | 'content', opacity: number, patternId?: string): void {
-  const doc = store.doc
+export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern' | 'content', opacity: number, patternId?: string, doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   if (lockBlocks(doc, ['pixels'], 'complete the Fill command')) return
   if (contents === 'content') {

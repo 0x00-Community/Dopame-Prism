@@ -352,8 +352,7 @@ function aboutPoint(matrix: readonly number[], c: readonly [number, number], sig
   return mul3(mul3(to, full3(matrix)), back)
 }
 
-export function transformActiveLayer(label: string, matrix: readonly number[]): void {
-  const doc = store.doc
+export function transformActiveLayer(label: string, matrix: readonly number[], doc: DocumentSession | null = store.doc): void {
   if (!doc) return
   const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse: ['position'] } })
   if (!layer) return
