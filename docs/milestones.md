@@ -6,6 +6,20 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 430：当天里程碑留下的七件小事**（2026-12-03；[native.md](native.md) §6.92 的测试与基准一段；[page.md](page.md) §4 的文档状态一段、§6.4 的提示条、§23.2 的播放动作；[commands.md](commands.md) 的 File ▸ New、Save a Copy、Filter Gallery 与 Actions ▸ Play 行；`AGENTS.md` 的门禁段）。这一批收拾 M419、M425、M427 和审计 N11 记下的遗留，都以 Photoshop 的行为为准，一项一个提交，每个提交前 `bun run check` 通过（11 步）。界面上的五项都在固定的 1280 × 800 屏幕上改前改后各截一张图并看过。
+
+| 项 | 改前 | 改后 | 核对 |
+|---|---|---|---|
+| JSON 检查覆盖测试与基准（N11） | `check-native-json` 只看源文件 | 也看 `tests/` 下同名八个目录和 `bench/`，允许的七个文件列在 `TEST_JSON_FILES` | 42 个文件里只有这七个到达 `json.hpp`；临时让 `test_sha256.cpp` 包含参数头，检查报错 |
+| 滤镜库的效果图层名 | Chalk & Charcoal 画成两行，压在下一行上 | 一行，放不下时省略号截断，悬停显示全名 | 截图 |
+| 兼容报告的标题 | 一律 “PSD Compatibility” | 按目标格式，例如 “Portable Pixel Map Compatibility” | 单元测试；存 PPM 副本的截图 |
+| 新建文档的编号 | 每次新建都是 Untitled-1 | Untitled-1、-2、-3 | 单元测试；连按三次 ⌘N 的截图 |
+| 拒绝提示条的层级 | 在对话框下面，只露出左边一条 | 在对话框上面，弹出菜单下面 | Color Range 开着时点另一个标签的截图 |
+| 参考线版面预览 | 全局的 `Guides` | 带文档 id，只画在自己的文档上 | 单元测试；预览与取消的截图 |
+| 自由变换时播放动作 | 动作带着开着的变换执行 | Play 禁用，`play` 拒绝并提示 | 单元测试（去掉拒绝时失败）；改前多出 “Background copy”，改后图层不变 |
+
+滤镜库那一项的原因在运行时：行里的名字排版时量出一行宽，绘制时却折成两行，所以行高只有一行。现在名字不折行，绕开了这个差异；运行时排版与绘制的宽度不一致没有查，Save a Copy 的格式列表（M427）是同一类现象。参考线预览没有放进 `DOC_UI_KEYS`，因为对话框开着时不能切换文档，关闭时预览清空，带上文档 id 已经足够。拒绝提示条现在会盖住对话框标题的一部分，约 3 秒后消失，不接收点击。
+
 **里程碑 427：PSB 写入、Targa、Portable Bit Map 与 Photoshop Raw**（2026-12-03；[native.md](native.md) 新增 §6.95，§1.2 的 `assets/codecs/` 行，§12.2 的 `image` 与新增的 `raw` 目标，§12.3 的种子，§13 的三行；[protocol.md](protocol.md) §3.1.1 新增，§3.2 的 PSB 一段，`document.open` 与 `document.export` 两行；[page.md](page.md) §18 的来源表、PSD 与 PSB、标题、平面格式副本、打开 Raw 五条；[commands.md](commands.md) 的 File ▸ Open、Save、Save As 与 Save a Copy 四行；README 两种语言的测试数）。Photoshop 能存成 PSB、能打开和存储 Targa、Portable Bit Map 和 Photoshop Raw，编辑器以前都不行：PSB 只能读，⌘S 打开的 .psb 时只能另存成 PSD，后三种格式完全不认识。这一批补上这四种格式，WebP 按任务要求先做分析，没有加依赖。十个提交（九个代码、一个文档），两个只搬移，每个提交前 `bun run check` 11 步通过；变基到含 M425、M426 的 main 后原生测试从 703 个增加到 724 个，页面单元测试从 481 个增加到 490 个。
 
 | 格式 | 打开 | 存储 | 位深 |
