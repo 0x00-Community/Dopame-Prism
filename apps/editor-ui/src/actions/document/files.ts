@@ -12,7 +12,7 @@ import type { CompatReport, ExportFormat, LayerNode } from '../../model/types.ts
 import { guarded } from '../core/internal.ts'
 import { adopt } from '../core/view.ts'
 import { displayFactory } from '../../session/displayFactory.ts'
-import { EXTENSION, fileSafe, stem, stripImageExtension } from '../../formats/fileNames.ts'
+import { EXTENSION, fileSafe, formatOfName, stem, stripImageExtension } from '../../formats/fileNames.ts'
 import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
 import { layeredFormat, retryAfterFailure, saveTarget, sourceFormat, type LayeredFormat, type SaveTarget } from '../../model/saveTarget.ts'
 import { notify } from '../../state/notify.ts'
@@ -54,8 +54,8 @@ function fileBase(doc: DocumentSession): string {
   return doc.source ? stem(doc.source.name) : doc.snapshot.name
 }
 
-function showCompat(file: string, action: 'open' | 'save', report: CompatReport | null | undefined): void {
-  if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, report } })
+function showCompat(file: string, action: 'open' | 'save', report: CompatReport | null | undefined, format = formatOfName(file)): void {
+  if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, format, report } })
 }
 
 let svgNote: string | null = null
@@ -182,7 +182,7 @@ export function exportImage(format: ExportFormat): Promise<void> {
       await saveAsset(handle, asset, progress('Writing', handle.name))
       if (format === 'psd') doc.markSaved()
       notify('info', `${format === 'psd' ? 'Saved' : 'Exported'} ${handle.name} (${mib(asset.size)})`)
-      showCompat(handle.name, 'save', asset.export_report)
+      showCompat(handle.name, 'save', asset.export_report, format)
     } finally {
       releaseAsset(asset)
     }
@@ -199,7 +199,7 @@ async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Pro
     doc.source = { name: handle.name, format, handle }
     doc.markSaved(at)
     notify('info', `Saved ${handle.name} (${mib(asset.size)})`)
-    showCompat(handle.name, 'save', asset.export_report)
+    showCompat(handle.name, 'save', asset.export_report, format)
   } finally {
     releaseAsset(asset)
   }
@@ -282,7 +282,7 @@ export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedPro
     try {
       await saveAsset(handle, asset, progress('Writing', handle.name))
       notify('info', `Saved a copy as ${handle.name} (${mib(asset.size)})`)
-      showCompat(handle.name, 'save', asset.export_report)
+      showCompat(handle.name, 'save', asset.export_report, format)
     } finally {
       releaseAsset(asset)
     }

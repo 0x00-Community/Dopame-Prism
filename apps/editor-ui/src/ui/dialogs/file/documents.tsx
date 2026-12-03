@@ -2,6 +2,7 @@ import * as actions from '../../../actions/index.ts'
 import { discardJournals, recoverJournals } from '../../../actions/index.ts'
 import { store, useApp } from '../../../state/store.ts'
 import { BUILTIN_PROFILES } from '../../../model/colorProfile.ts'
+import { formatLabel } from '../../../formats/fileNames.ts'
 import { Dropdown, Field, NumberField } from '../../widgets/widgets.tsx'
 import { DialogFrame } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
@@ -28,9 +29,9 @@ export function CompatDialog() {
   const lead =
     compat.action === 'open'
       ? `“${compat.file}” uses features this editor does not support yet. It was opened with these changes:`
-      : `Some parts of the document cannot be stored in “${compat.file}”:`
+      : `Some parts of the document cannot be stored in the ${formatLabel(compat.format)} file “${compat.file}”:`
   return (
-    <DialogFrame title="PSD Compatibility" buttons={{ ok, cancel: null }}>
+    <DialogFrame title={`${formatLabel(compat.format)} Compatibility`} buttons={{ ok, cancel: null }}>
       <span>{lead}</span>
       <CompatSection title="Changed" items={report.degraded} />
       <CompatSection title="Not kept" items={report.lost} />

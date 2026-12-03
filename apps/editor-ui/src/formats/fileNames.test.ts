@@ -1,8 +1,28 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { EXTENSION, fileSafe, netpbmFormat, safeStem, stem, stripImageExtension, uniqueNamer } from './fileNames.ts'
+import { EXTENSION, fileSafe, formatLabel, formatOfName, netpbmFormat, safeStem, stem, stripImageExtension, uniqueNamer } from './fileNames.ts'
 
 describe('file names', () => {
+  test('formatOfName reads the format from the extension, so the compatibility report can name it', () => {
+    assert.equal(formatOfName('copy.ppm'), 'ppm')
+    assert.equal(formatOfName('shot.JPG'), 'jpeg')
+    assert.equal(formatOfName('scan.tif'), 'tiff')
+    assert.equal(formatOfName('big.psb'), 'psb')
+    assert.equal(formatOfName('dump.RAW'), 'raw')
+    assert.equal(formatOfName('notes.txt'), null)
+    assert.equal(formatOfName('odd.constructor'), null)
+    assert.equal(formatOfName('noext'), null)
+    assert.equal(formatOfName('.png'), null)
+  })
+
+  test('formatLabel names every saved format and falls back to File', () => {
+    for (const format of Object.keys(EXTENSION).filter((f) => f !== 'svg' && f !== 'pdf')) assert.notEqual(formatLabel(formatOfName(`a.${format}`)), 'File')
+    assert.equal(formatLabel('ppm'), 'Portable Pixel Map')
+    assert.equal(formatLabel('raw'), 'Photoshop Raw')
+    assert.equal(formatLabel('psd'), 'PSD')
+    assert.equal(formatLabel(null), 'File')
+  })
+
   test('stem drops only the last extension and keeps dot files', () => {
     assert.equal(stem('photo.final.png'), 'photo.final')
     assert.equal(stem('.hidden'), '.hidden')

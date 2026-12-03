@@ -1,4 +1,4 @@
-import type { CompatReport, Rgb } from '../../model/types.ts'
+import type { CompatReport, ExportFormat, Rgb } from '../../model/types.ts'
 import type { ProfilePolicy } from '../../model/colorProfile.ts'
 import type { PurgeKind } from '../types.ts'
 
@@ -158,7 +158,7 @@ export interface DialogsState {
   readonly dialog: DialogId | null
   readonly stylePage: import('../../model/styles.ts').StylePage
   readonly picker: { readonly title: string; readonly color: Rgb; readonly pick: (c: Rgb) => void; readonly live: boolean } | null
-  readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
+  readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly format: ExportFormat | null; readonly report: CompatReport } | null
   readonly profileMismatch: { readonly file: string; readonly embedded: string; readonly resolve: (policy: ProfilePolicy | null) => void } | null
   readonly rawOptions: { readonly file: string; readonly size: number; readonly resolve: (layout: import('../../model/rawLayout.ts').RawLayout | null) => void } | null
   readonly purgeKind: PurgeKind

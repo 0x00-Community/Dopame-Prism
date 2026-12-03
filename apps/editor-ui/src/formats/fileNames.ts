@@ -18,6 +18,36 @@ export const EXTENSION: Readonly<Record<ExportFormat | 'svg' | 'pdf', string>> =
   pdf: 'pdf',
 }
 
+const FORMAT_LABEL: Readonly<Record<ExportFormat, string>> = {
+  png: 'PNG',
+  jpeg: 'JPEG',
+  gif: 'GIF',
+  tiff: 'TIFF',
+  bmp: 'BMP',
+  psd: 'PSD',
+  psb: 'PSB',
+  tga: 'Targa',
+  pbm: 'Portable Bit Map',
+  pgm: 'Portable Gray Map',
+  ppm: 'Portable Pixel Map',
+  pam: 'Portable Any Map',
+  raw: 'Photoshop Raw',
+}
+
+const ALIASES: Readonly<Record<string, ExportFormat>> = { jpg: 'jpeg', jpe: 'jpeg', tif: 'tiff' }
+
+export function formatOfName(name: string): ExportFormat | null {
+  const dot = name.lastIndexOf('.')
+  if (dot <= 0) return null
+  const ext = name.slice(dot + 1).toLowerCase()
+  if (Object.hasOwn(ALIASES, ext)) return ALIASES[ext]!
+  return Object.hasOwn(FORMAT_LABEL, ext) ? (ext as ExportFormat) : null
+}
+
+export function formatLabel(format: ExportFormat | null): string {
+  return format ? FORMAT_LABEL[format] : 'File'
+}
+
 const UNSAFE = /[\\/:*?"<>|\u0000-\u001f]+/g
 
 export function stem(name: string): string {
