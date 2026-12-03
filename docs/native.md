@@ -1308,6 +1308,7 @@ M428 把全部打开降到默认的 2.6 倍，输出逐字节不变：`editor-be
 
 - 智能对象的唯一渲染入口：源图按矩阵画到画布，再依次跑启用的滤镜（不传选区）。滤镜参数在进入文档时解析一次，渲染时复制一份，经 `scope_filter` 按这一帧补上画布相关的字段再调 `apply_filter`（§6.91）。变换、画布调整、开关、删除都只是换一个新的 `SmartObject`（共享源图瓦片）后重跑这一条链，所以没有累积误差：关掉滤镜后像素与原图逐字节相同（单元测试）。
 - 每次改动都整条重算。滤镜多、图像大时开关一次就是 N 个滤镜的成本；需要时可以缓存每一级的结果（未做）。
+- M429 加上每个滤镜的模式与不透明度和整个智能对象的滤镜蒙版，渲染顺序见 §6.96。
 - 页面预览：滤镜对话框的 GPU 预览本来按选区混合，智能对象上改成 `whole`（合成着色器 `filterOn == 2` 时选区权重取 1），扭曲类滤镜的中心框也不再取选区，与 Worker 一致。
 
 ### 6.50 图案填充图层（`fill_layer.cpp` 的 `render_pattern`）
@@ -1650,7 +1651,7 @@ apply_coverage(选区, 结果, mode)
 - **读**（`smart_from_psd`）：有 `SoLd` / `PlLd` / `SoLE` 的像素图层先找 id（`SoLd` 的 `Idnt`，没有时取 `PlLd` 的 id），再在 `lnk2` / `lnkD` / `lnk3` / `lnkE` 的条目里找文件。下列情况仍按像素导入，报告 `smart object '<name>' imported as pixels (<原因>)`，原始块照旧作为未建模块保留：
   - 只有 `SoLE`，或条目不是 `liFD`（外链）；
   - 描述符读不出；
-  - 有 `filterFX`（智能滤镜）；
+  - 有 `filterFX`（智能滤镜）；M429 起不再是原因，滤镜按 §6.96 读进来；
   - warp 不是恒等；
   - 找不到条目、内容解码不了、四边形退化。
 
@@ -1667,7 +1668,7 @@ apply_coverage(选区, 结果, mode)
 
   文件：有 `file` 就用原字节，嵌套 PSD 的图层也随之保留；没有时（编辑器里转换的智能对象）把源编码成 PNG（`encode_png_bands`），id 取 PNG 的 SHA-256 排成 UUID 形式，所以同一内容总得到同一 id 和同一字节。
 
-  `lnk2`：没有新生成的智能对象时，原 `lnk2` / `lnkD` / `lnk3` 按 M348 的规则整块写回。有新生成的智能对象时合成一个 `lnk2`：先原样复制原块里的条目（只取被写出的保留 `SoLd` / `PlLd` 引用、且没有被新文件覆盖的），再为每个新文件加一条 `liFD` 版本 7（无打开描述符、子文档 id 为空、修改时间 0、不锁定）。`lnkE` 仍只在写出保留的智能对象块时才写。启用的智能滤镜只体现在像素里，报告 `smart filters saved only in its pixels`。
+  `lnk2`：没有新生成的智能对象时，原 `lnk2` / `lnkD` / `lnk3` 按 M348 的规则整块写回。有新生成的智能对象时合成一个 `lnk2`：先原样复制原块里的条目（只取被写出的保留 `SoLd` / `PlLd` 引用、且没有被新文件覆盖的），再为每个新文件加一条 `liFD` 版本 7（无打开描述符、子文档 id 为空、修改时间 0、不锁定）。`lnkE` 仍只在写出保留的智能对象块时才写。启用的智能滤镜只体现在像素里，报告 `smart filters saved only in its pixels`；M429 起智能滤镜写进 `filterFX` 与 `FEid`（§6.96），这条报告只剩下没有 Photoshop 对应项的滤镜。
 - **测试**（`test_psd_smart.cpp`；夹具 `native/tests/fixtures/psd-tools-smartobject-layer.psd`、`psd-tools-placedLayer.psd` 取自 psd-tools 语料 96eb134，MIT 许可）：
   - Photoshop 文件打开后是嵌入 32×32 PNG 的智能对象，图层像素与 PSD 逐字节相同，源与嵌入 PNG 的解码逐字节相同；原样保存时 `SoLd` / `PlLd` / `lnk2` 逐字节相同。
   - 恒等网格 warp 的嵌入 PNG 成为平移 (96, 96) 的智能对象；两个外链按像素导入并报告；`lnk2` / `lnkE` 原样写回。
@@ -1684,7 +1685,7 @@ apply_coverage(选区, 结果, mode)
   - 峰值内存（`/usr/bin/time -l` 的 peak memory footprint）：导出普通图层 381 MB，导出智能对象 547 MB（多出源栅格 96 MB 和两份 PNG），打开 549 MB。
   - 火焰图 `docs/measurements/flame-psd-smart-export-24mp.svg`（`tools/flame-native.sh`，5 次导出）：主线程上 `write_psd` 71 %、`encode_png_bands` 24 %，其中由 `smart_file_for` 触发的约 10 %，其余压缩在线程池里。
 - **没做**：
-  - 外链智能对象（`SoLE` / `liFE`）、非恒等 warp、智能滤镜（`filterFX`）仍按像素导入。
+  - 外链智能对象（`SoLE` / `liFE`）、非恒等 warp、智能滤镜（`filterFX`）仍按像素导入；智能滤镜由 M429 补上（§6.96）。
   - 编辑器里新建的智能对象每次保存都重新编码 PNG，没有缓存。
   - 透视时生成的 `Trnf` 与 `nonAffineTransform` 相同；Photoshop 自己在透视时 `Trnf` 写什么，没有核对。
   - 没有验证 Photoshop 本身能否打开我们生成的块。
@@ -2262,7 +2263,7 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 
 改前每次渲染都按帧尺寸重新解析，现在 `parse_filter` 拆成只读参数的 `parse_filter_params` 和只补这两个字段的 `scope_filter`，`TilesParams` 多存一个 `count` 用来重算。`scope_filter` 不会抛异常，所以挪到参数读取之后不改变任何错误。
 
-**原始参数的保存方式**。`layer.smart.filters[].args`（文档快照与图层回执）和 journal 快照要原样输出请求里的参数（去掉 `channel`）。从 `FilterParams` 重新序列化做不到逐字节相同，原因有两个：`filter.apply` 的键表是所有滤镜键的并集，一个高斯模糊带上 `seed` 也会被接受并原样保存；参数结构也不记录某个键是写了缺省值还是没写、数字写成 `5` 还是 `5.0`。所以原始 JSON 保留下来，放在文档层的 `SmartFilterArgs`（`document/smart_filter.hpp`）里，`SmartFilter` 只持有指向它的 `shared_ptr<const SmartFilterArgs>`，`model/smart_object.hpp` 对它只有前向声明。这样 `model/` 与 `operators/style/smart_object.hpp` 都不再包含 `Json`。每次改智能对象都会复制整个 `SmartObject`，复制时原始参数只增加一次引用计数，不再深拷贝 JSON 树。PSD 导出不写智能滤镜的描述符（`put_smart` 只报告“滤镜只存在像素里”），导入遇到带 `filterFX` 的智能对象也不按智能对象打开，所以 PSD 字节与这些参数无关。
+**原始参数的保存方式**。`layer.smart.filters[].args`（文档快照与图层回执）和 journal 快照要原样输出请求里的参数（去掉 `channel`）。从 `FilterParams` 重新序列化做不到逐字节相同，原因有两个：`filter.apply` 的键表是所有滤镜键的并集，一个高斯模糊带上 `seed` 也会被接受并原样保存；参数结构也不记录某个键是写了缺省值还是没写、数字写成 `5` 还是 `5.0`。所以原始 JSON 保留下来，放在文档层的 `SmartFilterArgs`（`document/smart_filter.hpp`）里，`SmartFilter` 只持有指向它的 `shared_ptr<const SmartFilterArgs>`，`model/smart_object.hpp` 对它只有前向声明。这样 `model/` 与 `operators/style/smart_object.hpp` 都不再包含 `Json`。每次改智能对象都会复制整个 `SmartObject`，复制时原始参数只增加一次引用计数，不再深拷贝 JSON 树。PSD 导出不写智能滤镜的描述符（`put_smart` 只报告“滤镜只存在像素里”），导入遇到带 `filterFX` 的智能对象也不按智能对象打开，所以 PSD 字节与这些参数无关。M429 之后导出把这些参数写进 `filterFX` 项的私有键 `dopameArgs`（§6.96）。
 
 **恢复时的错误时机**。journal 里的参数由 Worker 自己写出，正常情况下一定能解析。为了在文件被改坏时行为也不变，`restore_smart` 用 `Parsed<FilterParams>::from` 解析：解析失败时它保存异常，等第一次渲染读 `params.get()` 时才抛出。改前也是在渲染时解析失败，错误码与消息相同，被关掉的滤镜同样不会报错。
 
@@ -2559,6 +2560,73 @@ PSD 没有专门存视觉字偶距的键可以确认，所以导出时写 `AutoK
 **核对。** `editor_tests raw` 有五个测试：8 / 16 位、交错与否、两种字节顺序和带文件头的往返逐字节相同；一个 2 × 1 像素的例子逐字节核对交错、平面和字节顺序；装不下的版式给出错误；打开时灰度、RGB、Alpha 通道和 16 位都按上面的规则；导出再按同一版式打开，颜色、压白和 Alpha 通道不变。`tools/format-check.py <editor-worker> raw` 用 numpy 独立地排列字节：numpy 写的 5 通道文件（8 / 16 位、交错与否、两种字节顺序、9 字节文件头）打开后颜色与两个 Alpha 通道逐值相同，16 位的那几个再由 Worker 导出，与 numpy 按同一版式排出的字节完全相同；透明图层逐通道导出后与压白的合成相同。模糊测试目标 `raw` 从输入的前 4 个字节推出版式，解码成功时要求按同一版式重新编码得到相同的字节。Photoshop 的“写入时保留文件头”没有做，写入的文件头总是 0。
 
 **WebP 的决定：M427 不加。** Worker 现在的第三方代码（§0）都是放进仓库的小型源码（stb、nlohmann/json、Little CMS），或者 FreeType 这样按系统库链接的依赖。WebP 只有 libwebp 一种完整实现，它是 BSD-3 许可（另附 Google 的专利授权），与现有许可兼容，但体量和风险都是一个新的大依赖：Homebrew 的 libwebp 1.6.0 静态库有 112 个目标文件（只解码的 `libwebpdecoder.a` 64 个），链进一个空程序后，arm64 剥离符号的可执行文件从 33 KB 增到 151 KB（只解码）或 302 KB（解码加有损与无损编码，含 `libsharpyuv`）。2023 年 libwebp 无损解码器的堆溢出（CVE-2023-4863）被在野利用过，所以加入时还要固定在修复后的版本、把 WebP 加进模糊测试。可行的做法有两种：一是像 FreeType 那样在 macOS 链接 Homebrew 的静态库、在 Dopame OS 链接发行版的 `libwebp`，构建改动小，但两个平台的版本不同；二是把 libwebp 的源码放进 `native/third_party/`，版本一致，但仓库里要多一个几十 K 行的 C 库。两种都要协调者决定，M427 不做；Photoshop 打开 WebP 只需要解码，若只加解码器，代价是上面的 118 KB。
+
+### 6.96 智能滤镜的混合选项、滤镜蒙版与 PSD 往返（`smart_ops.cpp`、`psd_filters.cpp`、`psd_filter_effects.cpp`、`psd_smart.cpp`，里程碑 429）
+
+Photoshop 的每个智能滤镜有自己的混合选项（模式和不透明度），每个智能对象还有一个滤镜蒙版，三样都存在 PSD 里。M429 之前编辑器一样都没有：存 PSD 时智能滤镜只留在像素里，打开带智能滤镜的 PSD 时整个智能对象按像素导入（§6.74）。这一节记下补上之后的渲染顺序、PSD 里的格式、我们的滤镜与 Photoshop 描述符的对应，以及认不出的滤镜怎么保留。
+
+**渲染。** `render_smart_layer` 仍从源图开始，按矩阵画到画布，再依次跑启用的滤镜。一个滤镜的模式不是 Normal 或不透明度小于 1 时，它的结果用 `fade_raster` 与它自己的输入混合，这与 Edit ▸ Fade 是同一段代码。所有滤镜跑完后，若有启用的滤镜蒙版，结果再按蒙版值与未加滤镜的渲染混合：255 处是滤镜结果，0 处是原样。
+
+| 方面 | 做法 |
+| --- | --- |
+| 存放 | `SmartObject::mask`，一个文档坐标的 `LayerMask`，与图层蒙版同一种结构 |
+| 日志 | 瓦片记在 `<id>~fmask` 下，恢复时与源图一起重建 |
+| 编辑 | 画笔、填充、渐变和调整用 `channel: "filter_mask"`，规则与图层蒙版相同（protocol §5.17.2） |
+| 链接 | 链接时随智能对象的变换和画布调整一起变，不链接时只随画布调整 |
+| 增删 | 没有智能滤镜时不能加蒙版；删掉最后一个智能滤镜时蒙版一起删掉 |
+
+**PSD 里的格式。** 按 ag-psd 的读写代码（`additionalInfo.js`，MIT）和它的五个样本文件（Photoshop 写的）整理。
+
+| 位置 | 内容 |
+| --- | --- |
+| `SoLd` / `SoLE` 描述符的 `filterFX` | 类 `filterFXStyle`：`enab`、`validAtPosition`、`filterMaskEnable`、`filterMaskLinked`、`filterMaskExtendWithWhite`、`filterFXList` |
+| `filterFXList` 的一项 | 类 `filterFX`：`Nm  ` 名字、`blendOptions`（`Opct` 百分比、`Md  ` 模式）、`enab`、`hasoptions`、`FrgC`、`BckC`、`Fltr` 参数、`filterID` |
+| 全局块 `FEid` / `FXid` | 版本 3，之后一串条目，每条以 u64 长度开头，补 0 到 4 字节 |
+| 条目头 | Pascal id（等于 `SoLd` 的 `placed`）、版本 1、u64 正文长度、矩形（上、左、下、右）、位深、最大通道数 24 |
+| 条目的通道 | 26 个槽，每个 u32 存在标志，存在时 u64 长度、u16 压缩和数据；0–2 是 RGB，25 是 alpha |
+| 条目的蒙版 | u8 标志，为 1 时跟矩形、u64 长度、u16 压缩和 8 位蒙版 |
+| 压缩 | 0 原样、1 RLE（每行 4 字节计数）、2 zip、3 带预测的 zip；我们写 0 |
+
+读的时候 `psd_filter_effects` 按 `placed` 找到这个智能对象的条目，把蒙版解进文档坐标，`filterMaskLinked` 给出链接。写的时候每个带滤镜的智能对象生成一个条目：通道是未加滤镜的渲染，蒙版是滤镜蒙版，没有蒙版时标志写 0。打开时读到的条目，只要它的 `placed` 还在文件里就原样写回。没改过的文件，`SoLd` 与 `FEid` 都是受保护的保留块，逐字节写回。PSB 用同一个写入器，`FEid`、`FXid`、`FMsk` 与 `lnk2` 都走 8 字节长度。
+
+**滤镜的对应。** `psd_filters.cpp` 的两张表把我们的滤镜种类对到 Photoshop 的类、`filterID` 和参数键。读的时候先看项里有没有私有键 `dopameArgs`（我们写的原始参数）：只有用它重新生成的 `Fltr` 与 `filterID` 和文件里的相同时才用它，否则按表反解。“确定”指类名、键名和取值类型与 Photoshop 写的文件一致。
+
+| 范围 | 我们的种类 | 依据 | 把握 |
+| --- | --- | --- | --- |
+| 模糊 | `gaussian_blur`、`box_blur`、`motion_blur`、`surface_blur`、`smart_blur`、`radial_blur` | ag-psd 样本 | 确定 |
+| 锐化 | `unsharp_mask`、`sharpen`、`sharpen_more`、`sharpen_edges` | ag-psd 样本 | 确定 |
+| 杂色 | `add_noise`、`median`、`dust_scratches`、`despeckle` | ag-psd 样本 | 确定 |
+| 其它 | `high_pass`、`minimum`、`maximum`、`offset`、`custom`、`de_interlace`、`ntsc_colors` | ag-psd 样本 | 确定 |
+| 风格化 | `emboss`、`wind`、`trace_contour`、`tiles`、`extrude`、`find_edges`、`solarize` | ag-psd 样本 | 确定 |
+| 像素化 | `mosaic`、`crystallize`、`pointillize`、`mezzotint`、`color_halftone`、`facet`、`fragment` | ag-psd 样本 | 确定 |
+| 扭曲 | `twirl`、`pinch`、`spherize`、`polar`、`ripple`、`zigzag` | ag-psd 样本 | 确定 |
+| 无参数 | `average`、`blur`、`blur_more` | ag-psd 样本 | 确定 |
+| 渲染 | `fibers`、`clouds`、`difference_clouds` | 键来自 Photoshop SDK 的 `PITerminology.h`；样本里的颜色是 CMYK | 不确定 |
+| 扩散 | `diffuse` 的 Normal 模式 | 样本里只有各向异性 | 不确定 |
+| 波浪 | `wave` 的单个生成器 | 样本里是多个生成器 | 不确定 |
+| 滤镜库 | 47 种效果，类 `GEfc`、列表 `GEfs`、种类 `GEfk`，`filterID` 1195730531 | 容器键是推测；效果键来自 `PITerminology.h`；没有样本 | 不确定 |
+
+数值的换算只有两处用重新渲染核对过：样本里 Photoshop 的高斯模糊 5.7 和方框模糊 10，我们重新渲染后不透明像素 99.99 % 与 100 % 相差不超过 3。别的换算是推测，例如 ripple 的 8 / 16 / 32 对 `Sml` / `Mdm` / `Lrg`、spherize 只认 `Nrml` 模式、radial_blur 只认中心在正中。
+
+**认不出的滤镜。** 表里没有的类，或值超出我们范围的项，成为 `psd_kept` 滤镜：参数是 `{kind: "psd_kept", name, class, enabled, descriptor}`，`descriptor` 是整项描述符的十六进制。它总是关着，打开它的 op 返回 `INVALID_ARGUMENT`，打开文件时报告 `smart filter '<名字>' kept but not applied (<原因>)`。导出时原样写回，只把 `enab` 写成 false，让文件里的滤镜列表与存下的像素一致。ag-psd 的 55 个滤镜的样本里，留下的是 Curves、Liquify、Smart Sharpen、Reduce Noise、Lens Flare、Shear、Displace、Shape Blur、各向异性的 Diffuse、多生成器的 Wave 和 CMYK 颜色的 Fibers、Clouds、Difference Clouds。反过来，我们的滤镜在 Photoshop 里没有对应项时（如 `oil_paint`）不写进 `filterFX`，导出报告 `smart filter <种类> saved only in the pixels (<原因>)`。
+
+**读的两处修正。** 两处都在智能对象之外，但不修就读不到样本里的 `FEid`。
+
+| 位置 | 以前 | 现在 |
+| --- | --- | --- |
+| `psd_read.cpp` 的全局块 | 按文件偏移对齐到 4 字节；77 字节的 `CAI ` 块之后的块都读错了位置 | 先跳过把块长补到 4 的倍数的 0，再按原规则对齐 |
+| `psd_descriptor.cpp` | `obj ` 引用、`comp`、`type` / `GlbC`、`GlbO`、`Pth ` 读不出或丢掉 | 引用存成 `{_ref}`，`comp` 存成 `{_comp}`，类引用存成 `{_classref, _reftype, _refname}`，`GlbO` 加 `_global`，`Pth ` 存原字节；写回逐字节相同 |
+
+**核对。** `test_psd_smart_filters.cpp` 有四个测试，夹具是 ag-psd 的两个样本（`ag-psd-smart-filter.psd`、`ag-psd-smart-filter-liquify.psd`，MIT 许可，见 `ag-psd-LICENSE.txt`）：
+
+- Average 的样本打开后有滤镜蒙版，不改就存，`SoLd` 与 `FEid` 逐字节相同；
+- Liquify 的样本里 Liquify 成为关着的 `psd_kept`，打开它被拒绝，加一个高斯模糊后导出为 `[LqFy 关, GsnB]`，再打开不变；
+- 编辑器里做的高斯模糊、Add Noise（Screen 60 %）、Cutout 加一个画过的蒙版，分别存 PSD 和 PSB 再打开：键、参数、蒙版和合成都相同，打开后改一个滤镜，合成随之改变；
+- Twirl 加 Oil Paint：Oil Paint 报告只存在像素里，Twirl 写成 `Angl` 40。
+
+`tools/psd-check.py <editor-worker> smart-filters` 让 psd-tools 读我们写的文件：PSD 与 PSB 都读出三个滤镜和各自的模式、不透明度，`FEid` 的蒙版有 960 个黑像素，ag-psd 的五个样本都读得出。psd 流测试的夹具从 4 个变成 6 个，275 个文件不改就存都逐字节相同。五个样本里有合并图的两个，打开后的合成与合并图最大差 1。
+
+**没做。** 从 Photoshop 打开的、我们认得的滤镜没有对话框状态 `ui`，所以双击打不开它的对话框；`FMsk` 只保留，不生成；“没有蒙版”在 `FEid` 里我们写一个 0 字节，Photoshop 自己怎么写没有核对；没有验证 Photoshop 能否打开我们生成的 `filterFX` 和 `FEid`。
 
 ## 7. 测量
 
@@ -3436,6 +3504,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/assets/codecs/image_codec.hpp`、`src/assets/codecs/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测、解码前的内存估算 `estimate_image` / `tile_grid_bytes`（§6.70）；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
 | `src/assets/psd/psd_descriptor_internal.hpp`、`psd_descriptor.cpp` | io | PSD 描述符：`Descriptor`（`nlohmann::ordered_json`）的读写与取值函数，只给 `assets/psd/` 与 `document/psd/`（§6.91） |
 | `include/editor/assets/psd/psd_codec.hpp`、`src/assets/psd/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版、alpha 通道由 `psd_mask_bytes` / `psd_alpha_bytes` 在导入时逐个解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
+| `include/editor/assets/psd/psd_filter_effects.hpp`、`src/assets/psd/psd_filter_effects.cpp` | io | 全局块 `FEid` / `FXid`：按条目解析（`placed` id、矩形、通道、滤镜蒙版），生成未压缩的条目与版本 3 的块（§6.96） |
 | `include/editor/assets/codecs/pnm_codec.hpp`、`src/assets/codecs/pnm_codec.cpp` | io | Portable Bit Map 读写（§6.95）：P1–P7 文件头与注释、maxval 1–65535（超过 255 时 16 位）、PBM / PGM / PPM 的二进制与 ASCII 写入、带 alpha 的 PAM 写入 |
 | `include/editor/assets/codecs/raw_codec.hpp`、`src/assets/codecs/raw_codec.cpp` | io | Photoshop Raw 读写（§6.95）：版式核对、按条带把交错或平面、两种字节顺序的样本换成大端平面，以及反方向的写入 |
 | `include/editor/assets/codecs/tga_codec.hpp`、`src/assets/codecs/tga_codec.cpp` | io | Targa 读写（§6.95）：文件头校验兼嗅探、RLE、四种原点、色板、alpha 位数与扩展区、16 / 24 / 32 位与灰度写入 |
@@ -3451,6 +3520,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/document/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
 | `include/editor/document/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
 | `src/document/psd/psd_text_internal.hpp` | document | EngineData 的读写 `parse_engine_data` / `write_engine_data`（实现在 `psd_engine_data.cpp`），收发 `Descriptor`；`RunStyle` 与 run 的 JSON 互转；只给 `psd_text.cpp`（导入）、`psd_text_write.cpp`（导出）与测试（§6.91、§6.94） |
+| `src/document/psd/psd_filters_internal.hpp`、`psd_filters.cpp` | document | `filterFX` ↔ 智能滤镜：我们的滤镜与 Photoshop 类、`filterID`、参数键的对应表，滤镜库的效果表，`psd_kept` 的保留与写回，私有键 `dopameArgs`（§6.96） |
 | `include/editor/document/psd/psd_document.hpp`、`src/document/psd/psd_document.cpp` | document | PSD ↔ `DocState`、报告；流式读入的像素行直接写进图层瓦片，条带解码失败抛 `PsdDecodeError`（§6.82） |
 | `include/editor/document/kernel/transaction.hpp`、`src/document/kernel/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
 | `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`op_arg_keys`、`is_binary_op()` / `op_takes_binary` / `op_binary_slots`（都从 `OpSpec::binary_slots` 算）、“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）、`apply_operations`；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再按 `OpSpec::keys` 查 `args`，多出的键 → `INVALID_ARGUMENT` |

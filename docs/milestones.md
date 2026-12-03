@@ -6,6 +6,58 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 429：智能滤镜的混合选项、滤镜蒙版与 PSD 往返**（2026-12-03；[native.md](native.md) 新增 §6.96，§6.49、§6.74 与 §6.91 各一句，§13 的两行；[protocol.md](protocol.md) §5.17.1 的 PSD 一句、§5.17.2 的三个 op 与滤镜蒙版、PSD 两段，`mask.read` 与 `layer.thumbnail` 两行；[page.md](page.md) 新增 §33，目录表两行；[commands.md](commands.md) 的智能滤镜一行与新增的 PSD 智能滤镜一行；README 两种语言的测试数）。Photoshop 的智能滤镜各有混合选项，智能对象有一个滤镜蒙版，它们都存在 PSD 里。编辑器以前三样都没有：存 PSD 时智能滤镜只留在像素里，打开带智能滤镜的 PSD 时整个智能对象按像素导入。这一批补上这三样，并查清动作面板里 Rough Pastels 步骤多出的 “Radius: 1”。十五个代码提交，三个只搬移，每个提交前 `bun run check` 11 步通过；变基到含 M428、M430 的 `main`（`63de09ca`）后原生测试合计 735 个，页面与后端的单元测试 498 个。
+
+| 提交 | 内容 |
+| --- | --- |
+| `8d18607c` | 只搬移：动作步骤的说明文字移到 `model/stepText.ts` |
+| `fa4942ea` | 滤镜步骤只列交给 Worker 的参数，“Radius: 1” 不再出现 |
+| `d28687ae` | 只搬移：Edit ▸ Fade 的混合抽成 `fade_raster` |
+| `d95623bd` | 每个智能滤镜的模式与不透明度 |
+| `1413142e` | 智能滤镜的 Blending Options 对话框 |
+| `e1dd38f9` | 滤镜蒙版：三个 op、`channel: "filter_mask"`、日志、链接、变换与画布调整 |
+| `685ef5c8` | 滤镜蒙版的缩略图 |
+| `9e4c0f4c` | 删掉最后一个智能滤镜时蒙版一起删掉；没有滤镜时不能加蒙版 |
+| `2baf5aac` | 图层面板里的滤镜蒙版：缩略图、目标、右键菜单、在蒙版上画 |
+| `f93fede3` | PSD 全局块按自身长度补齐 |
+| `da346b6c` | 描述符的引用、`comp`、类引用和全局对象原样读写 |
+| `5b73f27f` | 只搬移：导出 `BlnM` 模式的两个函数 |
+| `26dc297c` | `filterFX`、`FEid` 的读写，滤镜对应表，`psd_kept` 的保留，PSB 往返 |
+| `4054d7d3` | 页面上 `psd_kept` 滤镜的名字，编辑和打开它的说明 |
+| `af9b058c` | 没有滤镜蒙版时画虚线框，不再画白框 |
+
+**“Radius: 1” 的原因。** 页面的 `FilterPreview` 要求有 `radius`，没有半径的滤镜的对话框都传 `radius: 1` 占位，而动作面板的 `stepDetails` 把 `FilterPreview` 的每个字段都列出来。Rough Pastels 走滤镜库，于是在三个控件之外多一行 “Radius: 1”。现在只列 `filterArgs` 交给 Worker 的参数（page.md §33.4）。另外，Photoshop 的 Rough Pastels 有七个控件，我们只有三个，这是滤镜本身的缺口，这一批没有动。
+
+**滤镜的对应与把握。** 对应表与每一类的来源在 native.md §6.96。ag-psd 的五个样本（Photoshop 写的，MIT 许可）里出现过的约 50 种滤镜，类名、键名和取值类型都与文件一致，算确定；渲染类的 Fibers、Clouds、Difference Clouds（RGB 颜色）、Diffuse 的 Normal 模式、单生成器的 Wave 和滤镜库的 47 种效果没有样本，键来自 Photoshop SDK 的 `PITerminology.h`，滤镜库的容器键 `GEfc` / `GEfs` / `GEfk` 是推测，都算不确定。数值换算只有高斯模糊和方框模糊用重新渲染核对过。
+
+**核对。** 原生测试在 `test_smart_filter_stack.cpp`（混合、蒙版、链接、变换、恢复）和新的 `test_psd_smart_filters.cpp`（四个测试，见 native.md §6.96）；`tools/psd-check.py smart-filters` 让 psd-tools 读我们写的 PSD 与 PSB，五个样本也都读出来。全局块补齐的修正不在智能对象的代码里，但不修就读不到样本的 `FEid`：去掉修正，新测试失败。
+
+| 对照 | 结果 |
+| --- | --- |
+| psd 流测试，275 个文件不改就存 | 逐字节相同 |
+| ag-psd 样本 `SoLd` 与 `FEid` 不改就存 | 逐字节相同 |
+| 样本里有合并图的两个，打开后的合成 | 与合并图最大差 1 |
+| 样本里 Photoshop 的高斯模糊 5.7，我们重新渲染 | 不透明像素 99.99 % 相差不超过 3 |
+| 样本里 Photoshop 的方框模糊 10，我们重新渲染 | 不透明像素 100 % 相差不超过 3 |
+| 样本里的 Average、Blur、Motion Blur 等，我们重新渲染 | 差得多；Average 我们对整个画布取平均、不保留透明，这是滤镜实现的差别，不在这一批 |
+
+**在运行中的编辑器里核对**（`build/acdev-o36 dev`，1280 × 800，Worker 是这一批的构建，`e2e/lib` 驱动，截图都看过，包括图层面板和状态栏）：
+
+| 操作 | 看到的 |
+| --- | --- |
+| 新文档画渐变和三条波浪，转成智能对象，依次加 Gaussian Blur、Add Noise 和滤镜库的 Cutout | 图层下列出三个智能滤镜 |
+| 右键 “Smart Filters” 行，Add Filter Mask，单击缩略图，用 125 px 的黑色画笔画三道竖线 | 标签显示 “Filter Mask/8”，竖线处露出不加滤镜的渐变，缩略图上有黑条 |
+| 双击 Add Noise 的滑块图标，改成 Screen、60 % | 预览随即变化，OK 后这一行显示 “60%” |
+| Save As 存成 `sf.psd`，关闭，再打开 | 状态栏 “Saved sf.psd (13 MiB)”，没有兼容报告；打开后三个滤镜、60 % 和蒙版都在 |
+| 打开后另存为 `sf-reopened.psd`，比较两个文件的合并图 | 逐像素相同 |
+| Worker 打开 `sf.psd` 后关掉再打开全部滤镜，强制重新渲染 | 与存下的合并图相比，2,073,600 个像素里 1,231 个差 1 |
+| 打开后双击 Gaussian Blur，半径改成 40 | 画布按新半径重算，蒙版处仍是原图 |
+| 录一个动作，用滤镜库加 Rough Pastels，展开步骤 | 只有 Stroke Length、Stroke Detail、Relief 三行 |
+| 打开 ag-psd 的 Liquify 样本 | 兼容报告写 “smart filter 'Liquify...' kept but not applied”；Liquify 行是灰的，双击给出说明 |
+
+`bun run perf` 24 个基线场景都通过，输出摘要不变（开始时负载 0.70 每核，结束时 0.75 每核）。
+
+**决定与没做的事。** 认不出的 Photoshop 滤镜导出时原样写回，只把 `enab` 写成 false，让文件里的滤镜列表与存下的像素一致；在 Photoshop 里要再打开它。从 Photoshop 打开的、我们认得的滤镜没有对话框状态，所以双击打不开对话框。在滤镜蒙版上画时没有本地预览，松手后才看到结果。`FMsk` 只保留，不生成；`FEid` 里没有蒙版时我们写一个 0 字节，Photoshop 自己怎么写没有核对；没有验证 Photoshop 能否打开我们写的 `filterFX` 和 `FEid`。另外，`dev:e2e` 在本机不停重载页面，原因见 M428 的 `importLegacyStorage` 一条，这次的 e2e 同样临时用了 `dopame-prism-m429` 这个 id，没有提交。
 **里程碑 428：变形网格与内容识别填充的提速**（2026-12-03；[native.md](native.md) §6.48 的网格几条与耗时表，§6.44.1 末尾新增的一节与开销表；`docs/measurements/2026-12-03_m428-instructions.txt`、`2026-12-03_m428-flames.txt`）。两个热点都按火焰图和指令数来改。变形网格慢在相邻块包围盒重叠的地方，像素要先在前一块里把 10 个起点的牛顿迭代都试完；内容识别填充全部打开时是默认的 4 倍指令，时间花在双线性的补丁距离和投票取样上，而这两处都被编译成标量代码。目标是 Wave 5 × 5 不超过 1 × 1 的 1.3 倍、Twist 30 × 30 明显变快，以及全部打开不超过默认的 3 倍且质量不变。
 
 | 场景 | 改前指令 / 次（G） | 改后指令 / 次（G） | 改前最快一次（ms） | 改后最快一次（ms） |

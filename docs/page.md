@@ -1123,11 +1123,12 @@ M401 做完了审计第 7 节的第 14、16 步。菜单表按顶层菜单拆成
 | `ui/dialogs/edit/` | 填充、渐隐、配置文件、校样设置、清理、自动对齐、渐变编辑器、拾色器、搜索、画笔预设、工具预设 | 10 |
 | `ui/dialogs/prefs/` | 首选项、颜色设置、键盘快捷键、工具栏、工作区 | 5 |
 | `ui/dialogs/image/` | 调整、图像大小、模式转换、应用图像、计算、匹配颜色、分析 | 13 |
-| `ui/dialogs/layer/` | 图层样式、缩放效果、全局光、蒙版、画板、去边、文字变形 | 7 |
+| `ui/dialogs/layer/` | 图层样式、缩放效果、全局光、蒙版、画板、去边、文字变形、智能滤镜的混合选项 | 10 |
 | `ui/dialogs/select/` | 选区对话框、焦点区域、描边路径、通道选项 | 4 |
 | `ui/dialogs/filters/` | 各滤镜对话框，M401 起也包括液化 | 15 |
 | `model/filterGallery.ts` | 滤镜库 47 种效果的参数表 `EFFECTS`，纯数据 | 1 |
 | `model/galleryArt.ts` | 滤镜库的值按键解码、Worker 参数与旧数据迁移（M425，§32） | 1 |
+| `model/stepText.ts` | 动作面板步骤的说明文字，滤镜步骤只列交给 Worker 的参数（M429，§33.4） | 1 |
 | `model/wire/` | 线上类型按主题分的六个文件，见 §5 | 6 |
 
 `ui/dialogs/` 顶层只留三个共用文件：`frame.tsx` 是对话框外框，`index.tsx` 统一导出，`registry.tsx` 是对话框表。
@@ -1711,3 +1712,41 @@ flowchart LR
 | `state/presets/storedGallery.test.ts` | 假的 `localStorage` 里存着旧的对话框槽，打开对话框得到按键的值并写回；智能滤镜的旧槽经 `loadSticky` 迁移；`main` 上录的动作载入后滤镜库步骤按键、别的步骤不变、写回一次，再载入不再改写 |
 | `actions/filters/filters.test.ts` | 编辑一组两个滤镜库滤镜、换成三个：删掉这一组和后面的滤镜，追加新的三个（带 `ui`），后面的滤镜按原样追加并保持关闭，一个提交，编辑状态结束 |
 
+
+## 33. 智能滤镜的混合选项与滤镜蒙版（M429）
+
+M429 让智能滤镜像 Photoshop 那样各有混合选项，并给智能对象加一个滤镜蒙版，两样都存进 PSD（Worker 一侧见 [native.md](native.md) §6.96，协议见 protocol §5.17.2）。页面上的改动集中在图层面板的智能滤镜行、一个新对话框和画笔的目标；同一批还修了动作面板里滤镜步骤多出的 “Radius: 1”。
+
+### 33.1 图层面板
+
+| 操作 | 结果 |
+| --- | --- |
+| 双击滤镜行右侧的滑块图标 | 打开 Blending Options（模式与不透明度），带预览 |
+| 双击滤镜行的名字 | 照旧重新打开这个滤镜的对话框 |
+| 右键 “Smart Filters” 行 | 没有蒙版时可以 Add Filter Mask 或 Add Filter Mask from Selection；有蒙版时可以停用或启用、链接或取消链接、删除 |
+| 单击蒙版缩略图 | 以滤镜蒙版为编辑目标，标签显示 “Filter Mask/8” |
+| ⇧ 单击蒙版缩略图 | 停用或启用滤镜蒙版 |
+| 以滤镜蒙版为目标时按 Delete | 删掉滤镜蒙版，不删图层 |
+
+没有蒙版时 “Smart Filters” 行的蒙版位置是一个虚线框，以前那里是一个白框，看起来像已经有一个蒙版。模式或不透明度不是缺省值的滤镜行显示不透明度的百分比。从 Photoshop 打开的、编辑器不能应用的滤镜（`psd_kept`）显示 Photoshop 的名字（去掉末尾的 “...”），行是灰的；双击它或打开它的眼睛都给出说明，不发 op。
+
+### 33.2 Blending Options 对话框
+
+`ui/dialogs/layer/smartFilterBlend.tsx` 的对话框只有模式下拉框和不透明度滑块。预览经 `previewSmartFilterBlending` 发 `layer.smart.filter.set`（`blend`、`opacity`），第一次是新的预览提交，之后的改动 `amend` 同一步，所以历史里只有一步 “Smart Filter Blending Options”。Cancel 撤销这一步；关掉预览后按 OK 时，只在值变了时提交一次。
+
+### 33.3 在滤镜蒙版上画
+
+会话多一个 `filterMaskTarget`，`setActive(id, mask, filterMask)` 设置它，回执里图层没有滤镜蒙版时复位。画笔、填充和渐变在这个目标上发 `channel: "filter_mask"`（`channelArg`），D 键给出白色前景，与图层蒙版相同。笔画在滤镜蒙版上不走本地预览：本地的蒙版预览会把图层本身遮住，而滤镜蒙版只在加滤镜与不加滤镜的两份渲染之间混合，所以 `paint.ts` 用一个不画任何东西的 `unseenInk`，松手后由 Worker 回执刷新画布。缩略图由 `thumbs.ts` 的 `filterMaskThumbs` 按 `layer.thumbnail {channel: "filter_mask"}` 取。
+
+### 33.4 动作面板的 “Radius: 1”
+
+录 Rough Pastels 等滤镜时，动作面板的步骤下面多出一行 “Radius: 1”。原因是 `FilterPreview` 要求有 `radius`，没有半径的滤镜的对话框都传 `radius: 1` 占位，而 `stepDetails` 把 `FilterPreview` 的每个字段都列出来。现在 `model/stepText.ts` 的 `filterDetails` 只列 `filterArgs` 交给 Worker 的参数，滤镜库的效果只列它的三个控件。
+
+### 33.5 单元测试
+
+| 测试文件 | 测什么 |
+| --- | --- |
+| `model/stepText.test.ts` | 滤镜库步骤只列效果的控件；没有半径的滤镜不显示占位的半径；有半径的滤镜仍显示，长列表只给个数 |
+| `actions/core/guard.test.ts` | 以滤镜蒙版为目标时，画笔发 `channel: "filter_mask"` |
+| `ui/panels/layerSubRows.test.ts` | 没有蒙版时菜单给出添加；有蒙版时按启用和链接状态给出相反的命令和删除 |
+| `actions/filters/filters.test.ts` | `psd_kept` 滤镜的名字；编辑和打开它都被拒绝且不提交，关掉它照常提交 |
