@@ -93,13 +93,6 @@ void guess_font(const std::string &ps, std::string &family, bool &bold, bool &it
            ends_with(style, "It");
 }
 
-bool same_style(const RunStyle &a, const RunStyle &b) {
-  return a.font == b.font && a.size == b.size && a.color[0] == b.color[0] && a.color[1] == b.color[1] &&
-         a.color[2] == b.color[2] && a.tracking == b.tracking && a.shift == b.shift && a.faux_bold == b.faux_bold &&
-         a.faux_italic == b.faux_italic && a.underline == b.underline && a.strike == b.strike &&
-         a.upright_roman == b.upright_roman && a.tcy == b.tcy;
-}
-
 double rounded(double v, double step) { return std::round(v / step) * step; }
 
 struct Importer {
@@ -160,23 +153,36 @@ struct Importer {
       s.tcy = direction == 3;
     }
     s.leading = truth(at(data, "AutoLeading"), true) ? -1.0 : rounded(number(at(data, "Leading"), 0.0) * scale, 1e-4);
-    if (number(at(data, "HorizontalScale"), 1.0) != 1.0 || number(at(data, "VerticalScale"), 1.0) != 1.0) {
-      note("horizontal or vertical character scale is kept only in the pixels");
+    s.h_scale = std::clamp(rounded(number(at(data, "HorizontalScale"), 1.0) * 100.0, 1e-4), 1.0, 1000.0);
+    s.v_scale = std::clamp(rounded(number(at(data, "VerticalScale"), 1.0) * 100.0, 1e-4), 1.0, 1000.0);
+    const int caps = static_cast<int>(number(at(data, "FontCaps"), 0));
+    s.caps = caps == 1 ? "small" : caps == 2 ? "all" : "normal";
+    const int baseline = static_cast<int>(number(at(data, "FontBaseline"), 0));
+    s.position = baseline == 1 ? "super" : baseline == 2 ? "sub" : "normal";
+    if (!truth(at(data, "AutoKerning"), true)) {
+      s.kerning = "manual";
+      s.kern = std::clamp(number(at(data, "Kerning"), 0.0), -1000.0, 10000.0);
+    } else if (number(at(data, "Kerning"), 0) != 0) {
+      note("a kerning value together with automatic kerning is shown as Metrics kerning when edited");
     }
-    if (number(at(data, "FontCaps"), 0) != 0) {
-      note("all caps and small caps are kept only in the pixels");
+    if (const Descriptor *lig = at(data, "Ligatures"); lig && !truth(lig, true)) {
+      s.ligatures = 0;
     }
-    if (number(at(data, "FontBaseline"), 0) != 0) {
-      note("superscript and subscript are kept only in the pixels");
+    if (const Descriptor *ctx = at(data, "ContextualLigatures")) {
+      s.contextual = truth(ctx, true) ? 1 : 0;
     }
+    s.dligatures = truth(at(data, "DLigatures"), false);
+    s.swash = truth(at(data, "Swash"), false);
+    s.stylistic = truth(at(data, "StylisticAlternates"), false);
+    s.titling = truth(at(data, "Titling"), false);
+    s.ordinals = truth(at(data, "Ordinals"), false);
+    s.fractions = truth(at(data, "Fractions"), false);
+    s.oldstyle = truth(at(data, "OldStyle"), false);
     if (truth(at(data, "StrokeFlag"), false)) {
       note("the text stroke is kept only in the pixels");
     }
     if (!truth(at(data, "FillFlag"), true)) {
       note("text without fill is shown filled when edited");
-    }
-    if (!truth(at(data, "AutoKerning"), true) || number(at(data, "Kerning"), 0) != 0) {
-      note("manual or optical kerning is kept only in the pixels");
     }
     return s;
   }
@@ -275,7 +281,76 @@ Json run_json(const RunStyle &s) {
   if (s.tcy) {
     out["tcy"] = true;
   }
+  if (s.kerning == "manual") {
+    out["kerning"] = s.kern;
+  } else if (s.kerning == "optical") {
+    out["kerning"] = "optical";
+  }
+  if (s.h_scale != 100.0) {
+    out["h_scale"] = s.h_scale;
+  }
+  if (s.v_scale != 100.0) {
+    out["v_scale"] = s.v_scale;
+  }
+  if (s.caps != "normal") {
+    out["caps"] = s.caps;
+  }
+  if (s.position != "normal") {
+    out["position"] = s.position;
+  }
+  if (s.ligatures >= 0) {
+    out["ligatures"] = s.ligatures == 1;
+  }
+  if (s.contextual >= 0) {
+    out["contextual"] = s.contextual == 1;
+  }
+  const std::pair<const char *, bool> flags[] = {{"dligatures", s.dligatures}, {"swash", s.swash},
+                                                 {"stylistic", s.stylistic},   {"titling", s.titling},
+                                                 {"ordinals", s.ordinals},     {"fractions", s.fractions},
+                                                 {"oldstyle", s.oldstyle}};
+  for (const auto &f : flags) {
+    if (f.second) {
+      out[f.first] = true;
+    }
+  }
   return out;
+}
+
+bool same_style(const RunStyle &a, const RunStyle &b) { return run_json(a) == run_json(b); }
+
+bool has_character_extras(const RunStyle &s) {
+  RunStyle plain;
+  plain.font = s.font;
+  plain.size = s.size;
+  std::copy(s.color, s.color + 3, plain.color);
+  plain.tracking = s.tracking;
+  return run_json(s) != run_json(plain);
+}
+
+void apply_character(const Json &o, RunStyle &s) {
+  if (o.contains("kerning") && o["kerning"].is_number()) {
+    s.kerning = "manual";
+    s.kern = o["kerning"].get<double>();
+  } else if (o.contains("kerning") && o["kerning"].is_string()) {
+    s.kerning = o["kerning"].get<std::string>() == "optical" ? "optical" : "metrics";
+  }
+  s.h_scale = o.value("h_scale", s.h_scale);
+  s.v_scale = o.value("v_scale", s.v_scale);
+  s.caps = o.value("caps", s.caps);
+  s.position = o.value("position", s.position);
+  if (o.contains("ligatures") && o["ligatures"].is_boolean()) {
+    s.ligatures = o["ligatures"].get<bool>() ? 1 : 0;
+  }
+  if (o.contains("contextual") && o["contextual"].is_boolean()) {
+    s.contextual = o["contextual"].get<bool>() ? 1 : 0;
+  }
+  s.dligatures = o.value("dligatures", s.dligatures);
+  s.swash = o.value("swash", s.swash);
+  s.stylistic = o.value("stylistic", s.stylistic);
+  s.titling = o.value("titling", s.titling);
+  s.ordinals = o.value("ordinals", s.ordinals);
+  s.fractions = o.value("fractions", s.fractions);
+  s.oldstyle = o.value("oldstyle", s.oldstyle);
 }
 
 PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset) {
@@ -422,8 +497,8 @@ PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset) {
         im.note("paragraphs with different alignments take the first paragraph's alignment when edited");
       }
       for (const char *k : {"FirstLineIndent", "StartIndent", "EndIndent", "SpaceBefore", "SpaceAfter"}) {
-        if (number(at(p, k), 0.0) != 0.0) {
-          im.note("paragraph indents and spacing are kept only in the pixels");
+        if (number(at(p, k), 0.0) != number(at(first, k), 0.0)) {
+          im.note("paragraphs with different indents or spacing take the first paragraph's values when edited");
         }
       }
     }
@@ -507,8 +582,18 @@ PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset) {
   if (orient == "Vrtc") {
     spec["vertical"] = true;
   }
-  const bool extra =
-      base.shift != 0.0 || base.faux_bold || base.faux_italic || base.underline || base.strike || base.upright_roman || base.tcy;
+  const char *const paragraph_keys[][2] = {{"StartIndent", "indent_left"},
+                                           {"EndIndent", "indent_right"},
+                                           {"FirstLineIndent", "indent_first"},
+                                           {"SpaceBefore", "space_before"},
+                                           {"SpaceAfter", "space_after"}};
+  for (const auto &k : paragraph_keys) {
+    const double v = rounded(number(at(first, k[0]), 0.0) * s, 1e-4);
+    if (v != 0.0) {
+      spec[k[1]] = std::clamp(v, -1.0e6, 1.0e6);
+    }
+  }
+  const bool extra = has_character_extras(base);
   if (styles.size() > 1 || extra) {
     const Json layer = run_json(RunStyle{base.font, base.size, {base.color[0], base.color[1], base.color[2]},
                                          base.tracking, 0.0, false, false, false, false, -1.0});

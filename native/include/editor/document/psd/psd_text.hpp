@@ -23,5 +23,6 @@ struct PsdTextImport {
 PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset);
 PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset);
 Json text_effective_runs(const Json &spec);
+std::vector<std::string> text_export_notes(const Json &spec);
 
 }

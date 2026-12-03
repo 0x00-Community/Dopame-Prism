@@ -525,3 +525,172 @@ TEST(psd_type_transform_scale_multiplies_sizes_and_rotation_keeps_pixels) {
   CHECK(!rotated.ok);
   CHECK(rotated.why.find("rotated") != std::string::npos);
 }
+
+TEST(psd_type_character_and_paragraph_attributes_save_as_engine_data_and_reopen) {
+  Env env;
+  use_test_fonts(env);
+  Json snap = env.create(320, 160, "white");
+  const std::string doc = snap["document_id"];
+  Json t = Json{{"content", "Office 1/2 AV 1st\nsecond line"},
+                {"font", "\"Noto Sans\""},
+                {"size", 24},
+                {"color", {0, 0, 0}},
+                {"x", 10},
+                {"y", 10},
+                {"align", "left"},
+                {"leading", 30},
+                {"antialias", true},
+                {"box", {{"w", 300}, {"h", 140}}},
+                {"indent_left", 6},
+                {"indent_right", 4},
+                {"indent_first", 12},
+                {"space_before", 3},
+                {"space_after", 5}};
+  t["runs"] = Json::array({Json{{"length", 6}, {"caps", "small"}, {"ligatures", false}, {"h_scale", 150}},
+                           Json{{"length", 4}, {"fractions", true}, {"v_scale", 80}, {"dligatures", true}},
+                           Json{{"length", 3}, {"kerning", -40}, {"position", "super"}, {"contextual", false}},
+                           Json{{"length", 4}, {"ordinals", true}, {"swash", true}, {"stylistic", true}, {"titling", true},
+                                {"oldstyle", true}, {"caps", "all"}, {"position", "sub"}},
+                           Json{{"length", 12}, {"kerning", "optical"}}});
+  REQUIRE(env.commit(doc, 0, {op("text.create", "", Json{{"name", "T"}, {"text", t}})}).ok());
+
+  Json saved;
+  const Bytes file = exported(env, doc, &saved);
+  CHECK(mentions(saved["degraded"], "optical kerning saved as Metrics kerning"));
+  const PsdDocument back = parsed(file);
+  const PsdBlock *tysh = nullptr;
+  for (const PsdLayer &l : back.layers) {
+    tysh = block(l.kept, "TySh") ? block(l.kept, "TySh") : tysh;
+  }
+  REQUIRE(tysh != nullptr);
+  const Bytes engine = engine_bytes(*tysh);
+  Descriptor root;
+  std::string error;
+  REQUIRE(parse_engine_data(engine.data(), engine.size(), root, error));
+  const Descriptor &runs = root["EngineDict"]["StyleRun"]["RunArray"];
+  REQUIRE(runs.size() == 5);
+  auto run = [&](std::size_t k) -> const Descriptor & { return runs[k]["StyleSheet"]["StyleSheetData"]; };
+  CHECK(run(0)["FontCaps"] == 1);
+  CHECK(run(0)["Ligatures"] == false);
+  CHECK(near(run(0)["HorizontalScale"], 1.5));
+  CHECK(run(1)["Fractions"] == true);
+  CHECK(run(1)["DLigatures"] == true);
+  CHECK(near(run(1)["VerticalScale"], 0.8));
+  CHECK(run(2)["AutoKerning"] == false);
+  CHECK(run(2)["Kerning"] == -40);
+  CHECK(run(2)["FontBaseline"] == 1);
+  CHECK(run(2)["ContextualLigatures"] == false);
+  CHECK(run(3)["FontCaps"] == 2);
+  CHECK(run(3)["FontBaseline"] == 2);
+  for (const char *k : {"Ordinals", "Swash", "StylisticAlternates", "Titling", "OldStyle"}) {
+    CHECK(run(3)[k] == true);
+  }
+  CHECK(run(4)["AutoKerning"] == true);
+  CHECK(run(4)["Kerning"] == 0);
+  CHECK(!run(4).contains("Fractions"));
+  const Descriptor &para = root["EngineDict"]["ParagraphRun"]["RunArray"][0]["ParagraphSheet"]["Properties"];
+  CHECK(near(para["StartIndent"], 6.0));
+  CHECK(near(para["EndIndent"], 4.0));
+  CHECK(near(para["FirstLineIndent"], 12.0));
+  CHECK(near(para["SpaceBefore"], 3.0));
+  CHECK(near(para["SpaceAfter"], 5.0));
+
+  Env env2;
+  use_test_fonts(env2);
+  Call reopened = env2.call("document.open", {{"asset_id", upload(env2, file)}});
+  REQUIRE(reopened.ok());
+  CHECK(!mentions(reopened.result()["import_report"]["degraded"], "type layer"));
+  const Json *a = node_named(reopened.result()["nodes"], "T");
+  REQUIRE(a != nullptr);
+  const Json &ta = (*a)["text"];
+  Json want = t;
+  want["runs"][4]["kerning"] = "metrics";
+  CHECK(text_effective_runs(ta) == text_effective_runs(want));
+  for (const char *k : {"indent_left", "indent_right", "indent_first", "space_before", "space_after"}) {
+    CHECK(near(ta[k], t[k].get<double>(), 1e-9));
+  }
+  const Bytes again = exported(env2, reopened.result()["document_id"]);
+  const PsdDocument back2 = parsed(again);
+  const PsdBlock *tysh2 = nullptr;
+  for (const PsdLayer &l : back2.layers) {
+    tysh2 = block(l.kept, "TySh") ? block(l.kept, "TySh") : tysh2;
+  }
+  REQUIRE(tysh2 != nullptr);
+  CHECK(tysh2->data == tysh->data);
+}
+
+TEST(psd_type_character_and_paragraph_keys_written_by_photoshop_open_as_attributes) {
+  TextEngine typeset;
+  const PsdDocument psd = parsed(fixture("psd-tools-type-layer.psd"));
+  PsdLayer l;
+  for (const PsdLayer &x : psd.layers) {
+    if (block(x.kept, "TySh")) {
+      l = x;
+    }
+  }
+  PsdBlock *ty = nullptr;
+  for (PsdBlock &b : l.kept) {
+    ty = b.key == "TySh" ? &b : ty;
+  }
+  REQUIRE(ty != nullptr);
+  const PsdTextImport before = text_from_psd(l, typeset);
+  REQUIRE(before.ok);
+  std::size_t pos = 2 + 48 + 2 + 4;
+  Descriptor d;
+  std::string error;
+  REQUIRE(read_descriptor(ty->data.data(), ty->data.size(), pos, d, error));
+  const Bytes engine = hex_decode(d["EngineData"]["_hex"].get<std::string>());
+  Descriptor root;
+  REQUIRE(parse_engine_data(engine.data(), engine.size(), root, error));
+  Descriptor &data = root["EngineDict"]["StyleRun"]["RunArray"][0]["StyleSheet"]["StyleSheetData"];
+  data["FontCaps"] = 2;
+  data["FontBaseline"] = 2;
+  data["HorizontalScale"] = 0.8;
+  data["VerticalScale"] = 1.25;
+  data["AutoKerning"] = false;
+  data["Kerning"] = 25;
+  data["Ligatures"] = false;
+  data["DLigatures"] = true;
+  data["ContextualLigatures"] = false;
+  for (const char *k : {"Fractions", "Ordinals", "Swash", "Titling", "StylisticAlternates", "OldStyle"}) {
+    data[k] = true;
+  }
+  for (Descriptor &p : root["EngineDict"]["ParagraphRun"]["RunArray"]) {
+    Descriptor &props = p["ParagraphSheet"]["Properties"];
+    props["StartIndent"] = 3.0;
+    props["EndIndent"] = 4.0;
+    props["FirstLineIndent"] = -5.0;
+    props["SpaceBefore"] = 6.0;
+    props["SpaceAfter"] = 7.0;
+  }
+  const std::vector<std::uint8_t> written = write_engine_data(root);
+  d["EngineData"]["_hex"] = to_hex(written.data(), written.size());
+  Bytes data2(ty->data.begin(), ty->data.begin() + 2 + 48 + 2 + 4);
+  write_descriptor(data2, d);
+  data2.insert(data2.end(), ty->data.begin() + static_cast<std::ptrdiff_t>(pos), ty->data.end());
+  ty->data = data2;
+  const PsdTextImport after = text_from_psd(l, typeset);
+  REQUIRE(after.ok);
+  for (const std::string &note : after.notes) {
+    CHECK(note.find("kept only in the pixels") == std::string::npos);
+    CHECK(note.find("indents") == std::string::npos);
+  }
+  REQUIRE(after.spec.contains("runs"));
+  const Json &r = after.spec["runs"][0];
+  CHECK(r["caps"] == "all");
+  CHECK(r["position"] == "sub");
+  CHECK(near(r["h_scale"], 80.0));
+  CHECK(near(r["v_scale"], 125.0));
+  CHECK(near(r["kerning"], 25.0));
+  CHECK(r["ligatures"] == false);
+  CHECK(r["contextual"] == false);
+  for (const char *k : {"dligatures", "fractions", "ordinals", "swash", "titling", "stylistic", "oldstyle"}) {
+    CHECK(r[k] == true);
+  }
+  CHECK(near(after.spec["indent_left"], 3.0));
+  CHECK(near(after.spec["indent_right"], 4.0));
+  CHECK(near(after.spec["indent_first"], -5.0));
+  CHECK(near(after.spec["space_before"], 6.0));
+  CHECK(near(after.spec["space_after"], 7.0));
+  CHECK(!before.spec.contains("indent_left"));
+}

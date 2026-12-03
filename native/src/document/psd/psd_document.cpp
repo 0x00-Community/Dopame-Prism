@@ -1420,6 +1420,9 @@ struct PsdExporter {
       if (!original) {
         o.blocks.push_back(text_to_psd(*layer.text, rect, engine));
         kept.text_generated = true;
+        for (const std::string &note : text_export_notes(*layer.text)) {
+          report.degraded("type layer " + quoted(layer.name) + ": " + note);
+        }
       }
       ++type_layers;
     }

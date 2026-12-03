@@ -40,6 +40,7 @@ Json text_effective_runs(const Json &spec) {
     s.strike = o.value("strike", s.strike);
     s.upright_roman = o.value("upright_roman", s.upright_roman);
     s.tcy = o.value("tcy", s.tcy);
+    apply_character(o, s);
   };
   base.font = "\"Helvetica\"";
   apply(spec, base);
@@ -73,6 +74,17 @@ Json text_effective_runs(const Json &spec) {
     Json r = Json{{"length", item.second}};
     r.update(cur);
     out.push_back(r);
+  }
+  return out;
+}
+
+std::vector<std::string> text_export_notes(const Json &spec) {
+  std::vector<std::string> out;
+  for (const Json &r : text_effective_runs(spec)) {
+    if (r.value("kerning", Json("metrics")) == "optical") {
+      out.push_back("optical kerning saved as Metrics kerning (Photoshop's optical setting is not written)");
+      break;
+    }
   }
   return out;
 }
@@ -125,14 +137,17 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset)
     data["FauxItalic"] = r["faux_italic"].get<bool>();
     data["AutoLeading"] = auto_leading;
     data["Leading"] = leading;
-    data["HorizontalScale"] = 1.0;
-    data["VerticalScale"] = 1.0;
+    data["HorizontalScale"] = r.value("h_scale", 100.0) / 100.0;
+    data["VerticalScale"] = r.value("v_scale", 100.0) / 100.0;
     data["Tracking"] = static_cast<std::int64_t>(std::lround(r["tracking"].get<double>()));
-    data["AutoKerning"] = true;
-    data["Kerning"] = std::int64_t{0};
+    const bool manual = r.contains("kerning") && r["kerning"].is_number();
+    data["AutoKerning"] = !manual;
+    data["Kerning"] = static_cast<std::int64_t>(manual ? std::lround(r["kerning"].get<double>()) : 0);
     data["BaselineShift"] = r["baseline_shift"].get<double>();
-    data["FontCaps"] = std::int64_t{0};
-    data["FontBaseline"] = std::int64_t{0};
+    const std::string caps = r.value("caps", std::string("normal"));
+    const std::string position = r.value("position", std::string("normal"));
+    data["FontCaps"] = std::int64_t{caps == "small" ? 1 : caps == "all" ? 2 : 0};
+    data["FontBaseline"] = std::int64_t{position == "super" ? 1 : position == "sub" ? 2 : 0};
     data["Underline"] = r["underline"].get<bool>();
     data["Strikethrough"] = r["strike"].get<bool>();
     if (r.value("tcy", false)) {
@@ -140,7 +155,19 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset)
     } else if (r.value("upright_roman", false)) {
       data["BaselineDirection"] = std::int64_t{1};
     }
-    data["Ligatures"] = true;
+    data["Ligatures"] = r.value("ligatures", true);
+    data["DLigatures"] = r.value("dligatures", false);
+    if (r.contains("contextual")) {
+      data["ContextualLigatures"] = r["contextual"].get<bool>();
+    }
+    const char *const flags[][2] = {{"swash", "Swash"},         {"stylistic", "StylisticAlternates"},
+                                    {"titling", "Titling"},     {"ordinals", "Ordinals"},
+                                    {"fractions", "Fractions"}, {"oldstyle", "OldStyle"}};
+    for (const auto &f : flags) {
+      if (r.value(f[0], false)) {
+        data[f[1]] = true;
+      }
+    }
     data["FillColor"] = Descriptor{{"Type", std::int64_t{1}},
                                    {"Values", Descriptor::array({1.0, c[0].get<double>() / 255.0, c[1].get<double>() / 255.0,
                                                                 c[2].get<double>() / 255.0})}};
@@ -167,11 +194,11 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset)
     justification += 3;
   }
   Descriptor para_props = Descriptor{{"Justification", justification},
-                                     {"FirstLineIndent", 0.0},
-                                     {"StartIndent", 0.0},
-                                     {"EndIndent", 0.0},
-                                     {"SpaceBefore", 0.0},
-                                     {"SpaceAfter", 0.0},
+                                     {"FirstLineIndent", spec.value("indent_first", 0.0)},
+                                     {"StartIndent", spec.value("indent_left", 0.0)},
+                                     {"EndIndent", spec.value("indent_right", 0.0)},
+                                     {"SpaceBefore", spec.value("space_before", 0.0)},
+                                     {"SpaceAfter", spec.value("space_after", 0.0)},
                                      {"AutoHyphenate", false},
                                      {"AutoLeading", 1.2},
                                      {"LeadingType", std::int64_t{0}},
