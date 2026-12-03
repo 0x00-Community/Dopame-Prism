@@ -13,6 +13,7 @@ describe('file names', () => {
     assert.equal(stripImageExtension('shot.JPEG'), 'shot')
     assert.equal(stripImageExtension('scan.tif'), 'scan')
     assert.equal(stripImageExtension('big.psb'), 'big')
+    assert.equal(stripImageExtension('sprite.TGA'), 'sprite')
     assert.equal(stripImageExtension('notes.txt'), 'notes.txt')
     assert.equal(stripImageExtension('png'), 'png')
   })

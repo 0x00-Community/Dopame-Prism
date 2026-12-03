@@ -221,7 +221,7 @@ flowchart LR
 | `operators/geometry/` | `editor_ops` | 变换、旋转、图像大小、液化、透视变形、接缝裁剪、对齐 | `align`、`liquify`、`perspective_warp`、`resize`、`rotate`、`seam_carve`、`transform` |
 | `operators/style/` | `editor_ops` | 图层样式效果与增量重算、填充图层、形状、智能对象 | `effects`、`effects_internal`、`effects_update`、`fill_layer`、`layer_style`、`shape`、`smart_object` |
 | `operators/kernels/` | `editor_ops` | 多处算子共用的核：方框模糊、距离变换、Otsu、重采样、缩略图、哈希 | `box_blur`、`edt`、`hash`、`otsu`、`resample`、`thumbnail` |
-| `assets/codecs/` | `editor_io` | PNG、JPEG、GIF、TIFF、BMP 等编解码，PackBits 与分段 zlib | `codec_internal`、`compression`、`compression_internal`、`gif_codec`、`gif_write`、`image_codec`、`png_codec`、`raster_formats`、`tiff_codec`、`tiff_read`、`zlib_stream` |
+| `assets/codecs/` | `editor_io` | PNG、JPEG、GIF、TIFF、BMP 等编解码，PackBits 与分段 zlib | `codec_internal`、`compression`、`compression_internal`、`gif_codec`、`gif_write`、`image_codec`、`png_codec`、`raster_formats`、`tga_codec`、`tiff_codec`、`tiff_read`、`zlib_stream` |
 | `assets/psd/` | `editor_io` | PSD 与 PSB 的字节层：读、写、描述符 | `psd_codec`、`psd_descriptor`、`psd_descriptor_internal`、`psd_internal`、`psd_read`、`psd_write` |
 | `assets/store/` | `editor_io` | 资产库与 journal 文件 | `asset_store`、`journal` |
 | `text/` | `editor_text` | 字体来源、排版、换行、栅格化 | `font_source`、`layout`、`line_break`、`line_break_internal`、`raster`、`text_disabled`、`text_internal`、`text_layout`、`text_spec` |
@@ -2465,6 +2465,18 @@ PSD 没有专门存视觉字偶距的键可以确认，所以导出时写 `AutoK
 
 **没做**：逐段落的段落设置；跨 run 的字偶距；`ß` 等一对多的大写；Photoshop 的“罗马式悬挂标点”、避头尾与连字符设置；视觉字偶距只是近似，没有与 Photoshop 的结果逐对比较。Photoshop 的行为里有几处没有核对：数值字偶距加在字符之后（Photoshop 设在两个字符之间，这里按前一个字符存）、段前间距不加在第一段前、`FontCaps` 1 / 2 与 `FontBaseline` 1 / 2 的对应（按 ag-psd 与脚本接口的枚举）、Photoshop 加字距时是否也断开连字、`frac` 与 `ordn` 对整个 run 生效（Seravek 这类不带上下文规则的字体会把 `1st` 的 `1` 变成分子）。
 
+### 6.95 平面文件格式：Targa（`tga_codec.cpp`，里程碑 427）
+
+这一节记录 Photoshop 能打开和存储、但 PNG / JPEG / GIF / TIFF / BMP 之外的平面格式。它们都放在 `assets/codecs/` 里，每种格式一个文件，只处理字节，不认识文档：解码器把像素按行交给 `RowSink`（与 PNG、TIFF 相同的接口），编码器从 `BandSource` 按条带取合成图、经 `ByteSink` 流式写进 `OutputAsset`，所以导出不需要整张编码后的副本。
+
+**Targa 读取。** Targa 文件没有魔数，`sniff_image` 在所有有魔数的格式都不匹配之后才试它，并且只认合法的 18 字节文件头：图像类型 1、2、3、9、10、11（色板、真彩、灰度及其 RLE），色板类型 0 或 1，交错位（描述字节的第 6、7 位）为 0，宽高非零，色板项 15 / 16 / 24 / 32 位，像素深度与类型相符，像素数据从文件里开始。真彩支持 15、16、24、32 位，灰度支持 8 位和 8 位加 8 位 alpha，色板图像支持 8 位和 16 位索引（越界的索引读成不透明黑）。RLE 包按整张图连续解码，所以跨扫描线的旧式包也能读。原点由描述字节的第 4、5 位决定（右到左、上到下），四种组合都转成上到下、左到右。
+
+**Targa 的 alpha。** 只有描述字节的 alpha 位数大于 0 时才用 alpha：32 位用第 4 字节，16 位用最高位，16 位灰度用第 2 字节。文件末尾有 TGA 2.0 页脚和 495 字节的扩展区时再看其中的 attributes type：0、1、2 表示 alpha 通道里不是透明度，忽略；3 是普通 alpha；4 是预乘 alpha，读时除回去（`round(c · 255 / a)`）。一张标明有 alpha、但 alpha 全为 0 的图按不透明打开，因为这种文件几乎总是写入程序没填 alpha，而不是整张图透明。
+
+**Targa 写入。** `encode_tga` 按 Photoshop 的“Targa 选项”写 16、24 或 32 位真彩（`document.export` 的 `tga_bits`）、可选 RLE（`rle`），原点在左下角（Photoshop 也这样写），末尾带 TGA 2.0 页脚。24 位把合成图压在白色上（与 BMP、JPEG 相同）；32 位写不预乘的 RGBA，alpha 位数 8；16 位写 A1R5G5B5，颜色 `round(c · 31 / 255)`，alpha ≥ 128 时置位，alpha 位数 1。灰度文档（含位图文档）写 8 位灰度（类型 3 或 11），像素是压白后的 `(30R + 59G + 11B) / 100`，与 Photoshop 灰度 Targa 一样没有 alpha。RLE 包不跨扫描线（TGA 2.0 的要求），两个以上相同像素用重复包。打开灰度 Targa 得到灰度文档（`image_mode` 返回 `Gray`）。16 位文档写成 8 位、索引文档写成 RGB，这两条进导出报告的 `degraded`。
+
+**核对。** `tools/format-check.py <editor-worker> tga` 用 Pillow 做独立的编码器和解码器：Pillow 写的 RGB、RGBA、L、LA、P（RLE）以及左上原点的文件，Worker 打开后与 Pillow 自己解码的结果逐像素相同（RGB 只比 alpha 大于 0 的像素）；Worker 写的 16 / 24 / 32 位、RLE 与否的文件，Pillow 解码后与 Worker 的合成相同（24 位与压白后的合成比；16 位差 1，Pillow 把 5 位扩展成 8 位时不用位复制）。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -3211,7 +3223,7 @@ Apple clang 不带 libFuzzer 运行时（`-fsanitize=fuzzer` 链接时找不到 
 |---|---|---|
 | `psd` | `read_psd(…, Buffers)`、`psd_icc` | 头、色彩模式数据、图像资源、图层与蒙版、PackBits / raw 通道、合成图、Alpha 通道 |
 | `psd-import` | `read_psd(…, Streamed)` + `fetch`，`psd_composite_rows`、`psd_alpha_bytes`、`psd_mask_bytes`，`import_psd`（16 位时 `complete_low_planes`） | M369 / M374 的流式路径；`TySh` / EngineData 文字、`lfx2` 样式、调整与填充图层、`SoLd` / `PlLd` / `lnk2` 智能对象（含嵌套 PSD）、`artb` 画板、矢量蒙版 |
-| `image` | `sniff_image`、`embedded_icc`、`embedded_xmp`、`image_orientation`、`oriented_dimensions`、`estimate_image`、`decode_image`（含 16 位低字节输出） | 流式 PNG、JPEG（stb）、EXIF、GIF、BMP、TIFF |
+| `image` | `sniff_image`、`embedded_icc`、`embedded_xmp`、`image_orientation`、`oriented_dimensions`、`estimate_image`、`decode_image`（含 16 位低字节输出） | 流式 PNG、JPEG（stb）、EXIF、GIF、BMP、TIFF、Targa（§6.95） |
 | `image-stb` | `decode_image_stb` | stb_image 回退路径 |
 | `png` | `decode_png` | 整张 PNG 解码 |
 | `tiff` | `decode_tiff`、`tiff_icc`、`tiff_orientation`、`tiff_xmp` | 自己的 TIFF 读取 |
@@ -3234,7 +3246,7 @@ tools/fuzz.sh minimize psd <crash>                    # 写 <crash>.min
 tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 ```
 
-种子：psd-tools 语料与 `native/tests/fixtures` 里 ≤ 256 KB 的 PSD / PSB（263 个）；`write_psd` 生成的 8 / 16 位、RGB / 灰度、带组、蒙版和 Alpha 通道的小文件；从语料原始字节里切出的版本化描述符（3092 段）、EngineData（39）、`lnk*` 块（7）；编码器产出的 PNG（8 / 16 位、带 iCCP / XMP）、JPEG（带 ICC / XMP、EXIF 方向 3 和 6）、TIFF（带 ICC / XMP）、BMP、GIF；macOS 系统目录里 < 48 KB 的 PNG / JPEG / GIF / BMP / TIFF 与 ICC 描述文件；`record_session` 录的 6 个日志。
+种子：psd-tools 语料与 `native/tests/fixtures` 里 ≤ 256 KB 的 PSD / PSB（263 个）；`write_psd` 生成的 8 / 16 位、RGB / 灰度、带组、蒙版和 Alpha 通道的小文件；从语料原始字节里切出的版本化描述符（3092 段）、EngineData（39）、`lnk*` 块（7）；编码器产出的 PNG（8 / 16 位、带 iCCP / XMP）、JPEG（带 ICC / XMP、EXIF 方向 3 和 6）、TIFF（带 ICC / XMP）、BMP、GIF、Targa（32 位 RLE、24 位、16 位 RLE、8 位灰度 RLE）；macOS 系统目录里 < 48 KB 的 PNG / JPEG / GIF / BMP / TIFF 与 ICC 描述文件；`record_session` 录的 6 个日志。
 
 ### 12.4 发现、忽略表与回归
 
@@ -3340,6 +3352,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/assets/codecs/image_codec.hpp`、`src/assets/codecs/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测、解码前的内存估算 `estimate_image` / `tile_grid_bytes`（§6.70）；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
 | `src/assets/psd/psd_descriptor_internal.hpp`、`psd_descriptor.cpp` | io | PSD 描述符：`Descriptor`（`nlohmann::ordered_json`）的读写与取值函数，只给 `assets/psd/` 与 `document/psd/`（§6.91） |
 | `include/editor/assets/psd/psd_codec.hpp`、`src/assets/psd/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版、alpha 通道由 `psd_mask_bytes` / `psd_alpha_bytes` 在导入时逐个解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
+| `include/editor/assets/codecs/tga_codec.hpp`、`src/assets/codecs/tga_codec.cpp` | io | Targa 读写（§6.95）：文件头校验兼嗅探、RLE、四种原点、色板、alpha 位数与扩展区、16 / 24 / 32 位与灰度写入 |
 | `src/assets/codecs/compression.cpp`、`compression_internal.hpp` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/store/asset_store.hpp`、`src/assets/store/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/assets/store/journal.hpp`、`src/assets/store/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |

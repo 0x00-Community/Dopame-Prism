@@ -1,4 +1,5 @@
 #include "editor/assets/codecs/image_codec.hpp"
+#include "editor/assets/codecs/tga_codec.hpp"
 #include "editor/assets/codecs/tiff_codec.hpp"
 
 #include "editor/base/endian.hpp"
@@ -417,7 +418,19 @@ ImageFormat sniff_image(const std::uint8_t *data, std::size_t size) {
                     (data[0] == 'M' && data[1] == 'M' && data[2] == 0 && data[3] == 42))) {
     return ImageFormat::Tiff;
   }
+  int w = 0;
+  int h = 0;
+  if (tga_dimensions(data, size, w, h)) {
+    return ImageFormat::Tga;
+  }
   return ImageFormat::Unknown;
+}
+
+ImageMode image_mode(const std::uint8_t *data, std::size_t size) {
+  if (sniff_image(data, size) == ImageFormat::Tga && tga_grayscale(data, size)) {
+    return ImageMode::Gray;
+  }
+  return ImageMode::Rgb;
 }
 
 const char *image_format_name(ImageFormat format) {
@@ -432,6 +445,8 @@ const char *image_format_name(ImageFormat format) {
     return "bmp";
   case ImageFormat::Tiff:
     return "tiff";
+  case ImageFormat::Tga:
+    return "tga";
   default:
     return "unknown";
   }
@@ -441,6 +456,9 @@ bool image_dimensions(const std::uint8_t *data, std::size_t size, int &width, in
   ImageFormat format = sniff_image(data, size);
   if (format == ImageFormat::Tiff) {
     return tiff_dimensions(data, size, width, height);
+  }
+  if (format == ImageFormat::Tga) {
+    return tga_dimensions(data, size, width, height);
   }
   if (format == ImageFormat::Png) {
     PngInfo info;
@@ -654,7 +672,7 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
                   DecodeStats *stats, const RowSink *low) {
   ImageFormat format = sniff_image(data, size);
   if (format == ImageFormat::Unknown) {
-    error = "file is not a PNG, JPEG, GIF, BMP or TIFF";
+    error = "file is not a PNG, JPEG, GIF, BMP, TIFF or Targa image";
     return false;
   }
   int width = 0;
@@ -665,6 +683,9 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
   }
   if (format == ImageFormat::Tiff) {
     return decode_tiff(data, size, sink, error);
+  }
+  if (format == ImageFormat::Tga) {
+    return decode_tga(data, size, sink, error);
   }
 #if defined(EDITOR_HAVE_ZLIB)
   if (format == ImageFormat::Png) {

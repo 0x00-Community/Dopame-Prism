@@ -8,6 +8,7 @@ export const EXTENSION: Readonly<Record<ExportFormat | 'svg' | 'pdf', string>> =
   bmp: 'bmp',
   psd: 'psd',
   psb: 'psb',
+  tga: 'tga',
   svg: 'svg',
   pdf: 'pdf',
 }
@@ -20,7 +21,7 @@ export function stem(name: string): string {
 }
 
 export function stripImageExtension(name: string): string {
-  return name.replace(/\.(png|jpe?g|gif|bmp|tiff?|psd|psb)$/i, '')
+  return name.replace(/\.(png|jpe?g|gif|bmp|tiff?|psd|psb|tga)$/i, '')
 }
 
 export function fileSafe(name: string, fallback: string): string {

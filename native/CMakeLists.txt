@@ -164,6 +164,7 @@ add_library(editor_io STATIC
   src/assets/codecs/gif_write.cpp
   src/assets/codecs/raster_formats.cpp
   src/assets/codecs/tiff_read.cpp
+  src/assets/codecs/tga_codec.cpp
   src/assets/codecs/image_codec.cpp
   src/assets/store/journal.cpp
   src/assets/codecs/png_codec.cpp
@@ -414,6 +415,7 @@ add_executable(editor_tests
   tests/text/test_text_features.cpp
   tests/text/test_text_layout.cpp
   tests/assets/codecs/test_png.cpp
+  tests/assets/codecs/test_tga.cpp
   tests/assets/store/test_assets.cpp
   tests/assets/codecs/test_orientation.cpp
   tests/operators/filter/test_filter.cpp

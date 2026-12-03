@@ -3,6 +3,7 @@
 #include "editor/assets/codecs/gif_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/codecs/raster_formats.hpp"
+#include "editor/assets/codecs/tga_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/color/color_profile.hpp"
@@ -624,6 +625,15 @@ int seeds(const fs::path &out, int argc, char **argv, int from) {
     indices[k] = static_cast<std::uint8_t>(k % 4);
   }
   images.push_back(editor::encode_gif(17, 11, palette, indices.data(), 2));
+  const editor::BandSource pattern_rows = [&px](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+    std::memcpy(dst, px.data() + static_cast<std::size_t>(y) * stride, static_cast<std::size_t>(rows) * stride);
+  };
+  for (const editor::TgaOptions &o : {editor::TgaOptions{32, true, false}, editor::TgaOptions{24, false, false},
+                                      editor::TgaOptions{16, true, false}, editor::TgaOptions{24, true, true}}) {
+    Bytes tga;
+    editor::encode_tga(17, 11, o, pattern_rows, [&tga](const std::uint8_t *d, std::size_t n) { tga.insert(tga.end(), d, d + n); });
+    images.push_back(std::move(tga));
+  }
   for (const Bytes &img : images) {
     write_file(out / "image" / name_of(img), img);
     write_file(out / "image-stb" / name_of(img), img);

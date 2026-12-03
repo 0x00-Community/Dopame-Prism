@@ -388,7 +388,7 @@ Side-effecting methods (`document.create`, `document.duplicate`, `document.open_
 | `document.recover` | `{journal_id}` | snapshot (new `document_id`) plus `recovery: {journal_id, restored_revision, records, discarded_bytes, tiles, history: "not restored"}` | — (§7) |
 | `journal.discard` | `{journal_id}` | `{}` | — |
 | `document.export_png` | `{document_id}` | `{width, height, bytes}` | out: PNG of the composite (≤ `max_bin`) |
-| `document.export` | `{document_id, format: "png" \| "jpeg" \| "psd" \| "psb", quality?: 1..100 (default 90), name?}` (`layer: id` exports that layer alone; when it is an artboard and `trim` is not set, the file is cropped to the artboard's rectangle ∩ canvas, with `x`, `y` in the reply) | AssetRef plus `{width, height, format}`, plus `export_report` for PSD (§3.2) | — (read the bytes with `asset.read`, §3.1) |
+| `document.export` | `{document_id, format: "png" \| "jpeg" \| "gif" \| "tiff" \| "bmp" \| "psd" \| "psb" \| "tga", quality?: 1..100 (default 90), name?}` (format options in §3.1.1) (`layer: id` exports that layer alone; when it is an artboard and `trim` is not set, the file is cropped to the artboard's rectangle ∩ canvas, with `x`, `y` in the reply) | AssetRef plus `{width, height, format}`, plus `export_report` for PSD (§3.2) | — (read the bytes with `asset.read`, §3.1) |
 | `asset.begin` | `{name?, mime?, size, chunk_bytes?}` | `{asset_id, chunk_bytes, chunks, lease_ms}` | — |
 | `asset.chunk` | `{asset_id, offset, sha256?}` | `{asset_id, received, size}` | in: the chunk's bytes |
 | `asset.commit` | `{asset_id, chunks_sha256?, sha256?}` | AssetRef | — |
@@ -489,6 +489,10 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 ```
 
 `structure: true` when layer order, names, visibility, opacity, blend mode or the layer set changed. `selection: true` when the document selection changed (the page then re-reads it with `selection.read`). `channels: true` when the alpha-channel list, a channel name or channel values changed; `channel_rects` lists `{channel_id, x, y, w, h}` per changed channel (§5.15). `rects` lists, per layer, the bounding rect of pixels that may have changed (so the page re-reads only those). `snapshot` is always included (it is small).
+
+### 3.1.1 Targa (M427)
+
+**Targa.** `document.open` and `image.place` read Targa files after every format with a signature has failed to match: a valid 18-byte header (image type 1, 2, 3, 9, 10 or 11, no interleaving, a colour map when the type needs one) is the sniff. True colour at 15, 16, 24 and 32 bits, grayscale at 8 bits and 8 + 8 bits with alpha, colour-mapped at 8 and 16 bits, RLE, every origin. Alpha is used only when the descriptor gives alpha bits, and is ignored when the TGA 2.0 extension area says the alpha holds no transparency (attributes type 0–2); type 4 (premultiplied) is divided back; an alpha channel that is 0 everywhere opens opaque. A grayscale Targa opens as a Grayscale document. `document.export {format: "tga", tga_bits?: 16 | 24 | 32 (default 24), rle?: bool (default false)}` writes a bottom-left Targa with a TGA 2.0 footer: 32 bits = straight RGBA, 24 bits = flattened over white, 16 bits = A1R5G5B5 with alpha ≥ 128 as the attribute bit; a Grayscale or Bitmap document writes 8-bit grayscale flattened over white whatever `tga_bits` says. `tga_bits` outside 16 / 24 / 32 → `INVALID_ARGUMENT`; sides above 65,535 → `INVALID_ARGUMENT`. The `export_report` preserves the pixel format and lists `degraded` "16 bits per channel saved as 8" and "Indexed Color saved as RGB" when they apply.
 
 ### 3.2 PSD / PSB
 

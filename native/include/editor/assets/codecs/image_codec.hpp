@@ -8,7 +8,9 @@
 
 namespace editor {
 
-enum class ImageFormat { Unknown, Png, Jpeg, Gif, Bmp, Tiff };
+enum class ImageFormat { Unknown, Png, Jpeg, Gif, Bmp, Tiff, Tga };
+
+enum class ImageMode { Rgb, Gray, Bitmap };
 
 constexpr std::uint64_t kMaxImagePixels = std::uint64_t{1} << 28;
 
@@ -38,6 +40,7 @@ struct DecodeStats {
 
 ImageFormat sniff_image(const std::uint8_t *data, std::size_t size);
 const char *image_format_name(ImageFormat format);
+ImageMode image_mode(const std::uint8_t *data, std::size_t size);
 bool image_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height);
 bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error,
                   DecodeStats *stats = nullptr, const RowSink *low = nullptr);

@@ -17,7 +17,19 @@ import { notify } from '../../state/notify.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
 
 const IMAGE_TYPES = [
-  { description: 'Images (PSD, PNG, JPEG, GIF, BMP, TIFF, SVG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/tiff': ['.tif', '.tiff'], 'image/svg+xml': ['.svg'] } },
+  {
+    description: 'Images (PSD, PSB, PNG, JPEG, GIF, BMP, TIFF, Targa, SVG)',
+    accept: {
+      'image/vnd.adobe.photoshop': ['.psd', '.psb'],
+      'image/png': ['.png'],
+      'image/jpeg': ['.jpg', '.jpeg'],
+      'image/gif': ['.gif'],
+      'image/bmp': ['.bmp'],
+      'image/tiff': ['.tif', '.tiff'],
+      'image/x-tga': ['.tga', '.vda', '.icb', '.vst'],
+      'image/svg+xml': ['.svg'],
+    },
+  },
 ]
 const EXPORT_TYPES = {
   png: { description: 'PNG image', accept: { 'image/png': ['.png'] } },
@@ -27,6 +39,7 @@ const EXPORT_TYPES = {
   bmp: { description: 'BMP image', accept: { 'image/bmp': ['.bmp'] } },
   psd: { description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } },
   psb: { description: 'Large Document Format', accept: { 'image/vnd.adobe.photoshop': ['.psb'] } },
+  tga: { description: 'Targa', accept: { 'image/x-tga': ['.tga'] } },
 }
 function fileBase(doc: DocumentSession): string {
   return doc.source ? stem(doc.source.name) : doc.snapshot.name
@@ -244,7 +257,9 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
   }) as Promise<void>
 }
 
-export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedProfile: boolean): Promise<void> {
+type CopyOptions = Parameters<DocumentSession['exportAsset']>[2]
+
+export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedProfile: boolean, extra: CopyOptions = {}): Promise<void> {
   if (format === 'pdf') return savePdfCopy(quality)
   return guarded(async () => {
     const doc = store.doc
@@ -252,7 +267,7 @@ export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedPro
     const handle = await pickSaveHandle(`${fileBase(doc)} copy.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
     if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
-    const asset = await doc.exportAsset(format, quality, format === 'psd' || format === 'psb' ? {} : { convert_srgb: false, embed_profile: embedProfile })
+    const asset = await doc.exportAsset(format, quality, format === 'psd' || format === 'psb' ? {} : { convert_srgb: false, embed_profile: embedProfile, ...extra })
     try {
       await saveAsset(handle, asset, progress('Writing', handle.name))
       notify('info', `Saved a copy as ${handle.name} (${mib(asset.size)})`)

@@ -204,6 +204,9 @@ StagedOpen Kernel::open_flat(const OpenOptions &options, const std::uint8_t *dat
     }
   }
   doc->state.layers.push_back(std::move(layer));
+  const ImageMode mode = image_mode(data, size);
+  doc->state.gray = mode != ImageMode::Rgb;
+  doc->state.bitmap = mode == ImageMode::Bitmap;
   Json report = adopt_profile(doc->state, embedded_icc(data, size), options.policy.get(), pool_);
   import_xmp(doc->state, embedded_xmp(data, size));
   return StagedOpen{std::move(doc), std::nullopt, std::move(report), kind};
@@ -258,7 +261,7 @@ StagedOpen Kernel::stage_open_asset(const std::string &asset_id, const OpenOptio
   int w = 0;
   int h = 0;
   if (!image_dimensions(file.data(), file.size(), w, h)) {
-    fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PNG, JPEG, GIF, BMP or TIFF");
+    fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PNG, JPEG, GIF, BMP, TIFF or Targa image");
   }
   return open_flat(options, file.data(), file.size(), w, h, "open_asset");
 }

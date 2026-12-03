@@ -6,6 +6,7 @@ import { DialogFrame, close } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 
 type CopyFormat = ExportFormat | 'pdf'
+type TgaBits = '16' | '24' | '32'
 
 const FORMATS: readonly { id: CopyFormat; label: string; note: string }[] = [
   { id: 'psd', label: 'Photoshop (*.PSD)', note: 'Layers, masks, styles, channels and paths are kept.' },
@@ -15,8 +16,17 @@ const FORMATS: readonly { id: CopyFormat; label: string; note: string }[] = [
   { id: 'jpeg', label: 'JPEG (*.JPG)', note: 'Flattened over white; no transparency.' },
   { id: 'pdf', label: 'Photoshop PDF (*.PDF)', note: 'One page at the document size (72 ppi = 1 pt per pixel), the flattened image embedded as JPEG.' },
   { id: 'png', label: 'PNG (*.PNG)', note: 'Flattened with transparency.' },
+  { id: 'tga', label: 'Targa (*.TGA)', note: 'Flattened, 8 bits per channel. 32 bits/pixel keeps transparency; 16 and 24 flatten it over white (16 keeps it as one bit). Grayscale documents are saved as 8-bit grayscale.' },
   { id: 'tiff', label: 'TIFF (*.TIF)', note: 'Flattened RGBA, uncompressed, with the colour profile.' },
 ]
+
+const TGA_BITS: readonly { id: TgaBits; label: string }[] = [
+  { id: '16', label: '16 bits/pixel' },
+  { id: '24', label: '24 bits/pixel' },
+  { id: '32', label: '32 bits/pixel' },
+]
+
+const PROFILE_FORMATS: readonly CopyFormat[] = ['png', 'jpeg', 'tiff']
 
 export function SaveCopyDialog() {
   const doc = useDoc()
@@ -24,10 +34,13 @@ export function SaveCopyDialog() {
   const [format, setFormat] = keep<CopyFormat>('psd')
   const [quality, setQuality] = keep(90)
   const [embed, setEmbed] = keep(true)
+  const [tgaBits, setTgaBits] = keep<TgaBits>('24')
+  const [rle, setRle] = keep(false)
   const info = FORMATS.find((f) => f.id === format)!
+  const gray = doc?.snapshot.color_mode === 'gray' || doc?.snapshot.color_mode === 'bitmap'
   const ok = () => {
     close()
-    void actions.saveCopy(format, quality, embed)
+    void actions.saveCopy(format, quality, embed, format === 'tga' ? { tga_bits: Number(tgaBits) as 16 | 24 | 32, rle } : {})
   }
   return (
     <DialogFrame title="Save a Copy" body="dialog-body column adjust" buttons={{ ok: { label: 'Save', run: ok } }}>
@@ -39,7 +52,17 @@ export function SaveCopyDialog() {
           <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={150} />
         </Field>
       ) : null}
-      {format !== 'psd' && format !== 'psb' && format !== 'gif' && format !== 'bmp' && format !== 'pdf' ? <Check label="Embed Color Profile" checked={embed} onChange={setEmbed} /> : null}
+      {format === 'tga' ? (
+        <>
+          {gray ? null : (
+            <Field label="Resolution:">
+              <Dropdown<TgaBits> value={tgaBits} options={TGA_BITS} width={150} onChange={setTgaBits} />
+            </Field>
+          )}
+          <Check label="Compress (RLE)" checked={rle} onChange={setRle} />
+        </>
+      ) : null}
+      {PROFILE_FORMATS.includes(format) ? <Check label="Embed Color Profile" checked={embed} onChange={setEmbed} /> : null}
       <span className="muted">
         {info.note} The open document ({doc?.snapshot.name ?? 'Untitled'}) stays as it is.
       </span>

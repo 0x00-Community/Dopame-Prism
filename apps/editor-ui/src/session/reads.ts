@@ -21,6 +21,8 @@ export interface ExportOptions {
   readonly colors?: number
   readonly dither?: boolean
   readonly scale?: number
+  readonly tga_bits?: 16 | 24 | 32
+  readonly rle?: boolean
 }
 
 export type ExportResult = AssetRef & { export_report?: CompatReport; empty?: boolean; x?: number; y?: number; width?: number; height?: number }

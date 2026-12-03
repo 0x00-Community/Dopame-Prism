@@ -16,12 +16,12 @@ namespace {
 constexpr NameEntry<ExportFormat> kExportFormats[] = {
     {"png", ExportFormat::Png}, {"jpeg", ExportFormat::Jpeg}, {"gif", ExportFormat::Gif},
     {"tiff", ExportFormat::Tiff}, {"bmp", ExportFormat::Bmp}, {"psd", ExportFormat::Psd},
-    {"psb", ExportFormat::Psb}};
+    {"psb", ExportFormat::Psb}, {"tga", ExportFormat::Tga}};
 
 constexpr NameEntry<ExportFormat> kExportExtensions[] = {
     {".png", ExportFormat::Png}, {".jpg", ExportFormat::Jpeg}, {".gif", ExportFormat::Gif},
     {".tif", ExportFormat::Tiff}, {".bmp", ExportFormat::Bmp}, {".psd", ExportFormat::Psd},
-    {".psb", ExportFormat::Psb}};
+    {".psb", ExportFormat::Psb}, {".tga", ExportFormat::Tga}};
 
 Reply export_asset(Kernel &k, const Json &payload) {
   Document &doc = k.documents().find(get_string(payload, "document_id"));
@@ -70,6 +70,11 @@ Reply export_asset(Kernel &k, const Json &payload) {
   options.embed_profile = get_bool_or(payload, "embed_profile", true);
   options.dither = Parsed<bool>::from([&] { return get_bool_or(payload, "dither", true); });
   options.colors = Parsed<std::int64_t>::from([&] { return get_int_or(payload, "colors", 256); });
+  options.tga_bits = static_cast<int>(get_int_or(payload, "tga_bits", 24));
+  if (options.tga_bits != 16 && options.tga_bits != 24 && options.tga_bits != 32) {
+    fail(StatusCode::InvalidArgument, "tga_bits must be 16, 24 or 32");
+  }
+  options.rle = get_bool_or(payload, "rle", false);
   ExportResult exported = k.exporters().export_asset(doc, plan, options);
   Json result = asset_json(exported.info);
   result["width"] = w;

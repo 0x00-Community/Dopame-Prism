@@ -4,6 +4,7 @@
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/codecs/raster_formats.hpp"
+#include "editor/assets/codecs/tga_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/limits.hpp"
 #include "editor/base/sha256.hpp"
@@ -226,6 +227,23 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     const std::vector<std::uint8_t> encoded = format == ExportFormat::Tiff ? encode_tiff_rgba(w, h, rgba.data(), icc, xmp)
                                                                            : encode_bmp_rgb(w, h, rgba.data());
     info = assets_.put(name, format == ExportFormat::Tiff ? "image/tiff" : "image/bmp", encoded.data(), encoded.size());
+  } else if (format == ExportFormat::Tga) {
+    OutputAsset out(assets_, name, "image/x-tga");
+    TgaOptions tga;
+    tga.bits = options.tga_bits;
+    tga.rle = options.rle;
+    tga.gray = doc.state.gray;
+    encode_tga(w, h, tga, composite_rows, [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); });
+    info = out.close();
+    Json preserved = Json::array({tga.gray ? std::string("8-bit Grayscale") : std::to_string(tga.bits) + " bits per pixel"});
+    Json degraded = Json::array();
+    if (doc.state.depth == 16) {
+      degraded.push_back("16 bits per channel saved as 8");
+    }
+    if (!doc.state.palette.empty()) {
+      degraded.push_back("Indexed Color saved as RGB");
+    }
+    report = Json{{"preserved", preserved}, {"degraded", degraded}, {"lost", Json::array()}};
   } else if (format == ExportFormat::Gif) {
     const std::size_t stride = static_cast<std::size_t>(w) * 4;
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));
