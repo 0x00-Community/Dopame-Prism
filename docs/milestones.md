@@ -6,6 +6,31 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 417：协议正文与代码对齐（P1）**（2026-12-03；[protocol.md](protocol.md) §0.1、§1、§2 和 §3.1 的事务一段；[native.md](native.md) §5 的错误码一行）。D8 给 protocol.md 加 §0 时，在 §0 以下的正文里找到六处与代码不符的地方，这一批把它们逐一处理。两处改代码，四处只改文字，文字改动写的都是代码已有的行为，协议本身不变。每个提交前 `bun run check` 11 步通过。
+
+| 不符之处 | 代码的实际行为 | 处理 |
+|---|---|---|
+| §2 的幂等方法表 | `service.cpp` 里带 `kSideEffecting` 的方法有 16 个 | §2 的表补上 `document.duplicate`、`journal.discard`、`document.recover`、`history.configure` 和 `history.purge` |
+| 回复里的 `request_id` | Backend 把页面的 `p<n>` 换成 `b<n>`，原样转回 worker 的回复，页面拿到的是 `b<n>` | Backend 转发前把页面的 `request_id` 放回去（`relay.ts`），§0.1、§1 和 §2 照此描述 |
+| Backend 自己回的错误帧 | 400、413 和 503 三种，只有 503 可重试，页面靠 503 文字里的 `worker exited` 恢复文档 | §2 加一张表，并写明 `worker exited` 的含义 |
+| contracts 的 `StatusCode` | `EditorKernelContracts.hpp` 只有 8 个码，`status.hpp` 有 10 个 | contracts 补上 `NotFound`、`DeadlineExceeded` 和 `Cancelled`，顺序与 `status.hpp` 相同，所以数值也相同 |
+| `session_id` | Backend 写入 `s<pid>-<时间>`，worker 不读 | §2 写明 worker 忽略它，字段只作说明，例子里保留 |
+| 事务的 `origin` | `parse_transaction` 还接受 `automation` 和 `plugin` | §3.1 写明四种来源，只有 `agent` 需要批准 |
+
+`request_id` 的改动是行为改动，单独一个 `fix(backend)` 提交。Backend 仍用 `b<n>` 和 worker 配对回复，只在把回复交给页面之前换回页面的 id，worker 因解析失败回 `null` 的帧也一样换回。页面本来不读这个字段，所以页面的行为不变。contracts 头文件没有任何构建步骤编译它，补码前后都只是设计草案，这次用一个临时的 C++17 文件同时引入两个头文件，逐个 `static_assert` 11 个值相等，确认数值一致。`SPEC/kernel-contract/` 里的另一份副本没有改。
+
+| 核对 | 方法 | 结果 |
+|---|---|---|
+| 门禁 | 每个提交前 `bun run check` | 每次都是 11 步通过 |
+| 单元测试 | `apps/editor-backend/relay.test.ts` 的三种情况：换回页面的 id、换掉 `null`、页面没给 id | 3 项通过 |
+| `e2e/runtime-smoke.ts` | 新开会话，事后清空应用数据和存储 | 10 步通过 |
+| 页面直接发请求 | 页面里用 `request_id: "p-check-42"` 调 `capabilities.list` | 回复的 `request_id` 是 `p-check-42`，`trace_id` 也相同 |
+| contracts 数值 | 临时文件 `static_assert`，`-Wall -Wextra -Werror` | 11 个值都相等 |
+
+核对在 `acdev-o22`（Bun 1.4.5，Apple M4 16 GB，worker 0.1.0，这一批分支上构建）上做，应用 id 是 `dopame-prism-p1` 的 rsync 副本，机器负载 4 到 8。
+
+- **没做**：Backend 自己回的三种错误帧仍然不带 `request_id`，§2 照实写了。contracts 的 JSON schema 仍是早期版本，没有和 protocol.md 对齐。
+
 **里程碑 415：最后九个长文件降到 600 行以内（R13）**（2026-12-03；[page.md](page.md) §24 的新文件表、资源表里 CPU 显示一行、§8 里 CPU 显示部件的名字；[gpu.md](gpu.md) §1.3 的文件表与程序表、§2 开头的常量；[commands.md](commands.md) 两处源码位置；[architecture.md](architecture.md) §2.4 的图与 CPU 显示一段、§7 的长文件段）。M414 之后 `tools/check-rules.ts` 的 `LONG_FILES` 还有九个文件，这一批把它们全部拆到 600 行以内，表变成空表。每个文件一个提交，都只搬移代码，不改行为，每个提交前 `bun run check` 11 步通过。
 
 拆法沿用 R5 和 R12：按职责把代码搬进同目录的新模块，私有状态跟着用它的方法一起走，原文件的导出不变。被很多文件引用的两个文件改为转出搬走的名字：`ui/widgets/widgets.tsx` 有 124 个引用方，转出 `Icon`、`IconName`、`Dropdown`、`Panel` 和 `Section`；`model/ops.ts` 转出参数类型，`tools/check-ops.ts` 读的 op 表仍在它里面。`render/gpu/` 里只用到瓦片几何的七个模块改为直接从 `atlasGeometry.ts` 引入，`atlas.ts` 不转出。
