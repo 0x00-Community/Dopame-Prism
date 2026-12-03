@@ -50,10 +50,6 @@ function option(args: string[], name: string): string | null {
 
 const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex').slice(0, 16)
 
-function tuple(values: readonly number[]): [number, number, number] {
-  return [values[0] ?? 0, values[1] ?? 0, values[2] ?? 0]
-}
-
 function cases(): Case[] {
   const out: Case[] = []
   for (const e of EFFECTS) {
@@ -61,12 +57,13 @@ function cases(): Case[] {
     const max = e.rows.map((r) => r.max)
     const mid = e.rows.map((r) => Math.round((r.min + r.max) / 2))
     const mixed = e.rows.map((r, i) => (i === 0 ? r.max : i === 1 ? r.min : Math.round((r.min + r.max) / 2)))
+    const keyed = (values: readonly number[]): Record<string, number> => Object.fromEntries(e.rows.map((r, i) => [r.key, values[i]!]))
     const base = { kind: e.id, radius: 1 } as const
     out.push({ name: `${e.id} default`, filter: base })
-    out.push({ name: `${e.id} min`, filter: { ...base, art: tuple(min) } })
-    out.push({ name: `${e.id} max`, filter: { ...base, art: tuple(max) } })
-    out.push({ name: `${e.id} mixed`, filter: { ...base, art: tuple(mixed) } })
-    out.push({ name: `${e.id} colors`, filter: { ...base, art: tuple(mid), foreground: FOREGROUND, background: BACKGROUND } })
+    out.push({ name: `${e.id} min`, filter: { ...base, art: keyed(min) } })
+    out.push({ name: `${e.id} max`, filter: { ...base, art: keyed(max) } })
+    out.push({ name: `${e.id} mixed`, filter: { ...base, art: keyed(mixed) } })
+    out.push({ name: `${e.id} colors`, filter: { ...base, art: keyed(mid), foreground: FOREGROUND, background: BACKGROUND } })
   }
   return out
 }

@@ -1,3 +1,4 @@
+import { migrateGallerySlots } from '../model/galleryArt.ts'
 import { persisted } from '../platform/storage.ts'
 
 const VALUES = 'dopame.dialog.'
@@ -17,10 +18,19 @@ const memory = new Map<string, readonly unknown[]>()
 const seeds = new Map<string, readonly unknown[]>()
 const sessions = new Map<string, Session>()
 
+const MIGRATIONS: Readonly<Record<string, (slots: readonly unknown[]) => unknown[]>> = { filterGallery: migrateGallerySlots }
+
+function migrate(id: string, slots: readonly unknown[]): readonly unknown[] {
+  return MIGRATIONS[id]?.(slots) ?? slots
+}
+
 function remembered(id: string): readonly unknown[] {
   const known = memory.get(id)
   if (known) return known
-  const slots = slotStore(id).load()
+  const store = slotStore(id)
+  const stored = store.load()
+  const slots = migrate(id, stored)
+  if (JSON.stringify(slots) !== JSON.stringify(stored)) store.save(slots)
   memory.set(id, slots)
   return slots
 }
@@ -94,7 +104,7 @@ export function stickySlots(dialog: string): unknown[] {
 }
 
 export function loadSticky(dialog: string, slots: readonly unknown[]): void {
-  seeds.set(dialog, [...slots])
+  seeds.set(dialog, [...migrate(dialog, slots)])
 }
 
 export function hasDialogValues(id: string): boolean {

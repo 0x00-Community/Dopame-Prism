@@ -1,6 +1,7 @@
 import { store } from '../store.ts'
 import type { Macro, MacroCommand, MacroSelection, MacroSet, MacroStep } from '../../model/types.ts'
 import { persisted } from '../../platform/storage.ts'
+import { migrateGalleryFilter } from '../../model/galleryArt.ts'
 
 const STORAGE_KEY = 'dopame-prism.actions.v1'
 const LEGACY_KEY = 'dopame-ps.actions.v1'
@@ -55,8 +56,19 @@ const macroSets = persisted<MacroSet[] | null, readonly MacroSet[]>(
   () => null,
 )
 
+function migrateStep(step: MacroStep): MacroStep {
+  return step.cmd?.kind === 'filter' ? { ...step, cmd: { ...step.cmd, filter: migrateGalleryFilter(step.cmd.filter) } } : step
+}
+
+function migrateMacros(sets: readonly MacroSet[]): MacroSet[] {
+  return sets.map((s) => ({ ...s, macros: (s.macros ?? []).map((m) => ({ ...m, steps: (m.steps ?? []).map(migrateStep) })) }))
+}
+
 export function loadMacros(): void {
-  store.set({ macros: macroSets.load() ?? defaultSets() })
+  const stored = macroSets.load()
+  const sets = stored ? migrateMacros(stored) : null
+  if (stored && JSON.stringify(sets) !== JSON.stringify(stored)) macroSets.save(sets!)
+  store.set({ macros: sets ?? defaultSets() })
 }
 
 function save(sets: readonly MacroSet[]): void {

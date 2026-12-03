@@ -2,21 +2,16 @@ import { useDebouncedPreview } from '../../hooks/workerPreview.ts'
 import * as actions from '../../../actions/index.ts'
 import { useSticky } from '../../hooks/sticky.ts'
 import { useApp } from '../../../state/store.ts'
-import type { FilterPreview } from '../../../model/types.ts'
+import type { FilterPreview, GalleryValues } from '../../../model/types.ts'
 import { ColorField, Dropdown, Field, Icon, Slider } from '../../widgets/widgets.tsx'
 import { close } from '../frame.tsx'
 import { FilterDialog } from './shared.tsx'
 import { type Effect, SKETCH_COLORED, EFFECTS } from '../../../model/filterGallery.ts'
-
-interface GalleryLayer {
-  readonly effect: Effect
-  readonly art: readonly [number, number, number]
-  readonly visible: boolean
-}
+import { type GalleryLayer, galleryLayers, galleryValues } from '../../../model/galleryArt.ts'
 
 type Rgb3 = readonly [number, number, number]
 
-const DEFAULTS = Object.fromEntries(EFFECTS.map((e) => [e.id, e.defaults])) as Record<Effect, readonly [number, number, number]>
+const DEFAULTS = Object.fromEntries(EFFECTS.map((e) => [e.id, e.defaults])) as Record<Effect, GalleryValues>
 
 function effectColors(effect: Effect, fg: Rgb3, bg: Rgb3, glow: Rgb3): Partial<FilterPreview> {
   if (SKETCH_COLORED.includes(effect)) return { foreground: [fg[0], fg[1], fg[2]], background: [bg[0], bg[1], bg[2]] }
@@ -43,21 +38,23 @@ function useGalleryPreview(filters: readonly FilterPreview[], preview: boolean):
 export function FilterGalleryDialog() {
   const s = useSticky()
   const [effect, setEffect] = s<Effect>('cutout')
-  const [values, setValues] = s<Record<Effect, readonly [number, number, number]>>(DEFAULTS)
+  const [values, setValues] = s<Record<Effect, GalleryValues>>(DEFAULTS)
   const [preview, setPreview] = s(true)
   const [glow, setGlow] = s<Rgb3>([37, 116, 255])
-  const seed: GalleryLayer = { effect, art: values[effect] ?? DEFAULTS[effect], visible: true }
-  const [stored, setLayers] = s<readonly GalleryLayer[]>([seed])
+  const remembered = (id: Effect) => galleryValues(id, values[id])
+  const seed: GalleryLayer = { effect, art: remembered(effect), visible: true }
+  const [stored, setLayers] = s<readonly GalleryLayer[]>([])
   const [storedSel, setSelected] = s(0)
-  const layers = Array.isArray(stored) && stored.length > 0 ? stored : [seed]
+  const kept = galleryLayers(stored)
+  const layers = kept.length > 0 ? kept : [seed]
   const selected = Math.min(Math.max(0, storedSel), layers.length - 1)
   const current = layers[selected]!
   const def = EFFECTS.find((e) => e.id === current.effect) ?? EFFECTS[0]!
-  const art = current.art ?? def.defaults
+  const art = current.art
   const bg = useApp((st) => st.bg)
   const fg = useApp((st) => st.fg)
   const update = (index: number, layer: GalleryLayer) => setLayers(layers.map((l, k) => (k === index ? layer : l)))
-  const setArt = (next: readonly [number, number, number]) => {
+  const setArt = (next: GalleryValues) => {
     update(selected, { ...current, art: next })
     setValues({ ...values, [def.id]: next })
   }
@@ -80,7 +77,7 @@ export function FilterGalleryDialog() {
                   className={e.id === current.effect ? 'gallery-effect selected' : 'gallery-effect'}
                   onPointerUp={() => {
                     setEffect(e.id)
-                    update(selected, { ...current, effect: e.id, art: values[e.id] ?? e.defaults })
+                    update(selected, { ...current, effect: e.id, art: remembered(e.id) })
                   }}
                 >
                   {e.label}
@@ -90,30 +87,22 @@ export function FilterGalleryDialog() {
           ))}
         </div>
         <div className="gallery-settings">
-          {def.rows.map((r, i) => (
+          {def.rows.map((r) => (
             <Field key={r.label} label={`${r.label}:`}>
               {r.options ? (
                 <Dropdown<string>
-                  value={String(art[i] ?? 0)}
+                  value={String(art[r.key] ?? 0)}
                   options={r.options.map((label, k) => ({ id: String(k), label }))}
                   width={180}
-                  onChange={(v) => {
-                    const next = [...art] as [number, number, number]
-                    next[i] = Number(v)
-                    setArt(next)
-                  }}
+                  onChange={(v) => setArt({ ...art, [r.key]: Number(v) })}
                 />
               ) : (
                 <Slider
-                  value={art[i]!}
+                  value={art[r.key] ?? 0}
                   min={r.min}
                   max={r.max}
                   format={(v) => `${v}`}
-                  onChange={(v) => {
-                    const next = [...art] as [number, number, number]
-                    next[i] = v
-                    setArt(next)
-                  }}
+                  onChange={(v) => setArt({ ...art, [r.key]: v })}
                   width={180}
                 />
               )}

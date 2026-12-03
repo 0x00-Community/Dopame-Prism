@@ -170,6 +170,8 @@ export interface ExtrudeSpec {
   readonly maskIncomplete: boolean
 }
 
+export type GalleryValues = Readonly<Record<string, number>>
+
 export interface FilterPreview {
   readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur' | 'shadows_highlights' | 'lens_flare' | 'tilt_shift' | 'iris_blur' | 'field' | 'field_blur' | 'camera_raw' | 'smart_sharpen' | 'reduce_noise' | 'color_halftone' | 'oil_paint' | 'hdr_toning' | 'lens_correction' | 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines' | 'radial_blur' | 'facet' | 'fragment' | 'mezzotint' | 'smart_blur' | 'glass' | 'ocean_ripple' | 'diffuse_glow' | 'color_lookup' | 'stamp' | 'torn_edges' | 'reticulation' | 'note_paper' | 'film_grain' | 'dry_brush' | 'plastic_wrap' | 'watercolor'
     | 'accented_edges' | 'dark_strokes' | 'spatter' | 'crosshatch' | 'stained_glass' | 'craquelure' | 'mosaic_tiles' | 'patchwork'
@@ -199,7 +201,7 @@ export interface FilterPreview {
   readonly screen?: readonly [number, number, number]
   readonly hdr?: Readonly<Record<HdrSetting, number>>
   readonly lens?: Readonly<Record<LensSetting, number>>
-  readonly art?: readonly [number, number, number]
+  readonly art?: GalleryValues
   readonly oil?: { readonly stylization: number; readonly cleanliness: number; readonly shine: number; readonly angle: number }
   readonly blurPins?: readonly BlurPin[]
   readonly field?: { readonly gw: number; readonly gh: number; readonly d: Float32Array }

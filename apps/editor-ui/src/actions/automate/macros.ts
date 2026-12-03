@@ -8,6 +8,7 @@ import { deselect, featherSelection, invertSelection, selectAll } from '../selec
 import { fillWith } from '../paint/fill.ts'
 import { transformActiveLayer } from '../transform/transform.ts'
 import { ADJUST_LABELS } from '../../model/adjustments.ts'
+import { galleryRows, isGalleryEffect } from '../../model/galleryArt.ts'
 import { store } from '../../state/store.ts'
 import { profileLabel } from '../../model/colorProfile.ts'
 import type { Macro, MacroCommand, MacroSelection, MacroSet, MacroStep } from '../../model/types.ts'
@@ -212,10 +213,12 @@ function shown(v: unknown): string {
 
 export function stepDetails(cmd: MacroCommand): string[] {
   switch (cmd.kind) {
-    case 'filter':
-      return Object.entries(cmd.filter)
+    case 'filter': {
+      const f = cmd.filter
+      return Object.entries(f)
         .filter(([k, v]) => k !== 'kind' && k !== 'box' && k !== 'canvas' && v !== undefined)
-        .map(([k, v]) => `${words(k)}: ${shown(v)}`)
+        .flatMap(([k, v]) => (k === 'art' && isGalleryEffect(f.kind) ? galleryRows(f.kind, v).map((r) => `${r.label}: ${shown(r.value)}`) : [`${words(k)}: ${shown(v)}`]))
+    }
     case 'adjust': {
       const lines = Object.entries(cmd.adj.params).map(([k, v]) => `${words(k)}: ${shown(v)}`)
       if (cmd.adj.points) lines.push(`Curve: ${cmd.adj.points.length} points`)
