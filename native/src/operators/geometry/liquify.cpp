@@ -66,6 +66,38 @@ void sample(const Raster &src, double x, double y, float *out) {
   out[3] = static_cast<float>(acc[3]);
 }
 
+template <typename Row>
+void render_rows(Raster &out, int cx0, int cy0, int cx1, int cy1, ThreadPool &pool, const Row &row) {
+  const int tx0 = cx0 / kTileSize;
+  const int ty0 = cy0 / kTileSize;
+  const int ntx = (cx1 - 1) / kTileSize - tx0 + 1;
+  const int nty = (cy1 - 1) / kTileSize - ty0 + 1;
+  std::vector<Tile *> tiles(static_cast<std::size_t>(ntx) * static_cast<std::size_t>(nty));
+  pool.parallel_for(tiles.size(), [&](std::size_t i) {
+    tiles[i] = &out.writable(tx0 + static_cast<int>(i) % ntx, ty0 + static_cast<int>(i) / ntx);
+  });
+  const int bands = (cy1 - cy0 + kBand - 1) / kBand;
+  pool.parallel_for(static_cast<std::size_t>(bands), [&](std::size_t b) {
+    const int ya = cy0 + static_cast<int>(b) * kBand;
+    const int yb = std::min(cy1, ya + kBand);
+    std::vector<std::uint8_t *> line(static_cast<std::size_t>(tx0 + ntx), nullptr);
+    for (int y = ya; y < yb; ++y) {
+      Tile *const *strip = &tiles[static_cast<std::size_t>(y / kTileSize - ty0) * static_cast<std::size_t>(ntx)];
+      for (int t = 0; t < ntx; ++t) {
+        line[static_cast<std::size_t>(tx0 + t)] = strip[t]->px + static_cast<std::size_t>(y % kTileSize) * kTileStride;
+      }
+      row(y, line.data());
+    }
+  });
+  pool.parallel_for(tiles.size(), [&](std::size_t i) {
+    out.finish(tx0 + static_cast<int>(i) % ntx, ty0 + static_cast<int>(i) / ntx);
+  });
+}
+
+std::uint8_t *pixel_in(std::uint8_t *const *line, int x) {
+  return line[x / kTileSize] + static_cast<std::size_t>(x % kTileSize) * 4;
+}
+
 void bernstein(double t, double *b, double *d) {
   const double s = 1.0 - t;
   b[0] = s * s * s;
@@ -279,41 +311,27 @@ Raster warp_raster(const Raster &src, const WarpPatch &patch, const IRect &box, 
   std::vector<WarpPiece> pieces;
   patch_pieces(patch, eu, ev, std::max(x1 - x0, y1 - y0) + 4.0, 0, pieces);
   const WarpBins bins = warp_bins(std::move(pieces), cx0, cy0, cw, cy1 - cy0);
-  const int bands = (cy1 - cy0 + kBand - 1) / kBand;
-  std::vector<std::vector<std::uint8_t>> rows(static_cast<std::size_t>(bands));
-  pool.parallel_for(static_cast<std::size_t>(bands), [&](std::size_t b) {
-    const int ya = cy0 + static_cast<int>(b) * kBand;
-    const int yb = std::min(cy1, ya + kBand);
-    std::vector<std::uint8_t> &buf = rows[b];
-    buf.assign(static_cast<std::size_t>(cw) * (yb - ya) * 4, 0);
-    for (int y = ya; y < yb; ++y) {
-      const int *row_start = &bins.start[static_cast<std::size_t>((y - cy0) / kWarpBin) * bins.nbx];
-      double u = 0.5;
-      double v = 0.5;
-      for (int x = cx0; x < cx1; ++x) {
-        if (!bins.covers(row_start, x - cx0, x + 0.5, y + 0.5) || !warp_solve(patch, x + 0.5, y + 0.5, eu, ev, u, v)) {
-          u = 0.5;
-          v = 0.5;
-          continue;
-        }
-        float px[4];
-        sample(src, box.x + u * box.w, box.y + v * box.h, px);
-        std::uint8_t *o = buf.data() + (static_cast<std::size_t>(y - ya) * cw + (x - cx0)) * 4;
-        for (int k = 0; k < 4; ++k) {
-          o[k] = static_cast<std::uint8_t>(std::clamp(std::lround(px[k]), 0L, 255L));
-        }
-        if (o[3] == 0) {
-          std::memset(o, 0, 4);
-        }
+  render_rows(out, cx0, cy0, cx1, cy1, pool, [&](int y, std::uint8_t *const *line) {
+    const int *row_start = &bins.start[static_cast<std::size_t>((y - cy0) / kWarpBin) * bins.nbx];
+    double u = 0.5;
+    double v = 0.5;
+    for (int x = cx0; x < cx1; ++x) {
+      if (!bins.covers(row_start, x - cx0, x + 0.5, y + 0.5) || !warp_solve(patch, x + 0.5, y + 0.5, eu, ev, u, v)) {
+        u = 0.5;
+        v = 0.5;
+        continue;
+      }
+      float px[4];
+      sample(src, box.x + u * box.w, box.y + v * box.h, px);
+      std::uint8_t *o = pixel_in(line, x);
+      for (int k = 0; k < 4; ++k) {
+        o[k] = static_cast<std::uint8_t>(std::clamp(std::lround(px[k]), 0L, 255L));
+      }
+      if (o[3] == 0) {
+        std::memset(o, 0, 4);
       }
     }
   });
-  for (int b = 0; b < bands; ++b) {
-    const int ya = cy0 + b * kBand;
-    const int yb = std::min(cy1, ya + kBand);
-    write_pixels(out, cx0, ya, rows[static_cast<std::size_t>(b)].data(), cw, yb - ya, static_cast<std::size_t>(cw) * 4,
-                 pool);
-  }
   return out;
 }
 
@@ -404,76 +422,62 @@ Raster warp_grid_raster(const Raster &src, const WarpGrid &grid, const IRect &bo
     patch_pieces(cell.patch, cell.eu, cell.ev, side, static_cast<int>(k), pieces);
   }
   const WarpBins bins = warp_bins(std::move(pieces), cx0, cy0, cw, cy1 - cy0);
-  const int bands = (cy1 - cy0 + kBand - 1) / kBand;
-  std::vector<std::vector<std::uint8_t>> rows(static_cast<std::size_t>(bands));
-  pool.parallel_for(static_cast<std::size_t>(bands), [&](std::size_t b) {
-    const int ya = cy0 + static_cast<int>(b) * kBand;
-    const int yb = std::min(cy1, ya + kBand);
-    std::vector<std::uint8_t> &buf = rows[b];
-    buf.assign(static_cast<std::size_t>(cw) * (yb - ya) * 4, 0);
-    for (int y = ya; y < yb; ++y) {
-      const double py = y + 0.5;
-      const int *row_start = &bins.start[static_cast<std::size_t>((y - cy0) / kWarpBin) * bins.nbx];
-      int last = -1;
-      double lu = 0.5;
-      double lv = 0.5;
-      for (int x = cx0; x < cx1; ++x) {
-        const double px = x + 0.5;
-        const int bx = (x - cx0) / kWarpBin;
-        int hit = -1;
-        double u = 0.5;
-        double v = 0.5;
-        int warmed = -1;
-        for (int q = row_start[bx]; q < row_start[bx + 1]; ++q) {
-          const WarpPiece &piece = bins.pieces[static_cast<std::size_t>(bins.list[static_cast<std::size_t>(q)])];
-          if (px < piece.x0 || px > piece.x1 || py < piece.y0 || py > piece.y1) {
-            continue;
-          }
-          const WarpCell &cell = cells[static_cast<std::size_t>(piece.cell)];
-          if (px < cell.x0 || px > cell.x1 || py < cell.y0 || py > cell.y1) {
-            continue;
-          }
-          if (piece.cell == last && warmed != last) {
-            warmed = last;
-            u = lu;
-            v = lv;
-            if (newton(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
-              hit = piece.cell;
-              break;
-            }
-          }
-          u = piece.u;
-          v = piece.v;
+  render_rows(out, cx0, cy0, cx1, cy1, pool, [&](int y, std::uint8_t *const *line) {
+    const double py = y + 0.5;
+    const int *row_start = &bins.start[static_cast<std::size_t>((y - cy0) / kWarpBin) * bins.nbx];
+    int last = -1;
+    double lu = 0.5;
+    double lv = 0.5;
+    for (int x = cx0; x < cx1; ++x) {
+      const double px = x + 0.5;
+      const int bx = (x - cx0) / kWarpBin;
+      int hit = -1;
+      double u = 0.5;
+      double v = 0.5;
+      int warmed = -1;
+      for (int q = row_start[bx]; q < row_start[bx + 1]; ++q) {
+        const WarpPiece &piece = bins.pieces[static_cast<std::size_t>(bins.list[static_cast<std::size_t>(q)])];
+        if (px < piece.x0 || px > piece.x1 || py < piece.y0 || py > piece.y1) {
+          continue;
+        }
+        const WarpCell &cell = cells[static_cast<std::size_t>(piece.cell)];
+        if (px < cell.x0 || px > cell.x1 || py < cell.y0 || py > cell.y1) {
+          continue;
+        }
+        if (piece.cell == last && warmed != last) {
+          warmed = last;
+          u = lu;
+          v = lv;
           if (newton(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
             hit = piece.cell;
             break;
           }
         }
-        last = hit;
-        if (hit < 0) {
-          continue;
+        u = piece.u;
+        v = piece.v;
+        if (newton(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
+          hit = piece.cell;
+          break;
         }
-        lu = u;
-        lv = v;
-        const WarpCell &cell = cells[static_cast<std::size_t>(hit)];
-        float sampled[4];
-        sample(src, box.x + (cell.s0 + u * cell.ds) * box.w, box.y + (cell.t0 + v * cell.dt) * box.h, sampled);
-        std::uint8_t *o = buf.data() + (static_cast<std::size_t>(y - ya) * cw + (x - cx0)) * 4;
-        for (int k = 0; k < 4; ++k) {
-          o[k] = static_cast<std::uint8_t>(std::clamp(std::lround(sampled[k]), 0L, 255L));
-        }
-        if (o[3] == 0) {
-          std::memset(o, 0, 4);
-        }
+      }
+      last = hit;
+      if (hit < 0) {
+        continue;
+      }
+      lu = u;
+      lv = v;
+      const WarpCell &cell = cells[static_cast<std::size_t>(hit)];
+      float sampled[4];
+      sample(src, box.x + (cell.s0 + u * cell.ds) * box.w, box.y + (cell.t0 + v * cell.dt) * box.h, sampled);
+      std::uint8_t *o = pixel_in(line, x);
+      for (int k = 0; k < 4; ++k) {
+        o[k] = static_cast<std::uint8_t>(std::clamp(std::lround(sampled[k]), 0L, 255L));
+      }
+      if (o[3] == 0) {
+        std::memset(o, 0, 4);
       }
     }
   });
-  for (int b = 0; b < bands; ++b) {
-    const int ya = cy0 + b * kBand;
-    const int yb = std::min(cy1, ya + kBand);
-    write_pixels(out, cx0, ya, rows[static_cast<std::size_t>(b)].data(), cw, yb - ya, static_cast<std::size_t>(cw) * 4,
-                 pool);
-  }
   return out;
 }
 
