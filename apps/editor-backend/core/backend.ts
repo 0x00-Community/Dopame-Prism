@@ -33,7 +33,9 @@ export function createBackend(host: BackendHost): Backend {
     let json: Record<string, unknown>
     let bin: Uint8Array
     try {
-      ;({ json, bin } = decodeHttpBody(new Uint8Array(await request.arrayBuffer())))
+      const body = new Uint8Array(await request.arrayBuffer())
+      if (body.byteLength > MAX_HTTP_BODY) return errorFrame('OUT_OF_BUDGET', `request body ${body.byteLength} exceeds ${MAX_HTTP_BODY}`, 413)
+      ;({ json, bin } = decodeHttpBody(body))
     } catch (error) {
       return errorFrame('INVALID_ARGUMENT', String(error), 400)
     }
