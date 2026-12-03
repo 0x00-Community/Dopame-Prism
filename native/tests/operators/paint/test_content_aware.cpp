@@ -416,3 +416,123 @@ TEST(content_aware_is_deterministic_across_runs_and_thread_counts) {
   CHECK(outs[0] == outs[2]);
   CHECK(outs[0] != px);
 }
+
+namespace {
+
+std::uint32_t fnv1a(const std::vector<std::uint8_t> &bytes) {
+  std::uint32_t h = 2166136261u;
+  for (std::uint8_t v : bytes) {
+    h = (h ^ v) * 16777619u;
+  }
+  return h;
+}
+
+std::vector<std::uint8_t> golden_scene(int w, int h) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const double stripe = 35.0 * std::sin((x + 0.5 * y) * 0.45);
+      const bool object = std::hypot(x + 0.5 - w / 2.0, y + 0.5 - h / 2.0) < 20.0;
+      p[0] = object ? 250 : static_cast<std::uint8_t>(std::clamp(70.0 + x * 0.3 + stripe, 0.0, 255.0));
+      p[1] = object ? 10 : static_cast<std::uint8_t>(std::clamp(110.0 + stripe, 0.0, 255.0));
+      p[2] = object ? 200 : static_cast<std::uint8_t>(std::clamp(60.0 + y * 0.5 + stripe, 0.0, 255.0));
+      p[3] = 255;
+    }
+  }
+  return px;
+}
+
+struct GoldenDoc {
+  std::string doc;
+  std::string layer;
+};
+
+GoldenDoc golden_doc(Env &env, int w, int h) {
+  Json snap = env.create(w, h);
+  GoldenDoc g;
+  g.doc = snap["document_id"];
+  const Json rect{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}};
+  const Json paste{{"op", "pixels.paste"}, {"target_id", ""}, {"args", {{"rect", rect}, {"name", "P"}}}};
+  CHECK(env.commit(g.doc, 0, Json::array({paste}), Json::object(), golden_scene(w, h)).ok());
+  const Json now = env.snapshot(g.doc);
+  for (const Json &n : now["nodes"]) {
+    if (n["name"] == "P") {
+      g.layer = n["id"];
+    }
+  }
+  return g;
+}
+
+}
+
+TEST(content_aware_outputs_match_the_goldens_recorded_before_adaptation) {
+  ThreadPool pool{4};
+  const int w = 240;
+  const int h = 160;
+  std::vector<std::uint32_t> got;
+  for (int variant = 0; variant < 2; ++variant) {
+    Raster r = from_pixels(golden_scene(w, h), w, h, pool);
+    MaskPtr hole = disc_mask(w, h, w / 2, h / 2, 26, pool);
+    ContentAwareParams params;
+    params.seed = 11;
+    params.texture = variant == 0;
+    params.adapt = variant == 0;
+    std::string error;
+    content_aware_fill(r, *hole, params, pool, nullptr, error);
+    CHECK(error.empty());
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * h * 4);
+    read_pixels(r, IRect{0, 0, w, h}, out.data(), static_cast<std::size_t>(w) * 4, pool);
+    got.push_back(fnv1a(out));
+  }
+  Env env;
+  {
+    GoldenDoc g = golden_doc(env, w, h);
+    const Json hole{{"op", "selection.set"},
+                    {"target_id", ""},
+                    {"args",
+                     {{"mode", "replace"},
+                      {"shape", {{"kind", "ellipse"}, {"x", 94}, {"y", 54}, {"w", 52}, {"h", 52}}},
+                      {"antialias", true},
+                      {"feather", 0}}}};
+    REQUIRE(env.commit(g.doc, 1, Json::array({hole})).ok());
+    const Json fill{{"op", "fill.content_aware"}, {"target_id", g.layer}, {"args", {{"seed", 5}}}};
+    REQUIRE(env.commit(g.doc, 2, Json::array({fill})).ok());
+    got.push_back(fnv1a(env.read_layer(g.doc, g.layer)));
+  }
+  {
+    GoldenDoc g = golden_doc(env, w, h);
+    Json dabs = Json::array();
+    for (int k = 0; k <= 40; ++k) {
+      const double a = k * 2.0 * 3.14159265358979323846 / 40.0 * 0.97;
+      dabs.push_back(w / 2.0 + 24.0 * std::cos(a));
+      dabs.push_back(h / 2.0 + 24.0 * std::sin(a));
+    }
+    const Json remove{{"op", "stroke.remove"},
+                      {"target_id", g.layer},
+                      {"args", {{"strokes", Json::array({Json{{"size", 8}, {"dabs", dabs}}})}, {"seed", 5}}}};
+    REQUIRE(env.commit(g.doc, 1, Json::array({remove})).ok());
+    got.push_back(fnv1a(env.read_layer(g.doc, g.layer)));
+  }
+  {
+    GoldenDoc g = golden_doc(env, w, h);
+    Json dabs = Json::array();
+    for (int k = -3; k <= 3; ++k) {
+      dabs.push_back(w / 2 + k * 6);
+      dabs.push_back(h / 2);
+    }
+    const Json spot{
+        {"op", "stroke.apply"},
+        {"target_id", g.layer},
+        {"args", {{"tool", "spot_heal"}, {"type", "content_aware"}, {"size", 54}, {"hardness", 1.0}, {"dabs", dabs}}}};
+    REQUIRE(env.commit(g.doc, 1, Json::array({spot})).ok());
+    got.push_back(fnv1a(env.read_layer(g.doc, g.layer)));
+  }
+  const std::vector<std::uint32_t> want{143306867u, 714171592u, 2311191204u, 3003275031u, 2151080370u};
+  CHECK(got == want);
+  if (got != want) {
+    for (std::uint32_t v : got) {
+      std::printf("  golden %u\n", v);
+    }
+  }
+}
