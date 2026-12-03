@@ -3845,8 +3845,7 @@ input:disabled {
   width: 22px;
   height: 16px;
   margin-right: var(--s3);
-  background: var(--paper);
-  border: 1px solid var(--edge);
+  border: 1px dashed var(--edge);
   flex: none;
 }
 
