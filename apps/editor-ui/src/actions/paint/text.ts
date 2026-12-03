@@ -1,5 +1,5 @@
 import { antialiasPatch, fontString, needsPagePixels, render, type TextSpec } from '../../paint/text.ts'
-import { applyToAll, applyToRange, editContent, type RunStyle } from '../../model/textRuns.ts'
+import { applyToAll, applyToRange, editContent, RUN_KEYS, type RunStyle } from '../../model/textRuns.ts'
 import type { TextWarp } from '../../model/geometry/warpStyles.ts'
 
 import { isTypeMaskTool, isTypeTool, store, type ToolId } from '../../state/store.ts'
@@ -47,6 +47,8 @@ export function beginText(x: number, y: number, box?: { w: number; h: number }, 
     ...(t.tracking ? { tracking: t.tracking } : {}),
     ...(box && t.justify ? { justify: true } : {}),
     ...(vertical ? { vertical: true } : {}),
+    ...t.character,
+    ...t.paragraph,
   }
   store.set({ textEdit: { layerId: null, spec, ...(mask ? { mask: true } : {}) } })
   viewport.invalidate()
@@ -70,12 +72,10 @@ export function updateText(patch: Partial<TextSpec>): void {
   store.set({ textEdit: { ...edit, spec: { ...typed, ...rest } } })
 }
 
-const CHARACTER_KEYS = ['font', 'size', 'color', 'tracking', 'baseline_shift', 'faux_bold', 'faux_italic', 'underline', 'strike', 'upright_roman', 'tcy'] as const
-
 export function splitCharacterPatch(patch: Partial<TextSpec> & RunStyle): { character: RunStyle; paragraph: Partial<TextSpec> } {
   const character: Record<string, unknown> = {}
   const paragraph: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(patch)) ((CHARACTER_KEYS as readonly string[]).includes(k) ? character : paragraph)[k] = v
+  for (const [k, v] of Object.entries(patch)) ((RUN_KEYS as readonly string[]).includes(k) ? character : paragraph)[k] = v
   return { character: character as RunStyle, paragraph: paragraph as Partial<TextSpec> }
 }
 
@@ -85,7 +85,12 @@ export function styleText(patch: Partial<TextSpec> & RunStyle): void {
   const { character, paragraph } = splitCharacterPatch(patch)
   const sel = edit.sel
   const ranged = !!sel && sel[1] > sel[0]
-  const styled = ranged ? applyToRange(edit.spec, sel[0], sel[1], character) : applyToAll(edit.spec, character)
+  const pair = !ranged && !!sel && sel[0] > 0 && typeof character.kerning === 'number' && Object.keys(character).length === 1
+  const styled = ranged
+    ? applyToRange(edit.spec, sel[0], sel[1], character)
+    : pair
+      ? applyToRange(edit.spec, sel[0] - 1, sel[0], character)
+      : applyToAll(edit.spec, character)
   const { leading: _leading, ...withoutLeading } = paragraph
   store.set({ textEdit: { ...edit, spec: { ...styled, ...(ranged ? withoutLeading : paragraph) } } })
 }

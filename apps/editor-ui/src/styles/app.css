@@ -3903,6 +3903,43 @@ input:disabled {
   grid-column: span 3;
 }
 
+.type-kerning {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+}
+
+.type-toggles {
+  align-self: flex-start;
+}
+
+.type-toggles > span {
+  min-width: 26px;
+  padding: var(--s1) var(--s2);
+  text-align: center;
+  cursor: default;
+}
+
+.type-toggles > span.disabled {
+  color: var(--text-faint);
+}
+
+.type-glyph-bold {
+  font-weight: 700;
+}
+
+.type-glyph-italic {
+  font-style: italic;
+}
+
+.type-glyph-underline {
+  text-decoration: underline;
+}
+
+.type-glyph-strike {
+  text-decoration: line-through;
+}
+
 .brush-settings {
   display: grid;
   grid-template-columns: max-content 1fr;

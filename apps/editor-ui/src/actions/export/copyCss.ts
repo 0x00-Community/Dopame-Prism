@@ -5,6 +5,7 @@ import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../../model/types.
 import { guarded } from '../core/internal.ts'
 import { notify } from '../../state/notify.ts'
 import { rgbToHex } from '../../model/color.ts'
+import { styleAt } from '../../model/textRuns.ts'
 
 function hex(c: Rgb3): string {
   return rgbToHex(c.map(Math.round))
@@ -64,6 +65,7 @@ export function layerCss(n: LayerNode): string {
     if (/italic/i.test(f.style)) lines.push('  font-style: italic;')
     if (t.align !== 'left') lines.push(`  text-align: ${t.align};`)
     if (t.tracking) lines.push(`  letter-spacing: ${+(t.tracking / 1000).toFixed(3)}em;`)
+    lines.push(...typeFeatureCss(t))
   }
   const sh = shadow(n)
   if (sh) lines.push(`  ${t ? 'text-shadow' : 'box-shadow'}: ${sh};`)
@@ -71,6 +73,33 @@ export function layerCss(n: LayerNode): string {
   if (st?.enabled && !s) lines.push(`  outline: ${Math.round(st.size)}px solid ${rgba(st.color, st.opacity)};`)
   lines.push('}')
   return lines.join('\n')
+}
+
+const FEATURE_CSS: readonly (readonly [string, string])[] = [
+  ['dligatures', '"dlig"'],
+  ['swash', '"swsh"'],
+  ['stylistic', '"salt"'],
+  ['titling', '"titl"'],
+  ['ordinals', '"ordn"'],
+  ['fractions', '"frac"'],
+  ['oldstyle', '"onum"'],
+]
+
+function typeFeatureCss(t: TextSpec): string[] {
+  const c = styleAt(t, 0) as Record<string, unknown>
+  const out: string[] = []
+  if (c['caps'] === 'all') out.push('  text-transform: uppercase;')
+  if (c['caps'] === 'small') out.push('  font-variant-caps: small-caps;')
+  if (c['position'] === 'super' || c['position'] === 'sub') out.push(`  vertical-align: ${c['position']};`, '  font-size: 58.3%;')
+  if (c['kerning'] !== undefined && c['kerning'] !== 'metrics') out.push('  font-kerning: none;')
+  const features = FEATURE_CSS.filter(([k]) => c[k] === true).map(([, v]) => v)
+  if (c['ligatures'] === false) features.push('"liga" 0')
+  if (c['contextual'] === false) features.push('"calt" 0')
+  if (features.length > 0) out.push(`  font-feature-settings: ${features.join(', ')};`)
+  if (t.indent_first) out.push(`  text-indent: ${t.indent_first}px;`)
+  if (t.indent_left) out.push(`  padding-left: ${t.indent_left}px;`)
+  if (t.indent_right) out.push(`  padding-right: ${t.indent_right}px;`)
+  return out
 }
 
 function svgShape(s: ShapeSpecWire, opacity: number): string {

@@ -56,6 +56,7 @@ export interface TextLayout {
   readonly bounds: Rect
   readonly rect?: Rect
   readonly scale: number
+  readonly features?: readonly (readonly string[])[]
 }
 
 export interface LaidOut {
@@ -66,6 +67,23 @@ export interface LaidOut {
 export async function layoutText(spec: TextSpec, scale = 1, raster = false, clip?: Rect): Promise<LaidOut> {
   const reply = await call<Omit<TextLayout, 'scale'>>('text.layout', { text: spec, scale, raster, ...(clip ? { clip } : {}) })
   return { layout: { ...reply.result, scale }, rgba: reply.bin }
+}
+
+const featureCache = new Map<string, Promise<readonly string[]>>()
+
+export function fontFeatures(font: string): Promise<readonly string[]> {
+  const known = featureCache.get(font)
+  if (known) return known
+  const probe: TextSpec = { content: 'x', font, size: 12, color: [0, 0, 0], x: 0, y: 0, align: 'left', leading: 14, antialias: true }
+  const asked = layoutText(probe).then(
+    (r) => r.layout.features?.[0] ?? [],
+    () => {
+      featureCache.delete(font)
+      return []
+    },
+  )
+  featureCache.set(font, asked)
+  return asked
 }
 
 const cache = new Map<string, TextLayout>()

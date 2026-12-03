@@ -6,8 +6,13 @@ export type TextStyle = 'Regular' | 'Bold' | 'Italic' | 'Bold Italic'
 
 export type TextAntialias = 'sharp' | 'crisp' | 'strong' | 'smooth'
 
-export interface TextRun {
-  readonly length: number
+export type TextKerning = 'metrics' | 'optical' | number
+
+export type TextCaps = 'normal' | 'small' | 'all'
+
+export type TextPosition = 'normal' | 'super' | 'sub'
+
+export interface TextCharacter {
   readonly font?: string
   readonly size?: number
   readonly color?: Rgb
@@ -19,9 +24,35 @@ export interface TextRun {
   readonly strike?: boolean
   readonly upright_roman?: boolean
   readonly tcy?: boolean
+  readonly kerning?: TextKerning
+  readonly h_scale?: number
+  readonly v_scale?: number
+  readonly caps?: TextCaps
+  readonly position?: TextPosition
+  readonly ligatures?: boolean
+  readonly dligatures?: boolean
+  readonly contextual?: boolean
+  readonly swash?: boolean
+  readonly stylistic?: boolean
+  readonly titling?: boolean
+  readonly ordinals?: boolean
+  readonly fractions?: boolean
+  readonly oldstyle?: boolean
 }
 
-export interface TextSpec {
+export interface TextRun extends TextCharacter {
+  readonly length: number
+}
+
+export interface TextParagraph {
+  readonly indent_left?: number
+  readonly indent_right?: number
+  readonly indent_first?: number
+  readonly space_before?: number
+  readonly space_after?: number
+}
+
+export interface TextSpec extends Omit<TextCharacter, 'font' | 'size' | 'color'>, TextParagraph {
   readonly content: string
   readonly font: string
   readonly size: number
@@ -33,7 +64,6 @@ export interface TextSpec {
   readonly antialias: boolean
   readonly aa?: TextAntialias
   readonly box?: { readonly w: number; readonly h: number }
-  readonly tracking?: number
   readonly justify?: boolean
   readonly warp?: import('../geometry/warpStyles.ts').TextWarp
   readonly vertical?: boolean

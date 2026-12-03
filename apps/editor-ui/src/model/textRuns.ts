@@ -2,24 +2,75 @@ import type { TextRun, TextSpec } from './types.ts'
 
 export type RunStyle = Omit<TextRun, 'length'>
 
-export const RUN_KEYS = ['font', 'size', 'color', 'tracking', 'baseline_shift', 'faux_bold', 'faux_italic', 'underline', 'strike', 'upright_roman', 'tcy'] as const
+export const RUN_KEYS = [
+  'font',
+  'size',
+  'color',
+  'tracking',
+  'baseline_shift',
+  'faux_bold',
+  'faux_italic',
+  'underline',
+  'strike',
+  'upright_roman',
+  'tcy',
+  'kerning',
+  'h_scale',
+  'v_scale',
+  'caps',
+  'position',
+  'ligatures',
+  'dligatures',
+  'contextual',
+  'swash',
+  'stylistic',
+  'titling',
+  'ordinals',
+  'fractions',
+  'oldstyle',
+] as const
+
+export const PARAGRAPH_KEYS = ['indent_left', 'indent_right', 'indent_first', 'space_before', 'space_after'] as const
 
 type RunKey = (typeof RUN_KEYS)[number]
 
 const BASE_KEYS: ReadonlySet<RunKey> = new Set(['font', 'size', 'color', 'tracking'])
 
-function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+const RUN_DEFAULTS: Readonly<Partial<Record<RunKey, unknown>>> = {
+  baseline_shift: 0,
+  faux_bold: false,
+  faux_italic: false,
+  underline: false,
+  strike: false,
+  upright_roman: false,
+  tcy: false,
+  kerning: 'metrics',
+  h_scale: 100,
+  v_scale: 100,
+  caps: 'normal',
+  position: 'normal',
+  dligatures: false,
+  contextual: true,
+  swash: false,
+  stylistic: false,
+  titling: false,
+  ordinals: false,
+  fractions: false,
+  oldstyle: false,
 }
 
-function baseStyle(spec: TextSpec): RunStyle {
-  return { font: spec.font, size: spec.size, color: spec.color, tracking: spec.tracking ?? 0 }
+function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
 }
 
 function pick(style: RunStyle): RunStyle {
   const out: Record<string, unknown> = {}
   for (const k of RUN_KEYS) if (style[k] !== undefined) out[k] = style[k]
   return out as RunStyle
+}
+
+function baseStyle(spec: TextSpec): RunStyle {
+  return { ...pick(spec), font: spec.font, size: spec.size, color: spec.color, tracking: spec.tracking ?? 0 }
 }
 
 function effective(spec: TextSpec, run: RunStyle): Required<Pick<RunStyle, 'font' | 'size' | 'color' | 'tracking'>> & RunStyle {
@@ -48,9 +99,8 @@ function strip(spec: TextSpec, style: RunStyle): RunStyle {
   for (const k of RUN_KEYS) {
     const v = style[k]
     if (v === undefined) continue
-    if (BASE_KEYS.has(k) && same(v, base[k as keyof RunStyle])) continue
-    if (!BASE_KEYS.has(k) && v === false) continue
-    if (k === 'baseline_shift' && v === 0) continue
+    const layer = base[k as keyof RunStyle]
+    if (layer !== undefined ? same(v, layer) : same(v, RUN_DEFAULTS[k])) continue
     out[k] = v
   }
   return out as RunStyle
@@ -149,6 +199,7 @@ export function scaleText(spec: TextSpec, m: readonly number[]): TextSpec | null
     size: r2(spec.size * s),
     leading: r2(spec.leading * s),
     ...(spec.box ? { box: { w: Math.max(1, Math.round(spec.box.w * s)), h: Math.max(1, Math.round(spec.box.h * s)) } } : {}),
+    ...Object.fromEntries(PARAGRAPH_KEYS.filter((k) => spec[k] !== undefined).map((k) => [k, r2(spec[k]! * s)])),
     ...(spec.runs
       ? {
           runs: spec.runs.map((run) => ({

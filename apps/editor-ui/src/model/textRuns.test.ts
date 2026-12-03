@@ -53,14 +53,41 @@ describe('text runs', () => {
     assert.equal(off.runs, undefined)
     assert.deepEqual(applyToAll(base, { color: [1, 2, 3] }).runs, undefined)
   })
+
+  test('character attributes at their defaults fold away, set ones stay in their run', () => {
+    assert.equal(applyToRange(base, 0, 3, { caps: 'normal', position: 'normal', kerning: 'metrics', h_scale: 100, contextual: true, fractions: false }).runs, undefined)
+    const s = applyToRange(base, 0, 3, { caps: 'small', kerning: -40, h_scale: 150, fractions: true })
+    assert.deepEqual(s.runs, [{ length: 3, caps: 'small', kerning: -40, h_scale: 150, fractions: true }, { length: 5 }])
+    assert.equal(styleAt(s, 1).kerning, -40)
+    assert.equal(styleAt(s, 5).kerning, undefined)
+  })
+
+  test('ligatures keep an explicit true as well as false, because tracking only turns unset ligatures off', () => {
+    const off = applyToRange(base, 0, 2, { ligatures: false })
+    assert.deepEqual(off.runs, [{ length: 2, ligatures: false }, { length: 6 }])
+    const on = applyToRange(off, 0, 2, { ligatures: true })
+    assert.deepEqual(on.runs, [{ length: 2, ligatures: true }, { length: 6 }])
+  })
+
+  test('layer-level character defaults apply to every run and a run can turn them off', () => {
+    const spec: TextSpec = { ...base, caps: 'small', dligatures: true }
+    assert.equal(styleAt(spec, 4).caps, 'small')
+    const s = applyToRange(spec, 0, 2, { caps: 'normal' })
+    assert.deepEqual(s.runs, [{ length: 2, caps: 'normal' }, { length: 6 }])
+    assert.equal(styleAt(s, 0).caps, 'normal')
+    assert.equal(styleAt(s, 0).dligatures, true)
+    assert.equal(styleAt(s, 5).caps, 'small')
+    assert.equal(applyToRange(s, 0, 2, { caps: 'small' }).runs, undefined)
+  })
 })
 
 describe('scaleText', () => {
   test('a proportional scale about a point scales size, leading, box and run sizes and maps the anchor', () => {
-    const spec: TextSpec = { ...base, x: 10, y: 50, box: { w: 100, h: 40 }, runs: [{ length: 6 }, { length: 2, size: 80, baseline_shift: 4 }] }
+    const spec: TextSpec = { ...base, x: 10, y: 50, box: { w: 100, h: 40 }, indent_left: 3, space_after: 5, runs: [{ length: 6 }, { length: 2, size: 80, baseline_shift: 4 }] }
     const s = scaleText(spec, [2, 0, 0, 2, -10, -50])
     assert.ok(s)
     assert.deepEqual([s.x, s.y, s.size, s.leading], [10, 50, 80, 96])
+    assert.deepEqual([s.indent_left, s.space_after, s.indent_first], [6, 10, undefined])
     assert.deepEqual(s.box, { w: 200, h: 80 })
     assert.deepEqual(s.runs, [{ length: 6 }, { length: 2, size: 160, baseline_shift: 8 }])
   })

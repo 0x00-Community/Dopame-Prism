@@ -1,10 +1,11 @@
 import { restyleTextLayer, styleText } from './text.ts'
 import { store } from '../../state/store.ts'
-import type { Rgb, TextAlign, TextSpec } from '../../model/types.ts'
+import type { Rgb, TextAlign, TextCharacter, TextParagraph, TextSpec } from '../../model/types.ts'
+import { PARAGRAPH_KEYS, RUN_KEYS, styleAt } from '../../model/textRuns.ts'
 import { notify } from '../../state/notify.ts'
 import { persisted } from '../../platform/storage.ts'
 
-export interface CharacterStyle {
+export interface CharacterStyle extends Omit<TextCharacter, 'font' | 'size' | 'color' | 'tracking'> {
   readonly name: string
   readonly font?: string
   readonly size?: number
@@ -14,7 +15,7 @@ export interface CharacterStyle {
   readonly user?: boolean
 }
 
-export interface ParagraphStyle {
+export interface ParagraphStyle extends TextParagraph {
   readonly name: string
   readonly align?: TextAlign
   readonly justify?: boolean
@@ -118,17 +119,33 @@ function uniqueName(base: string, taken: readonly { name: string }[]): string {
   for (let i = 1; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`
 }
 
+const BASE = new Set(['font', 'size', 'color', 'tracking'])
+
+function characterExtras(spec: TextSpec): Record<string, unknown> {
+  const sel = store.state.textEdit?.sel
+  const at = styleAt(spec, sel ? sel[0] : 0) as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const k of RUN_KEYS) if (!BASE.has(k) && at[k] !== undefined) out[k] = at[k]
+  return out
+}
+
+function paragraphFields(spec: TextSpec): TextParagraph {
+  const out: Record<string, number> = {}
+  for (const k of PARAGRAPH_KEYS) if (spec[k] !== undefined) out[k] = spec[k]!
+  return out
+}
+
 export function newTextStyle(kind: 'character' | 'paragraph'): string | null {
   const spec = currentSpec()
   const stored = read()
   if (kind === 'character') {
     const name = uniqueName('Character Style', characterStyles())
-    const style: CharacterStyle = spec ? { name, font: spec.font, size: spec.size, leading: spec.leading, tracking: spec.tracking ?? 0, color: spec.color } : { name }
+    const style: CharacterStyle = spec ? { ...characterExtras(spec), name, font: spec.font, size: spec.size, leading: spec.leading, tracking: spec.tracking ?? 0, color: spec.color } : { name }
     write({ ...stored, character: [...stored.character, style] })
     return name
   }
   const name = uniqueName('Paragraph Style', paragraphStyles())
-  const style: ParagraphStyle = spec ? { name, align: spec.align, justify: !!spec.justify } : { name }
+  const style: ParagraphStyle = spec ? { ...paragraphFields(spec), name, align: spec.align, justify: !!spec.justify } : { name }
   write({ ...stored, paragraph: [...stored.paragraph, style] })
   return name
 }

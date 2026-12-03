@@ -1,4 +1,4 @@
-import type { ArtboardBackground, BlendMode, Rgb3, ShapeStrokeWire } from '../../model/types.ts'
+import type { ArtboardBackground, BlendMode, Rgb3, ShapeStrokeWire, TextCharacter, TextParagraph } from '../../model/types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientInterpolation, type GradientKind } from '../../model/gradient.ts'
 import type { TextAlign, TextStyle } from '../../paint/text.ts'
 
@@ -94,6 +94,8 @@ export interface ToolsState {
     readonly tracking?: number
     readonly justify?: boolean
     readonly aa?: import('../../paint/text.ts').AntialiasMode
+    readonly character?: Omit<TextCharacter, 'font' | 'size' | 'color' | 'tracking'>
+    readonly paragraph?: TextParagraph
   }
   readonly artboardOptions: { readonly background: ArtboardBackground; readonly color: readonly [number, number, number] }
   readonly quickMaskOptions: { readonly color: readonly [number, number, number]; readonly opacity: number; readonly selected_areas: boolean }
