@@ -49,13 +49,15 @@ export function selectCloneSlot(index: number): void {
     const slots = [...s.cloneSlots]
     slots[s.cloneSlot] = s.cloneSource ? { source: s.cloneSource, offset: s.cloneOffset, xf: s.cloneXf } : null
     const next: CloneSlotState | null = slots[index] ?? null
+    const status = next?.source ? `Clone source ${index + 1}.` : `Clone source ${index + 1} is empty: ⌥-click to define it.`
     return {
       cloneSlots: slots,
       cloneSlot: index,
       cloneSource: next?.source ?? null,
       cloneOffset: next?.offset ?? null,
       cloneXf: next?.xf ?? IDENTITY_CLONE_XF,
-      status: next?.source ? `Clone source ${index + 1}.` : `Clone source ${index + 1} is empty: ⌥-click to define it.`,
+      status,
+      docStatus: status,
     }
   })
 }

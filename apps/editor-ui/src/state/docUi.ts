@@ -1,4 +1,5 @@
 import { DOC_UI_KEYS, MODAL_DEFAULTS, type DocUiKey, type DocUiState } from './slices/modal.ts'
+import { PAINT_DEFAULTS } from './slices/paint.ts'
 import type { AppState } from './store.ts'
 
 type DocUiMap = AppState['docUi']
@@ -7,10 +8,15 @@ function pick(s: Pick<AppState, DocUiKey>): DocUiState {
   return Object.fromEntries(DOC_UI_KEYS.map((k) => [k, s[k]])) as unknown as DocUiState
 }
 
-const DOC_UI_DEFAULTS: DocUiState = pick(MODAL_DEFAULTS)
+const DOC_UI_DEFAULTS: DocUiState = pick({ ...MODAL_DEFAULTS, ...PAINT_DEFAULTS })
+
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i])
+}
 
 function idle(ui: DocUiState): boolean {
-  return DOC_UI_KEYS.every((k) => k === 'docStatus' || ui[k] === DOC_UI_DEFAULTS[k])
+  return DOC_UI_KEYS.every((k) => k === 'docStatus' || same(ui[k], DOC_UI_DEFAULTS[k]))
 }
 
 export function ownedStatus(s: Pick<AppState, 'status' | 'docStatus'>): string | null {

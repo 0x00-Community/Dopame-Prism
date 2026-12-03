@@ -33,7 +33,7 @@ export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
   }
   if (active === 'cloneStamp' || active === 'healing') {
     if (e.altKey) {
-      store.set({ cloneSource: { x: Math.round(start.x), y: Math.round(start.y) }, cloneOffset: null, status: 'Clone source set.' })
+      store.set({ cloneSource: { x: Math.round(start.x), y: Math.round(start.y) }, cloneOffset: null, status: 'Clone source set.', docStatus: 'Clone source set.' })
       return false
     }
     if (!store.state.cloneSource) {

@@ -3,8 +3,10 @@ import { describe, test } from 'node:test'
 import { store, type AppState } from './store.ts'
 import { keepDocUi, patchDocUi, renameDocUi, switchDocUi } from './docUi.ts'
 import { DOC_UI_KEYS, MODAL_DEFAULTS, type DocUiState } from './slices/modal.ts'
+import { PAINT_DEFAULTS } from './slices/paint.ts'
 
-const DOC_UI_DEFAULTS = Object.fromEntries(DOC_UI_KEYS.map((k) => [k, MODAL_DEFAULTS[k]])) as unknown as DocUiState
+const DEFAULTS = { ...MODAL_DEFAULTS, ...PAINT_DEFAULTS }
+const DOC_UI_DEFAULTS = Object.fromEntries(DOC_UI_KEYS.map((k) => [k, DEFAULTS[k]])) as unknown as DocUiState
 
 function state(patch: Record<string, unknown>): AppState {
   return { ...store.state, ...patch } as AppState
@@ -28,7 +30,7 @@ describe('per-document drafts', () => {
   test('an idle document leaves no entry and a document without one starts idle', () => {
     const out = switchDocUi(state({ activeDoc: 'a', docUi: {} }), 'b', ['a', 'b'])
     assert.deepEqual(out.docUi, {})
-    for (const k of DOC_UI_KEYS) assert.equal(out[k], MODAL_DEFAULTS[k])
+    for (const k of DOC_UI_KEYS) assert.equal(out[k], DEFAULTS[k])
   })
 
   test('entries of closed documents are dropped', () => {
@@ -58,6 +60,28 @@ describe('per-document drafts', () => {
     assert.equal(back.docStatus, 'Press Enter')
     assert.equal(switchDocUi(state({ activeDoc: 'a', status: 'Saved', docStatus: 'Press Enter', docUi: {} }), 'b', ['a', 'b']).status, 'Saved')
     assert.deepEqual(switchDocUi(state({ activeDoc: 'a', status: 'No', docStatus: 'No', docUi: {} }), 'b', ['a', 'b'], 'No').docUi, {})
+  })
+
+  test('ruler, colour samplers and clone sources stay with their document', () => {
+    const ruler = { x0: 1, y0: 2, x1: 30, y1: 40 }
+    const samplers = [{ x: 3, y: 4 }]
+    const slots = [{ source: { x: 5, y: 6 }, offset: null, xf: PAINT_DEFAULTS.cloneXf }, null, null, null, null]
+    const s = state({ activeDoc: 'a', ruler, samplers, cloneSource: { x: 7, y: 8 }, cloneOffset: [1, 1], cloneSlot: 1, cloneSlots: slots, docUi: {} })
+    const out = switchDocUi(s, 'b', ['a', 'b'])
+    assert.equal(out.ruler, null)
+    assert.deepEqual(out.samplers, [])
+    assert.equal(out.cloneSource, null)
+    assert.equal(out.cloneSlot, 0)
+    assert.equal(out.cloneSlots, PAINT_DEFAULTS.cloneSlots)
+    assert.equal(out.docUi.a?.ruler, ruler)
+    assert.equal(out.docUi.a?.cloneSlots, slots)
+    const back = switchDocUi({ ...s, ...out, activeDoc: 'b' } as AppState, 'a', ['a', 'b'])
+    assert.equal(back.samplers, samplers)
+    assert.deepEqual(back.cloneOffset, [1, 1])
+    assert.equal(back.cloneSlot, 1)
+    assert.deepEqual(back.docUi, {})
+    const cleared = state({ activeDoc: 'a', samplers: [], cloneSlots: [null, null, null, null, null], docUi: {} })
+    assert.deepEqual(switchDocUi(cleared, 'b', ['a', 'b']).docUi, {})
   })
 
   test('renameDocUi moves an entry to the replacement session id', () => {

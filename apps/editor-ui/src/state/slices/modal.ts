@@ -5,6 +5,7 @@ import type { Pin } from '../../model/geometry/puppet.ts'
 import type { Quad, QuadMode } from '../../model/geometry/projective.ts'
 import type { RemoveStroke } from '../../model/ops.ts'
 import type { SelectionMode } from './tools.ts'
+import type { PaintState } from './paint.ts'
 import type { TextSpec } from '../../paint/text.ts'
 import type { TransformParts } from '../../model/geometry/affine.ts'
 import type { WarpStyle } from '../../model/geometry/warp.ts'
@@ -92,11 +93,18 @@ export const DOC_UI_KEYS = [
   'penDrag',
   'pathPreview',
   'docStatus',
-] as const satisfies readonly (keyof ModalState)[]
+  'ruler',
+  'samplers',
+  'cloneSource',
+  'cloneOffset',
+  'cloneXf',
+  'cloneSlot',
+  'cloneSlots',
+] as const satisfies readonly (keyof (ModalState & PaintState))[]
 
 export type DocUiKey = (typeof DOC_UI_KEYS)[number]
 
-export type DocUiState = Pick<ModalState, DocUiKey>
+export type DocUiState = Pick<ModalState & PaintState, DocUiKey>
 
 export const MODAL_DEFAULTS: ModalState = {
   removeDraft: null,

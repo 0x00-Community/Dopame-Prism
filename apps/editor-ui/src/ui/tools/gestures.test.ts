@@ -8,6 +8,7 @@ import { begin } from '../viewport/gestures/index.ts'
 import type { Gesture, InputMeter } from '../viewport/input.ts'
 import type { ToolGesture } from './descriptor.ts'
 import { TOOL_DESCRIPTORS } from './index.ts'
+import { switchDocument } from '../../actions/index.ts'
 
 function fakeDoc(over: Record<string, unknown> = {}): DocumentSession {
   const layer = { id: 'L1', name: 'Layer 1', kind: 'pixel', visible: true, parent_id: null }
@@ -25,7 +26,7 @@ function fakeDoc(over: Record<string, unknown> = {}): DocumentSession {
   } as unknown as DocumentSession
 }
 
-const saved = (({ docs, activeDoc, status, notice, cloneSource, guideSelected, zoomOut }: AppState) => ({ docs, activeDoc, status, notice, cloneSource, guideSelected, zoomOut }))(store.state)
+const saved = (({ docs, activeDoc, status, notice, cloneSource, guideSelected, zoomOut, docUi }: AppState) => ({ docs, activeDoc, status, notice, cloneSource, guideSelected, zoomOut, docUi }))(store.state)
 
 function open(d: DocumentSession): void {
   store.set({ docs: [d] as AppState['docs'], activeDoc: d.id, status: '', notice: null, cloneSource: null, guideSelected: null, zoomOut: false })
@@ -65,6 +66,23 @@ describe('tool descriptor gestures', () => {
       assert.equal(store.state.notice?.kind, 'refusal')
       assert.match(store.state.notice?.text ?? '', /Option-click to define a source point/)
     }
+  })
+
+  test('a clone source set on one document is not used on another one', () => {
+    const a = fakeDoc()
+    const b = fakeDoc({ id: 'tools-doc-b' })
+    open(a)
+    store.set({ docs: [a, b] as AppState['docs'], docUi: {} })
+    TOOL_DESCRIPTORS.cloneStamp.gesture(ctx(a, 'cloneStamp', { altKey: true }))
+    switchDocument(b.id)
+    assert.equal(store.state.cloneSource, null)
+    assert.equal(store.state.status, '')
+    assert.equal(TOOL_DESCRIPTORS.cloneStamp.gesture(ctx(b, 'cloneStamp')), null)
+    assert.match(store.state.notice?.text ?? '', /Option-click to define a source point/)
+    switchDocument(a.id)
+    assert.deepEqual(store.state.cloneSource, { x: 10, y: 21 })
+    switchDocument(b.id)
+    store.set({ docUi: {} })
   })
 
   test('toning tools and the mixer brush refuse to paint a mask', () => {
