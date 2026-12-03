@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace editor {
@@ -638,6 +639,8 @@ void solve_membrane(Membrane &m, ThreadPool &pool) {
       for (int x = 0; x < c.w; ++x) {
         bool all = true;
         float sum[4] = {0, 0, 0, 0};
+        float fixed[4] = {0, 0, 0, 0};
+        int held = 0;
         for (int dy = 0; dy < 2; ++dy) {
           for (int dx = 0; dx < 2; ++dx) {
             const int fx = 2 * x + dx;
@@ -650,12 +653,19 @@ void solve_membrane(Membrane &m, ThreadPool &pool) {
             for (int k = 0; k < 4; ++k) {
               sum[k] += m.rhs[i * 4 + k];
             }
+            if (!m.free[i]) {
+              for (int k = 0; k < 4; ++k) {
+                fixed[k] += m.c[i * 4 + k];
+              }
+              ++held;
+            }
           }
         }
         const std::size_t o = c.at(x, y);
         c.free[o] = all ? 1 : 0;
         for (int k = 0; k < 4; ++k) {
           c.rhs[o * 4 + k] = all ? sum[k] : 0.0f;
+          c.c[o * 4 + k] = held > 0 ? fixed[k] / static_cast<float>(held) : 0.0f;
         }
       }
     }
@@ -678,8 +688,72 @@ void solve_membrane(Membrane &m, ThreadPool &pool) {
   relax_membrane(m, std::max(64, 4 * std::max(m.w, m.h)), pool);
 }
 
-void adapt_colours(Level &l, const std::vector<int> &winners, ThreadPool &pool) {
-  if (l.holes.empty() || winners.size() != l.holes.size()) {
+template <typename Source>
+void pin_boundary(const Level &l, Membrane &m, const std::vector<int> &hix, int x0, int y0, const Source &source) {
+  std::vector<float> sum(m.c.size(), 0.0f);
+  std::vector<int> count(m.free.size(), 0);
+  for (int y = 0; y < m.h; ++y) {
+    for (int x = 0; x < m.w; ++x) {
+      const std::size_t i = m.at(x, y);
+      if (!m.free[i]) {
+        continue;
+      }
+      const float *fq = &l.img[l.at(x + x0, y + y0) * kChannels];
+      const int nx[4] = {x - 1, x + 1, x, x};
+      const int ny[4] = {y, y, y - 1, y + 1};
+      for (int e = 0; e < 4; ++e) {
+        if (nx[e] < 0 || ny[e] < 0 || nx[e] >= m.w || ny[e] >= m.h) {
+          continue;
+        }
+        const std::size_t j = m.at(nx[e], ny[e]);
+        float step[4];
+        if (m.free[j] || !source(static_cast<std::size_t>(hix[i]), nx[e] - x, ny[e] - y, step)) {
+          continue;
+        }
+        const float *fk = &l.img[l.at(nx[e] + x0, ny[e] + y0) * kChannels];
+        for (int k = 0; k < 4; ++k) {
+          sum[j * 4 + k] += fk[k] - step[k] - fq[k];
+        }
+        ++count[j];
+      }
+    }
+  }
+  std::vector<int> queue;
+  for (std::size_t i = 0; i < m.free.size(); ++i) {
+    if (count[i] > 0) {
+      for (int k = 0; k < 4; ++k) {
+        m.c[i * 4 + k] = sum[i * 4 + k] / static_cast<float>(count[i]);
+      }
+      queue.push_back(static_cast<int>(i));
+    }
+  }
+  for (std::size_t head = 0; head < queue.size(); ++head) {
+    const int i = queue[head];
+    const int x = i % m.w;
+    const int y = i / m.w;
+    const int nx[4] = {x - 1, x + 1, x, x};
+    const int ny[4] = {y, y, y - 1, y + 1};
+    for (int e = 0; e < 4; ++e) {
+      if (nx[e] < 0 || ny[e] < 0 || nx[e] >= m.w || ny[e] >= m.h) {
+        continue;
+      }
+      const std::size_t j = m.at(nx[e], ny[e]);
+      if (m.free[j] || count[j] != 0) {
+        continue;
+      }
+      count[j] = -1;
+      for (int k = 0; k < 4; ++k) {
+        m.c[j * 4 + k] = m.c[static_cast<std::size_t>(i) * 4 + k];
+      }
+      queue.push_back(static_cast<int>(j));
+    }
+  }
+}
+
+template <typename Source>
+void adapt_colours(Level &l, std::size_t count, const Source &source, float strength, bool seamless,
+                   ThreadPool &pool) {
+  if (l.holes.empty() || count != l.holes.size()) {
     return;
   }
   int x0 = l.w;
@@ -702,12 +776,12 @@ void adapt_colours(Level &l, const std::vector<int> &winners, ThreadPool &pool) 
   m.free.assign(static_cast<std::size_t>(m.w) * m.h, 0);
   m.rhs.assign(m.free.size() * 4, 0.0f);
   m.c.assign(m.free.size() * 4, 0.0f);
-  std::vector<int> src(m.free.size(), -1);
+  std::vector<int> hix(m.free.size(), -1);
   for (std::size_t h = 0; h < l.holes.size(); ++h) {
     const int q = l.holes[h];
     const std::size_t i = m.at(q % l.w - x0, q / l.w - y0);
     m.free[i] = 1;
-    src[i] = winners[h];
+    hix[i] = static_cast<int>(h);
   }
   const auto guide = [&](int ax, int ay, int bx, int by, float *out) {
     const std::size_t ia = m.at(ax, ay);
@@ -717,19 +791,14 @@ void adapt_colours(Level &l, const std::vector<int> &winners, ThreadPool &pool) 
     for (int k = 0; k < 4; ++k) {
       out[k] = fb[k] - fa[k];
     }
-    if (!m.free[ia] || !m.free[ib] || src[ia] < 0) {
+    if (!m.free[ia] || !m.free[ib] || hix[ia] < 0) {
       return;
     }
-    const int s = src[ia];
-    const int sx = s % l.w + (bx - ax);
-    const int sy = s / l.w + (by - ay);
-    if (sx < 0 || sy < 0 || sx >= l.w || sy >= l.h || l.hole[l.at(sx, sy)]) {
-      return;
-    }
-    const float *a = &l.img[static_cast<std::size_t>(s) * kChannels];
-    const float *b = &l.img[l.at(sx, sy) * kChannels];
-    for (int k = 0; k < 4; ++k) {
-      out[k] = b[k] - a[k];
+    float step[4];
+    if (source(static_cast<std::size_t>(hix[ia]), bx - ax, by - ay, step)) {
+      for (int k = 0; k < 4; ++k) {
+        out[k] = step[k];
+      }
     }
   };
   for (int y = 0; y < m.h; ++y) {
@@ -763,12 +832,196 @@ void adapt_colours(Level &l, const std::vector<int> &winners, ThreadPool &pool) 
       edge(x, y + 1);
     }
   }
+  if (seamless) {
+    pin_boundary(l, m, hix, x0, y0, source);
+  }
   solve_membrane(m, pool);
   for (int q : l.holes) {
     const std::size_t i = m.at(q % l.w - x0, q / l.w - y0);
     for (int k = 0; k < 4; ++k) {
-      l.img[static_cast<std::size_t>(q) * kChannels + k] += m.c[i * 4 + k];
+      l.img[static_cast<std::size_t>(q) * kChannels + k] += m.c[i * 4 + k] * strength;
     }
+  }
+}
+
+struct Timing {
+  double search = 0;
+  double vote = 0;
+};
+
+void run_plain(std::vector<Level> &levels, int r, const ContentAwareParams &params, ThreadPool &pool,
+               std::vector<int> &winners, Timing &timing) {
+  diffuse_fill(levels.back());
+  features(levels.back(), true);
+  std::vector<int> carried;
+  for (std::size_t li = levels.size(); li-- > 0;) {
+    Level &l = levels[li];
+    if (l.centers.empty()) {
+      continue;
+    }
+    if (!carried.empty()) {
+      const Level &c = levels[li + 1];
+      for (int q : l.holes) {
+        const int cx = std::min((q % l.w) / 2, c.w - 1);
+        const int cy = std::min((q / l.w) / 2, c.h - 1);
+        const std::size_t ci = c.at(cx, cy);
+        for (int k = 0; k < kChannels; ++k) {
+          l.img[static_cast<std::size_t>(q) * kChannels + static_cast<std::size_t>(k)] =
+              c.img[ci * kChannels + static_cast<std::size_t>(k)];
+        }
+      }
+      features(l, false);
+    }
+    Matcher m(l, r, params.seed + static_cast<std::uint32_t>(li) * 7919u, pool);
+    if (!carried.empty()) {
+      const Level &c = levels[li + 1];
+      std::vector<int> &nnf = m.nnf();
+      for (int p : l.targets) {
+        const int x = p % l.w;
+        const int y = p / l.w;
+        const int cx = std::min(x / 2, c.w - 1);
+        const int cy = std::min(y / 2, c.h - 1);
+        const int cs = carried[c.at(cx, cy)];
+        if (cs < 0) {
+          continue;
+        }
+        const int sx = (cs % c.w) * 2 + (x % 2);
+        const int sy = (cs / c.w) * 2 + (y % 2);
+        if (sx < l.w && sy < l.h) {
+          nnf[static_cast<std::size_t>(p)] = static_cast<int>(l.at(sx, sy));
+        }
+      }
+      m.randomize(0);
+      m.vote();
+    } else {
+      std::vector<std::uint8_t> known(l.hole.size());
+      for (std::size_t i = 0; i < known.size(); ++i) {
+        known[i] = l.hole[i] ? 0 : 1;
+      }
+      m.set_known(&known);
+      m.randomize(0);
+      for (int peel = 0; peel < 64 && std::find(known.begin(), known.end(), 0) != known.end(); ++peel) {
+        m.search(2 * peel);
+        m.search(2 * peel + 1);
+        m.vote();
+      }
+      m.set_known(nullptr);
+      m.randomize(1);
+    }
+    const bool finest = li == 0;
+    const int rounds = li + 1 == levels.size() ? 20 : finest ? 6 : 8;
+    for (int it = 0; it < rounds; ++it) {
+      const auto ts = std::chrono::steady_clock::now();
+      m.search(2 * it);
+      m.search(2 * it + 1);
+      const auto tv = std::chrono::steady_clock::now();
+      const bool last = finest && it + 1 == rounds;
+      if (last && params.adapt) {
+        m.set_winners(&winners);
+      }
+      m.vote(last);
+      timing.search += std::chrono::duration<double, std::milli>(tv - ts).count();
+      timing.vote += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tv).count();
+    }
+    carried = m.nnf();
+  }
+}
+
+Adaptation adaptation_at(const ContentAwareParams &params, std::size_t li) {
+  const float scale = 1.0f / static_cast<float>(1u << li);
+  Adaptation a;
+  a.rotation = params.rotation;
+  a.scale = params.scale ? kContentAwareScaleRange : 1.0f;
+  a.mirror = params.mirror;
+  a.gain = params.gain;
+  a.bias = params.bias;
+  a.anchored = params.reach >= 0;
+  a.anchor_x = static_cast<float>(params.anchor_dx) * scale;
+  a.anchor_y = static_cast<float>(params.anchor_dy) * scale;
+  a.reach = static_cast<float>(std::max(0, params.reach)) * scale;
+  return a;
+}
+
+void anchor_fill(Level &l, const Adaptation &a) {
+  const int ax = static_cast<int>(std::lround(a.anchor_x));
+  const int ay = static_cast<int>(std::lround(a.anchor_y));
+  for (int q : l.holes) {
+    const int sx = std::clamp(q % l.w + ax, 0, l.w - 1);
+    const int sy = std::clamp(q / l.w + ay, 0, l.h - 1);
+    const std::size_t si = l.at(sx, sy);
+    for (int k = 0; k < kChannels; ++k) {
+      l.img[static_cast<std::size_t>(q) * kChannels + k] = l.img[si * kChannels + k];
+    }
+  }
+}
+
+void run_transformed(std::vector<Level> &levels, int r, const ContentAwareParams &params, ThreadPool &pool,
+                     std::vector<Winner> &winners, Timing &timing) {
+  const Adaptation coarsest = adaptation_at(params, levels.size() - 1);
+  if (coarsest.anchored) {
+    anchor_fill(levels.back(), coarsest);
+  } else {
+    diffuse_fill(levels.back());
+  }
+  features(levels.back(), true);
+  std::unique_ptr<TransformMatcher> prev;
+  for (std::size_t li = levels.size(); li-- > 0;) {
+    Level &l = levels[li];
+    if (l.centers.empty()) {
+      continue;
+    }
+    const Adaptation a = adaptation_at(params, li);
+    if (prev) {
+      const Level &c = levels[li + 1];
+      for (int q : l.holes) {
+        const int cx = std::min((q % l.w) / 2, c.w - 1);
+        const int cy = std::min((q / l.w) / 2, c.h - 1);
+        const std::size_t ci = c.at(cx, cy);
+        for (int k = 0; k < kChannels; ++k) {
+          l.img[static_cast<std::size_t>(q) * kChannels + static_cast<std::size_t>(k)] =
+              c.img[ci * kChannels + static_cast<std::size_t>(k)];
+        }
+      }
+      features(l, false);
+    }
+    auto m = std::make_unique<TransformMatcher>(l, r, params.seed + static_cast<std::uint32_t>(li) * 7919u, a, pool);
+    if (prev) {
+      m->carry(*prev);
+      m->randomize(0);
+      m->vote();
+    } else if (a.anchored) {
+      m->randomize(0);
+    } else {
+      std::vector<std::uint8_t> known(l.hole.size());
+      for (std::size_t i = 0; i < known.size(); ++i) {
+        known[i] = l.hole[i] ? 0 : 1;
+      }
+      m->set_known(&known);
+      m->randomize(0);
+      for (int peel = 0; peel < 64 && std::find(known.begin(), known.end(), 0) != known.end(); ++peel) {
+        m->search(2 * peel);
+        m->search(2 * peel + 1);
+        m->vote();
+      }
+      m->set_known(nullptr);
+      m->randomize(1);
+    }
+    const bool finest = li == 0;
+    const int rounds = li + 1 == levels.size() ? 20 : finest ? 4 : 8;
+    for (int it = 0; it < rounds; ++it) {
+      const auto ts = std::chrono::steady_clock::now();
+      m->search(2 * it);
+      m->search(2 * it + 1);
+      const auto tv = std::chrono::steady_clock::now();
+      const bool last = finest && it + 1 == rounds;
+      if (last && params.adapt) {
+        m->set_winners(&winners);
+      }
+      m->vote(last);
+      timing.search += std::chrono::duration<double, std::milli>(tv - ts).count();
+      timing.vote += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tv).count();
+    }
+    prev = std::move(m);
   }
 }
 
@@ -843,89 +1096,48 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
     error = "the area around the selection is too small to sample from";
     return {};
   }
-  double search_ms = 0;
-  double vote_ms = 0;
+  Timing timing;
   double adapt_ms = 0;
-  diffuse_fill(levels.back());
-  features(levels.back(), true);
-  std::vector<int> carried;
-  std::vector<int> winners;
-  for (std::size_t li = levels.size(); li-- > 0;) {
-    Level &l = levels[li];
-    if (l.centers.empty()) {
-      continue;
+  const bool transformed = params.rotation > 0.0f || params.scale || params.mirror || params.gain > 1.0f ||
+                           params.bias > 0.0f || params.reach >= 0;
+  if (transformed) {
+    std::vector<Winner> winners;
+    run_transformed(levels, r, params, pool, winners, timing);
+    if (params.adapt) {
+      const auto ta = std::chrono::steady_clock::now();
+      const Level &l = levels[0];
+      adapt_colours(
+          levels[0], winners.size(),
+          [&](std::size_t h, int ox, int oy, float *out) { return source_step(l, winners[h], ox, oy, out); },
+          params.adapt_strength, params.seamless, pool);
+      adapt_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ta).count();
     }
-    if (!carried.empty()) {
-      const Level &c = levels[li + 1];
-      for (int q : l.holes) {
-        const int cx = std::min((q % l.w) / 2, c.w - 1);
-        const int cy = std::min((q / l.w) / 2, c.h - 1);
-        const std::size_t ci = c.at(cx, cy);
-        for (int k = 0; k < kChannels; ++k) {
-          l.img[static_cast<std::size_t>(q) * kChannels + static_cast<std::size_t>(k)] =
-              c.img[ci * kChannels + static_cast<std::size_t>(k)];
+  } else {
+    std::vector<int> winners;
+    run_plain(levels, r, params, pool, winners, timing);
+    if (params.adapt) {
+      const auto ta = std::chrono::steady_clock::now();
+      const Level &l = levels[0];
+      const auto source = [&](std::size_t h, int ox, int oy, float *out) {
+        const int s = winners[h];
+        if (s < 0) {
+          return false;
         }
-      }
-      features(l, false);
-    }
-    Matcher m(l, r, params.seed + static_cast<std::uint32_t>(li) * 7919u, pool);
-    if (!carried.empty()) {
-      const Level &c = levels[li + 1];
-      std::vector<int> &nnf = m.nnf();
-      for (int p : l.targets) {
-        const int x = p % l.w;
-        const int y = p / l.w;
-        const int cx = std::min(x / 2, c.w - 1);
-        const int cy = std::min(y / 2, c.h - 1);
-        const int cs = carried[c.at(cx, cy)];
-        if (cs < 0) {
-          continue;
+        const int sx = s % l.w + ox;
+        const int sy = s / l.w + oy;
+        if (sx < 0 || sy < 0 || sx >= l.w || sy >= l.h || l.hole[l.at(sx, sy)]) {
+          return false;
         }
-        const int sx = (cs % c.w) * 2 + (x % 2);
-        const int sy = (cs / c.w) * 2 + (y % 2);
-        if (sx < l.w && sy < l.h) {
-          nnf[static_cast<std::size_t>(p)] = static_cast<int>(l.at(sx, sy));
+        const float *a = &l.img[static_cast<std::size_t>(s) * kChannels];
+        const float *b = &l.img[l.at(sx, sy) * kChannels];
+        for (int k = 0; k < 4; ++k) {
+          out[k] = b[k] - a[k];
         }
-      }
-      m.randomize(0);
-      m.vote();
-    } else {
-      std::vector<std::uint8_t> known(l.hole.size());
-      for (std::size_t i = 0; i < known.size(); ++i) {
-        known[i] = l.hole[i] ? 0 : 1;
-      }
-      m.set_known(&known);
-      m.randomize(0);
-      for (int peel = 0; peel < 64 && std::find(known.begin(), known.end(), 0) != known.end(); ++peel) {
-        m.search(2 * peel);
-        m.search(2 * peel + 1);
-        m.vote();
-      }
-      m.set_known(nullptr);
-      m.randomize(1);
+        return true;
+      };
+      adapt_colours(levels[0], winners.size(), source, params.adapt_strength, false, pool);
+      adapt_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ta).count();
     }
-    const bool finest = li == 0;
-    const int rounds = li + 1 == levels.size() ? 20 : finest ? 6 : 8;
-    for (int it = 0; it < rounds; ++it) {
-      const auto ts = std::chrono::steady_clock::now();
-      m.search(2 * it);
-      m.search(2 * it + 1);
-      const auto tv = std::chrono::steady_clock::now();
-      const bool last = finest && it + 1 == rounds;
-      if (last && params.adapt) {
-        m.set_winners(&winners);
-      }
-      m.vote(last);
-      search_ms += std::chrono::duration<double, std::milli>(tv - ts).count();
-      vote_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tv).count();
-    }
-    carried = m.nnf();
-  }
-
-  if (params.adapt) {
-    const auto ta = std::chrono::steady_clock::now();
-    adapt_colours(levels[0], winners, pool);
-    adapt_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ta).count();
   }
   const Level &finest = levels[0];
   std::vector<std::uint8_t> out = rgba;
@@ -955,8 +1167,8 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
     stats->hole_pixels = hole_pixels;
     stats->area = area;
     stats->ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    stats->search_ms = search_ms;
-    stats->vote_ms = vote_ms;
+    stats->search_ms = timing.search;
+    stats->vote_ms = timing.vote;
     stats->adapt_ms = adapt_ms;
   }
   return changed;

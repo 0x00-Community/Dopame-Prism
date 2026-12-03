@@ -1975,34 +1975,78 @@ int remove_bench(Bench &b, int iterations, const std::string &loop, double secon
   ContentAwareParams params;
   params.seed = 7;
   std::string error;
+  struct Run {
+    std::string name;
+    ContentAwareParams params;
+  };
+  std::vector<Run> runs{{"defaults", params}};
+  const auto add = [&](const char *name, const std::function<void(ContentAwareParams &)> &edit) {
+    ContentAwareParams p = params;
+    edit(p);
+    runs.push_back({name, p});
+  };
+  add("no texture/adapt", [](ContentAwareParams &p) {
+    p.texture = false;
+    p.adapt = false;
+  });
+  add("Remove tool patch", [](ContentAwareParams &p) { p.patch = kRemovePatch; });
+  for (const auto &[name, degrees] : {std::pair<const char *, float>{"rotation low", 15.0f}, {"rotation medium", 45.0f},
+                                      {"rotation high", 90.0f}, {"rotation full", 180.0f}}) {
+    const float radians = degrees * 3.14159265f / 180.0f;
+    add(name, [radians](ContentAwareParams &p) { p.rotation = radians; });
+  }
+  add("scale", [](ContentAwareParams &p) { p.scale = true; });
+  add("mirror", [](ContentAwareParams &p) { p.mirror = true; });
+  add("colour high", [](ContentAwareParams &p) {
+    p.gain = 1.15f;
+    p.bias = 16.0f;
+    p.seamless = true;
+  });
+  add("colour very high", [](ContentAwareParams &p) {
+    p.gain = 1.4f;
+    p.bias = 40.0f;
+    p.seamless = true;
+  });
+  add("all adaptations", [](ContentAwareParams &p) {
+    p.rotation = 3.14159265f;
+    p.scale = true;
+    p.mirror = true;
+    p.gain = 1.4f;
+    p.bias = 40.0f;
+    p.seamless = true;
+  });
+  const auto slug = [](std::string name) {
+    std::replace(name.begin(), name.end(), ' ', '-');
+    std::replace(name.begin(), name.end(), '/', '-');
+    return name;
+  };
   if (!loop.empty()) {
+    const Run *chosen = &runs[0];
+    for (const Run &run : runs) {
+      if (loop == "remove-" + slug(run.name)) {
+        chosen = &run;
+      }
+    }
     auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
     int n = 0;
     while (Clock::now() < end) {
       Raster r = photo;
-      content_aware_fill(r, *hole, params, b.pool, nullptr, error);
+      content_aware_fill(r, *hole, chosen->params, b.pool, nullptr, error);
       ++n;
     }
-    std::printf("loop %s: %d iterations\n", loop.c_str(), n);
+    std::printf("loop %s (%s): %d iterations\n", loop.c_str(), chosen->name.c_str(), n);
     return 0;
   }
-  ContentAwareParams plain = params;
-  plain.texture = false;
-  plain.adapt = false;
-  ContentAwareParams tool = params;
-  tool.patch = kRemovePatch;
-  for (const ContentAwareParams *run : {&params, &plain, &tool}) {
-    const bool defaults = run == &params;
+  for (const Run &run : runs) {
+    const bool defaults = &run == &runs[0];
     ContentAwareStats st;
     Raster out;
     std::vector<double> search;
     std::vector<double> vote;
-    time_op(defaults           ? "remove 3840x2160, 304 px disc, defaults"
-            : run == &plain    ? "remove 3840x2160, 304 px disc, no texture/adapt"
-                               : "remove 3840x2160, 304 px disc, Remove tool patch",
-            iterations, [&] {
+    const std::string label = "remove 3840x2160, 304 px disc, " + run.name;
+    time_op(label.c_str(), iterations, [&] {
       out = photo;
-      content_aware_fill(out, *hole, *run, b.pool, &st, error);
+      content_aware_fill(out, *hole, run.params, b.pool, &st, error);
       search.push_back(st.search_ms);
       vote.push_back(st.vote_ms);
     });
@@ -2030,6 +2074,23 @@ int remove_bench(Bench &b, int iterations, const std::string &loop, double secon
       std::ofstream(dump, std::ios::binary)
           .write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
     }
+  }
+  for (const auto &[structure, color] : {std::pair<int, int>{4, 0}, {7, 10}, {1, 5}}) {
+    ContentAwarePatch patch;
+    patch.dx = 700;
+    patch.dy = 40;
+    patch.structure = structure;
+    patch.color = color;
+    patch.seed = 7;
+    ContentAwareStats st;
+    const std::string label = "content-aware patch 3840x2160, 304 px disc, structure " + std::to_string(structure) +
+                              " color " + std::to_string(color);
+    time_op(label.c_str(), iterations, [&] {
+      Raster out = photo;
+      content_aware_patch(out, *hole, patch, b.pool, &st, error);
+    });
+    std::printf("  levels %d, area %dx%d, search %.1f ms, vote %.1f ms, adapt %.1f ms\n", st.levels, st.area.w,
+                st.area.h, st.search_ms, st.vote_ms, st.adapt_ms);
   }
   return error.empty() ? 0 : 1;
 }
@@ -3104,7 +3165,7 @@ int run(int argc, char **argv) {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());
     return style_bench(b, size, iterations, loop, seconds);
   }
-  if (remove_only || loop == "remove") {
+  if (remove_only || loop.rfind("remove", 0) == 0) {
     std::printf("editor-bench remove: %u threads\n", b.pool.threads());
     return remove_bench(b, iterations, loop, seconds, dump);
   }

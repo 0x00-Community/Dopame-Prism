@@ -19,6 +19,16 @@ struct ContentAwareParams {
   const Mask *sample = nullptr;
   bool texture = true;
   bool adapt = true;
+  float adapt_strength = 1.0f;
+  bool seamless = false;
+  float rotation = 0.0f;
+  bool scale = false;
+  bool mirror = false;
+  float gain = 1.0f;
+  float bias = 0.0f;
+  int anchor_dx = 0;
+  int anchor_dy = 0;
+  int reach = -1;
 };
 
 struct ContentAwareStats {
@@ -33,6 +43,19 @@ struct ContentAwareStats {
 
 IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwareParams &params, ThreadPool &pool,
                          ContentAwareStats *stats, std::string &error);
+
+constexpr float kContentAwareScaleRange = 1.5f;
+
+struct ContentAwarePatch {
+  int dx = 0;
+  int dy = 0;
+  int structure = 4;
+  int color = 0;
+  std::uint32_t seed = 1;
+};
+
+IRect content_aware_patch(Raster &raster, const Mask &selection, const ContentAwarePatch &patch, ThreadPool &pool,
+                          ContentAwareStats *stats, std::string &error);
 
 constexpr int kRemovePatch = 9;
 

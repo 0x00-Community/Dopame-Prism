@@ -43,7 +43,20 @@ constexpr NameEntry<bool> kTextureModes[] = {{"multiply", false}, {"subtract", t
 
 constexpr NameEntry<bool> kContentAwareOutputs[] = {{"current", false}, {"new_layer", true}};
 
-constexpr NameEntry<bool> kPatchModes[] = {{"source", false}, {"destination", true}};
+enum class PatchMode : std::uint8_t { Source, Destination, ContentAware };
+
+constexpr NameEntry<PatchMode> kPatchModes[] = {
+    {"source", PatchMode::Source}, {"destination", PatchMode::Destination}, {"content_aware", PatchMode::ContentAware}};
+
+constexpr NameEntry<int> kRotationAdaptations[] = {
+    {"none", 0}, {"low", 15}, {"medium", 45}, {"high", 90}, {"full", 180}};
+
+enum class ColorAdaptation : std::uint8_t { None, Default, High, VeryHigh };
+
+constexpr NameEntry<ColorAdaptation> kColorAdaptations[] = {{"none", ColorAdaptation::None},
+                                                            {"default", ColorAdaptation::Default},
+                                                            {"high", ColorAdaptation::High},
+                                                            {"very_high", ColorAdaptation::VeryHigh}};
 
 enum class Matting : std::uint8_t { Defringe, RemoveBlack, RemoveWhite };
 
@@ -484,6 +497,27 @@ void op_fill_content_aware(OpContext &c, const Json &op, const Json &args) {
   params.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0x7FFFFFFF));
   params.patch = static_cast<int>(has_field(args, "patch") ? get_int_in(args, "patch", 3, 15) : 7) | 1;
   params.context = static_cast<int>(has_field(args, "context") ? get_int_in(args, "context", 8, kMaxCanvas) : 0);
+  const int degrees = get_enum_or(args, "rotation", kRotationAdaptations, 0, true);
+  params.rotation = static_cast<float>(degrees) * 3.14159265f / 180.0f;
+  params.scale = get_bool_or(args, "scale", false);
+  params.mirror = get_bool_or(args, "mirror", false);
+  switch (get_enum_or(args, "color", kColorAdaptations, ColorAdaptation::Default, true)) {
+  case ColorAdaptation::None:
+    params.adapt = false;
+    break;
+  case ColorAdaptation::Default:
+    break;
+  case ColorAdaptation::High:
+    params.gain = 1.15f;
+    params.bias = 16.0f;
+    params.seamless = true;
+    break;
+  case ColorAdaptation::VeryHigh:
+    params.gain = 1.4f;
+    params.bias = 40.0f;
+    params.seamless = true;
+    break;
+  }
   MaskPtr sample;
   if (has_field(args, "sample")) {
     const Json &s = require_object(args, "sample");
@@ -618,11 +652,34 @@ void op_patch_apply(OpContext &c, const Json &op, const Json &args) {
   require_paintable(c, idx);
   const int dx = static_cast<int>(get_int_in(args, "dx", -kMaxCanvas, kMaxCanvas));
   const int dy = static_cast<int>(get_int_in(args, "dy", -kMaxCanvas, kMaxCanvas));
-  const bool destination = name_to_enum(get_string_or(args, "mode", "source"), kPatchModes, "mode", true);
+  const PatchMode mode = name_to_enum(get_string_or(args, "mode", "source"), kPatchModes, "mode", true);
   Layer &layer = c.state.layers[idx];
+  if (mode != PatchMode::ContentAware) {
+    if (has_field(args, "structure") || has_field(args, "color") || has_field(args, "seed")) {
+      fail(StatusCode::InvalidArgument, "structure, color and seed apply only to mode \"content_aware\"");
+    }
+    const IRect patched = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+      return apply_patch(layer.raster, *selection, dx, dy, mode == PatchMode::Destination, c.pool);
+    });
+    add_rect(c, layer.id, patched);
+    return;
+  }
+  ContentAwarePatch patch;
+  patch.dx = dx;
+  patch.dy = dy;
+  patch.structure = static_cast<int>(has_field(args, "structure") ? get_int_in(args, "structure", 1, 7) : 4);
+  patch.color = static_cast<int>(has_field(args, "color") ? get_int_in(args, "color", 0, 10) : 0);
+  patch.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0x7FFFFFFF)) : 1u;
+  std::string error;
+  ContentAwareStats stats;
   const IRect patched = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
-    return apply_patch(layer.raster, *selection, dx, dy, destination, c.pool);
+    return content_aware_patch(layer.raster, *selection, patch, c.pool, &stats, error);
   });
+  if (!error.empty()) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  c.warnings.push_back(c.prefix + "content-aware patch: " + std::to_string(stats.hole_pixels) + " px, " +
+                       std::to_string(static_cast<int>(stats.ms)) + " ms");
   add_rect(c, layer.id, patched);
 }
 
@@ -1213,10 +1270,10 @@ void add_paint_ops(OpTable &table) {
       {"stroke.apply", op_stroke_apply, kStrokeKeys, stroke_binary_slots},
       {"stroke.pattern", op_stroke_pattern, kStrokeKeys, one_binary},
       {"fill.apply", op_fill_apply, {"channel", "channel_id", "color", "rect"}, no_binary},
-      {"fill.content_aware", op_fill_content_aware, {"context", "output", "patch", "sample",
-          "seed"}, content_aware_binary_slots},
+      {"fill.content_aware", op_fill_content_aware, {"color", "context", "mirror", "output", "patch", "rotation",
+          "sample", "scale", "seed"}, content_aware_binary_slots},
       {"stroke.remove", op_stroke_remove, {"sample_all", "seed", "strokes"}, no_binary},
-      {"patch.apply", op_patch_apply, {"dx", "dy", "mode"}, no_binary},
+      {"patch.apply", op_patch_apply, {"color", "dx", "dy", "mode", "seed", "structure"}, no_binary},
       {"red_eye.apply", op_red_eye_apply, {"darken", "pupil", "x", "y"}, no_binary},
       {"adjust.match_color", op_match_color, {"fade", "intensity", "luminance", "neutralize", "source_id"}, no_binary},
       {"layer.matting", op_layer_matting, {"mode", "width"}, no_binary},

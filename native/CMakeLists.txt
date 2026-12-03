@@ -95,6 +95,8 @@ add_library(editor_ops STATIC
   src/operators/paint/brush_smudge.cpp
   src/operators/composite/composite.cpp
   src/operators/paint/content_aware.cpp
+  src/operators/paint/content_aware_match.cpp
+  src/operators/paint/content_aware_patch.cpp
   src/operators/style/effects.cpp
   src/operators/style/effects_update.cpp
   src/operators/paint/erase.cpp

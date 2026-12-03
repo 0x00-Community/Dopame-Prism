@@ -6,6 +6,10 @@
 #include "editor/operators/paint/content_aware.hpp"
 #include "editor/operators/paint/retouch.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
+#include "editor/scheduler/interrupt.hpp"
+
+#include <chrono>
+#include <thread>
 
 using namespace service_env;
 
@@ -528,11 +532,374 @@ TEST(content_aware_outputs_match_the_goldens_recorded_before_adaptation) {
     REQUIRE(env.commit(g.doc, 1, Json::array({spot})).ok());
     got.push_back(fnv1a(env.read_layer(g.doc, g.layer)));
   }
-  const std::vector<std::uint32_t> want{143306867u, 714171592u, 2311191204u, 3003275031u, 2151080370u};
+  {
+    GoldenDoc g = golden_doc(env, w, h);
+    const Json hole{{"op", "selection.set"},
+                    {"target_id", ""},
+                    {"args",
+                     {{"mode", "replace"},
+                      {"shape", {{"kind", "ellipse"}, {"x", 94}, {"y", 54}, {"w", 52}, {"h", 52}}},
+                      {"antialias", true},
+                      {"feather", 0}}}};
+    REQUIRE(env.commit(g.doc, 1, Json::array({hole})).ok());
+    const Json fill{
+        {"op", "fill.content_aware"},
+        {"target_id", g.layer},
+        {"args", {{"seed", 5}, {"rotation", "none"}, {"scale", false}, {"mirror", false}, {"color", "default"}}}};
+    REQUIRE(env.commit(g.doc, 2, Json::array({fill})).ok());
+    got.push_back(fnv1a(env.read_layer(g.doc, g.layer)));
+  }
+  const std::vector<std::uint32_t> want{143306867u, 714171592u, 2311191204u, 3003275031u, 2151080370u, 2311191204u};
   CHECK(got == want);
   if (got != want) {
     for (std::uint32_t v : got) {
       std::printf("  golden %u\n", v);
     }
   }
+}
+
+namespace {
+
+using Shade = double (*)(int x, int y);
+
+std::vector<std::uint8_t> zones(int w, int h, int split, Shade top, Shade bottom) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const double v = std::clamp(y < split ? top(x, y) : bottom(x, y), 0.0, 255.0);
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      p[0] = static_cast<std::uint8_t>(std::lround(v));
+      p[1] = static_cast<std::uint8_t>(std::lround(255.0 - v));
+      p[2] = 90;
+      p[3] = 255;
+    }
+  }
+  return px;
+}
+
+MaskPtr box_mask(int w, int h, IRect box, ThreadPool &pool) {
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(w) * h, 0);
+  for (int y = box.y; y < box.bottom(); ++y) {
+    for (int x = box.x; x < box.right(); ++x) {
+      bytes[static_cast<std::size_t>(y) * w + x] = 255;
+    }
+  }
+  return mask_from_bytes(w, h, 0, IRect{0, 0, w, h}, bytes.data(), static_cast<std::size_t>(w), pool);
+}
+
+double disc_error(const Raster &r, const std::vector<std::uint8_t> &truth, int w, int cx, int cy, int radius) {
+  double sum = 0;
+  int n = 0;
+  for (int y = cy - radius; y <= cy + radius; ++y) {
+    for (int x = cx - radius; x <= cx + radius; ++x) {
+      if (std::hypot(x - cx, y - cy) > radius) {
+        continue;
+      }
+      for (int k = 0; k < 3; ++k) {
+        sum += std::abs(r.pixel(x, y)[k] - truth[(static_cast<std::size_t>(y) * w + x) * 4 + k]);
+        ++n;
+      }
+    }
+  }
+  return sum / n;
+}
+
+struct Trial {
+  int w = 0;
+  int h = 0;
+  int cx = 0;
+  int cy = 0;
+  int radius = 0;
+  IRect sample;
+};
+
+double fill_error(const std::vector<std::uint8_t> &truth, const Trial &t, ContentAwareParams params, ThreadPool &pool) {
+  Raster r = from_pixels(truth, t.w, t.h, pool);
+  MaskPtr hole = disc_mask(t.w, t.h, t.cx, t.cy, t.radius, pool);
+  MaskPtr sample = box_mask(t.w, t.h, t.sample, pool);
+  params.sample = sample.get();
+  params.context = std::max(t.w, t.h);
+  std::string error;
+  content_aware_fill(r, *hole, params, pool, nullptr, error);
+  CHECK(error.empty());
+  return disc_error(r, truth, t.w, t.cx, t.cy, t.radius - 2);
+}
+
+constexpr double kTwoPi = 6.283185307179586;
+
+}
+
+TEST(content_aware_rotation_continues_45_degree_stripes_from_vertical_samples) {
+  ThreadPool pool{4};
+  const Trial t{320, 260, 200, 180, 34, IRect{0, 0, 320, 84}};
+  const std::vector<std::uint8_t> truth =
+      zones(t.w, t.h, 96, [](int x, int) { return 128.0 + 90.0 * std::sin(kTwoPi * x / 16.0); },
+            [](int x, int y) { return 128.0 + 90.0 * std::sin(kTwoPi * (x + y) / (16.0 * std::sqrt(2.0))); });
+  ContentAwareParams none;
+  none.seed = 4;
+  ContentAwareParams full = none;
+  full.rotation = 3.14159265f;
+  const double e_none = fill_error(truth, t, none, pool);
+  const double e_full = fill_error(truth, t, full, pool);
+  CHECK(e_none > 35.0);
+  CHECK(e_full < 5.0);
+  if (e_full >= 5.0) {
+    std::printf("  45-degree stripes: error none %.2f, full %.2f\n", e_none, e_full);
+  }
+}
+
+TEST(content_aware_mirror_completes_a_symmetric_shape_from_its_other_half) {
+  ThreadPool pool{4};
+  const Trial t{320, 240, 210, 105, 26, IRect{0, 0, 156, 240}};
+  const auto roof = [](int x, int y) {
+    const double edge = 60.0 + std::abs(x - 160.0) * 0.9;
+    const double d = (y - edge) / 1.5;
+    return 40.0 + 170.0 / (1.0 + std::exp(-d)) + 25.0 * std::sin(kTwoPi * y / 11.0) * (d > 0 ? 1.0 : 0.3);
+  };
+  const std::vector<std::uint8_t> truth = zones(t.w, t.h, 0, roof, roof);
+  ContentAwareParams none;
+  none.seed = 6;
+  ContentAwareParams mirror = none;
+  mirror.mirror = true;
+  const double e_none = fill_error(truth, t, none, pool);
+  const double e_mirror = fill_error(truth, t, mirror, pool);
+  CHECK(e_none > 15.0);
+  CHECK(e_mirror < 3.0);
+  if (e_mirror >= 3.0) {
+    std::printf("  mirrored roof: error none %.2f, mirror %.2f\n", e_none, e_mirror);
+  }
+}
+
+TEST(content_aware_scale_matches_stripes_of_another_period) {
+  ThreadPool pool{4};
+  const Trial t{320, 260, 160, 180, 34, IRect{0, 0, 320, 84}};
+  const std::vector<std::uint8_t> truth =
+      zones(t.w, t.h, 96, [](int x, int y) { return 128.0 + 90.0 * std::sin(kTwoPi * (x + 0.3 * y) / 19.0); },
+            [](int x, int y) { return 128.0 + 90.0 * std::sin(kTwoPi * (x + 0.3 * y) / 14.0); });
+  ContentAwareParams none;
+  none.seed = 8;
+  ContentAwareParams scaled = none;
+  scaled.scale = true;
+  const double e_none = fill_error(truth, t, none, pool);
+  const double e_scale = fill_error(truth, t, scaled, pool);
+  CHECK(e_none > 30.0);
+  CHECK(e_scale < 8.0);
+  if (e_scale >= 8.0) {
+    std::printf("  stripes 19 px -> 14 px: error none %.2f, scale %.2f\n", e_none, e_scale);
+  }
+}
+
+TEST(content_aware_colour_adaptation_matches_contrast_and_brightness) {
+  ThreadPool pool{4};
+  const Trial t{320, 260, 160, 180, 34, IRect{0, 0, 320, 84}};
+  const std::vector<std::uint8_t> truth =
+      zones(t.w, t.h, 96, [](int x, int y) { return 110.0 + 50.0 * std::sin(kTwoPi * (x + 0.4 * y) / 15.0); },
+            [](int x, int y) { return 140.0 + 75.0 * std::sin(kTwoPi * (x + 0.4 * y) / 15.0); });
+  double e[4];
+  const float gains[4] = {1.0f, 1.0f, 1.15f, 1.4f};
+  const float biases[4] = {0.0f, 0.0f, 16.0f, 40.0f};
+  for (int level = 0; level < 4; ++level) {
+    ContentAwareParams p;
+    p.seed = 9;
+    p.adapt = level > 0;
+    p.gain = gains[level];
+    p.bias = biases[level];
+    p.seamless = level > 1;
+    e[level] = fill_error(truth, t, p, pool);
+  }
+  CHECK(e[2] < e[1]);
+  CHECK(e[3] < e[2]);
+  CHECK(e[3] < 0.7 * e[1]);
+}
+
+TEST(content_aware_adaptation_is_deterministic_across_thread_counts) {
+  ThreadPool one{1};
+  ThreadPool four{4};
+  const Trial t{240, 200, 140, 130, 24, IRect{0, 0, 240, 70}};
+  const std::vector<std::uint8_t> truth =
+      zones(t.w, t.h, 80, [](int x, int) { return 128.0 + 90.0 * std::sin(kTwoPi * x / 16.0); },
+            [](int x, int y) { return 128.0 + 90.0 * std::sin(kTwoPi * (x + y) / 22.0); });
+  std::vector<std::vector<std::uint8_t>> outs;
+  for (ThreadPool *pool : {&four, &one}) {
+    Raster r = from_pixels(truth, t.w, t.h, *pool);
+    MaskPtr hole = disc_mask(t.w, t.h, t.cx, t.cy, t.radius, *pool);
+    ContentAwareParams params;
+    params.seed = 2;
+    params.rotation = 3.14159265f;
+    params.scale = true;
+    params.mirror = true;
+    params.gain = 1.4f;
+    params.bias = 40.0f;
+    params.seamless = true;
+    std::string error;
+    content_aware_fill(r, *hole, params, *pool, nullptr, error);
+    CHECK(error.empty());
+    std::vector<std::uint8_t> got(truth.size());
+    read_pixels(r, IRect{0, 0, t.w, t.h}, got.data(), static_cast<std::size_t>(t.w) * 4, *pool);
+    outs.push_back(std::move(got));
+  }
+  CHECK(outs[0] == outs[1]);
+  CHECK(outs[0] != truth);
+}
+
+TEST(content_aware_full_rotation_stops_when_the_job_is_cancelled) {
+  ThreadPool pool{4};
+  const int w = 900;
+  const int h = 700;
+  std::vector<std::uint8_t> px = golden_scene(w, h);
+  Raster r = from_pixels(px, w, h, pool);
+  MaskPtr hole = disc_mask(w, h, 450, 350, 150, pool);
+  ContentAwareParams params;
+  params.rotation = 3.14159265f;
+  params.scale = true;
+  Interrupt interrupt;
+  bool cancelled = false;
+  const auto t0 = std::chrono::steady_clock::now();
+  std::thread stop([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    interrupt.request();
+  });
+  try {
+    InterruptScope scope(&interrupt);
+    std::string error;
+    content_aware_fill(r, *hole, params, pool, nullptr, error);
+  } catch (const Error &e) {
+    cancelled = e.code() == StatusCode::Cancelled;
+  }
+  stop.join();
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  CHECK(cancelled);
+  CHECK(ms < 400.0);
+}
+
+namespace {
+
+std::vector<std::uint8_t> patch_scene(int w, int h) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const double base = x < w / 2 ? 90.0 : 150.0;
+      const double v = base + 30.0 * std::sin(x * 0.5) * std::cos(y * 0.37);
+      p[0] = static_cast<std::uint8_t>(std::clamp(v, 0.0, 255.0));
+      p[1] = static_cast<std::uint8_t>(std::clamp(v * 0.8, 0.0, 255.0));
+      p[2] = static_cast<std::uint8_t>(std::clamp(255.0 - v, 0.0, 255.0));
+      p[3] = 255;
+    }
+  }
+  return px;
+}
+
+double seam(const Raster &r, IRect box) {
+  double sum = 0;
+  int n = 0;
+  for (int x = box.x + 2; x < box.right() - 2; ++x) {
+    for (int k = 0; k < 3; ++k) {
+      sum += std::abs(r.pixel(x, box.y)[k] - r.pixel(x, box.y - 1)[k]);
+      sum += std::abs(r.pixel(x, box.bottom() - 1)[k] - r.pixel(x, box.bottom())[k]);
+      n += 2;
+    }
+  }
+  for (int y = box.y + 2; y < box.bottom() - 2; ++y) {
+    for (int k = 0; k < 3; ++k) {
+      sum += std::abs(r.pixel(box.x, y)[k] - r.pixel(box.x - 1, y)[k]);
+      sum += std::abs(r.pixel(box.right() - 1, y)[k] - r.pixel(box.right(), y)[k]);
+      n += 2;
+    }
+  }
+  return sum / n;
+}
+
+}
+
+TEST(content_aware_patch_follows_structure_and_color) {
+  ThreadPool pool{4};
+  const int w = 360;
+  const int h = 240;
+  const std::vector<std::uint8_t> px = patch_scene(w, h);
+  const IRect box{230, 80, 60, 60};
+  const std::vector<std::uint8_t> ones(static_cast<std::size_t>(box.w) * box.h, 255);
+  MaskPtr sel = mask_from_bytes(w, h, 0, box, ones.data(), static_cast<std::size_t>(box.w), pool);
+  const auto run = [&](int structure, int color) {
+    Raster r = from_pixels(px, w, h, pool);
+    ContentAwarePatch patch;
+    patch.dx = -180;
+    patch.dy = 10;
+    patch.structure = structure;
+    patch.color = color;
+    patch.seed = 3;
+    std::string error;
+    const IRect changed = content_aware_patch(r, *sel, patch, pool, nullptr, error);
+    CHECK(error.empty());
+    CHECK(changed == box);
+    return r;
+  };
+  const Raster strict = run(7, 0);
+  int copied = 0;
+  for (int y = box.y; y < box.bottom(); ++y) {
+    for (int x = box.x; x < box.right(); ++x) {
+      const std::uint8_t *a = strict.pixel(x, y);
+      const std::uint8_t *s = &px[(static_cast<std::size_t>(y + 10) * w + x - 180) * 4];
+      copied += a[0] == s[0] && a[1] == s[1] && a[2] == s[2] ? 1 : 0;
+    }
+  }
+  CHECK_EQ(copied, box.w * box.h);
+  const Raster blended = run(7, 10);
+  CHECK(seam(strict, box) > 2.0 * seam(blended, box));
+  CHECK(std::abs(blended.pixel(box.x + 30, box.y + 30)[0] - strict.pixel(box.x + 30, box.y + 30)[0]) > 20);
+  const Raster loose = run(1, 0);
+  int moved = 0;
+  for (int y = box.y; y < box.bottom(); y += 3) {
+    for (int x = box.x; x < box.right(); x += 3) {
+      moved += std::abs(loose.pixel(x, y)[0] - strict.pixel(x, y)[0]) > 12 ? 1 : 0;
+    }
+  }
+  CHECK(moved > 40);
+  CHECK(seam(loose, box) < seam(strict, box));
+  CHECK(strict.pixel(5, 5)[0] == px[(static_cast<std::size_t>(5) * w + 5) * 4]);
+}
+
+TEST(content_aware_patch_and_fill_keys_are_checked) {
+  Env env;
+  const int w = 240;
+  const int h = 160;
+  GoldenDoc g = golden_doc(env, w, h);
+  const Json hole{{"op", "selection.set"},
+                  {"target_id", ""},
+                  {"args",
+                   {{"mode", "replace"},
+                    {"shape", {{"kind", "rect"}, {"x", 150}, {"y", 60}, {"w", 30}, {"h", 30}}},
+                    {"antialias", false},
+                    {"feather", 0}}}};
+  REQUIRE(env.commit(g.doc, 1, Json::array({hole})).ok());
+  const auto patch = [&](Json args) { return Json{{"op", "patch.apply"}, {"target_id", g.layer}, {"args", args}}; };
+  CHECK_EQ(env.validate(g.doc, 2, Json::array({patch({{"dx", -90}, {"dy", 0}, {"structure", 4}})})).code(),
+           std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.validate(g.doc, 2,
+                        Json::array({patch({{"dx", -90}, {"dy", 0}, {"mode", "content_aware"}, {"structure", 8}})}))
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.validate(g.doc, 2,
+                        Json::array({patch({{"dx", -90}, {"dy", 0}, {"mode", "content_aware"}, {"color", 11}})}))
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+  const auto fill = [&](Json args) {
+    return Json{{"op", "fill.content_aware"}, {"target_id", g.layer}, {"args", args}};
+  };
+  CHECK_EQ(env.validate(g.doc, 2, Json::array({fill({{"seed", 1}, {"rotation", "spin"}})})).code(),
+           std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.validate(g.doc, 2, Json::array({fill({{"seed", 1}, {"color", "max"}})})).code(),
+           std::string("INVALID_ARGUMENT"));
+  const std::vector<std::uint8_t> before = env.read_layer(g.doc, g.layer);
+  REQUIRE(env.commit(g.doc, 2,
+                     Json::array({patch({{"dx", -90}, {"dy", 0}, {"mode", "content_aware"}, {"structure", 5},
+                                         {"color", 6}, {"seed", 4}})}))
+              .ok());
+  const std::vector<std::uint8_t> after = env.read_layer(g.doc, g.layer);
+  CHECK(after != before);
+  CHECK(std::equal(after.begin(), after.begin() + 4 * w * 50, before.begin()));
+  REQUIRE(env.commit(g.doc, 3,
+                     Json::array({fill({{"seed", 1}, {"rotation", "full"}, {"scale", true}, {"mirror", true},
+                                        {"color", "very_high"}})}))
+              .ok());
 }
