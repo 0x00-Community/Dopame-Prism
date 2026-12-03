@@ -30,6 +30,17 @@ F4 load4(const float *p) {
   return v;
 }
 
+template <int First> float lane_sum(F4 lo, F4 hi) {
+  float sum = 0;
+  for (int k = First; k < 4; ++k) {
+    sum += lo[k];
+  }
+  for (int k = 0; k < 4; ++k) {
+    sum += hi[k];
+  }
+  return sum;
+}
+
 template <int N> inline void bilinear(const std::vector<float> &plane, int w, float x, float y, float *out) {
   const float fx0 = std::floor(x);
   const float fy0 = std::floor(y);
@@ -251,19 +262,20 @@ float TransformMatcher::distance_as(int p, const Placement &c, float bound, Tone
   const int dx1 = std::min(r_, l_.w - 1 - px);
   const int side = 2 * r_ / stride + 1;
   const int area = side * side;
-  float lanes[kFeatures] = {};
-  float sa[3] = {};
-  float sb[3] = {};
-  float sab[3] = {};
-  float sbb[3] = {};
-  float saa[3] = {};
+  F4 lo = {};
+  F4 hi = {};
+  F4 sa = {};
+  F4 sb = {};
+  F4 sab = {};
+  F4 sbb = {};
+  F4 saa = {};
   int n = 0;
   const float limit = bound == kFar ? kFar : bound * static_cast<float>(area);
   constexpr int first = Toned ? 3 : 0;
   const int sx = static_cast<int>(c.x);
   const int sy = static_cast<int>(c.y);
   const int step = (c.flip ? -1 : 1) * kFeatures;
-  const float flip = c.flip ? -1.0f : 1.0f;
+  const F4 flip = {c.flip ? -1.0f : 1.0f, 1.0f, 1.0f, 1.0f};
   for (int dy = -r_; dy <= r_; dy += stride) {
     const int y = py + dy;
     if (y < 0 || y >= l_.h) {
@@ -278,51 +290,45 @@ float TransformMatcher::distance_as(int p, const Placement &c, float bound, Tone
         continue;
       }
       const float *a = row + dx * kFeatures;
-      float b[kFeatures];
+      F4 b0;
+      F4 b1;
       if (Exact) {
         const float *f = src + dx * step;
-        for (int k = 0; k < kFeatures; ++k) {
-          b[k] = f[k];
-        }
-        b[4] *= flip;
+        b0 = load4(f);
+        b1 = load4(f + 4) * flip;
       } else {
         const float fx = static_cast<float>(dx);
         const float fy = static_cast<float>(dy);
+        float b[kFeatures];
         bilinear<kFeatures>(l_.feat, l_.w, c.x + c.m[0] * fx + c.m[1] * fy, c.y + c.m[2] * fx + c.m[3] * fy, b);
         to_target_frame(c, b, 4, 6);
+        b0 = load4(b);
+        b1 = load4(b + 4);
       }
+      const F4 a0 = load4(a);
       if (Toned) {
-        for (int k = 0; k < 3; ++k) {
-          sa[k] += a[k];
-          sb[k] += b[k];
-          sab[k] += a[k] * b[k];
-          sbb[k] += b[k] * b[k];
-          saa[k] += a[k] * a[k];
-        }
+        sa += a0;
+        sb += b0;
+        sab += a0 * b0;
+        sbb += b0 * b0;
+        saa += a0 * a0;
       }
-      for (int k = first; k < kFeatures; ++k) {
-        const float e = a[k] - b[k];
-        lanes[k] += e * e;
-      }
+      const F4 e0 = a0 - b0;
+      const F4 e1 = load4(a + 4) - b1;
+      lo += e0 * e0;
+      hi += e1 * e1;
       ++n;
-      if (!Exact) {
-        float sum = 0;
-        for (int k = first; k < kFeatures; ++k) {
-          sum += lanes[k];
-        }
-        if (sum > limit) {
-          return kFar;
-        }
+      if (!Exact && lane_sum<first>(lo, hi) > limit) {
+        return kFar;
       }
     }
-    float sum = 0;
-    for (int k = first; k < kFeatures; ++k) {
-      sum += lanes[k];
-    }
-    if (sum > limit) {
+    if (lane_sum<first>(lo, hi) > limit) {
       return kFar;
     }
   }
+  float lanes[kFeatures];
+  std::memcpy(lanes, &lo, sizeof(lo));
+  std::memcpy(lanes + 4, &hi, sizeof(hi));
   if (n == 0 || (known_ && n * 3 < area)) {
     return kFar;
   }
