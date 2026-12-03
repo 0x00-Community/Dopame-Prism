@@ -803,7 +803,7 @@ TEST(filter_gallery_effects) {
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
   Raster g = raster_of(w, h, split);
   GalleryParams glow_art;
-  glow_art.sliders = {2.0, 6.0, 1.0};
+  glow_art.settings = gallery::GlowingEdges{2.0, 6.0, 1.0};
   FilterParams glow(FilterKind::GlowingEdges, glow_art);
   apply_filter(g, glow, fpool());
   const Bytes glowing = pixels_of(g);
@@ -812,7 +812,7 @@ TEST(filter_gallery_effects) {
   CHECK(at(glowing, w / 2, 16) > 150);
   Raster pe = raster_of(w, h, split);
   GalleryParams poster_art;
-  poster_art.sliders = {2.0, 8.0, 2.0};
+  poster_art.settings = gallery::PosterEdges{2.0, 8.0, 2.0};
   FilterParams poster(FilterKind::PosterEdges, poster_art);
   apply_filter(pe, poster, fpool());
   const Bytes edged = pixels_of(pe);
@@ -820,7 +820,7 @@ TEST(filter_gallery_effects) {
   CHECK(at(edged, 58, 16) == 255);
   Raster c = raster_of(w, h, ramp);
   GalleryParams cut_art;
-  cut_art.sliders = {4.0, 0.0, 3.0};
+  cut_art.settings = gallery::Cutout{4.0, 0.0, 3.0};
   FilterParams cut(FilterKind::Cutout, cut_art);
   apply_filter(c, cut, fpool());
   const Bytes cutout = pixels_of(c);
@@ -849,7 +849,7 @@ TEST(filter_gallery_photocopy_grain_ink) {
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
   Raster pc = raster_of(w, h, split);
   GalleryParams photo_art;
-  photo_art.sliders = {7.0, 8.0, 0.0};
+  photo_art.settings = gallery::Photocopy{7.0, 8.0};
   FilterParams photo(FilterKind::Photocopy, photo_art);
   apply_filter(pc, photo, fpool());
   const Bytes copy = pixels_of(pc);
@@ -857,7 +857,7 @@ TEST(filter_gallery_photocopy_grain_ink) {
   CHECK(at(copy, w / 2 - 2, 16) < 120);
   Raster gr = raster_of(w, h, grey);
   GalleryParams grain_art;
-  grain_art.sliders = {60.0, 0.0, 0.0};
+  grain_art.settings = gallery::Grain{60.0, 0.0};
   FilterParams grain(FilterKind::Grain, grain_art);
   apply_filter(gr, grain, fpool());
   const Bytes grained = pixels_of(gr);
@@ -871,7 +871,7 @@ TEST(filter_gallery_photocopy_grain_ink) {
   CHECK(std::abs(sum / w - 128) < 6);
   Raster io = raster_of(w, h, split);
   GalleryParams ink_art;
-  ink_art.sliders = {4.0, 40.0, 0.0};
+  ink_art.settings = gallery::InkOutlines{4.0, 40.0, 0.0};
   FilterParams ink(FilterKind::InkOutlines, ink_art);
   apply_filter(io, ink, fpool());
   const Bytes inked = pixels_of(io);
@@ -1035,19 +1035,19 @@ TEST(filter_gallery_glass_ocean_ripple_diffuse_glow) {
       stripes[i + 3] = 255;
     }
   }
-  auto run = [&](FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, stripes);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
-  CHECK(run(FilterKind::Glass, {0, 3, 100}) == stripes);
-  CHECK(run(FilterKind::OceanRipple, {9, 0, 0}) == stripes);
-  for (const auto &[kind, art] : {std::pair{FilterKind::Glass, std::array<double, 3>{10, 3, 100}},
-                                  std::pair{FilterKind::OceanRipple, std::array<double, 3>{9, 12, 0}}}) {
+  CHECK(run(FilterKind::Glass, gallery::Glass{0, 3, 100}) == stripes);
+  CHECK(run(FilterKind::OceanRipple, gallery::OceanRipple{9, 0}) == stripes);
+  for (const auto &[kind, art] : {std::pair{FilterKind::Glass, GallerySettings{gallery::Glass{10, 3, 100}}},
+                                  std::pair{FilterKind::OceanRipple, GallerySettings{gallery::OceanRipple{9, 12}}}}) {
     const Bytes moved = run(kind, art);
     int changed = 0;
     for (int y = 0; y < s; ++y) {
@@ -1062,8 +1062,8 @@ TEST(filter_gallery_glass_ocean_ripple_diffuse_glow) {
     CHECK_EQ(at(moved, 48, 8), 40);
     CHECK_EQ(at(moved, 48, 56), 250);
   }
-  CHECK(run(FilterKind::DiffuseGlow, {6, 0, 15}) == stripes);
-  const Bytes glow = run(FilterKind::DiffuseGlow, {0, 20, 10});
+  CHECK(run(FilterKind::DiffuseGlow, gallery::DiffuseGlow{6, 0, 15}) == stripes);
+  const Bytes glow = run(FilterKind::DiffuseGlow, gallery::DiffuseGlow{0, 20, 10});
   CHECK_EQ(at(glow, 48, 8), 40);
   CHECK(at(glow, 2, 10) == 20);
   CHECK(at(glow, 48, 56) > 250 || at(glow, 48, 56) == 255);
@@ -1161,10 +1161,10 @@ TEST(filter_gallery_sketch_uses_foreground_and_background) {
     flat[i] = flat[i + 1] = flat[i + 2] = 128;
     split[i + 3] = flat[i + 3] = 255;
   }
-  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](const Bytes &src, FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, src);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     art_args.foreground = {200, 0, 0};
     art_args.background = {0, 0, 200};
     FilterParams p(kind, art_args);
@@ -1175,15 +1175,16 @@ TEST(filter_gallery_sketch_uses_foreground_and_background) {
     const std::size_t i = (static_cast<std::size_t>(y) * s + x) * 4;
     return std::array<int, 3>{px[i], px[i + 1], px[i + 2]};
   };
-  for (const auto &[kind, art] : {std::pair{FilterKind::Stamp, std::array<double, 3>{25, 5, 0}},
-                                  std::pair{FilterKind::TornEdges, std::array<double, 3>{25, 11, 17}}}) {
+  for (const auto &[kind, art] : {std::pair{FilterKind::Stamp, GallerySettings{gallery::Stamp{25, 5}}},
+                                  std::pair{FilterKind::TornEdges, GallerySettings{gallery::TornEdges{25, 11, 17}}}}) {
     const Bytes out = run(split, kind, art);
     CHECK((rgb(out, 4, 20) == std::array<int, 3>{200, 0, 0}));
     CHECK((rgb(out, 43, 20) == std::array<int, 3>{0, 0, 200}));
   }
-  for (const auto &[kind, art] : {std::pair{FilterKind::Stamp, std::array<double, 3>{25, 5, 0}},
-                                  std::pair{FilterKind::TornEdges, std::array<double, 3>{25, 11, 17}},
-                                  std::pair{FilterKind::Reticulation, std::array<double, 3>{30, 40, 5}}}) {
+  for (const auto &[kind, art] :
+       {std::pair{FilterKind::Stamp, GallerySettings{gallery::Stamp{25, 5}}},
+        std::pair{FilterKind::TornEdges, GallerySettings{gallery::TornEdges{25, 11, 17}}},
+        std::pair{FilterKind::Reticulation, GallerySettings{gallery::Reticulation{30, 40, 5}}}}) {
     const Bytes out = run(split, kind, art);
     for (int y = 0; y < s; y += 5) {
       for (int x = 0; x < s; ++x) {
@@ -1192,9 +1193,9 @@ TEST(filter_gallery_sketch_uses_foreground_and_background) {
       }
     }
   }
-  const Bytes even = run(flat, FilterKind::Reticulation, {0, 40, 5});
+  const Bytes even = run(flat, FilterKind::Reticulation, gallery::Reticulation{0, 40, 5});
   CHECK(rgb(even, 3, 3) == rgb(even, 40, 30));
-  const Bytes paper = run(split, FilterKind::NotePaper, {25, 0, 11});
+  const Bytes paper = run(split, FilterKind::NotePaper, gallery::NotePaper{25, 0, 11});
   CHECK((rgb(paper, 4, 20) == std::array<int, 3>{200, 0, 0}));
   CHECK((rgb(paper, 43, 20) == std::array<int, 3>{0, 0, 200}));
   CHECK(rgb(paper, s / 2, 20) != rgb(paper, s / 2 + 6, 20));
@@ -1211,32 +1212,32 @@ TEST(filter_gallery_artistic_film_grain_dry_brush_plastic_wrap_watercolor) {
     split[i + 2] = static_cast<std::uint8_t>(x < s / 2 ? 140 : 60);
     split[i + 3] = 255;
   }
-  auto run = [&](FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, split);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
   auto at = [&](const Bytes &px, int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * s + x) * 4 + c]; };
-  CHECK(run(FilterKind::FilmGrain, {0, 0, 10}) == split);
-  const Bytes grain = run(FilterKind::FilmGrain, {20, 0, 10});
+  CHECK(run(FilterKind::FilmGrain, gallery::FilmGrain{0, 0, 10}) == split);
+  const Bytes grain = run(FilterKind::FilmGrain, gallery::FilmGrain{20, 0, 10});
   std::set<int> values;
   for (int x = 0; x < 20; ++x) {
     values.insert(at(grain, x, 10, 0));
   }
   CHECK(values.size() > 5);
-  const Bytes dry = run(FilterKind::DryBrush, {2, 0, 1});
+  const Bytes dry = run(FilterKind::DryBrush, gallery::DryBrush{2, 0, 1});
   std::set<int> levels;
   for (std::size_t i = 0; i < dry.size(); i += 4) {
     levels.insert(dry[i]);
   }
   CHECK(levels.size() <= 4);
-  const Bytes wrap = run(FilterKind::PlasticWrap, {20, 15, 2});
+  const Bytes wrap = run(FilterKind::PlasticWrap, gallery::PlasticWrap{20, 15, 2});
   CHECK(at(wrap, s / 2, 20, 0) > at(split, s / 2, 20, 0) + 20);
   CHECK(std::abs(at(wrap, 6, 20, 2) - at(split, 6, 20, 2)) <= 2);
-  const Bytes water = run(FilterKind::Watercolor, {9, 10, 1});
+  const Bytes water = run(FilterKind::Watercolor, gallery::Watercolor{9, 10, 1});
   CHECK(at(water, s / 2 - 1, 20, 2) < at(water, 6, 20, 2) - 20);
 }
 
@@ -1250,32 +1251,32 @@ TEST(filter_gallery_brush_strokes_accented_dark_spatter_crosshatch) {
     flat[i] = flat[i + 1] = flat[i + 2] = 120;
     split[i + 3] = flat[i + 3] = 255;
   }
-  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](const Bytes &src, FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, src);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
-  const Bytes bright = run(split, FilterKind::AccentedEdges, {2, 50, 1});
-  const Bytes dark = run(split, FilterKind::AccentedEdges, {2, 0, 1});
+  const Bytes bright = run(split, FilterKind::AccentedEdges, gallery::AccentedEdges{2, 50, 1});
+  const Bytes dark = run(split, FilterKind::AccentedEdges, gallery::AccentedEdges{2, 0, 1});
   CHECK(at(bright, s / 2, 20) > at(dark, s / 2, 20) + 60);
   CHECK(std::abs(at(bright, 5, 20) - 60) <= 2);
-  const Bytes strokes = run(split, FilterKind::DarkStrokes, {5, 10, 10});
+  const Bytes strokes = run(split, FilterKind::DarkStrokes, gallery::DarkStrokes{5, 10, 10});
   CHECK(at(strokes, 5, 20) < 20);
   CHECK(at(strokes, 45, 20) > 230);
-  CHECK(run(flat, FilterKind::Spatter, {0, 5, 0}) == flat);
-  const Bytes spatter = run(split, FilterKind::Spatter, {6, 1, 0});
+  CHECK(run(flat, FilterKind::Spatter, gallery::Spatter{0, 5}) == flat);
+  const Bytes spatter = run(split, FilterKind::Spatter, gallery::Spatter{6, 1});
   int crossed = 0;
   for (int y = 0; y < s; ++y) {
     crossed += at(spatter, s / 2 + 2, y) < 100;
   }
   CHECK(crossed > 3);
   CHECK(at(spatter, 5, 20) == 60 && at(spatter, 45, 20) == 190);
-  CHECK(run(flat, FilterKind::Crosshatch, {9, 0, 1}) == flat);
-  const Bytes hatch = run(flat, FilterKind::Crosshatch, {9, 20, 3});
+  CHECK(run(flat, FilterKind::Crosshatch, gallery::Crosshatch{9, 0, 1}) == flat);
+  const Bytes hatch = run(flat, FilterKind::Crosshatch, gallery::Crosshatch{9, 20, 3});
   std::set<int> values;
   for (int x = 0; x < s; ++x) {
     values.insert(at(hatch, x, 25));
@@ -1293,38 +1294,38 @@ TEST(filter_gallery_texture_stained_glass_craquelure_tiles_patchwork) {
     ramp[i] = ramp[i + 1] = ramp[i + 2] = static_cast<std::uint8_t>(40 + x * 3);
     flat[i + 3] = ramp[i + 3] = 255;
   }
-  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](const Bytes &src, FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, src);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
-  const Bytes glass = run(flat, FilterKind::StainedGlass, {10, 2, 0});
+  const Bytes glass = run(flat, FilterKind::StainedGlass, gallery::StainedGlass{10, 2, 0});
   int lead = 0;
   for (std::size_t i = 0; i < glass.size(); i += 4) {
     CHECK(glass[i] == 0 || glass[i] == 128);
     lead += glass[i] == 0;
   }
   CHECK(lead > 30 && lead < s * s / 3);
-  const Bytes lit = run(flat, FilterKind::StainedGlass, {10, 2, 10});
+  const Bytes lit = run(flat, FilterKind::StainedGlass, gallery::StainedGlass{10, 2, 10});
   int brighter = 0;
   for (std::size_t i = 0; i < lit.size(); i += 4) {
     brighter += lit[i] > 140;
   }
   CHECK(brighter > 100);
-  CHECK(run(flat, FilterKind::Craquelure, {15, 0, 5}) == flat);
-  const Bytes cracked = run(flat, FilterKind::Craquelure, {15, 10, 5});
+  CHECK(run(flat, FilterKind::Craquelure, gallery::Craquelure{15, 0, 5}) == flat);
+  const Bytes cracked = run(flat, FilterKind::Craquelure, gallery::Craquelure{15, 10, 5});
   int dark = 0;
   for (std::size_t i = 0; i < cracked.size(); i += 4) {
     dark += cracked[i] < 60;
   }
   CHECK(dark > 50);
-  const Bytes tiles = run(ramp, FilterKind::MosaicTiles, {12, 3, 9});
+  const Bytes tiles = run(ramp, FilterKind::MosaicTiles, gallery::MosaicTiles{12, 3, 9});
   CHECK(std::abs(at(tiles, 13, 30) - static_cast<int>(std::lround(255.0 * ((40 + 13 * 3) / 255.0 * 0.5 + 0.54)))) <= 1);
-  const Bytes patch = run(ramp, FilterKind::Patchwork, {4, 8, 0});
+  const Bytes patch = run(ramp, FilterKind::Patchwork, gallery::Patchwork{4, 8});
   CHECK_EQ(at(patch, 2, 3), at(patch, 5, 3));
   CHECK_EQ(at(patch, 2, 3), at(patch, 2, 5));
 }
@@ -1339,10 +1340,10 @@ TEST(filter_gallery_sketch_charcoal_chalk_bas_relief_chrome) {
     flat[i] = flat[i + 1] = flat[i + 2] = 128;
     split[i + 3] = flat[i + 3] = 255;
   }
-  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](const Bytes &src, FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, src);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     art_args.foreground = {200, 0, 0};
     art_args.background = {0, 0, 200};
     FilterParams p(kind, art_args);
@@ -1353,20 +1354,20 @@ TEST(filter_gallery_sketch_charcoal_chalk_bas_relief_chrome) {
     const std::size_t i = (static_cast<std::size_t>(y) * s + x) * 4;
     return std::array<int, 3>{px[i], px[i + 1], px[i + 2]};
   };
-  const Bytes charcoal = run(split, FilterKind::Charcoal, {1, 5, 50});
+  const Bytes charcoal = run(split, FilterKind::Charcoal, gallery::Charcoal{1, 5, 50});
   CHECK((rgb(charcoal, 5, 20) == std::array<int, 3>{200, 0, 0}));
   CHECK((rgb(charcoal, 44, 20) == std::array<int, 3>{0, 0, 200}));
-  const auto mid = rgb(run(flat, FilterKind::ChalkCharcoal, {6, 6, 1}), 20, 20);
+  const auto mid = rgb(run(flat, FilterKind::ChalkCharcoal, gallery::ChalkCharcoal{6, 6, 1}), 20, 20);
   CHECK(std::abs(mid[0] - 100) <= 1 && std::abs(mid[2] - 100) <= 1);
-  const Bytes chalk = run(split, FilterKind::ChalkCharcoal, {6, 6, 1});
+  const Bytes chalk = run(split, FilterKind::ChalkCharcoal, gallery::ChalkCharcoal{6, 6, 1});
   CHECK(rgb(chalk, 5, 20)[0] > 100);
   CHECK(rgb(chalk, 44, 20)[2] > 100);
-  const Bytes relief = run(split, FilterKind::BasRelief, {13, 3, 3});
+  const Bytes relief = run(split, FilterKind::BasRelief, gallery::BasRelief{13, 3, 3});
   CHECK(std::abs(rgb(relief, 5, 20)[0] - 100) <= 1);
   CHECK(std::abs(rgb(relief, s / 2, 20)[0] - 100) > 30);
-  const Bytes chrome = run(flat, FilterKind::Chrome, {4, 7, 0});
+  const Bytes chrome = run(flat, FilterKind::Chrome, gallery::Chrome{4, 7});
   CHECK(rgb(chrome, 3, 3) == rgb(chrome, 40, 30));
-  const auto c = rgb(run(split, FilterKind::Chrome, {4, 7, 0}), 10, 10);
+  const auto c = rgb(run(split, FilterKind::Chrome, gallery::Chrome{4, 7}), 10, 10);
   CHECK(c[0] == c[1] && c[1] == c[2]);
 }
 
@@ -1382,32 +1383,32 @@ TEST(filter_gallery_artistic_paint_daubs_palette_knife_sponge_neon_glow) {
     ramp[i] = ramp[i + 1] = ramp[i + 2] = static_cast<std::uint8_t>(x * 5);
     split[i + 3] = flat[i + 3] = ramp[i + 3] = 255;
   }
-  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](const Bytes &src, FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, src);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     art_args.foreground = {255, 0, 0};
     FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
   auto at = [&](const Bytes &px, int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * s + x) * 4 + c]; };
-  CHECK(run(flat, FilterKind::PaintDaubs, {8, 40, 0}) == flat);
-  CHECK(at(run(split, FilterKind::PaintDaubs, {8, 40, 0}), s / 2 - 1, 20, 0) < 50);
-  const Bytes knife = run(ramp, FilterKind::PaletteKnife, {25, 3, 0});
+  CHECK(run(flat, FilterKind::PaintDaubs, gallery::PaintDaubs{8, 40, 0}) == flat);
+  CHECK(at(run(split, FilterKind::PaintDaubs, gallery::PaintDaubs{8, 40, 0}), s / 2 - 1, 20, 0) < 50);
+  const Bytes knife = run(ramp, FilterKind::PaletteKnife, gallery::PaletteKnife{25, 3, 0});
   std::set<int> levels;
   for (std::size_t i = 0; i < knife.size(); i += 4) {
     levels.insert(knife[i]);
   }
   CHECK(levels.size() <= 12);
-  CHECK(run(flat, FilterKind::Sponge, {2, 0, 5}) == flat);
-  const Bytes sponge = run(flat, FilterKind::Sponge, {2, 25, 5});
+  CHECK(run(flat, FilterKind::Sponge, gallery::Sponge{2, 0, 5}) == flat);
+  const Bytes sponge = run(flat, FilterKind::Sponge, gallery::Sponge{2, 25, 5});
   int pits = 0;
   for (std::size_t i = 0; i < sponge.size(); i += 4) {
     pits += sponge[i] < 110;
   }
   CHECK(pits > 50);
-  const Bytes neon = run(split, FilterKind::NeonGlow, {5, 15, 0});
+  const Bytes neon = run(split, FilterKind::NeonGlow, gallery::NeonGlow{5, 15});
   CHECK(std::abs(at(neon, 5, 20, 0) - static_cast<int>(std::lround(60 * 0.35))) <= 1);
   CHECK(at(neon, s / 2, 20, 0) > at(neon, 45, 20, 0) + 50);
   CHECK(at(neon, s / 2, 20, 1) == at(neon, s / 2, 20, 2));
@@ -1426,10 +1427,10 @@ TEST(filter_gallery_sketch_graphic_pen_halftone_plaster_water_paper) {
     flat[i] = flat[i + 1] = flat[i + 2] = 128;
     split[i + 3] = white[i + 3] = black[i + 3] = flat[i + 3] = 255;
   }
-  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](const Bytes &src, FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, src);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     art_args.foreground = {200, 0, 0};
     art_args.background = {0, 0, 200};
     FilterParams p(kind, art_args);
@@ -1445,19 +1446,19 @@ TEST(filter_gallery_sketch_graphic_pen_halftone_plaster_water_paper) {
     }
     return n;
   };
-  const Bytes pen = run(split, FilterKind::GraphicPen, {15, 50, 0});
+  const Bytes pen = run(split, FilterKind::GraphicPen, gallery::GraphicPen{15, 50, 0});
   for (std::size_t i = 0; i < pen.size(); i += 4) {
     CHECK((pen[i] == 200 && pen[i + 2] == 0) || (pen[i] == 0 && pen[i + 2] == 200));
   }
   CHECK(count_fg(pen, 0, 20) > 900);
   CHECK(count_fg(pen, 30, 50) < 100);
-  CHECK_EQ(count_fg(run(white, FilterKind::HalftonePattern, {3, 5, 0}), 0, s), 0);
-  CHECK(count_fg(run(black, FilterKind::HalftonePattern, {3, 5, 0}), 0, s) > s * s / 2);
-  const Bytes plaster = run(split, FilterKind::Plaster, {20, 2, 0});
+  CHECK_EQ(count_fg(run(white, FilterKind::HalftonePattern, gallery::HalftonePattern{3, 5, 0}), 0, s), 0);
+  CHECK(count_fg(run(black, FilterKind::HalftonePattern, gallery::HalftonePattern{3, 5, 0}), 0, s) > s * s / 2);
+  const Bytes plaster = run(split, FilterKind::Plaster, gallery::Plaster{20, 2, 0});
   for (std::size_t i = 0; i < plaster.size(); i += 16) {
     CHECK(plaster[i + 1] == 0 && std::abs(plaster[i] + plaster[i + 2] - 200) <= 2);
   }
-  const Bytes water = run(flat, FilterKind::WaterPaper, {15, 50, 80});
+  const Bytes water = run(flat, FilterKind::WaterPaper, gallery::WaterPaper{15, 50, 80});
   for (std::size_t i = 0; i < water.size(); i += 4) {
     CHECK(std::abs(int(water[i]) - 128) <= 1);
   }
@@ -1473,10 +1474,10 @@ TEST(filter_gallery_conte_angled_sprayed_sumi_e) {
     flat[i] = flat[i + 1] = flat[i + 2] = 128;
     split[i + 3] = flat[i + 3] = 255;
   }
-  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](const Bytes &src, FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, src);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     art_args.foreground = {200, 0, 0};
     art_args.background = {0, 0, 200};
     FilterParams p(kind, art_args);
@@ -1484,22 +1485,22 @@ TEST(filter_gallery_conte_angled_sprayed_sumi_e) {
     return pixels_of(r);
   };
   auto at = [&](const Bytes &px, int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * s + x) * 4 + c]; };
-  const Bytes conte = run(split, FilterKind::ConteCrayon, {15, 15, 0});
+  const Bytes conte = run(split, FilterKind::ConteCrayon, gallery::ConteCrayon{15, 15});
   for (std::size_t i = 0; i < conte.size(); i += 12) {
     CHECK(conte[i + 1] == 0 && std::abs(conte[i] + conte[i + 2] - 200) <= 2);
   }
   CHECK(at(conte, 7, 21, 0) > 150);
   CHECK(at(conte, 43, 21, 2) > 150);
-  CHECK(run(flat, FilterKind::AngledStrokes, {50, 15, 0}) == flat);
-  CHECK(run(flat, FilterKind::SprayedStrokes, {12, 7, 0}) == flat);
-  CHECK(run(flat, FilterKind::SumiE, {10, 0, 0}) == flat);
-  const Bytes sprayed = run(split, FilterKind::SprayedStrokes, {0, 6, 0});
+  CHECK(run(flat, FilterKind::AngledStrokes, gallery::AngledStrokes{50, 15, 0}) == flat);
+  CHECK(run(flat, FilterKind::SprayedStrokes, gallery::SprayedStrokes{12, 7, 0}) == flat);
+  CHECK(run(flat, FilterKind::SumiE, gallery::SumiE{10, 0, 0}) == flat);
+  const Bytes sprayed = run(split, FilterKind::SprayedStrokes, gallery::SprayedStrokes{0, 6, 0});
   int crossed = 0;
   for (int y = 0; y < s; ++y) {
     crossed += at(sprayed, s / 2 + 2, y, 0) < 100;
   }
   CHECK(crossed > 3);
-  CHECK(at(run(split, FilterKind::SumiE, {3, 0, 40}), 5, 20, 0) < 10);
+  CHECK(at(run(split, FilterKind::SumiE, gallery::SumiE{3, 0, 40}), 5, 20, 0) < 10);
 }
 
 TEST(filter_gallery_pencil_fresco_pastels_smudge_underpainting_texturizer) {
@@ -1512,16 +1513,16 @@ TEST(filter_gallery_pencil_fresco_pastels_smudge_underpainting_texturizer) {
     flat[i] = flat[i + 1] = flat[i + 2] = 128;
     split[i + 3] = flat[i + 3] = 255;
   }
-  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](const Bytes &src, FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, src);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     art_args.background = {0, 0, 200};
     FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
-  const Bytes pencil = run(split, FilterKind::ColoredPencil, {4, 8, 50});
+  const Bytes pencil = run(split, FilterKind::ColoredPencil, gallery::ColoredPencil{4, 8, 50});
   int dark_strokes = 0;
   int light_strokes = 0;
   for (std::size_t i = 0; i < pencil.size(); i += 4) {
@@ -1531,18 +1532,19 @@ TEST(filter_gallery_pencil_fresco_pastels_smudge_underpainting_texturizer) {
     (x < s / 2 - 3 ? dark_strokes : x > s / 2 + 3 ? light_strokes : dark_strokes) += paper ? 0 : 1;
   }
   CHECK(dark_strokes > light_strokes + 200);
-  const Bytes fresco = run(flat, FilterKind::Fresco, {2, 8, 1});
+  const Bytes fresco = run(flat, FilterKind::Fresco, gallery::Fresco{2, 8, 1});
   std::set<int> fresco_values;
   for (std::size_t i = 0; i < fresco.size(); i += 4) {
     fresco_values.insert(fresco[i]);
   }
   CHECK(fresco_values.size() == 1);
-  CHECK(run(flat, FilterKind::RoughPastels, {6, 20, 0}) == flat);
-  CHECK(run(flat, FilterKind::SmudgeStick, {2, 0, 10}) == flat);
-  CHECK(run(flat, FilterKind::Underpainting, {6, 0, 4}) == flat);
-  CHECK(run(flat, FilterKind::Texturizer, {100, 0, 0}) == flat);
-  for (const auto &[kind, art] : {std::pair{FilterKind::Texturizer, std::array<double, 3>{100, 50, 0}},
-                                  std::pair{FilterKind::Underpainting, std::array<double, 3>{6, 40, 50}}}) {
+  CHECK(run(flat, FilterKind::RoughPastels, gallery::RoughPastels{6, 20, 0}) == flat);
+  CHECK(run(flat, FilterKind::SmudgeStick, gallery::SmudgeStick{2, 0, 10}) == flat);
+  CHECK(run(flat, FilterKind::Underpainting, gallery::Underpainting{6, 0, 4}) == flat);
+  CHECK(run(flat, FilterKind::Texturizer, gallery::Texturizer{100, 0, 0}) == flat);
+  for (const auto &[kind, art] :
+       {std::pair{FilterKind::Texturizer, GallerySettings{gallery::Texturizer{100, 50, 0}}},
+        std::pair{FilterKind::Underpainting, GallerySettings{gallery::Underpainting{6, 40, 50}}}}) {
     const Bytes textured = run(flat, kind, art);
     std::set<int> values;
     for (std::size_t i = 0; i < textured.size(); i += 4) {
@@ -1559,10 +1561,10 @@ TEST(filter_gallery_graphic_pen_direction_and_halftone_pattern) {
     flat[i] = flat[i + 1] = flat[i + 2] = 128;
     flat[i + 3] = 255;
   }
-  auto run = [&](FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, flat);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
@@ -1577,14 +1579,14 @@ TEST(filter_gallery_graphic_pen_direction_and_halftone_pattern) {
     }
     return n;
   };
-  const Bytes horizontal = run(FilterKind::GraphicPen, {15, 50, 1});
-  const Bytes vertical = run(FilterKind::GraphicPen, {15, 50, 3});
+  const Bytes horizontal = run(FilterKind::GraphicPen, gallery::GraphicPen{15, 50, 1});
+  const Bytes vertical = run(FilterKind::GraphicPen, gallery::GraphicPen{15, 50, 3});
   CHECK(changes(horizontal, true) * 2 < changes(horizontal, false));
   CHECK(changes(vertical, false) * 2 < changes(vertical, true));
-  const Bytes lines = run(FilterKind::HalftonePattern, {4, 20, 2});
+  const Bytes lines = run(FilterKind::HalftonePattern, gallery::HalftonePattern{4, 20, 2});
   CHECK_EQ(changes(lines, true), 0);
   CHECK(changes(lines, false) > 0);
-  const Bytes circles = run(FilterKind::HalftonePattern, {4, 20, 1});
+  const Bytes circles = run(FilterKind::HalftonePattern, gallery::HalftonePattern{4, 20, 1});
   CHECK_EQ(at(circles, s / 2 + 7, s / 2), at(circles, s / 2, s / 2 + 7));
 }
 
@@ -1599,19 +1601,19 @@ TEST(filter_gallery_light_and_spray_directions) {
     stripes[i] = stripes[i + 1] = stripes[i + 2] = (y / 4) % 2 ? 220 : 30;
     split[i + 3] = stripes[i + 3] = 255;
   }
-  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+  auto run = [&](const Bytes &src, FilterKind kind, GallerySettings art) {
     Raster r = raster_of(s, s, src);
     GalleryParams art_args;
-    art_args.sliders = art;
+    art_args.settings = art;
     FilterParams p(kind, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);
   };
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
-  CHECK(std::abs(at(run(split, FilterKind::BasRelief, {13, 3, 0}), s / 2, 20) - 128) <= 1);
-  CHECK(std::abs(at(run(split, FilterKind::BasRelief, {13, 3, 2}), s / 2, 20) - 128) > 30);
-  const Bytes along = run(stripes, FilterKind::SprayedStrokes, {12, 0, 1});
-  const Bytes across = run(stripes, FilterKind::SprayedStrokes, {12, 0, 3});
+  CHECK(std::abs(at(run(split, FilterKind::BasRelief, gallery::BasRelief{13, 3, 0}), s / 2, 20) - 128) <= 1);
+  CHECK(std::abs(at(run(split, FilterKind::BasRelief, gallery::BasRelief{13, 3, 2}), s / 2, 20) - 128) > 30);
+  const Bytes along = run(stripes, FilterKind::SprayedStrokes, gallery::SprayedStrokes{12, 0, 1});
+  const Bytes across = run(stripes, FilterKind::SprayedStrokes, gallery::SprayedStrokes{12, 0, 3});
   CHECK(at(along, 20, 1) < 60 && at(along, 20, 5) > 190);
   CHECK(std::abs(at(across, 20, 1) - at(across, 20, 5)) < 60);
 }
@@ -1627,7 +1629,7 @@ TEST(filter_gallery_texturizer_textures_differ) {
   for (double texture : {0.0, 1.0, 2.0, 3.0}) {
     Raster r = raster_of(s, s, flat);
     GalleryParams art_args;
-    art_args.sliders = {100.0, 50.0, texture};
+    art_args.settings = gallery::Texturizer{100.0, 50.0, texture};
     FilterParams p(FilterKind::Texturizer, art_args);
     apply_filter(r, p, fpool());
     outs.push_back(pixels_of(r));
@@ -1650,7 +1652,7 @@ TEST(filter_gallery_paint_daubs_brush_types) {
   auto run = [&](double type) {
     Raster r = raster_of(s, s, flat);
     GalleryParams art_args;
-    art_args.sliders = {8.0, 20.0, type};
+    art_args.settings = gallery::PaintDaubs{8.0, 20.0, type};
     FilterParams p(FilterKind::PaintDaubs, art_args);
     apply_filter(r, p, fpool());
     return pixels_of(r);

@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <set>
+#include <variant>
 #include <vector>
 
 using namespace editor;
@@ -123,4 +124,42 @@ TEST(filter_extrude_draws_front_faces_and_shaded_sides) {
       CHECK(v == 200 || v == 160 || v == 110 || v == 80);
     }
   }
+}
+
+TEST(filter_gallery_keys_parse_to_typed_settings) {
+  std::size_t gallery_kinds = 0;
+  for (const NameEntry<FilterKind> &entry : kFilterKindNames) {
+    FilterParams parsed;
+    try {
+      parsed = parse_filter_params({{"kind", entry.name}});
+    } catch (const Error &) {
+      continue;
+    }
+    if (!std::holds_alternative<GalleryParams>(parsed.args)) {
+      continue;
+    }
+    ++gallery_kinds;
+    const FilterKind settings_kind =
+        std::visit([](const auto &s) { return s.kKind; }, parsed.as<GalleryParams>().settings);
+    CHECK(settings_kind == entry.value);
+  }
+  CHECK_EQ(gallery_kinds, static_cast<std::size_t>(47));
+  const FilterParams pastels =
+      parse_filter_params({{"kind", "rough_pastels"}, {"stroke_length", 30}, {"stroke_detail", 15}, {"relief", 40}});
+  const auto &rough = std::get<gallery::RoughPastels>(pastels.as<GalleryParams>().settings);
+  CHECK_EQ(rough.stroke_length, 30.0);
+  CHECK_EQ(rough.stroke_detail, 15.0);
+  CHECK_EQ(rough.relief, 40.0);
+  const FilterParams charcoal = parse_filter_params({{"kind", "charcoal"}, {"thickness", 5}});
+  const auto &coal = std::get<gallery::Charcoal>(charcoal.as<GalleryParams>().settings);
+  CHECK_EQ(coal.thickness, 5.0);
+  CHECK_EQ(coal.detail, 5.0);
+  CHECK_EQ(coal.balance, 50.0);
+  bool refused = false;
+  try {
+    parse_filter_params({{"kind", "texturizer"}, {"relief", 51}});
+  } catch (const Error &) {
+    refused = true;
+  }
+  CHECK(refused);
 }

@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "filter_internal.hpp"
@@ -126,8 +128,8 @@ const int kLightDirections[8][2] = {{0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1},
 namespace {
 
 struct Gallery {
-  Gallery(const FilterParams &p, int width, int height, std::vector<std::uint8_t> pixels)
-      : params(p), art(p.as<GalleryParams>()), w(width), h(height), px(std::move(pixels)) {}
+  Gallery(const GalleryParams &a, int width, int height, std::vector<std::uint8_t> pixels)
+      : art(a), w(width), h(height), px(std::move(pixels)) {}
 
   float at(int x, int y, int c) const {
     return static_cast<float>(px[(static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * static_cast<std::size_t>(w) +
@@ -136,6 +138,8 @@ struct Gallery {
                                  static_cast<std::size_t>(c)]) /
            255.0f;
   }
+
+  float luma(int x, int y) const { return luma601(at(x, y, 0), at(x, y, 1), at(x, y, 2)); }
 
   float sobel(int x, int y, int c) const {
     const float gx = at(x + 1, y - 1, c) + 2 * at(x + 1, y, c) + at(x + 1, y + 1, c) - at(x - 1, y - 1, c) -
@@ -159,7 +163,14 @@ struct Gallery {
     return top + (bottom - top) * ay;
   }
 
-  const FilterParams &params;
+  float edge_mean(int x, int y) const {
+    const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+    return (edge[i * 3] + edge[i * 3 + 1] + edge[i * 3 + 2]) / 3.0f * scale;
+  }
+
+  float foreground(int c) const { return static_cast<float>(art.foreground[static_cast<std::size_t>(c)]) / 255.0f; }
+  float background(int c) const { return static_cast<float>(art.background[static_cast<std::size_t>(c)]) / 255.0f; }
+
   const GalleryParams &art;
   int w;
   int h;
@@ -170,6 +181,34 @@ struct Gallery {
   float scale = 1.0f;
   float levels = 0.0f;
 };
+
+struct GalleryPlan {
+  double soften = 0.0;
+  bool surface = false;
+  bool edges = false;
+  int spread = 0;
+  float levels = 0.0f;
+};
+
+GalleryPlan blurred(double soften) {
+  GalleryPlan p;
+  p.soften = soften;
+  return p;
+}
+
+GalleryPlan surfaced(double soften, float levels) {
+  GalleryPlan p = blurred(soften);
+  p.surface = true;
+  p.levels = levels;
+  return p;
+}
+
+GalleryPlan edged(double soften, int spread) {
+  GalleryPlan p = blurred(soften);
+  p.edges = true;
+  p.spread = spread;
+  return p;
+}
 
 float value_noise(std::uint32_t seed, float fx, float fy) {
   const float x0 = std::floor(fx);
@@ -190,73 +229,6 @@ float value_noise(std::uint32_t seed, float fx, float fy) {
 
 float noise2(std::uint32_t seed, float fx, float fy) {
   return (value_noise(seed, fx, fy) * 2.0f + value_noise(seed + 101u, fx * 2.0f, fy * 2.0f)) / 3.0f;
-}
-
-bool gallery_wants_edges(const FilterParams &params) {
-  return params.kind == FilterKind::PosterEdges || params.kind == FilterKind::GlowingEdges ||
-         params.kind == FilterKind::InkOutlines || params.kind == FilterKind::PlasticWrap ||
-         params.kind == FilterKind::Watercolor || params.kind == FilterKind::AccentedEdges ||
-         params.kind == FilterKind::NeonGlow;
-}
-
-bool gallery_surface(const FilterParams &params) {
-  return params.kind == FilterKind::Cutout || params.kind == FilterKind::DryBrush ||
-         params.kind == FilterKind::Watercolor || params.kind == FilterKind::PaintDaubs ||
-         params.kind == FilterKind::PaletteKnife || params.kind == FilterKind::Fresco;
-}
-
-double gallery_soften(const FilterParams &params) {
-  const GalleryParams &art = params.as<GalleryParams>();
-  return params.kind == FilterKind::Cutout          ? art.sliders[1] * (4.0 - art.sliders[2]) * 0.4
-         : params.kind == FilterKind::GlowingEdges  ? art.sliders[2] * 0.3
-         : params.kind == FilterKind::Stamp         ? art.sliders[1] * 0.3
-         : params.kind == FilterKind::TornEdges     ? art.sliders[1] * 0.4
-         : params.kind == FilterKind::NotePaper     ? 1.5
-         : params.kind == FilterKind::DryBrush      ? 1.0 + art.sliders[0] * 1.5
-         : params.kind == FilterKind::Watercolor    ? 2.0 + (14.0 - art.sliders[0]) * 0.6
-         : params.kind == FilterKind::PlasticWrap   ? art.sliders[2] * 0.8
-         : params.kind == FilterKind::AccentedEdges ? art.sliders[2] * 0.3
-         : params.kind == FilterKind::Spatter       ? art.sliders[1] * 0.2
-         : params.kind == FilterKind::Charcoal      ? 1.0
-         : params.kind == FilterKind::ChalkCharcoal ? 1.0
-         : params.kind == FilterKind::BasRelief     ? art.sliders[1] * 0.5
-         : params.kind == FilterKind::Chrome        ? 1.0 + art.sliders[1] * 0.8
-         : params.kind == FilterKind::PaintDaubs    ? 1.0 + art.sliders[0] / 3.0
-         : params.kind == FilterKind::PaletteKnife  ? 1.0 + art.sliders[0] / 4.0
-         : params.kind == FilterKind::Sponge        ? art.sliders[2] * 0.3
-         : params.kind == FilterKind::NeonGlow      ? 1.0
-         : params.kind == FilterKind::Plaster       ? 1.0 + art.sliders[1] * 0.5
-         : params.kind == FilterKind::SumiE         ? art.sliders[0] * 0.4
-         : params.kind == FilterKind::Fresco        ? 1.0 + art.sliders[0] * 1.5
-         : params.kind == FilterKind::Underpainting ? art.sliders[0] * 0.5
-         : params.kind == FilterKind::ColoredPencil || params.kind == FilterKind::RoughPastels ||
-                 params.kind == FilterKind::SmudgeStick
-             ? 0.8
-         : params.kind == FilterKind::Texturizer ? 0.0
-         : params.kind == FilterKind::ConteCrayon || params.kind == FilterKind::AngledStrokes ||
-                 params.kind == FilterKind::SprayedStrokes
-             ? 0.8
-         : params.kind == FilterKind::GraphicPen || params.kind == FilterKind::HalftonePattern ||
-                 params.kind == FilterKind::WaterPaper
-             ? 0.6
-         : params.kind == FilterKind::Grain || params.kind == FilterKind::Glass ||
-                 params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow ||
-                 params.kind == FilterKind::Reticulation || params.kind == FilterKind::FilmGrain ||
-                 params.kind == FilterKind::DarkStrokes || params.kind == FilterKind::Crosshatch ||
-                 params.kind == FilterKind::StainedGlass || params.kind == FilterKind::Craquelure ||
-                 params.kind == FilterKind::MosaicTiles || params.kind == FilterKind::Patchwork
-             ? 0.0
-             : 0.8;
-}
-
-int gallery_spread(const FilterParams &params) {
-  const GalleryParams &art = params.as<GalleryParams>();
-  return params.kind == FilterKind::GlowingEdges  ? static_cast<int>(art.sliders[0] / 2.0)
-         : params.kind == FilterKind::InkOutlines ? static_cast<int>(art.sliders[0] / 10.0)
-         : params.kind == FilterKind::PlasticWrap || params.kind == FilterKind::Watercolor ? 0
-         : params.kind == FilterKind::AccentedEdges ? static_cast<int>(art.sliders[0] / 2.0)
-         : params.kind == FilterKind::NeonGlow      ? static_cast<int>(std::abs(art.sliders[0]) / 3.0)
-                                                    : static_cast<int>(art.sliders[0] / 3.0);
 }
 
 void dilate_edges(std::vector<float> &edge, int w, int h, int spread, ThreadPool &pool) {
@@ -287,7 +259,7 @@ void dilate_edges(std::vector<float> &edge, int w, int h, int spread, ThreadPool
   }
 }
 
-void gallery_edges(Gallery &g, ThreadPool &pool) {
+void gallery_edges(Gallery &g, int spread, ThreadPool &pool) {
   const int w = g.w;
   const int h = g.h;
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
@@ -300,11 +272,10 @@ void gallery_edges(Gallery &g, ThreadPool &pool) {
       }
     }
   });
-  dilate_edges(g.edge, w, h, gallery_spread(g.params), pool);
+  dilate_edges(g.edge, w, h, spread, pool);
 }
 
-void photocopy_dark(Gallery &g, ThreadPool &pool) {
-  const GalleryParams &art = g.art;
+void photocopy_dark(Gallery &g, double detail, ThreadPool &pool) {
   const int w = g.w;
   const int h = g.h;
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
@@ -312,7 +283,7 @@ void photocopy_dark(Gallery &g, ThreadPool &pool) {
   for (std::size_t i = 0; i < n; ++i) {
     lum[i] = (luma601(g.px[i * 4], g.px[i * 4 + 1], g.px[i * 4 + 2])) / 255.0f;
   }
-  const int r = std::max(1, static_cast<int>(art.sliders[0]));
+  const int r = std::max(1, static_cast<int>(detail));
   const std::vector<float> mean = plane_box(plane_box(lum, w, h, r, pool), w, h, r, pool);
   g.dark.resize(n);
   std::vector<float> sample;
@@ -338,74 +309,93 @@ float edge_scale(const std::vector<float> &edge, std::size_t n) {
   return 1.0f / std::max(sample[k], 0.02f);
 }
 
-float gallery_levels(const FilterParams &params) {
-  const GalleryParams &art = params.as<GalleryParams>();
-  return params.kind == FilterKind::Cutout         ? static_cast<float>(art.sliders[0])
-         : params.kind == FilterKind::DryBrush     ? static_cast<float>(4.0 + art.sliders[1] * 1.2)
-         : params.kind == FilterKind::PaletteKnife ? static_cast<float>(3.0 + art.sliders[1] * 3.0)
-         : params.kind == FilterKind::Fresco       ? static_cast<float>(4.0 + art.sliders[1] * 1.2)
-                                                   : static_cast<float>(2.0 + art.sliders[2]);
+void toned(const Gallery &g, float paper, float shade, float *filtered) {
+  for (int c = 0; c < 3; ++c) {
+    const float fg = g.foreground(c);
+    const float bg = g.background(c);
+    filtered[c] = std::clamp(fg + (bg - fg) * paper + shade, 0.0f, 1.0f);
+  }
 }
 
-void gallery_glowing_edges(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
+void inked(const Gallery &g, float paper, float *filtered) {
+  for (int c = 0; c < 3; ++c) {
+    const float fg = g.foreground(c);
+    const float bg = g.background(c);
+    filtered[c] = fg + (bg - fg) * paper;
+  }
+}
+
+GalleryPlan gallery_plan(const gallery::Cutout &s) {
+  return surfaced(s.simplicity * (4.0 - s.fidelity) * 0.4, static_cast<float>(s.levels));
+}
+
+void gallery_pixel(const Gallery &g, const gallery::Cutout &, int x, int y, float *filtered) {
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = g.posterize(g.at(x, y, c));
+  }
+}
+
+GalleryPlan gallery_plan(const gallery::GlowingEdges &s) {
+  return edged(s.smoothness * 0.3, static_cast<int>(s.width / 2.0));
+}
+
+void gallery_pixel(const Gallery &g, const gallery::GlowingEdges &s, int x, int y, float *filtered) {
   const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
-  const float gain = static_cast<float>(art.sliders[1]) / 8.0f * g.scale;
+  const float gain = static_cast<float>(s.brightness) / 8.0f * g.scale;
   for (int c = 0; c < 3; ++c) {
     filtered[c] = std::clamp(g.edge[i * 3 + static_cast<std::size_t>(c)] * gain, 0.0f, 1.0f);
   }
 }
 
-void gallery_poster_edges(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
-  const float e = (g.edge[i * 3] + g.edge[i * 3 + 1] + g.edge[i * 3 + 2]) / 3.0f * g.scale;
-  const float ink = std::clamp((e - 0.3f) * static_cast<float>(art.sliders[1]) * 0.4f, 0.0f, 1.0f);
+GalleryPlan gallery_plan(const gallery::PosterEdges &s) {
+  GalleryPlan p = edged(0.8, static_cast<int>(s.thickness / 3.0));
+  p.levels = static_cast<float>(2.0 + s.posterization);
+  return p;
+}
+
+void gallery_pixel(const Gallery &g, const gallery::PosterEdges &s, int x, int y, float *filtered) {
+  const float e = g.edge_mean(x, y);
+  const float ink = std::clamp((e - 0.3f) * static_cast<float>(s.intensity) * 0.4f, 0.0f, 1.0f);
   for (int c = 0; c < 3; ++c) {
     filtered[c] = g.posterize(g.at(x, y, c)) * (1.0f - ink);
   }
 }
 
-void gallery_photocopy(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
+GalleryPlan gallery_plan(const gallery::Photocopy &) { return blurred(0.8); }
+
+void gallery_pixel(const Gallery &g, const gallery::Photocopy &s, int x, int y, float *filtered) {
   const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
-  const float v = 1.0f - std::clamp(g.dark[i] * g.dark_scale * static_cast<float>(art.sliders[1]) / 12.0f, 0.0f, 1.0f);
+  const float v = 1.0f - std::clamp(g.dark[i] * g.dark_scale * static_cast<float>(s.darkness) / 12.0f, 0.0f, 1.0f);
   filtered[0] = filtered[1] = filtered[2] = v;
 }
 
-void gallery_grain(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const float noise = (unit_hash(7u, x, y, 0, 0u) - 0.5f) * static_cast<float>(art.sliders[0]) / 100.0f * 0.6f;
-  const float k = 1.0f + static_cast<float>(art.sliders[1]) / 100.0f * 0.5f;
+GalleryPlan gallery_plan(const gallery::Grain &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::Grain &s, int x, int y, float *filtered) {
+  const float noise = (unit_hash(7u, x, y, 0, 0u) - 0.5f) * static_cast<float>(s.intensity) / 100.0f * 0.6f;
+  const float k = 1.0f + static_cast<float>(s.contrast) / 100.0f * 0.5f;
   for (int c = 0; c < 3; ++c) {
     filtered[c] = std::clamp((g.at(x, y, c) + noise - 0.5f) * k + 0.5f, 0.0f, 1.0f);
   }
 }
 
-void gallery_ink_outlines(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
-  const float e = (g.edge[i * 3] + g.edge[i * 3 + 1] + g.edge[i * 3 + 2]) / 3.0f * g.scale;
-  const float ink = std::clamp((e - 0.25f) * static_cast<float>(art.sliders[1]) / 25.0f, 0.0f, 1.0f);
-  const float light = static_cast<float>(art.sliders[2]) / 50.0f * 0.3f;
+GalleryPlan gallery_plan(const gallery::InkOutlines &s) { return edged(0.8, static_cast<int>(s.stroke_length / 10.0)); }
+
+void gallery_pixel(const Gallery &g, const gallery::InkOutlines &s, int x, int y, float *filtered) {
+  const float e = g.edge_mean(x, y);
+  const float ink = std::clamp((e - 0.25f) * static_cast<float>(s.dark) / 25.0f, 0.0f, 1.0f);
+  const float light = static_cast<float>(s.light) / 50.0f * 0.3f;
   for (int c = 0; c < 3; ++c) {
     filtered[c] = std::clamp((g.at(x, y, c) + light) * (1.0f - ink), 0.0f, 1.0f);
   }
 }
 
-void gallery_glass_ripple(const Gallery &g, int x, int y, float *filtered) {
-  const FilterParams &params = g.params;
-  const GalleryParams &art = g.art;
-  const bool glass = params.kind == FilterKind::Glass;
-  const float cell =
-      glass ? (2.0f + static_cast<float>(art.sliders[1]) * 1.5f) * static_cast<float>(art.sliders[2]) / 100.0f
-            : 1.0f + static_cast<float>(art.sliders[0]) * 1.2f;
-  const float reach = glass ? static_cast<float>(art.sliders[0]) * 0.6f : static_cast<float>(art.sliders[1]) * 0.8f;
+void displaced(const Gallery &g, int x, int y, float cell, float reach, bool ripple, float *filtered) {
   const float fx = (static_cast<float>(x) + 0.5f) / cell;
   const float fy = (static_cast<float>(y) + 0.5f) / cell;
   float nx = noise2(11u, fx, fy) - 0.5f;
   float ny = noise2(29u, fx, fy) - 0.5f;
-  if (!glass) {
+  if (ripple) {
     nx = std::sin(nx * 6.2831853f * 3.0f) * 0.5f;
     ny = std::sin(ny * 6.2831853f * 3.0f) * 0.5f;
   }
@@ -416,139 +406,186 @@ void gallery_glass_ripple(const Gallery &g, int x, int y, float *filtered) {
   }
 }
 
-void gallery_paper_tone(const Gallery &g, int x, int y, float *filtered) {
-  const FilterParams &params = g.params;
-  const GalleryParams &art = g.art;
-  const auto luma = [&](int ax, int ay) {
-    return luma601(g.at(ax, ay, 0), g.at(ax, ay, 1), g.at(ax, ay, 2));
-  };
-  const float lum = luma(x, y);
-  float paper = 0.0f;
-  float shade = 0.0f;
-  if (params.kind == FilterKind::Stamp) {
-    paper = std::clamp((lum - static_cast<float>(art.sliders[0]) / 50.0f) / 0.04f + 0.5f, 0.0f, 1.0f);
-  } else if (params.kind == FilterKind::TornEdges) {
-    const float rough = (noise2(41u, x * 0.35f, y * 0.35f) - 0.5f) * 0.25f;
-    const float k = static_cast<float>(art.sliders[2]) * 0.8f;
-    paper = std::clamp((lum + rough - static_cast<float>(art.sliders[0]) / 50.0f) * k + 0.5f, 0.0f, 1.0f);
-  } else if (params.kind == FilterKind::Reticulation) {
-    const float grain = (unit_hash(53u, x, y, 0, 0u) - 0.5f) * static_cast<float>(art.sliders[0]) / 50.0f * 1.2f;
-    const float dark = (1.0f - lum) * (0.5f + static_cast<float>(art.sliders[1]) / 50.0f);
-    const float light = static_cast<float>(art.sliders[2]) / 50.0f * 0.5f;
-    paper = 1.0f - std::clamp((dark - light + grain - 0.25f) * 3.0f + 0.5f, 0.0f, 1.0f);
-  } else {
-    const float t = static_cast<float>(art.sliders[0]) / 50.0f;
-    const auto tone = [&](int ax, int ay) { return std::clamp((luma(ax, ay) - t) / 0.06f + 0.5f, 0.0f, 1.0f); };
-    paper = tone(x, y);
-    const float relief = static_cast<float>(art.sliders[2]) / 25.0f;
-    shade = ((tone(x - 1, y - 1) - tone(x + 1, y + 1)) * 0.35f * relief +
-             (unit_hash(59u, x, y, 0, 0u) - 0.5f) * static_cast<float>(art.sliders[1]) / 20.0f * 0.2f);
-  }
-  for (int c = 0; c < 3; ++c) {
-    const float fg = static_cast<float>(art.foreground[static_cast<std::size_t>(c)]) / 255.0f;
-    const float bg = static_cast<float>(art.background[static_cast<std::size_t>(c)]) / 255.0f;
-    filtered[c] = std::clamp(fg + (bg - fg) * paper + shade, 0.0f, 1.0f);
-  }
+GalleryPlan gallery_plan(const gallery::Glass &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::Glass &s, int x, int y, float *filtered) {
+  const float cell = (2.0f + static_cast<float>(s.smoothness) * 1.5f) * static_cast<float>(s.scaling) / 100.0f;
+  const float reach = static_cast<float>(s.distortion) * 0.6f;
+  displaced(g, x, y, cell, reach, false, filtered);
 }
 
-void gallery_film_grain(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
-  const float grain = (unit_hash(61u, x, y, 0, 0u) - 0.5f) * static_cast<float>(art.sliders[0]) / 20.0f * 0.5f *
-                      (1.0f - lum * lum);
-  const float edge0 = 1.0f - static_cast<float>(art.sliders[1]) / 20.0f * 0.5f;
+GalleryPlan gallery_plan(const gallery::OceanRipple &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::OceanRipple &s, int x, int y, float *filtered) {
+  const float cell = 1.0f + static_cast<float>(s.ripple_size) * 1.2f;
+  const float reach = static_cast<float>(s.ripple_magnitude) * 0.8f;
+  displaced(g, x, y, cell, reach, true, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::Stamp &s) { return blurred(s.smoothness * 0.3); }
+
+void gallery_pixel(const Gallery &g, const gallery::Stamp &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const float paper = std::clamp((lum - static_cast<float>(s.light_dark_balance) / 50.0f) / 0.04f + 0.5f, 0.0f, 1.0f);
+  toned(g, paper, 0.0f, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::TornEdges &s) { return blurred(s.smoothness * 0.4); }
+
+void gallery_pixel(const Gallery &g, const gallery::TornEdges &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const float rough = (noise2(41u, x * 0.35f, y * 0.35f) - 0.5f) * 0.25f;
+  const float k = static_cast<float>(s.contrast) * 0.8f;
+  const float paper = std::clamp((lum + rough - static_cast<float>(s.image_balance) / 50.0f) * k + 0.5f, 0.0f, 1.0f);
+  toned(g, paper, 0.0f, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::Reticulation &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::Reticulation &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const float grain = (unit_hash(53u, x, y, 0, 0u) - 0.5f) * static_cast<float>(s.density) / 50.0f * 1.2f;
+  const float dark = (1.0f - lum) * (0.5f + static_cast<float>(s.foreground_level) / 50.0f);
+  const float light = static_cast<float>(s.background_level) / 50.0f * 0.5f;
+  const float paper = 1.0f - std::clamp((dark - light + grain - 0.25f) * 3.0f + 0.5f, 0.0f, 1.0f);
+  toned(g, paper, 0.0f, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::NotePaper &) { return blurred(1.5); }
+
+void gallery_pixel(const Gallery &g, const gallery::NotePaper &s, int x, int y, float *filtered) {
+  const float t = static_cast<float>(s.image_balance) / 50.0f;
+  const auto tone = [&](int ax, int ay) { return std::clamp((g.luma(ax, ay) - t) / 0.06f + 0.5f, 0.0f, 1.0f); };
+  const float paper = tone(x, y);
+  const float relief = static_cast<float>(s.relief) / 25.0f;
+  const float shade = ((tone(x - 1, y - 1) - tone(x + 1, y + 1)) * 0.35f * relief +
+                       (unit_hash(59u, x, y, 0, 0u) - 0.5f) * static_cast<float>(s.graininess) / 20.0f * 0.2f);
+  toned(g, paper, shade, filtered);
+}
+
+float highlight_glow(float lum, double area, double intensity) {
+  const float edge0 = 1.0f - static_cast<float>(area) / 20.0f * 0.5f;
   const float t = std::clamp((lum - edge0) / std::max(0.05f, 1.0f - edge0), 0.0f, 1.0f);
-  const float glow =
-      art.sliders[1] > 0.0 ? t * t * (3.0f - 2.0f * t) * static_cast<float>(art.sliders[2]) / 10.0f : 0.0f;
+  return area > 0.0 ? t * t * (3.0f - 2.0f * t) * static_cast<float>(intensity) / 10.0f : 0.0f;
+}
+
+GalleryPlan gallery_plan(const gallery::FilmGrain &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::FilmGrain &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const float grain =
+      (unit_hash(61u, x, y, 0, 0u) - 0.5f) * static_cast<float>(s.grain) / 20.0f * 0.5f * (1.0f - lum * lum);
+  const float glow = highlight_glow(lum, s.highlight_area, s.intensity);
   for (int c = 0; c < 3; ++c) {
     const float v = g.at(x, y, c) + grain;
     filtered[c] = std::clamp(v + (1.0f - v) * glow, 0.0f, 1.0f);
   }
 }
 
-void gallery_dry_brush(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const float texture = (unit_hash(67u, x / 2, y / 2, 0, 0u) - 0.5f) * static_cast<float>(art.sliders[2] - 1.0) * 0.06f;
+GalleryPlan gallery_plan(const gallery::DryBrush &s) {
+  return surfaced(1.0 + s.brush_size * 1.5, static_cast<float>(4.0 + s.brush_detail * 1.2));
+}
+
+void gallery_pixel(const Gallery &g, const gallery::DryBrush &s, int x, int y, float *filtered) {
+  const float texture = (unit_hash(67u, x / 2, y / 2, 0, 0u) - 0.5f) * static_cast<float>(s.texture - 1.0) * 0.06f;
   for (int c = 0; c < 3; ++c) {
     filtered[c] = std::clamp(g.posterize(g.at(x, y, c)) + texture, 0.0f, 1.0f);
   }
 }
 
-void gallery_plastic_wrap(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
-  const float e = (g.edge[i * 3] + g.edge[i * 3 + 1] + g.edge[i * 3 + 2]) / 3.0f * g.scale;
-  const float cut = (1.0f - static_cast<float>(art.sliders[1]) / 15.0f) * 0.6f;
-  const float shine = std::clamp((e - cut) * static_cast<float>(art.sliders[0]) / 10.0f, 0.0f, 1.0f);
+GalleryPlan gallery_plan(const gallery::PlasticWrap &s) { return edged(s.smoothness * 0.8, 0); }
+
+void gallery_pixel(const Gallery &g, const gallery::PlasticWrap &s, int x, int y, float *filtered) {
+  const float e = g.edge_mean(x, y);
+  const float cut = (1.0f - static_cast<float>(s.detail) / 15.0f) * 0.6f;
+  const float shine = std::clamp((e - cut) * static_cast<float>(s.highlight_strength) / 10.0f, 0.0f, 1.0f);
   for (int c = 0; c < 3; ++c) {
     const float v = g.at(x, y, c);
     filtered[c] = v + (1.0f - v) * shine;
   }
 }
 
-void gallery_watercolor(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
-  const float e = (g.edge[i * 3] + g.edge[i * 3 + 1] + g.edge[i * 3 + 2]) / 3.0f * g.scale;
-  const float shadow = std::clamp(e * (0.15f + static_cast<float>(art.sliders[1]) * 0.06f), 0.0f, 0.8f);
-  const float paper = (unit_hash(71u, x, y, 0, 0u) - 0.5f) * static_cast<float>(art.sliders[2]) * 0.03f;
+GalleryPlan gallery_plan(const gallery::Watercolor &s) {
+  GalleryPlan p = edged(2.0 + (14.0 - s.brush_detail) * 0.6, 0);
+  p.surface = true;
+  return p;
+}
+
+void gallery_pixel(const Gallery &g, const gallery::Watercolor &s, int x, int y, float *filtered) {
+  const float e = g.edge_mean(x, y);
+  const float shadow = std::clamp(e * (0.15f + static_cast<float>(s.shadow_intensity) * 0.06f), 0.0f, 0.8f);
+  const float paper = (unit_hash(71u, x, y, 0, 0u) - 0.5f) * static_cast<float>(s.texture) * 0.03f;
   for (int c = 0; c < 3; ++c) {
     filtered[c] = std::clamp(g.at(x, y, c) * (1.0f - shadow) + paper, 0.0f, 1.0f);
   }
 }
 
-void gallery_accented_edges(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
-  const float e = std::min(1.0f, (g.edge[i * 3] + g.edge[i * 3 + 1] + g.edge[i * 3 + 2]) / 3.0f * g.scale);
-  const float push = (static_cast<float>(art.sliders[1]) - 25.0f) / 25.0f;
+GalleryPlan gallery_plan(const gallery::AccentedEdges &s) {
+  return edged(s.smoothness * 0.3, static_cast<int>(s.edge_width / 2.0));
+}
+
+void gallery_pixel(const Gallery &g, const gallery::AccentedEdges &s, int x, int y, float *filtered) {
+  const float e = std::min(1.0f, g.edge_mean(x, y));
+  const float push = (static_cast<float>(s.edge_brightness) - 25.0f) / 25.0f;
   for (int c = 0; c < 3; ++c) {
     filtered[c] = std::clamp(g.at(x, y, c) + push * e, 0.0f, 1.0f);
   }
 }
 
-void gallery_diagonal_strokes(const Gallery &g, int x, int y, float *filtered) {
-  const FilterParams &params = g.params;
-  const GalleryParams &art = g.art;
-  const int length = params.kind == FilterKind::DarkStrokes ? 3 : static_cast<int>(art.sliders[0]) / 2;
+struct Diagonals {
   float down[3] = {0, 0, 0};
   float up[3] = {0, 0, 0};
   float streak = 0.0f;
+  float inv = 1.0f;
+};
+
+Diagonals diagonals(const Gallery &g, int x, int y, int length) {
+  Diagonals d;
   for (int k = -length; k <= length; ++k) {
     for (int c = 0; c < 3; ++c) {
-      down[c] += g.at(x + k, y + k, c);
-      up[c] += g.at(x + k, y - k, c);
+      d.down[c] += g.at(x + k, y + k, c);
+      d.up[c] += g.at(x + k, y - k, c);
     }
-    streak += (unit_hash(73u, x - y, (x + y + k * 2) / 4, 0, 0u) +
-               unit_hash(101u, x + y, (x - y + k * 2) / 4, 0, 0u)) *
-              0.5f;
+    d.streak +=
+        (unit_hash(73u, x - y, (x + y + k * 2) / 4, 0, 0u) + unit_hash(101u, x + y, (x - y + k * 2) / 4, 0, 0u)) * 0.5f;
   }
-  const float inv = 1.0f / static_cast<float>(2 * length + 1);
+  d.inv = 1.0f / static_cast<float>(2 * length + 1);
   for (int c = 0; c < 3; ++c) {
-    down[c] *= inv;
-    up[c] *= inv;
+    d.down[c] *= d.inv;
+    d.up[c] *= d.inv;
   }
-  if (params.kind == FilterKind::DarkStrokes) {
-    const float tone = luma601(down[0], down[1], down[2]);
-    const bool dark = tone < static_cast<float>(art.sliders[0]) / 10.0f;
-    for (int c = 0; c < 3; ++c) {
-      const float v = dark ? down[c] : up[c];
-      filtered[c] = dark ? v * (1.0f - static_cast<float>(art.sliders[1]) / 10.0f * 0.8f)
-                         : v + (1.0f - v) * static_cast<float>(art.sliders[2]) / 10.0f * 0.8f;
-    }
-  } else {
-    const float texture = (streak * inv - 0.5f) * static_cast<float>(art.sliders[1]) / 20.0f * 0.6f *
-                          static_cast<float>(art.sliders[2]);
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = std::clamp((down[c] + up[c]) * 0.5f + texture, 0.0f, 1.0f);
-    }
+  return d;
+}
+
+GalleryPlan gallery_plan(const gallery::DarkStrokes &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::DarkStrokes &s, int x, int y, float *filtered) {
+  const Diagonals d = diagonals(g, x, y, 3);
+  const float tone = luma601(d.down[0], d.down[1], d.down[2]);
+  const bool dark = tone < static_cast<float>(s.balance) / 10.0f;
+  for (int c = 0; c < 3; ++c) {
+    const float v = dark ? d.down[c] : d.up[c];
+    filtered[c] = dark ? v * (1.0f - static_cast<float>(s.black_intensity) / 10.0f * 0.8f)
+                       : v + (1.0f - v) * static_cast<float>(s.white_intensity) / 10.0f * 0.8f;
   }
 }
 
-void gallery_spatter(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const float cell = 1.0f + static_cast<float>(art.sliders[1]) * 0.6f;
-  const float reach = static_cast<float>(art.sliders[0]);
+GalleryPlan gallery_plan(const gallery::Crosshatch &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::Crosshatch &s, int x, int y, float *filtered) {
+  const Diagonals d = diagonals(g, x, y, static_cast<int>(s.stroke_length) / 2);
+  const float texture =
+      (d.streak * d.inv - 0.5f) * static_cast<float>(s.sharpness) / 20.0f * 0.6f * static_cast<float>(s.strength);
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = std::clamp((d.down[c] + d.up[c]) * 0.5f + texture, 0.0f, 1.0f);
+  }
+}
+
+GalleryPlan gallery_plan(const gallery::Spatter &s) { return blurred(s.smoothness * 0.2); }
+
+void gallery_pixel(const Gallery &g, const gallery::Spatter &s, int x, int y, float *filtered) {
+  const float cell = 1.0f + static_cast<float>(s.smoothness) * 0.6f;
+  const float reach = static_cast<float>(s.spray_radius);
   const float jx = (unit_hash(79u, x, y, 0, 0u) * 0.6f + value_noise(83u, x / cell, y / cell) * 0.4f - 0.5f) * 2.0f;
   const float jy = (unit_hash(89u, x, y, 0, 0u) * 0.6f + value_noise(97u, x / cell, y / cell) * 0.4f - 0.5f) * 2.0f;
   const int sx = x + static_cast<int>(std::lround(jx * reach));
@@ -558,140 +595,165 @@ void gallery_spatter(const Gallery &g, int x, int y, float *filtered) {
   }
 }
 
-void gallery_cells(const Gallery &g, int x, int y, float *filtered) {
-  const FilterParams &params = g.params;
-  const GalleryParams &art = g.art;
-  const float cell = static_cast<float>(art.sliders[0]) * (params.kind == FilterKind::StainedGlass ? 1.6f : 1.0f);
-  const float fx = (static_cast<float>(x) + 0.5f) / cell;
-  const float fy = (static_cast<float>(y) + 0.5f) / cell;
-  const int gx = static_cast<int>(std::floor(fx));
-  const int gy = static_cast<int>(std::floor(fy));
+struct Voronoi {
   float f1 = 1e30f;
   float f2 = 1e30f;
   float sx = 0.0f;
   float sy = 0.0f;
+};
+
+Voronoi voronoi(int x, int y, float cell) {
+  const float fx = (static_cast<float>(x) + 0.5f) / cell;
+  const float fy = (static_cast<float>(y) + 0.5f) / cell;
+  const int gx = static_cast<int>(std::floor(fx));
+  const int gy = static_cast<int>(std::floor(fy));
+  Voronoi v;
   for (int j = gy - 1; j <= gy + 1; ++j) {
     for (int k = gx - 1; k <= gx + 1; ++k) {
       const float qx = static_cast<float>(k) + unit_hash(103u, k, j, 0, 0u);
       const float qy = static_cast<float>(j) + unit_hash(107u, k, j, 0, 0u);
       const float d = std::hypot(qx - fx, qy - fy) * cell;
-      if (d < f1) {
-        f2 = f1;
-        f1 = d;
-        sx = qx * cell;
-        sy = qy * cell;
-      } else if (d < f2) {
-        f2 = d;
+      if (d < v.f1) {
+        v.f2 = v.f1;
+        v.f1 = d;
+        v.sx = qx * cell;
+        v.sy = qy * cell;
+      } else if (d < v.f2) {
+        v.f2 = d;
       }
     }
   }
-  const float border = (f2 - f1) * 0.5f;
-  if (params.kind == FilterKind::StainedGlass) {
-    const bool lead = border < static_cast<float>(art.sliders[1]) * 0.25f;
-    const float light = 1.0f + static_cast<float>(art.sliders[2]) / 10.0f * 0.5f * std::max(0.0f, 1.0f - f1 / cell);
-    const int cx = std::clamp(static_cast<int>(sx), 0, g.w - 1);
-    const int cy = std::clamp(static_cast<int>(sy), 0, g.h - 1);
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = lead ? static_cast<float>(art.foreground[static_cast<std::size_t>(c)]) / 255.0f
-                         : std::clamp(g.at(cx, cy, c) * light, 0.0f, 1.0f);
-    }
-  } else {
-    const float crack = std::clamp(1.0f - border / 1.5f, 0.0f, 1.0f);
-    const float relief = std::clamp(border / (cell * 0.5f), 0.0f, 1.0f);
-    const float depth = static_cast<float>(art.sliders[1]) / 10.0f;
-    const float lift = (static_cast<float>(art.sliders[2]) - 5.0f) * 0.03f + (relief - 0.5f) * depth * 0.15f;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = std::clamp((g.at(x, y, c) + lift) * (1.0f - crack * depth * 0.8f), 0.0f, 1.0f);
-    }
+  return v;
+}
+
+GalleryPlan gallery_plan(const gallery::StainedGlass &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::StainedGlass &s, int x, int y, float *filtered) {
+  const float cell = static_cast<float>(s.cell_size) * 1.6f;
+  const Voronoi v = voronoi(x, y, cell);
+  const float border = (v.f2 - v.f1) * 0.5f;
+  const bool lead = border < static_cast<float>(s.border_thickness) * 0.25f;
+  const float light = 1.0f + static_cast<float>(s.light_intensity) / 10.0f * 0.5f * std::max(0.0f, 1.0f - v.f1 / cell);
+  const int cx = std::clamp(static_cast<int>(v.sx), 0, g.w - 1);
+  const int cy = std::clamp(static_cast<int>(v.sy), 0, g.h - 1);
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = lead ? g.foreground(c) : std::clamp(g.at(cx, cy, c) * light, 0.0f, 1.0f);
   }
 }
 
-void gallery_tiles(const Gallery &g, int x, int y, float *filtered) {
-  const FilterParams &params = g.params;
-  const GalleryParams &art = g.art;
-  const bool tiles = params.kind == FilterKind::MosaicTiles;
-  const int size = tiles ? static_cast<int>(art.sliders[0]) : 2 + static_cast<int>(art.sliders[0] * 1.5);
+GalleryPlan gallery_plan(const gallery::Craquelure &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::Craquelure &s, int x, int y, float *filtered) {
+  const float cell = static_cast<float>(s.crack_spacing);
+  const Voronoi v = voronoi(x, y, cell);
+  const float border = (v.f2 - v.f1) * 0.5f;
+  const float crack = std::clamp(1.0f - border / 1.5f, 0.0f, 1.0f);
+  const float relief = std::clamp(border / (cell * 0.5f), 0.0f, 1.0f);
+  const float depth = static_cast<float>(s.crack_depth) / 10.0f;
+  const float lift = (static_cast<float>(s.crack_brightness) - 5.0f) * 0.03f + (relief - 0.5f) * depth * 0.15f;
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = std::clamp((g.at(x, y, c) + lift) * (1.0f - crack * depth * 0.8f), 0.0f, 1.0f);
+  }
+}
+
+GalleryPlan gallery_plan(const gallery::MosaicTiles &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::MosaicTiles &s, int x, int y, float *filtered) {
+  const int size = static_cast<int>(s.tile_size);
   const int tx = x / size;
   const int ty = y / size;
   const int lx = x - tx * size;
   const int ly = y - ty * size;
-  if (tiles) {
-    const int grout = std::min(static_cast<int>(art.sliders[1]), size - 1);
-    const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
-    const bool in_grout = lx < grout || ly < grout;
-    const float vary = (unit_hash(109u, tx, ty, 0, 0u) - 0.5f) * 0.12f;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = in_grout ? std::clamp(lum * 0.5f + static_cast<float>(art.sliders[2]) * 0.06f, 0.0f, 1.0f)
-                             : std::clamp(g.at(x, y, c) + vary, 0.0f, 1.0f);
-    }
-  } else {
-    const int cx = std::min(tx * size + size / 2, g.w - 1);
-    const int cy = std::min(ty * size + size / 2, g.h - 1);
-    const float relief = static_cast<float>(art.sliders[1]) / 25.0f * 0.3f;
-    const float bevel = lx == 0 || ly == 0 ? relief : lx == size - 1 || ly == size - 1 ? -relief : 0.0f;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = std::clamp(g.at(cx, cy, c) + bevel, 0.0f, 1.0f);
-    }
+  const int grout = std::min(static_cast<int>(s.grout_width), size - 1);
+  const float lum = g.luma(x, y);
+  const bool in_grout = lx < grout || ly < grout;
+  const float vary = (unit_hash(109u, tx, ty, 0, 0u) - 0.5f) * 0.12f;
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = in_grout ? std::clamp(lum * 0.5f + static_cast<float>(s.lighten_grout) * 0.06f, 0.0f, 1.0f)
+                           : std::clamp(g.at(x, y, c) + vary, 0.0f, 1.0f);
   }
 }
 
-void gallery_sketch(const Gallery &g, int x, int y, float *filtered) {
-  const FilterParams &params = g.params;
-  const GalleryParams &art = g.art;
-  const auto luma = [&](int ax, int ay) {
-    return luma601(g.at(ax, ay, 0), g.at(ax, ay, 1), g.at(ax, ay, 2));
-  };
-  const float lum = luma(x, y);
-  const auto streaks = [&](std::uint32_t seed, int dir, int length) {
-    float sum = 0.0f;
-    for (int k = -length; k <= length; ++k) {
-      sum += unit_hash(seed, x + dir * y, (x - dir * y + 2 * k) / 3, 0, 0u);
-    }
-    return sum / static_cast<float>(2 * length + 1);
-  };
-  float paper = 0.0f;
-  if (params.kind == FilterKind::Charcoal) {
-    const int length = 2 + static_cast<int>(art.sliders[0]);
-    const float edge = std::abs(luma(x + 1, y) - luma(x - 1, y)) + std::abs(luma(x, y + 1) - luma(x, y - 1));
-    const float shade =
-        lum - static_cast<float>(art.sliders[2]) / 100.0f + 0.5f - edge * static_cast<float>(art.sliders[1]);
-    paper = std::clamp((shade - 0.5f + (streaks(113u, -1, length) - 0.5f) * 0.6f) * 4.0f + 0.5f, 0.0f, 1.0f);
-  } else if (params.kind == FilterKind::ChalkCharcoal) {
-    const float pressure = 0.3f + static_cast<float>(art.sliders[2]) * 0.1f;
-    const float dark = 0.5f - static_cast<float>(art.sliders[0]) / 40.0f;
-    const float light = 0.5f + static_cast<float>(art.sliders[1]) / 40.0f;
-    paper = 0.5f;
-    if (lum < dark + 0.1f) {
-      paper = std::clamp(
-          0.5f - (dark + 0.1f - lum) * 4.0f * pressure - (streaks(127u, -1, 4) - 0.5f) * pressure, 0.0f, 0.5f);
-    } else if (lum > light - 0.1f) {
-      paper = std::clamp(
-          0.5f + (lum - light + 0.1f) * 4.0f * pressure + (streaks(131u, 1, 4) - 0.5f) * pressure, 0.5f, 1.0f);
-    }
-  } else if (params.kind == FilterKind::BasRelief) {
-    const float gx = luma(x + 1, y) - luma(x - 1, y);
-    const float gy = luma(x, y + 1) - luma(x, y - 1);
-    const int *light = kLightDirections[std::clamp(static_cast<int>(art.sliders[2]), 0, 7)];
-    paper = std::clamp(0.5f + (gx * light[0] + gy * light[1]) * static_cast<float>(art.sliders[0]) * 0.6f, 0.0f,
-                       1.0f);
-  } else {
-    const float bands = 1.5f + static_cast<float>(art.sliders[0]) * 0.35f;
-    const float v = 0.5f + 0.5f * std::sin(lum * 3.14159265f * 2.0f * bands);
-    filtered[0] = filtered[1] = filtered[2] = v;
-  }
-  if (params.kind != FilterKind::Chrome) {
-    for (int c = 0; c < 3; ++c) {
-      const float fg = static_cast<float>(art.foreground[static_cast<std::size_t>(c)]) / 255.0f;
-      const float bg = static_cast<float>(art.background[static_cast<std::size_t>(c)]) / 255.0f;
-      filtered[c] = fg + (bg - fg) * paper;
-    }
+GalleryPlan gallery_plan(const gallery::Patchwork &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::Patchwork &s, int x, int y, float *filtered) {
+  const int size = 2 + static_cast<int>(s.square_size * 1.5);
+  const int tx = x / size;
+  const int ty = y / size;
+  const int lx = x - tx * size;
+  const int ly = y - ty * size;
+  const int cx = std::min(tx * size + size / 2, g.w - 1);
+  const int cy = std::min(ty * size + size / 2, g.h - 1);
+  const float relief = static_cast<float>(s.relief) / 25.0f * 0.3f;
+  const float bevel = lx == 0 || ly == 0 ? relief : lx == size - 1 || ly == size - 1 ? -relief : 0.0f;
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = std::clamp(g.at(cx, cy, c) + bevel, 0.0f, 1.0f);
   }
 }
 
-void gallery_paint_daubs(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const float k = static_cast<float>(art.sliders[1]) / 10.0f;
-  const int type = std::clamp(static_cast<int>(art.sliders[2]), 0, 5);
+float streak_mean(std::uint32_t seed, int x, int y, int dir, int length) {
+  float sum = 0.0f;
+  for (int k = -length; k <= length; ++k) {
+    sum += unit_hash(seed, x + dir * y, (x - dir * y + 2 * k) / 3, 0, 0u);
+  }
+  return sum / static_cast<float>(2 * length + 1);
+}
+
+GalleryPlan gallery_plan(const gallery::Charcoal &) { return blurred(1.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::Charcoal &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const int length = 2 + static_cast<int>(s.thickness);
+  const float edge = std::abs(g.luma(x + 1, y) - g.luma(x - 1, y)) + std::abs(g.luma(x, y + 1) - g.luma(x, y - 1));
+  const float shade = lum - static_cast<float>(s.balance) / 100.0f + 0.5f - edge * static_cast<float>(s.detail);
+  const float paper =
+      std::clamp((shade - 0.5f + (streak_mean(113u, x, y, -1, length) - 0.5f) * 0.6f) * 4.0f + 0.5f, 0.0f, 1.0f);
+  inked(g, paper, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::ChalkCharcoal &) { return blurred(1.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::ChalkCharcoal &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const float pressure = 0.3f + static_cast<float>(s.pressure) * 0.1f;
+  const float dark = 0.5f - static_cast<float>(s.charcoal_area) / 40.0f;
+  const float light = 0.5f + static_cast<float>(s.chalk_area) / 40.0f;
+  float paper = 0.5f;
+  if (lum < dark + 0.1f) {
+    paper = std::clamp(
+        0.5f - (dark + 0.1f - lum) * 4.0f * pressure - (streak_mean(127u, x, y, -1, 4) - 0.5f) * pressure, 0.0f, 0.5f);
+  } else if (lum > light - 0.1f) {
+    paper = std::clamp(
+        0.5f + (lum - light + 0.1f) * 4.0f * pressure + (streak_mean(131u, x, y, 1, 4) - 0.5f) * pressure, 0.5f, 1.0f);
+  }
+  inked(g, paper, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::BasRelief &s) { return blurred(s.smoothness * 0.5); }
+
+void gallery_pixel(const Gallery &g, const gallery::BasRelief &s, int x, int y, float *filtered) {
+  const float gx = g.luma(x + 1, y) - g.luma(x - 1, y);
+  const float gy = g.luma(x, y + 1) - g.luma(x, y - 1);
+  const int *light = kLightDirections[std::clamp(static_cast<int>(s.light), 0, 7)];
+  const float paper =
+      std::clamp(0.5f + (gx * light[0] + gy * light[1]) * static_cast<float>(s.detail) * 0.6f, 0.0f, 1.0f);
+  inked(g, paper, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::Chrome &s) { return blurred(1.0 + s.smoothness * 0.8); }
+
+void gallery_pixel(const Gallery &g, const gallery::Chrome &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const float bands = 1.5f + static_cast<float>(s.detail) * 0.35f;
+  const float v = 0.5f + 0.5f * std::sin(lum * 3.14159265f * 2.0f * bands);
+  filtered[0] = filtered[1] = filtered[2] = v;
+}
+
+GalleryPlan gallery_plan(const gallery::PaintDaubs &s) { return surfaced(1.0 + s.brush_size / 3.0, 0.0f); }
+
+void gallery_pixel(const Gallery &g, const gallery::PaintDaubs &s, int x, int y, float *filtered) {
+  const float k = static_cast<float>(s.sharpness) / 10.0f;
+  const int type = std::clamp(static_cast<int>(s.brush_type), 0, 5);
   const int reach = type == 3 || type == 4 ? 2 : 1;
   const float rough = (unit_hash(211u, x, y, 0, 0u) - 0.5f) * 0.2f * k;
   const bool sparkle = type == 5 && unit_hash(223u, x, y, 0, 0u) > 0.985f;
@@ -716,92 +778,98 @@ void gallery_paint_daubs(const Gallery &g, int x, int y, float *filtered) {
   }
 }
 
-void gallery_palette_knife(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const float soft = static_cast<float>(art.sliders[2]) / 10.0f;
+GalleryPlan gallery_plan(const gallery::PaletteKnife &s) {
+  return surfaced(1.0 + s.stroke_size / 4.0, static_cast<float>(3.0 + s.stroke_detail * 3.0));
+}
+
+void gallery_pixel(const Gallery &g, const gallery::PaletteKnife &s, int x, int y, float *filtered) {
+  const float soft = static_cast<float>(s.softness) / 10.0f;
   for (int c = 0; c < 3; ++c) {
     const float v = g.at(x, y, c);
     filtered[c] = g.posterize(v) + (v - g.posterize(v)) * soft;
   }
 }
 
-void gallery_sponge(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const float cell = 2.0f + static_cast<float>(art.sliders[0]) * 1.5f;
+GalleryPlan gallery_plan(const gallery::Sponge &s) { return blurred(s.smoothness * 0.3); }
+
+void gallery_pixel(const Gallery &g, const gallery::Sponge &s, int x, int y, float *filtered) {
+  const float cell = 2.0f + static_cast<float>(s.brush_size) * 1.5f;
   const float blob = value_noise(137u, x / cell, y / cell) * 0.6f +
                      value_noise(139u, x / (cell * 0.5f), y / (cell * 0.5f)) * 0.4f;
   const float pit = std::clamp((blob - 0.55f) * 6.0f, 0.0f, 1.0f);
-  const float k = static_cast<float>(art.sliders[1]) / 25.0f * 0.6f;
+  const float k = static_cast<float>(s.definition) / 25.0f * 0.6f;
   for (int c = 0; c < 3; ++c) {
     filtered[c] = std::clamp(g.at(x, y, c) * (1.0f - pit * k), 0.0f, 1.0f);
   }
 }
 
-void gallery_neon_glow(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(g.w) + static_cast<std::size_t>(x);
-  const float e = std::min(1.0f, (g.edge[i * 3] + g.edge[i * 3 + 1] + g.edge[i * 3 + 2]) / 3.0f * g.scale);
-  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
-  const float glow = std::clamp(e * static_cast<float>(art.sliders[1]) / 15.0f, 0.0f, 1.0f);
+GalleryPlan gallery_plan(const gallery::NeonGlow &s) {
+  return edged(1.0, static_cast<int>(std::abs(s.glow_size) / 3.0));
+}
+
+void gallery_pixel(const Gallery &g, const gallery::NeonGlow &s, int x, int y, float *filtered) {
+  const float e = std::min(1.0f, g.edge_mean(x, y));
+  const float lum = g.luma(x, y);
+  const float glow = std::clamp(e * static_cast<float>(s.glow_brightness) / 15.0f, 0.0f, 1.0f);
   for (int c = 0; c < 3; ++c) {
-    const float tint = static_cast<float>(art.foreground[static_cast<std::size_t>(c)]) / 255.0f;
-    filtered[c] = std::clamp(lum * 0.35f + tint * glow, 0.0f, 1.0f);
+    filtered[c] = std::clamp(lum * 0.35f + g.foreground(c) * glow, 0.0f, 1.0f);
   }
 }
 
-void gallery_pen(const Gallery &g, int x, int y, float *filtered) {
-  const FilterParams &params = g.params;
-  const GalleryParams &art = g.art;
-  const auto luma = [&](int ax, int ay) {
-    return luma601(g.at(ax, ay, 0), g.at(ax, ay, 1), g.at(ax, ay, 2));
-  };
-  const float lum = luma(x, y);
-  float paper = 0.0f;
-  if (params.kind == FilterKind::GraphicPen) {
-    const int length = 1 + static_cast<int>(art.sliders[0]);
-    float streak = 0.0f;
-    const int direction = static_cast<int>(art.sliders[2]);
-    const int line = direction == 0 ? x + y : direction == 1 ? y : direction == 2 ? x - y : x;
-    const int along = direction == 0 ? x - y : direction == 1 ? 2 * x : direction == 2 ? x + y : 2 * y;
-    for (int k = -length; k <= length; ++k) {
-      streak += unit_hash(149u, line, (along + 2 * k) / 3, 0, 0u);
-    }
-    streak /= static_cast<float>(2 * length + 1);
-    paper = lum + (streak - 0.5f) * 0.9f > static_cast<float>(art.sliders[1]) / 100.0f ? 1.0f : 0.0f;
-  } else if (params.kind == FilterKind::HalftonePattern) {
-    const int cell = 2 + static_cast<int>(art.sliders[0]) * 2;
-    const int pattern = static_cast<int>(art.sliders[2]);
-    const float half = cell * 0.5f;
-    float d = 0.0f;
-    if (pattern == 1) {
-      const float r = std::hypot(static_cast<float>(x) + 0.5f - g.w * 0.5f, static_cast<float>(y) + 0.5f - g.h * 0.5f);
-      d = std::abs(std::fmod(r, static_cast<float>(cell)) - half) / half;
-    } else if (pattern == 2) {
-      d = std::abs(static_cast<float>(y % cell) + 0.5f - half) / half;
-    } else {
-      d = std::hypot(static_cast<float>(x % cell) + 0.5f - half, static_cast<float>(y % cell) + 0.5f - half) /
-          half;
-    }
-    const float radius = std::sqrt(std::max(0.0f, 1.0f - lum)) * 1.1f;
-    const float k = 2.0f + static_cast<float>(art.sliders[1]) * 0.6f;
-    paper = std::clamp((d - radius) * k + 0.5f, 0.0f, 1.0f);
+GalleryPlan gallery_plan(const gallery::GraphicPen &) { return blurred(0.6); }
+
+void gallery_pixel(const Gallery &g, const gallery::GraphicPen &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const int length = 1 + static_cast<int>(s.stroke_length);
+  float streak = 0.0f;
+  const int direction = static_cast<int>(s.direction);
+  const int line = direction == 0 ? x + y : direction == 1 ? y : direction == 2 ? x - y : x;
+  const int along = direction == 0 ? x - y : direction == 1 ? 2 * x : direction == 2 ? x + y : 2 * y;
+  for (int k = -length; k <= length; ++k) {
+    streak += unit_hash(149u, line, (along + 2 * k) / 3, 0, 0u);
+  }
+  streak /= static_cast<float>(2 * length + 1);
+  const float paper = lum + (streak - 0.5f) * 0.9f > static_cast<float>(s.balance) / 100.0f ? 1.0f : 0.0f;
+  inked(g, paper, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::HalftonePattern &) { return blurred(0.6); }
+
+void gallery_pixel(const Gallery &g, const gallery::HalftonePattern &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const int cell = 2 + static_cast<int>(s.size) * 2;
+  const int pattern = static_cast<int>(s.pattern);
+  const float half = cell * 0.5f;
+  float d = 0.0f;
+  if (pattern == 1) {
+    const float r = std::hypot(static_cast<float>(x) + 0.5f - g.w * 0.5f, static_cast<float>(y) + 0.5f - g.h * 0.5f);
+    d = std::abs(std::fmod(r, static_cast<float>(cell)) - half) / half;
+  } else if (pattern == 2) {
+    d = std::abs(static_cast<float>(y % cell) + 0.5f - half) / half;
   } else {
-    const float t = static_cast<float>(art.sliders[0]) / 50.0f;
-    const auto tone = [&](int ax, int ay) { return std::clamp((luma(ax, ay) - t) / 0.08f + 0.5f, 0.0f, 1.0f); };
-    const int *light = kLightDirections[std::clamp(static_cast<int>(art.sliders[2]), 0, 7)];
-    const float shade = (tone(x + light[0], y + light[1]) - tone(x - light[0], y - light[1])) * 0.4f;
-    paper = std::clamp(0.25f + tone(x, y) * 0.5f + shade, 0.0f, 1.0f);
+    d = std::hypot(static_cast<float>(x % cell) + 0.5f - half, static_cast<float>(y % cell) + 0.5f - half) / half;
   }
-  for (int c = 0; c < 3; ++c) {
-    const float fg = static_cast<float>(art.foreground[static_cast<std::size_t>(c)]) / 255.0f;
-    const float bg = static_cast<float>(art.background[static_cast<std::size_t>(c)]) / 255.0f;
-    filtered[c] = fg + (bg - fg) * paper;
-  }
+  const float radius = std::sqrt(std::max(0.0f, 1.0f - lum)) * 1.1f;
+  const float k = 2.0f + static_cast<float>(s.contrast) * 0.6f;
+  const float paper = std::clamp((d - radius) * k + 0.5f, 0.0f, 1.0f);
+  inked(g, paper, filtered);
 }
 
-void gallery_water_paper(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const int length = static_cast<int>(art.sliders[0]) / 3;
+GalleryPlan gallery_plan(const gallery::Plaster &s) { return blurred(1.0 + s.smoothness * 0.5); }
+
+void gallery_pixel(const Gallery &g, const gallery::Plaster &s, int x, int y, float *filtered) {
+  const float t = static_cast<float>(s.image_balance) / 50.0f;
+  const auto tone = [&](int ax, int ay) { return std::clamp((g.luma(ax, ay) - t) / 0.08f + 0.5f, 0.0f, 1.0f); };
+  const int *light = kLightDirections[std::clamp(static_cast<int>(s.light), 0, 7)];
+  const float shade = (tone(x + light[0], y + light[1]) - tone(x - light[0], y - light[1])) * 0.4f;
+  const float paper = std::clamp(0.25f + tone(x, y) * 0.5f + shade, 0.0f, 1.0f);
+  inked(g, paper, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::WaterPaper &) { return blurred(0.6); }
+
+void gallery_pixel(const Gallery &g, const gallery::WaterPaper &s, int x, int y, float *filtered) {
+  const int length = static_cast<int>(s.fiber_length) / 3;
   const bool vertical = unit_hash(151u, x / 3, y / 3, 0, 0u) < 0.5f;
   float acc[3] = {0, 0, 0};
   for (int k = -length; k <= length; ++k) {
@@ -810,65 +878,80 @@ void gallery_water_paper(const Gallery &g, int x, int y, float *filtered) {
     }
   }
   const float inv = 1.0f / static_cast<float>(2 * length + 1);
-  const float gain = 0.2f + static_cast<float>(art.sliders[2]) / 80.0f;
-  const float lift = (static_cast<float>(art.sliders[1]) - 50.0f) / 100.0f * 0.5f;
+  const float gain = 0.2f + static_cast<float>(s.contrast) / 80.0f;
+  const float lift = (static_cast<float>(s.brightness) - 50.0f) / 100.0f * 0.5f;
   for (int c = 0; c < 3; ++c) {
     filtered[c] = std::clamp((acc[c] * inv - 0.5f) * gain + 0.5f + lift, 0.0f, 1.0f);
   }
 }
 
-void gallery_crayon(const Gallery &g, int x, int y, float *filtered) {
-  const FilterParams &params = g.params;
-  const GalleryParams &art = g.art;
-  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
-  if (params.kind == FilterKind::ConteCrayon) {
-    const float canvas_tex =
-        ((x % 6 == 0) || (y % 6 == 0) ? -0.06f : 0.0f) + (unit_hash(157u, x, y, 0, 0u) - 0.5f) * 0.06f;
-    const float dark = static_cast<float>(art.sliders[0]) / 15.0f;
-    const float light = static_cast<float>(art.sliders[1]) / 15.0f;
-    const float paper =
-        lum < 0.5f ? 0.5f - (0.5f - lum) * 2.0f * dark * 0.5f : 0.5f + (lum - 0.5f) * 2.0f * light * 0.5f;
-    const float p = std::clamp(paper + canvas_tex, 0.0f, 1.0f);
+GalleryPlan gallery_plan(const gallery::ConteCrayon &) { return blurred(0.8); }
+
+void gallery_pixel(const Gallery &g, const gallery::ConteCrayon &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const float canvas_tex =
+      ((x % 6 == 0) || (y % 6 == 0) ? -0.06f : 0.0f) + (unit_hash(157u, x, y, 0, 0u) - 0.5f) * 0.06f;
+  const float dark = static_cast<float>(s.foreground_level) / 15.0f;
+  const float light = static_cast<float>(s.background_level) / 15.0f;
+  const float paper = lum < 0.5f ? 0.5f - (0.5f - lum) * 2.0f * dark * 0.5f : 0.5f + (lum - 0.5f) * 2.0f * light * 0.5f;
+  inked(g, std::clamp(paper + canvas_tex, 0.0f, 1.0f), filtered);
+}
+
+struct Stroke {
+  float acc[3] = {0, 0, 0};
+  float streak = 0.0f;
+  float inv = 1.0f;
+};
+
+Stroke stroke(const Gallery &g, int x, int y, int length, bool up, int direction, int ox, int oy) {
+  const int step_x = direction == 3 ? 0 : 1;
+  const int step_y = direction == 0 ? -1 : direction == 1 ? 0 : 1;
+  Stroke s;
+  for (int k = -length; k <= length; ++k) {
+    const int sx = x + ox + k * step_x;
+    const int sy = y + oy + k * step_y;
     for (int c = 0; c < 3; ++c) {
-      const float fg = static_cast<float>(art.foreground[static_cast<std::size_t>(c)]) / 255.0f;
-      const float bg = static_cast<float>(art.background[static_cast<std::size_t>(c)]) / 255.0f;
-      filtered[c] = fg + (bg - fg) * p;
+      s.acc[c] += g.at(sx, sy, c);
     }
-  } else if (params.kind == FilterKind::AngledStrokes || params.kind == FilterKind::SprayedStrokes) {
-    const bool angled = params.kind == FilterKind::AngledStrokes;
-    const int length = angled ? static_cast<int>(art.sliders[1]) / 3 : 1 + static_cast<int>(art.sliders[0]) / 3;
-    const bool up = angled ? lum > static_cast<float>(art.sliders[0]) / 100.0f : true;
-    const int direction = angled ? (up ? 0 : 2) : static_cast<int>(art.sliders[2]);
-    const int step_x = direction == 3 ? 0 : 1;
-    const int step_y = direction == 0 ? -1 : direction == 1 ? 0 : 1;
-    int ox = 0;
-    int oy = 0;
-    if (!angled) {
-      const float r = static_cast<float>(art.sliders[1]);
-      ox = static_cast<int>(std::lround((unit_hash(163u, x, y, 0, 0u) - 0.5f) * 2.0f * r));
-      oy = static_cast<int>(std::lround((unit_hash(167u, x, y, 0, 0u) - 0.5f) * 2.0f * r));
-    }
-    float acc[3] = {0, 0, 0};
-    float streak = 0.0f;
-    for (int k = -length; k <= length; ++k) {
-      const int sx = x + ox + k * step_x;
-      const int sy = y + oy + k * step_y;
-      for (int c = 0; c < 3; ++c) {
-        acc[c] += g.at(sx, sy, c);
-      }
-      streak += unit_hash(173u, up ? x + y : x - y, ((up ? x - y : x + y) + 2 * k) / 4, 0, 0u);
-    }
-    const float inv = 1.0f / static_cast<float>(2 * length + 1);
-    const float texture = angled ? (streak * inv - 0.5f) * static_cast<float>(art.sliders[2]) * 0.06f : 0.0f;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = std::clamp(acc[c] * inv + texture, 0.0f, 1.0f);
-    }
-  } else {
-    const float k = 1.0f + static_cast<float>(art.sliders[2]) / 10.0f;
-    const float press = static_cast<float>(art.sliders[1]) * 0.02f;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = std::clamp((g.at(x, y, c) - 0.5f) * k + 0.5f - press, 0.0f, 1.0f);
-    }
+    s.streak += unit_hash(173u, up ? x + y : x - y, ((up ? x - y : x + y) + 2 * k) / 4, 0, 0u);
+  }
+  s.inv = 1.0f / static_cast<float>(2 * length + 1);
+  return s;
+}
+
+void stroked(const Stroke &s, float texture, float *filtered) {
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = std::clamp(s.acc[c] * s.inv + texture, 0.0f, 1.0f);
+  }
+}
+
+GalleryPlan gallery_plan(const gallery::AngledStrokes &) { return blurred(0.8); }
+
+void gallery_pixel(const Gallery &g, const gallery::AngledStrokes &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const bool up = lum > static_cast<float>(s.direction_balance) / 100.0f;
+  const Stroke st = stroke(g, x, y, static_cast<int>(s.stroke_length) / 3, up, up ? 0 : 2, 0, 0);
+  stroked(st, (st.streak * st.inv - 0.5f) * static_cast<float>(s.sharpness) * 0.06f, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::SprayedStrokes &) { return blurred(0.8); }
+
+void gallery_pixel(const Gallery &g, const gallery::SprayedStrokes &s, int x, int y, float *filtered) {
+  const float r = static_cast<float>(s.spray_radius);
+  const int ox = static_cast<int>(std::lround((unit_hash(163u, x, y, 0, 0u) - 0.5f) * 2.0f * r));
+  const int oy = static_cast<int>(std::lround((unit_hash(167u, x, y, 0, 0u) - 0.5f) * 2.0f * r));
+  const Stroke st =
+      stroke(g, x, y, 1 + static_cast<int>(s.stroke_length) / 3, true, static_cast<int>(s.direction), ox, oy);
+  stroked(st, 0.0f, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::SumiE &s) { return blurred(s.stroke_width * 0.4); }
+
+void gallery_pixel(const Gallery &g, const gallery::SumiE &s, int x, int y, float *filtered) {
+  const float k = 1.0f + static_cast<float>(s.contrast) / 10.0f;
+  const float press = static_cast<float>(s.stroke_pressure) * 0.02f;
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = std::clamp((g.at(x, y, c) - 0.5f) * k + 0.5f - press, 0.0f, 1.0f);
   }
 }
 
@@ -897,173 +980,112 @@ float texture_weave(int texture, float scale, int ax, int ay) {
          (unit_hash(191u, ax / cell, ay / cell, 0, 0u) - 0.5f) * rough;
 }
 
-void gallery_texture(const Gallery &g, int x, int y, float *filtered) {
-  const FilterParams &params = g.params;
-  const GalleryParams &art = g.art;
-  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
-  const int texture = params.kind == FilterKind::Texturizer ? std::clamp(static_cast<int>(art.sliders[2]), 0, 3) : 2;
-  const auto weave = [&](float scale, int ax, int ay) { return texture_weave(texture, scale, ax, ay); };
-  const auto relief = [&](float scale) {
-    return (weave(scale, x - 1, y - 1) - weave(scale, x + 1, y + 1)) * 0.5f;
-  };
-  const auto diagonal = [&](int length, int dir, int c) {
-    float sum = 0.0f;
-    for (int k = -length; k <= length; ++k) {
-      sum += g.at(x + k, y + dir * k, c);
-    }
-    return sum / static_cast<float>(2 * length + 1);
-  };
-  if (params.kind == FilterKind::ColoredPencil) {
-    const int width = std::max(1, static_cast<int>(art.sliders[0]) / 2);
-    float hatch = 0.0f;
-    for (int k = -width; k <= width; ++k) {
-      hatch += unit_hash(179u, x + y + k, (x - y) / 6, 0, 0u);
-    }
-    hatch /= static_cast<float>(2 * width + 1);
-    const bool stroke = hatch < (1.0f - lum) * (0.4f + static_cast<float>(art.sliders[1]) / 15.0f * 0.6f) + 0.15f;
-    const float paper = static_cast<float>(art.sliders[2]) / 50.0f;
-    for (int c = 0; c < 3; ++c) {
-      const float bg = static_cast<float>(art.background[static_cast<std::size_t>(c)]) / 255.0f * paper;
-      filtered[c] = stroke ? g.at(x, y, c) : bg;
-    }
-  } else if (params.kind == FilterKind::Fresco) {
-    const float texture =
-        (unit_hash(181u, x / 2, y / 2, 0, 0u) - 0.5f) * static_cast<float>(art.sliders[2] - 1.0) * 0.05f;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = std::clamp((g.posterize(g.at(x, y, c)) - 0.5f) * 1.4f + 0.45f + texture, 0.0f, 1.0f);
-    }
-  } else if (params.kind == FilterKind::RoughPastels) {
-    const int length = static_cast<int>(art.sliders[0]) / 4;
-    const float shade = relief(1.0f) * static_cast<float>(art.sliders[2]) / 50.0f * 0.3f;
-    const float detail = static_cast<float>(art.sliders[1]) / 20.0f;
-    for (int c = 0; c < 3; ++c) {
-      const float stroke = diagonal(length, -1, c);
-      filtered[c] = std::clamp(stroke + (g.at(x, y, c) - stroke) * detail + shade, 0.0f, 1.0f);
-    }
-  } else if (params.kind == FilterKind::SmudgeStick) {
-    const int length = 1 + static_cast<int>(art.sliders[0]);
-    const float edge0 = 1.0f - static_cast<float>(art.sliders[1]) / 20.0f * 0.5f;
-    const float t = std::clamp((lum - edge0) / std::max(0.05f, 1.0f - edge0), 0.0f, 1.0f);
-    const float glow =
-        art.sliders[1] > 0.0 ? t * t * (3.0f - 2.0f * t) * static_cast<float>(art.sliders[2]) / 10.0f : 0.0f;
-    for (int c = 0; c < 3; ++c) {
-      const float v = diagonal(length, 1, c);
-      filtered[c] = std::clamp(v + (1.0f - v) * glow, 0.0f, 1.0f);
-    }
-  } else {
-    const bool under = params.kind == FilterKind::Underpainting;
-    const float scale = under ? 1.0f : static_cast<float>(art.sliders[0]) / 100.0f;
-    const float amount =
-        under ? static_cast<float>(art.sliders[1]) / 40.0f * static_cast<float>(art.sliders[2]) / 50.0f
-              : static_cast<float>(art.sliders[1]) / 50.0f;
-    const float shade = relief(scale) * amount * 0.6f;
-    for (int c = 0; c < 3; ++c) {
-      filtered[c] = std::clamp(g.at(x, y, c) + shade, 0.0f, 1.0f);
-    }
+const int kCanvasTexture = 2;
+
+float weave_relief(int texture, float scale, int x, int y) {
+  return (texture_weave(texture, scale, x - 1, y - 1) - texture_weave(texture, scale, x + 1, y + 1)) * 0.5f;
+}
+
+float diagonal_mean(const Gallery &g, int x, int y, int length, int dir, int c) {
+  float sum = 0.0f;
+  for (int k = -length; k <= length; ++k) {
+    sum += g.at(x + k, y + dir * k, c);
+  }
+  return sum / static_cast<float>(2 * length + 1);
+}
+
+void textured(const Gallery &g, int x, int y, int texture, float scale, float amount, float *filtered) {
+  const float shade = weave_relief(texture, scale, x, y) * amount * 0.6f;
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = std::clamp(g.at(x, y, c) + shade, 0.0f, 1.0f);
   }
 }
 
-void gallery_diffuse_glow(const Gallery &g, int x, int y, float *filtered) {
-  const GalleryParams &art = g.art;
-  const float lum = luma601(g.at(x, y, 0), g.at(x, y, 1), g.at(x, y, 2));
-  const float clear = static_cast<float>(art.sliders[2]) / 20.0f;
+GalleryPlan gallery_plan(const gallery::ColoredPencil &) { return blurred(0.8); }
+
+void gallery_pixel(const Gallery &g, const gallery::ColoredPencil &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const int width = std::max(1, static_cast<int>(s.pencil_width) / 2);
+  float hatch = 0.0f;
+  for (int k = -width; k <= width; ++k) {
+    hatch += unit_hash(179u, x + y + k, (x - y) / 6, 0, 0u);
+  }
+  hatch /= static_cast<float>(2 * width + 1);
+  const bool line = hatch < (1.0f - lum) * (0.4f + static_cast<float>(s.stroke_pressure) / 15.0f * 0.6f) + 0.15f;
+  const float paper = static_cast<float>(s.paper_brightness) / 50.0f;
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = line ? g.at(x, y, c) : g.background(c) * paper;
+  }
+}
+
+GalleryPlan gallery_plan(const gallery::Fresco &s) {
+  return surfaced(1.0 + s.brush_size * 1.5, static_cast<float>(4.0 + s.brush_detail * 1.2));
+}
+
+void gallery_pixel(const Gallery &g, const gallery::Fresco &s, int x, int y, float *filtered) {
+  const float texture = (unit_hash(181u, x / 2, y / 2, 0, 0u) - 0.5f) * static_cast<float>(s.texture - 1.0) * 0.05f;
+  for (int c = 0; c < 3; ++c) {
+    filtered[c] = std::clamp((g.posterize(g.at(x, y, c)) - 0.5f) * 1.4f + 0.45f + texture, 0.0f, 1.0f);
+  }
+}
+
+GalleryPlan gallery_plan(const gallery::RoughPastels &) { return blurred(0.8); }
+
+void gallery_pixel(const Gallery &g, const gallery::RoughPastels &s, int x, int y, float *filtered) {
+  const int length = static_cast<int>(s.stroke_length) / 4;
+  const float shade = weave_relief(kCanvasTexture, 1.0f, x, y) * static_cast<float>(s.relief) / 50.0f * 0.3f;
+  const float detail = static_cast<float>(s.stroke_detail) / 20.0f;
+  for (int c = 0; c < 3; ++c) {
+    const float line = diagonal_mean(g, x, y, length, -1, c);
+    filtered[c] = std::clamp(line + (g.at(x, y, c) - line) * detail + shade, 0.0f, 1.0f);
+  }
+}
+
+GalleryPlan gallery_plan(const gallery::SmudgeStick &) { return blurred(0.8); }
+
+void gallery_pixel(const Gallery &g, const gallery::SmudgeStick &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const int length = 1 + static_cast<int>(s.stroke_length);
+  const float glow = highlight_glow(lum, s.highlight_area, s.intensity);
+  for (int c = 0; c < 3; ++c) {
+    const float v = diagonal_mean(g, x, y, length, 1, c);
+    filtered[c] = std::clamp(v + (1.0f - v) * glow, 0.0f, 1.0f);
+  }
+}
+
+GalleryPlan gallery_plan(const gallery::Underpainting &s) { return blurred(s.brush_size * 0.5); }
+
+void gallery_pixel(const Gallery &g, const gallery::Underpainting &s, int x, int y, float *filtered) {
+  const float amount = static_cast<float>(s.texture_coverage) / 40.0f * static_cast<float>(s.relief) / 50.0f;
+  textured(g, x, y, kCanvasTexture, 1.0f, amount, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::Texturizer &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::Texturizer &s, int x, int y, float *filtered) {
+  const int texture = std::clamp(static_cast<int>(s.texture), 0, 3);
+  textured(g, x, y, texture, static_cast<float>(s.scaling) / 100.0f, static_cast<float>(s.relief) / 50.0f, filtered);
+}
+
+GalleryPlan gallery_plan(const gallery::DiffuseGlow &) { return blurred(0.0); }
+
+void gallery_pixel(const Gallery &g, const gallery::DiffuseGlow &s, int x, int y, float *filtered) {
+  const float lum = g.luma(x, y);
+  const float clear = static_cast<float>(s.clear_amount) / 20.0f;
   const float t = std::clamp((lum - clear * 0.9f) / std::max(0.05f, 1.0f - clear * 0.9f), 0.0f, 1.0f);
   const float glow =
-      std::clamp(static_cast<float>(art.sliders[1]) / 20.0f * t * t * (3.0f - 2.0f * t) * 1.5f, 0.0f, 1.0f);
-  const bool grain = unit_hash(17u, x, y, 0, 0u) < static_cast<float>(art.sliders[0]) / 10.0f * glow * 0.5f;
+      std::clamp(static_cast<float>(s.glow_amount) / 20.0f * t * t * (3.0f - 2.0f * t) * 1.5f, 0.0f, 1.0f);
+  const bool grain = unit_hash(17u, x, y, 0, 0u) < static_cast<float>(s.graininess) / 10.0f * glow * 0.5f;
   for (int c = 0; c < 3; ++c) {
-    const float bg = static_cast<float>(art.background[static_cast<std::size_t>(c)]) / 255.0f;
+    const float bg = g.background(c);
     const float v = g.at(x, y, c) + (bg - g.at(x, y, c)) * glow;
     filtered[c] = grain ? std::clamp(v * 0.55f, 0.0f, 1.0f) : v;
   }
 }
 
-void gallery_posterize(const Gallery &g, int x, int y, float *filtered) {
-  for (int c = 0; c < 3; ++c) {
-    filtered[c] = g.posterize(g.at(x, y, c));
-  }
-}
-void gallery_pixel(const Gallery &g, int x, int y, float *filtered) {
-  switch (g.params.kind) {
-  case FilterKind::GlowingEdges:
-    return gallery_glowing_edges(g, x, y, filtered);
-  case FilterKind::PosterEdges:
-    return gallery_poster_edges(g, x, y, filtered);
-  case FilterKind::Photocopy:
-    return gallery_photocopy(g, x, y, filtered);
-  case FilterKind::Grain:
-    return gallery_grain(g, x, y, filtered);
-  case FilterKind::InkOutlines:
-    return gallery_ink_outlines(g, x, y, filtered);
-  case FilterKind::Glass:
-  case FilterKind::OceanRipple:
-    return gallery_glass_ripple(g, x, y, filtered);
-  case FilterKind::Stamp:
-  case FilterKind::TornEdges:
-  case FilterKind::Reticulation:
-  case FilterKind::NotePaper:
-    return gallery_paper_tone(g, x, y, filtered);
-  case FilterKind::FilmGrain:
-    return gallery_film_grain(g, x, y, filtered);
-  case FilterKind::DryBrush:
-    return gallery_dry_brush(g, x, y, filtered);
-  case FilterKind::PlasticWrap:
-    return gallery_plastic_wrap(g, x, y, filtered);
-  case FilterKind::Watercolor:
-    return gallery_watercolor(g, x, y, filtered);
-  case FilterKind::AccentedEdges:
-    return gallery_accented_edges(g, x, y, filtered);
-  case FilterKind::DarkStrokes:
-  case FilterKind::Crosshatch:
-    return gallery_diagonal_strokes(g, x, y, filtered);
-  case FilterKind::Spatter:
-    return gallery_spatter(g, x, y, filtered);
-  case FilterKind::StainedGlass:
-  case FilterKind::Craquelure:
-    return gallery_cells(g, x, y, filtered);
-  case FilterKind::MosaicTiles:
-  case FilterKind::Patchwork:
-    return gallery_tiles(g, x, y, filtered);
-  case FilterKind::Charcoal:
-  case FilterKind::ChalkCharcoal:
-  case FilterKind::BasRelief:
-  case FilterKind::Chrome:
-    return gallery_sketch(g, x, y, filtered);
-  case FilterKind::PaintDaubs:
-    return gallery_paint_daubs(g, x, y, filtered);
-  case FilterKind::PaletteKnife:
-    return gallery_palette_knife(g, x, y, filtered);
-  case FilterKind::Sponge:
-    return gallery_sponge(g, x, y, filtered);
-  case FilterKind::NeonGlow:
-    return gallery_neon_glow(g, x, y, filtered);
-  case FilterKind::GraphicPen:
-  case FilterKind::HalftonePattern:
-  case FilterKind::Plaster:
-    return gallery_pen(g, x, y, filtered);
-  case FilterKind::WaterPaper:
-    return gallery_water_paper(g, x, y, filtered);
-  case FilterKind::ConteCrayon:
-  case FilterKind::AngledStrokes:
-  case FilterKind::SprayedStrokes:
-  case FilterKind::SumiE:
-    return gallery_crayon(g, x, y, filtered);
-  case FilterKind::ColoredPencil:
-  case FilterKind::Fresco:
-  case FilterKind::RoughPastels:
-  case FilterKind::SmudgeStick:
-  case FilterKind::Underpainting:
-  case FilterKind::Texturizer:
-    return gallery_texture(g, x, y, filtered);
-  case FilterKind::DiffuseGlow:
-    return gallery_diffuse_glow(g, x, y, filtered);
-  default:
-    return gallery_posterize(g, x, y, filtered);
-  }
-}
-}
-
-IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+template <typename S>
+IRect run_gallery(Raster &raster, const GalleryParams &art, const S &settings, ThreadPool &pool,
+                  const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -1073,33 +1095,38 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
   }
   const IRect canvas = raster.canvas();
   const std::size_t n = static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h);
+  const GalleryPlan plan = gallery_plan(settings);
   Raster smooth = raster;
-  const bool wants_edges = gallery_wants_edges(params);
-  const bool surface = gallery_surface(params);
-  const double soften = gallery_soften(params);
-  if (soften > 0.0) {
-    const FilterParams blur =
-        surface ? FilterParams(FilterKind::SurfaceBlur, SurfaceBlurParams{std::max(1.0, std::round(soften)), 40})
-                : FilterParams(FilterKind::GaussianBlur, RadiusParams{soften});
+  if (plan.soften > 0.0) {
+    const FilterParams blur = plan.surface ? FilterParams(FilterKind::SurfaceBlur,
+                                                          SurfaceBlurParams{std::max(1.0, std::round(plan.soften)), 40})
+                                           : FilterParams(FilterKind::GaussianBlur, RadiusParams{plan.soften});
     apply_filter(smooth, blur, pool, nullptr);
   }
-  Gallery g(params, canvas.w, canvas.h, canvas_rgba(smooth, pool));
-  if (wants_edges) {
-    gallery_edges(g, pool);
+  Gallery g(art, canvas.w, canvas.h, canvas_rgba(smooth, pool));
+  if (plan.edges) {
+    gallery_edges(g, plan.spread, pool);
   }
-  if (params.kind == FilterKind::Photocopy) {
-    photocopy_dark(g, pool);
+  if constexpr (std::is_same_v<S, gallery::Photocopy>) {
+    photocopy_dark(g, settings.detail, pool);
   }
-  if (wants_edges) {
+  if (plan.edges) {
     g.scale = edge_scale(g.edge, n);
   }
-  g.levels = gallery_levels(params);
+  g.levels = plan.levels;
   const Raster source = raster;
   return run_pixel_filter(raster, source, region, pool, selection,
                           [&](int x, int y, const std::uint8_t *orig, float *filtered) {
-                            gallery_pixel(g, x, y, filtered);
+                            gallery_pixel(g, settings, x, y, filtered);
                             filtered[3] = unorm8(orig[3]);
                           });
+}
+}
+
+IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const GalleryParams &art = params.as<GalleryParams>();
+  return std::visit([&](const auto &settings) { return run_gallery(raster, art, settings, pool, selection); },
+                    art.settings);
 }
 
 IRect apply_hdr_toning(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {

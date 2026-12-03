@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/base/geometry.hpp"
+#include "editor/model/filter_gallery.hpp"
 #include "editor/model/filter_kind.hpp"
 
 #include <array>
@@ -291,12 +292,6 @@ struct LensFlareParams {
   int lens = 0;
   double x = 0.0;
   double y = 0.0;
-};
-
-struct GalleryParams {
-  std::array<double, 3> sliders{4.0, 4.0, 2.0};
-  std::array<std::uint8_t, 3> foreground{0, 0, 0};
-  std::array<std::uint8_t, 3> background{255, 255, 255};
 };
 
 struct OilPaintParams {

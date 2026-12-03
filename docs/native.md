@@ -840,13 +840,27 @@ filter.apply 的 args（JSON）
 | `GalleryParams` | 滤镜库的 47 种（木刻到纹理化） |
 | `std::monostate` | 模糊、进一步模糊、平均、锐化、进一步锐化、锐化边缘、去斑、查找边缘、曝光过度、扩散、彩块化、碎片、NTSC 颜色 |
 
-其余 39 种各有自己的结构，名字是种类名加 `Params`（`SmartSharpenParams`、`LensBlurParams`、`CameraRawParams` …）；光照效果、树、画框和火焰原来就有的 `LightingParams`、`TreeParams`、`FrameParams`、`FlameParams` 成了备选，挤出也一样（`ExtrudeParams` 现在带着自己的 `seed`）。`GalleryParams` 是唯一按下标取值的结构：47 种滤镜各有三个滑块，`sliders[i]` 的含义由 `parse_gallery` 里这一种的那一行（键名、范围、缺省值）决定，`gallery_<名字>` 各阶段从 `Gallery::art` 读，不再经过 `params`。
+其余 39 种各有自己的结构，名字是种类名加 `Params`（`SmartSharpenParams`、`LensBlurParams`、`CameraRawParams` …）；光照效果、树、画框和火焰原来就有的 `LightingParams`、`TreeParams`、`FrameParams`、`FlameParams` 成了备选，挤出也一样（`ExtrudeParams` 现在带着自己的 `seed`）。Filter Gallery 的 47 种滤镜共用 `GalleryParams`（前景色、背景色和 `settings`），`settings` 是 `GallerySettings`，每种滤镜一个备选结构（§6.19.2）。
 
 解析：每个解析函数按改前的顺序读键，所以一组坏参数报的第一个错误（错误码与消息）与改前相同；扭曲一族的 `box`（选区包围盒与画布求交）和拼贴的边长（按画布短边换算）从 `ParseScope` 取画布和选区。没有参数的种类解析成 `std::monostate`。
 
 执行：几种滤镜共用一个执行函数时，各自取自己的结构，例如 `apply_tilt_shift` 用 `std::get_if` 区分移轴、光圈、场景模糊三种结构，`apply_surface_blur` 对表面模糊用 `SmartBlurParams` 的缺省值补齐智能模糊才有的字段，扩散与查找边缘分别用 `WindParams{}`、`EmbossParams{}`。内部调用（智能锐化与减少杂色里的模糊、阴影 / 高光的亮度模糊、HDR 色调后的 Camera Raw 一遍、锐化边缘的 USM）直接构造 `FilterParams(kind, T{...})`。结构的缺省值与改前 `FilterParams` 对应字段的缺省值相同，缺省构造的 `FilterParams` 仍是半径 1 的高斯模糊。
 
 不变的部分：`filter.apply` 的键表 `filter_arg_keys()`（§1.3）、错误消息、智能滤镜存的 `SmartFilter::args`（仍是 JSON，每次渲染重新 `parse_filter`）都没变；页面的预览不读 Worker 的参数结构，Worker 也不把 `FilterParams` 写回 JSON，所以线上格式没有变化。`sizeof(FilterParams)` 从 1216 字节降到 128 字节。
+
+#### 6.19.2 Filter Gallery 的参数结构（里程碑 425）
+
+改前 `GalleryParams` 是唯一按下标取值的结构：每种滤镜三个滑块 `sliders[0..2]`，含义由 `parse_gallery` 里这一种的那一行决定，`filter_art.cpp` 里 125 处 `sliders[i]` 散在共用阶段里（`gallery_paper_tone`、`gallery_sketch`、`gallery_crayon`、`gallery_texture` …），同一个下标在不同滤镜里是不同的设置，例如 `sliders[2]` 在纹理化里是纹理种类、在粗糙蜡笔里是凸现、在绘图笔里是描边方向。
+
+现在 `model/filter_gallery.hpp` 给每种滤镜一个结构（命名空间 `gallery`，名字同 `FilterKind`：`gallery::Charcoal`、`gallery::RoughPastels`、`gallery::Texturizer` …），字段名就是 `filter.apply` 的键，缺省值写在字段初始化里，`kKind` 是它所属的种类，`each(f)` 按键序把每个字段连同键名和范围交给 `f`。键表、范围和缺省值因此只有这一处。`GallerySettings` 是这 47 个结构的 `std::variant`，`GalleryParams` 由它和前景色、背景色组成。
+
+| 环节 | 做法 |
+|---|---|
+| 解析 | `parse_gallery` 用 `gallery_defaults(kind)` 按 `kKind` 选出备选，再用 `each` 读键：有键就按范围校验，没有就留缺省值。改前没有用处的第三个滑块（键名 `unused`，范围 0..0）没有字段，这个键现在像别的未知键一样被忽略 |
+| 执行 | `apply_gallery` 对 `settings` 做一次 `std::visit`，进入 `run_gallery<S>`；每种滤镜有一个 `gallery_plan(const S &)`（柔化半径、是否表面模糊、要不要边缘、边缘加宽次数、色阶）和一个 `gallery_pixel(const Gallery &, const S &, …)`。逐像素不再经过 `switch` |
+| 共用阶段 | 只接收具名的数，不再读滑块：`displaced`（玻璃 / 海洋波纹的取样）、`toned` / `inked`（前景到背景的混合）、`diagonals`（深色线条 / 阴影线）、`voronoi`（染色玻璃 / 龟裂缝）、`streak_mean`、`stroke`（成角 / 喷色描边）、`highlight_glow`（胶片颗粒 / 涂抹棒）、`weave_relief` / `textured`（底纹效果 / 纹理化） |
+
+每个表达式按原来的类型和运算顺序改写（编译选项 `-ffp-contract=off`，所以重排成函数不改变舍入）；`tools/gallery-sweep.ts` 在 47 种滤镜 × 5 组设置上比对输出，改前在 main 上记录的 `native/bench/gallery_sweep.json` 235 项全部相同。测试与 `editor-bench` 直接构造结构，例如 `GalleryParams{gallery::Crosshatch{50.0, 20.0, 3.0}}`。
 
 ### 6.20 PSD（protocol §3.2）
 
@@ -2177,7 +2191,7 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 
 | 原函数 | 共享状态放在 | 拆出的阶段 |
 |---|---|---|
-| `apply_gallery` | `Gallery`（参数、柔化后的像素、边缘平面与比例、复印的暗部、色阶） | `gallery_soften`、`gallery_edges`、`dilate_edges`、`photocopy_dark`、`edge_scale`、`gallery_levels`；每个滤镜分支一个 `gallery_<名字>`，`gallery_pixel` 是只做分发的 `switch` |
+| `apply_gallery` | `Gallery`（颜色、柔化后的像素、边缘平面与比例、复印的暗部、色阶） | `gallery_edges`、`dilate_edges`、`photocopy_dark`、`edge_scale`；里程碑 425 起每种滤镜一对 `gallery_plan` / `gallery_pixel` 重载（§6.19.2），取代 `gallery_soften`、`gallery_spread`、`gallery_levels` 和分发用的 `switch` |
 | `refine_selection_tiles` | `RefineJob`（输入与引导缓存）、`RefineTile`（一块瓦片的缓冲） | `active_tiles`、`cache_guide`、`read_guide`、`paint_strokes`、`matte_band`（`solve_band`、`limit_smart_radius`）、`adjust_alpha`、`decontaminate`、`refine_tile` |
 | `render_planes` | `Planes`（区域、alpha、投射形状、两张按需计算的距离场） | `plane_alpha`、`render_stroke`、`choke_blur`、`render_shadow`、`render_glow`、`edge_light`、`render_inner`、`render_satin`、`render_inner_glow`、`render_bevel`（`bevel_height`、`bevel_directions`、`bevel_shade`） |
 | `refine_level` | `BandNodes`（带内节点、颜色、端点代价、β）、`PiecePlan`、`PieceWindow` | `upsample_level`、`clip_to_region`、`band_strips`、`collect_members`、`band_colours`、`band_beta`、`terminal_costs`、`plan_pieces`、`cut_piece`（`piece_window`、`add_piece_edges`） |
@@ -3289,6 +3303,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/model/fill_layer.hpp` | model | 填充图层 `FillLayerSpec` |
 | `include/editor/model/filter_kind.hpp` | model | 滤镜种类 `FilterKind`（里程碑 425 从 `filter.hpp` 移出，Filter Gallery 的参数结构要用它） |
 | `include/editor/model/filter.hpp` | model | 各滤镜的参数结构与 `FilterParams`（§6.19.1） |
+| `include/editor/model/filter_gallery.hpp` | model | Filter Gallery 47 种滤镜的参数结构（键、范围、缺省值）、`GallerySettings`、`GalleryParams`（§6.19.2） |
 | `include/editor/model/smart_object.hpp` | model | `SmartObject`、`SmartFile`、`SmartFilter`（已解析的 `Parsed<FilterParams>` 与指向原始参数的共享指针，§6.91） |
 | `include/editor/operators/kernels/hash.hpp` | ops | 决定像素的哈希与噪声：`coord_hash`（溶解、笔刷抖动）、`cell_hash`（污点修复的纹理格）、`hash3`（内容识别的随机选点）、`pcg_hash` / `unit_hash`（滤镜的杂色、纤维、晶格）、`style_noise`（图层样式的杂色）；各自的常数不同，集中在一处但算法不合并 |
 | `include/editor/operators/kernels/box_blur.hpp` | ops | 滑动窗口方框均值 `box_line<Edge, Norm, Acc, Lanes>`：一条线上 `n` 个位置，每个位置 `Lanes` 个相邻的值（行方向是一个像素的通道，列方向是一条带的整行）；边界规则 `BoxClamp`（重复边上的值）、`BoxZero`（界外按 0）、`BoxShrink`（窗口在边上收缩、按实际个数平均）；归一 `BoxScale`（乘 `1 / 窗口宽` 的 `float`）或 `BoxDivide`（用累加类型除）；累加类型 `float` / `double`。各调用点原来的运算顺序（夹边时先算两数之差再累加，按 0 时分开加减）都保留，所以输出逐字节不变 |

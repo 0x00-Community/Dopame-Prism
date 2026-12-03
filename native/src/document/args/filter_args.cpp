@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <variant>
 
 namespace editor {
 
@@ -506,113 +507,27 @@ void parse_lens_flare(FilterParams &p, const Json &args) {
   f.y = get_number_in(args, "y", -1.0e5, 1.0e5);
 }
 
+template <std::size_t I = 0> GallerySettings gallery_defaults(FilterKind kind) {
+  using Settings = std::variant_alternative_t<I, GallerySettings>;
+  if constexpr (I + 1 == std::variant_size_v<GallerySettings>) {
+    return Settings{};
+  } else {
+    return Settings::kKind == kind ? GallerySettings(Settings{}) : gallery_defaults<I + 1>(kind);
+  }
+}
+
 void parse_gallery(FilterParams &p, const Json &args) {
   GalleryParams &g = p.args.emplace<GalleryParams>();
-  struct Spec {
-    FilterKind kind;
-    const char *keys[3];
-    double lo[3];
-    double hi[3];
-    double def[3];
-  };
-  static const Spec kSpecs[] = {
-      {FilterKind::Cutout, {"levels", "simplicity", "fidelity"}, {2, 0, 1}, {8, 10, 3}, {4, 4, 2}},
-      {FilterKind::PosterEdges, {"thickness", "intensity", "posterization"}, {0, 0, 0}, {10, 10, 6}, {2, 1, 2}},
-      {FilterKind::GlowingEdges, {"width", "brightness", "smoothness"}, {1, 0, 1}, {14, 20, 15}, {2, 6, 5}},
-      {FilterKind::Photocopy, {"detail", "darkness", "unused"}, {1, 1, 0}, {24, 50, 0}, {7, 8, 0}},
-      {FilterKind::Grain, {"intensity", "contrast", "unused"}, {0, 0, 0}, {100, 100, 0}, {40, 50, 0}},
-      {FilterKind::InkOutlines, {"stroke_length", "dark", "light"}, {1, 0, 0}, {50, 50, 50}, {4, 20, 10}},
-      {FilterKind::Glass, {"distortion", "smoothness", "scaling"}, {0, 1, 50}, {20, 15, 200}, {5, 3, 100}},
-      {FilterKind::OceanRipple, {"ripple_size", "ripple_magnitude", "unused"}, {1, 0, 0}, {15, 20, 0}, {9, 9, 0}},
-      {FilterKind::DiffuseGlow, {"graininess", "glow_amount", "clear_amount"}, {0, 0, 0}, {10, 20, 20}, {6, 10, 15}},
-      {FilterKind::Stamp, {"light_dark_balance", "smoothness", "unused"}, {0, 1, 0}, {50, 50, 0}, {25, 5, 0}},
-      {FilterKind::TornEdges, {"image_balance", "smoothness", "contrast"}, {0, 1, 1}, {50, 15, 25}, {25, 11, 17}},
-      {FilterKind::Reticulation,
-       {"density", "foreground_level", "background_level"},
-       {0, 0, 0},
-       {50, 50, 50},
-       {12, 40, 5}},
-      {FilterKind::NotePaper, {"image_balance", "graininess", "relief"}, {0, 0, 0}, {50, 20, 25}, {25, 10, 11}},
-      {FilterKind::FilmGrain, {"grain", "highlight_area", "intensity"}, {0, 0, 0}, {20, 20, 10}, {4, 0, 10}},
-      {FilterKind::DryBrush, {"brush_size", "brush_detail", "texture"}, {0, 0, 1}, {10, 10, 3}, {2, 8, 1}},
-      {FilterKind::PlasticWrap, {"highlight_strength", "detail", "smoothness"}, {0, 1, 1}, {20, 15, 15}, {15, 9, 7}},
-      {FilterKind::Watercolor, {"brush_detail", "shadow_intensity", "texture"}, {1, 0, 1}, {14, 10, 3}, {9, 1, 1}},
-      {FilterKind::AccentedEdges,
-       {"edge_width", "edge_brightness", "smoothness"},
-       {1, 0, 1},
-       {14, 50, 15},
-       {2, 38, 5}},
-      {FilterKind::DarkStrokes,
-       {"balance", "black_intensity", "white_intensity"},
-       {0, 0, 0},
-       {10, 10, 10},
-       {5, 6, 2}},
-      {FilterKind::Spatter, {"spray_radius", "smoothness", "unused"}, {0, 1, 0}, {25, 15, 0}, {10, 5, 0}},
-      {FilterKind::Crosshatch, {"stroke_length", "sharpness", "strength"}, {3, 0, 1}, {50, 20, 3}, {9, 6, 1}},
-      {FilterKind::StainedGlass,
-       {"cell_size", "border_thickness", "light_intensity"},
-       {2, 1, 0},
-       {50, 20, 10},
-       {10, 4, 3}},
-      {FilterKind::Craquelure,
-       {"crack_spacing", "crack_depth", "crack_brightness"},
-       {2, 0, 0},
-       {100, 10, 10},
-       {15, 6, 9}},
-      {FilterKind::MosaicTiles, {"tile_size", "grout_width", "lighten_grout"}, {2, 1, 0}, {100, 15, 10}, {12, 3, 9}},
-      {FilterKind::Patchwork, {"square_size", "relief", "unused"}, {0, 0, 0}, {10, 25, 0}, {4, 8, 0}},
-      {FilterKind::Charcoal, {"thickness", "detail", "balance"}, {1, 0, 0}, {7, 5, 100}, {1, 5, 50}},
-      {FilterKind::ChalkCharcoal, {"charcoal_area", "chalk_area", "pressure"}, {0, 0, 0}, {20, 20, 5}, {6, 6, 1}},
-      {FilterKind::BasRelief, {"detail", "smoothness", "light"}, {1, 1, 0}, {15, 15, 7}, {13, 3, 0}},
-      {FilterKind::Chrome, {"detail", "smoothness", "unused"}, {0, 0, 0}, {10, 10, 0}, {4, 7, 0}},
-      {FilterKind::PaintDaubs, {"brush_size", "sharpness", "brush_type"}, {1, 0, 0}, {50, 40, 5}, {8, 7, 0}},
-      {FilterKind::PaletteKnife, {"stroke_size", "stroke_detail", "softness"}, {1, 1, 0}, {50, 3, 10}, {25, 3, 0}},
-      {FilterKind::Sponge, {"brush_size", "definition", "smoothness"}, {0, 0, 1}, {10, 25, 15}, {2, 12, 5}},
-      {FilterKind::NeonGlow, {"glow_size", "glow_brightness", "unused"}, {-24, 0, 0}, {24, 50, 0}, {5, 15, 0}},
-      {FilterKind::GraphicPen, {"stroke_length", "balance", "direction"}, {1, 0, 0}, {15, 100, 3}, {15, 50, 0}},
-      {FilterKind::HalftonePattern, {"size", "contrast", "pattern"}, {1, 0, 0}, {12, 50, 2}, {1, 5, 0}},
-      {FilterKind::Plaster, {"image_balance", "smoothness", "light"}, {0, 1, 0}, {50, 15, 7}, {20, 2, 4}},
-      {FilterKind::WaterPaper, {"fiber_length", "brightness", "contrast"}, {3, 0, 0}, {50, 100, 100}, {15, 60, 80}},
-      {FilterKind::ConteCrayon,
-       {"foreground_level", "background_level", "unused"},
-       {1, 1, 0},
-       {15, 15, 0},
-       {11, 7, 0}},
-      {FilterKind::AngledStrokes,
-       {"direction_balance", "stroke_length", "sharpness"},
-       {0, 3, 0},
-       {100, 50, 10},
-       {50, 15, 3}},
-      {FilterKind::SprayedStrokes,
-       {"stroke_length", "spray_radius", "direction"},
-       {0, 0, 0},
-       {20, 25, 3},
-       {12, 7, 0}},
-      {FilterKind::SumiE, {"stroke_width", "stroke_pressure", "contrast"}, {3, 0, 0}, {15, 15, 40}, {10, 2, 16}},
-      {FilterKind::ColoredPencil,
-       {"pencil_width", "stroke_pressure", "paper_brightness"},
-       {1, 0, 0},
-       {24, 15, 50},
-       {4, 8, 25}},
-      {FilterKind::Fresco, {"brush_size", "brush_detail", "texture"}, {0, 0, 1}, {10, 10, 3}, {2, 8, 1}},
-      {FilterKind::RoughPastels, {"stroke_length", "stroke_detail", "relief"}, {0, 1, 0}, {40, 20, 50}, {6, 4, 20}},
-      {FilterKind::SmudgeStick,
-       {"stroke_length", "highlight_area", "intensity"},
-       {0, 0, 0},
-       {10, 20, 10},
-       {2, 0, 10}},
-      {FilterKind::Underpainting, {"brush_size", "texture_coverage", "relief"}, {0, 0, 0}, {40, 40, 50}, {6, 16, 4}},
-      {FilterKind::Texturizer, {"scaling", "relief", "texture"}, {50, 0, 0}, {200, 50, 3}, {100, 4, 2}},
-  };
-  for (const Spec &spec : kSpecs) {
-    if (spec.kind != p.kind) {
-      continue;
-    }
-    for (std::size_t i = 0; i < 3; ++i) {
-      g.sliders[i] =
-          has_field(args, spec.keys[i]) ? get_number_in(args, spec.keys[i], spec.lo[i], spec.hi[i]) : spec.def[i];
-    }
-  }
+  g.settings = gallery_defaults(p.kind);
+  std::visit(
+      [&](auto &settings) {
+        settings.each([&](const char *key, double &value, double lo, double hi) {
+          if (has_field(args, key)) {
+            value = get_number_in(args, key, lo, hi);
+          }
+        });
+      },
+      g.settings);
   const bool sketch =
       p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges || p.kind == FilterKind::Charcoal ||
       p.kind == FilterKind::ChalkCharcoal || p.kind == FilterKind::BasRelief || p.kind == FilterKind::Reticulation ||
