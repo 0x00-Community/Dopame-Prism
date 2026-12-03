@@ -213,7 +213,7 @@ flowchart LR
 | `color/` | `editor_color` | ICC 配置文件、色彩转换、lcms2 校样 LUT | `color_convert`、`color_profile`、`proof_lut` |
 | `model/` | `editor_model` | 文档数据的结构体与枚举，名字表与 `Mask` 成员的实现 | `adjust`、`blend_if`、`blend_mode`、`fill_layer`、`filter`、`found_photo`、`gradient`、`layer_mask`、`layer_style`、`mask`、`overflow`、`palette`、`shape`、`smart_object`、`transform` |
 | `operators/composite/` | `editor_ops` | 混合模式、合成、像素读写、画布外像素平面 | `blend`、`blend_if`、`composite`、`overflow`、`plane`、`raster_internal`、`raster_ops` |
-| `operators/paint/` | `editor_ops` | 笔刷、修复、橡皮擦、油漆桶、渐变、移动像素、内容识别填充 | `brush`、`brush_heal`、`brush_internal`、`brush_replace`、`brush_smudge`、`content_aware`、`erase`、`flood`、`gradient`、`move_pixels`、`retouch` |
+| `operators/paint/` | `editor_ops` | 笔刷、修复、橡皮擦、油漆桶、渐变、移动像素、内容识别填充 | `brush`、`brush_heal`、`brush_internal`、`brush_replace`、`brush_smudge`、`content_aware`、`content_aware_match`、`content_aware_patch`、`erase`、`flood`、`gradient`、`move_pixels`、`retouch` |
 | `operators/filter/` | `editor_ops` | 滤镜与它们共用的骨架、对焦区域、曝光融合、位图与索引颜色、堆栈 | `bitmap_mode`、`blend_stack`、`exposure_fusion`、`filter`、`filter_art`、`filter_blur`、`filter_distort`、`filter_extra`、`filter_internal`、`filter_lens`、`filter_lighting`、`filter_other`、`filter_pixelate`、`filter_render`、`filter_stylize`、`filter_tone`、`filter_video`、`focus_area`、`palette`、`render_tree`、`stack_mode` |
 | `operators/adjust/` | `editor_ops` | 调整、自动色调、匹配颜色 | `adjust`、`adjust_auto`、`match_color` |
 | `operators/selection/` | `editor_ops` | 选区网格与形状、羽化、修改、选择并遮住、图层蒙版、蒙版变换与查表 | `layer_mask`、`layer_mask_internal`、`mask`、`mask_lut`、`mask_transform`、`selection`、`selection_feather`、`selection_internal`、`selection_modify`、`selection_refine`、`selection_shape` |
@@ -1187,7 +1187,41 @@ ShadowFields（enabled、global、color、opacity、mode、angle、distance、si
 - 投票：每个目标的权重 `exp(−d / 2σ²)` 每次投票算一次，新值先写进按洞列表排列的小缓冲区。最后一次投票取权重最大的补丁，并记下每个洞像素的源像素。
 - 颜色适配（M353，`ContentAwareParams::adapt`，默认开）：最后一次投票后在梯度域重建洞内颜色。两洞像素之间的边的引导差分取前一个像素的源补丁里同方向的差分（源在原图里是连续的），洞与已知像素之间的边取当前颜色差（边界条件），解 `ΔC = div(g) − ΔF` 的修正量 C（洞外 C = 0，碰到工作区边按 Neumann）。两块来自不同位置的补丁在洞中间相接时，平移匹配会带来低频色差（光照渐变下的一条明显接缝）；梯度引导里没有这个跳变，所以接缝被摊平到整个洞上。求解：洞的外接框上红黑 SOR（ω = 1.8），粗到细级联（2×2 粗化，四个子像素都是洞的格子才是未知，右端项按子格求和；最粗层迭代 max(64, 4 × 边长) 次，其余每层 24 次）。
 - 4K 测量（`editor-bench --remove`，Apple M4，10 线程，3840×2160 条纹 + 光照渐变 + 噪声的合成图，304 px 圆洞，7 次中位数，机器上同时有别的会话）：改前 204–235 ms（搜索 74–101 ms、投票 91–94 ms）；改后 133 ms（搜索 66 ms、投票 25 ms、颜色适配 16 ms），同时加了纹理通道和颜色适配。和无物体的真值比：洞内 25×25 平均色最大误差 12.5 → 6.6，边缘 6 px 带平均误差 4.05 → 3.41。火焰图：`docs/measurements/flame-remove-before.svg` / `-after.svg`（同一 13 s 循环，改前 51 次、改后 83 次；改后 `Matcher::distance` 是剩下的主要热点，约占忙碌样本的 70 %，主要是随机源补丁的缓存未命中）。旧的 800×600 测量：`docs/measurements/flame-content-aware-before.svg` / `-after.svg`（inferno 把模板名截断在 `<`，阶段耗时改用 `ContentAwareStats::search_ms / vote_ms / adapt_ms`）。
-- 失败情形：弯曲的强结构纹理（斑马颈部条纹）会被平滑区域（天空）填上——只做平移匹配；PS 有旋转 / 缩放适配。纹理通道减轻了“平滑补丁胜出”，但结构线的走向仍然不会被续上。
+- 失败情形（M421 之前）：弯曲的强结构纹理（斑马颈部条纹）会被平滑区域（天空）填上——只做平移匹配；PS 有旋转 / 缩放适配。纹理通道减轻了“平滑补丁胜出”，但结构线的走向仍然不会被续上。M421 补上了下面的适配，与 PS 一样默认关着，由用户在工作区里打开。
+
+#### 6.44.1 旋转、缩放、镜像与颜色适配（M421，`content_aware_match.cpp`）
+
+`ContentAwareParams` 的 `rotation`、`scale`、`mirror`、`gain`、`bias` 任一打开时，填充改走 `TransformMatcher`；全关时仍走原来的 `Matcher`，输出逐字节不变（摘要 `8eafd551b87e5a4c` 不变，`content_aware_outputs_match_the_goldens_recorded_before_adaptation` 还钉住了移除与污点修复的输出）。金字塔层和特征计算为此搬进 `content_aware_internal.hpp`，两种匹配共用。
+
+变换匹配把每个目标的匹配从偏移换成放置：位置、角度、缩放、是否翻转，以及由它们算出的 2×2 矩阵。源补丁按双线性取样，梯度特征按矩阵的转置转进目标坐标系，纹理特征按矩阵绝对值的转置转。一张“清距图”记录每个像素到洞或工作区边的切比雪夫距离（8 邻域两遍倒角），转过的补丁整个落在可用区域里，放置才算数。传播时邻居的放置加上“矩阵乘偏移”，不重算三角函数；随机搜索在位置半径减半的同时，按半径比例扰动角度和对数缩放，镜像在第一步翻转，每轮另外试一个取整到角度 0、缩放 1 的候选和一个全图随机放置。颜色适配的增益与偏移对每个匹配按 RGB 各通道做最小二乘，截到 `[1/gain, gain]` 与 `±bias`，投票时乘上去。
+
+梯度域重建有两种边界。原来的引导里洞边的差分不进右端项，只把内部接缝摊平；High、Very High 和内容识别修补用 `pin_boundary`，在洞边按源补丁的步长定出 Dirichlet 值，粗化时非自由格取子格修正量的平均，所以补丁的整体颜色也向周围靠拢。修正量乘 `adapt_strength`，修补时就是 Color / 10。
+
+质量用单元测试量，数字是洞内与真值的平均误差：
+
+| 场景 | 关 | 开 |
+|---|---|---|
+| 45° 条纹，只能从竖条纹取样（Rotation Full） | 50.11 | 1.83 |
+| 左右对称的屋顶，只能从左半取样（Mirror） | 24.26 | 0.79 |
+| 周期 14 px 的条纹，只能从周期 19 px 取样（Scale） | 49.06 | 2.93 |
+| 对比度 1.5 倍的区域（Color None、Default → High、Very High） | 20.53、24.85 | 13.06、10.87 |
+
+开销用 `editor-bench --remove --loop remove-<设置>` 量（Apple M4，10 线程，4K 合成图里 304 px 的圆洞，`/usr/bin/time -l` 两个时长相减得每次的指令数，负载约 5）。Low、Medium、High、Scale、Mirror 五行的指令数在 Color 两档改成 `pin_boundary` 之前量，其余各行在合入前重量：
+
+| 设置 | 指令 / 次（G） | 每次（ms） | 峰值 RSS（MB） |
+|---|---|---|---|
+| 默认 | 6.99 | 114 | 225 |
+| Rotation Low、Medium、High | 15.45、17.07、17.60 | — | 203–229 |
+| Rotation Full | 16.97 | 250 | 211 |
+| Scale、Mirror | 16.61、12.01 | — | 203–229 |
+| Color High、Very High | 15.11、16.47 | 200、222 | 210、209 |
+| 全部打开 | 27.89 | 400 | 209 |
+
+Full 旋转是默认的 2.4 倍指令、2.2 倍时间，在 3 倍以内；全部打开是 4 倍，超出。峰值内存不变，每个目标多出的放置和清距图相对工作区的浮点层可以忽略。第一版的 Full 是默认的 5.5 倍，火焰图（`sample` 加 `inferno-collapse-sample`）里 65 % 的忙碌样本在双线性的 `distance_as`，13 % 在双线性的投票取样，2.6 % 在 `sincosf`；精确路径因为循环上界是运行时值没有向量化，比原来的 `Matcher` 慢 3 倍。改动依次是：非精确放置的距离隔一个像素取样，精确放置（恒等与翻转）走指针，`Toned` 改成模板参数，投票内联精确取样，传播和不移动的随机搜索不再调 `place()`，增益偏移用 float 累加，最后把变换匹配最细层的轮数从 6 降到 4（误差不变），得到上表的数。最细层占 71 % 的时间。`job.cancel` 照常有效，线程池在每项之间查中断，`full_rotation_stops_when_the_job_is_cancelled` 要求 400 ms 内返回。
+
+#### 6.44.2 内容识别修补（M421，`content_aware_patch.cpp`）
+
+`content_aware_patch` 把选区周围（外扩 `max(32, 边长 / 2)`）和源位置周围（外扩 `reach` 加补丁余量）读进同一张工作图，两块中间隔开补丁余量，只允许从源那一块取样。`anchor_dx`、`anchor_dy` 是拖动的偏移，每个匹配离它不超过 `reach`，最粗层直接按锚点复制再随机化。Structure 7 时 `reach = 0`，结果是源的逐像素复制；2–6 时 `reach = max(2, 边长 >> (structure − 1))`；1 时不限。单元测试里 Structure 7、Color 0 与源逐像素相同，Color 10 的接缝误差不到 Color 0 的一半，Structure 1 与 7 结果不同且接缝更小。4K 上 Structure 4、Color 0 约 158 ms，Structure 7、Color 10 约 120 ms，Structure 1、Color 5 约 276 ms（负载 37 时量）。
 
 ### 6.45 智能对象（`smart_object.cpp`、`smart_ops.cpp`）
 

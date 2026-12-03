@@ -1207,7 +1207,7 @@ M406 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 18、21�
 
 | 实例 | 文件 | 收进来的状态 |
 |---|---|---|
-| `caFillEdit`（`ContentAwareFillEdit`） | `actions/filters/contentAwareFill.ts` | 自定义取样蒙版、取样叠加层的改动范围、是否显示过预览 |
+| `caFillEdit`（`ContentAwareFillEdit`） | `actions/filters/contentAwareFill.ts` | 自定义取样蒙版、取样叠加层的改动范围、是否显示过预览、上次的输出、画笔与填充设置（M421） |
 | `removeEdit`（`RemoveEdit`） | `actions/paint/remove.ts` | 正在画的那一笔 |
 
 原来导出的函数（`beginContentAwareFill`、`paintSample`、`beginRemoveStroke`、`commitRemove` 等）转发给实例，方法体就是原来的函数体，所以菜单、选项栏、手势和叠加层的调用都没有改。`commit` 和 `cancel` 写成箭头函数字段，取出来单独调用也绑定在实例上。
@@ -1271,7 +1271,7 @@ M416 给其余的动作步骤也加上了文档参数，动作能录下的每一
 | `platform/viewport.test.ts` | 端口注入、转发、取出的 `invalidate` 跟随当前端口 |
 | `actions/core/guard.test.ts` | `guardLayer` 的拒绝顺序和提示：组、调整图层、隐藏、文字 / 形状 / 智能对象 / 填充、蒙版、通道与快速蒙版、锁定 |
 | `actions/filters/blurGallery.test.ts` | 模糊画廊工厂：默认草稿、重画一次、250 ms 防抖、取消会停掉等待中的预览、文字图层的拒绝 |
-| `actions/filters/contentAwareFill.test.ts` | `caFillEdit` 作为 `ModalEdit`：没有选区时拒绝、`activeModal` 取到同一个实例、自动与矩形取样范围、自定义蒙版与改动范围、只在预览过之后取消时丢掉预览 |
+| `actions/filters/contentAwareFill.test.ts` | `caFillEdit` 作为 `ModalEdit`：没有选区时拒绝、`activeModal` 取到同一个实例、自动与矩形取样范围、自定义蒙版与改动范围、只在预览过之后取消时丢掉预览；M421 加的两项见 §29.3 |
 | `actions/paint/remove.test.ts` | `removeEdit`：正在画的一笔不算模态编辑、画完的草稿算、每笔重画一次、少于两个点的笔画被丢掉、每笔后移除提交一次 `stroke.remove`、正在画时不提交、文字图层的拒绝 |
 | `actions/automate/documentParam.test.ts` | 带文档参数的命令作用在给定的文档上而不是前台文档；不带参数时仍作用在前台文档；M416 加上滤镜、图像与画布大小、旋转、裁切、裁剪、填充、变换、调整图层、图层样式、配置文件与其余图层步骤 |
 | `actions/core/activeDocument.test.ts`（M413 重写） | 每个可停放的模态编辑切走再切回原样恢复、不调用取消；两个文档各有自己的草稿；模糊画廊和内容识别填充拒绝点标签、其他切换取消它们；关闭活动文档取消它的草稿并恢复下一个文档的；关闭后台文档丢掉它的条目；批处理两边取消、Worker 恢复保留；切换后返回的移除提交只改自己文档的笔画 |
@@ -1522,3 +1522,45 @@ OpenType 按钮在字体没有这个特性时变暗并在提示里写 “(not in
 | 测试文件 | 测什么 |
 |---|---|
 | `model/textRuns.test.ts`（新增 3 个，另一个加一项） | 等于缺省值的字段从 run 里去掉；显式的 `ligatures: true` 与 `false` 都留下；层上有字符缺省时 run 只留不同的值；`scaleText` 缩放缩进与段距 |
+
+## 29. 内容识别填充工作区、内容识别修补与移动（M421）
+
+M421 之前内容识别填充只能平移匹配（native §6.44），工作区里只有选项栏上的取样区域、画笔和输出；修补工具只有正常模式，内容识别移动没有结构与颜色。M421 在 Worker 上加了旋转、缩放、镜像和颜色适配（native §6.44.1）与内容识别修补（§6.44.2），页面把它们接到 Photoshop 的同名控件上。
+
+### 29.1 内容识别填充的面板
+
+`ui/overlays/contentAwareFill.tsx` 在画绿色取样叠加层的同时挂上 `ui/overlays/contentAwareFillPanel.tsx`。面板停在画布区右上角，三节用 `Section` 收放，下面一排是 Preview、Cancel、OK。选项栏（`ui/options/modalOptions.tsx`）的取样区域、画笔、输出和预览按钮照旧，两处改的是同一份 `caFill`。
+
+| 节 | 控件 | `caFill` 字段 | 进 `fill.content_aware` 的键 |
+|---|---|---|---|
+| Sampling Area Options | Area（Auto / Rectangular / Custom）、Brush | `sampling`、`brush` | `sample` 蒙版；画出的范围超出默认时加 `context` |
+| Fill Settings | Color Adaptation（None / Default / High / Very High） | `color` | `color`，Default 时不写 |
+| Fill Settings | Rotation Adaptation（None / Low / Medium / High / Full） | `rotation` | `rotation`，None 时不写 |
+| Fill Settings | Scale、Mirror | `scale`、`mirror` | `scale`、`mirror`，关着时不写 |
+| Output Settings | Output To（Current Layer / New Layer） | `output` | `output` |
+
+填充设置都在默认值时，op 和 M421 之前一样，Worker 也走原来的路径，所以旧日志重放的结果不变。预览显示过之后，改动填充设置会立刻重新预览，不用再按 Preview；只改取样区域或画笔时不重新预览，免得每画一笔就跑一次。`caFillEdit` 记住上次的输出、画笔和四项填充设置，下次打开从它们开始；取样区域每次从 Auto 开始，因为它跟着选区走。
+
+画布区的 `pointerdown` 由 `ui/viewport/viewport.tsx` 的 `canvas-wrap` 统一接走，落在带 `canvas-panel` 类的元素里时直接返回，所以面板里的下拉框、勾选框和按钮照常工作。最初的做法是在面板上停止 `pointerdown` 的冒泡，结果 React 在根节点上的监听也收不到，下拉框打不开，这是运行验证时发现的。
+
+自定取样区域可以画在离选区很远的地方，而 Worker 只在选区外扩 `context` 的工作区里取样，默认是 `max(64, 选区较长边)`。`fillEdit` 找出蒙版里离选区最远的取样像素，超出默认值时把这个距离作为 `context` 发出。没有这一步时，画在远处的取样区域整个落在工作区外面，填充等于没有取样限制。
+
+### 29.2 修补与内容识别移动
+
+`state/slices/paint.ts` 里 `patch` 是 `{kind, mode, structure, color}`，`caMove` 是 `{mode, structure, color}`，结构默认 4、颜色默认 0，与 Photoshop 的默认值相同。选项栏（`ui/options/tools/retouch.tsx`）的修补工具先是 Patch 下拉框，正常时显示源 / 目标，内容识别时显示 Structure 和 Color 两个滑块；内容识别移动在模式后面显示同样的两个滑块。
+
+| 命令 | 一个事务里的 op |
+|---|---|
+| 修补，正常 | `patch.apply {dx, dy, mode}`，目标模式再加 `selection.translate` |
+| 修补，内容识别 | `patch.apply {dx, dy, mode: "content_aware", structure, color, seed}` |
+| 内容识别移动，移动 | `selection.translate(d)`，`patch.apply`（内容识别，偏移 −d），`selection.translate(−d)`，`fill.content_aware`，`selection.translate(d)` |
+| 内容识别移动，扩展 | `selection.translate(d)`，`patch.apply`（内容识别，偏移 −d） |
+
+内容识别移动先把选区移到放下的位置，再让修补从原处取样，物体就按结构与颜色融进新位置；移动模式随后回到原处填掉留下的洞，最后选区停在新位置上，和 Photoshop 一样。M421 之前这里用的是目标模式的修复解算，物体边缘按修复画笔融合，没有结构与颜色可调。
+
+### 29.3 单元测试
+
+| 测试文件 | 测什么 |
+|---|---|
+| `actions/filters/contentAwareFill.test.ts`（新增 2 个） | 填充设置只在非默认时进 op，预览过之后改设置重新预览、改画笔不重新预览，下次打开沿用设置；画到默认范围以外的取样区域让 op 带上 `context` |
+| `actions/paint/retouch.test.ts`（新增） | 内容识别修补发一个带结构与颜色的 `patch.apply`；内容识别移动两种模式的 op 与先后 |
