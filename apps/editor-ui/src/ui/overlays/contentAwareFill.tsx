@@ -3,6 +3,7 @@ import { sampleMask, takeSampleDirty } from '../../actions/index.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
+import { ContentAwareFillPanel } from './contentAwareFillPanel.tsx'
 
 export function ContentAwareFillOverlay() {
   const doc = useDoc()
@@ -52,5 +53,10 @@ export function ContentAwareFillOverlay() {
     ctx.drawImage(t.canvas, doc.view.panX, doc.view.panY, width * scale, height * scale)
   })
   if (!doc || !ca) return null
-  return <canvas ref={ref} className="transform-overlay" />
+  return (
+    <>
+      <canvas ref={ref} className="transform-overlay" />
+      <ContentAwareFillPanel />
+    </>
+  )
 }

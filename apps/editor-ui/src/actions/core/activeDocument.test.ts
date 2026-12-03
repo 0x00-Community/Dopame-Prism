@@ -122,7 +122,7 @@ describe('setActiveDocument and the per-document modal edits', () => {
     assert.equal(store.state.activeDoc, 'a')
     assert.equal(store.state.fieldBlur, fieldBlur)
     assert.match(store.state.notice?.text ?? '', /Field Blur is open/)
-    const caFill = { sampling: 'auto', output: 'current', brush: 40, seed: 1, version: 0 } as const
+    const caFill = { sampling: 'auto', output: 'current', brush: 40, color: 'default', rotation: 'none', scale: false, mirror: false, seed: 1, version: 0 } as const
     store.set({ fieldBlur: null, caFill, notice: null })
     assert.equal(switchDocument('b'), false)
     assert.match(store.state.notice?.text ?? '', /Content-Aware Fill is open/)

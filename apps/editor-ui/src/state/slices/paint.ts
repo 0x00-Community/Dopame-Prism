@@ -215,8 +215,8 @@ export interface PaintState {
   readonly patternStamp: { readonly patternId: string | null; readonly aligned: boolean }
   readonly colorReplace: ColorReplaceSettings
   readonly redEye: { readonly pupil: number; readonly darken: number }
-  readonly patch: { readonly mode: 'source' | 'destination' }
-  readonly caMove: 'move' | 'extend'
+  readonly patch: { readonly kind: 'normal' | 'content_aware'; readonly mode: 'source' | 'destination'; readonly structure: number; readonly color: number }
+  readonly caMove: { readonly mode: 'move' | 'extend'; readonly structure: number; readonly color: number }
   readonly cloneXf: CloneXf
   readonly cloneOverlay: CloneOverlay
   readonly cloneSlot: number
@@ -242,8 +242,8 @@ export const PAINT_DEFAULTS: PaintState = {
   patternStamp: { patternId: null, aligned: true },
   colorReplace: { mode: 'color', sampling: 'continuous', limits: 'contiguous', tolerance: 30 },
   redEye: { pupil: 50, darken: 50 },
-  patch: { mode: 'source' },
-  caMove: 'move',
+  patch: { kind: 'normal', mode: 'source', structure: 4, color: 0 },
+  caMove: { mode: 'move', structure: 4, color: 0 },
   cloneXf: IDENTITY_CLONE_XF,
   cloneOverlay: { show: true, opacity: 100, clipped: true, autoHide: true, invert: false },
   cloneSlot: 0,

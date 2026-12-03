@@ -89,7 +89,7 @@ describe('docTabMenuFor', () => {
   test('Close and Close Others are disabled while Content-Aware Fill is open', () => {
     const docs = [{ id: 'D1' }, { id: 'D2' }]
     assert.equal(item(docTabMenuFor('D1', docs), 'Close')?.disabled, false)
-    store.set({ caFill: { sampling: 'auto', output: 'current', brush: 40, seed: 1, version: 0 } })
+    store.set({ caFill: { sampling: 'auto', output: 'current', brush: 40, color: 'default', rotation: 'none', scale: false, mirror: false, seed: 1, version: 0 } })
     assert.equal(item(docTabMenuFor('D1', docs), 'Close')?.disabled, true)
     assert.equal(item(docTabMenuFor('D1', docs), 'Close Others')?.disabled, true)
     store.set({ caFill: null })

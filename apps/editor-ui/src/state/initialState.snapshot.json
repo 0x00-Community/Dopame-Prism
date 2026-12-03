@@ -257,9 +257,16 @@
     "mode": "normal"
   },
   "patch": {
-    "mode": "source"
+    "kind": "normal",
+    "mode": "source",
+    "structure": 4,
+    "color": 0
   },
-  "caMove": "move",
+  "caMove": {
+    "mode": "move",
+    "structure": 4,
+    "color": 0
+  },
   "spot": {
     "type": "content_aware",
     "sampleAll": false

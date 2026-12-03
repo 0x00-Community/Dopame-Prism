@@ -29,16 +29,44 @@ export function RemoveOptions({ onLayout }: ToolOptionsProps) {
   )
 }
 
+function AdaptFields({ structure, color, onChange }: { structure: number; color: number; onChange: (patch: { structure?: number; color?: number }) => void }) {
+  return (
+    <>
+      <Field label="Structure:">
+        <Slider value={structure} min={1} max={7} onChange={(v) => onChange({ structure: Math.round(v) })} width={80} />
+      </Field>
+      <Field label="Color:">
+        <Slider value={color} min={0} max={10} onChange={(v) => onChange({ color: Math.round(v) })} width={80} />
+      </Field>
+    </>
+  )
+}
+
 export function PatchOptions({ onLayout }: ToolOptionsProps) {
   useLayoutEffect(onLayout)
   const patch = useApp((s) => s.patch)
+  const set = (next: Partial<typeof patch>) => store.set((s) => ({ patch: { ...s.patch, ...next } }))
   return (
     <>
       <Field label="Patch:">
-        <span className="field-static">Normal</span>
+        <Dropdown<'normal' | 'content_aware'>
+          value={patch.kind}
+          options={[
+            { id: 'normal', label: 'Normal' },
+            { id: 'content_aware', label: 'Content-Aware' },
+          ]}
+          width={130}
+          onChange={(kind) => set({ kind })}
+        />
       </Field>
-      <Check label="Source" checked={patch.mode === 'source'} onChange={() => store.set({ patch: { mode: 'source' } })} />
-      <Check label="Destination" checked={patch.mode === 'destination'} onChange={() => store.set({ patch: { mode: 'destination' } })} />
+      {patch.kind === 'content_aware' ? (
+        <AdaptFields structure={patch.structure} color={patch.color} onChange={set} />
+      ) : (
+        <>
+          <Check label="Source" checked={patch.mode === 'source'} onChange={() => set({ mode: 'source' })} />
+          <Check label="Destination" checked={patch.mode === 'destination'} onChange={() => set({ mode: 'destination' })} />
+        </>
+      )}
     </>
   )
 }
@@ -46,19 +74,21 @@ export function PatchOptions({ onLayout }: ToolOptionsProps) {
 export function ContentAwareMoveOptions({ onLayout }: ToolOptionsProps) {
   useLayoutEffect(onLayout)
   const caMove = useApp((s) => s.caMove)
+  const set = (next: Partial<typeof caMove>) => store.set((s) => ({ caMove: { ...s.caMove, ...next } }))
   return (
     <>
       <Field label="Mode:">
         <Dropdown<'move' | 'extend'>
-          value={caMove}
+          value={caMove.mode}
           options={[
             { id: 'move', label: 'Move' },
             { id: 'extend', label: 'Extend' },
           ]}
           width={100}
-          onChange={(v) => store.set({ caMove: v })}
+          onChange={(mode) => set({ mode })}
         />
       </Field>
+      <AdaptFields structure={caMove.structure} color={caMove.color} onChange={set} />
       <span className="muted">Select the object, then drag it; the hole is filled content-aware</span>
     </>
   )

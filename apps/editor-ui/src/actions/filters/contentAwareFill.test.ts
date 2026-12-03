@@ -9,12 +9,14 @@ import { caFillEdit } from './contentAwareFill.ts'
 interface FakeDoc {
   readonly session: DocumentSession
   readonly calls: string[]
+  readonly args: Record<string, unknown>[]
 }
 
 const SEL = { x: 40, y: 40, w: 20, h: 20 }
 
 function fakeDoc(selection: typeof SEL | null): FakeDoc {
   const calls: string[] = []
+  const args: Record<string, unknown>[] = []
   const layer = { id: 'L1', name: 'Layer 1', kind: 'pixel', visible: true, parent_id: null }
   const inside = (x: number, y: number) => !!selection && x >= selection.x && x < selection.x + selection.w && y >= selection.y && y < selection.y + selection.h
   const session = {
@@ -31,11 +33,12 @@ function fakeDoc(selection: typeof SEL | null): FakeDoc {
     dropPreview: async () => {
       calls.push('drop')
     },
-    commitPreview: async (label: string) => {
+    commitPreview: async (label: string, edits: readonly { args: Record<string, unknown> }[]) => {
       calls.push(`preview ${label}`)
+      args.push(edits[0]!.args)
     },
   } as unknown as DocumentSession
-  return { session, calls }
+  return { session, calls, args }
 }
 
 function open(doc: FakeDoc): void {
@@ -109,6 +112,28 @@ describe('Content-Aware Fill as a modal edit', () => {
     caFillEdit.cancel()
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.deepEqual(doc.calls, ['preview Content-Aware Fill', 'drop'])
+    store.set({ docs: [], activeDoc: null, status: '', notice: null })
+  })
+  test('fill settings reach the op, refresh a shown preview and carry over to the next fill', async () => {
+    const doc = fakeDoc(SEL)
+    open(doc)
+    caFillEdit.begin()
+    caFillEdit.update({ rotation: 'full' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.deepEqual(doc.calls, [])
+    caFillEdit.preview()
+    caFillEdit.update({ color: 'high', mirror: true })
+    caFillEdit.update({ brush: 60 })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.deepEqual(doc.calls, ['preview Content-Aware Fill', 'preview Content-Aware Fill'])
+    const { seed, ...last } = doc.args[1]!
+    assert.equal(typeof seed, 'number')
+    assert.deepEqual(last, { sample: { binary_index: 0 }, output: 'current', color: 'high', rotation: 'full', mirror: true })
+    caFillEdit.cancel()
+    caFillEdit.begin()
+    assert.deepEqual({ ...draft(), seed: 0 }, { sampling: 'auto', output: 'current', brush: 60, color: 'high', rotation: 'full', scale: false, mirror: true, seed: 0, version: 0 })
+    caFillEdit.update({ brush: 40, color: 'default', rotation: 'none', mirror: false })
+    caFillEdit.cancel()
     store.set({ docs: [], activeDoc: null, status: '', notice: null })
   })
 })

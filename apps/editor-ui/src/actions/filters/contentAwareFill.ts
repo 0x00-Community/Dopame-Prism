@@ -19,8 +19,20 @@ function hole(doc: DocumentSession, x: number, y: number): boolean {
   return doc.selected(x, y)
 }
 
+type FillSettings = Pick<CaFill, 'color' | 'rotation' | 'scale' | 'mirror'>
+
+const FILL_DEFAULTS: FillSettings = { color: 'default', rotation: 'none', scale: false, mirror: false }
+
+const FILL_KEYS: readonly (keyof FillSettings)[] = ['color', 'rotation', 'scale', 'mirror']
+
 function fillEdit(doc: DocumentSession, s: CaFill): EditOp {
-  return op('fill.content_aware', doc.activeLayerId, { seed: s.seed, sample: { binary_index: 0 }, output: s.output })
+  const extra = {
+    ...(s.color !== 'default' ? { color: s.color } : {}),
+    ...(s.rotation !== 'none' ? { rotation: s.rotation } : {}),
+    ...(s.scale ? { scale: true } : {}),
+    ...(s.mirror ? { mirror: true } : {}),
+  }
+  return op('fill.content_aware', doc.activeLayerId, { seed: s.seed, sample: { binary_index: 0 }, output: s.output, ...extra })
 }
 
 class ContentAwareFillEdit implements ModalEdit {
@@ -29,6 +41,7 @@ class ContentAwareFillEdit implements ModalEdit {
   #custom: Uint8Array | null = null
   #dirty: DirtyBox | null = null
   #previewed = false
+  #last: FillSettings & Pick<CaFill, 'output' | 'brush'> = { output: 'current', brush: 40, ...FILL_DEFAULTS }
 
   readonly active = (s: AppState): boolean => !!s.caFill
 
@@ -64,7 +77,7 @@ class ContentAwareFillEdit implements ModalEdit {
     if (!layer) return
     this.#custom = null
     this.#previewed = false
-    store.set({ caFill: { sampling: 'auto', output: 'current', brush: 40, seed: Math.floor(Math.random() * 0x7fffffff), version: 0 }, menu: null })
+    store.set({ caFill: { ...this.#last, sampling: 'auto', seed: Math.floor(Math.random() * 0x7fffffff), version: 0 }, menu: null })
     viewport.invalidate()
   }
 
@@ -73,8 +86,16 @@ class ContentAwareFillEdit implements ModalEdit {
     const doc = store.doc
     if (!s || !doc) return
     if (patch.sampling === 'custom' && s.sampling !== 'custom') this.#custom = new Uint8Array(this.sampleMask(doc, s))
-    store.set({ caFill: { ...s, ...patch, version: s.version + 1 } })
+    const next = { ...s, ...patch, version: s.version + 1 }
+    store.set({ caFill: next })
+    this.#remember(next)
     viewport.invalidate()
+    if (this.#previewed && FILL_KEYS.some((k) => patch[k] !== undefined && patch[k] !== s[k])) this.preview()
+  }
+
+  #remember(s: CaFill): void {
+    const { output, brush, color, rotation, scale, mirror } = s
+    this.#last = { output, brush, color, rotation, scale, mirror }
   }
 
   paintSample(x: number, y: number, add: boolean): void {

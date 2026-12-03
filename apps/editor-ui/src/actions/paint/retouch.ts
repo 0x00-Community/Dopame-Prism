@@ -15,6 +15,10 @@ function pixelTarget(what: string): NonNullable<typeof store.doc> | null {
   return doc
 }
 
+function freshSeed(): number {
+  return Math.floor(Math.random() * 0x7fffffff)
+}
+
 export function patchSelection(dx: number, dy: number): void {
   const doc = pixelTarget('Patch Tool')
   if (!doc || (dx === 0 && dy === 0)) return
@@ -22,7 +26,17 @@ export function patchSelection(dx: number, dy: number): void {
     notify('refusal', 'Draw a selection around the area to patch first.')
     return
   }
-  const mode = store.state.patch.mode
+  const patch = store.state.patch
+  if (patch.kind === 'content_aware') {
+    const { structure, color } = patch
+    store.set({ status: 'Patch…' })
+    void guarded(() => doc.commit('Patch Tool', [op('patch.apply', doc.activeLayerId, { dx, dy, mode: 'content_aware', structure, color, seed: freshSeed() })])).then(() => {
+      store.set({ status: '' })
+      viewport.invalidate()
+    })
+    return
+  }
+  const mode = patch.mode
   const ops = [op('patch.apply', doc.activeLayerId, { dx, dy, mode })]
   if (mode === 'destination') ops.push(op('selection.translate', '', { dx, dy }))
   void guarded(() => doc.commit('Patch Tool', ops)).then(() => viewport.invalidate())
@@ -35,11 +49,10 @@ export function contentAwareMove(dx: number, dy: number): void {
     notify('refusal', 'Select the object to move first.')
     return
   }
-  const extend = store.state.caMove === 'extend'
-  const seed = Math.floor(Math.random() * 0x7fffffff)
-  const ops = [op('patch.apply', doc.activeLayerId, { dx, dy, mode: 'destination' })]
-  if (!extend) ops.push(op('fill.content_aware', doc.activeLayerId, { seed }))
-  ops.push(op('selection.translate', '', { dx, dy }))
+  const { mode, structure, color } = store.state.caMove
+  const layer = doc.activeLayerId
+  const ops = [op('selection.translate', '', { dx, dy }), op('patch.apply', layer, { dx: -dx, dy: -dy, mode: 'content_aware', structure, color, seed: freshSeed() })]
+  if (mode === 'move') ops.push(op('selection.translate', '', { dx: -dx, dy: -dy }), op('fill.content_aware', layer, { seed: freshSeed() }), op('selection.translate', '', { dx, dy }))
   store.set({ status: 'Content-Aware Move…' })
   void guarded(() => doc.commit('Content-Aware Move Tool', ops)).then(() => {
     store.set({ status: '' })

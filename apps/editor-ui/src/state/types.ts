@@ -39,10 +39,17 @@ export interface SelectMask {
   readonly pending: SelectMaskStroke | null
 }
 
+export type CaColor = 'none' | 'default' | 'high' | 'very_high'
+export type CaRotation = 'none' | 'low' | 'medium' | 'high' | 'full'
+
 export interface CaFill {
   readonly sampling: Sampling
   readonly output: 'current' | 'new_layer'
   readonly brush: number
+  readonly color: CaColor
+  readonly rotation: CaRotation
+  readonly scale: boolean
+  readonly mirror: boolean
   readonly seed: number
   readonly version: number
 }

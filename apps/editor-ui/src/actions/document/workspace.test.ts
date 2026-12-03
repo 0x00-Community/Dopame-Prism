@@ -26,7 +26,7 @@ function fake(id: string, calls: string[]): DocumentSession {
 }
 
 const fieldBlur = { pins: [{ x: 1, y: 1, blur: 15 }], selected: 0 }
-const caFill = { sampling: 'auto', output: 'current', brush: 40, seed: 1, version: 0 } as const
+const caFill = { sampling: 'auto', output: 'current', brush: 40, color: 'default', rotation: 'none', scale: false, mirror: false, seed: 1, version: 0 } as const
 
 describe('document commands while the Blur Gallery or Content-Aware Fill is open', () => {
   test('New, Open, Close, Close All and Close Others refuse and leave the workspace open', async () => {

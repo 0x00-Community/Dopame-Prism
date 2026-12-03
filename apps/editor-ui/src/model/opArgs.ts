@@ -91,8 +91,8 @@ export interface OpArgs {
   'image.rotate':
     | { readonly rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v' }
     | { readonly rotation: 'arbitrary'; readonly angle: number; readonly fill?: Rgba }
-  'fill.content_aware': { readonly seed: number; readonly patch?: number; readonly context?: number; readonly sample?: { readonly binary_index: number }; readonly output?: 'current' | 'new_layer' }
-  'patch.apply': { readonly dx: number; readonly dy: number; readonly mode: 'source' | 'destination' }
+  'fill.content_aware': { readonly seed: number; readonly patch?: number; readonly context?: number; readonly sample?: { readonly binary_index: number }; readonly output?: 'current' | 'new_layer'; readonly color?: 'none' | 'default' | 'high' | 'very_high'; readonly rotation?: 'none' | 'low' | 'medium' | 'high' | 'full'; readonly scale?: boolean; readonly mirror?: boolean }
+  'patch.apply': { readonly dx: number; readonly dy: number; readonly mode: 'source' | 'destination' | 'content_aware'; readonly structure?: number; readonly color?: number; readonly seed?: number }
   'stroke.remove': { readonly strokes: readonly RemoveStroke[]; readonly sample_all?: boolean; readonly seed?: number }
   'layer.matting': { readonly mode: 'defringe' | 'remove_black' | 'remove_white'; readonly width?: number }
   'image.apply': {

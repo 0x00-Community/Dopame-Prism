@@ -4347,6 +4347,48 @@ input:disabled {
   box-shadow: 0 8px 24px var(--shadow);
 }
 
+.ca-fill-panel {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 40;
+  width: 300px;
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--surface-border);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+.ca-fill-title {
+  padding: var(--s4) var(--s5);
+  font-weight: 600;
+  color: var(--text-strong);
+  border-bottom: 1px solid var(--separator);
+}
+
+.ca-fill-body {
+  overflow-y: auto;
+  padding: 0 var(--s5) var(--s3);
+}
+
+.ca-fill-body .section:first-child {
+  border-top: none;
+}
+
+.ca-fill-body .rows {
+  grid-template-columns: 116px minmax(0, 1fr);
+}
+
+.ca-fill-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s4) var(--s5);
+  border-top: 1px solid var(--separator);
+}
+
 .floating-panel-grip {
   height: 14px;
   flex: none;
