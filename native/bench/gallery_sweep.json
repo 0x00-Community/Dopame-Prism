@@ -1,0 +1,948 @@
+{
+  "schema": 1,
+  "platform": "darwin-arm64",
+  "worker": "native/build/editor-worker",
+  "fixture": "bca85b6bad949661",
+  "cases": {
+    "colored_pencil default": {
+      "args": "0f3c834f6edc0415",
+      "pixels": "c18c63979cad784f"
+    },
+    "colored_pencil min": {
+      "args": "06da539c0998d6f3",
+      "pixels": "b30dcab80fdbe952"
+    },
+    "colored_pencil max": {
+      "args": "b7e78dafb8242a80",
+      "pixels": "0ddbf65062c9094f"
+    },
+    "colored_pencil mixed": {
+      "args": "c1e173467de4077e",
+      "pixels": "5bf903a3e6a723d4"
+    },
+    "colored_pencil colors": {
+      "args": "f3b425dbe8eec62d",
+      "pixels": "53e89cd367f7f675"
+    },
+    "cutout default": {
+      "args": "4dcfeec9d7dd8edb",
+      "pixels": "cb13d3af24bbfb8d"
+    },
+    "cutout min": {
+      "args": "3fd12a553e2d4d27",
+      "pixels": "87c9c36e60d4422c"
+    },
+    "cutout max": {
+      "args": "ba266f7a67143716",
+      "pixels": "1b1f6be17112f497"
+    },
+    "cutout mixed": {
+      "args": "0c345abc0fc1465b",
+      "pixels": "72ee57e539919d48"
+    },
+    "cutout colors": {
+      "args": "854cad196a197350",
+      "pixels": "27c20c484291ed6b"
+    },
+    "dry_brush default": {
+      "args": "4211dade5a61e3a9",
+      "pixels": "052f5a94eb64276f"
+    },
+    "dry_brush min": {
+      "args": "29e13eea2414a917",
+      "pixels": "5cb7a402ec941620"
+    },
+    "dry_brush max": {
+      "args": "1685cb1fc189a704",
+      "pixels": "4d98f60b9f647fc4"
+    },
+    "dry_brush mixed": {
+      "args": "ad58adbad6a47d71",
+      "pixels": "ea6d58b2823bdfce"
+    },
+    "dry_brush colors": {
+      "args": "e19c9ae7a14695e8",
+      "pixels": "9f8957c06d43f862"
+    },
+    "film_grain default": {
+      "args": "2c3583f58d4d97db",
+      "pixels": "d9f72f9bf8f49314"
+    },
+    "film_grain min": {
+      "args": "2bd0539c01078659",
+      "pixels": "bca85b6bad949661"
+    },
+    "film_grain max": {
+      "args": "4d1ebd341d62673e",
+      "pixels": "cc031965e5e8de4e"
+    },
+    "film_grain mixed": {
+      "args": "94f3cb323b3b3432",
+      "pixels": "0376d4a773b36faf"
+    },
+    "film_grain colors": {
+      "args": "3d34ff24e88df3a0",
+      "pixels": "4805a8f7ed991549"
+    },
+    "fresco default": {
+      "args": "176ccc6b3fcfadb6",
+      "pixels": "066885a5be4b8e66"
+    },
+    "fresco min": {
+      "args": "3ef059a03a1e2edb",
+      "pixels": "d2abefb05ceb2afa"
+    },
+    "fresco max": {
+      "args": "2343cb9776832ce2",
+      "pixels": "a2e210c7a9305870"
+    },
+    "fresco mixed": {
+      "args": "7ea8ac77c0432cd4",
+      "pixels": "844f0f61102ba2ad"
+    },
+    "fresco colors": {
+      "args": "2dfcff60a9300a67",
+      "pixels": "7e20a6aae0ca2365"
+    },
+    "neon_glow default": {
+      "args": "77692a45531d95ad",
+      "pixels": "91eace8f19558d22"
+    },
+    "neon_glow min": {
+      "args": "5cbcd67676c3260a",
+      "pixels": "cde6bc72d642a2ea"
+    },
+    "neon_glow max": {
+      "args": "3d78ba8dbb545d48",
+      "pixels": "03151dfcf238c511"
+    },
+    "neon_glow mixed": {
+      "args": "52fe94eb45475a10",
+      "pixels": "cde6bc72d642a2ea"
+    },
+    "neon_glow colors": {
+      "args": "6e96f57785fa0a4c",
+      "pixels": "9ff72253cb22437a"
+    },
+    "paint_daubs default": {
+      "args": "583d035c757ed12f",
+      "pixels": "e4365957cd119724"
+    },
+    "paint_daubs min": {
+      "args": "fa4bbcb3d3c42ff7",
+      "pixels": "fcac649bf2e20351"
+    },
+    "paint_daubs max": {
+      "args": "7bb4ddb11379f010",
+      "pixels": "40aa12ffeff0aba8"
+    },
+    "paint_daubs mixed": {
+      "args": "990422eef72fb8c0",
+      "pixels": "51c97468963191d8"
+    },
+    "paint_daubs colors": {
+      "args": "3e8d3cd6ffe32c1a",
+      "pixels": "6d2accf7072b9007"
+    },
+    "palette_knife default": {
+      "args": "b8304f3a853379d8",
+      "pixels": "7252c6fe446fd804"
+    },
+    "palette_knife min": {
+      "args": "8a1ff741eec4af84",
+      "pixels": "3cf161002ac0c035"
+    },
+    "palette_knife max": {
+      "args": "7a04ad4cbaf1e3c9",
+      "pixels": "b6a5fb1f28da49f7"
+    },
+    "palette_knife mixed": {
+      "args": "675d3971708b2d58",
+      "pixels": "5a07a137683f7a3e"
+    },
+    "palette_knife colors": {
+      "args": "00ee540053003438",
+      "pixels": "729250705ad725ab"
+    },
+    "plastic_wrap default": {
+      "args": "a7b0848ce786c655",
+      "pixels": "ce4ab03459d3f77d"
+    },
+    "plastic_wrap min": {
+      "args": "02534888fa855089",
+      "pixels": "2ca8c68c257bd2a0"
+    },
+    "plastic_wrap max": {
+      "args": "28e8ac6032cdece8",
+      "pixels": "a805bbf33567d4e9"
+    },
+    "plastic_wrap mixed": {
+      "args": "9cca1a87ea8287af",
+      "pixels": "16bfaa5019eb4064"
+    },
+    "plastic_wrap colors": {
+      "args": "146af76c09fc6515",
+      "pixels": "9ab6383d2b463bed"
+    },
+    "poster_edges default": {
+      "args": "e41b056f073d029e",
+      "pixels": "655dbc1eb8b1a684"
+    },
+    "poster_edges min": {
+      "args": "dace943da5f1d6c8",
+      "pixels": "30b71144c46074d7"
+    },
+    "poster_edges max": {
+      "args": "24a31062251db43a",
+      "pixels": "97847bae8a62deaa"
+    },
+    "poster_edges mixed": {
+      "args": "ef088f9395b8b8c2",
+      "pixels": "af3fa85eb2e5006b"
+    },
+    "poster_edges colors": {
+      "args": "f994a074ef47eddf",
+      "pixels": "2cf50daa119ba504"
+    },
+    "rough_pastels default": {
+      "args": "afd33dc206b3b34f",
+      "pixels": "e4bb24e59c0f1555"
+    },
+    "rough_pastels min": {
+      "args": "69ceec5627a195ae",
+      "pixels": "2ca8c68c257bd2a0"
+    },
+    "rough_pastels max": {
+      "args": "b05a2557c6a2e84a",
+      "pixels": "862d27b754c94abb"
+    },
+    "rough_pastels mixed": {
+      "args": "fca5403e756ef1f9",
+      "pixels": "9235bbb13839c853"
+    },
+    "rough_pastels colors": {
+      "args": "0ef78bb38c13411d",
+      "pixels": "7f0c2cdf6382d73a"
+    },
+    "smudge_stick default": {
+      "args": "4f6534528a20148e",
+      "pixels": "690db201c4f123c3"
+    },
+    "smudge_stick min": {
+      "args": "7cb6415784bd3552",
+      "pixels": "7b46187de00ffb69"
+    },
+    "smudge_stick max": {
+      "args": "f9d6d0e08b1ec395",
+      "pixels": "5d2720423fdad71c"
+    },
+    "smudge_stick mixed": {
+      "args": "2fe21f4ce50591f9",
+      "pixels": "12e22c86c5743604"
+    },
+    "smudge_stick colors": {
+      "args": "e83a2e4c0d42e482",
+      "pixels": "dbb7f630fbc422c8"
+    },
+    "sponge default": {
+      "args": "1ed31e37a8922df8",
+      "pixels": "92c7e50f332bc268"
+    },
+    "sponge min": {
+      "args": "0302ddc7fcfc21df",
+      "pixels": "80dde7028703ad33"
+    },
+    "sponge max": {
+      "args": "9885ec61698910e7",
+      "pixels": "2c7a08ec02dd46e2"
+    },
+    "sponge mixed": {
+      "args": "cac4573f49672861",
+      "pixels": "399718584c5527b5"
+    },
+    "sponge colors": {
+      "args": "7345e8a4e716d95a",
+      "pixels": "0e5b5d98f28d67eb"
+    },
+    "underpainting default": {
+      "args": "7a12c6db3f1002a6",
+      "pixels": "264a26a2af66bb69"
+    },
+    "underpainting min": {
+      "args": "885ae2f37c1db5c8",
+      "pixels": "bca85b6bad949661"
+    },
+    "underpainting max": {
+      "args": "ae606bf4e523f9cd",
+      "pixels": "36d64898ee6323ed"
+    },
+    "underpainting mixed": {
+      "args": "615f6ed53628d94d",
+      "pixels": "8591d90e3b267494"
+    },
+    "underpainting colors": {
+      "args": "e18b1cbee7a823f3",
+      "pixels": "6e7a19224975af4d"
+    },
+    "watercolor default": {
+      "args": "0cfbd23e9a79bcef",
+      "pixels": "402fe178c53ad387"
+    },
+    "watercolor min": {
+      "args": "62edb448958df63f",
+      "pixels": "ebf382738fb5f5b2"
+    },
+    "watercolor max": {
+      "args": "f933f1a6d6798bda",
+      "pixels": "ba60bd501b17d64f"
+    },
+    "watercolor mixed": {
+      "args": "7bb213725cd809f6",
+      "pixels": "21f633ad40957f96"
+    },
+    "watercolor colors": {
+      "args": "8383c1389986104c",
+      "pixels": "63ccf52450686c7f"
+    },
+    "accented_edges default": {
+      "args": "e7106df36d1f044a",
+      "pixels": "c6fad7883391d884"
+    },
+    "accented_edges min": {
+      "args": "44246224b3d8de77",
+      "pixels": "9c52f9acebc7c1f6"
+    },
+    "accented_edges max": {
+      "args": "8c5487a4fbe57ef3",
+      "pixels": "768095a5d8e52616"
+    },
+    "accented_edges mixed": {
+      "args": "d48233cec63fe1ac",
+      "pixels": "0dee75b04cc438a4"
+    },
+    "accented_edges colors": {
+      "args": "ed1ea9adb725c750",
+      "pixels": "399718584c5527b5"
+    },
+    "angled_strokes default": {
+      "args": "7f587734eabe256b",
+      "pixels": "376616a2e15d3e23"
+    },
+    "angled_strokes min": {
+      "args": "274952aa21a94bd0",
+      "pixels": "68440d258b062d93"
+    },
+    "angled_strokes max": {
+      "args": "46f4a4677884a291",
+      "pixels": "fe4911f7b1607b40"
+    },
+    "angled_strokes mixed": {
+      "args": "7e1fa862d8a82e8b",
+      "pixels": "e5d652fc33180783"
+    },
+    "angled_strokes colors": {
+      "args": "7760fc7e753e073f",
+      "pixels": "d5a081702548ba56"
+    },
+    "crosshatch default": {
+      "args": "8ac062e22ec655b6",
+      "pixels": "3f58397ed74d61fc"
+    },
+    "crosshatch min": {
+      "args": "e99ef2553b241e58",
+      "pixels": "5295903921e3f69c"
+    },
+    "crosshatch max": {
+      "args": "9e518def6c22d326",
+      "pixels": "84a20008078de4df"
+    },
+    "crosshatch mixed": {
+      "args": "fabe4497f0415448",
+      "pixels": "56443e1fdf5cc825"
+    },
+    "crosshatch colors": {
+      "args": "31b1d41195ab2b30",
+      "pixels": "bad3b71e44ad1e2d"
+    },
+    "dark_strokes default": {
+      "args": "c5e407a30900f9f1",
+      "pixels": "9eb06efc3cdf0472"
+    },
+    "dark_strokes min": {
+      "args": "4256990fafdc15e8",
+      "pixels": "9f053ac85a67cbab"
+    },
+    "dark_strokes max": {
+      "args": "3e736558c03b8cce",
+      "pixels": "852ffd90a66a9405"
+    },
+    "dark_strokes mixed": {
+      "args": "1d8c8bf757c22024",
+      "pixels": "344ea48191589138"
+    },
+    "dark_strokes colors": {
+      "args": "ab23000f6944ca6a",
+      "pixels": "e887b5a7058f9911"
+    },
+    "ink_outlines default": {
+      "args": "aa52a99f39aede56",
+      "pixels": "ac67b2ce20955d4d"
+    },
+    "ink_outlines min": {
+      "args": "570a6235a97a181f",
+      "pixels": "2ca8c68c257bd2a0"
+    },
+    "ink_outlines max": {
+      "args": "7abe3d4d74e5b900",
+      "pixels": "bf2716b624122873"
+    },
+    "ink_outlines mixed": {
+      "args": "35b2dfc41ebad82b",
+      "pixels": "968230834c09c76a"
+    },
+    "ink_outlines colors": {
+      "args": "e984b0587d982916",
+      "pixels": "8a9f8f5f48012a36"
+    },
+    "spatter default": {
+      "args": "2002ec1083b9fca5",
+      "pixels": "881c26e891d70bba"
+    },
+    "spatter min": {
+      "args": "2221bdfff4cf84f1",
+      "pixels": "bca85b6bad949661"
+    },
+    "spatter max": {
+      "args": "668b9fba9ff99e0b",
+      "pixels": "848dc4b2df41e4af"
+    },
+    "spatter mixed": {
+      "args": "a57d368165eef318",
+      "pixels": "9645685dea80596f"
+    },
+    "spatter colors": {
+      "args": "67d2880fb83000f5",
+      "pixels": "95e103f33a2706b2"
+    },
+    "sprayed_strokes default": {
+      "args": "9e8b4fd3de0d37a3",
+      "pixels": "3a0acb42adfbdbed"
+    },
+    "sprayed_strokes min": {
+      "args": "2bb87fe7cd4994f2",
+      "pixels": "68440d258b062d93"
+    },
+    "sprayed_strokes max": {
+      "args": "5d630e8c7022fa38",
+      "pixels": "561c2fa254997805"
+    },
+    "sprayed_strokes mixed": {
+      "args": "0c6694b7f0dd5576",
+      "pixels": "d946ab6e087e58a4"
+    },
+    "sprayed_strokes colors": {
+      "args": "d2f401f5df9f6a56",
+      "pixels": "5dc85823bf035085"
+    },
+    "sumi_e default": {
+      "args": "652a35bb901e36ef",
+      "pixels": "014c7daf4f54f873"
+    },
+    "sumi_e min": {
+      "args": "ffcdba220fe8aef2",
+      "pixels": "8bb51aadf8b5ab99"
+    },
+    "sumi_e max": {
+      "args": "649cb104cd3d40b3",
+      "pixels": "b3bfdd3bf63f883e"
+    },
+    "sumi_e mixed": {
+      "args": "5dd9994821aa6f95",
+      "pixels": "a4e7c1a74faab2e8"
+    },
+    "sumi_e colors": {
+      "args": "83f9712c385eb9b2",
+      "pixels": "bb53c0607ec1837f"
+    },
+    "diffuse_glow default": {
+      "args": "96dbb8991fcd171a",
+      "pixels": "7d08900a0dfbdd12"
+    },
+    "diffuse_glow min": {
+      "args": "1b92a99b6659859b",
+      "pixels": "bca85b6bad949661"
+    },
+    "diffuse_glow max": {
+      "args": "c749c1b97df8158c",
+      "pixels": "ed00ef40bfeb16e9"
+    },
+    "diffuse_glow mixed": {
+      "args": "5cfc7b2cf7cb2485",
+      "pixels": "bca85b6bad949661"
+    },
+    "diffuse_glow colors": {
+      "args": "9ffad679a2466b1f",
+      "pixels": "1f6e3f90b4df8b5a"
+    },
+    "glass default": {
+      "args": "fd85109f9132c7bf",
+      "pixels": "d0d6fc75e7dd6f85"
+    },
+    "glass min": {
+      "args": "2104490da1ca59c0",
+      "pixels": "bca85b6bad949661"
+    },
+    "glass max": {
+      "args": "028a543225d37d16",
+      "pixels": "9bc9799e3b6e3884"
+    },
+    "glass mixed": {
+      "args": "765ffbb88417cbad",
+      "pixels": "774a6ce79cb0a1b0"
+    },
+    "glass colors": {
+      "args": "6ce52601a3f25fc6",
+      "pixels": "9ec912ef23456f13"
+    },
+    "ocean_ripple default": {
+      "args": "8bbc07fa2446b7fa",
+      "pixels": "ef28e12a105790e5"
+    },
+    "ocean_ripple min": {
+      "args": "b505b6a3058cd85f",
+      "pixels": "bca85b6bad949661"
+    },
+    "ocean_ripple max": {
+      "args": "cd7a846771e683d6",
+      "pixels": "edf913a7bcfb0652"
+    },
+    "ocean_ripple mixed": {
+      "args": "294502e90e218f81",
+      "pixels": "bca85b6bad949661"
+    },
+    "ocean_ripple colors": {
+      "args": "d3495fd40905b276",
+      "pixels": "4827b48023d127ce"
+    },
+    "bas_relief default": {
+      "args": "6cee2b1391d006b6",
+      "pixels": "b1948336e6bb0f20"
+    },
+    "bas_relief min": {
+      "args": "7c623ad94f64bf8a",
+      "pixels": "a1a106155c9389fb"
+    },
+    "bas_relief max": {
+      "args": "6d9125860a184ee9",
+      "pixels": "7eebd85a5843d5bb"
+    },
+    "bas_relief mixed": {
+      "args": "3342dda6f0801558",
+      "pixels": "a5b7cb0df3a02865"
+    },
+    "bas_relief colors": {
+      "args": "d89c43cf01a21845",
+      "pixels": "f31a33bfe09b11f4"
+    },
+    "chalk_charcoal default": {
+      "args": "f934b8f5c17a3ac4",
+      "pixels": "d0c38facd6c5e624"
+    },
+    "chalk_charcoal min": {
+      "args": "f5d55470f3546ada",
+      "pixels": "3ac72b257cb48d0a"
+    },
+    "chalk_charcoal max": {
+      "args": "67cbe9347f373dde",
+      "pixels": "e433beca67e5662f"
+    },
+    "chalk_charcoal mixed": {
+      "args": "ab2cca39790f0062",
+      "pixels": "54446fe8d9115257"
+    },
+    "chalk_charcoal colors": {
+      "args": "9a01103e1c7ad6fe",
+      "pixels": "a77b4d190642c7a3"
+    },
+    "charcoal default": {
+      "args": "14920ad01f063011",
+      "pixels": "407793f4d61c8a60"
+    },
+    "charcoal min": {
+      "args": "ea6df43dc82c4c98",
+      "pixels": "d20d8391886159d7"
+    },
+    "charcoal max": {
+      "args": "705210a39c64e16f",
+      "pixels": "d987e6ad7e769d6f"
+    },
+    "charcoal mixed": {
+      "args": "74773292b055b7a6",
+      "pixels": "49d8090b82fff47f"
+    },
+    "charcoal colors": {
+      "args": "87f4fac6cbfab1fc",
+      "pixels": "2560c400195e1172"
+    },
+    "chrome default": {
+      "args": "0e8d021f26db4333",
+      "pixels": "909eb90c30777769"
+    },
+    "chrome min": {
+      "args": "87ecdd0446be96c7",
+      "pixels": "c3c34e8ad8496709"
+    },
+    "chrome max": {
+      "args": "df5084ebce123cd6",
+      "pixels": "3fbe6c9682c803a7"
+    },
+    "chrome mixed": {
+      "args": "f56bfed83189c698",
+      "pixels": "05270bef3f2a51b3"
+    },
+    "chrome colors": {
+      "args": "d409624a06d6ffb7",
+      "pixels": "8189a0c30c59af8c"
+    },
+    "conte_crayon default": {
+      "args": "5d8b83ad6105c958",
+      "pixels": "c8fa3c36401d2a7d"
+    },
+    "conte_crayon min": {
+      "args": "ad0ae259d8a23111",
+      "pixels": "4002dfeae57b0285"
+    },
+    "conte_crayon max": {
+      "args": "3ae8367815c1b7eb",
+      "pixels": "c2640feab8b07c9b"
+    },
+    "conte_crayon mixed": {
+      "args": "09afe62e2f6736a6",
+      "pixels": "d54b8fd4875d9492"
+    },
+    "conte_crayon colors": {
+      "args": "a94d6b29233d0ee1",
+      "pixels": "64949423d1faace0"
+    },
+    "graphic_pen default": {
+      "args": "87e90afa04b93a54",
+      "pixels": "c618dbc7b453b441"
+    },
+    "graphic_pen min": {
+      "args": "90bc0a854143228c",
+      "pixels": "83713cc959de3950"
+    },
+    "graphic_pen max": {
+      "args": "91434c6d3daf5aa4",
+      "pixels": "8e8ba22d2a2d06f5"
+    },
+    "graphic_pen mixed": {
+      "args": "f07486535afb8206",
+      "pixels": "c7be4e827488528f"
+    },
+    "graphic_pen colors": {
+      "args": "ea89278feeedcda7",
+      "pixels": "ccd5af4722e934dd"
+    },
+    "halftone_pattern default": {
+      "args": "9d3f3de13a1ff65f",
+      "pixels": "db64741b2c447b72"
+    },
+    "halftone_pattern min": {
+      "args": "9043ffaaad34b915",
+      "pixels": "02480e43c5d4518e"
+    },
+    "halftone_pattern max": {
+      "args": "f323d17e733cd36d",
+      "pixels": "c9e4d25755658a04"
+    },
+    "halftone_pattern mixed": {
+      "args": "474685fcac0acb92",
+      "pixels": "6a73121d97535ac4"
+    },
+    "halftone_pattern colors": {
+      "args": "9f14631b7745142f",
+      "pixels": "411df0b4b6d8420c"
+    },
+    "note_paper default": {
+      "args": "ab1dadcde2e4d6cc",
+      "pixels": "1d6a217850e8cce2"
+    },
+    "note_paper min": {
+      "args": "b0159a98474511ec",
+      "pixels": "c1f7d702a80ae5e7"
+    },
+    "note_paper max": {
+      "args": "fa40855d3ed1d7d7",
+      "pixels": "b6ec51142f9cc7f7"
+    },
+    "note_paper mixed": {
+      "args": "be18a455735b76ea",
+      "pixels": "4f65b4ab3d7b5cbf"
+    },
+    "note_paper colors": {
+      "args": "999ce3e7dbf7e1d2",
+      "pixels": "011c954f7fb37322"
+    },
+    "photocopy default": {
+      "args": "a4b1f5fc03236a46",
+      "pixels": "e9f8ce7d4ec30d9b"
+    },
+    "photocopy min": {
+      "args": "ba7830a3fb1608c5",
+      "pixels": "00a196d9dc269573"
+    },
+    "photocopy max": {
+      "args": "01611804795aeb35",
+      "pixels": "54d635a197be0e47"
+    },
+    "photocopy mixed": {
+      "args": "ee93a4a27d0861a2",
+      "pixels": "701a003a4d4d46e2"
+    },
+    "photocopy colors": {
+      "args": "1b492c81961b05dc",
+      "pixels": "1de099ab4af930e0"
+    },
+    "plaster default": {
+      "args": "002c23d63fbe3d33",
+      "pixels": "616ff63195a58374"
+    },
+    "plaster min": {
+      "args": "49e477db505d5e07",
+      "pixels": "4f59e02888f1bf67"
+    },
+    "plaster max": {
+      "args": "9b06b8b721bf0b53",
+      "pixels": "4ac59fdcb6fd0b97"
+    },
+    "plaster mixed": {
+      "args": "2b3ac40590dcd6e0",
+      "pixels": "f0397b26b1569de6"
+    },
+    "plaster colors": {
+      "args": "ecb6ae7511118907",
+      "pixels": "ba817c4b7c713e67"
+    },
+    "reticulation default": {
+      "args": "313521b8526ec95f",
+      "pixels": "080ce2b375e4bf61"
+    },
+    "reticulation min": {
+      "args": "b8ccfda656a006cf",
+      "pixels": "38706d124a48e438"
+    },
+    "reticulation max": {
+      "args": "c966528db02b6ad5",
+      "pixels": "edf2b7bfe098be11"
+    },
+    "reticulation mixed": {
+      "args": "89b9079b36f24cfc",
+      "pixels": "4c8f7ad77f01f678"
+    },
+    "reticulation colors": {
+      "args": "8e4875170ed899c2",
+      "pixels": "93bc264bee0433b7"
+    },
+    "stamp default": {
+      "args": "a5069de2fe8eb23d",
+      "pixels": "3f0d9aaf15a61f85"
+    },
+    "stamp min": {
+      "args": "a5baafbe72e93594",
+      "pixels": "b1e699a928d110a5"
+    },
+    "stamp max": {
+      "args": "cd8a80ad748401c8",
+      "pixels": "4f65b4ab3d7b5cbf"
+    },
+    "stamp mixed": {
+      "args": "cfd0c308e4045488",
+      "pixels": "5fa2a2aff707dac4"
+    },
+    "stamp colors": {
+      "args": "5d46a2c0ea21c44b",
+      "pixels": "5f758dfdf3154e85"
+    },
+    "torn_edges default": {
+      "args": "02d8526683db2cf7",
+      "pixels": "2e8a8b143a8114e0"
+    },
+    "torn_edges min": {
+      "args": "ef6c0948a1db30a7",
+      "pixels": "624d4fedc0935aa5"
+    },
+    "torn_edges max": {
+      "args": "199bebad03695f04",
+      "pixels": "a7d2cb7296e51692"
+    },
+    "torn_edges mixed": {
+      "args": "472e7c9a42c439f0",
+      "pixels": "9ce61facc9c6531e"
+    },
+    "torn_edges colors": {
+      "args": "18100cd506c87dd2",
+      "pixels": "f118c4e96755db34"
+    },
+    "water_paper default": {
+      "args": "f62dbaac8b2fa75b",
+      "pixels": "ed80a17e994e34c4"
+    },
+    "water_paper min": {
+      "args": "64d43fe9d64bd397",
+      "pixels": "2349b4a10e4717c5"
+    },
+    "water_paper max": {
+      "args": "624a5573352de31c",
+      "pixels": "7031112543ffff09"
+    },
+    "water_paper mixed": {
+      "args": "dc580515037206c1",
+      "pixels": "8ed41a4e4e52b30f"
+    },
+    "water_paper colors": {
+      "args": "992dccd081d796e9",
+      "pixels": "c78bc3d2031170c9"
+    },
+    "craquelure default": {
+      "args": "a87d72a79e2a11a6",
+      "pixels": "ceb5e30d321fe259"
+    },
+    "craquelure min": {
+      "args": "65a7ee82f6faf8fd",
+      "pixels": "d0c8ace5915ea2bb"
+    },
+    "craquelure max": {
+      "args": "7f851f3c813afc30",
+      "pixels": "10898d9d935602dd"
+    },
+    "craquelure mixed": {
+      "args": "8e1efaa5212e2e59",
+      "pixels": "bca85b6bad949661"
+    },
+    "craquelure colors": {
+      "args": "8ae5cdaad8d1276e",
+      "pixels": "8c039c4bf1fab125"
+    },
+    "grain default": {
+      "args": "7e112cc877cb240c",
+      "pixels": "e9a602571e0c37a8"
+    },
+    "grain min": {
+      "args": "34f6878c149bc194",
+      "pixels": "bca85b6bad949661"
+    },
+    "grain max": {
+      "args": "5c13dbc8edbab624",
+      "pixels": "650222983b72802e"
+    },
+    "grain mixed": {
+      "args": "db151e476c4d3022",
+      "pixels": "6d36814c7488d7cd"
+    },
+    "grain colors": {
+      "args": "6c02400638164e51",
+      "pixels": "ecdb19cd511b5df3"
+    },
+    "mosaic_tiles default": {
+      "args": "0d2a8f0329cdcabb",
+      "pixels": "0c236932ab8280bd"
+    },
+    "mosaic_tiles min": {
+      "args": "8712a15f69b11929",
+      "pixels": "469c6d5d00acba88"
+    },
+    "mosaic_tiles max": {
+      "args": "5701f780d67f6d57",
+      "pixels": "af225c752dd2e41a"
+    },
+    "mosaic_tiles mixed": {
+      "args": "9a55c1a4f634f82d",
+      "pixels": "545cb805455d0d18"
+    },
+    "mosaic_tiles colors": {
+      "args": "fbff1c5a16c19858",
+      "pixels": "ceca9e007c5f7982"
+    },
+    "patchwork default": {
+      "args": "36ac1d27cab4ef0e",
+      "pixels": "fdbfa76b485c9bc6"
+    },
+    "patchwork min": {
+      "args": "c82a9f80e24371ed",
+      "pixels": "ea3c70c62991b948"
+    },
+    "patchwork max": {
+      "args": "8476248361f37c25",
+      "pixels": "0ba095abdddc7c66"
+    },
+    "patchwork mixed": {
+      "args": "61629707488e5e4f",
+      "pixels": "b428e3bea1d75966"
+    },
+    "patchwork colors": {
+      "args": "d86073989e7db0d8",
+      "pixels": "729e19b75bb57065"
+    },
+    "stained_glass default": {
+      "args": "2721b6bbb197c4cb",
+      "pixels": "e09a30fb8e39c956"
+    },
+    "stained_glass min": {
+      "args": "16f214920a53bdfd",
+      "pixels": "363c5022a2f0ff37"
+    },
+    "stained_glass max": {
+      "args": "3b1f34c70deb50a3",
+      "pixels": "ca8f83311aef42e7"
+    },
+    "stained_glass mixed": {
+      "args": "965f707ee4dc2a1c",
+      "pixels": "676333ed7790d419"
+    },
+    "stained_glass colors": {
+      "args": "d5228682c64622d2",
+      "pixels": "c1203021c32470ec"
+    },
+    "texturizer default": {
+      "args": "9897258507bac214",
+      "pixels": "e07b647000b44afd"
+    },
+    "texturizer min": {
+      "args": "26887ddac5e64cf3",
+      "pixels": "bca85b6bad949661"
+    },
+    "texturizer max": {
+      "args": "11c702604a4224a1",
+      "pixels": "d5e7d67f348b5c86"
+    },
+    "texturizer mixed": {
+      "args": "d6d0d41b79b9e638",
+      "pixels": "bca85b6bad949661"
+    },
+    "texturizer colors": {
+      "args": "9ec133a066b5e27c",
+      "pixels": "2e53eb3dadd865e1"
+    },
+    "glowing_edges default": {
+      "args": "8068c4981159949f",
+      "pixels": "9526b9f262450643"
+    },
+    "glowing_edges min": {
+      "args": "586ee007ce5c5698",
+      "pixels": "4f65b4ab3d7b5cbf"
+    },
+    "glowing_edges max": {
+      "args": "ee64d245bbd62f22",
+      "pixels": "2ba8ccf2ec438090"
+    },
+    "glowing_edges mixed": {
+      "args": "3e3b2dd912eeeb8a",
+      "pixels": "4f65b4ab3d7b5cbf"
+    },
+    "glowing_edges colors": {
+      "args": "7a340c14593f1cc9",
+      "pixels": "fc226e086bfd6f94"
+    }
+  }
+}
