@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { encodeFrame, FrameDecoder, type Frame } from '../../apps/editor-backend/frames.ts'
+import { encodeFrame, FrameDecoder, type Frame } from '../../apps/editor-backend/core/frames.ts'
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 

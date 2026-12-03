@@ -46,10 +46,10 @@ flowchart LR
     fwd["same-origin<br/>forwarding"]
   end
   subgraph be["App Backend"]
-    server["server.ts<br/>/rpc route"]
-    approval["approval.ts<br/>stamps origin"]
-    sup["worker.ts<br/>WorkerSupervisor"]
-    frames["frames.ts<br/>frame codecs"]
+    server["core/backend.ts<br/>/rpc route"]
+    approval["core/approval.ts<br/>stamps origin"]
+    sup["core/supervisor.ts<br/>WorkerSupervisor"]
+    frames["core/frames.ts<br/>frame codecs"]
   end
   subgraph wk["editor-worker"]
     main["main.cpp<br/>reads, writes frames"]
@@ -94,10 +94,10 @@ All integers are little-endian. The limits are 16 MiB of JSON and 256 MiB of bin
 
 | Format | Written by | Read by |
 |---|---|---|
-| HTTP frame body, request | `apps/editor-ui/src/platform/rpc.ts` `call` | `apps/editor-backend/frames.ts` `decodeHttpBody` |
-| DPF1 frame, request | `apps/editor-backend/frames.ts` `encodeFrame` | `native/src/host/frame.cpp` `read_frame` |
-| DPF1 frame, reply | `native/src/host/frame.cpp` `write_frame` | `apps/editor-backend/frames.ts` `FrameDecoder` |
-| HTTP frame body, reply | `apps/editor-backend/frames.ts` `encodeHttpBody` | `apps/editor-ui/src/platform/rpc.ts` `call` |
+| HTTP frame body, request | `apps/editor-ui/src/platform/rpc.ts` `call` | `apps/editor-backend/core/frames.ts` `decodeHttpBody` |
+| DPF1 frame, request | `apps/editor-backend/core/frames.ts` `encodeFrame` | `native/src/host/frame.cpp` `read_frame` |
+| DPF1 frame, reply | `native/src/host/frame.cpp` `write_frame` | `apps/editor-backend/core/frames.ts` `FrameDecoder` |
+| HTTP frame body, reply | `apps/editor-backend/core/frames.ts` `encodeHttpBody` | `apps/editor-ui/src/platform/rpc.ts` `call` |
 
 The Backend does not read the payload except to stamp transactions, but it changes three things on the way to the worker. It replaces the page's `request_id` with its own id `b<n>`, because it matches the worker's replies by that id (§1), and it puts the page's `request_id` back on the reply it forwards. It adds a `session_id` that names the Backend process, and the worker ignores that field. On `edit.commit` and `edit.validate` it removes any `origin` and `policy` the page sent and stamps its own (§3.1).
 
@@ -477,7 +477,7 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 
 `expected_revision ≠ revision` → `REVISION_CONFLICT`. Operations apply in order and atomically: if any fails, the document is unchanged (SPEC-02 M3). A principal without `document:write` → `PERMISSION_DENIED`. `origin: "agent"` requires `approved: true` (SPEC-08 M3), else `PERMISSION_DENIED`. The worker accepts four origins, `human`, `agent`, `automation` and `plugin`, and answers any other value with `INVALID_ARGUMENT`. Only `agent` needs `approved: true`, so an `automation` or `plugin` transaction with `document:write` is applied without approval.
 
-**Who stamps `origin` and `policy`.** The page does not send them, and anything it does send is discarded: on `edit.commit` and `edit.validate` the Backend removes `origin` and `policy` from `payload.transaction` and stamps `origin: "human"`, `policy: {principal: "user", scopes: ["document:write"], approved: true}` (`apps/editor-backend/approval.ts`, `stampApproval(request, PAGE_APPROVAL)`, unit test `approval.test.ts`). So a caller of `/rpc` cannot claim to be an approved agent. The worker still checks both fields as above, so a frame that bypasses the Backend without them is `PERMISSION_DENIED`. A later agent channel (§11) is a separate Backend entry that calls the same function with its own `Approval` (`origin: "agent"`, `approved` from the host's approval token); it never shares `/rpc`. Other methods (`edit.undo`, `edit.redo`, `edit.preview.*`) carry no transaction and are not stamped; an amended or preview commit is stamped like any other.
+**Who stamps `origin` and `policy`.** The page does not send them, and anything it does send is discarded: on `edit.commit` and `edit.validate` the Backend removes `origin` and `policy` from `payload.transaction` and stamps `origin: "human"`, `policy: {principal: "user", scopes: ["document:write"], approved: true}` (`apps/editor-backend/core/approval.ts`, `stampApproval(request, PAGE_APPROVAL)`, unit test `approval.test.ts`). So a caller of `/rpc` cannot claim to be an approved agent. The worker still checks both fields as above, so a frame that bypasses the Backend without them is `PERMISSION_DENIED`. A later agent channel (§11) is a separate Backend entry that calls the same function with its own `Approval` (`origin: "agent"`, `approved` from the host's approval token); it never shares `/rpc`. Other methods (`edit.undo`, `edit.redo`, `edit.preview.*`) carry no transaction and are not stamped; an amended or preview commit is stamped like any other.
 
 **Receipt** (SPEC-02 M5):
 

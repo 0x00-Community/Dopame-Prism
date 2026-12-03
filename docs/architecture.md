@@ -48,7 +48,7 @@ Worker 是 C++17 写的 `editor-worker`，源码在 `native/`。它启动时拿�
 | 通道 | 两端 | 传递的内容 | 实现位置 |
 |---|---|---|---|
 | `/rpc` | 页面 → Backend | 一个请求帧：长度前缀、JSON 信封、可选的二进制块 | `apps/editor-ui/src/platform/rpc.ts` |
-| DPF1 帧 | Backend → Worker | 同一个请求帧，按到达顺序写进标准输入 | `apps/editor-backend/frames.ts` |
+| DPF1 帧 | Backend → Worker | 同一个请求帧，按到达顺序写进标准输入 | `apps/editor-backend/core/frames.ts` |
 | 回执 | Worker → 页面 | 结果 JSON、受影响的图层与矩形、可选的像素块 | `native/src/worker/service.cpp` |
 | WebGPU | 页面 → GPU | 按 256² 分页的图层纹理、每帧的合成与显示命令 | `apps/editor-ui/src/render/gpu/` |
 | 日志 | Worker → 数据目录 | 每个文档一份 WAL 和一份按内容寻址的瓦片包 | `native/src/assets/store/journal.cpp` |
@@ -253,39 +253,67 @@ flowchart TB
 
 ## 3. App Backend
 
-Backend 只有五个源文件。它不解析像素，也不保存文档状态，所以每个文件的职责都很窄。
+Backend 分成两层。核心（`apps/editor-backend/core/`）负责路由、帧编解码、事务盖章、回执转发和 Worker 监管，它只用 Web 标准接口（`Request`、`Response`、`Uint8Array`、`DataView`、`TextEncoder`、计时器），不碰进程、文件和环境变量。适配层负责这些宿主相关的事：找到 Worker 可执行文件、起子进程、给出数据目录和平台，再把核心的 `fetch` 交给运行时。今天只有 Bun 适配层，它就是清单里的 `backend.entry`。acdev 2.0 的后端跑在运行时的 V8 isolate 里，不能导入 `node:` 和 `bun:` 模块，届时另写一个 acde 适配层（迁移研究 `../docs/os/acdev2-migration-study.md` 的 M2），核心不用改。
 
 ```mermaid
-flowchart LR
-  page["页面 /rpc"] --> server
-  subgraph BE["apps/editor-backend"]
-    server["server.ts<br/>路由"]
-    approval["approval.ts<br/>给事务盖来源"]
-    frames["frames.ts<br/>帧编解码"]
-    worker["worker.ts<br/>WorkerSupervisor"]
-    legacy["legacy.ts<br/>旧数据迁移"]
+flowchart TB
+  page["页面 /rpc"] --> AD
+  subgraph AD["适配层：每种运行时一个"]
+    direction LR
+    bun["Bun 适配层<br/>server.ts、worker.ts、locate.ts"]
+    legacy["legacy.ts<br/>旧数据迁移，只在 Bun"]
+    acde["acde 适配层<br/>M2，未做"]
   end
-  server --> approval
-  server --> frames
-  server --> worker
-  server --> legacy
-  worker --> frames
-  worker --> legacy
-  worker -- "spawn、DPF1 帧" --> proc["editor-worker"]
-  legacy --> dir[("数据目录")]
+  subgraph CORE["核心 core/：不依赖运行时"]
+    direction LR
+    backend["backend.ts<br/>路由"]
+    sup["supervisor.ts<br/>Worker 监管"]
+    codec["frames.ts<br/>帧编解码"]
+    stamp["approval.ts、relay.ts<br/>盖章、回执"]
+    host["host.ts<br/>宿主接口"]
+  end
+  subgraph HOST["宿主"]
+    direction LR
+    proc["editor-worker"]
+    dir[("数据目录")]
+  end
+  AD --> CORE
+  bun -- "spawn、stdio" --> proc
+  legacy --> dir
+  acde -.-> CORE
 ```
 
-| 文件 | 负责 |
-|---|---|
-| `server.ts` | 把 `/rpc`、`/health` 和 `/legacy-storage` 分给各自的处理函数 |
-| `approval.ts` | 给 `edit.commit` 和 `edit.validate` 的事务写上来源和授权 |
-| `frames.ts` | HTTP 帧体和 DPF1 帧的编码与解码 |
-| `worker.ts` | 管理 Worker 进程的生命周期，并按请求 ID 把回执配给请求 |
-| `legacy.ts` | 把改名前的 `dopame-ps` 数据目录和页面存储迁到 `dopame-prism` |
+| 文件 | 层 | 负责 |
+|---|---|---|
+| `apps/editor-backend/core/backend.ts` | 核心 | `createBackend(host)`：把 `/rpc`、`/health` 和 `/agent/*` 分给各自的处理函数，`shutdown()` 停 Worker |
+| `apps/editor-backend/core/supervisor.ts` | 核心 | `WorkerSupervisor`：Worker 的启动、握手、重启上限和停机，按请求 ID 把回执配给请求 |
+| `apps/editor-backend/core/frames.ts` | 核心 | HTTP 帧体和 DPF1 帧的编码与解码 |
+| `apps/editor-backend/core/approval.ts` | 核心 | 给 `edit.commit` 和 `edit.validate` 的事务写上来源和授权 |
+| `apps/editor-backend/core/relay.ts` | 核心 | 把页面自己的 `request_id` 放回回执 |
+| `apps/editor-backend/core/host.ts` | 核心 | 适配层要实现的接口 `BackendHost` 和 `NativeChild` |
+| `apps/editor-backend/server.ts` | Bun 适配层 | 清单入口：建宿主、迁旧数据、处理 `/legacy-storage`，其余请求交给核心；SIGTERM 和 SIGINT 时等核心停机，最多 3 s |
+| `apps/editor-backend/worker.ts` | Bun 适配层 | `bunHost()`：用 `node:child_process` 起 Worker，补执行位、建数据目录 |
+| `apps/editor-backend/locate.ts` | Bun 适配层 | Worker 可执行文件的候选路径 |
+| `apps/editor-backend/legacy.ts` | Bun 适配层 | 把改名前的 `dopame-ps` 数据目录和页面存储迁到 `dopame-prism` |
 
-请求体超过 64 MiB 时，`server.ts` 直接回 413，不转发给 Worker。`/agent/*` 是给 Dopame OS 智能体接口预留的入口，目前回 501。
+适配层要实现的接口只有两个。`BackendHost` 描述宿主，`spawn` 起出来的 `NativeChild` 描述一个长期运行的原生子进程。
 
-`WorkerSupervisor` 先在包里的 `public/bin/<os>-<arch>/` 下找到 Worker 可执行文件，然后在第一次请求时启动它，并用 `session.handshake` 确认协议版本。Worker 退出时，所有在途请求都以 “worker exited” 失败。下一个请求到来时，它再启动一个新的 Worker。如果一分钟内已经启动了三次，它就不再启动，请求直接失败，`/health` 报告的状态是 `crashed`。
+| 成员 | 含义 | Bun 适配层 | acde 适配层（M2） |
+|---|---|---|---|
+| `runtime` | `/health` 里的运行时名 | `bun <版本>` | 固定的 `acde` |
+| `pid` | 会话标识和 `/health` 用的进程号 | `process.pid` | `info.pid` |
+| `platform` | `<os>-<arch>`，用于报错 | `process.platform`、`process.arch` | `info.os`、`info.arch` |
+| `dataDir` | 应用数据目录，作为 `--data-dir` 传给 Worker | `ACDE_APP_DATA` | `info.dataDir` |
+| `worker` | Worker 可执行文件，找不到时为 `null` | `locate.ts` 的第一个存在的候选 | 包里 `workers/<os>-<arch>/` 下的 URL |
+| `spawn(binary, args, output)` | 起 Worker，stdout 和 stderr 的字节块交给 `output` | `spawn`，三条管道 | `spawnWorker` |
+| `NativeChild.write(bytes)` | 写 stdin | `stdin.write` | `worker.write` |
+| `NativeChild.closeStdin()` | 发 EOF，Worker 读到就退出 | `stdin.end()` | `closeStdin()` |
+| `NativeChild.kill(signal)` | 结束子进程 | `kill('SIGTERM' / 'SIGKILL')` | `terminate()`，两种信号都发 SIGKILL |
+| `NativeChild.exited` | 退出码和信号 | `exit` 与 `error` 事件 | `exited` |
+
+请求体超过 64 MiB 时，核心直接回 413，不转发给 Worker。`/agent/*` 是给 Dopame OS 智能体接口预留的入口，目前回 501。
+
+`WorkerSupervisor` 用适配层找到的 Worker 可执行文件，在第一次请求时启动它，并用 `session.handshake` 确认协议版本。Worker 退出时，所有在途请求都以 “worker exited” 失败。下一个请求到来时，它再启动一个新的 Worker。如果一分钟内已经启动了三次，它就不再启动，请求直接失败，`/health` 报告的状态是 `crashed`。
 
 ## 4. Worker
 
