@@ -7,6 +7,7 @@ export const EXTENSION: Readonly<Record<ExportFormat | 'svg' | 'pdf', string>> =
   tiff: 'tif',
   bmp: 'bmp',
   psd: 'psd',
+  psb: 'psb',
   svg: 'svg',
   pdf: 'pdf',
 }

@@ -9,6 +9,7 @@ type CopyFormat = ExportFormat | 'pdf'
 
 const FORMATS: readonly { id: CopyFormat; label: string; note: string }[] = [
   { id: 'psd', label: 'Photoshop (*.PSD)', note: 'Layers, masks, styles, channels and paths are kept.' },
+  { id: 'psb', label: 'Large Document Format (*.PSB)', note: 'Layers, masks, styles, channels and paths are kept, in the large-document variant of PSD.' },
   { id: 'bmp', label: 'BMP (*.BMP)', note: '24-bit; the image is flattened over white.' },
   { id: 'gif', label: 'GIF (*.GIF)', note: '256 colours with dithering; transparency is kept.' },
   { id: 'jpeg', label: 'JPEG (*.JPG)', note: 'Flattened over white; no transparency.' },
@@ -38,7 +39,7 @@ export function SaveCopyDialog() {
           <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={150} />
         </Field>
       ) : null}
-      {format !== 'psd' && format !== 'gif' && format !== 'bmp' && format !== 'pdf' ? <Check label="Embed Color Profile" checked={embed} onChange={setEmbed} /> : null}
+      {format !== 'psd' && format !== 'psb' && format !== 'gif' && format !== 'bmp' && format !== 'pdf' ? <Check label="Embed Color Profile" checked={embed} onChange={setEmbed} /> : null}
       <span className="muted">
         {info.note} The open document ({doc?.snapshot.name ?? 'Untitled'}) stays as it is.
       </span>

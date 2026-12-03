@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { psdName, retryAfterFailure, saveTarget, sourceFormat, type DocSource, type SaveRequest } from './saveTarget.ts'
+import { layeredFormat, psdName, retryAfterFailure, saveTarget, sourceFormat, type DocSource, type SaveRequest } from './saveTarget.ts'
 
 const psd: DocSource = { name: 'poster.psd', format: 'psd' }
 const base: SaveRequest = { command: 'save', docName: 'poster', smartChild: false, source: psd, access: 'granted' }
@@ -32,9 +32,21 @@ describe('save target', () => {
     assert.ok(t.kind === 'ask' && !t.reason?.includes('read-only'))
   })
 
-  test('a PSB never gets PSD bytes in place', () => {
-    const t = saveTarget({ ...base, source: { name: 'big.psb', format: 'psb' } })
-    assert.ok(t.kind === 'ask' && t.suggestedName === 'big.psd' && t.reason?.includes('PSB'))
+  test('a writable PSB is saved back in place as a PSB', () => {
+    const big: DocSource = { name: 'big.psb', format: 'psb' }
+    assert.deepEqual(saveTarget({ ...base, source: big }), { kind: 'inPlace', name: 'big.psb' })
+    assert.deepEqual(saveTarget({ ...base, source: big, command: 'saveAs' }), { kind: 'ask', suggestedName: 'big.psb', reason: null })
+    const t = saveTarget({ ...base, source: big, access: 'readOnly' })
+    assert.ok(t.kind === 'ask' && t.suggestedName === 'big.psb' && t.reason?.includes('read-only'))
+    const failed = retryAfterFailure(big, 'ENOSPC')
+    assert.ok(failed.kind === 'ask' && failed.suggestedName === 'big.psb')
+  })
+
+  test('the layered format follows the chosen file name', () => {
+    assert.equal(layeredFormat('big.PSB'), 'psb')
+    assert.equal(layeredFormat('poster.psd'), 'psd')
+    assert.equal(layeredFormat('no extension'), 'psd')
+    assert.equal(psdName('scan.tif', 'psb'), 'scan.psb')
   })
 
   test('a flattened format asks for a PSD named after it, even when writable', () => {

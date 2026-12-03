@@ -34,5 +34,6 @@ describe('file names', () => {
   test('export extensions', () => {
     assert.equal(EXTENSION.jpeg, 'jpg')
     assert.equal(EXTENSION.tiff, 'tif')
+    assert.equal(EXTENSION.psb, 'psb')
   })
 })

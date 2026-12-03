@@ -10,9 +10,9 @@ import type { CompatReport, ExportFormat, LayerNode } from '../../model/types.ts
 import { guarded } from '../core/internal.ts'
 import { adopt } from '../core/view.ts'
 import { displayFactory } from '../../session/displayFactory.ts'
-import { EXTENSION, fileSafe, stripImageExtension } from '../../formats/fileNames.ts'
+import { EXTENSION, fileSafe, stem, stripImageExtension } from '../../formats/fileNames.ts'
 import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
-import { retryAfterFailure, saveTarget, sourceFormat, type SaveTarget } from '../../model/saveTarget.ts'
+import { layeredFormat, retryAfterFailure, saveTarget, sourceFormat, type LayeredFormat, type SaveTarget } from '../../model/saveTarget.ts'
 import { notify } from '../../state/notify.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
 
@@ -26,7 +26,12 @@ const EXPORT_TYPES = {
   tiff: { description: 'TIFF image', accept: { 'image/tiff': ['.tif', '.tiff'] } },
   bmp: { description: 'BMP image', accept: { 'image/bmp': ['.bmp'] } },
   psd: { description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } },
+  psb: { description: 'Large Document Format', accept: { 'image/vnd.adobe.photoshop': ['.psb'] } },
 }
+function fileBase(doc: DocumentSession): string {
+  return doc.source ? stem(doc.source.name) : doc.snapshot.name
+}
+
 function showCompat(file: string, action: 'open' | 'save', report: CompatReport | null | undefined): void {
   if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, report } })
 }
@@ -145,7 +150,7 @@ export function exportImage(format: ExportFormat): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const handle = await pickSaveHandle(`${doc.snapshot.name}.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
+    const handle = await pickSaveHandle(`${fileBase(doc)}.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
     if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
     const asset = await doc.exportAsset(format)
@@ -163,10 +168,11 @@ export function exportImage(format: ExportFormat): Promise<void> {
 async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Promise<void> {
   store.set({ status: `Encoding ${handle.name}…` })
   const at = doc.savePoint()
-  const asset = await doc.exportAsset('psd')
+  const format = layeredFormat(handle.name)
+  const asset = await doc.exportAsset(format)
   try {
     await saveAsset(handle, asset, progress('Writing', handle.name))
-    doc.source = { name: handle.name, format: 'psd', handle }
+    doc.source = { name: handle.name, format, handle }
     doc.markSaved(at)
     notify('info', `Saved ${handle.name} (${mib(asset.size)})`)
     showCompat(handle.name, 'save', asset.export_report)
@@ -185,7 +191,7 @@ export function savePsd(command: 'save' | 'saveAs'): Promise<void> {
     const doc = store.doc
     if (!doc) return
     const source = doc.source
-    const access = command === 'save' && source?.format === 'psd' ? await writeAccess(source.handle) : 'readOnly'
+    const access = command === 'save' && source && source.format !== 'flat' ? await writeAccess(source.handle) : 'readOnly'
     let target: SaveTarget = saveTarget({ command, docName: doc.snapshot.name, smartChild: false, source, access })
     if (target.kind === 'inPlace' && source) {
       console.info(`[save] in place ${source.name}`)
@@ -198,7 +204,8 @@ export function savePsd(command: 'save' | 'saveAs'): Promise<void> {
     if (target.kind !== 'ask') return
     console.info(`[save] ask ${target.suggestedName}${target.reason ? `: ${target.reason}` : ''}`)
     if (target.reason) notify('info', target.reason)
-    const handle = await pickSaveHandle(target.suggestedName, [EXPORT_TYPES.psd], source?.handle)
+    const first: LayeredFormat = layeredFormat(target.suggestedName)
+    const handle = await pickSaveHandle(target.suggestedName, [EXPORT_TYPES[first], EXPORT_TYPES[first === 'psd' ? 'psb' : 'psd']], source?.handle)
     if (!handle) return
     await writePsd(doc, handle)
   }) as Promise<void>
@@ -218,7 +225,7 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const handle = await pickSaveHandle(`${doc.snapshot.name}.${EXTENSION[o.format]}`, [EXPORT_TYPES[o.format]])
+    const handle = await pickSaveHandle(`${fileBase(doc)}.${EXTENSION[o.format]}`, [EXPORT_TYPES[o.format]])
     if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
     const asset = await doc.exportAsset(o.format, o.quality, {
@@ -242,10 +249,10 @@ export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedPro
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const handle = await pickSaveHandle(`${doc.snapshot.name} copy.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
+    const handle = await pickSaveHandle(`${fileBase(doc)} copy.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
     if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
-    const asset = await doc.exportAsset(format, quality, format === 'psd' ? {} : { convert_srgb: false, embed_profile: embedProfile })
+    const asset = await doc.exportAsset(format, quality, format === 'psd' || format === 'psb' ? {} : { convert_srgb: false, embed_profile: embedProfile })
     try {
       await saveAsset(handle, asset, progress('Writing', handle.name))
       notify('info', `Saved a copy as ${handle.name} (${mib(asset.size)})`)
