@@ -39,7 +39,7 @@ flowchart LR
   page -- "文件选择器" --> user
 ```
 
-页面运行在 Dopame 运行时的一个 V8 isolate 里，用 TypeScript 和 React 写成，源码在 `apps/editor-ui/src`。它发出的 `fetch('/rpc')` 是同源的非资源请求，运行时把它转发到应用 Backend 监听的 unix socket 上。Backend 是一个 Bun 进程（源码在 `apps/editor-backend`），由运行时的启动器拉起。它在第一次收到请求时启动 Worker，把请求封成 DPF1 帧写进 Worker 的标准输入，再从标准输出读回回执。
+页面运行在 Dopame 运行时的一个 V8 isolate 里，用 TypeScript 和 React 写成，源码在 `apps/editor-ui/src`。它发出的 `fetch('/rpc')` 是同源的非资源请求，运行时把它转发到应用 Backend 监听的 unix socket 上。在默认的 1.x 运行时上 Backend 是一个 Bun 进程（源码在 `apps/editor-backend`），由运行时的启动器拉起；在 acdev 2.0 上它是运行时进程里的一个 V8 isolate（§3.1）。它在第一次收到请求时启动 Worker，把请求封成 DPF1 帧写进 Worker 的标准输入，再从标准输出读回回执。
 
 Worker 是 C++17 写的 `editor-worker`，源码在 `native/`。它启动时拿到运行时给应用的数据目录（`--data-dir`），每个打开的文档在其中的 journal 目录下有一份日志，上传中的文件和待取回的导出结果放在 assets 目录下。Worker 崩溃以后，Backend 会重新启动它，新进程从日志里恢复文档（§5.3）。只改页面代码而重载页面时，运行时保留 Backend 和 Worker，所以打开的文档还在。
 
@@ -253,16 +253,17 @@ flowchart TB
 
 ## 3. App Backend
 
-Backend 分成两层。核心（`apps/editor-backend/core/`）负责路由、帧编解码、事务盖章、回执转发和 Worker 监管，它只用 Web 标准接口（`Request`、`Response`、`Uint8Array`、`DataView`、`TextEncoder`、计时器），不碰进程、文件和环境变量。适配层负责这些宿主相关的事：找到 Worker 可执行文件、起子进程、给出数据目录和平台，再把核心的 `fetch` 交给运行时。今天只有 Bun 适配层，它就是清单里的 `backend.entry`。acdev 2.0 的后端跑在运行时的 V8 isolate 里，不能导入 `node:` 和 `bun:` 模块，届时另写一个 acde 适配层（迁移研究 `../docs/os/acdev2-migration-study.md` 的 M2），核心不用改。
+Backend 分成两层。核心（`apps/editor-backend/core/`）负责路由、帧编解码、事务盖章、回执转发和 Worker 监管，它只用 Web 标准接口（`Request`、`Response`、`Uint8Array`、`DataView`、`TextEncoder`、计时器），不碰进程、文件和环境变量。适配层负责这些宿主相关的事：找到 Worker 可执行文件、起子进程、给出数据目录和平台，再把核心的 `fetch` 交给运行时。
+
+适配层有两个，核心对两者是同一份代码。Bun 适配层是 1.x 运行时的清单入口，今天 `bun run dev` 跑的就是它。acde 适配层（`apps/editor-backend/acde/`，M424）是 acdev 2.0 的入口：2.0 的后端跑在运行时进程里的一个 V8 isolate 中，不能导入 `node:` 和 `bun:` 模块，Worker 只能用 `acde:backend` 的 `spawnWorker` 起，而且只能起包里 backend 目录的 workers 子目录下的可执行文件。怎么在 2.0 上跑见 §3.1。
 
 ```mermaid
 flowchart TB
   page["页面 /rpc"] --> AD
   subgraph AD["适配层：每种运行时一个"]
     direction LR
-    bun["Bun 适配层<br/>server.ts、worker.ts、locate.ts"]
-    legacy["legacy.ts<br/>旧数据迁移，只在 Bun"]
-    acde["acde 适配层<br/>M2，未做"]
+    bun["Bun 适配层（1.x）<br/>server.ts、worker.ts<br/>locate.ts、legacy.ts"]
+    acde["acde 适配层（2.0）<br/>acde/server.ts、host.ts<br/>child.ts、modules.d.ts"]
   end
   subgraph CORE["核心 core/：不依赖运行时"]
     direction LR
@@ -274,13 +275,15 @@ flowchart TB
   end
   subgraph HOST["宿主"]
     direction LR
+    cp["node:child_process"]
+    sw["acde:backend<br/>spawnWorker"]
     proc["editor-worker"]
     dir[("数据目录")]
   end
   AD --> CORE
-  bun -- "spawn、stdio" --> proc
-  legacy --> dir
-  acde -.-> CORE
+  bun --> cp --> proc
+  acde --> sw --> proc
+  bun -- "legacy.ts" --> dir
 ```
 
 | 文件 | 层 | 负责 |
@@ -291,33 +294,60 @@ flowchart TB
 | `apps/editor-backend/core/approval.ts` | 核心 | 给 `edit.commit` 和 `edit.validate` 的事务写上来源和授权 |
 | `apps/editor-backend/core/relay.ts` | 核心 | 把页面自己的 `request_id` 放回回执 |
 | `apps/editor-backend/core/host.ts` | 核心 | 适配层要实现的接口 `BackendHost` 和 `NativeChild` |
-| `apps/editor-backend/server.ts` | Bun 适配层 | 清单入口：建宿主、迁旧数据、处理 `/legacy-storage`，其余请求交给核心；SIGTERM 和 SIGINT 时等核心停机，最多 3 s |
+| `apps/editor-backend/server.ts` | Bun 适配层 | 1.x 清单入口：建宿主、迁旧数据、处理 `/legacy-storage`，其余请求交给核心；SIGTERM 和 SIGINT 时等核心停机，最多 3 s |
 | `apps/editor-backend/worker.ts` | Bun 适配层 | `bunHost()`：用 `node:child_process` 起 Worker，补执行位、建数据目录 |
 | `apps/editor-backend/locate.ts` | Bun 适配层 | Worker 可执行文件的候选路径 |
 | `apps/editor-backend/legacy.ts` | Bun 适配层 | 把改名前的 `dopame-ps` 数据目录和页面存储迁到 `dopame-prism` |
+| `apps/editor-backend/acde/server.ts` | acde 适配层 | 2.0 清单入口：默认导出 `{fetch, shutdown}`，都交给核心 |
+| `apps/editor-backend/acde/host.ts` | acde 适配层 | `acdeHost()`：用 `acde:backend` 的 `info` 填宿主，用 `spawnWorker` 起 Worker |
+| `apps/editor-backend/acde/child.ts` | acde 适配层 | 把 2.0 的 Worker 句柄包成 `NativeChild`，算出包里 Worker 的 URL |
+| `apps/editor-backend/acde/modules.d.ts` | acde 适配层 | `acde:backend` 的类型声明，照 libacde 1.1.10 写 |
 
 适配层要实现的接口只有两个。`BackendHost` 描述宿主，`spawn` 起出来的 `NativeChild` 描述一个长期运行的原生子进程。
 
-| 成员 | 含义 | Bun 适配层 | acde 适配层（M2） |
+| 成员 | 含义 | Bun 适配层 | acde 适配层 |
 |---|---|---|---|
 | `runtime` | `/health` 里的运行时名 | `bun <版本>` | 固定的 `acde` |
 | `pid` | 会话标识和 `/health` 用的进程号 | `process.pid` | `info.pid` |
 | `platform` | `<os>-<arch>`，用于报错 | `process.platform`、`process.arch` | `info.os`、`info.arch` |
 | `dataDir` | 应用数据目录，作为 `--data-dir` 传给 Worker | `ACDE_APP_DATA` | `info.dataDir` |
-| `worker` | Worker 可执行文件，找不到时为 `null` | `locate.ts` 的第一个存在的候选 | 包里 `workers/<os>-<arch>/` 下的 URL |
-| `spawn(binary, args, output)` | 起 Worker，stdout 和 stderr 的字节块交给 `output` | `spawn`，三条管道 | `spawnWorker` |
-| `NativeChild.write(bytes)` | 写 stdin | `stdin.write` | `worker.write` |
-| `NativeChild.closeStdin()` | 发 EOF，Worker 读到就退出 | `stdin.end()` | `closeStdin()` |
+| `worker` | Worker 可执行文件，找不到时为 `null` | `locate.ts` 的第一个存在的候选 | 包里 `backend/workers/<os>-<arch>/editor-worker` 的 URL |
+| `spawn(binary, args, output)` | 起 Worker，stdout 和 stderr 的字节块交给 `output` | `spawn`，三条管道 | `spawnWorker`，stdout 按 64 KiB 一块回调 |
+| `NativeChild.write(bytes)` | 写 stdin | `stdin.write` | `worker.write`，失败只记日志 |
+| `NativeChild.closeStdin()` | 发 EOF，Worker 读到就退出 | `stdin.end()` | `closeStdin()`，失败只记日志 |
 | `NativeChild.kill(signal)` | 结束子进程 | `kill('SIGTERM' / 'SIGKILL')` | `terminate()`，两种信号都发 SIGKILL |
-| `NativeChild.exited` | 退出码和信号 | `exit` 与 `error` 事件 | `exited` |
+| `NativeChild.exited` | 退出码和信号 | `exit` 与 `error` 事件 | `exited`，信号号换成 `SIGTERM` 这样的名字 |
 
-核心不依赖运行时这一点由门禁守住。`tools/check-layers.ts` 不许 `apps/editor-backend/core/` 里的文件导入 `node:`、`bun:`、npm 包或适配层，只有核心的单元测试可以导入 `node:test` 和 `node:assert/strict`。`tools/tsconfig.backend-core.json` 不加载 Node 和 Bun 的类型，再对核心做一次类型检查，所以核心里写 `process` 或 `Buffer` 也通不过。
+核心不依赖运行时这一点由门禁守住。`tools/check-layers.ts` 不许 `apps/editor-backend/core/` 里的文件导入 `node:`、`bun:`、npm 包或适配层，只有核心的单元测试可以导入 `node:test` 和 `node:assert/strict`。acde 适配层守同样的规则，此外只能导入核心和 `acde:backend`。`tools/tsconfig.backend-core.json` 不加载 Node 和 Bun 的类型，对核心和 acde 适配层再做一次类型检查，所以这两处写 `process` 或 `Buffer` 都通不过。
 
-请求体超过 64 MiB 时，核心直接回 413，不转发给 Worker。`/agent/*` 是给 Dopame OS 智能体接口预留的入口，目前回 501。
+请求体超过 64 MiB 时，核心回 413 `OUT_OF_BUDGET`，不转发给 Worker。核心按读到的字节数判断，不信 `content-length`，因为没有这个头的请求也可能很大。2.0 运行时自己对请求体另有 272 MiB 的上限，超过时运行时直接回 413，响应体为空，请求到不了核心。`/agent/*` 是给 Dopame OS 智能体接口预留的入口，目前回 501。
 
-Bun 适配层按 `locate.ts` 的顺序找 Worker 可执行文件，用第一个存在的。第一个候选 `../web/bin/` 对应 `build/acdev-o22`（`bun run dev:o22`）的包：后端打包在包里的 backend 目录下，`public/` 拷进包里的 web 目录。第二个 `../../../web/bin/` 对应新一些的 acdev（`ca3557c3` 起，1.x 线末端 `d93379c3` 和默认的 `build/acdev-o36` 都是）：后端按源码路径打包到 `backend/apps/editor-backend/server.js`，所以从后端往上三级才是包根。其余三个（`./bin/`、工作目录的 `public/bin/`、`../../../public/bin/`）是更早的布局。
+Bun 适配层按 `locate.ts` 的顺序找 Worker 可执行文件，用第一个存在的。第一个候选 `../web/bin/` 对应 `build/acdev-o22`（`bun run dev:o22`）的包：后端打包在包里的 backend 目录下，`public/` 拷进包里的 web 目录。第二个 `../../../web/bin/` 对应新一些的 acdev（`ca3557c3` 起，1.x 线末端 `d93379c3` 和默认的 `build/acdev-o36` 都是）：后端按源码路径打包到 `backend/apps/editor-backend/server.js`，所以从后端往上三级才是包根。其余三个（`./bin/`、工作目录的 `public/bin/`、`../../../public/bin/`）是更早的布局。acde 适配层不找候选：2.0 把后端打包到 `backend/apps/editor-backend/acde/server.mjs`，Worker 固定在 `backend/workers/<os>-<arch>/`，从后端往上三级就是包里的 backend 目录。
 
 `WorkerSupervisor` 用适配层找到的 Worker 可执行文件，在第一次请求时启动它，并用 `session.handshake` 确认协议版本。Worker 退出时，所有在途请求都以 “worker exited” 失败。下一个请求到来时，它再启动一个新的 Worker。如果一分钟内已经启动了三次，它就不再启动，请求直接失败，`/health` 报告的状态是 `crashed`。
+
+### 3.1 在 acdev 2.0 上运行
+
+2.0 的 `acdev build` 读项目根下的 `acde.config.jsonc`，用 esbuild 打包 `backend.entry`，并且不收未编译的 `.ts` 和 `.tsx` 页面文件。编辑器的页面今天由 1.x 的 `acdev dev` 现场编译，所以 `tools/build-acde.ts`（`bun run build:acde`）先在一个暂存目录里把包备齐，再交给 2.0 的 `acdev build`。默认的 Bun 路径不受影响，`bun run dev` 仍用 1.x 运行时和 Bun 适配层。
+
+| 步骤 | 做什么 |
+|---|---|
+| 页面 | `Bun.build` 从 `apps/editor-ui/index.html` 打包到暂存目录的 web 子目录（浏览器目标、ESM、压缩、分块） |
+| 后端 | 把 `apps/editor-backend/core/` 和 `apps/editor-backend/acde/` 的源码（不含测试）拷进暂存目录，入口是 `apps/editor-backend/acde/server.ts` |
+| Worker | 把 `public/bin/<os>-<arch>/editor-worker`（没有时用 `native/build/` 的）拷到 `workers/<os>-<arch>/`，列进 `backend.files` |
+| 清单 | 从项目的 `acde.config.jsonc` 取 `label`、`icon`、`capabilities` 等键，写出 2.0 清单，`--id` 可以换应用 id |
+| 构建 | `acdev build <stage> --web-root web --out dist/acde/package`，再 `acdev check` |
+
+2.0 的 CLI 默认是工作区的 `build/acdev2`，用环境变量 `ACDEV2` 或 `--acdev` 换。它是 `os/topics/o38-acdev2/build.sh` 从 acdev `main` 原样构建的运行时和 CLI，没有加我们的补丁。2.0 没有 `acdev dev`，所以直接让运行时打开包：
+
+```sh
+bun run build:acde --id dopame-prism-test
+ACDE_PATH=dist/acde/package ../build/acdev2 runtime app dopame-prism-test
+```
+
+再设 `ACDE_DEV=<socket 路径>` 时，运行时在这个 unix socket 上提供开发接口，每行一个 JSON 请求（`eval`、`input`、`shot`、`choose`、`console` 等）。1.x 的 `acdev` 认不得这个 socket，所以 `e2e/` 下的脚本今天还不能直接在 2.0 上跑，M424 用一个临时的兼容层驱动它们。
+
+Worker 在 2.0 上拿到的环境变量是空的，工作目录是应用数据目录。它需要的东西都显式传进去：数据目录走 `--data-dir`，找用户 ICC 目录时 `HOME` 为空就从密码库查主目录。`EDITOR_FONT_DIR` 只是可选的覆盖，没有它时 Worker 向系统要字体（macOS 上是 CoreText，Linux 上是 fontconfig）。
 
 ## 4. Worker
 
@@ -566,6 +596,7 @@ Worker 退出时，Backend 让所有在途请求以 “worker exited” 失败�
 | 页面与 Worker 像素一致 | `apps/editor-ui/src/session/verify.ts` | [gpu.md](gpu.md) §8 |
 | 资源由谁释放 | `apps/editor-ui/src/platform/dispose.ts` | [page.md](page.md) §7 |
 | Backend 与 Worker 进程 | `apps/editor-backend/` | 本文 §3 |
+| 在 acdev 2.0 上打包和运行 | `tools/build-acde.ts` | 本文 §3.1 |
 | 线协议与方法 | `native/src/worker/` | [protocol.md](protocol.md) §1–3 |
 | 一个 op 的参数与公式 | `native/src/document/ops/` | [protocol.md](protocol.md) §4–6 |
 | 一个算子的实现 | `native/src/operators/` | [native.md](native.md) §6 |
@@ -578,6 +609,8 @@ Worker 退出时，Backend 让所有在途请求以 “worker exited” 失败�
 功能上与 Photoshop 的差距按命令记在 [commands.md](commands.md) 每一行的第三列里，这里只列结构上的问题。
 
 页面和 e2e 脚本里已经没有超过 600 行的 TypeScript 文件：M415 拆完了最后九个，`tools/check-rules.ts` 的 `LONG_FILES` 是空表，新文件超过 600 行时门禁直接失败。拆出的文件见 [page.md](page.md) §24。
+
+编辑器在原样的 acdev 2.0 上能打开、绘画和存盘，但还不能取代 1.x，差距都在运行时一侧。2.0 没有 `acdev dev`，所以 `e2e/` 的脚本没有可用的客户端。层级子菜单不显示，也点不到。第一次 ⌘S 不会询问写权限，而是退回到另存为。`layer.read` 一次读 64 MiB 比 Bun 慢约一倍，时间花在后端 isolate 和页面里的整块拷贝上。数字和剖析见 [milestones.md](milestones.md) 的 M424。
 
 op 表在页面和 Worker 各有一份。`check-ops` 只对照 op 名，参数的形状要靠 `model/opArgs.ts` 里的类型和 [protocol.md](protocol.md) §4 人工保持一致。
 

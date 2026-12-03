@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU and WGSL">
-  <img src="https://img.shields.io/badge/tests-684%20native%20%2B%20454%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 684 native and 454 page tests passing">
+  <img src="https://img.shields.io/badge/tests-685%20native%20%2B%20458%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 685 native and 458 page tests passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft leads in breadth. The table below lists where it is ahead of us today
 | Area | Dopame Prism | PhotoCraft |
 |---|---|---|
 | Code size | About one sixth of PhotoCraft | 901k lines of Rust |
-| Tests | 684 native and 454 page tests | 15,454 tests |
+| Tests | 685 native and 458 page tests | 15,454 tests |
 | Document modes | RGB documents, with CMYK only as soft proofing | CMYK, Lab and 32-bit documents |
 | Automation | No agent interface yet | MCP server and CLI |
 | Extensions | No plugin interface yet | wasm plugins |
@@ -150,6 +150,8 @@ bun run dev             # opens the editor in acdev (expects ../build/acdev-o36;
 ```
 
 The editor runs only in the Dopame runtime and not in a browser, because the page uses the runtime's `acde:` system modules for files and pickers. A data directory left by the old app id `dopame-ps` is moved into `dopame-prism` on the first start, as [docs/page.md](docs/page.md) §21 describes.
+
+The editor also builds for acdev 2.0, where the backend runs inside the runtime instead of in Bun. `bun run build:acde` bundles the page and writes a 2.0 package, and [docs/architecture.md](docs/architecture.md) §3.1 shows how to open it. Stock 2.0 still lacks `acdev dev` and some runtime fixes, so the 1.x line stays the default.
 
 ## Repository layout
 

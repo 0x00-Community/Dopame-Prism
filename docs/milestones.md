@@ -6,6 +6,73 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 424：编辑器默认跑在 `build/acdev-o36` 上，后端加上 acde 2.0 适配层（acdev 2.0 迁移 M2）**（2026-12-03；[architecture.md](architecture.md) §1 里 Backend 的一句、§3 整节与新增的 §3.1、§6 的查找表、§7 里 2.0 的一段；[page.md](page.md) 里 save-target 的说明；[gpu.md](gpu.md) 的对照命令；`AGENTS.md` 的运行方式、目录表、约定和门禁说明；README 两种语言的 acdev 来源与测试数）。这一批分两部分。第一部分把 `bun run dev` 从 `build/acdev-o22` 换到 `build/acdev-o36`（acdev 1.x 线末端 `d93379c3` 加上已经进 libacde `main` 的运行时修复），`build/acdev-o22` 留作 `bun run dev:o22`，指向更老的 `acdev-next` 的 `dev:old` 删掉，`.acde-sdk` 升到 `@acde/api` 1.1.2。第二部分写 acde 适配层和 2.0 的打包脚本，在从 acdev `main`（`ac586b16`，链接 crates.io 的 libacde 1.1.10）原样构建的 2.0 运行时上验证。每个提交前 `bun run check` 通过，单元测试从 451 个增加到 455 个，原生测试从 671 个增加到 672 个。变基到含 M420 的 `main`（`1961a443`）之后，合计原生测试 685 个，页面与后端的单元测试 458 个。
+
+| 提交 | 改前 | 改后 |
+|---|---|---|
+| `build(dev)`（`a5fb3847`） | `dev` 是 `acdev-o22`，e2e 和 `tools/` 的脚本默认也是它 | `dev` 是 `acdev-o36`，`dev:o22` 留作退路，脚本和文档一起换 |
+| `test(e2e)`（`8e5c655b`） | `save-target` 只认 `acdev choose write` | 先试 `choose write`，再试 `choose button 0`，`acdev-o36` 用消息框问写权限 |
+| `fix(worker)` | 找用户 ICC 目录只看 `HOME` | `HOME` 为空时用 `getpwuid_r` 查主目录，2.0 给 Worker 的环境是空的 |
+| `fix(backend)` | 413 只看 `content-length` | 按读到的字节数判断，没有这个头的大请求也回 413 |
+| `feat(backend)` | 只有 Bun 适配层 | `apps/editor-backend/acde/` 用 `acde:backend` 的 `info` 和 `spawnWorker` 实现 `BackendHost`，门禁和类型检查覆盖它 |
+| `build(acde)` | 2.0 的 `acdev build` 不收这个项目 | `bun run build:acde` 打包页面、暂存后端和 Worker、写 2.0 清单，再跑 `acdev build` 和 `acdev check` |
+
+前两个提交先单独合进 `main` 并推送。`acdev-o36` 上的 e2e 用 `git archive` 的副本跑，应用 id `dopame-prism-m424`，`--out` 指到外置盘，Bun 1.4.5，Apple M4 16 GB。`save-target` 第一次跑失败了一步并超时：`acdev-o36` 不认 `choose write`，改用消息框问写权限，排队的存盘回答没被用掉，被后面的另存为拿走。改了 `save-target` 之后，上一次失败留下的回答还在队列里，所以新开会话再跑。
+
+| `acdev-o36` 上的检查 | 结果 |
+|---|---|
+| `runtime-smoke` | 10 步通过，导出的 PNG 47,804 B，最终代码上重跑与之前逐字节相同 |
+| `parity`（`parity-cases.ts` 生成的 14 个用例） | 通过，56 次运行 maxDiff ≤ 1，168 次前缀核对 maxDiff 0 |
+| `save-target` | 改后 9 步通过，另存为从文档所在目录开始 |
+| `a11y` | 通过 |
+| `a11y-glyphs` | 153 个有名字的节点，0 个带图标字形 |
+| `filter-golden`（640 × 480 PNG） | 通过，1,843,200 个像素，maxDiff ≤ 1 |
+| `drive.sh` | 新建文档、正弦笔画、截图都正常 |
+
+看过的截图有 `runtime-smoke` 的第 2 步和第 9 步、`parity` 的调整图层用例和 `drive.sh` 的笔画。升到 1.1.2 之后 SDK 配对的提示没有了，运行时日志里仍有两行 V8 不认的参数（`--js-float16array`、`--inspector-live-edit`）。
+
+2.0 的运行时和 CLI 由工作区的 `os/topics/o38-acdev2/build.sh` 构建（release 构建 18 分 41 秒），版本都是 2.0.7，`build/acdev2` 是指向它们的包装脚本。2.0 没有 `acdev dev`，1.x 的 `acdev` 也认不得 2.0 的开发 socket，它报 “nothing answers” 并删掉了登记项和 socket。所以 e2e 用 `$TMPDIR` 里一个临时的兼容层驱动：它照 1.x 的命令行收 `eval`、`input`、`shot`、`choose`、`console`，转成 2.0 开发 socket 上的 JSON 请求。包的应用 id 是 `dopame-prism-m424a`，`acdev check` 报告 macOS 上每个必需的能力都有。`/health` 报告运行时 `acde`、Worker `ready`，可执行文件是包里 `backend/workers/darwin-arm64/editor-worker`。
+
+| 原样 2.0 上的检查 | 结果 |
+|---|---|
+| 开始界面 | 正常显示（看过截图） |
+| `runtime-smoke` 前 6 步 | 通过：打开 PSD、画笔、快速选择、选择并遮住、对象选择、智能对象 PSD |
+| Layer ▸ Smart Objects ▸ Edit Contents | 失败：子菜单在 DOM 里，位置 397, 644，大小 230 × 164，但没画出来，也点不到（看过截图） |
+| 跳过子菜单一步的 `runtime-smoke` | 文字、提交和导出正常，导出的 PNG 与 Bun 上的逐字节相同 |
+| `save-target`（兼容层拒绝 `choose button`） | 9 步通过，第一次 ⌘S 提示不允许写入，然后走另存为 |
+| `?cpu` 显示，512² 的 PSD | 显示正确 |
+| 65 MiB 的请求体 | 核心回 413 `OUT_OF_BUDGET` |
+| 300 MiB 的请求体 | 运行时回 413，响应体为空 |
+| `proof.profiles` | 系统的 Generic CMYK 加内置的一份 |
+
+子菜单的问题 O23b 修过，修复在 libacde `main`，不在 acdev 链接的 1.1.10 里。`?cpu` 只试了小文档，大文档没有试。这台机器没有用户的 ColorSync 目录，所以 `proof.profiles` 里只有系统和内置的配置文件。“Don't Save” 用 DOM 的 `.click()` 点不关对话框，用注入的指针输入点就关了。
+
+吞吐用页面里的临时脚本量：新建 4096² 文档，发 23 次 `layer.read`（每次 64 MiB），去掉前 3 次，取 20 次的中位数。两边交替跑三轮，机器 1 分钟负载 3 到 5。
+
+| 运行时 | 轮次 | 页面 ms | 后端 ms | Worker ms | MB/s |
+|---|---|---|---|---|---|
+| Bun（`acdev-o36`） | 1 | 74 | 36.1 | 32.7 | 907 |
+| Bun（`acdev-o36`） | 2 | 66 | 37.6 | 33.8 | 1017 |
+| Bun（`acdev-o36`） | 3 | 122.5 | 40.9 | 36.4 | 548 |
+| 原样 2.0 | 1 | 193 | 96.3 | 74 | 348 |
+| 原样 2.0 | 2 | 142.6 | 73.9 | 57.4 | 471 |
+| 原样 2.0 | 3 | 153.4 | 78.6 | 62.2 | 437 |
+
+2.0 大约慢一倍，所以用 `tools/flame-native.sh` 对 2.0 的运行时 `sample` 了 10 秒（采样期间页面时间 202 到 333 ms），只算忙的样本。后端 isolate 的线程有 1809 个，其中 1373 个在 `_platform_memmove`：`TypedArrayPrototypeSet` 671 个，来自核心拼帧和 `encodeHttpBody` 的拷贝；`TypedArrayPrototypeSlice` 671 个，来自运行时把 `Response` 的 `Uint8Array` 拷一份。页面线程有 1025 个，其中 652 个是 `TypedArrayPrototypeSlice` 的拷贝，在页面一侧拼响应体。读 Worker stdout 的线程有 284 个，160 个是拷贝。编辑器这边能省的是把回执帧直接解进 HTTP 响应体，少一次 64 MiB 的拷贝（M423 已经提过）。其余三处在运行时里。火焰图在工作区 `docs/os/img/m424-acde2-layerread-busy.png`。
+
+| 原样 2.0 的缺口 | 现象 | 去处 |
+|---|---|---|
+| 没有 `acdev dev` | e2e 没有客户端，1.x 的 CLI 认不得 2.0 的 socket | 运行时：2.0 的开发客户端 |
+| 子菜单 | 层级子菜单不显示，也点不到 | O23b 的修复要随 libacde 新版本进 acdev |
+| 写权限 | 没有 O31 的询问，第一次 ⌘S 被拒后走另存为 | O31、O35 的修复要进上游 |
+| 吞吐 | `layer.read` 64 MiB 慢约一倍，全是整块拷贝 | 运行时：`Response` 和页面 `fetch` 的拷贝、64 KiB 的 stdout 回调 |
+| Worker 环境 | 环境变量为空 | 编辑器已处理 `HOME`，`EDITOR_FONT_DIR` 只是可选覆盖 |
+| 日志 | 每 5 秒一行 “acde_dev run loop woke” | 运行时 |
+| CPU 画布 | O26、O29 到 O35 的修复不在 1.1.10 里 | 随 libacde 新版本进 acdev |
+| libacde 版本 | acdev `main` 钉死 libacde 1.1.10 | libacde 先发版，O36 进 libacde `main` 的修复才能用上 |
+
+`acdev-o36` 上第一次跑 `save-target` 时，日志里有一次真的消息框在约 9 秒后被回答（“Some(0)”），原因没有查。
+
 **里程碑 420：字符与段落面板的深度（字偶距、缩放、大小写、上下标、OpenType、缩进与段距）与 PSD 往返**（2026-12-03；[native.md](native.md) §6.94 整节，§6.77 整形一行，§6.79 的两条，§6.87 标题，§13 `psd_text_internal.hpp` 一行；[page.md](page.md) §28 整节与 §17 的一句；[protocol.md](protocol.md) §5.10 的字符属性表、段落字段与字距一句，`text.layout` 的 `features`；[commands.md](commands.md) Window ▸ Character / Paragraph 与 Layer ▸ Smart Objects 两行；README 两种语言的测试数）。Photoshop 字符面板的字偶距（Metrics / Optical / 数值）、水平与垂直缩放、全部大写、小型大写、上下标和 OpenType 按钮，段落面板的左、右、首行缩进与段前段后，以前都只在 PSD 的像素里，编辑后就丢了。这一批把它们做成文字的字段，在 Worker 里排版，在面板上编辑，在 PSD 里读写。六个提交，两个只搬移，每个提交前 `bun run check` 11 步通过；native 测试从 671 个增加到 684 个，页面单元测试多 3 个。
 
 | 提交 | 改前 | 改后 |
@@ -2584,7 +2651,6 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 
 **里程碑 245：笔尖翻转**：画笔设置 ▸ 画笔笔尖形状的“翻转 X / 翻转 Y”，形状动态的“翻转 X 抖动 / 翻转 Y 抖动”（每个笔点 50 % 概率）。只在页面里，复用 M241 的负圆度镜像（`native.md` §6.65），Worker 不变。截图核对：用一个不对称的 “F” 笔尖，不翻转、翻转 X（左右镜像）、翻转 Y（上下颠倒）、翻转 X 抖动各画一行，画笔设置底部预览同样翻转；预览与提交 golden 差 0。圆形和椭圆笔尖翻转后外观不变（同 Photoshop）。
 
-
 **里程碑 244：滤镜 ▸ 渲染 ▸ 火焰**：沿当前路径画火焰（没有路径时对话框提示先选路径，确定不可用）。类型：沿路径一个火焰（火苗密排成连续的火墙）、沿路径多个火焰（按间隔排列，朝“角度”方向，默认向上）、路径方向的多个火焰（垂直于路径段）、烛光（路径起点一朵小火苗）。参数：长度、宽度、间隔、角度、湍流、自定颜色（白芯渐变到所选颜色）、排列（随机种子）。每朵火苗按局部坐标逐像素求值：沿火苗方向的位置决定宽度轮廓（底部圆、顶部尖），横向位置按分形噪声摆动（越往上摆得越大），再叠加几道纵向“火线”；热度映射到白 → 黄 → 橙 → 红的色带，透明度随热度。Worker 新滤镜 `flame`，参数里带路径 `subpaths`（Worker 自己把贝塞尔展平），与树、图片框同一套合成与选区处理，预览走 Worker 预览。
 
 | 验证 | 结果 |
@@ -2598,7 +2664,6 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 **里程碑 241：绘画对称**（Photoshop 选项栏的“蝴蝶”菜单）：画笔、铅笔、橡皮的选项栏最右边多一个对称按钮，菜单里有关、垂直、水平、双轴、对角线、径向、曼陀罗，径向 / 曼陀罗可设段数（2–12），各方式都可设轴角度，“重置到画布中心”。开启后画布上画出对称轴（蓝线带白边，裁在画布内；径向画成从中心出发的射线），中心点可拖动（吸附画布中线，Shift 关闭吸附）。一笔的所有对称副本在同一个 `stroke.apply` 里，一步历史；反射副本的角度按轴反射，取样笔尖真的镜像（负圆度，见 `native.md` §6.65）。截图核对：垂直、双轴、径向 6、曼陀罗 6（30° 椭圆笔尖）、垂直 + 取样笔尖，预览与提交 golden 差 1。选项栏为腾出位置去掉了内联的“大小 / 硬度”滑块（与 Photoshop 一样只在画笔预设选取器里，`[` `]` 仍改大小）；1440 宽窗口下选项栏正好放下。
 
 **里程碑 242：喷枪（Build-up）**：选项栏“流量”后面的喷枪按钮与画笔设置左栏的 Build-up 是同一个开关；按住不动时持续加色（每 40 ms 一个笔点），散布笔刷按住会持续喷洒。内置预设“Airbrush Soft Low Flow”默认开启。截图核对：流量 12 % 单击是淡淡一点，按住 1.5 s 接近全黑；golden 差 1。
-
 
 **里程碑 243：滤镜 ▸ 渲染 ▸ 图片框**（241、242 由另一会话使用）：沿画布四边画装饰边框。样式：藤蔓（波浪形藤条，叶子在两侧交替）、花朵（藤蔓上每隔三片叶子开一朵五瓣花，花心黄色）、圆点（藤条上大小交替的圆点）、斜面（实心边框，上 / 左亮、下 / 右暗，中间有一道高光，四角斜接）。参数：藤蔓 / 边框颜色、花朵 / 圆点颜色、边距（画布短边的 0–25 %）、大小、密度、排列（随机种子）。Worker 新滤镜 `picture_frame`，与“树”共用同一套解析覆盖率的圆头线段和椭圆绘制，结果叠加在图层原有内容上、遵守选区；预览走 Worker 预览。
 
