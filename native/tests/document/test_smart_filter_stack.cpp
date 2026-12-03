@@ -197,6 +197,9 @@ TEST(smart_filter_mask_limits_the_whole_filter_stack) {
 
   REQUIRE(s.edit("layer.smart.mask.add", {{"from", "hide_all"}}).ok());
   CHECK(s.env.read_layer(s.doc, s.layer) == original);
+  REQUIRE(s.edit("layer.smart.filter.delete", {{"index", -1}}).ok());
+  CHECK(!s.env.snapshot(s.doc)["nodes"][0]["smart"].contains("mask"));
+  CHECK_EQ(s.edit("layer.smart.mask.add", Json::object()).code(), std::string("INVALID_ARGUMENT"));
 }
 
 TEST(smart_filter_mask_follows_links_canvas_changes_and_recovery) {

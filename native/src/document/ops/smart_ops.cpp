@@ -186,6 +186,9 @@ void op_smart_mask_add(OpContext &c, const Json &op, const Json &args) {
   if (next->mask) {
     fail(StatusCode::InvalidArgument, "the smart object already has a filter mask");
   }
+  if (next->filters.empty()) {
+    fail(StatusCode::InvalidArgument, "a filter mask needs at least one smart filter");
+  }
   MaskPtr selection = selection_of(c.state) ? c.state.selection : nullptr;
   next->mask = make_layer_mask(source, selection, c.state.width, c.state.height, c.pool);
   next->mask->linked = get_bool_or(args, "linked", false);
@@ -219,6 +222,10 @@ void op_smart_filter_delete(OpContext &c, const Json &op, const Json &args) {
     next->filters.clear();
   } else {
     next->filters.erase(next->filters.begin() + index);
+  }
+  if (next->filters.empty() && next->mask) {
+    next->mask.reset();
+    c.mask_rects[filter_mask_key(c.state.layers[idx].id)] = canvas_of(c.state);
   }
   render_smart_layer(c, idx, std::move(next));
 }
