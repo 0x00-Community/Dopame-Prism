@@ -685,6 +685,9 @@ void TransformMatcher::vote(bool winner) {
       (*known_)[q] = 1;
     }
   }
+  if (winner) {
+    return;
+  }
   features(l_, false);
   each_target([&](std::size_t t) {
     if (!set_[t]) {
