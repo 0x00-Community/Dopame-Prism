@@ -2337,6 +2337,20 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 
 在现在的树上它没有找到 `JSON_FILES` 以外的文件，§6.91 末尾的检索结果因此成了门禁。临时让 `model/palette.hpp` 包含 `json_types.hpp`，它报出三个文件：模型头本身，经它到达的 `operators/filter/palette.hpp` 和 `palette.cpp`；临时让 `palette.cpp` 包含 `document/args/args.hpp`，它报出这一个文件。只看直接包含会漏掉后一种情况。
 
+里程碑 430 起，检查也覆盖原生测试和基准。`native/tests/` 下与上面同名的八个目录里的测试，以及 `native/bench/` 下的文件，同样不许到达 `json.hpp`；`tests/document/`、`tests/service/`、`tests/support/` 和 `tests/fuzz/` 测的是 `document/` 及以上，可以用 JSON，不在检查范围内。允许到达的测试列在 `TEST_JSON_FILES` 里，同样只减不增，报错时提示在测试里直接构造结构体，或把测线上参数的用例移到 `tests/document/`。
+
+| `TEST_JSON_FILES` 里的文件 | 为什么允许 |
+|---|---|
+| `native/bench/bench.cpp` | 经 `worker/service.hpp` 测整条 op 路径 |
+| `native/tests/assets/psd/test_psd.cpp` | 经 `service_env.hpp` 打开、提交、快照 PSD 文档 |
+| `native/tests/assets/store/test_assets.cpp` | 经 `service_env.hpp` 驱动资源方法 |
+| `native/tests/operators/adjust/test_adjust_channels.cpp` | 测调整参数 `adjust_json` 与 `parse_adjust` 的往返 |
+| `native/tests/operators/filter/test_filter_extra.cpp` | 测滤镜参数 `parse_filter` 与滤镜库键的解析 |
+| `native/tests/text/test_text_features.cpp` | 用 `text_spec_from_json` 从线上参数构造文字 |
+| `native/tests/text/test_text_layout.cpp` | 用 `text_spec_from_json` 从线上参数构造文字 |
+
+在现在的树上，检查覆盖 42 个测试和基准文件，只有这七个到达 `json.hpp`。临时让 `tests/base/test_sha256.cpp` 包含 `document/args/args.hpp`，它报出这一个文件和整条包含链。
+
 **文字校验的位置**。`parse_text` 检查 `text.create`、`text.update` 与 `text.layout` 的 `text` 参数，属于参数解析，所以从 `document/ops/text_ops.cpp` 的匿名命名空间原样移到 `document/args/text_args.cpp`，在 `text_args.hpp` 里声明。它用到的 `finite_coordinate`（绘画与选区的 op 也用）同样原样从 `ops/op_context.cpp` 移到 `args/args.cpp`，放在 `as_number` 旁边；`editor::ops` 里的调用不加限定就能找到它，所以调用处没有改。
 
 ### 6.93 PSD 导出计时的复查与包含的再收窄（里程碑 410）

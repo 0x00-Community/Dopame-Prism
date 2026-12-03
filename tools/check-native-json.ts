@@ -16,6 +16,16 @@ const JSON_FILES: readonly string[] = [
   'native/src/assets/psd/psd_descriptor.cpp',
 ]
 
+const TEST_JSON_FILES: readonly string[] = [
+  'native/bench/bench.cpp',
+  'native/tests/assets/psd/test_psd.cpp',
+  'native/tests/assets/store/test_assets.cpp',
+  'native/tests/operators/adjust/test_adjust_channels.cpp',
+  'native/tests/operators/filter/test_filter_extra.cpp',
+  'native/tests/text/test_text_features.cpp',
+  'native/tests/text/test_text_layout.cpp',
+]
+
 const INCLUDE_LINE = /^\s*#\s*include\s*([<"])([^>"]+)[>"]/gm
 
 function walk(dir: string): string[] {
@@ -65,25 +75,34 @@ function jsonChain(file: string): string[] | null {
 }
 
 const guarded = BELOW_DOCUMENT.flatMap((d) => [...walk(join(INCLUDE, 'editor', d)), ...walk(join(NATIVE, 'src', d))])
+const guardedTests = [...BELOW_DOCUMENT.flatMap((d) => walk(join(NATIVE, 'tests', d))), ...walk(join(NATIVE, 'bench'))]
 const bad: string[] = []
-const allowed = new Set<string>()
-for (const file of guarded) {
-  const chain = jsonChain(file)
-  if (!chain) continue
-  if (JSON_FILES.includes(rel(file))) {
-    allowed.add(rel(file))
-    continue
+
+function scan(files: readonly string[], exceptions: readonly string[], listName: string, hint: string): void {
+  const allowed = new Set<string>()
+  for (const file of files) {
+    const chain = jsonChain(file)
+    if (!chain) continue
+    if (exceptions.includes(rel(file))) {
+      allowed.add(rel(file))
+      continue
+    }
+    bad.push(`${rel(file)}: reaches JSON through ${chain.slice(1).map(rel).join(' -> ')} (${hint})`)
   }
-  bad.push(`${rel(file)}: reaches JSON through ${chain.slice(1).map(rel).join(' -> ')} (parse JSON in document/ and pass structs down)`)
+  for (const file of exceptions) if (!allowed.has(file)) bad.push(`${listName}: ${file} no longer reaches JSON or does not exist; remove the entry`)
 }
-for (const file of JSON_FILES) if (!allowed.has(file)) bad.push(`JSON_FILES: ${file} no longer reaches JSON or does not exist; remove the entry`)
+
+scan(guarded, JSON_FILES, 'JSON_FILES', 'parse JSON in document/ and pass structs down')
+scan(guardedTests, TEST_JSON_FILES, 'TEST_JSON_FILES', 'build structs in the test, or move a wire test to tests/document/')
 
 if (guarded.length === 0) bad.push('compared nothing (0 native files below document/); the scanner is broken')
+if (guardedTests.length === 0) bad.push('compared nothing (0 native tests below document/ or bench files); the scanner is broken')
 if (bad.length > 0) {
   console.error(`native JSON check: ${bad.length} problems`)
   for (const line of bad) console.error(`  ${line}`)
   process.exit(1)
 }
 console.log(
-  `native JSON check: ok, ${guarded.length} files in ${BELOW_DOCUMENT.join(', ')}; only the ${JSON_FILES.length} files in JSON_FILES reach json.hpp`,
+  `native JSON check: ok, ${guarded.length} files in ${BELOW_DOCUMENT.join(', ')}; only the ${JSON_FILES.length} files in JSON_FILES reach json.hpp; ` +
+    `${guardedTests.length} tests and bench files; only the ${TEST_JSON_FILES.length} in TEST_JSON_FILES reach json.hpp`,
 )
