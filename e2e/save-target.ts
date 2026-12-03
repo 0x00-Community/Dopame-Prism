@@ -77,13 +77,17 @@ async function close(): Promise<void> {
   await until('the document to close without asking', 15_000, () => (tabs().length === n - 1 ? true : acdev.modal() ? (() => { throw new Error(`closing asked: ${acdev.modal()}`) })() : null))
 }
 
-function queueWrite(): string | null {
-  try {
-    acdev.choose('write')
-    return null
-  } catch (error) {
-    return (error as Error).message
+function queueWrite(): { readonly answer: string | null; readonly refused: string[] } {
+  const refused: string[] = []
+  for (const answer of [['write'], ['button', '0']]) {
+    try {
+      acdev.choose(...answer)
+      return { answer: answer.join(' '), refused }
+    } catch (error) {
+      refused.push(`\`acdev choose ${answer.join(' ')}\` refused: ${(error as Error).message.split('\n')[0]}`)
+    }
   }
+  return { answer: null, refused }
 }
 
 function stamp(file: string): string {
@@ -126,9 +130,9 @@ async function main(): Promise<void> {
   let from = acdev.lastSeq()
   let before = stamp(psd)
   const inode0 = statSync(psd).ino
-  const noWrite = queueWrite()
-  const permission = noWrite === null
-  console.log(permission ? 'path: the runtime asks for write permission (queued `acdev choose write`)' : `path: picker (\`acdev choose write\` refused: ${noWrite.split('\n')[0]})`)
+  const queued = queueWrite()
+  const permission = queued.answer !== null
+  console.log(permission ? `path: the runtime asks for write permission (queued \`acdev choose ${queued.answer}\`)` : `path: picker (${queued.refused.join('; ')})`)
   if (!permission) acdev.choose('save', psd)
   acdev.press('s', 'Meta')
   let line = await saveLine(from)
