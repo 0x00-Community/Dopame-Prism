@@ -572,6 +572,23 @@ void TransformMatcher::vote(bool winner) {
   const std::size_t holes = l_.holes.size();
   std::vector<float> fresh(holes * kChannels);
   std::vector<std::uint8_t> got(holes, 0);
+  const auto value = [&](std::size_t t, int dx, int dy, float *v) {
+    const Placement &c = match_[t];
+    if (c.exact) {
+      const float *f =
+          &l_.img[l_.at(static_cast<int>(c.x) + (c.flip ? -dx : dx), static_cast<int>(c.y) + dy) * kChannels];
+      for (int k = 0; k < kChannels; ++k) {
+        v[k] = f[k];
+      }
+    } else {
+      sample(c, dx, dy, v);
+    }
+    if (toned_) {
+      for (int k = 0; k < 3; ++k) {
+        v[k] = tone_[t].gain[k] * v[k] + tone_[t].bias[k];
+      }
+    }
+  };
   constexpr std::size_t kChunk = 1024;
   pool_.parallel_for((holes + kChunk - 1) / kChunk, [&](std::size_t chunk) {
     const std::size_t end = std::min(holes, (chunk + 1) * kChunk);
@@ -584,6 +601,9 @@ void TransformMatcher::vote(bool winner) {
       double wsum = 0;
       int count = 0;
       double best = -1;
+      std::size_t best_t = 0;
+      int best_dx = 0;
+      int best_dy = 0;
       for (int dy = -r_; dy <= r_; ++dy) {
         for (int dx = -r_; dx <= r_; ++dx) {
           const int px = x - dx;
@@ -599,51 +619,45 @@ void TransformMatcher::vote(bool winner) {
           if (!set_[t] || (known_ && dist_[t] == kFar)) {
             continue;
           }
-          const Placement &c = match_[t];
-          float v[kChannels];
-          if (c.exact) {
-            const float *f =
-                &l_.img[l_.at(static_cast<int>(c.x) + (c.flip ? -dx : dx), static_cast<int>(c.y) + dy) * kChannels];
-            for (int k = 0; k < kChannels; ++k) {
-              v[k] = f[k];
-            }
-          } else {
-            sample(c, dx, dy, v);
-          }
-          if (toned_) {
-            for (int k = 0; k < 3; ++k) {
-              v[k] = tone_[t].gain[k] * v[k] + tone_[t].bias[k];
-            }
-          }
           const double w = weight_[t];
           if (winner) {
             if (w > best) {
               best = w;
-              for (int k = 0; k < kChannels; ++k) {
-                acc[k] = v[k];
-              }
-              wsum = 1;
-              if (winners_) {
-                Winner &win = (*winners_)[h];
-                win.ok = true;
-                win.at = c;
-                const float fx = static_cast<float>(dx);
-                const float fy = static_cast<float>(dy);
-                win.at.x = c.x + c.m[0] * fx + c.m[1] * fy;
-                win.at.y = c.y + c.m[2] * fx + c.m[3] * fy;
-                for (int k = 0; k < 3; ++k) {
-                  win.gain[k] = toned_ ? tone_[t].gain[k] : 1.0f;
-                }
-              }
+              best_t = t;
+              best_dx = dx;
+              best_dy = dy;
             }
             continue;
           }
+          float v[kChannels];
+          value(t, dx, dy, v);
           for (int k = 0; k < kChannels; ++k) {
             acc[k] += w * v[k];
             plain[k] += v[k];
           }
           wsum += w;
           ++count;
+        }
+      }
+      if (winner && best >= 0) {
+        float v[kChannels];
+        value(best_t, best_dx, best_dy, v);
+        for (int k = 0; k < kChannels; ++k) {
+          acc[k] = v[k];
+        }
+        wsum = 1;
+        if (winners_) {
+          const Placement &c = match_[best_t];
+          Winner &win = (*winners_)[h];
+          win.ok = true;
+          win.at = c;
+          const float fx = static_cast<float>(best_dx);
+          const float fy = static_cast<float>(best_dy);
+          win.at.x = c.x + c.m[0] * fx + c.m[1] * fy;
+          win.at.y = c.y + c.m[2] * fx + c.m[3] * fy;
+          for (int k = 0; k < 3; ++k) {
+            win.gain[k] = toned_ ? tone_[best_t].gain[k] : 1.0f;
+          }
         }
       }
       if (wsum > 0) {
