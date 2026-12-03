@@ -369,7 +369,11 @@ Reply mask_read(Kernel &k, const Json &payload, const InFrame &) {
   const int level = parse_level(payload);
   IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
-  const std::optional<LayerMask> shown = display_mask(layer);
+  const bool filter = get_bool_or(payload, "filter", false);
+  if (filter && (!layer.smart || !layer.smart->mask)) {
+    fail(StatusCode::NotFound, "layer " + layer_id + " has no smart filter mask");
+  }
+  const std::optional<LayerMask> shown = filter ? layer.smart->mask : display_mask(layer);
   if (!shown) {
     fail(StatusCode::NotFound, "layer " + layer_id + " has no mask");
   }
@@ -380,7 +384,7 @@ Reply mask_read(Kernel &k, const Json &payload, const InFrame &) {
   Json result{{"rect", rect_json(rect)},
               {"stride", rect.empty() ? 0 : rect.w},
               {"format", "r8"},
-              {"generation", display_mask_generation(layer)},
+              {"generation", filter ? shown->generation : display_mask_generation(layer)},
               {"level", level}};
   Blob blob;
   if (!rect.empty()) {

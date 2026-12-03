@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -38,6 +40,7 @@ struct OpContext {
   ThreadPool &pool;
   TextEngine &typeset;
   std::string prefix;
+  std::map<std::string, std::shared_ptr<SmartObject>> smart_edits{};
 };
 
 using OpFn = void (*)(OpContext &c, const Json &op, const Json &args);
@@ -84,6 +87,7 @@ bool mask_channel(const Json &args);
 bool composite_sample(const Json &args, const char *fallback);
 void pixels_only(const Json &args);
 LayerMask &mask_for(OpContext &c, std::size_t idx);
+LayerMask &mask_for(OpContext &c, std::size_t idx, const Json &args);
 void require_raster(OpContext &c, std::size_t idx);
 const BinarySlice &request_binary(const OpContext &c, const Json &obj, const char *label = "binary_index");
 void require_paintable(OpContext &c, std::size_t idx);
@@ -175,11 +179,13 @@ void keep_bitmap(DocState &state, const PixelRects &rects, ThreadPool &pool);
 void keep_components(const DocState &before, DocState &state, const PixelRects &rects, int channel, ThreadPool &pool);
 
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape);
-void set_smart(OpContext &c, std::size_t idx, const Projective &matrix);
+void set_smart(OpContext &c, std::size_t idx, const Projective &matrix, const Projective *mask_move = nullptr);
 void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObject> next);
 void add_smart_filter(OpContext &c, std::size_t idx, const Json &args, FilterParams params);
 void remap_smart(OpContext &c, const Projective &h);
 bool transform_smart(OpContext &c, std::size_t idx, const Json &args);
+LayerMask &filter_mask_for(OpContext &c, std::size_t idx);
+void finish_smart_edits(OpContext &c);
 
 }
 

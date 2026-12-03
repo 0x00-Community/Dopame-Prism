@@ -4,6 +4,7 @@
 #include "editor/document/args/filter_args.hpp"
 #include "editor/document/smart_filter.hpp"
 #include "editor/operators/composite/overflow.hpp"
+#include "editor/operators/composite/plane.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter/filter.hpp"
 #include "editor/operators/geometry/transform.hpp"
@@ -174,6 +175,42 @@ void op_smart_filter_set(OpContext &c, const Json &op, const Json &args) {
   render_smart_layer(c, idx, std::move(next));
 }
 
+void op_smart_mask_add(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = smart_target(c, op);
+  MaskSource source = MaskSource::RevealAll;
+  if (has_field(args, "from") && !parse_mask_source(get_string(args, "from"), source)) {
+    fail(StatusCode::InvalidArgument,
+         "from must be \"reveal_all\", \"hide_all\", \"selection\" or \"selection_inverse\"");
+  }
+  auto next = std::make_shared<SmartObject>(*c.state.layers[idx].smart);
+  if (next->mask) {
+    fail(StatusCode::InvalidArgument, "the smart object already has a filter mask");
+  }
+  MaskPtr selection = selection_of(c.state) ? c.state.selection : nullptr;
+  next->mask = make_layer_mask(source, selection, c.state.width, c.state.height, c.pool);
+  next->mask->linked = get_bool_or(args, "linked", false);
+  c.mask_rects[filter_mask_key(c.state.layers[idx].id)] = canvas_of(c.state);
+  render_smart_layer(c, idx, std::move(next));
+}
+
+void op_smart_mask_delete(OpContext &c, const Json &op) {
+  const std::size_t idx = smart_target(c, op);
+  filter_mask_for(c, idx);
+  c.smart_edits[c.state.layers[idx].id]->mask.reset();
+  c.mask_rects[filter_mask_key(c.state.layers[idx].id)] = canvas_of(c.state);
+}
+
+void op_smart_mask_set(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = smart_target(c, op);
+  LayerMask &mask = filter_mask_for(c, idx);
+  if (has_field(args, "enabled")) {
+    mask.enabled = get_bool(args, "enabled");
+  }
+  if (has_field(args, "linked")) {
+    mask.linked = get_bool(args, "linked");
+  }
+}
+
 void op_smart_filter_delete(OpContext &c, const Json &op, const Json &args) {
   const std::size_t idx = smart_target(c, op);
   const std::int64_t index = filter_index(c, idx, args);
@@ -221,20 +258,29 @@ void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObje
     shift.m[5] = -frame.y;
     local.matrix = compose(shift, next->matrix);
     Raster out = render_smart(local, frame.w, frame.h, c.pool);
+    const Raster base = out;
+    bool filtered = false;
     for (const SmartFilter &f : next->filters) {
       if (f.enabled) {
+        filtered = true;
         FilterParams params = f.params.get();
         scope_filter(params, {0, 0, frame.w, frame.h}, nullptr);
         const Raster input = out;
         apply_filter(out, params, c.pool, nullptr);
         if (f.blend != BlendMode::Normal || f.opacity < 1.0) {
-          const Raster filtered = out;
-          fade_raster(out, input, filtered, {0, 0, frame.w, frame.h}, static_cast<float>(f.opacity), f.blend, c.pool);
+          const Raster result = out;
+          fade_raster(out, input, result, {0, 0, frame.w, frame.h}, static_cast<float>(f.opacity), f.blend, c.pool);
         }
       }
     }
+    if (filtered && next->mask && next->mask->enabled) {
+      mix_filter_mask(out, base, *next->mask, frame.x, frame.y, c.pool);
+    }
     return out;
   });
+  if (next->mask) {
+    next->mask->generation = layer.smart_version + 1;
+  }
   layer.smart = std::move(next);
   ++layer.smart_version;
   c.touched.insert(layer.id);
@@ -244,10 +290,48 @@ void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObje
   }
 }
 
-void set_smart(OpContext &c, std::size_t idx, const Projective &matrix) {
+void set_smart(OpContext &c, std::size_t idx, const Projective &matrix, const Projective *mask_move) {
   auto next = std::make_shared<SmartObject>(*c.state.layers[idx].smart);
   next->matrix = matrix;
+  if (mask_move && next->mask && next->mask->linked) {
+    LayerMask &m = *next->mask;
+    Mask grid = *m.grid;
+    transform_plane(MaskPlane{m.value}, grid, m.outside, *mask_move, is_affine(*mask_move), Resample::Bicubic, c.pool);
+    m.grid = std::make_shared<const Mask>(std::move(grid));
+    c.mask_rects[filter_mask_key(c.state.layers[idx].id)] = canvas_of(c.state);
+  }
   render_smart_layer(c, idx, std::move(next));
+}
+
+LayerMask &filter_mask_for(OpContext &c, std::size_t idx) {
+  Layer &layer = c.state.layers[idx];
+  if (!layer.smart || !layer.smart->mask) {
+    fail(StatusCode::NotFound, "layer " + layer.id + " has no smart filter mask");
+  }
+  require_unlocked(c, idx);
+  std::shared_ptr<SmartObject> &slot = c.smart_edits[layer.id];
+  if (!slot) {
+    slot = std::make_shared<SmartObject>(*layer.smart);
+  }
+  return *slot->mask;
+}
+
+void finish_smart_edits(OpContext &c) {
+  std::map<std::string, std::shared_ptr<SmartObject>> edits;
+  edits.swap(c.smart_edits);
+  for (auto &entry : edits) {
+    const int idx = find_layer(c.state, entry.first);
+    if (idx < 0 || !c.state.layers[static_cast<std::size_t>(idx)].smart) {
+      continue;
+    }
+    auto moved = c.mask_rects.find(entry.first);
+    if (moved != c.mask_rects.end()) {
+      IRect &slot = c.mask_rects[filter_mask_key(entry.first)];
+      slot = unite(slot, moved->second);
+      c.mask_rects.erase(entry.first);
+    }
+    render_smart_layer(c, static_cast<std::size_t>(idx), std::move(entry.second));
+  }
 }
 
 void add_smart_filter(OpContext &c, std::size_t idx, const Json &args, FilterParams params) {
@@ -274,7 +358,7 @@ bool transform_smart(OpContext &c, std::size_t idx, const Json &args) {
   }
   const Projective h = parse_any_matrix(args);
   transform_mask_plane(c, layer, h, is_affine(h), Resample::Bicubic);
-  set_smart(c, idx, compose(h, layer.smart->matrix));
+  set_smart(c, idx, compose(h, layer.smart->matrix), &h);
   return true;
 }
 
@@ -284,6 +368,9 @@ void add_smart_ops(OpTable &table) {
       {"layer.smart.convert", adapt_op<&op_smart_convert>(), {}, no_binary},
       {"layer.smart.filter.set", op_smart_filter_set, {"args", "blend", "enabled", "index", "opacity"}, no_binary},
       {"layer.smart.filter.delete", op_smart_filter_delete, {"index"}, no_binary},
+      {"layer.smart.mask.add", op_smart_mask_add, {"from", "linked"}, no_binary},
+      {"layer.smart.mask.delete", adapt_op<&op_smart_mask_delete>(), {}, no_binary},
+      {"layer.smart.mask.set", op_smart_mask_set, {"enabled", "linked"}, no_binary},
   });
 }
 

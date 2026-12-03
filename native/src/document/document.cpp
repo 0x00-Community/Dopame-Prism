@@ -356,6 +356,8 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
 
 std::string smart_source_key(const std::string &id) { return id + "~src"; }
 
+std::string filter_mask_key(const std::string &id) { return id + "~fmask"; }
+
 std::string fill_pattern_key(const std::string &id) { return id + "~pat"; }
 
 std::string style_pattern_key(const std::string &id) { return id + "~spat"; }
@@ -476,6 +478,11 @@ std::vector<MaskPlaneChange> changed_mask_planes(const DocState &from, const Doc
   for (const Layer &l : to.layers) {
     const Layer *old = previous_layer(from, l.id);
     consider(l.id, old && old->mask ? &*old->mask : nullptr, l.mask ? &*l.mask : nullptr);
+    const LayerMask *was = old && old->smart && old->smart->mask ? &*old->smart->mask : nullptr;
+    const LayerMask *now = l.smart && l.smart->mask ? &*l.smart->mask : nullptr;
+    if (was || now) {
+      consider(filter_mask_key(l.id), was, now);
+    }
   }
   for (const AlphaChannel &ch : to.channels) {
     const int prev = find_channel(from, ch.id);
@@ -656,6 +663,13 @@ Json layer_json(const DocState &state, std::size_t i) {
              {"matrix", std::vector<double>(std::begin(layer.smart->matrix.m), std::end(layer.smart->matrix.m))},
              {"version", layer.smart_version},
              {"filters", std::move(filters)}};
+    if (const std::optional<LayerMask> &m = layer.smart->mask) {
+      out["smart"]["mask"] = Json{{"enabled", m->enabled},
+                                  {"linked", m->linked},
+                                  {"default", m->value},
+                                  {"generation", m->generation},
+                                  {"stored", rect_json(stored_bounds(*m->grid))}};
+    }
     if (const SmartFile *f = layer.smart->file.get()) {
       out["smart"]["file"] = Json{{"id", f->id},
                                   {"name", f->name},

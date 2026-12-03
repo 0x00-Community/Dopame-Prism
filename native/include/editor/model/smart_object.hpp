@@ -4,11 +4,13 @@
 #include "editor/base/sha256.hpp"
 #include "editor/base/tile_store.hpp"
 #include "editor/model/blend_mode.hpp"
+#include "editor/model/layer_mask.hpp"
 #include "editor/model/filter.hpp"
 #include "editor/model/transform.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,6 +39,7 @@ struct SmartObject {
   std::shared_ptr<const SmartFile> file;
   Projective matrix;
   std::vector<SmartFilter> filters;
+  std::optional<LayerMask> mask;
 };
 
 using SmartPtr = std::shared_ptr<const SmartObject>;

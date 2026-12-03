@@ -20,10 +20,13 @@ namespace ops {
 
 namespace {
 
-enum class ChannelTarget : std::uint8_t { Pixels, Mask, Alpha };
+enum class ChannelTarget : std::uint8_t { Pixels, Mask, Alpha, FilterMask };
 
 constexpr NameEntry<ChannelTarget> kChannelTargets[] = {
-    {"pixels", ChannelTarget::Pixels}, {"mask", ChannelTarget::Mask}, {"alpha", ChannelTarget::Alpha}};
+    {"pixels", ChannelTarget::Pixels},
+    {"mask", ChannelTarget::Mask},
+    {"alpha", ChannelTarget::Alpha},
+    {"filter_mask", ChannelTarget::FilterMask}};
 
 constexpr NameEntry<bool> kSampleSources[] = {{"layer", false}, {"composite", true}};
 
@@ -125,7 +128,7 @@ bool mask_channel(const Json &args) {
   if (channel == ChannelTarget::Alpha) {
     fail(StatusCode::Unsupported, "this op does not work on alpha channels yet");
   }
-  return channel == ChannelTarget::Mask;
+  return channel == ChannelTarget::Mask || channel == ChannelTarget::FilterMask;
 }
 
 void pixels_only(const Json &args) {
@@ -141,6 +144,13 @@ LayerMask &mask_for(OpContext &c, std::size_t idx) {
   }
   require_unlocked(c, idx);
   return *layer.mask;
+}
+
+LayerMask &mask_for(OpContext &c, std::size_t idx, const Json &args) {
+  if (get_string_or(args, "channel", "pixels") == "filter_mask") {
+    return filter_mask_for(c, idx);
+  }
+  return mask_for(c, idx);
 }
 
 const BinarySlice &request_binary(const OpContext &c, const Json &obj, const char *label) {
@@ -340,7 +350,7 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
     Projective t;
     t.m[2] = static_cast<double>(dx);
     t.m[5] = static_cast<double>(dy);
-    set_smart(c, idx, compose(t, layer.smart->matrix));
+    set_smart(c, idx, compose(t, layer.smart->matrix), &t);
     return;
   }
   if (layer.shape) {

@@ -30,7 +30,7 @@ import type {
 
 export type ReplaceMode = 'hue' | 'saturation' | 'color' | 'luminosity'
 
-type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
+type Channel = { readonly channel?: 'pixels' | 'mask' | 'filter_mask' | 'alpha'; readonly channel_id?: string }
 type Empty = Readonly<Record<string, never>>
 type SketchColors = { readonly foreground: readonly [number, number, number]; readonly background: readonly [number, number, number] }
 type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
@@ -305,6 +305,9 @@ export interface OpArgs {
     readonly opacity?: number
   }
   'layer.smart.filter.delete': { readonly index: number }
+  'layer.smart.mask.add': { readonly from?: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse'; readonly linked?: boolean }
+  'layer.smart.mask.delete': Empty
+  'layer.smart.mask.set': { readonly enabled?: boolean; readonly linked?: boolean }
   'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
   'selection.quick': {
     readonly size: number

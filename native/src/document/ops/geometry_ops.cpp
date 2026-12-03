@@ -178,6 +178,15 @@ template <typename Remap> void remap_channels(OpContext &c, const SelectionPtr &
     ch.mask.grid = remap(*ch.mask.grid, ch.mask.value);
     c.mask_rects[channel_key(ch.id)] = canvas_of(c.state);
   }
+  for (Layer &l : c.state.layers) {
+    if (l.smart && l.smart->mask) {
+      auto next = std::make_shared<SmartObject>(*l.smart);
+      next->mask->grid = remap(*next->mask->grid, next->mask->value);
+      next->mask->outside = nullptr;
+      l.smart = std::move(next);
+      c.mask_rects[filter_mask_key(l.id)] = canvas_of(c.state);
+    }
+  }
   if (selection) {
     MaskPtr moved = remap(*selection, 0);
     c.state.selection = moved->empty() ? nullptr : moved;
@@ -200,15 +209,15 @@ void resize_canvas_to(OpContext &c, int width, int height, int dx, int dy, const
   install_rasters(c, std::move(out), std::move(masks), width, height);
   relayout_planes(c, old, dx, dy, true);
   shift_anchors(c, dx, dy);
+  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
+    return shift_mask(grid, value, width, height, dx, dy, c.pool);
+  });
   {
     Projective t;
     t.m[2] = dx;
     t.m[5] = dy;
     remap_smart(c, t);
   }
-  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
-    return shift_mask(grid, value, width, height, dx, dy, c.pool);
-  });
 }
 
 namespace {
@@ -329,15 +338,15 @@ void op_canvas_crop(OpContext &c, const Json &args) {
   install_rasters(c, std::move(out), std::move(masks), width, height);
   relayout_planes(c, old, dx, dy, !get_bool_or(args, "delete_cropped", true));
   shift_anchors(c, dx, dy);
+  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
+    return shift_mask(grid, value, width, height, dx, dy, c.pool);
+  });
   {
     Projective t;
     t.m[2] = dx;
     t.m[5] = dy;
     remap_smart(c, t);
   }
-  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
-    return shift_mask(grid, value, width, height, dx, dy, c.pool);
-  });
 }
 
 Resample parse_resample(const Json &args) {

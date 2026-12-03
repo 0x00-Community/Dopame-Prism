@@ -460,7 +460,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   if (on_mask) {
-    LayerMask &mask = mask_for(c, idx);
+    LayerMask &mask = mask_for(c, idx, args);
     if (params.eraser && !has_field(args, "color")) {
       fail(StatusCode::InvalidArgument, "color is required for the eraser on the mask");
     }
@@ -819,7 +819,7 @@ void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   if (on_mask) {
-    LayerMask &mask = mask_for(c, idx);
+    LayerMask &mask = mask_for(c, idx, args);
     if (color[3] == 0) {
       add_mask_rect(c, layer.id, {});
       return;
@@ -1037,7 +1037,7 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   if (on_mask) {
-    LayerMask &mask = mask_for(c, idx);
+    LayerMask &mask = mask_for(c, idx, args);
     add_mask_rect(c, layer.id, apply_gradient_mask(mask, p, c.pool, selection_of(c.state)));
     return;
   }
@@ -1149,7 +1149,7 @@ void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   if (on_mask) {
-    LayerMask &mask = mask_for(c, idx);
+    LayerMask &mask = mask_for(c, idx, args);
     const Mask *selection = selection_of(c.state);
     add_mask_rect(c, layer.id,
                   apply_mask_lut(mask, canvas_of(c.state), adjust_mask_lut(p, c.pool), selection, !selection, c.pool));
@@ -1213,7 +1213,7 @@ void load_displace_map(OpContext &c, FilterParams &p, const Json &args) {
 void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   if (mask_channel(args)) {
-    LayerMask &mask = mask_for(c, idx);
+    LayerMask &mask = mask_for(c, idx, args);
     FilterParams p = parse_filter(args, canvas_of(c.state), selection_of(c.state));
     load_displace_map(c, p, args);
     const IRect canvas = canvas_of(c.state);

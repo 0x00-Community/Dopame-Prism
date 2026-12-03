@@ -157,6 +157,7 @@ export interface LayerNode {
     readonly matrix: readonly number[]
     readonly version: number
     readonly filters?: readonly SmartFilterWire[]
+    readonly mask?: SmartFilterMaskWire
   }
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   readonly locks?: LayerLocks
@@ -180,6 +181,14 @@ export interface VectorMaskWire {
   readonly feather: number
   readonly generation: number
   readonly subpaths: readonly Subpath[]
+}
+
+export interface SmartFilterMaskWire {
+  readonly enabled: boolean
+  readonly linked: boolean
+  readonly default: number
+  readonly generation: number
+  readonly stored?: Rect
 }
 
 export interface SmartFilterWire {

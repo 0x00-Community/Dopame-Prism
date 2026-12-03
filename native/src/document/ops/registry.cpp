@@ -133,6 +133,7 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
       DocState before = deep ? out.state : DocState{};
       ops::LowTwin twin = deep && ops::low_twin_op(op) ? ops::run_low_twin(c, op, apply_one) : ops::LowTwin{};
       apply_one(c, op);
+      ops::finish_smart_edits(c);
       if (deep && out.state.depth == 16) {
         ops::install_low_twin(out.state, twin);
         ops::reconcile_low(before, out.state);

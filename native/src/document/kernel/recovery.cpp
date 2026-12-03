@@ -253,6 +253,10 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
             kept[key] = std::move(it->second);
           }
         }
+        if (auto it = r.masks.find(filter_mask_key(id));
+            it != r.masks.end() && node.contains("smart") && node.at("smart").contains("mask")) {
+          kept_masks[filter_mask_key(id)] = std::move(it->second);
+        }
         if (auto it = r.masks.find(id); it != r.masks.end() && node.contains("mask")) {
           kept_masks[id] = std::move(it->second);
         }
@@ -602,6 +606,19 @@ struct JournalRestore {
           file->data = std::move(bytes);
           smart->file = std::move(file);
         }
+      }
+      if (sm.contains("mask") && sm.at("mask").is_object()) {
+        const Json &meta = sm.at("mask");
+        LayerMask mask;
+        mask.value = static_cast<std::uint8_t>(meta.value("default", 255));
+        mask.enabled = meta.value("enabled", true);
+        mask.linked = meta.value("linked", false);
+        mask.generation = meta.value("generation", std::uint64_t{0});
+        clock = std::max(clock, mask.generation);
+        Mask grid(r.width, r.height);
+        load_mask(filter_mask_key(layer.id), grid, mask.value);
+        mask.grid = std::make_shared<const Mask>(std::move(grid));
+        smart->mask = std::move(mask);
       }
       layer.smart = std::move(smart);
       layer.smart_version = sm.value("version", std::uint64_t{1});
