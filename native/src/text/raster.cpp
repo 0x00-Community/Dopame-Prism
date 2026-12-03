@@ -29,7 +29,9 @@ bool render_glyph(FaceRegistry &reg, const PlacedGlyph &g, const TextPaint &pain
   if (!face.ft) {
     return false;
   }
-  if (FT_Set_Char_Size(face.ft.get(), 0, static_cast<FT_F26Dot6>(std::lround(g.size * 64.0)), 72, 72) != 0) {
+  const double wide = g.size_x > 0.0 ? g.size_x : g.size;
+  if (FT_Set_Char_Size(face.ft.get(), static_cast<FT_F26Dot6>(std::lround(wide * 64.0)),
+                       static_cast<FT_F26Dot6>(std::lround(g.size * 64.0)), 72, 72) != 0) {
     return false;
   }
   if (FT_Load_Glyph(face.ft.get(), g.glyph, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0) {
@@ -178,7 +180,8 @@ TextRaster TextEngine::rasterize(const TextSpec &spec, const TextLayout &layout,
                     x0 > static_cast<double>(clip->x + clip->w) || y0 > static_cast<double>(clip->y + clip->h));
   };
   for (const PlacedGlyph &g : layout.glyphs) {
-    if (outside(g.x - g.size, g.y - 2.0 * g.size, g.x + 2.0 * g.size, g.y + g.size)) {
+    const double reach = std::max(g.size, g.size_x);
+    if (outside(g.x - reach, g.y - 2.0 * reach, g.x + 2.0 * reach, g.y + reach)) {
       continue;
     }
     Bitmap b;

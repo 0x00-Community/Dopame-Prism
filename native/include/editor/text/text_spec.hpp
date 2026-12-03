@@ -13,6 +13,12 @@ enum class TextAlign : std::uint8_t { Left, Center, Right };
 
 enum class TextAntialias : std::uint8_t { Smooth, Sharp, Crisp, Strong };
 
+enum class TextKerning : std::uint8_t { Metrics, Optical, Manual };
+
+enum class TextCaps : std::uint8_t { Normal, Small, All };
+
+enum class TextPosition : std::uint8_t { Normal, Super, Sub };
+
 struct TextStyleSpec {
   std::optional<std::string> font;
   std::optional<double> size;
@@ -25,6 +31,21 @@ struct TextStyleSpec {
   std::optional<bool> strike;
   std::optional<bool> upright_roman;
   std::optional<bool> tcy;
+  std::optional<TextKerning> kerning;
+  std::optional<double> kern;
+  std::optional<double> h_scale;
+  std::optional<double> v_scale;
+  std::optional<TextCaps> caps;
+  std::optional<TextPosition> position;
+  std::optional<bool> ligatures;
+  std::optional<bool> dligatures;
+  std::optional<bool> contextual;
+  std::optional<bool> swash;
+  std::optional<bool> stylistic;
+  std::optional<bool> titling;
+  std::optional<bool> ordinals;
+  std::optional<bool> fractions;
+  std::optional<bool> oldstyle;
 };
 
 struct TextRunSpec {
@@ -47,6 +68,11 @@ struct TextSpec {
   std::optional<TextBoxSpec> box;
   bool justify = false;
   TextAlign align = TextAlign::Left;
+  double indent_left = 0.0;
+  double indent_right = 0.0;
+  double indent_first = 0.0;
+  double space_before = 0.0;
+  double space_after = 0.0;
   bool vertical = false;
   bool antialias = true;
   TextAntialias aa = TextAntialias::Smooth;

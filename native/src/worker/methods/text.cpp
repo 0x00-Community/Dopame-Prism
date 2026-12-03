@@ -44,11 +44,23 @@ Json text_layout_json(const TextLayout &layout, const TextRaster *raster) {
   for (double c : layout.carets) {
     carets.push_back(q(c));
   }
+  static const char *const names[] = {"liga", "dlig", "calt", "swsh", "salt", "titl", "ordn", "frac", "onum", "smcp"};
+  Json features = Json::array();
+  for (std::uint32_t mask : layout.features) {
+    Json list = Json::array();
+    for (std::size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+      if (mask & (1u << i)) {
+        list.push_back(names[i]);
+      }
+    }
+    features.push_back(std::move(list));
+  }
   Json out{{"vertical", layout.vertical},
            {"lines", std::move(lines)},
            {"carets", std::move(carets)},
            {"missing", layout.missing},
            {"glyph_count", layout.glyphs.size()},
+           {"features", std::move(features)},
            {"bounds", {{"x", q(bx0)}, {"y", q(by0)}, {"w", q(bx1 - bx0)}, {"h", q(by1 - by0)}}}};
   if (raster) {
     out["rect"] = {{"x", raster->rect.x}, {"y", raster->rect.y}, {"w", raster->rect.w}, {"h", raster->rect.h}};

@@ -188,6 +188,47 @@ TEST(text_warp_is_validated_and_kept) {
   CHECK(kept);
 }
 
+TEST(text_character_and_paragraph_attributes_are_validated_and_kept) {
+  Fixture f;
+  REQUIRE(f.created.ok());
+  Bytes bin = glyphs(2, 2, 1);
+  const std::string inv = "INVALID_ARGUMENT";
+  auto commit = [&](const Json &t) {
+    return f.env.commit(f.doc, 1, {op("text.create", "", create_args(t, rect(0, 0, 2, 2)))}, Json::object(), bin);
+  };
+  std::vector<std::pair<const char *, Json>> wrong = {
+      {"kerning", "auto"}, {"kerning", -2000}, {"kerning", true}, {"h_scale", 0},       {"v_scale", 1001},
+      {"caps", "title"},   {"caps", 1},        {"position", "up"}, {"ligatures", "yes"}, {"fractions", 1},
+      {"indent_left", "1"}, {"space_after", 2.0e6}};
+  for (const auto &w : wrong) {
+    Json t = text_attr("x", 0, 0);
+    t[w.first] = w.second;
+    CHECK_EQ(commit(t).code(), inv);
+    if (std::string(w.first).rfind("indent", 0) != 0 && std::string(w.first).rfind("space", 0) != 0) {
+      Json r = text_attr("x", 0, 0);
+      r["runs"] = Json::array({Json{{"length", 1}, {w.first, w.second}}});
+      CHECK_EQ(commit(r).code(), inv);
+    }
+  }
+  Json good = text_attr("xy", 0, 0);
+  good["indent_left"] = 4;
+  good["indent_first"] = -2;
+  good["space_before"] = 6;
+  good["runs"] = Json::array({Json{{"length", 1}, {"kerning", "optical"}, {"h_scale", 150}, {"caps", "small"}},
+                              Json{{"length", 1}, {"kerning", -40}, {"position", "super"}, {"ligatures", false},
+                                   {"dligatures", true}, {"contextual", false}, {"swash", true}, {"stylistic", true},
+                                   {"titling", true}, {"ordinals", true}, {"fractions", true}, {"oldstyle", true}}});
+  Call made = commit(good);
+  REQUIRE(made.ok());
+  bool kept = false;
+  for (const Json &n : made.result()["snapshot"]["nodes"]) {
+    if (n.contains("text") && n["text"].contains("runs")) {
+      kept = n["text"] == good;
+    }
+  }
+  CHECK(kept);
+}
+
 TEST(text_update_replaces_pixels_and_undoes) {
   Fixture f;
   REQUIRE(f.created.ok());

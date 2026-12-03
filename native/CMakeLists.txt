@@ -213,6 +213,7 @@ if(EDITOR_TEXT)
   endif()
   find_package(Freetype REQUIRED)
   add_library(editor_text STATIC
+    src/text/features.cpp
     src/text/font_source.cpp
     src/text/layout.cpp
     src/text/layout_vertical.cpp
@@ -405,6 +406,7 @@ add_executable(editor_tests
   tests/operators/selection/test_mask.cpp
   tests/document/test_mask_service.cpp
   tests/document/test_text.cpp
+  tests/text/test_text_features.cpp
   tests/text/test_text_layout.cpp
   tests/assets/codecs/test_png.cpp
   tests/assets/store/test_assets.cpp

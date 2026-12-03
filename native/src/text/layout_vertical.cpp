@@ -19,36 +19,52 @@ void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, cons
   const double box_h = boxed ? spec.box->h * scale : 0.0;
   const bool justify = boxed && spec.justify;
   const TextAlign align = spec.align;
+  const double top_indent = spec.indent_left * scale;
+  const double bottom_indent = spec.indent_right * scale;
+  const double first_indent = spec.indent_first * scale;
+  const double between = (spec.space_before + spec.space_after) * scale;
+  const double avail = box_h - top_indent - bottom_indent;
   auto style_at = [&](std::size_t cp) -> const Style & {
     return styles[cp < run_of.size() ? run_of[cp] : (run_of.empty() ? 0 : run_of.back())];
   };
   std::u32string shaped = cps;
   double first_half = -1.0;
   std::size_t column = 0;
-  for (Paragraph &p : paras) {
+  double extra = 0.0;
+  for (std::size_t pi = 0; pi < paras.size(); ++pi) {
+    Paragraph &p = paras[pi];
+    if (pi > 0) {
+      extra += between;
+    }
     const std::vector<std::size_t> face_of = faces_for(reg, p, cps, run_of, styles, out.missing);
     const std::vector<std::uint8_t> flow = vertical_flow(reg, p, shaped, run_of, styles, scale, face_of);
     shape(reg, p, shaped, run_of, styles, scale, face_of, &flow);
-    for (const LineSpan &ls : wrap(p, cps, box_h, boxed)) {
+    bool first_line = true;
+    for (const LineSpan &ls : wrap(p, cps, avail - first_indent, avail, boxed)) {
+      const double indent = top_indent + (first_line ? first_indent : 0.0);
+      const double length = avail - (first_line ? first_indent : 0.0);
+      first_line = false;
       TextLine line;
       line.start = u16[ls.start];
       line.end = u16[ls.end];
       double half = 0.0;
       if (ls.from == ls.to) {
-        half = style_at(ls.start < cps.size() ? ls.start : (ls.start > 0 ? ls.start - 1 : 0)).size * scale / 2.0;
+        const Style &st = style_at(ls.start < cps.size() ? ls.start : (ls.start > 0 ? ls.start - 1 : 0));
+        half = st.size * st.h_scale * scale / 2.0;
       }
       double ink_left = half;
       double ink_right = half;
       for (std::size_t k = ls.from; k < ls.to; ++k) {
         const Style &st = styles[p.clusters[k].run];
-        half = std::max(half, st.size * scale / 2.0);
-        ink_left = std::max(ink_left, st.size * scale / 2.0 - st.shift * scale);
-        ink_right = std::max(ink_right, st.size * scale / 2.0 + st.shift * scale);
+        const double across = st.size * st.h_scale * scale / 2.0;
+        half = std::max(half, across);
+        ink_left = std::max(ink_left, across - raise(st) * scale);
+        ink_right = std::max(ink_right, across + raise(st) * scale);
       }
       if (first_half < 0) {
         first_half = half;
       }
-      const double cx = (boxed ? x0 + box_w - first_half : x0) - static_cast<double>(column) * leading;
+      const double cx = (boxed ? x0 + box_w - first_half : x0) - static_cast<double>(column) * leading - extra;
       line.x = cx;
       line.ascent = std::max(half, ink_left);
       line.descent = std::max(half, ink_right);
@@ -62,15 +78,17 @@ void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, cons
         spaces += p.clusters[k].space ? 1 : 0;
       }
       const bool spread = justify && !ls.last && spaces > 0;
-      const double gap = spread ? (box_h - natural) / static_cast<double>(spaces) : 0.0;
-      const double span = spread ? box_h : natural;
+      const double gap = spread ? (length - natural) / static_cast<double>(spaces) : 0.0;
+      const double span = spread ? length : natural;
       double top = y0;
       if (boxed) {
-        top = (align == TextAlign::Left || spread) ? y0
-              : align == TextAlign::Center       ? y0 + (box_h - span) / 2.0
-                                                 : y0 + box_h - span;
+        top = (align == TextAlign::Left || spread) ? y0 + indent
+              : align == TextAlign::Center       ? y0 + indent + (length - span) / 2.0
+                                                 : y0 + box_h - bottom_indent - span;
       } else {
-        top = align == TextAlign::Left ? y0 : align == TextAlign::Center ? y0 - span / 2.0 : y0 - span;
+        top = align == TextAlign::Left     ? y0 + indent
+              : align == TextAlign::Center ? y0 + (indent - bottom_indent) / 2.0 - span / 2.0
+                                           : y0 - bottom_indent - span;
       }
       line.baseline = top;
       line.width = span;
@@ -79,6 +97,7 @@ void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, cons
         const Cluster &c = p.clusters[k];
         const Style &st = styles[c.run];
         const double em = st.size * scale;
+        const double lift = raise(st) * scale;
         const std::size_t cps_in = c.end - c.start;
         for (std::size_t j = c.start; j < c.end; ++j) {
           const double at = pen + c.advance * static_cast<double>(j - c.start) / static_cast<double>(cps_in);
@@ -92,12 +111,12 @@ void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, cons
           const Glyph &gl = p.glyphs[g];
           if (!c.space) {
             if (gl.upright) {
-              out.glyphs.push_back({gl.face, gl.id, cx + gl.dx + st.shift * scale, gy - gl.dy, em, c.run, false});
+              out.glyphs.push_back({gl.face, gl.id, cx + gl.dx + lift, gy - gl.dy, gl.ey, c.run, false, gl.ex});
             } else {
               const Face &f = reg.face(gl.face);
-              const double asc = em_ascent(f, em);
-              const double bx = cx - (asc - (em - asc)) / 2.0;
-              out.glyphs.push_back({gl.face, gl.id, bx + gl.dy + st.shift * scale, gy + gl.dx, em, c.run, true});
+              const double asc = em_ascent(f, gl.ey);
+              const double bx = cx - (asc - (gl.ey - asc)) / 2.0;
+              out.glyphs.push_back({gl.face, gl.id, bx + gl.dy + lift, gy + gl.dx, gl.ey, c.run, true, gl.ex});
             }
           }
           gy += gl.advance;
@@ -118,10 +137,10 @@ void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, cons
             out.decorations.push_back(d);
           };
           if (st.underline) {
-            add(cx + em / 2.0 + st.shift * scale, f.underline_thickness);
+            add(cx + em / 2.0 + lift, f.underline_thickness);
           }
           if (st.strike) {
-            add(cx + st.shift * scale, f.strike_thickness);
+            add(cx + lift, f.strike_thickness);
           }
         }
         pen += adv;

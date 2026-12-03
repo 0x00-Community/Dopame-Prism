@@ -49,6 +49,13 @@ FtFace open_ft_face(FT_Library lib, const std::string &path, FT_Long index);
 std::unique_ptr<FontSource> make_dir_source(const std::string &dir, FT_Library lib);
 std::unique_ptr<FontSource> make_system_source(FT_Library lib);
 
+struct GlyphProfile {
+  static constexpr int kBands = 16;
+  float left[kBands] = {};
+  float right[kBands] = {};
+  std::uint32_t ink = 0;
+};
+
 struct Face {
   FontFile file;
   FtFace ft;
@@ -62,6 +69,9 @@ struct Face {
   double strike_position = 0.3;
   double strike_thickness = 0.05;
   bool vertical_metrics = false;
+  bool features_known = false;
+  std::uint32_t features = 0;
+  std::unordered_map<std::uint32_t, GlyphProfile> profiles;
 };
 
 class FaceRegistry {

@@ -9,7 +9,6 @@ namespace editor {
 
 namespace text {
 
-
 std::vector<std::size_t> faces_for(FaceRegistry &reg, const Paragraph &p, const std::u32string &cps,
                                    const std::vector<std::size_t> &run_of, const std::vector<Style> &styles,
                                    std::vector<std::uint32_t> &missing) {
@@ -39,37 +38,54 @@ void shape(FaceRegistry &reg, Paragraph &p, const std::u32string &cps, const std
   if (n == 0) {
     return;
   }
+  std::u32string text = cps.substr(p.start, n);
+  std::vector<std::uint8_t> small(n, 0);
+  for (std::size_t i = 0; i < n; ++i) {
+    const Style &st = styles[run_of[p.start + i]];
+    if (st.caps == TextCaps::Normal) {
+      continue;
+    }
+    const char32_t up = upper_case(text[i]);
+    if (st.caps == TextCaps::All) {
+      text[i] = up;
+    } else if (up != text[i] && !(face_features(reg.face(face_of[i])) & kFeatureSmcp)) {
+      text[i] = up;
+      small[i] = 1;
+    }
+  }
   const HbBuffer buffer(hb_buffer_create());
   hb_buffer_t *buf = buffer.get();
+  std::vector<hb_feature_t> features;
   std::size_t seg = 0;
   while (seg < n) {
     std::size_t end = seg + 1;
     const std::size_t run = run_of[p.start + seg];
     const std::uint8_t mode = flow ? (*flow)[seg] : static_cast<std::uint8_t>(Sideways);
     const bool up = mode == Upright;
-    while (end < n && run_of[p.start + end] == run && face_of[end] == face_of[seg] && (!flow || (*flow)[end] == mode)) {
+    while (end < n && run_of[p.start + end] == run && face_of[end] == face_of[seg] && small[end] == small[seg] &&
+           (!flow || (*flow)[end] == mode)) {
       ++end;
     }
     const Style &st = styles[run];
     Face &face = reg.face(face_of[seg]);
     hb_buffer_clear_contents(buf);
-    hb_buffer_add_utf32(buf, reinterpret_cast<const std::uint32_t *>(cps.data() + p.start), static_cast<int>(n),
+    hb_buffer_add_utf32(buf, reinterpret_cast<const std::uint32_t *>(text.data()), static_cast<int>(n),
                         static_cast<unsigned>(seg), static_cast<int>(end - seg));
     hb_buffer_set_direction(buf, up ? HB_DIRECTION_TTB : HB_DIRECTION_LTR);
     hb_buffer_guess_segment_properties(buf);
-    const double px = st.size * scale;
-    const int s64 = static_cast<int>(std::lround(px * 64.0));
+    const double base = st.size * scale;
+    const double em = base * script_factor(st) * (small[seg] ? kSmallCapSize : 1.0);
+    const bool turned = flow && mode == Sideways;
+    const double ex = em * (turned ? st.v_scale : st.h_scale);
+    const double ey = em * (turned ? st.h_scale : st.v_scale);
+    const double along = em * st.v_scale;
     std::vector<Glyph> local;
     std::vector<std::uint32_t> cluster_of;
     if (hb_font_t *font = face.font.get()) {
-      hb_font_set_scale(font, s64, s64);
-      hb_feature_t features[2];
-      unsigned nf = 0;
-      if (st.tracking != 0.0) {
-        hb_feature_from_string("liga=0", -1, &features[nf++]);
-        hb_feature_from_string("clig=0", -1, &features[nf++]);
-      }
-      hb_shape(font, buf, features, nf);
+      hb_font_set_scale(font, static_cast<int>(std::lround(ex * 64.0)), static_cast<int>(std::lround(ey * 64.0)));
+      const bool real_small = st.caps == TextCaps::Small && (face_features(face) & kFeatureSmcp);
+      shaping_features(st, real_small, features);
+      hb_shape(font, buf, features.data(), static_cast<unsigned>(features.size()));
       unsigned count = 0;
       hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buf, &count);
       hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(buf, &count);
@@ -80,6 +96,8 @@ void shape(FaceRegistry &reg, Paragraph &p, const std::u32string &cps, const std
         gl.dx = pos[g].x_offset / 64.0;
         gl.dy = pos[g].y_offset / 64.0;
         gl.advance = up ? -pos[g].y_advance / 64.0 : pos[g].x_advance / 64.0;
+        gl.ex = ex;
+        gl.ey = ey;
         gl.upright = up;
         if (up && !face.vertical_metrics) {
           hb_position_t ox = 0;
@@ -87,17 +105,26 @@ void shape(FaceRegistry &reg, Paragraph &p, const std::u32string &cps, const std
           hb_font_get_glyph_v_origin(font, gl.id, &ox, &oy);
           const double half = hb_font_get_glyph_h_advance(font, gl.id) / 128.0;
           gl.dx += ox / 64.0 - half;
-          gl.dy += oy / 64.0 - em_ascent(face, px);
-          gl.advance = px;
+          gl.dy += oy / 64.0 - em_ascent(face, along);
+          gl.advance = along;
         }
         local.push_back(gl);
         cluster_of.push_back(info[g].cluster);
+      }
+      if (st.kerning == TextKerning::Optical && !up && mode != Across) {
+        for (std::size_t g = 0; g + 1 < local.size(); ++g) {
+          if (cluster_of[g + 1] != cluster_of[g]) {
+            local[g].advance += optical_kern(reg, face_of[seg], local[g].id, local[g + 1].id) * ex;
+          }
+        }
       }
     } else {
       for (std::size_t i = seg; i < end; ++i) {
         Glyph gl;
         gl.face = face_of[seg];
-        gl.advance = up ? px : px * 0.5;
+        gl.advance = up ? along : ex * 0.5;
+        gl.ex = ex;
+        gl.ey = ey;
         gl.upright = up;
         local.push_back(gl);
         cluster_of.push_back(static_cast<std::uint32_t>(i));
@@ -112,14 +139,15 @@ void shape(FaceRegistry &reg, Paragraph &p, const std::u32string &cps, const std
       for (Glyph &gl : local) {
         const double advance = gl.advance;
         gl.dx += pen - width / 2.0;
-        gl.dy -= em_ascent(face, px);
+        gl.dy -= em_ascent(face, along);
         gl.advance = 0.0;
         gl.upright = true;
         pen += advance;
       }
-      local.back().advance = px;
+      local.back().advance = along;
       std::fill(cluster_of.begin(), cluster_of.end(), static_cast<std::uint32_t>(seg));
     }
+    const double manual = st.kerning == TextKerning::Manual ? st.kern : 0.0;
     std::size_t g = 0;
     while (g < local.size()) {
       std::size_t h = g + 1;
@@ -140,13 +168,14 @@ void shape(FaceRegistry &reg, Paragraph &p, const std::u32string &cps, const std
         c.advance += local[k].advance;
         p.glyphs.push_back(local[k]);
       }
-      c.advance += st.tracking / 1000.0 * px * static_cast<double>(c.end - c.start);
+      c.advance += (st.tracking + manual) / 1000.0 * base * static_cast<double>(c.end - c.start);
       p.clusters.push_back(c);
       g = h;
     }
     seg = end;
   }
 }
+
 
 namespace {
 

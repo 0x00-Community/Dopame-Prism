@@ -34,6 +34,7 @@ struct PlacedGlyph {
   double size = 0.0;
   std::size_t run = 0;
   bool rotated = false;
+  double size_x = 0.0;
 };
 
 struct TextDecoration {
@@ -58,12 +59,26 @@ struct TextLayout {
   std::vector<TextDecoration> decorations;
   std::vector<std::uint32_t> missing;
   std::vector<TextPaint> paints;
+  std::vector<std::uint32_t> features;
   double scale = 1.0;
 };
 
 struct TextRaster {
   TextRect rect;
   std::vector<std::uint8_t> rgba;
+};
+
+enum TextFeature : std::uint32_t {
+  kFeatureLiga = 1u << 0,
+  kFeatureDlig = 1u << 1,
+  kFeatureCalt = 1u << 2,
+  kFeatureSwsh = 1u << 3,
+  kFeatureSalt = 1u << 4,
+  kFeatureTitl = 1u << 5,
+  kFeatureOrdn = 1u << 6,
+  kFeatureFrac = 1u << 7,
+  kFeatureOnum = 1u << 8,
+  kFeatureSmcp = 1u << 9,
 };
 
 class TextEngine {

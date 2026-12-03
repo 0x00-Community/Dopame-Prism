@@ -53,7 +53,71 @@ TextStyleSpec style_spec(const Json &o) {
   s.strike = flag_at(o, "strike");
   s.upright_roman = flag_at(o, "upright_roman");
   s.tcy = flag_at(o, "tcy");
+  auto kerning = o.find("kerning");
+  if (kerning != o.end() && kerning->is_number()) {
+    s.kerning = TextKerning::Manual;
+    s.kern = kerning->get<double>();
+  } else if (kerning != o.end() && kerning->is_string()) {
+    s.kerning = kerning->get<std::string>() == "optical" ? TextKerning::Optical : TextKerning::Metrics;
+  }
+  s.h_scale = number_at(o, "h_scale");
+  s.v_scale = number_at(o, "v_scale");
+  auto caps = o.find("caps");
+  if (caps != o.end() && caps->is_string()) {
+    const std::string v = caps->get<std::string>();
+    s.caps = v == "small" ? TextCaps::Small : v == "all" ? TextCaps::All : TextCaps::Normal;
+  }
+  auto position = o.find("position");
+  if (position != o.end() && position->is_string()) {
+    const std::string v = position->get<std::string>();
+    s.position = v == "super" ? TextPosition::Super : v == "sub" ? TextPosition::Sub : TextPosition::Normal;
+  }
+  s.ligatures = flag_at(o, "ligatures");
+  s.dligatures = flag_at(o, "dligatures");
+  s.contextual = flag_at(o, "contextual");
+  s.swash = flag_at(o, "swash");
+  s.stylistic = flag_at(o, "stylistic");
+  s.titling = flag_at(o, "titling");
+  s.ordinals = flag_at(o, "ordinals");
+  s.fractions = flag_at(o, "fractions");
+  s.oldstyle = flag_at(o, "oldstyle");
   return s;
+}
+
+const char *const kFeatureFlags[] = {"ligatures", "dligatures", "contextual", "swash",   "stylistic",
+                                     "titling",   "ordinals",   "fractions",  "oldstyle"};
+
+void check_character(const Json &o, const std::string &where) {
+  if (has_field(o, "kerning")) {
+    const Json &k = o["kerning"];
+    if (k.is_number()) {
+      get_number_in(o, "kerning", -1000.0, 10000.0);
+    } else if (!k.is_string() || (k.get<std::string>() != "metrics" && k.get<std::string>() != "optical")) {
+      fail(StatusCode::InvalidArgument, where + ".kerning must be \"metrics\", \"optical\" or a number");
+    }
+  }
+  for (const char *key : {"h_scale", "v_scale"}) {
+    if (has_field(o, key)) {
+      get_number_in(o, key, 1.0, 1000.0);
+    }
+  }
+  if (has_field(o, "caps")) {
+    const std::string v = get_string(o, "caps");
+    if (v != "normal" && v != "small" && v != "all") {
+      fail(StatusCode::InvalidArgument, where + ".caps must be \"normal\", \"small\" or \"all\"");
+    }
+  }
+  if (has_field(o, "position")) {
+    const std::string v = get_string(o, "position");
+    if (v != "normal" && v != "super" && v != "sub") {
+      fail(StatusCode::InvalidArgument, where + ".position must be \"normal\", \"super\" or \"sub\"");
+    }
+  }
+  for (const char *key : kFeatureFlags) {
+    if (has_field(o, key)) {
+      get_bool(o, key);
+    }
+  }
 }
 
 TextAlign align_of(const std::string &name) {
@@ -122,6 +186,12 @@ Json parse_text(const Json &args) {
   if (has_field(text, "justify")) {
     get_bool(text, "justify");
   }
+  check_character(text, "text");
+  for (const char *key : {"indent_left", "indent_right", "indent_first", "space_before", "space_after"}) {
+    if (has_field(text, key)) {
+      get_number_in(text, key, -1.0e6, 1.0e6);
+    }
+  }
   for (const char *key : {"vertical", "upright_roman", "tcy"}) {
     if (has_field(text, key)) {
       get_bool(text, key);
@@ -155,9 +225,12 @@ Json parse_text(const Json &args) {
     if (!runs.is_array() || runs.empty()) {
       fail(StatusCode::InvalidArgument, "text.runs must be a non-empty array");
     }
-    static const char *const keys[] = {"length",      "font",        "size",      "color",  "tracking",
+    static const char *const keys[] = {"length",     "font",       "size",      "color",     "tracking",
                                        "baseline_shift", "faux_bold", "faux_italic", "underline", "strike",
-                                       "upright_roman",  "tcy"};
+                                       "upright_roman", "tcy",       "kerning",   "h_scale",   "v_scale",
+                                       "caps",        "position",   "ligatures", "dligatures", "contextual",
+                                       "swash",       "stylistic",  "titling",   "ordinals",  "fractions",
+                                       "oldstyle"};
     std::int64_t total = 0;
     for (const Json &run : runs) {
       if (!run.is_object()) {
@@ -193,6 +266,7 @@ Json parse_text(const Json &args) {
           get_bool(run, key);
         }
       }
+      check_character(run, "text.runs[]");
     }
     const std::size_t units = utf16_length(text["content"].get<std::string>());
     if (static_cast<std::size_t>(total) != units) {
@@ -225,6 +299,11 @@ TextSpec text_spec_from_json(const Json &spec) {
     out.box = TextBoxSpec{number_at(*box, "w").value_or(0.0), number_at(*box, "h").value_or(0.0)};
   }
   out.justify = flag_at(spec, "justify").value_or(false);
+  out.indent_left = number_at(spec, "indent_left").value_or(0.0);
+  out.indent_right = number_at(spec, "indent_right").value_or(0.0);
+  out.indent_first = number_at(spec, "indent_first").value_or(0.0);
+  out.space_before = number_at(spec, "space_before").value_or(0.0);
+  out.space_after = number_at(spec, "space_after").value_or(0.0);
   out.align = align_of(spec.value("align", std::string("left")));
   auto antialias = spec.find("antialias");
   out.antialias = !(antialias != spec.end() && antialias->is_boolean() && !antialias->get<bool>());

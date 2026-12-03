@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,8 +26,30 @@ struct Style {
   bool strike = false;
   bool upright_roman = false;
   bool tcy = false;
+  TextKerning kerning = TextKerning::Metrics;
+  double kern = 0.0;
+  double h_scale = 1.0;
+  double v_scale = 1.0;
+  TextCaps caps = TextCaps::Normal;
+  TextPosition position = TextPosition::Normal;
+  std::optional<bool> ligatures;
+  bool dligatures = false;
+  bool contextual = true;
+  bool swash = false;
+  bool stylistic = false;
+  bool titling = false;
+  bool ordinals = false;
+  bool fractions = false;
+  bool oldstyle = false;
   std::size_t face = 0;
 };
+
+constexpr double kScriptSize = 0.583;
+constexpr double kScriptPosition = 0.333;
+constexpr double kSmallCapSize = 0.7;
+
+double script_factor(const Style &st);
+double raise(const Style &st);
 
 struct Cluster {
   std::size_t start = 0;
@@ -44,6 +67,8 @@ struct Glyph {
   double dx = 0.0;
   double dy = 0.0;
   double advance = 0.0;
+  double ex = 0.0;
+  double ey = 0.0;
   bool upright = false;
 };
 
@@ -75,7 +100,11 @@ std::vector<std::uint8_t> vertical_flow(FaceRegistry &reg, const Paragraph &p, s
                                         const std::vector<std::size_t> &run_of, const std::vector<Style> &styles,
                                         double scale, const std::vector<std::size_t> &face_of);
 double span_width(const Paragraph &p, std::size_t from, std::size_t to);
-std::vector<LineSpan> wrap(const Paragraph &p, const std::u32string &cps, double limit, bool boxed);
+std::vector<LineSpan> wrap(const Paragraph &p, const std::u32string &cps, double first, double rest, bool boxed);
+char32_t upper_case(char32_t cp);
+std::uint32_t face_features(Face &face);
+void shaping_features(const Style &st, bool real_small, std::vector<hb_feature_t> &out);
+double optical_kern(FaceRegistry &reg, std::size_t face, std::uint32_t left, std::uint32_t right);
 void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, const std::u32string &cps,
                      const std::vector<std::size_t> &u16, const std::vector<std::size_t> &run_of,
                      std::vector<Style> &styles, std::vector<Paragraph> &paras, TextLayout &out);
