@@ -364,6 +364,12 @@ LUT 是一个 `f32` 存储缓冲（`AdjustLut` 持有）：
 | Clouds / Difference Clouds / Fibers | 显示级别 | `[种子 (按位), 前景 r, g, b, 背景 r, g, b, variance, strength]` |
 | 扭曲类（Twirl、Pinch、Spherize、Polar、Ripple、Wave、ZigZag） | 显示级别 | `[框 x, y, w, h, 值, mode / 波长 / ridges, canvas w, h, type / style]` |
 | Motion Blur | 显示级别 | 偏移对的展平数组 |
+| Warp，一块（kind 37） | 显示级别 | `[框 x, y, w, h, 0, 0, canvas w, h, 16 个控制点]` |
+| Warp，网格（kind 37，里程碑 422） | 显示级别 | `[框 x, y, w, h, cols, rows, canvas w, h, 控制点格子, us, vs, 每块的包围盒 4 个数, 格子原点 x, y, 格子边长 32, 格子列数, 行数, 每格的起止偏移, 各格的块号]` |
+
+Warp 的两种布局靠第 5 个数区分：一块时它是 0，`finish` 走 `warpSource`；网格时它是列数，走 `warpGridSource`。`warpGridSource` 先按像素所在的 32 px 格子取出候选块，再按行优先的顺序逐块做包围盒测试和牛顿迭代，第一个有解的块胜出，与 Worker 的 `warp_grid_raster` 一致（native §6.48）。牛顿迭代在块原点的相对坐标里做，收敛判据是误差平方 < 1e-6：用文档绝对坐标、判据 1e-3 时，单精度在大坐标上舍入，Fisheye 有 327 个字节差大于 1，Inflate、Squeeze 各有 203、291 个。
+
+对照结果（里程碑 422，1200 × 800 的棋盘加圆环图层，每种样式 Bend 50 % 提交一次，HUD 的 `[golden]`）：12 种样式最大差 1、`over1` 0。Flag、Wave、Rise 分别有 6、3、6 个字节差大于 1，都在曲面边缘 alpha 为 0 或 1 的像素上（Worker 透明、GPU alpha 1，颜色字节差到 200），是单精度与双精度在收敛判据边上取舍不同。4 × 4 自定网格拖动锚点、再垂直拆分和交叉拆分成 6 × 5 后提交，最大差 1、`over1` 0。
 
 ## 7. WGSL 程序
 

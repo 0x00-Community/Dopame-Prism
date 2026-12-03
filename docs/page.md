@@ -1564,3 +1564,61 @@ M421 之前内容识别填充只能平移匹配（native §6.44），工作区�
 |---|---|
 | `actions/filters/contentAwareFill.test.ts`（新增 2 个） | 填充设置只在非默认时进 op，预览过之后改设置重新预览、改画笔不重新预览，下次打开沿用设置；画到默认范围以外的取样区域让 op 带上 `context` |
 | `actions/paint/retouch.test.ts`（新增） | 内容识别修补发一个带结构与颜色的 `patch.apply`；内容识别移动两种模式的 op 与先后 |
+
+## 30. 变形网格、操控变形与内容识别缩放的选项（M422）
+
+Warp、Puppet Warp 和 Content-Aware Scale 补齐 Photoshop 选项栏上的设置。网格的数学和三角网都在页面里，Worker 只多认几个参数：Warp 的网格走 `layer.warp` 的 `cols` / `rows` / `us` / `vs`（protocol §5.5.1），操控变形仍提交 `filter.liquify`，内容识别缩放多 `amount`、`protect`、`skin`（protocol §5.5.2）。
+
+```
+ui/options/modalOptions.tsx    WarpOptions · PuppetWarpOptions · ContentAwareFields
+ui/viewport/gestures/navigate.ts   warpGesture · puppetGesture
+ui/overlays/warp.tsx · puppet.tsx  网格线、锚点与手柄 · 三角网、图钉与旋转圈
+actions/transform/warp.ts      beginWarp · setWarpStyle · setWarpGrid · splitWarp · commitWarp
+actions/transform/puppet.ts    beginPuppetWarp · setPuppetSettings · setPuppetPinAngle · commitPuppetWarp
+actions/transform/transform.ts setContentAwareScale · contentAwareArgs
+model/geometry/warp.ts         WarpMesh · identityMesh · meshPoint · meshInverse · dragSurface · splitMesh
+model/geometry/warpFit.ts      fitMesh · styleMesh · regrid · bendAfterDrag
+model/geometry/puppet.ts       Pin · PuppetSettings · mlsMap · pinHandles
+model/geometry/puppetMesh.ts   buildPuppetMesh · geodesic · deformMesh · meshField
+render/gpu/warpGrid.ts         warpGridWeights（kind 37 的网格布局，gpu §6）
+```
+
+### 30.1 Warp 网格
+
+`WarpMesh` 是列数、行数、源分隔 `us` / `vs` 和 `(3·cols+1) × (3·rows+1)` 个控制点。第 (i, j) 块是从格子点 (3i, 3j) 开始的 4 × 4 个点，相邻块共用边上的点，所以曲面在块之间连续。`meshPoint(mesh, s, t)` 先找 s、t 落在哪一块，再在块里算 Bernstein 和；`meshInverse` 按行优先的顺序在包围盒包含该点的块里做牛顿迭代，顺序与 Worker 和 GPU 相同。
+
+`WarpSession` 记下用户选的网格（`grid` 为 `'default'`、3、4、5 或 `'custom'`，加上 `cols` / `rows`）、当前的曲面、样式、选中的锚点和拆分模式。用户网格与曲面可以不同：选样式后，曲面是拟合出来的更细的网格，用户网格只决定画在画布上的线。
+
+| 操作 | 函数 | 结果 |
+|---|---|---|
+| 选网格 | `setWarpGrid` | 恒等网格直接换密度；改过的自由网格用 `regrid` 拟合到新密度，形状尽量不变；样式按新密度重新拟合 |
+| 拆分 | `splitWarp` | `splitMesh` 用 de Casteljau 在点击处把一列、一行或两者一分为二，曲面逐点不变，用户网格变成拆分后的网格，样式变成 Custom |
+| 选样式、改 Bend / H / V / 方向 | `setWarpStyle` | `styleMesh` 拟合 `warpMapper`（`model/geometry/warpStyles.ts`，与变形文字共用） |
+| 在样式上拖动 | `warpGesture` | 拖弯曲手柄时用 `bendAfterDrag` 改 Bend；拖网格或锚点时样式变成 Custom，曲面保留 |
+| 自由网格上拖动 | `dragNode` / `dragSurface` | 锚点连同它的手柄一起移动；在曲面内拖动时按 Bernstein 权重最小范数地移动所在块的控制点 |
+
+`styleMesh` 先在用户网格上做可分离的最小二乘拟合（每块每个方向 8 个样本），误差大于 0.4 px 就按 `sqrt(误差 / 0.4)` 加密，最多 32 × 32 块。平滑的样式在用户网格上就够了；Twist 和 Fisheye 的映射有折点，会加密到 30 块左右，这时在 1920 px 宽的框上仍有约 2 px 的误差。
+
+### 30.2 操控变形
+
+`beginPuppetWarp` 读图层在最大边不超过 1024 px 的级别上的像素，作为覆盖范围。`puppetMesh` 按浓度和扩展建三角网并缓存，`puppetDeformed` 按模式和图钉算出变形后的顶点。预览与提交都用 `meshField` 把三角网写成液化的位移场，只是节点数不同（预览 257，提交 2 px 一个、最多 2049）。
+
+| 输入 | 动作 |
+|---|---|
+| 点网格 | `addPuppetPin`，按当前变形反算回原位置 |
+| 拖图钉 | `movePuppetPin` |
+| ⌥ 点图钉 | `removePuppetPin` |
+| 选中图钉后在 28 px 圆环附近 ⌥ 拖 | `setPuppetPinAngle`，图钉变成固定角度 |
+| 选项栏 Rotate Auto | `setPuppetPinAngle(i, null)`，角度跟着变形走 |
+
+### 30.3 内容识别缩放
+
+`beginContentAwareScale` 在变换状态里放 `contentAware: {amount: 100, protect: null, skin: false}`，选项栏的 `ContentAwareFields` 改它。`contentAwareArgs` 只发与缺省不同的字段，所以不碰这些选项时提交的参数与以前相同。
+
+### 30.4 单元测试
+
+| 测试文件 | 测什么 |
+|---|---|
+| `model/geometry/warp.test.ts`（新增 11 个） | 任意网格的恒等曲面；1 × 1 保持 16 点布局；`meshInverse` 还原 `meshPoint`；拖锚点与拖曲面；三种拆分不改变曲面；3 × 3 恒等网格与单块取到相同的源点；15 种样式在 400 × 300 的框上 Bend ±50 % 时误差 ≤ 0.5 px；平滑样式不加密；方向与扭曲改变形状；`regrid` 保持形状；弯曲手柄的方向与范围 |
+| `model/geometry/puppet.test.ts`（新增 9 个） | 三种模式都还原平移；刚性、正常、扭曲对缩放与错切的反应；固定角度的卫星控制点；扩展与浓度；测地距离绕过两腿之间的缝隙；拖一条腿另一条腿不动；固定角度转动网格；场在不动时为 0；移走的内容留下透明 |
+| `model/geometry/geometry.test.ts` | 去掉旧的单块 Warp 与刚性操控变形的 8 个测试，内容并入上面两个文件 |
