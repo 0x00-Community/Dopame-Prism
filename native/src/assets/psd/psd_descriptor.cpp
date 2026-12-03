@@ -34,12 +34,54 @@ std::string read_unicode(ByteReader &in) {
 
 Descriptor read_body(ByteReader &in, int depth);
 
+void skip_reference(ByteReader &in) {
+  const std::uint32_t n = in.u32();
+  if (n > 4096) {
+    throw ParseError("descriptor reference too long");
+  }
+  for (std::uint32_t i = 0; i < n; ++i) {
+    const std::string form = in.raw(4);
+    if (form == "Idnt" || form == "indx") {
+      in.u32();
+      continue;
+    }
+    read_unicode(in);
+    read_id(in);
+    if (form == "prop") {
+      read_id(in);
+    } else if (form == "Enmr") {
+      read_id(in);
+      read_id(in);
+    } else if (form == "rele") {
+      in.u32();
+    } else if (form == "name") {
+      read_unicode(in);
+    } else if (form != "Clss") {
+      throw ParseError("descriptor reference form '" + form + "' is not supported");
+    }
+  }
+}
+
 Descriptor read_value(ByteReader &in, const std::string &type, int depth) {
   if (depth > kMaxDepth) {
     throw ParseError("descriptor nested too deeply");
   }
-  if (type == "Objc" || type == "GlbO") {
+  if (type == "Objc") {
     return read_body(in, depth + 1);
+  }
+  if (type == "GlbO") {
+    Descriptor d = read_body(in, depth + 1);
+    d["_global"] = true;
+    return d;
+  }
+  if (type == "obj ") {
+    const std::size_t start = in.pos();
+    skip_reference(in);
+    const std::size_t end = in.pos();
+    in.seek(start);
+    const std::string hex = to_hex(in.here(), end - start);
+    in.seek(end);
+    return Descriptor{{"_ref", hex}};
   }
   if (type == "ObAr") {
     const std::uint32_t items = in.u32();
@@ -80,7 +122,7 @@ Descriptor read_value(ByteReader &in, const std::string &type, int depth) {
     return static_cast<std::int32_t>(in.u32());
   }
   if (type == "comp") {
-    return static_cast<std::int64_t>(in.u64());
+    return Descriptor{{"_comp", static_cast<std::int64_t>(in.u64())}};
   }
   if (type == "bool") {
     return in.u8() != 0;
@@ -93,10 +135,10 @@ Descriptor read_value(ByteReader &in, const std::string &type, int depth) {
     return desc_enum(t, read_id(in));
   }
   if (type == "type" || type == "GlbC") {
-    read_unicode(in);
-    return Descriptor{{"_classref", read_id(in)}};
+    const std::string name = read_unicode(in);
+    return Descriptor{{"_classref", read_id(in)}, {"_reftype", type}, {"_refname", name}};
   }
-  if (type == "tdta" || type == "alis") {
+  if (type == "tdta" || type == "alis" || type == "Pth ") {
     const std::uint32_t n = in.u32();
     in.need(n);
     const std::string hex = to_hex(in.here(), n);
@@ -143,6 +185,12 @@ void put_unicode(Writer &out, const std::string &s) {
 
 void write_body(Writer &out, const Descriptor &d);
 
+void put_hex(Writer &out, const std::string &hex) {
+  for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
+    out.u8(static_cast<std::uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+  }
+}
+
 void write_value(Writer &out, const Descriptor &v) {
   if (v.is_object() && v.contains("_objarray")) {
     out.raw("ObAr");
@@ -156,8 +204,18 @@ void write_value(Writer &out, const Descriptor &v) {
       out.f64(x.get<double>());
     }
   } else if (v.is_object() && v.contains("_class")) {
-    out.raw("Objc");
+    out.raw(v.value("_global", false) ? "GlbO" : "Objc");
     write_body(out, v);
+  } else if (v.is_object() && v.contains("_ref")) {
+    out.raw("obj ");
+    put_hex(out, v["_ref"].get<std::string>());
+  } else if (v.is_object() && v.contains("_comp")) {
+    out.raw("comp");
+    out.u64(static_cast<std::uint64_t>(v["_comp"].get<std::int64_t>()));
+  } else if (v.is_object() && v.contains("_classref")) {
+    out.raw(v.value("_reftype", std::string("type")));
+    put_unicode(out, v.value("_refname", std::string()));
+    put_id(out, v["_classref"].get<std::string>());
   } else if (v.is_object() && v.contains("_enum")) {
     out.raw("enum");
     put_id(out, v["_enum"].get<std::string>());
@@ -171,9 +229,7 @@ void write_value(Writer &out, const Descriptor &v) {
     const std::string hex = v["_hex"].get<std::string>();
     out.raw(type);
     out.u32(static_cast<std::uint32_t>(hex.size() / 2));
-    for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
-      out.u8(static_cast<std::uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
-    }
+    put_hex(out, hex);
   } else if (v.is_array()) {
     out.raw("VlLs");
     out.u32(static_cast<std::uint32_t>(v.size()));
@@ -274,6 +330,9 @@ double desc_number(const Descriptor &d, const char *key, double fallback) {
   }
   if (v.is_object() && v.contains("_value") && v["_value"].is_number()) {
     return v["_value"].get<double>();
+  }
+  if (v.is_object() && v.contains("_comp")) {
+    return static_cast<double>(v["_comp"].get<std::int64_t>());
   }
   return fallback;
 }

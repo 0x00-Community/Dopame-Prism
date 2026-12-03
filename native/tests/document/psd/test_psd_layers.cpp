@@ -166,6 +166,78 @@ TEST(psd_descriptor_round_trips_typed_values) {
   CHECK(!read_versioned_descriptor(cut, 0, back, error));
 }
 
+TEST(psd_descriptor_writes_back_references_large_integers_class_refs_and_global_objects_unchanged) {
+  std::vector<std::uint8_t> bytes;
+  auto u32 = [&](std::uint32_t v) {
+    for (int s = 24; s >= 0; s -= 8) {
+      bytes.push_back(static_cast<std::uint8_t>(v >> s));
+    }
+  };
+  auto raw = [&](const std::string &t) { bytes.insert(bytes.end(), t.begin(), t.end()); };
+  auto unicode = [&](const std::string &t) {
+    u32(static_cast<std::uint32_t>(t.size() + 1));
+    for (char c : t) {
+      bytes.push_back(0);
+      bytes.push_back(static_cast<std::uint8_t>(c));
+    }
+    bytes.push_back(0);
+    bytes.push_back(0);
+  };
+  u32(16);
+  unicode("");
+  u32(0);
+  raw("null");
+  u32(5);
+  u32(0);
+  raw("Chnl");
+  raw("obj ");
+  u32(2);
+  raw("Enmr");
+  unicode("");
+  u32(0);
+  raw("Chnl");
+  u32(0);
+  raw("Chnl");
+  u32(0);
+  raw("Rd  ");
+  raw("prop");
+  unicode("");
+  u32(0);
+  raw("Lyr ");
+  u32(0);
+  raw("Opct");
+  u32(0);
+  raw("Big ");
+  raw("comp");
+  u32(1);
+  u32(7);
+  u32(0);
+  raw("Cls ");
+  raw("type");
+  unicode("Layer");
+  u32(0);
+  raw("Lyr ");
+  u32(0);
+  raw("Glbl");
+  raw("GlbO");
+  unicode("");
+  u32(0);
+  raw("null");
+  u32(0);
+  u32(0);
+  raw("Path");
+  raw("Pth ");
+  u32(3);
+  raw("abc");
+  Descriptor d;
+  std::string error;
+  REQUIRE(read_versioned_descriptor(bytes, 0, d, error));
+  CHECK(d["Chnl"].contains("_ref"));
+  CHECK_EQ(desc_number(d, "Big ", 0.0), 4294967303.0);
+  CHECK(d["Cls "]["_classref"] == "Lyr ");
+  CHECK(versioned_descriptor(d) == bytes);
+}
+
 TEST(psd_curve_lut_matches_the_page_spline) {
   const auto identity = curve_lut({{0, 0}, {255, 255}});
   for (int i = 0; i < 256; ++i) {
