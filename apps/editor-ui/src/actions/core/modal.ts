@@ -97,13 +97,19 @@ export function sessionModal(s: AppState = store.state): ModalEdit | null {
 
 onDocumentSwitch({ end: (all) => (all ? endAllModals() : endBlockingModals()), editing: (s) => activeModal(s) !== null })
 
+export function workspaceOpen(s: AppState = store.state): string | null {
+  return activeModal(s, (m) => !!m.blocksSwitch)?.blocksSwitch ?? null
+}
+
+export function refuseInWorkspace(verb: string): boolean {
+  const name = workspaceOpen()
+  if (name) notify('refusal', `Could not ${verb} while ${name} is open. Apply or cancel it first.`)
+  return name !== null
+}
+
 export function switchDocument(id: string): boolean {
   if (id === store.state.activeDoc) return true
-  const blocking = activeModal(store.state, (m) => !!m.blocksSwitch)
-  if (blocking) {
-    notify('refusal', `Could not switch documents while ${blocking.blocksSwitch} is open. Apply or cancel it first.`)
-    return false
-  }
+  if (refuseInWorkspace('switch documents')) return false
   setActiveDocument(id)
   return true
 }

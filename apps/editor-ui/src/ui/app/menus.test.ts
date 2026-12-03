@@ -3,6 +3,8 @@ import { describe, test } from 'node:test'
 import { commands, menuCommand, menuShortcut } from './menus.ts'
 import { parseKeys } from './shortcuts.ts'
 import { store } from '../../state/store.ts'
+import { fileMenu } from './menus/file.ts'
+import type { MenuContext, MenuItem } from './menus/types.ts'
 
 const key = (code: string, mods: { meta?: boolean; shift?: boolean } = {}) =>
   ({ code, key: code.slice(3).toLowerCase(), metaKey: !!mods.meta, ctrlKey: false, altKey: false, shiftKey: !!mods.shift }) as unknown as KeyboardEvent
@@ -55,5 +57,18 @@ describe('command ids', () => {
     assert.equal(menuCommand('Edit>Undo'), null)
     assert.equal(menuCommand('edit.undo')?.label, 'Undo')
     assert.equal(menuCommand('filter.blur.gaussianBlur')?.label, 'Gaussian Blur…')
+  })
+})
+
+describe('File menu while a workspace is open', () => {
+  test('New, Open, Close and Close All are disabled while Field Blur is open, as in Photoshop', () => {
+    const enabled = () => {
+      const items = fileMenu({ hasDoc: true, s: store.state } as MenuContext).filter((e): e is MenuItem => e !== 'separator')
+      return Object.fromEntries(['file.new', 'file.open', 'file.close', 'file.closeAll', 'file.save'].map((id) => [id, items.find((e) => e.id === id)?.disabled !== true]))
+    }
+    assert.deepEqual(enabled(), { 'file.new': true, 'file.open': true, 'file.close': true, 'file.closeAll': true, 'file.save': true })
+    store.set({ fieldBlur: { pins: [], selected: 0 } })
+    assert.deepEqual(enabled(), { 'file.new': false, 'file.open': false, 'file.close': false, 'file.closeAll': false, 'file.save': true })
+    store.set({ fieldBlur: null })
   })
 })

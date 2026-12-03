@@ -5,12 +5,13 @@ import { store } from '../../../state/store.ts'
 import type { MenuContext, MenuEntry } from './types.ts'
 
 export function fileMenu({ hasDoc, s }: MenuContext): MenuEntry[] {
+  const workspace = actions.workspaceOpen(s) !== null
   return [
-    { id: 'file.new', label: 'New…', keys: '⌘N', run: () => store.set({ dialog: 'new' }) },
-    { id: 'file.open', label: 'Open…', keys: '⌘O', run: () => void actions.openImage() },
+    { id: 'file.new', label: 'New…', keys: '⌘N', run: () => store.set({ dialog: 'new' }), disabled: workspace },
+    { id: 'file.open', label: 'Open…', keys: '⌘O', run: () => void actions.openImage(), disabled: workspace },
     'separator',
-    { id: 'file.close', label: 'Close', keys: '⌘W', run: () => actions.closeDocument(), disabled: !hasDoc },
-    { id: 'file.closeAll', label: 'Close All', keys: '⌥⌘W', run: actions.closeAll, disabled: !hasDoc },
+    { id: 'file.close', label: 'Close', keys: '⌘W', run: () => actions.closeDocument(), disabled: !hasDoc || workspace },
+    { id: 'file.closeAll', label: 'Close All', keys: '⌥⌘W', run: actions.closeAll, disabled: !hasDoc || workspace },
     { id: 'file.save', label: 'Save', keys: '⌘S', run: () => void actions.saveDocument(), disabled: !hasDoc },
     { id: 'file.saveAs', label: 'Save As…', keys: '⇧⌘S', run: () => void actions.saveDocumentAs(), disabled: !hasDoc },
     { id: 'file.fileInfo', label: 'File Info…', keys: '⌥⇧⌘I', run: () => store.set({ dialog: 'fileInfo' }), disabled: !hasDoc },

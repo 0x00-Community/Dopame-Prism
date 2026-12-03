@@ -169,9 +169,10 @@ export function canvasMenuFor(target: CanvasMenuTarget, tool: ToolId, s: AppStat
 }
 
 export function docTabMenuFor(id: string, docs: readonly { readonly id: string }[]): MenuEntry[] {
+  const workspace = actions.workspaceOpen() !== null
   return [
-    { label: 'Close', run: () => void actions.closeDocument(id) },
-    { label: 'Close Others', run: () => void actions.closeOthers(id), disabled: docs.length < 2 },
+    { label: 'Close', run: () => void actions.closeDocument(id), disabled: workspace },
+    { label: 'Close Others', run: () => void actions.closeOthers(id), disabled: docs.length < 2 || workspace },
     fromMenu('file.closeAll'),
   ]
 }

@@ -7,10 +7,12 @@ import { op, type OpArgs } from '../../model/ops.ts'
 import { savePsd } from './files.ts'
 import { adopt, adoptWhenReady } from '../core/view.ts'
 import { notify } from '../../state/notify.ts'
+import { refuseInWorkspace } from '../core/modal.ts'
 
 let untitled = 0
 
 export function newDocument(name: string, width: number, height: number, background: 'white' | 'transparent', profile = 'srgb'): Promise<void> {
+  if (refuseInWorkspace('create a document')) return Promise.resolve()
   return guarded(async () => {
     store.set({ status: `Creating ${width} × ${height}…`, dialog: null })
     adopt(await DocumentSession.create(displayFactory(), name || `Untitled-${++untitled}`, width, height, background, profile))
@@ -47,16 +49,19 @@ function askSaveChanges(id: string): Promise<'save' | 'discard' | 'cancel'> {
 }
 
 export async function closeAll(): Promise<void> {
+  if (refuseInWorkspace('close documents')) return
   for (const doc of [...store.state.docs]) if (!(await closeDocument(doc.id))) return
 }
 
 export async function closeOthers(keep: string): Promise<void> {
+  if (refuseInWorkspace('close documents')) return
   for (const doc of [...store.state.docs]) if (doc.id !== keep && !(await closeDocument(doc.id))) return
 }
 
 export async function closeDocument(id = store.state.activeDoc): Promise<boolean> {
   const doc = store.state.docs.find((d) => d.id === id)
   if (!doc) return true
+  if (refuseInWorkspace('close a document')) return false
   if (doc.modified) {
     const choice = await askSaveChanges(doc.id)
     if (choice === 'cancel') return false

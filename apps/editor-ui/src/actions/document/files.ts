@@ -14,6 +14,7 @@ import { EXTENSION, fileSafe, stripImageExtension } from '../../formats/fileName
 import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
 import { retryAfterFailure, saveTarget, sourceFormat, type SaveTarget } from '../../model/saveTarget.ts'
 import { notify } from '../../state/notify.ts'
+import { refuseInWorkspace } from '../core/modal.ts'
 
 const IMAGE_TYPES = [
   { description: 'Images (PSD, PNG, JPEG, GIF, BMP, TIFF, SVG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/tiff': ['.tif', '.tiff'], 'image/svg+xml': ['.svg'] } },
@@ -81,6 +82,7 @@ function progress(verb: string, name: string): (done: number, total: number) => 
 }
 
 export function openImage(): Promise<void> {
+  if (refuseInWorkspace('open a document')) return Promise.resolve()
   return guarded(async () => {
     const picked = await pickFileHandle(IMAGE_TYPES)
     if (!picked) return
