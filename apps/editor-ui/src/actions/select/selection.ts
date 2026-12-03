@@ -3,6 +3,7 @@ import { recordStep } from '../../state/presets/macroStore.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from '../../model/ops.ts'
 import type { Rgb } from '../../model/types.ts'
 import { lockBlocks, guarded, channelArg, backgroundFill } from '../core/internal.ts'
+import { docState } from '../core/docState.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { guardLayer } from '../core/guard.ts'
 import { notify } from '../../state/notify.ts'
@@ -303,7 +304,7 @@ function refineIdle(settings: RefineSettings, strokes: readonly SelectMaskStroke
   return settings.radius === 0 && settings.smooth === 0 && settings.feather === 0 && settings.contrast === 0 && settings.shift === 0 && strokes.length === 0
 }
 
-let refineChain: Promise<unknown> = Promise.resolve()
+const refine = docState(() => ({ chain: Promise.resolve() as Promise<unknown> }))
 
 function refineFailed(error: unknown): void {
   store.set({ status: `Select and Mask: ${error instanceof Error ? error.message : String(error)}` })
@@ -313,7 +314,8 @@ export function previewRefine(settings: RefineSettings, view: RefineView = { sho
   const doc = store.doc
   if (!doc) return Promise.resolve()
   const strokes = store.state.selectMask?.strokes ?? []
-  refineChain = refineChain
+  const state = refine(doc)
+  state.chain = state.chain
     .then(async () => {
       if (view.showOriginal || (refineIdle(settings, strokes) && !view.showEdge)) return doc.dropPreview()
       const args = { ...refineArgs(settings, 'selection', strokes), ...(view.showEdge ? { show_edge: true } : {}) }
@@ -324,7 +326,7 @@ export function previewRefine(settings: RefineSettings, view: RefineView = { sho
       const sm = store.state.selectMask
       if (sm?.pending && sm.strokes.length === strokes.length) store.set({ selectMask: { ...sm, pending: null } })
     })
-  return refineChain
+  return state.chain
 }
 
 export function finishRefine(settings: RefineSettings, output: RefineOutput): Promise<unknown> {
@@ -333,7 +335,8 @@ export function finishRefine(settings: RefineSettings, output: RefineOutput): Pr
   store.set({ selectionView: 0, selectMask: null })
   if (!doc) return Promise.resolve()
   const layer = doc.activeLayer
-  refineChain = refineChain
+  const state = refine(doc)
+  state.chain = state.chain
     .then(async () => {
       if (output === 'new_document' || output === 'new_document_mask') {
         await doc.dropPreview()
@@ -348,7 +351,7 @@ export function finishRefine(settings: RefineSettings, output: RefineOutput): Pr
       await doc.commit('Select and Mask', [op('selection.refine', doc.activeLayerId, args)], { cancellable: true })
     })
     .catch(refineFailed)
-  return refineChain
+  return state.chain
 }
 
 async function refineToDocument(doc: NonNullable<typeof store.doc>, layerId: string, name: string, args: OpArgs['selection.refine']): Promise<void> {
@@ -369,8 +372,9 @@ export function cancelRefine(): Promise<unknown> {
   const doc = store.doc
   store.set({ selectionView: 0, selectMask: null })
   if (!doc) return Promise.resolve()
-  refineChain = refineChain.then(() => doc.dropPreview())
-  return refineChain
+  const state = refine(doc)
+  state.chain = state.chain.then(() => doc.dropPreview())
+  return state.chain
 }
 
 export function setSelectMask(patch: Partial<SelectMask> | null): void {

@@ -1,6 +1,7 @@
 import { store } from '../../state/store.ts'
 import { op } from '../../model/ops.ts'
 import { guarded } from '../core/internal.ts'
+import { docState } from '../core/docState.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { guardLayer } from '../core/guard.ts'
 import { notify } from '../../state/notify.ts'
@@ -57,21 +58,23 @@ export function invertMask(id = store.doc?.activeLayerId): void {
   void guarded(() => doc.commit('Invert', [op('adjust.apply', id, { kind: 'invert', channel: 'mask' })])).then(() => viewport.invalidate())
 }
 
-let maskPreview: string | null = null
+const amending = docState(() => ({ mask: null as string | null, vector: null as string | null }))
 
 export function previewMaskProperties(id: string, props: { density?: number; feather?: number }): void {
   const doc = store.doc
   if (!doc) return
-  const first = maskPreview !== id
-  maskPreview = id
+  const state = amending(doc)
+  const first = state.mask !== id
+  state.mask = id
   void guarded(() => doc.commit('Mask Properties', [op('mask.properties', id, props)], { amend: !first })).then(() => viewport.invalidate())
 }
 
 export function commitMaskProperties(id: string, props: { density?: number; feather?: number }): void {
   const doc = store.doc
   if (!doc) return
-  const amend = maskPreview === id
-  maskPreview = null
+  const state = amending(doc)
+  const amend = state.mask === id
+  state.mask = null
   void guarded(() => doc.commit('Mask Properties', [op('mask.properties', id, props)], { amend })).then(() => viewport.invalidate())
 }
 
@@ -131,13 +134,12 @@ export function rasterizeVectorMask(id = store.doc?.activeLayerId): void {
   })
 }
 
-let vectorPreview: string | null = null
-
 export function previewVectorMaskProperties(id: string, props: { density?: number; feather?: number }): void {
   const doc = store.doc
   if (!doc) return
-  const first = vectorPreview !== id
-  vectorPreview = id
+  const state = amending(doc)
+  const first = state.vector !== id
+  state.vector = id
   void guarded(() => doc.commit('Vector Mask Properties', [op('vector_mask.properties', id, props)], { amend: !first })).then(() =>
     viewport.invalidate(),
   )
@@ -146,8 +148,9 @@ export function previewVectorMaskProperties(id: string, props: { density?: numbe
 export function commitVectorMaskProperties(id: string, props: { density?: number; feather?: number }): void {
   const doc = store.doc
   if (!doc) return
-  const amend = vectorPreview === id
-  vectorPreview = null
+  const state = amending(doc)
+  const amend = state.vector === id
+  state.vector = null
   void guarded(() => doc.commit('Vector Mask Properties', [op('vector_mask.properties', id, props)], { amend })).then(() => viewport.invalidate())
 }
 

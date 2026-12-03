@@ -6,6 +6,7 @@ import { recordStep } from '../../state/presets/macroStore.ts'
 import { op, type EditOp } from '../../model/ops.ts'
 import type { Adjustment, BlendIfWire, BlendMode, LayerNode, LayerStyleSpec, LockName, Rect } from '../../model/types.ts'
 import { lockBlocks, guarded, layerIndex, topLevel } from '../core/internal.ts'
+import { docState } from '../core/docState.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { notify } from '../../state/notify.ts'
 import type { DocumentSession } from '../../session/session.ts'
@@ -127,7 +128,7 @@ export function setVisibility(id: string, visible: boolean): void {
   if (doc) void guarded(() => doc.commit(visible ? 'Show Layer' : 'Hide Layer', [op('layer.visibility.set', id, { visible })]))
 }
 
-let livePreview: string | null = null
+const amending = docState(() => ({ value: null as string | null }))
 
 function layerValueOp(id: string, kind: 'opacity' | 'fill', value: number) {
   const v = Math.round(value * 100) / 100
@@ -138,16 +139,18 @@ export function previewLayerValue(id: string, kind: 'opacity' | 'fill', value: n
   const doc = store.doc
   if (!doc) return
   const key = `${id}:${kind}`
-  const first = livePreview !== key
-  livePreview = key
+  const state = amending(doc)
+  const first = state.value !== key
+  state.value = key
   void guarded(() => doc.commit(kind === 'opacity' ? 'Layer Opacity' : 'Fill Opacity', [layerValueOp(id, kind, value)], { amend: !first }))
 }
 
 export function commitLayerValue(id: string, kind: 'opacity' | 'fill', value: number): void {
   const doc = store.doc
   if (!doc) return
-  const amend = livePreview === `${id}:${kind}`
-  livePreview = null
+  const state = amending(doc)
+  const amend = state.value === `${id}:${kind}`
+  state.value = null
   const node = doc.layers.find((n) => n.id === id)
   const current = kind === 'opacity' ? node?.opacity : node?.fill
   if (!amend && current !== undefined && Math.abs(current - value) < 0.005) return

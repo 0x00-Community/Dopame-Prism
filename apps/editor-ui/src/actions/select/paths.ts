@@ -6,6 +6,7 @@ import { store, type SelectionMode } from '../../state/store.ts'
 import { op } from '../../model/ops.ts'
 import type { LockName, Rect, Rgb, Subpath } from '../../model/types.ts'
 import { guarded, channelArg, backgroundFill } from '../core/internal.ts'
+import { docState } from '../core/docState.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { guardLayer } from '../core/guard.ts'
 import { selectionOp } from './selection.ts'
@@ -58,7 +59,7 @@ export function freeformPath(points: readonly number[], closed: boolean, toleran
   })
 }
 
-let live: { id: string; drawn: Rect | null } | null = null
+const pathPreview = docState(() => ({ live: null as { id: string; drawn: Rect | null } | null, curvature: Promise.resolve() as Promise<void> }))
 
 const unite = (a: Rect | null, b: Rect | null): Rect | null => {
   if (!a || !b) return a ?? b
@@ -75,7 +76,9 @@ export function previewPath(id: string, subpaths: readonly Subpath[], label: str
   const layer = doc.layers.find((n) => `vm:${n.id}` === id)
   const vm = layer?.vector_mask
   if (!layer || !vm || layer.mask || !vm.enabled || vm.feather > 0 || vm.density < 1) return
-  if (!live || live.id !== id) live = { id, drawn: subpathBounds(vm.subpaths) }
+  const state = pathPreview(doc)
+  if (!state.live || state.live.id !== id) state.live = { id, drawn: subpathBounds(vm.subpaths) }
+  const live = state.live
   const want = unite(live.drawn, subpathBounds(subpaths))
   if (!want) return
   const x = Math.max(0, want.x)
@@ -91,7 +94,8 @@ export function previewPath(id: string, subpaths: readonly Subpath[], label: str
 export function editPath(id: string, subpaths: readonly Subpath[], label: string): void {
   const doc = store.doc
   if (!doc) return
-  if (live?.id === id) live = null
+  const state = pathPreview(doc)
+  if (state.live?.id === id) state.live = null
   void guarded(() => doc.commit(label, [op('path.set', '', { path_id: id, subpaths })])).then(() => viewport.invalidate())
 }
 
@@ -121,14 +125,13 @@ export function curvatureSubpaths(points: readonly CurvePoint[], closed: boolean
   return subpaths
 }
 
-let curvatureChain: Promise<void> = Promise.resolve()
-
 export function curvatureCommit(points: readonly CurvePoint[], closed: boolean, label: string): void {
   const doc = store.doc
   if (!doc || points.length === 0) return
   const cur = store.state.curvature
   store.set({ curvature: { path: cur?.path ?? null, subpath: cur?.subpath ?? -1, points }, pathPreview: null })
-  curvatureChain = curvatureChain.then(async () => {
+  const state = pathPreview(doc)
+  state.curvature = state.curvature.then(async () => {
     if (store.doc !== doc) return
     const path = pathOf(doc.snapshot.paths, store.state.activePath, doc.activeLayerId)
     const subpaths = curvatureSubpaths(points, closed)

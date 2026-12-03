@@ -8,6 +8,7 @@ import { store } from '../../state/store.ts'
 import { renameDocUi } from '../../state/docUi.ts'
 import type { JournalEntry, Snapshot } from '../../model/types.ts'
 import { notify } from '../../state/notify.ts'
+import { carryDocState } from '../core/docState.ts'
 
 interface Recovered extends Snapshot {
   readonly recovery: { readonly restored_revision: number; readonly discarded_bytes: number; readonly tiles: number }
@@ -33,6 +34,7 @@ export function recoverOpenDocuments(): Promise<void> {
         const { session, revision } = await recoverOne(old.id)
         session.view = { ...old.view }
         session.fitted = true
+        carryDocState(old, session)
         const active = store.state.activeDoc === old.id ? session.id : store.state.activeDoc
         setActiveDocument(active, (s) => ({ docs: s.docs.map((d) => (d === old ? session : d)), docUi: renameDocUi(s.docUi, old.id, session.id) }), { modals: 'keep' })
         old.close(false)

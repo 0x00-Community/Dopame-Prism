@@ -1173,6 +1173,22 @@ M406 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 18、21�
 
 其余模块级变量还在原处。剪贴板、`Transform Again` 的上一次变换、未命名文档的计数本来就是应用级的；`toggleLastState` 的 `toggled` 记的是最后一次切换的文档和位置，改成按文档记会改变在两个文档之间来回切换时的结果，所以没有动。
 
+M416 把审计 §2.7 列出的预览队列和预览 id 挂到文档会话上。`actions/core/docState.ts` 的 `docState(init)` 返回一个按会话取状态的函数，状态在第一次取时用 `init` 建出，存在以会话为键的 `WeakMap` 里，会话关闭后随它回收。会话层不认识这些状态，所以 `session/` 不用改。
+
+| 状态 | 文件 | 以前 | 现在 |
+|---|---|---|---|
+| Worker 滤镜预览队列、取消计数 | `actions/filters/filters.ts` | `workerChain`、`cancels` | `previews(doc).worker`、`.cancels` |
+| 智能滤镜编辑队列 | `actions/filters/filters.ts` | `editChain` | `previews(doc).edit` |
+| Select and Mask 队列 | `actions/select/selection.ts` | `refineChain` | `refine(doc).chain` |
+| 矢量蒙版的实时预览范围 | `actions/select/paths.ts` | `live` | `pathPreview(doc).live` |
+| 曲率钢笔的提交队列 | `actions/select/paths.ts` | `curvatureChain` | `pathPreview(doc).curvature` |
+| 蒙版与矢量蒙版属性的预览 id | `actions/layers/masks.ts` | `maskPreview`、`vectorPreview` | `amending(doc).mask`、`.vector` |
+| 不透明度与填充滑块的预览 id | `actions/layers/layers.ts` | `livePreview` | `amending(doc).value` |
+
+这些状态都不属于某个模态编辑：滤镜对话框、Select and Mask 和属性面板的滑块都不是 `ModalEdit`，钢笔的模态编辑只管开放子路径，而曲率队列和矢量蒙版预览在子路径结束后仍在用。所以它们挂在会话上，而不是像 §25.3 的两个实例那样挂在模态编辑上。
+
+同一个文档里的先后与取消和以前相同：每个函数仍在原来的位置读、写同一个队列，只是队列从全局的变成这个文档的。不同之处只在两个文档之间。以前一个文档的预览要排在另一个文档还没跑完的预览后面，现在各排各的；以前在文档 A 上按 Esc 取消正在跑的任务，也会让文档 B 上等着的 `finishWorkerFilter` 放弃，现在只影响 A。每个队列项只作用在自己捕获的文档上，所以结果相同。Worker 重启后 `recoverOpenDocuments` 用新会话替换旧会话，`carryDocState(old, session)` 把旧会话的状态交给新会话，恢复后的预览仍排在旧队列后面，和全局队列时一样。
+
 ### 25.4 命令的文档参数
 
 批处理和动作播放（`playSteps`）现在把当前文档显式传给命令。参数是可选的，默认值仍是 `store.doc`，所以菜单和快捷键的调用不变；这一步只改了动作步骤用到的这些命令：
@@ -1216,8 +1232,9 @@ M416 给其余的动作步骤也加上了文档参数，动作能录下的每一
 | `actions/filters/blurGallery.test.ts` | 模糊画廊工厂：默认草稿、重画一次、250 ms 防抖、取消会停掉等待中的预览、文字图层的拒绝 |
 | `actions/filters/contentAwareFill.test.ts` | `caFillEdit` 作为 `ModalEdit`：没有选区时拒绝、`activeModal` 取到同一个实例、自动与矩形取样范围、自定义蒙版与改动范围、只在预览过之后取消时丢掉预览 |
 | `actions/paint/remove.test.ts` | `removeEdit`：正在画的一笔不算模态编辑、画完的草稿算、每笔重画一次、少于两个点的笔画被丢掉、每笔后移除提交一次 `stroke.remove`、正在画时不提交、文字图层的拒绝 |
-| `actions/automate/documentParam.test.ts` | 带文档参数的命令作用在给定的文档上而不是前台文档；不带参数时仍作用在前台文档 |
+| `actions/automate/documentParam.test.ts` | 带文档参数的命令作用在给定的文档上而不是前台文档；不带参数时仍作用在前台文档；M416 加上滤镜、图像与画布大小、旋转、裁切、裁剪、填充、变换、调整图层、图层样式、配置文件与其余图层步骤 |
 | `actions/core/activeDocument.test.ts`（M413 重写） | 每个可停放的模态编辑切走再切回原样恢复、不调用取消；两个文档各有自己的草稿；模糊画廊和内容识别填充拒绝点标签、其他切换取消它们；关闭活动文档取消它的草稿并恢复下一个文档的；关闭后台文档丢掉它的条目；批处理两边取消、Worker 恢复保留；切换后返回的移除提交只改自己文档的笔画 |
+| `actions/core/docState.test.ts`（M416） | 每个会话一份状态、只建一次；`carryDocState` 后新会话拿到同一份；不透明度、填充与蒙版属性滑块的预览只在自己的文档上合并成一步 |
 | `state/docUi.test.ts`（M413） | `switchDocUi` 停放与恢复、空草稿不占条目、关闭的文档去掉条目，`patchDocUi`、`renameDocUi` |
 
 `actions/core/modal.test.ts` 和 `actions/core/pixelDialogs.test.ts` 在 M397 已有，没有重复。

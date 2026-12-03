@@ -4,6 +4,7 @@ import { op } from '../../model/ops.ts'
 import type { FilterPreview, FilterUi, Snapshot } from '../../model/types.ts'
 import { loadSticky, stickySlots } from '../../state/dialogMemory.ts'
 import { guarded } from '../core/internal.ts'
+import { docState } from '../core/docState.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { guardLayer } from '../core/guard.ts'
 import { filterArgs } from '../../model/filterArgs.ts'
@@ -78,18 +79,17 @@ export function applyFilter(filter: FilterPreview, given?: FilterUi | null, doc:
   }).finally(clear)
 }
 
-let cancels = 0
+const previews = docState(() => ({ worker: Promise.resolve() as Promise<unknown>, edit: Promise.resolve() as Promise<unknown>, cancels: 0 }))
 
 export function cancelRunningJob(): boolean {
-  if (!store.doc?.cancelRunning()) return false
-  cancels++
+  const doc = store.doc
+  if (!doc?.cancelRunning()) return false
+  previews(doc).cancels++
   store.set({ status: 'Cancelled' })
   return true
 }
 
 const argsFor = (doc: NonNullable<typeof store.doc>, f: FilterPreview) => ({ ...filterArgs(f), ...(doc.maskTarget ? { channel: 'mask' as const } : {}) })
-
-let workerChain: Promise<unknown> = Promise.resolve()
 
 function filterLayer(doc: NonNullable<typeof store.doc>) {
   return guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', locks: { verb: 'complete the command', refuse: ['pixels'] } })
@@ -97,9 +97,11 @@ function filterLayer(doc: NonNullable<typeof store.doc>) {
 
 export function previewWorkerFilter(filter: FilterPreview | null): Promise<unknown> {
   const doc = store.doc
-  if (!doc || store.state.filterEdit) return workerChain
+  if (!doc) return Promise.resolve()
+  const state = previews(doc)
+  if (store.state.filterEdit) return state.worker
   doc.cancelRunning()
-  workerChain = workerChain
+  state.worker = state.worker
     .then(async () => {
       const layer = filter ? filterLayer(doc) : null
       if (!filter || !layer) return doc.dropPreview()
@@ -110,32 +112,34 @@ export function previewWorkerFilter(filter: FilterPreview | null): Promise<unkno
       if (error instanceof RpcError && error.code === 'CANCELLED') return
       store.set({ status: error instanceof Error ? error.message : String(error) })
     })
-  return workerChain
+  return state.worker
 }
 
 export function previewWorkerOp(label: string, edit: EditOp | null, bin?: Uint8Array): Promise<unknown> {
   const doc = store.doc
-  if (!doc) return workerChain
-  workerChain = workerChain
+  if (!doc) return Promise.resolve()
+  const state = previews(doc)
+  state.worker = state.worker
     .then(async () => {
       if (!edit) return doc.dropPreview()
       await doc.commitPreview(label, [edit], JSON.stringify(edit), bin ? { bin } : {})
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
-  return workerChain
+  return state.worker
 }
 
 export function finishWorkerOp(label: string, edit: EditOp, bin?: Uint8Array): Promise<unknown> {
   const doc = store.doc
-  if (!doc) return workerChain
-  workerChain = workerChain
+  if (!doc) return Promise.resolve()
+  const state = previews(doc)
+  state.worker = state.worker
     .then(async () => {
       if (doc.keepPreview(JSON.stringify(edit))) return
       await doc.dropPreview()
       await doc.commit(label, [edit], bin ? { bin } : {})
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
-  return workerChain
+  return state.worker
 }
 
 function stackOps(doc: NonNullable<typeof store.doc>, filters: readonly FilterPreview[], ui: FilterUi | null) {
@@ -150,23 +154,26 @@ function stackOps(doc: NonNullable<typeof store.doc>, filters: readonly FilterPr
 
 export function previewWorkerFilters(filters: readonly FilterPreview[] | null): Promise<unknown> {
   const doc = store.doc
-  if (!doc || store.state.filterEdit) return workerChain
-  workerChain = workerChain
+  if (!doc) return Promise.resolve()
+  const state = previews(doc)
+  if (store.state.filterEdit) return state.worker
+  state.worker = state.worker
     .then(async () => {
       const plan = filters && filters.length > 0 ? stackOps(doc, filters, null) : null
       if (!plan) return doc.dropPreview()
       await doc.commitPreview(plan.label, plan.ops, JSON.stringify(plan.ops))
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
-  return workerChain
+  return state.worker
 }
 
 export function finishWorkerFilters(filters: readonly FilterPreview[]): Promise<unknown> {
   const doc = store.doc
-  if (!doc) return workerChain
+  if (!doc) return Promise.resolve()
+  const state = previews(doc)
   const dialog = store.state.dialog
   const ui = dialog ? { dialog, slots: stickySlots(dialog) } : null
-  workerChain = workerChain
+  state.worker = state.worker
     .then(async () => {
       const top = filters[filters.length - 1]
       const plain = stackOps(doc, filters, null)
@@ -179,16 +186,17 @@ export function finishWorkerFilters(filters: readonly FilterPreview[]): Promise<
       await doc.commit(plan.label, plan.ops)
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
-  return workerChain
+  return state.worker
 }
 
 export function finishWorkerFilter(filter: FilterPreview): Promise<unknown> {
   const doc = store.doc
-  if (!doc) return workerChain
+  if (!doc) return Promise.resolve()
+  const state = previews(doc)
   const dialog = store.state.dialog
   const ui = dialog ? { dialog, slots: stickySlots(dialog) } : null
-  const epoch = cancels
-  workerChain = workerChain.then(async () => {
+  const epoch = state.cancels
+  state.worker = state.worker.then(async () => {
     const smart = doc.activeLayer?.kind === 'smart'
     if (!smart && doc.keepPreview(JSON.stringify(argsFor(doc, filter)))) {
       store.set({ lastFilter: { filter, ui } })
@@ -196,13 +204,11 @@ export function finishWorkerFilter(filter: FilterPreview): Promise<unknown> {
       return
     }
     await doc.dropPreview()
-    if (epoch !== cancels) return
+    if (epoch !== state.cancels) return
     applyFilter(filter, ui)
   })
-  return workerChain
+  return state.worker
 }
-
-let editChain: Promise<unknown> = Promise.resolve()
 
 export function editSmartFilter(layerId: string, index: number): void {
   const doc = store.doc
@@ -217,7 +223,8 @@ export function editSmartFilter(layerId: string, index: number): void {
   loadSticky(ui.dialog, ui.slots)
   doc.setActive(layerId)
   store.set({ filterEdit: { layerId, index, label: filterLabel(f.args.kind) }, dialog: ui.dialog as NonNullable<typeof store.state.dialog> })
-  editChain = editChain.then(() => guarded(() => doc.commitPreview('Edit Smart Filter', [op('layer.smart.filter.set', layerId, { index, enabled: false })], 'smart-filter-edit')))
+  const state = previews(doc)
+  state.edit = state.edit.then(() => guarded(() => doc.commitPreview('Edit Smart Filter', [op('layer.smart.filter.set', layerId, { index, enabled: false })], 'smart-filter-edit')))
 }
 
 function finishFilterEdit(filter: FilterPreview, ui: FilterUi | null): void {
@@ -226,7 +233,8 @@ function finishFilterEdit(filter: FilterPreview, ui: FilterUi | null): void {
   store.set({ filterEdit: null })
   if (!doc || !edit) return
   const args = { ...filterArgs(filter), ...(ui ? { ui } : {}) }
-  editChain = editChain.then(() =>
+  const state = previews(doc)
+  state.edit = state.edit.then(() =>
     guarded(async () => {
       await doc.dropPreview()
       await doc.commit(`Edit ${edit.label}`, [op('layer.smart.filter.set', edit.layerId, { index: edit.index, enabled: true, args })])
@@ -241,7 +249,8 @@ export function cancelFilterEdit(): void {
   const doc = store.doc
   if (!doc || !store.state.filterEdit) return
   store.set({ filterEdit: null })
-  editChain = editChain.then(() => guarded(() => doc.dropPreview()))
+  const state = previews(doc)
+  state.edit = state.edit.then(() => guarded(() => doc.dropPreview()))
 }
 
 export function applyLastFilter(): void {
