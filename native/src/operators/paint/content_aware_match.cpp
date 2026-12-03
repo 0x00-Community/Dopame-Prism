@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 namespace editor {
@@ -19,6 +20,14 @@ float unit(std::uint32_t h) { return static_cast<float>(h >> 8) / 16777216.0f; }
 
 bool same(const Placement &a, const Placement &b) {
   return a.x == b.x && a.y == b.y && a.angle == b.angle && a.scale == b.scale && a.flip == b.flip;
+}
+
+using F4 = float __attribute__((vector_size(16)));
+
+F4 load4(const float *p) {
+  F4 v;
+  std::memcpy(&v, p, sizeof(v));
+  return v;
 }
 
 template <int N> inline void bilinear(const std::vector<float> &plane, int w, float x, float y, float *out) {
@@ -37,7 +46,12 @@ template <int N> inline void bilinear(const std::vector<float> &plane, int w, fl
   const float w10 = fx * (1.0f - fy);
   const float w01 = (1.0f - fx) * fy;
   const float w11 = fx * fy;
-  for (int k = 0; k < N; ++k) {
+  constexpr int kWide = N / 4 * 4;
+  for (int k = 0; k < kWide; k += 4) {
+    const F4 v = load4(a + k) * w00 + load4(b + k) * w10 + load4(c + k) * w01 + load4(d + k) * w11;
+    std::memcpy(out + k, &v, sizeof(v));
+  }
+  for (int k = kWide; k < N; ++k) {
     out[k] = a[k] * w00 + b[k] * w10 + c[k] * w01 + d[k] * w11;
   }
 }
