@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { Buffer } from 'node:buffer'
 import { describe, test } from 'node:test'
 import { createBackend } from './backend.ts'
 import { decodeHttpBody, encodeFrame, encodeHttpBody, FrameDecoder } from './frames.ts'
@@ -38,7 +37,7 @@ function fakeChild(pid: number, output: ChildOutput, answer: Answer): FakeChild 
     killed: [],
     stdinClosed: false,
     write(bytes) {
-      for (const frame of decoder.push(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))) {
+      for (const frame of decoder.push(bytes)) {
         const request = frame.json as Json
         child.requests.push(request)
         const reply = answer(request, frame.bin)

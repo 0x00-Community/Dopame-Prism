@@ -1,10 +1,9 @@
-import { Buffer } from 'node:buffer'
 import { encodeFrame, FrameDecoder, type Frame } from './frames.ts'
 import type { BackendHost, NativeChild } from './host.ts'
 
 export interface WorkerReply {
   readonly json: Record<string, unknown>
-  readonly bin: Buffer
+  readonly bin: Uint8Array
 }
 
 interface Pending {
@@ -15,6 +14,8 @@ interface Pending {
 export type WorkerState = 'stopped' | 'starting' | 'ready' | 'crashed' | 'missing'
 
 const RESTARTS_PER_MINUTE = 3
+
+const utf8 = new TextDecoder()
 
 export class WorkerSupervisor {
   readonly binary: string | null
@@ -96,7 +97,7 @@ export class WorkerSupervisor {
     const child = await this.#host.spawn(binary, ['--data-dir', this.dataDir], {
       stdout: (chunk) => this.#receive(chunk),
       stderr: (chunk) => {
-        for (const line of Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).toString('utf8').split('\n')) {
+        for (const line of utf8.decode(chunk).split('\n')) {
           if (line.trim()) console.log(`[editor-worker] ${line}`)
         }
       },
@@ -119,7 +120,7 @@ export class WorkerSupervisor {
   #receive(chunk: Uint8Array): void {
     let frames: Frame[]
     try {
-      frames = this.#decoder.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength))
+      frames = this.#decoder.push(chunk)
     } catch (error) {
       console.log(`[editor-backend] ${String(error)}; killing worker`)
       this.#child?.kill('SIGKILL')
