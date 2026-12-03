@@ -9,6 +9,7 @@ import { fillWith } from '../paint/fill.ts'
 import { transformActiveLayer } from '../transform/transform.ts'
 import { ADJUST_LABELS } from '../../model/adjustments.ts'
 import { galleryRows, isGalleryEffect } from '../../model/galleryArt.ts'
+import { shown, words } from '../../model/stepText.ts'
 import { store } from '../../state/store.ts'
 import { profileLabel } from '../../model/colorProfile.ts'
 import type { Macro, MacroCommand, MacroSelection, MacroSet, MacroStep } from '../../model/types.ts'
@@ -198,18 +199,6 @@ export async function playSteps(set: MacroSet, macro: Macro, steps: readonly Mac
 
 const RESAMPLE: Record<string, string> = { bicubic: 'Bicubic', bilinear: 'Bilinear', nearest: 'Nearest Neighbor' }
 const FILL: Record<string, string> = { fg: 'Foreground Color', bg: 'Background Color', black: 'Black', gray: '50% Gray', white: 'White', pattern: 'Pattern', content: 'Content-Aware' }
-
-function words(key: string): string {
-  const s = key.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
-  return s.charAt(0).toUpperCase() + s.slice(1)
-}
-
-function shown(v: unknown): string {
-  if (typeof v === 'number') return String(Math.round(v * 1000) / 1000)
-  if (typeof v === 'boolean') return v ? 'On' : 'Off'
-  if (Array.isArray(v)) return v.join(', ')
-  return String(v)
-}
 
 export function stepDetails(cmd: MacroCommand): string[] {
   switch (cmd.kind) {
