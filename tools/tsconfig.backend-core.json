@@ -5,6 +5,6 @@
     "types": [],
     "jsx": "preserve"
   },
-  "include": ["../apps/editor-backend/core/*.ts"],
-  "exclude": ["../apps/editor-backend/core/*.test.ts"]
+  "include": ["../apps/editor-backend/core/*.ts", "../apps/editor-backend/acde/*.ts"],
+  "exclude": ["../apps/editor-backend/core/*.test.ts", "../apps/editor-backend/acde/*.test.ts"]
 }
