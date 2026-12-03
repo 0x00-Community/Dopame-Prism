@@ -53,7 +53,9 @@ fn dbern(t: f32) -> vec4<f32> {
   return vec4<f32>(-3.0 * s * s, 3.0 * s * s - 6.0 * t * s, 6.0 * t * s - 3.0 * t * t, 3.0 * t * t);
 }
 
-fn warpNewton(pt: vec2<f32>, start: vec2<f32>) -> vec3<f32> {
+fn warpNewton(at: vec2<f32>, start: vec2<f32>, base: u32, stride: u32, edge: vec2<f32>) -> vec3<f32> {
+  let origin = vec2<f32>(weights[base], weights[base + 1u]);
+  let pt = at - origin;
   var uv = start;
   for (var it = 0; it < 12; it++) {
     let bu = bern(uv.x);
@@ -65,16 +67,15 @@ fn warpNewton(pt: vec2<f32>, start: vec2<f32>) -> vec3<f32> {
     var sv = vec2<f32>(0.0);
     for (var j = 0; j < 4; j++) {
       for (var i = 0; i < 4; i++) {
-        let k = 8u + u32(j * 4 + i) * 2u;
-        let c = vec2<f32>(weights[k], weights[k + 1u]);
+        let k = base + (u32(j) * stride + u32(i)) * 2u;
+        let c = vec2<f32>(weights[k], weights[k + 1u]) - origin;
         s += bu[i] * bv[j] * c;
         su += du[i] * bv[j] * c;
         sv += bu[i] * dv[j] * c;
       }
     }
     let e = s - pt;
-    if (dot(e, e) < 1e-4) {
-      let edge = vec2<f32>(1.0) / max(vec2<f32>(weights[2], weights[3]), vec2<f32>(1.0));
+    if (dot(e, e) < 1e-6) {
       let ok = all(uv >= -edge) && all(uv <= vec2<f32>(1.0) + edge);
       return vec3<f32>(uv, select(0.0, 1.0, ok));
     }
@@ -85,13 +86,55 @@ fn warpNewton(pt: vec2<f32>, start: vec2<f32>) -> vec3<f32> {
   return vec3<f32>(uv, 0.0);
 }
 
+fn warpSeed(k: i32) -> vec2<f32> {
+  if (k == 0) { return vec2<f32>(0.5); }
+  return vec2<f32>(f32(1 + 2 * ((k - 1) % 3)), f32(1 + 2 * ((k - 1) / 3))) / 6.0;
+}
+
 fn warpSource(pt: vec2<f32>) -> vec2<f32> {
+  let edge = vec2<f32>(1.0) / max(vec2<f32>(weights[2], weights[3]), vec2<f32>(1.0));
   for (var k = 0; k < 10; k++) {
-    var start = vec2<f32>(0.5);
-    if (k > 0) { start = vec2<f32>(f32(1 + 2 * ((k - 1) % 3)), f32(1 + 2 * ((k - 1) / 3))) / 6.0; }
-    let r = warpNewton(pt, start);
+    let r = warpNewton(pt, warpSeed(k), 8u, 4u, edge);
     if (r.z > 0.5) {
       return vec2<f32>(weights[0], weights[1]) + r.xy * vec2<f32>(weights[2], weights[3]);
+    }
+  }
+  return vec2<f32>(-1e9);
+}
+
+fn warpGridSource(pt: vec2<f32>) -> vec2<f32> {
+  let cols = u32(weights[4]);
+  let rows = u32(weights[5]);
+  let stride = 3u * cols + 1u;
+  let us = 8u + 2u * stride * (3u * rows + 1u);
+  let vs = us + cols + 1u;
+  let boxes = vs + rows + 1u;
+  let bins = boxes + 4u * cols * rows;
+  let nbx = u32(weights[bins + 3u]);
+  let nby = u32(weights[bins + 4u]);
+  let b = floor((pt - vec2<f32>(weights[bins], weights[bins + 1u])) / weights[bins + 2u]);
+  if (b.x < 0.0 || b.y < 0.0 || b.x >= f32(nbx) || b.y >= f32(nby)) { return vec2<f32>(-1e9); }
+  let bin = u32(b.y) * nbx + u32(b.x);
+  let first = u32(weights[bins + 5u + bin]);
+  let last = u32(weights[bins + 6u + bin]);
+  let list = bins + 6u + nbx * nby;
+  let size = vec2<f32>(weights[2], weights[3]);
+  let unit = vec2<f32>(1.0) / max(size, vec2<f32>(1.0));
+  for (var q = first; q < last; q++) {
+    let k = u32(weights[list + q]);
+    let bb = vec4<f32>(weights[boxes + 4u * k], weights[boxes + 4u * k + 1u], weights[boxes + 4u * k + 2u], weights[boxes + 4u * k + 3u]);
+    if (pt.x < bb.x || pt.y < bb.y || pt.x > bb.z || pt.y > bb.w) { continue; }
+    let i = k % cols;
+    let j = k / cols;
+    let s0 = vec2<f32>(weights[us + i], weights[vs + j]);
+    let ds = vec2<f32>(weights[us + i + 1u], weights[vs + j + 1u]) - s0;
+    let edge = unit / max(ds, vec2<f32>(1e-9));
+    let base = 8u + (3u * j * stride + 3u * i) * 2u;
+    for (var n = 0; n < 10; n++) {
+      let r = warpNewton(pt, warpSeed(n), base, stride, edge);
+      if (r.z > 0.5) {
+        return vec2<f32>(weights[0], weights[1]) + (s0 + r.xy * ds) * size;
+      }
     }
   }
   return vec2<f32>(-1e9);
@@ -122,6 +165,7 @@ fn fieldSource(pt: vec2<f32>) -> vec2<f32> {
 }
 
 fn distortSource(pt: vec2<f32>) -> vec2<f32> {
+  if (F.kind == 37u && weights[4] > 0.0) { return warpGridSource(pt); }
   if (F.kind == 37u) { return warpSource(pt); }
   if (F.kind == 40u) { return fieldSource(pt); }
   let pi = 3.14159265358979323846;

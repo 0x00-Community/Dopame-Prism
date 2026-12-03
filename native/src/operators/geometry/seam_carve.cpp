@@ -1,6 +1,8 @@
 #include "editor/operators/geometry/seam_carve.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/geometry/resize.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
@@ -92,9 +94,12 @@ template <typename T> void shift_row(T *base, int s, int cw, bool left) {
 
 }
 
-SeamCarver::SeamCarver(const RgbaImage &image, ThreadPool *pool)
+SeamCarver::SeamCarver(const RgbaImage &image, ThreadPool *pool, const std::vector<float> *bias)
     : pool_(pool), w_(image.w), h_(image.h), cw_(image.w), off_(static_cast<std::size_t>(std::max(image.h, 0)), 0) {
   const std::size_t n = static_cast<std::size_t>(std::max(w_, 0)) * static_cast<std::size_t>(std::max(h_, 0));
+  if (bias && bias->size() == n) {
+    bias_ = *bias;
+  }
   idx_.resize(n);
   lum_.resize(n);
   energy_.resize(n);
@@ -127,8 +132,9 @@ std::size_t SeamCarver::row(int y) const {
 }
 
 float SeamCarver::energy_at(int x, int y) const {
-  return gradient(lum_.data() + row(y), lum_.data() + row(std::max(y - 1, 0)),
-                  lum_.data() + row(std::min(y + 1, h_ - 1)), x, cw_);
+  const float e = gradient(lum_.data() + row(y), lum_.data() + row(std::max(y - 1, 0)),
+                           lum_.data() + row(std::min(y + 1, h_ - 1)), x, cw_);
+  return bias_.empty() ? e : e + bias_[row(y) + static_cast<std::size_t>(x)];
 }
 
 float SeamCarver::cell(int x, int y, int &pick) const {
@@ -176,6 +182,9 @@ void SeamCarver::remove(const std::vector<int> &seam) {
       shift_row(lum_.data() + base, s, cw_, left);
       shift_row(energy_.data() + base, s, cw_, left);
       shift_row(cost_.data() + base, s, cw_, left);
+      if (!bias_.empty()) {
+        shift_row(bias_.data() + base, s, cw_, left);
+      }
       if (left) {
         ++off_[static_cast<std::size_t>(y)];
       }
@@ -194,8 +203,9 @@ void SeamCarver::remove(const std::vector<int> &seam) {
     const float *up = lum_.data() + row(std::max(y - 1, 0));
     const float *down = lum_.data() + row(std::min(y + 1, h_ - 1));
     float *energy = energy_.data() + row(y);
+    const float *bias = bias_.empty() ? nullptr : bias_.data() + row(y);
     for (int x = lo; x <= hi; ++x) {
-      energy[x] = gradient(l, up, down, x, cw_);
+      energy[x] = bias ? gradient(l, up, down, x, cw_) + bias[x] : gradient(l, up, down, x, cw_);
     }
   }
   int changed_lo = 1;
@@ -274,8 +284,33 @@ std::vector<float> SeamCarver::costs() const {
 
 namespace {
 
-RgbaImage widen(const RgbaImage &a, int extra, ThreadPool *pool) {
-  SeamCarver carver(a, pool);
+using Keep = std::vector<std::uint8_t>;
+
+Keep transpose_keep(const Keep &k, int w, int h) {
+  Keep t(k.size());
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      t[static_cast<std::size_t>(x) * h + y] = k[static_cast<std::size_t>(y) * w + x];
+    }
+  }
+  return t;
+}
+
+std::vector<float> keep_bias(const Keep &keep, int h) {
+  std::vector<float> bias(keep.size());
+  const float scale = 2048.0f * static_cast<float>(std::max(h, 1)) / 255.0f;
+  for (std::size_t i = 0; i < keep.size(); ++i) {
+    bias[i] = static_cast<float>(keep[i]) * scale;
+  }
+  return bias;
+}
+
+RgbaImage widen(const RgbaImage &a, int extra, ThreadPool *pool, Keep *keep) {
+  std::vector<float> bias;
+  if (keep) {
+    bias = keep_bias(*keep, a.h);
+  }
+  SeamCarver carver(a, pool, keep ? &bias : nullptr);
   std::vector<std::vector<int>> picked(static_cast<std::size_t>(a.h));
   for (int k = 0; k < extra; ++k) {
     const std::vector<int> seam = carver.seam();
@@ -288,6 +323,10 @@ RgbaImage widen(const RgbaImage &a, int extra, ThreadPool *pool) {
   out.w = a.w + extra;
   out.h = a.h;
   out.px.resize(static_cast<std::size_t>(out.w) * out.h * 4);
+  Keep grown;
+  if (keep) {
+    grown.resize(static_cast<std::size_t>(out.w) * out.h);
+  }
   for (int y = 0; y < a.h; ++y) {
     std::vector<int> dup(static_cast<std::size_t>(a.w), 0);
     for (int x : picked[static_cast<std::size_t>(y)]) {
@@ -299,44 +338,142 @@ RgbaImage widen(const RgbaImage &a, int extra, ThreadPool *pool) {
     for (int x = 0; x < a.w; ++x) {
       const std::uint8_t *p = src + x * 4;
       const std::uint8_t *q = src + std::min(x + 1, a.w - 1) * 4;
+      const std::uint8_t kept = keep ? (*keep)[static_cast<std::size_t>(y) * a.w + x] : 0;
       for (int n = 0; n < dup[static_cast<std::size_t>(x)]; ++n) {
         for (int c = 0; c < 4; ++c) {
           dst[o * 4 + c] = static_cast<std::uint8_t>((p[c] + q[c] + 1) / 2);
         }
+        if (keep) {
+          grown[static_cast<std::size_t>(y) * out.w + o] = kept;
+        }
         ++o;
       }
       std::copy(p, p + 4, dst + o * 4);
+      if (keep) {
+        grown[static_cast<std::size_t>(y) * out.w + o] = kept;
+      }
       ++o;
+    }
+  }
+  if (keep) {
+    *keep = std::move(grown);
+  }
+  return out;
+}
+
+RgbaImage carve_width(RgbaImage a, int width, ThreadPool *pool, Keep *keep) {
+  if (a.w > width) {
+    std::vector<float> bias;
+    if (keep) {
+      bias = keep_bias(*keep, a.h);
+    }
+    SeamCarver carver(a, pool, keep ? &bias : nullptr);
+    while (carver.width() > std::max(width, 0)) {
+      carver.remove(carver.seam());
+    }
+    if (keep) {
+      Keep kept(static_cast<std::size_t>(carver.width()) * a.h);
+      for (int y = 0; y < a.h; ++y) {
+        for (int x = 0; x < carver.width(); ++x) {
+          kept[static_cast<std::size_t>(y) * carver.width() + x] =
+              (*keep)[static_cast<std::size_t>(y) * a.w + carver.source(x, y)];
+        }
+      }
+      *keep = std::move(kept);
+    }
+    a = carver.gather(a);
+  }
+  while (a.w < width) {
+    a = widen(a, std::min(width - a.w, std::max(1, a.w / 2)), pool, keep);
+  }
+  return a;
+}
+
+RgbaImage carve(const RgbaImage &src, int width, int height, ThreadPool *pool, Keep *keep) {
+  if (src.w <= 0 || src.h <= 0) {
+    return src;
+  }
+  RgbaImage out = carve_width(src, width, pool, keep);
+  if (height != out.h) {
+    if (keep) {
+      Keep turned = transpose_keep(*keep, out.w, out.h);
+      const RgbaImage tall = carve_width(transpose(out), height, pool, &turned);
+      *keep = transpose_keep(turned, tall.w, tall.h);
+      out = transpose(tall);
+    } else {
+      out = transpose(carve_width(transpose(out), height, pool, nullptr));
     }
   }
   return out;
 }
 
-RgbaImage carve_width(RgbaImage a, int width, ThreadPool *pool) {
-  if (a.w > width) {
-    SeamCarver carver(a, pool);
-    while (carver.width() > std::max(width, 0)) {
-      carver.remove(carver.seam());
-    }
-    a = carver.gather(a);
-  }
-  while (a.w < width) {
-    a = widen(a, std::min(width - a.w, std::max(1, a.w / 2)), pool);
-  }
-  return a;
+RgbaImage plain_resize(const RgbaImage &src, int width, int height, ThreadPool &pool) {
+  Raster raster(src.w, src.h);
+  write_pixels(raster, 0, 0, src.px.data(), src.w, src.h, static_cast<std::size_t>(src.w) * 4, pool);
+  const std::vector<Raster> scaled = resample_layers({&raster}, width, height, Resample::Bicubic, pool);
+  RgbaImage out;
+  out.w = width;
+  out.h = height;
+  out.px.resize(static_cast<std::size_t>(width) * height * 4);
+  read_pixels(scaled[0], {0, 0, width, height}, out.px.data(), static_cast<std::size_t>(width) * 4, pool);
+  return out;
 }
 
 }
 
 RgbaImage seam_carve(const RgbaImage &src, int width, int height, ThreadPool *pool) {
-  if (src.w <= 0 || src.h <= 0) {
-    return src;
-  }
-  RgbaImage out = carve_width(src, width, pool);
-  if (height != out.h) {
-    out = transpose(carve_width(transpose(out), height, pool));
+  return carve(src, width, height, pool, nullptr);
+}
+
+RgbaImage seam_carve_protected(const RgbaImage &src, int width, int height, const std::vector<std::uint8_t> &keep,
+                               ThreadPool *pool) {
+  Keep carried = keep;
+  carried.resize(static_cast<std::size_t>(std::max(src.w, 0)) * static_cast<std::size_t>(std::max(src.h, 0)), 0);
+  return carve(src, width, height, pool, &carried);
+}
+
+std::vector<std::uint8_t> skin_tones(const RgbaImage &image) {
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(std::max(image.w, 0)) *
+                                static_cast<std::size_t>(std::max(image.h, 0)));
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    const std::uint8_t *p = image.px.data() + i * 4;
+    if (p[3] < 128) {
+      continue;
+    }
+    const double r = p[0];
+    const double g = p[1];
+    const double b = p[2];
+    const double cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+    const double cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+    out[i] = cb >= 77.0 && cb <= 127.0 && cr >= 133.0 && cr <= 173.0 ? 255 : 0;
   }
   return out;
+}
+
+RgbaImage content_aware_scale(const RgbaImage &src, int width, int height, const CarveOptions &options,
+                              ThreadPool &pool) {
+  const double amount = std::clamp(options.amount, 0.0, 1.0);
+  if (amount >= 1.0 && options.protect.empty() && !options.skin) {
+    return seam_carve(src, width, height, &pool);
+  }
+  const int iw = std::max(1, static_cast<int>(std::lround(src.w + amount * (width - src.w))));
+  const int ih = std::max(1, static_cast<int>(std::lround(src.h + amount * (height - src.h))));
+  RgbaImage carved = src;
+  if (iw != src.w || ih != src.h) {
+    Keep keep = options.protect;
+    keep.resize(static_cast<std::size_t>(src.w) * static_cast<std::size_t>(src.h), 0);
+    if (options.skin) {
+      const Keep skin = skin_tones(src);
+      for (std::size_t i = 0; i < keep.size(); ++i) {
+        keep[i] = std::max(keep[i], skin[i]);
+      }
+    }
+    carved = carve(src, iw, ih, &pool, &keep);
+  }
+  if (carved.w == width && carved.h == height) {
+    return carved;
+  }
+  return plain_resize(carved, width, height, pool);
 }
 
 }

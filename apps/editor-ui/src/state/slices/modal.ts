@@ -8,7 +8,9 @@ import type { SelectionMode } from './tools.ts'
 import type { PaintState } from './paint.ts'
 import type { TextSpec } from '../../paint/text.ts'
 import type { TransformParts } from '../../model/geometry/affine.ts'
-import type { WarpStyle } from '../../model/geometry/warp.ts'
+import type { WarpMesh, WarpSplit } from '../../model/geometry/warp.ts'
+import type { TextWarp } from '../../model/geometry/warpStyles.ts'
+import type { PuppetSettings } from '../../model/geometry/puppet.ts'
 
 export type SelectionDraft =
   | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
@@ -23,6 +25,34 @@ export type SelectionDraft =
   | { readonly kind: 'move'; readonly dx: number; readonly dy: number }
   | { readonly kind: 'customShape'; readonly subpaths: readonly import('../../model/types.ts').Subpath[]; readonly fill: Rgb }
   | { readonly kind: 'shape'; readonly shape: import('../../model/types.ts').ShapeKind; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly radius: number; readonly sides?: number; readonly star?: number; readonly weight?: number; readonly fill: Rgb }
+
+export interface ContentAwareScale {
+  readonly amount: number
+  readonly protect: string | null
+  readonly skin: boolean
+}
+
+export type WarpGridChoice = 'default' | 3 | 4 | 5 | 'custom'
+
+export interface WarpSession {
+  readonly layerId: string
+  readonly box: Rect
+  readonly grid: WarpGridChoice
+  readonly cols: number
+  readonly rows: number
+  readonly mesh: WarpMesh
+  readonly style: TextWarp
+  readonly selected: number | null
+  readonly split: WarpSplit | null
+}
+
+export interface PuppetSession {
+  readonly layerId: string
+  readonly pins: readonly Pin[]
+  readonly selected: number | null
+  readonly settings: PuppetSettings
+  readonly showMesh: boolean
+}
 
 export interface ModalState {
   readonly removeDraft: { readonly strokes: readonly RemoveStroke[]; readonly live: boolean; readonly version: number } | null
@@ -44,11 +74,11 @@ export interface ModalState {
         readonly outline?: boolean
         readonly quad?: Quad
         readonly mode?: QuadMode
-        readonly contentAware?: boolean
+        readonly contentAware?: ContentAwareScale
       })
     | null
-  readonly warp: { readonly layerId: string; readonly box: Rect; readonly points: readonly number[]; readonly style: WarpStyle; readonly bend: number } | null
-  readonly puppet: { readonly layerId: string; readonly pins: readonly Pin[]; readonly selected: number | null } | null
+  readonly warp: WarpSession | null
+  readonly puppet: PuppetSession | null
   readonly perspWarp: { readonly layerId: string; readonly mode: 'layout' | 'warp'; readonly planes: readonly import('../../model/geometry/perspectiveWarp.ts').WarpPlane[] } | null
   readonly iris: IrisBlur | null
   readonly tiltShift: TiltShift | null

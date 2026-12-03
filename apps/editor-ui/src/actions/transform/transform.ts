@@ -8,7 +8,8 @@ import { textUpdates } from '../paint/text.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import { op } from '../../model/ops.ts'
-import type { LayerNode, LockName } from '../../model/types.ts'
+import type { LayerNode, LockName, Rect } from '../../model/types.ts'
+import type { ContentAwareScale } from '../../state/slices/modal.ts'
 import { guarded, backgroundFill, lockRefusal } from '../core/internal.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { guardLayer } from '../core/guard.ts'
@@ -173,7 +174,24 @@ export function beginContentAwareScale(): void {
   }
   beginTransform()
   const current = store.state.transform
-  if (current) store.set({ transform: { ...current, contentAware: true } })
+  if (current) store.set({ transform: { ...current, contentAware: { amount: 100, protect: null, skin: false } } })
+}
+
+export function setContentAwareScale(patch: Partial<ContentAwareScale>): void {
+  const current = store.state.transform
+  if (!current?.contentAware) return
+  store.set({ transform: { ...current, contentAware: { ...current.contentAware, ...patch } } })
+}
+
+function contentAwareArgs(box: Rect, target: Rect, ca: ContentAwareScale) {
+  const amount = Math.max(0, Math.min(100, Math.round(ca.amount)))
+  return {
+    box,
+    target,
+    ...(amount !== 100 ? { amount } : {}),
+    ...(ca.protect ? { protect: { channel_id: ca.protect } } : {}),
+    ...(ca.skin ? { skin: true } : {}),
+  }
 }
 
 export function beginTransformSelection(): void {
@@ -278,7 +296,8 @@ export function commitTransform(): void {
     viewport.invalidate()
     return
   }
-  if (current.contentAware) {
+  const ca = current.contentAware
+  if (ca) {
     const pts = corners(current)
     const xs = pts.map((p) => p[0])
     const ys = pts.map((p) => p[1])
@@ -287,7 +306,7 @@ export function commitTransform(): void {
     const target = { x, y, w: Math.max(1, Math.round(Math.max(...xs)) - x), h: Math.max(1, Math.round(Math.max(...ys)) - y) }
     store.set({ status: 'Content-Aware Scale…' })
     void guarded(() =>
-      doc.commit('Content-Aware Scale', [op('layer.content_aware_scale', current.layerId, { box: current.bounds, target })], {
+      doc.commit('Content-Aware Scale', [op('layer.content_aware_scale', current.layerId, contentAwareArgs(current.bounds, target, ca))], {
         onApply: () => clearTransformPreview(doc, current),
       }),
     ).finally(() => {

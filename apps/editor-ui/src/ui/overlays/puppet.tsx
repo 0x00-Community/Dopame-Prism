@@ -1,10 +1,11 @@
 import { useRef } from 'react'
+import * as actions from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
-import { forwardPoint } from '../../model/geometry/puppet.ts'
+import { pinAngle } from '../../model/geometry/puppetMesh.ts'
 import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 import { docToOverlay } from './overlayFrame.ts'
 
-const MESH = 16
+export const PIN_RING = 28
 
 export function PuppetOverlay() {
   const doc = useDoc()
@@ -14,34 +15,40 @@ export function PuppetOverlay() {
     if (!doc || !puppet) return
     const frame = begin(doc.view)
     if (!frame) return
-    const { ctx, dpr, w, h } = frame
-    const zoom = doc.view.zoom
+    const { ctx, dpr } = frame
     const toScreen = docToOverlay(doc.view, dpr)
-    const layer = doc.layers.find((n) => n.id === puppet.layerId)
-    const b = layer?.bounds ?? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height }
-    const pins = puppet.pins
-    const map = (x: number, y: number) => toScreen(...(pins.length ? forwardPoint(pins, x, y) : ([x, y] as [number, number])))
-    ctx.lineWidth = dpr * 0.75
-    ctx.strokeStyle = 'rgba(160,160,160,0.75)'
-    for (let a = 0; a <= MESH; a++) {
+    const def = actions.puppetDeformed(puppet)
+    if (def && puppet.showMesh) {
+      ctx.lineWidth = dpr * 0.75
+      ctx.strokeStyle = 'rgba(150,150,150,0.8)'
       ctx.beginPath()
-      for (let k = 0; k <= MESH * 2; k++) {
-        const [sx, sy] = map(b.x + (b.w * a) / MESH, b.y + (b.h * k) / (MESH * 2))
-        if (k === 0) ctx.moveTo(sx, sy)
-        else ctx.lineTo(sx, sy)
-      }
-      ctx.stroke()
-      ctx.beginPath()
-      for (let k = 0; k <= MESH * 2; k++) {
-        const [sx, sy] = map(b.x + (b.w * k) / (MESH * 2), b.y + (b.h * a) / MESH)
-        if (k === 0) ctx.moveTo(sx, sy)
-        else ctx.lineTo(sx, sy)
+      const t = def.mesh.tris
+      for (let k = 0; k < t.length; k += 3) {
+        for (let e = 0; e < 3; e++) {
+          const [ax, ay] = toScreen(def.x[t[k + e]!]!, def.y[t[k + e]!]!)
+          if (e === 0) ctx.moveTo(ax, ay)
+          else ctx.lineTo(ax, ay)
+        }
+        ctx.closePath()
       }
       ctx.stroke()
     }
-    pins.forEach((pin, i) => {
+    puppet.pins.forEach((pin, i) => {
       const [sx, sy] = toScreen(pin.x, pin.y)
-      ctx.fillStyle = i === puppet.selected ? '#ffd400' : '#ffffff'
+      const selected = i === puppet.selected
+      if (selected && def) {
+        const a = pinAngle(def.mesh, def, pin)
+        ctx.strokeStyle = pin.angle === undefined ? 'rgba(255,255,255,0.7)' : '#ffd400'
+        ctx.lineWidth = dpr
+        ctx.beginPath()
+        ctx.arc(sx, sy, PIN_RING * dpr, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.moveTo(sx, sy)
+        ctx.lineTo(sx + Math.cos(a) * PIN_RING * dpr, sy + Math.sin(a) * PIN_RING * dpr)
+        ctx.stroke()
+      }
+      ctx.fillStyle = selected ? '#ffd400' : '#ffffff'
       ctx.strokeStyle = 'rgba(0,0,0,0.8)'
       ctx.lineWidth = dpr
       ctx.beginPath()

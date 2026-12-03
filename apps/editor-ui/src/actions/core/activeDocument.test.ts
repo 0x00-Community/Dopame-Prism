@@ -7,6 +7,8 @@ import { setActiveDocument } from './activeDocument.ts'
 import { activeModal, keyModal, switchDocument } from './modal.ts'
 import { discardDocument } from '../document/documents.ts'
 import { removeEdit } from '../paint/remove.ts'
+import { identityMesh } from '../../model/geometry/warp.ts'
+import { NO_WARP } from '../../model/geometry/warpStyles.ts'
 
 interface Fake {
   readonly session: DocumentSession
@@ -68,7 +70,7 @@ const quad = [
 
 const PARKED: Readonly<Partial<Record<(typeof DRAFTS)[number], unknown>>>[] = [
   { transform: { layerId: 'L1', bounds: box, sx: 2, sy: 1, angle: 0.5, tx: 3, ty: 4 } },
-  { warp: { layerId: 'L1', box, points: [1, 2, 3], style: 'custom', bend: 50 } },
+  { warp: { layerId: 'L1', box, grid: 'default', cols: 1, rows: 1, mesh: identityMesh(box, 1, 1), style: NO_WARP, selected: null, split: null } },
   { puppet: { layerId: 'L1', pins: [{ x: 1, y: 1, dx: 2, dy: 0, rotate: 0 }], selected: 0 } },
   { perspWarp: { layerId: 'L1', mode: 'layout', planes: [] } },
   { removeDraft: { strokes: [{ size: 20, dabs: [1, 1, 5, 5] }], live: false, version: 3 } },

@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { useApp, useDoc } from '../../state/store.ts'
-import { CORNERS, TANGENTS, curve } from '../../model/geometry/warp.ts'
+import { anchors, curve, shownHandles, uniformBreaks } from '../../model/geometry/warp.ts'
+import { bendHandle } from '../../model/geometry/warpFit.ts'
 import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
 import { docToOverlay } from './overlayFrame.ts'
 
@@ -14,8 +15,9 @@ export function WarpOverlay() {
     if (!frame) return
     const { ctx, dpr } = frame
     const toScreen = docToOverlay(doc.view, dpr)
-    const pts = warp.points
-    const at = (k: number) => toScreen(pts[k * 2]!, pts[k * 2 + 1]!)
+    const mesh = warp.mesh
+    const custom = warp.style.style === 'none'
+    const at = (k: number) => toScreen(mesh.points[k * 2]!, mesh.points[k * 2 + 1]!)
     const line = (path: Array<[number, number]>) => {
       ctx.beginPath()
       path.forEach(([x, y], i) => {
@@ -25,20 +27,30 @@ export function WarpOverlay() {
       })
       ctx.stroke()
     }
+    const single = warp.cols === 1 && warp.rows === 1
+    const us = custom ? mesh.us : uniformBreaks(warp.cols)
+    const vs = custom ? mesh.vs : uniformBreaks(warp.rows)
     ctx.lineWidth = dpr
     ctx.strokeStyle = 'rgba(45,123,229,0.7)'
-    for (const t of [1 / 3, 2 / 3]) {
-      line(curve(pts, 'u', t))
-      line(curve(pts, 'v', t))
-    }
+    for (const t of single ? [1 / 3, 2 / 3] : us.slice(1, -1)) line(curve(mesh, 'u', t))
+    for (const t of single ? [1 / 3, 2 / 3] : vs.slice(1, -1)) line(curve(mesh, 'v', t))
     ctx.strokeStyle = '#2d7be5'
     for (const t of [0, 1]) {
-      line(curve(pts, 'u', t))
-      line(curve(pts, 'v', t))
+      line(curve(mesh, 'u', t))
+      line(curve(mesh, 'v', t))
     }
-    for (const [t, c] of TANGENTS) {
-      const [ax, ay] = at(c)
-      const [bx, by] = at(t)
+    const size = 7 * dpr
+    if (!custom) {
+      const [x, y] = toScreen(...bendHandle(mesh, warp.style))
+      ctx.fillStyle = '#2d7be5'
+      ctx.fillRect(x - size / 2, y - size / 2, size, size)
+      ctx.strokeStyle = '#ffffff'
+      ctx.strokeRect(x - size / 2, y - size / 2, size, size)
+      return
+    }
+    for (const [h, a] of shownHandles(mesh, warp.selected)) {
+      const [ax, ay] = at(a)
+      const [bx, by] = at(h)
       ctx.beginPath()
       ctx.moveTo(ax, ay)
       ctx.lineTo(bx, by)
@@ -49,10 +61,9 @@ export function WarpOverlay() {
       ctx.fill()
       ctx.stroke()
     }
-    const size = 7 * dpr
-    for (const c of CORNERS) {
+    for (const c of anchors(mesh)) {
       const [x, y] = at(c)
-      ctx.fillStyle = '#ffffff'
+      ctx.fillStyle = c === warp.selected ? '#2d7be5' : '#ffffff'
       ctx.fillRect(x - size / 2, y - size / 2, size, size)
       ctx.strokeRect(x - size / 2, y - size / 2, size, size)
     }

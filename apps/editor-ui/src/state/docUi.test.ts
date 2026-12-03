@@ -4,6 +4,8 @@ import { store, type AppState } from './store.ts'
 import { keepDocUi, patchDocUi, renameDocUi, switchDocUi } from './docUi.ts'
 import { DOC_UI_KEYS, MODAL_DEFAULTS, type DocUiState } from './slices/modal.ts'
 import { PAINT_DEFAULTS } from './slices/paint.ts'
+import { identityMesh } from '../model/geometry/warp.ts'
+import { NO_WARP } from '../model/geometry/warpStyles.ts'
 
 const DEFAULTS = { ...MODAL_DEFAULTS, ...PAINT_DEFAULTS }
 const DOC_UI_DEFAULTS = Object.fromEntries(DOC_UI_KEYS.map((k) => [k, DEFAULTS[k]])) as unknown as DocUiState
@@ -14,7 +16,7 @@ function state(patch: Record<string, unknown>): AppState {
 
 const box = { x: 1, y: 2, w: 30, h: 40 }
 const transform = { layerId: 'L1', bounds: box, sx: 2, sy: 1, angle: 0, tx: 5, ty: 0 }
-const warp = { layerId: 'L2', box, points: [0, 1, 2], style: 'custom' as const, bend: 50 }
+const warp = { layerId: 'L2', box, grid: 'default' as const, cols: 1, rows: 1, mesh: identityMesh(box, 1, 1), style: NO_WARP, selected: null, split: null }
 
 describe('per-document drafts', () => {
   test('a switch parks the outgoing drafts and restores the incoming ones', () => {

@@ -186,7 +186,7 @@ export {
   cancelRunningJob,
 } from './filters/filters.ts'
 export { openLiquify, readLiquifySource, commitLiquify } from './filters/liquify.ts'
-export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './transform/warp.ts'
+export { beginWarp, updateWarp, setWarpStyle, setWarpGrid, setWarpSplit, splitWarp, selectWarpAnchor, commitWarp, cancelWarp } from './transform/warp.ts'
 export { setSmartFilter, deleteSmartFilter } from './layers/smartFilters.ts'
 export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp, layerCompsToFiles, type CompsToFilesOptions } from './layers/comps.ts'
 export { beginTiltShift, updateTiltShift, previewTiltShift, commitTiltShift, cancelTiltShift } from './filters/tiltShift.ts'
@@ -201,7 +201,20 @@ export {
   commitFieldBlur,
   cancelFieldBlur,
 } from './filters/fieldBlur.ts'
-export { beginPuppetWarp, addPuppetPin, movePuppetPin, removePuppetPin, commitPuppetWarp, cancelPuppetWarp } from './transform/puppet.ts'
+export {
+  beginPuppetWarp,
+  addPuppetPin,
+  movePuppetPin,
+  removePuppetPin,
+  removeAllPuppetPins,
+  selectPuppetPin,
+  setPuppetPinAngle,
+  setPuppetSettings,
+  setPuppetShowMesh,
+  puppetDeformed,
+  commitPuppetWarp,
+  cancelPuppetWarp,
+} from './transform/puppet.ts'
 export type { LiquifySource } from './filters/liquify.ts'
 export {
   transformPreset,
@@ -219,6 +232,7 @@ export {
   straightenLayer,
   transformActiveLayer,
   beginContentAwareScale,
+  setContentAwareScale,
 } from './transform/transform.ts'
 export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset, sampleBrushTip, defineBrushPreset, importBrushes } from './paint/brush.ts'
 export { benchmarkReload } from './core/debug.ts'

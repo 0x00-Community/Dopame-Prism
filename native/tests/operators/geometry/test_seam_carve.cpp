@@ -2,7 +2,10 @@
 #include "service_env.hpp"
 
 #include "editor/base/color_math.hpp"
+#include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/geometry/resize.hpp"
 #include "editor/operators/geometry/seam_carve.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -472,4 +475,197 @@ TEST(content_aware_scale_keeps_pixels_past_the_canvas_and_refuses_masks) {
                      Json::array({{{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "reveal_all"}}}}}))
               .ok());
   CHECK_EQ(scale(0).code(), std::string("INVALID_ARGUMENT"));
+}
+
+namespace {
+
+RgbaImage opaque_noise(int w, int h, std::mt19937 &rng) {
+  RgbaImage a;
+  a.w = w;
+  a.h = h;
+  a.px.resize(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < a.px.size(); ++i) {
+    a.px[i] = i % 4 == 3 ? 255 : static_cast<std::uint8_t>(rng());
+  }
+  return a;
+}
+
+bool row_holds(const RgbaImage &a, int y, const std::uint8_t *segment, int n) {
+  const std::uint8_t *row = a.px.data() + static_cast<std::size_t>(y) * a.w * 4;
+  for (int x = 0; x + n <= a.w; ++x) {
+    if (std::memcmp(row + static_cast<std::size_t>(x) * 4, segment, static_cast<std::size_t>(n) * 4) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<std::uint8_t> column(const RgbaImage &a, int x, int y0, int y1) {
+  std::vector<std::uint8_t> out;
+  for (int y = y0; y < y1; ++y) {
+    const std::uint8_t *p = a.px.data() + (static_cast<std::size_t>(y) * a.w + x) * 4;
+    out.insert(out.end(), p, p + 4);
+  }
+  return out;
+}
+
+bool column_holds(const RgbaImage &a, int x, const std::vector<std::uint8_t> &segment) {
+  const int n = static_cast<int>(segment.size() / 4);
+  for (int y = 0; y + n <= a.h; ++y) {
+    if (column(a, x, y, y + n) == segment) {
+      return true;
+    }
+  }
+  return false;
+}
+
+RgbaImage bicubic(const RgbaImage &a, int w, int h, ThreadPool &pool) {
+  Raster raster(a.w, a.h);
+  write_pixels(raster, 0, 0, a.px.data(), a.w, a.h, static_cast<std::size_t>(a.w) * 4, pool);
+  const std::vector<Raster> scaled = resample_layers({&raster}, w, h, Resample::Bicubic, pool);
+  RgbaImage out;
+  out.w = w;
+  out.h = h;
+  out.px.resize(static_cast<std::size_t>(w) * h * 4);
+  read_pixels(scaled[0], {0, 0, w, h}, out.px.data(), static_cast<std::size_t>(w) * 4, pool);
+  return out;
+}
+
+}
+
+TEST(content_aware_scale_keeps_protected_pixels_through_a_30_percent_shrink) {
+  std::mt19937 rng(11);
+  ThreadPool pool(4);
+  const RgbaImage a = opaque_noise(80, 40, rng);
+  CarveOptions options;
+  options.protect.assign(static_cast<std::size_t>(80) * 40, 0);
+  for (int y = 10; y < 30; ++y) {
+    for (int x = 30; x < 54; ++x) {
+      options.protect[static_cast<std::size_t>(y) * 80 + x] = 255;
+    }
+  }
+  const RgbaImage narrow = content_aware_scale(a, 56, 40, options, pool);
+  REQUIRE(narrow.w == 56 && narrow.h == 40);
+  int kept = 0;
+  int carved = 0;
+  const RgbaImage free = seam_carve(a, 56, 40, &pool);
+  for (int y = 10; y < 30; ++y) {
+    const std::uint8_t *segment = a.px.data() + (static_cast<std::size_t>(y) * 80 + 30) * 4;
+    kept += row_holds(narrow, y, segment, 24);
+    carved += row_holds(free, y, segment, 24);
+  }
+  CHECK_EQ(kept, 20);
+  CHECK(carved < 20);
+  const RgbaImage short_image = content_aware_scale(a, 80, 28, options, pool);
+  REQUIRE(short_image.w == 80 && short_image.h == 28);
+  int columns = 0;
+  for (int x = 30; x < 54; ++x) {
+    columns += column_holds(short_image, x, column(a, x, 10, 30));
+  }
+  CHECK_EQ(columns, 24);
+  CHECK_EQ(options.protect.size(), skin_tones(a).size());
+}
+
+TEST(content_aware_scale_amount_blends_carving_with_a_plain_resize) {
+  std::mt19937 rng(5);
+  ThreadPool pool(4);
+  const RgbaImage a = random_image(70, 30, 1, rng);
+  CarveOptions plain;
+  plain.amount = 0.0;
+  const RgbaImage zero = content_aware_scale(a, 49, 21, plain, pool);
+  const RgbaImage resized = bicubic(a, 49, 21, pool);
+  CHECK(zero.w == resized.w && zero.h == resized.h && zero.px == resized.px);
+  const CarveOptions full;
+  const RgbaImage hundred = content_aware_scale(a, 49, 21, full, pool);
+  const RgbaImage carved = seam_carve(a, 49, 21, &pool);
+  CHECK(hundred.px == carved.px);
+  CarveOptions half;
+  half.amount = 0.5;
+  const RgbaImage mixed = content_aware_scale(a, 49, 21, half, pool);
+  CHECK_EQ(mixed.w, 49);
+  CHECK_EQ(mixed.h, 21);
+  CHECK(mixed.px != zero.px);
+  CHECK(mixed.px != hundred.px);
+}
+
+TEST(content_aware_scale_protects_skin_tones) {
+  std::mt19937 rng(3);
+  ThreadPool pool(4);
+  RgbaImage a = opaque_noise(60, 24, rng);
+  for (int y = 6; y < 18; ++y) {
+    for (int x = 24; x < 40; ++x) {
+      std::uint8_t *p = a.px.data() + (static_cast<std::size_t>(y) * 60 + x) * 4;
+      p[0] = static_cast<std::uint8_t>(205 + (x + y) % 20);
+      p[1] = static_cast<std::uint8_t>(150 + (x * 3) % 15);
+      p[2] = static_cast<std::uint8_t>(120 + (y * 5) % 15);
+    }
+  }
+  const std::vector<std::uint8_t> skin = skin_tones(a);
+  int found = 0;
+  for (int y = 6; y < 18; ++y) {
+    for (int x = 24; x < 40; ++x) {
+      found += skin[static_cast<std::size_t>(y) * 60 + x] == 255;
+    }
+  }
+  CHECK_EQ(found, 12 * 16);
+  CarveOptions options;
+  options.skin = true;
+  const RgbaImage narrow = content_aware_scale(a, 42, 24, options, pool);
+  int kept = 0;
+  for (int y = 6; y < 18; ++y) {
+    kept += row_holds(narrow, y, a.px.data() + (static_cast<std::size_t>(y) * 60 + 24) * 4, 16);
+  }
+  CHECK_EQ(kept, 12);
+}
+
+TEST(content_aware_scale_op_reads_the_protect_channel_and_checks_its_args) {
+  Env env;
+  Json snap = env.create(64, 32, Json::array({0, 0, 0, 0}));
+  const std::string doc = snap["document_id"];
+  const std::string layer = snap["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  Json fills = Json::array();
+  for (int x = 0; x < 40; x += 4) {
+    const int v = (x * 37) % 255;
+    fills.push_back({{"op", "fill.apply"},
+                     {"target_id", layer},
+                     {"args", {{"color", {v, 255 - v, (v * 3) % 255, 255}}, {"rect", {{"x", x}, {"y", 0}, {"w", 4}, {"h", 20}}}}}});
+  }
+  REQUIRE(commit(fills).ok());
+  REQUIRE(commit(Json::array({{{"op", "channel.create"}, {"args", {{"name", "Keep"}}}}})).ok());
+  const std::string channel = env.snapshot(doc)["channels"][0]["id"];
+  REQUIRE(commit(Json::array({{{"op", "fill.apply"},
+                               {"target_id", layer},
+                               {"args",
+                                {{"channel", "alpha"},
+                                 {"channel_id", channel},
+                                 {"color", {255, 255, 255, 255}},
+                                 {"rect", {{"x", 12}, {"y", 0}, {"w", 12}, {"h", 20}}}}}}}))
+              .ok());
+  const auto before = env.read_layer(doc, layer);
+  auto scale = [&](Json extra) {
+    Json args = {{"box", {{"x", 0}, {"y", 0}, {"w", 40}, {"h", 20}}}, {"target", {{"x", 0}, {"y", 0}, {"w", 28}, {"h", 20}}}};
+    args.update(extra);
+    return commit(Json::array({{{"op", "layer.content_aware_scale"}, {"target_id", layer}, {"args", args}}}));
+  };
+  CHECK_EQ(scale({{"protect", {{"channel_id", "missing"}}}}).code(), std::string("NOT_FOUND"));
+  CHECK_EQ(scale({{"amount", 120}}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(scale({{"protect", "Keep"}}).code(), std::string("INVALID_ARGUMENT"));
+  REQUIRE(scale({{"protect", {{"channel_id", channel}}}, {"amount", 100}, {"skin", false}}).ok());
+  const auto after = env.read_layer(doc, layer);
+  for (int y = 0; y < 20; ++y) {
+    std::vector<std::uint8_t> segment(before.begin() + (y * 64 + 12) * 4, before.begin() + (y * 64 + 24) * 4);
+    bool found = false;
+    for (int x = 0; x + 12 <= 28 && !found; ++x) {
+      found = std::equal(segment.begin(), segment.end(), after.begin() + (y * 64 + x) * 4);
+    }
+    CHECK(found);
+  }
 }

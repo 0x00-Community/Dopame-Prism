@@ -209,6 +209,7 @@ export interface FilterPreview {
   readonly shadows?: ToneRange
   readonly highlights?: ToneRange
   readonly points?: readonly number[]
+  readonly grid?: { readonly cols: number; readonly rows: number; readonly us: readonly number[]; readonly vs: readonly number[] }
   readonly whole?: boolean
   readonly hsMode?: 'hsb' | 'hsl'
   readonly variance?: number

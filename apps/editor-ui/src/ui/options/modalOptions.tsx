@@ -1,8 +1,10 @@
 import { useLayoutEffect, type ComponentType } from 'react'
 import * as actions from '../../actions/index.ts'
-import { useApp } from '../../state/store.ts'
+import { useApp, useDoc } from '../../state/store.ts'
 import { Dropdown, Field, Icon, NumberField, Slider } from '../widgets/widgets.tsx'
-import { WARP_STYLES, type WarpStyle } from '../../model/geometry/warp.ts'
+import { TEXT_WARP_STYLES, type TextWarpStyle } from '../../model/geometry/warpStyles.ts'
+import type { ContentAwareScale, WarpGridChoice } from '../../state/slices/modal.ts'
+import { PUPPET_DENSITIES, PUPPET_MODES, type PuppetDensity, type PuppetMode } from '../../model/geometry/puppet.ts'
 
 function FieldBlurOptions({ onLayout }: { onLayout: () => void }) {
   useLayoutEffect(onLayout)
@@ -151,6 +153,9 @@ function PuppetWarpOptions({ onLayout }: { onLayout: () => void }) {
   useLayoutEffect(onLayout)
   const puppet = useApp((s) => s.puppet)
   if (!puppet) return null
+  const index = puppet.selected
+  const pin = index === null ? undefined : puppet.pins[index]
+  const fixed = pin?.angle !== undefined
   return (
     <div className="options-bar">
       <span className="options-tool" title="Puppet Warp">
@@ -158,12 +163,37 @@ function PuppetWarpOptions({ onLayout }: { onLayout: () => void }) {
       </span>
       <span className="options-divider" />
       <Field label="Mode:">
-        <span className="field-static">Rigid</span>
+        <Dropdown<PuppetMode> label="Puppet Warp mode" value={puppet.settings.mode} options={PUPPET_MODES} width={90} onChange={(mode) => actions.setPuppetSettings({ mode })} />
       </Field>
-      <Field label="Pins:">
-        <span className="field-static">{puppet.pins.length}</span>
+      <Field label="Density:">
+        <Dropdown<PuppetDensity> label="Mesh density" value={puppet.settings.density} options={PUPPET_DENSITIES} width={110} onChange={(density) => actions.setPuppetSettings({ density })} />
       </Field>
-      <span className="field-static">Click to add a pin, drag a pin to bend, Option-click a pin to remove it</span>
+      <Field label="Expansion:">
+        <NumberField label="Expansion" value={puppet.settings.expansion} min={-50} max={100} unit="px" onChange={(expansion) => actions.setPuppetSettings({ expansion })} />
+      </Field>
+      <label className="field-static" title="Show Mesh">
+        <input type="checkbox" checked={puppet.showMesh} onChange={(e) => actions.setPuppetShowMesh(e.currentTarget.checked)} /> Show Mesh
+      </label>
+      <span className="options-divider" />
+      <Field label="Rotate:">
+        <Dropdown<'auto' | 'fixed'>
+          label="Pin rotation"
+          value={fixed ? 'fixed' : 'auto'}
+          options={[
+            { id: 'auto', label: 'Auto' },
+            { id: 'fixed', label: 'Fixed' },
+          ]}
+          width={80}
+          onChange={(v) => index !== null && actions.setPuppetPinAngle(index, v === 'auto' ? null : (pin?.angle ?? 0))}
+        />
+      </Field>
+      {fixed && index !== null && (
+        <NumberField label="Pin angle" value={Math.round(((pin.angle ?? 0) * 180) / Math.PI)} min={-180} max={180} unit="°" onChange={(a) => actions.setPuppetPinAngle(index, (a * Math.PI) / 180)} />
+      )}
+      <button className="small" disabled={puppet.pins.length === 0} title="Remove all pins" onClick={() => actions.removeAllPuppetPins()}>
+        <Icon name="trash" size={13} />
+      </button>
+      <span className="field-static muted">{puppet.pins.length} pins · click to pin, drag to bend, ⌥-click removes, ⌥-drag near the selected pin rotates it</span>
       <span className="grow" />
       <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelPuppetWarp()}>
         <Icon name="x" size={13} />
@@ -232,22 +262,82 @@ function TiltShiftOptions({ onLayout }: { onLayout: () => void }) {
   )
 }
 
+const WARP_GRIDS: readonly { id: string; label: string }[] = [
+  { id: 'default', label: 'Default' },
+  { id: '3', label: '3 x 3' },
+  { id: '4', label: '4 x 4' },
+  { id: '5', label: '5 x 5' },
+  { id: 'custom', label: 'Custom' },
+]
+
+const WARP_STYLE_OPTIONS = TEXT_WARP_STYLES.map((s) => (s.id === 'none' ? { ...s, label: 'Custom' } : s))
+
+function pickGrid(id: string, cols: number, rows: number): void {
+  if (id === 'default') return actions.setWarpGrid('default', 1, 1)
+  if (id === 'custom') return actions.setWarpGrid('custom', cols, rows)
+  const n = Number(id) as 3 | 4 | 5
+  actions.setWarpGrid(n as WarpGridChoice, n, n)
+}
+
 function WarpOptions({ onLayout }: { onLayout: () => void }) {
   useLayoutEffect(onLayout)
   const warp = useApp((s) => s.warp)
   if (!warp) return null
+  const styled = warp.style.style !== 'none'
+  const pct = (v: number) => `${v}%`
+  const splits = [
+    { id: 'cross', icon: 'plus', title: 'Split crosswise: click the warp to add a row and a column' },
+    { id: 'vertical', icon: 'columnMarquee', title: 'Split vertically: click the warp to add a column' },
+    { id: 'horizontal', icon: 'rowMarquee', title: 'Split horizontally: click the warp to add a row' },
+  ] as const
   return (
     <div className="options-bar">
       <span className="options-tool" title="Warp">
         <Icon name="move" size={16} />
       </span>
       <span className="options-divider" />
-      <Field label="Warp:">
-        <Dropdown<WarpStyle> value={warp.style} options={WARP_STYLES} width={110} onChange={(s) => actions.setWarpStyle(s, warp.bend)} />
+      <span className="segmented" role="radiogroup" aria-label="Split warp">
+        {splits.map((b) => (
+          <button key={b.id} className={warp.split === b.id ? 'small on' : 'small'} role="radio" aria-checked={warp.split === b.id} title={b.title} onClick={() => actions.setWarpSplit(b.id)}>
+            <Icon name={b.icon} size={13} />
+          </button>
+        ))}
+      </span>
+      <Field label="Grid:">
+        <Dropdown<string> label="Warp grid" value={String(warp.grid)} options={WARP_GRIDS} width={96} onChange={(id) => pickGrid(id, warp.cols, warp.rows)} />
       </Field>
+      {warp.grid === 'custom' && (
+        <>
+          <NumberField label="Columns" value={warp.cols} min={1} max={50} onChange={(c) => actions.setWarpGrid('custom', c, warp.rows)} />
+          <span className="field-static">x</span>
+          <NumberField label="Rows" value={warp.rows} min={1} max={50} onChange={(r) => actions.setWarpGrid('custom', warp.cols, r)} />
+        </>
+      )}
+      <span className="options-divider" />
+      <Field label="Warp:">
+        <Dropdown<TextWarpStyle> label="Warp style" value={warp.style.style} options={WARP_STYLE_OPTIONS} width={120} onChange={(style) => actions.setWarpStyle({ style })} />
+      </Field>
+      <button
+        className="small"
+        disabled={!styled}
+        title="Change the warp orientation"
+        onClick={() => actions.setWarpStyle({ orientation: warp.style.orientation === 'horizontal' ? 'vertical' : 'horizontal' })}
+      >
+        <Icon name="rotateCw" size={13} /> {warp.style.orientation === 'horizontal' ? 'H' : 'V'}
+      </button>
       <Field label="Bend:">
-        <span className={warp.style === 'custom' ? 'disabled' : ''}>
-          <Slider value={warp.bend} min={-100} max={100} format={(v) => `${v}%`} onChange={(b) => actions.setWarpStyle(warp.style, b)} width={120} />
+        <span className={styled ? '' : 'disabled'}>
+          <Slider value={Math.round(warp.style.bend * 100)} min={-100} max={100} format={pct} onChange={(b) => actions.setWarpStyle({ bend: b / 100 })} width={90} />
+        </span>
+      </Field>
+      <Field label="H:">
+        <span className={styled ? '' : 'disabled'}>
+          <Slider value={Math.round(warp.style.horizontal * 100)} min={-100} max={100} format={pct} onChange={(h) => actions.setWarpStyle({ horizontal: h / 100 })} width={80} />
+        </span>
+      </Field>
+      <Field label="V:">
+        <span className={styled ? '' : 'disabled'}>
+          <Slider value={Math.round(warp.style.vertical * 100)} min={-100} max={100} format={pct} onChange={(v) => actions.setWarpStyle({ vertical: v / 100 })} width={80} />
         </span>
       </Field>
       <span className="grow" />
@@ -258,6 +348,31 @@ function WarpOptions({ onLayout }: { onLayout: () => void }) {
         <Icon name="check" size={13} />
       </button>
     </div>
+  )
+}
+
+function ContentAwareFields({ ca }: { ca: ContentAwareScale }) {
+  const doc = useDoc()
+  const alphas = (doc?.channels ?? []).filter((c) => !c.quick_mask)
+  return (
+    <>
+      <span className="options-divider" />
+      <Field label="Amount:">
+        <Slider value={ca.amount} min={0} max={100} format={(v) => `${v}%`} onChange={(amount) => actions.setContentAwareScale({ amount })} width={100} />
+      </Field>
+      <Field label="Protect:">
+        <Dropdown<string>
+          label="Protect channel"
+          value={ca.protect ?? ''}
+          options={[{ id: '', label: 'None' }, ...alphas.map((c) => ({ id: c.id, label: c.name }))]}
+          width={110}
+          onChange={(id) => actions.setContentAwareScale({ protect: id || null })}
+        />
+      </Field>
+      <button className={ca.skin ? 'small on' : 'small'} aria-pressed={ca.skin} title="Protect skin tones" onClick={() => actions.setContentAwareScale({ skin: !ca.skin })}>
+        <Icon name="eyedropper" size={13} /> Skin
+      </button>
+    </>
   )
 }
 
@@ -293,9 +408,13 @@ function TransformOptions({ onLayout }: { onLayout: () => void }) {
       <Field label="∠">
         <NumberField {...commitKeys} value={Math.round(degrees)} min={-360} max={360} unit="°" onChange={(a) => setT({ angle: (a * Math.PI) / 180 })} />
       </Field>
-      <Field label="Interpolation:">
-        <span className="field-static">Bicubic</span>
-      </Field>
+      {transform.contentAware ? (
+        <ContentAwareFields ca={transform.contentAware} />
+      ) : (
+        <Field label="Interpolation:">
+          <span className="field-static">Bicubic</span>
+        </Field>
+      )}
       <span className="grow" />
       <button className="small" title="Cancel transform (Esc)" onPointerUp={() => actions.cancelTransform()}>
         <Icon name="x" size={13} />

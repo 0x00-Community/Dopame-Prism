@@ -36,6 +36,7 @@ namespace ops {
 namespace {
 
 constexpr std::int64_t kMaxCropCoord = 1 << 20;
+constexpr std::int64_t kMaxWarpPatches = 64;
 
 template <typename Map> void map_vector_data(OpContext &c, Map map) {
   auto snap = [](double v) { return std::round(v * 100.0) / 100.0; };
@@ -737,6 +738,35 @@ void op_layer_content_aware_scale(OpContext &c, const Json &op, const Json &args
     fail(StatusCode::InvalidArgument,
          "content-aware scale cannot keep a layer mask aligned; apply or delete the mask first");
   }
+  CarveOptions options;
+  if (has_field(args, "amount")) {
+    options.amount = get_number_in(args, "amount", 0.0, 100.0) / 100.0;
+  }
+  if (has_field(args, "skin")) {
+    options.skin = get_bool(args, "skin");
+  }
+  if (has_field(args, "protect") && !args.at("protect").is_null()) {
+    const Json &protect = args.at("protect");
+    if (!protect.is_object()) {
+      fail(StatusCode::InvalidArgument, "protect must be {channel_id}");
+    }
+    const std::string id = get_string(protect, "channel_id");
+    const int at = find_channel(c.state, id);
+    if (at < 0) {
+      fail(StatusCode::NotFound, "channel " + id + " not found");
+    }
+    const Mask grid = channel_grid(c.state.channels[static_cast<std::size_t>(at)].mask, c.pool);
+    options.protect.assign(static_cast<std::size_t>(box.w) * box.h, 0);
+    for (int y = 0; y < box.h; ++y) {
+      for (int x = 0; x < box.w; ++x) {
+        const int gx = box.x + x;
+        const int gy = box.y + y;
+        if (gx >= 0 && gy >= 0 && gx < grid.width() && gy < grid.height()) {
+          options.protect[static_cast<std::size_t>(y) * box.w + x] = grid.at(gx, gy);
+        }
+      }
+    }
+  }
   const IRect reach{tx, ty, tw, th};
   edit_layer_planes(c, c.state.layers[idx], reach, [&](Raster &full, const IRect &frame) {
     RgbaImage src;
@@ -745,7 +775,7 @@ void op_layer_content_aware_scale(OpContext &c, const Json &op, const Json &args
     src.px.resize(static_cast<std::size_t>(box.w) * box.h * 4);
     const IRect local{box.x - frame.x, box.y - frame.y, box.w, box.h};
     read_pixels(full, local, src.px.data(), static_cast<std::size_t>(box.w) * 4, c.pool);
-    const RgbaImage out = seam_carve(src, tw, th, &c.pool);
+    const RgbaImage out = content_aware_scale(src, tw, th, options, c.pool);
     std::vector<std::uint8_t> clear(src.px.size(), 0);
     write_pixels(full, local.x, local.y, clear.data(), box.w, box.h, static_cast<std::size_t>(box.w) * 4, c.pool);
     const IRect dst = intersect({tx - frame.x, ty - frame.y, tw, th}, {0, 0, full.width(), full.height()});
@@ -758,40 +788,80 @@ void op_layer_content_aware_scale(OpContext &c, const Json &op, const Json &args
   });
 }
 
+std::vector<double> parse_breaks(const Json &args, const char *key, int count) {
+  std::vector<double> out(static_cast<std::size_t>(count) + 1);
+  if (!has_field(args, key)) {
+    for (int k = 0; k <= count; ++k) {
+      out[static_cast<std::size_t>(k)] = static_cast<double>(k) / count;
+    }
+    return out;
+  }
+  const Json &list = args.at(key);
+  if (!list.is_array() || list.size() != out.size()) {
+    fail(StatusCode::InvalidArgument, std::string(key) + " must hold one more break than there are patches");
+  }
+  for (std::size_t k = 0; k < out.size(); ++k) {
+    if (!list[k].is_number() || !std::isfinite(list[k].get<double>())) {
+      fail(StatusCode::InvalidArgument, std::string(key) + " must be finite numbers");
+    }
+    out[k] = list[k].get<double>();
+  }
+  if (out.front() != 0.0 || out.back() != 1.0) {
+    fail(StatusCode::InvalidArgument, std::string(key) + " must start at 0 and end at 1");
+  }
+  for (std::size_t k = 1; k < out.size(); ++k) {
+    if (!(out[k] > out[k - 1])) {
+      fail(StatusCode::InvalidArgument, std::string(key) + " must increase");
+    }
+  }
+  return out;
+}
+
 void op_layer_warp(OpContext &c, const Json &op, const Json &args) {
   const std::size_t idx = target_index(c, op);
   require_movable(c, idx);
   require_paintable(c, idx);
+  WarpGrid grid;
+  grid.cols = has_field(args, "cols") ? static_cast<int>(get_int_in(args, "cols", 1, kMaxWarpPatches)) : 1;
+  grid.rows = has_field(args, "rows") ? static_cast<int>(get_int_in(args, "rows", 1, kMaxWarpPatches)) : 1;
+  grid.us = parse_breaks(args, "us", grid.cols);
+  grid.vs = parse_breaks(args, "vs", grid.rows);
+  const std::size_t count =
+      static_cast<std::size_t>(3 * grid.cols + 1) * static_cast<std::size_t>(3 * grid.rows + 1) * 2;
   const Json &points = require_field(args, "points");
-  if (!points.is_array() || points.size() != 32) {
-    fail(StatusCode::InvalidArgument, "points must hold 16 control points as 32 numbers");
+  if (!points.is_array() || points.size() != count) {
+    fail(StatusCode::InvalidArgument,
+         grid.cols == 1 && grid.rows == 1
+             ? std::string("points must hold 16 control points as 32 numbers")
+             : "points must hold (3 * cols + 1) * (3 * rows + 1) control points as " + std::to_string(count) +
+                   " numbers");
   }
-  WarpPatch patch{};
-  for (std::size_t k = 0; k < 32; ++k) {
+  grid.points.resize(count);
+  for (std::size_t k = 0; k < count; ++k) {
     if (!points[k].is_number() || !std::isfinite(points[k].get<double>()) ||
         std::fabs(points[k].get<double>()) > 1.0e6) {
       fail(StatusCode::InvalidArgument, "points must be finite numbers within +-1e6");
     }
-    patch.points[k] = points[k].get<double>();
+    grid.points[k] = points[k].get<double>();
   }
   const IRect box = parse_rect(require_field(args, "box"), canvas_of(c.state), "box");
   double x0 = box.x, y0 = box.y, x1 = box.right(), y1 = box.bottom();
-  for (std::size_t k = 0; k < 32; k += 2) {
-    x0 = std::min(x0, patch.points[k]);
-    x1 = std::max(x1, patch.points[k]);
-    y0 = std::min(y0, patch.points[k + 1]);
-    y1 = std::max(y1, patch.points[k + 1]);
+  for (std::size_t k = 0; k < count; k += 2) {
+    x0 = std::min(x0, grid.points[k]);
+    x1 = std::max(x1, grid.points[k]);
+    y0 = std::min(y0, grid.points[k + 1]);
+    y1 = std::max(y1, grid.points[k + 1]);
   }
   const IRect reach{static_cast<int>(std::floor(x0)) - 1, static_cast<int>(std::floor(y0)) - 1,
                     static_cast<int>(std::ceil(x1) - std::floor(x0)) + 2,
                     static_cast<int>(std::ceil(y1) - std::floor(y0)) + 2};
   edit_layer_planes(c, c.state.layers[idx], reach, [&](Raster &full, const IRect &frame) {
-    WarpPatch local = patch;
-    for (std::size_t k = 0; k < 32; k += 2) {
+    WarpGrid local = grid;
+    for (std::size_t k = 0; k < count; k += 2) {
       local.points[k] -= frame.x;
       local.points[k + 1] -= frame.y;
     }
-    full = warp_raster(full, local, {box.x - frame.x, box.y - frame.y, box.w, box.h}, c.pool);
+    full = warp_grid_raster(full, local, {box.x - frame.x, box.y - frame.y, box.w, box.h}, c.pool);
   });
 }
 
@@ -963,9 +1033,10 @@ void add_geometry_ops(OpTable &table) {
       {"canvas.perspective_crop", adapt<&op_canvas_perspective_crop>(), {"height", "matrix", "resample",
           "width"}, no_binary},
       {"layer.transform", op_layer_transform, {"fill", "matrix", "resample"}, no_binary},
-      {"layer.warp", op_layer_warp, {"box", "points"}, no_binary},
+      {"layer.warp", op_layer_warp, {"box", "cols", "points", "rows", "us", "vs"}, no_binary},
       {"layer.perspective_warp", op_layer_perspective_warp, {"planes"}, no_binary},
-      {"layer.content_aware_scale", op_layer_content_aware_scale, {"box", "target"}, no_binary},
+      {"layer.content_aware_scale", op_layer_content_aware_scale, {"amount", "box", "protect", "skin", "target"},
+       no_binary},
       {"selection.transform", adapt<&op_selection_transform>(), {"matrix", "resample"}, no_binary},
   });
 }

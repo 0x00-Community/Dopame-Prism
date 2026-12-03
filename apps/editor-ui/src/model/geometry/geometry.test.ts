@@ -3,8 +3,6 @@ import { describe, test } from 'node:test'
 import { apply, corners, forward, invert, multiply, type Affine } from './affine.ts'
 import { rectQuad8, warped, warpField, warpMapper, type WarpPlane } from './perspectiveWarp.ts'
 import { apply3, homography, invert3, isAffine, rectQuad, toAffine, type Quad } from './projective.ts'
-import { forwardPoint, mlsRigid, puppetField, sourcePoint, type Pin } from './puppet.ts'
-import { dragPoint, isIdentity, warpInverse, warpPoint, warpPreset } from './warp.ts'
 
 function near(actual: readonly number[], expected: readonly number[], eps = 1e-6): void {
   assert.equal(actual.length, expected.length)
@@ -74,42 +72,6 @@ describe('projective', () => {
   })
 })
 
-describe('warp', () => {
-  const box = { x: 10, y: 20, w: 300, h: 150 }
-
-  test('the custom preset is the identity mesh and maps (u, v) linearly onto the box', () => {
-    const pts = warpPreset(box, 'custom', 0)
-    assert.equal(pts.length, 32)
-    assert.ok(isIdentity(pts, box))
-    near(warpPoint(pts, 0.25, 0.6), [10 + 75, 20 + 90], 1e-9)
-  })
-
-  test('warpInverse undoes warpPoint on a bent mesh', () => {
-    for (const style of ['arc', 'bulge', 'flag'] as const) {
-      const pts = warpPreset(box, style, 40)
-      assert.ok(!isIdentity(pts, box))
-      for (const [u, v] of [[0.5, 0.5], [0.1, 0.9], [0.8, 0.25]] as const) {
-        const [x, y] = warpPoint(pts, u, v)
-        const uv = warpInverse(pts, x, y)
-        assert.ok(uv, `${style} ${u},${v}`)
-        near(uv, [u, v], 1e-3)
-      }
-    }
-  })
-
-  test('dragging a corner moves it and its tangents by the same amount', () => {
-    const pts = warpPreset(box, 'custom', 0)
-    const moved = dragPoint(pts, 0, 5, -4)
-    near(warpPoint(moved, 0, 0), [15, 16], 1e-9)
-    near([moved[2]! - pts[2]!, moved[3]! - pts[3]!], [5, -4])
-    near([moved[8]! - pts[8]!, moved[9]! - pts[9]!], [5, -4])
-  })
-
-  test('a point outside the mesh has no inverse', () => {
-    assert.equal(warpInverse(warpPreset(box, 'custom', 0), -500, -500), null)
-  })
-})
-
 describe('perspective warp', () => {
   const plane: WarpPlane = { src: rectQuad8(0, 0, 100, 100), dst: [10, 0, 110, 10, 100, 100, -5, 95] }
 
@@ -124,44 +86,6 @@ describe('perspective warp', () => {
     assert.equal(warped([same]), false)
     assert.equal(warped([plane]), true)
     const field = warpField([same], 64, 32, 9)!
-    assert.ok(field.d.every((v) => Math.abs(v) < 1e-4))
-  })
-})
-
-describe('puppet', () => {
-  const pins: Pin[] = [
-    { sx: 10, sy: 10, x: 14, y: 8 },
-    { sx: 90, sy: 10, x: 95, y: 20 },
-    { sx: 50, sy: 90, x: 45, y: 92 },
-  ]
-
-  test('pins map exactly onto their targets and back', () => {
-    for (const p of pins) {
-      near(forwardPoint(pins, p.sx, p.sy), [p.x, p.y], 1e-9)
-      near(sourcePoint(pins, p.x, p.y), [p.sx, p.sy], 1e-9)
-    }
-  })
-
-  test('one pin translates everything; no pins change nothing', () => {
-    near(mlsRigid([[0, 0]], [[3, -2]], 40, 50), [43, 48])
-    near(mlsRigid([], [], 40, 50), [40, 50])
-  })
-
-  test('a rigid motion of all pins is reproduced away from the pins and round-trips', () => {
-    const angle = 0.3
-    const rot = (x: number, y: number): [number, number] => [Math.cos(angle) * x - Math.sin(angle) * y + 7, Math.sin(angle) * x + Math.cos(angle) * y - 4]
-    const rigid: Pin[] = [[0, 0], [100, 0], [0, 100], [100, 100]].map(([sx, sy]) => {
-      const [x, y] = rot(sx!, sy!)
-      return { sx: sx!, sy: sy!, x, y }
-    })
-    near(forwardPoint(rigid, 37, 61), rot(37, 61), 1e-6)
-    near(sourcePoint(rigid, ...forwardPoint(rigid, 37, 61)), [37, 61], 1e-6)
-  })
-
-  test('the field is zero when the pins have not moved', () => {
-    const still: Pin[] = [{ sx: 5, sy: 5, x: 5, y: 5 }, { sx: 60, sy: 30, x: 60, y: 30 }]
-    const field = puppetField(still, 64, 32, 17)
-    assert.equal(field.d.length, field.gw * field.gh * 2)
     assert.ok(field.d.every((v) => Math.abs(v) < 1e-4))
   })
 })

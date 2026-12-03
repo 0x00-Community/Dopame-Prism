@@ -291,8 +291,8 @@ export interface OpArgs {
   'layer.clip.set': { readonly clipped: boolean }
   'fill.pattern': { readonly w: number; readonly h: number; readonly opacity: number; readonly binary_index: number }
   'filter.liquify': { readonly gw: number; readonly gh: number; readonly binary_index: number }
-  'layer.warp': { readonly points: readonly number[]; readonly box: Rect }
-  'layer.content_aware_scale': { readonly box: Rect; readonly target: Rect }
+  'layer.warp': { readonly points: readonly number[]; readonly box: Rect; readonly cols?: number; readonly rows?: number; readonly us?: readonly number[]; readonly vs?: readonly number[] }
+  'layer.content_aware_scale': { readonly box: Rect; readonly target: Rect; readonly amount?: number; readonly protect?: { readonly channel_id: string }; readonly skin?: boolean }
   'history.snapshot.restore': { readonly index: number }
   'document.comps.set': { readonly comps: readonly LayerComp[] }
   'document.info.set': { readonly info: Omit<DocInfo, 'copyright_status'> & { readonly copyright_status?: 'unknown' | 'copyrighted' | 'public' } }

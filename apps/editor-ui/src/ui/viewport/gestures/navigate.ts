@@ -2,7 +2,10 @@ import * as actions from '../../../actions/index.ts'
 import { store, type AppState } from '../../../state/store.ts'
 import { HANDLES, handlePoint, inside, scaleBy, centre, corners } from '../../../model/geometry/affine.ts'
 import { dragQuad, insideQuad, moveQuad, quadCentre, quadHandle, rotateQuad, type Quad, type QuadMode } from '../../../model/geometry/projective.ts'
-import { CORNERS, TANGENTS, dragPoint, dragSurface, warpInverse } from '../../../model/geometry/warp.ts'
+import { anchors, dragNode, dragSurface, meshInverse, shownHandles } from '../../../model/geometry/warp.ts'
+import { bendAfterDrag, bendHandle } from '../../../model/geometry/warpFit.ts'
+import { pinAngle } from '../../../model/geometry/puppetMesh.ts'
+import { PIN_RING } from '../../overlays/puppet.tsx'
 import { irisHit, irisLocal, tiltAxes, tiltHit } from '../../../model/geometry/tiltShift.ts'
 import type { IrisBlur, TiltShift } from '../../../model/types.ts'
 import { toDoc, type Gesture } from '../input.ts'
@@ -90,15 +93,34 @@ export function fieldBlurGesture(ctx: GestureContext, f: NonNullable<AppState['f
 export function puppetGesture(ctx: GestureContext, puppet: NonNullable<AppState['puppet']>): Gesture | null {
   const { e, d, canvas, start } = ctx
   const zoom = d.view.zoom
-  const hit = puppet.pins.findIndex((p) => Math.hypot((p.x - start.x) * zoom, (p.y - start.y) * zoom) <= 8)
+  const dist = (p: { x: number; y: number }) => Math.hypot((p.x - start.x) * zoom, (p.y - start.y) * zoom)
+  const hit = puppet.pins.findIndex((p) => dist(p) <= 8)
   if (hit >= 0 && e.altKey) {
     actions.removePuppetPin(hit)
     return null
+  }
+  const sel = puppet.selected === null ? undefined : puppet.pins[puppet.selected]
+  if (hit < 0 && e.altKey && sel && dist(sel) <= PIN_RING) {
+    const index = puppet.selected!
+    const def = actions.puppetDeformed(puppet)
+    const angle0 = def ? pinAngle(def.mesh, def, sel) : (sel.angle ?? 0)
+    const a0 = Math.atan2(start.y - sel.y, start.x - sel.x)
+    return {
+      move: (ev) => {
+        const p = toDoc(d, canvas, ev)
+        let angle = angle0 + Math.atan2(p.y - sel.y, p.x - sel.x) - a0
+        angle = Math.atan2(Math.sin(angle), Math.cos(angle))
+        actions.setPuppetPinAngle(index, angle)
+        showHud([degrees(angle)], ev)
+      },
+      up: () => undefined,
+    }
   }
   if (hit < 0) {
     actions.addPuppetPin(start.x, start.y)
     return null
   }
+  actions.selectPuppetPin(hit)
   const pin = puppet.pins[hit]!
   return {
     move: (ev) => {
@@ -131,23 +153,49 @@ export function irisGesture(ctx: GestureContext, i: IrisBlur): Gesture | null {
 export function warpGesture(ctx: GestureContext, warp: NonNullable<AppState['warp']>): Gesture | null {
   const { d, canvas, start } = ctx
   const zoom = d.view.zoom
-  const near = (k: number) => Math.hypot((warp.points[k * 2]! - start.x) * zoom, (warp.points[k * 2 + 1]! - start.y) * zoom) <= 8
-  const handle = [...CORNERS, ...TANGENTS.map(([t]) => t)].find(near)
-  if (handle !== undefined) {
+  const near = (x: number, y: number) => Math.hypot((x - start.x) * zoom, (y - start.y) * zoom) <= 8
+  const mesh = warp.mesh
+  if (warp.split) {
+    const hit = meshInverse(mesh, start.x, start.y)
+    if (hit) actions.splitWarp(hit[0], hit[1])
+    return null
+  }
+  if (warp.style.style !== 'none') {
+    const [hx, hy] = bendHandle(mesh, warp.style)
+    if (near(hx, hy)) {
+      const bend0 = warp.style.bend
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          const bend = bendAfterDrag(warp.style, warp.box, bend0, p.x - start.x, p.y - start.y)
+          actions.setWarpStyle({ bend })
+          showHud([`Bend: ${Math.round(bend * 100)}%`], ev)
+        },
+        up: () => undefined,
+      }
+    }
+  }
+  const at = (k: number) => [mesh.points[k * 2]!, mesh.points[k * 2 + 1]!] as const
+  const custom = warp.style.style === 'none'
+  const handle = custom ? shownHandles(mesh, warp.selected).find(([h]) => near(...at(h))) : undefined
+  const anchor = custom ? anchors(mesh).find((a) => near(...at(a))) : undefined
+  const node = handle?.[0] ?? anchor
+  if (node !== undefined) {
+    if (anchor !== undefined && handle === undefined) actions.selectWarpAnchor(anchor)
     return {
       move: (ev) => {
         const p = toDoc(d, canvas, ev)
-        actions.updateWarp(dragPoint(warp.points, handle, p.x - start.x, p.y - start.y))
+        actions.updateWarp(dragNode(mesh, node, p.x - start.x, p.y - start.y))
       },
       up: () => undefined,
     }
   }
-  const hit = warpInverse(warp.points, start.x, start.y)
+  const hit = meshInverse(mesh, start.x, start.y)
   if (!hit) return null
   return {
     move: (ev) => {
       const p = toDoc(d, canvas, ev)
-      actions.updateWarp(dragSurface(warp.points, hit[0], hit[1], p.x - start.x, p.y - start.y))
+      actions.updateWarp(dragSurface(mesh, hit[0], hit[1], p.x - start.x, p.y - start.y), null)
     },
     up: () => undefined,
   }

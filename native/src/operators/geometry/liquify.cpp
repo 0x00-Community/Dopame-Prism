@@ -170,6 +170,161 @@ Raster warp_raster(const Raster &src, const WarpPatch &patch, const IRect &box, 
   return out;
 }
 
+WarpPatch warp_grid_patch(const WarpGrid &grid, int i, int j) {
+  WarpPatch patch{};
+  const std::size_t stride = static_cast<std::size_t>(3 * grid.cols + 1);
+  for (int b = 0; b < 4; ++b) {
+    for (int a = 0; a < 4; ++a) {
+      const std::size_t k = ((static_cast<std::size_t>(3 * j + b)) * stride + static_cast<std::size_t>(3 * i + a)) * 2;
+      patch.points[(b * 4 + a) * 2] = grid.points[k];
+      patch.points[(b * 4 + a) * 2 + 1] = grid.points[k + 1];
+    }
+  }
+  return patch;
+}
+
+namespace {
+
+constexpr int kWarpBin = 32;
+constexpr double kWarpMargin = 2.0;
+
+struct WarpCell {
+  WarpPatch patch;
+  double x0, y0, x1, y1;
+  double s0, ds, t0, dt;
+  double eu, ev;
+};
+
+std::vector<WarpCell> warp_cells(const WarpGrid &grid, const IRect &box) {
+  std::vector<WarpCell> cells;
+  cells.reserve(static_cast<std::size_t>(grid.cols) * static_cast<std::size_t>(grid.rows));
+  for (int j = 0; j < grid.rows; ++j) {
+    for (int i = 0; i < grid.cols; ++i) {
+      WarpCell cell{};
+      cell.patch = warp_grid_patch(grid, i, j);
+      cell.x0 = cell.x1 = cell.patch.points[0];
+      cell.y0 = cell.y1 = cell.patch.points[1];
+      for (int k = 1; k < 16; ++k) {
+        cell.x0 = std::min(cell.x0, cell.patch.points[k * 2]);
+        cell.x1 = std::max(cell.x1, cell.patch.points[k * 2]);
+        cell.y0 = std::min(cell.y0, cell.patch.points[k * 2 + 1]);
+        cell.y1 = std::max(cell.y1, cell.patch.points[k * 2 + 1]);
+      }
+      cell.x0 -= kWarpMargin;
+      cell.y0 -= kWarpMargin;
+      cell.x1 += kWarpMargin;
+      cell.y1 += kWarpMargin;
+      cell.s0 = grid.us[static_cast<std::size_t>(i)];
+      cell.ds = grid.us[static_cast<std::size_t>(i) + 1] - cell.s0;
+      cell.t0 = grid.vs[static_cast<std::size_t>(j)];
+      cell.dt = grid.vs[static_cast<std::size_t>(j) + 1] - cell.t0;
+      cell.eu = 1.0 / std::max(1, box.w) / std::max(cell.ds, 1e-9);
+      cell.ev = 1.0 / std::max(1, box.h) / std::max(cell.dt, 1e-9);
+      cells.push_back(cell);
+    }
+  }
+  return cells;
+}
+
+}
+
+Raster warp_grid_raster(const Raster &src, const WarpGrid &grid, const IRect &box, ThreadPool &pool) {
+  if (grid.cols == 1 && grid.rows == 1) {
+    return warp_raster(src, warp_grid_patch(grid, 0, 0), box, pool);
+  }
+  const int width = src.width();
+  const int height = src.height();
+  Raster out(width, height);
+  const std::vector<WarpCell> cells = warp_cells(grid, box);
+  double x0 = cells[0].x0, x1 = cells[0].x1, y0 = cells[0].y0, y1 = cells[0].y1;
+  for (const WarpCell &cell : cells) {
+    x0 = std::min(x0, cell.x0);
+    x1 = std::max(x1, cell.x1);
+    y0 = std::min(y0, cell.y0);
+    y1 = std::max(y1, cell.y1);
+  }
+  const int cx0 = std::max(0, static_cast<int>(std::floor(x0)));
+  const int cx1 = std::min(width, static_cast<int>(std::ceil(x1)));
+  const int cy0 = std::max(0, static_cast<int>(std::floor(y0)));
+  const int cy1 = std::min(height, static_cast<int>(std::ceil(y1)));
+  if (cx1 <= cx0 || cy1 <= cy0) {
+    return out;
+  }
+  const int cw = cx1 - cx0;
+  const int nbx = (cw + kWarpBin - 1) / kWarpBin;
+  const int nby = (cy1 - cy0 + kWarpBin - 1) / kWarpBin;
+  std::vector<std::vector<int>> bins(static_cast<std::size_t>(nbx) * static_cast<std::size_t>(nby));
+  for (std::size_t k = 0; k < cells.size(); ++k) {
+    const WarpCell &cell = cells[k];
+    const int bx0 = std::clamp(static_cast<int>(std::floor((cell.x0 - cx0) / kWarpBin)), 0, nbx - 1);
+    const int bx1 = std::clamp(static_cast<int>(std::floor((cell.x1 - cx0) / kWarpBin)), 0, nbx - 1);
+    const int by0 = std::clamp(static_cast<int>(std::floor((cell.y0 - cy0) / kWarpBin)), 0, nby - 1);
+    const int by1 = std::clamp(static_cast<int>(std::floor((cell.y1 - cy0) / kWarpBin)), 0, nby - 1);
+    for (int by = by0; by <= by1; ++by) {
+      for (int bx = bx0; bx <= bx1; ++bx) {
+        bins[static_cast<std::size_t>(by) * nbx + bx].push_back(static_cast<int>(k));
+      }
+    }
+  }
+  const int bands = (cy1 - cy0 + kBand - 1) / kBand;
+  std::vector<std::vector<std::uint8_t>> rows(static_cast<std::size_t>(bands));
+  pool.parallel_for(static_cast<std::size_t>(bands), [&](std::size_t b) {
+    const int ya = cy0 + static_cast<int>(b) * kBand;
+    const int yb = std::min(cy1, ya + kBand);
+    std::vector<std::uint8_t> &buf = rows[b];
+    buf.assign(static_cast<std::size_t>(cw) * (yb - ya) * 4, 0);
+    for (int y = ya; y < yb; ++y) {
+      const double py = y + 0.5;
+      const std::vector<int> *row_bins = &bins[static_cast<std::size_t>((y - cy0) / kWarpBin) * nbx];
+      int last = -1;
+      double lu = 0.5;
+      double lv = 0.5;
+      for (int x = cx0; x < cx1; ++x) {
+        const double px = x + 0.5;
+        const std::vector<int> &list = row_bins[(x - cx0) / kWarpBin];
+        int hit = -1;
+        double u = 0.5;
+        double v = 0.5;
+        for (int k : list) {
+          const WarpCell &cell = cells[static_cast<std::size_t>(k)];
+          if (px < cell.x0 || px > cell.x1 || py < cell.y0 || py > cell.y1) {
+            continue;
+          }
+          u = k == last ? lu : 0.5;
+          v = k == last ? lv : 0.5;
+          if (warp_solve(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
+            hit = k;
+            break;
+          }
+        }
+        last = hit;
+        if (hit < 0) {
+          continue;
+        }
+        lu = u;
+        lv = v;
+        const WarpCell &cell = cells[static_cast<std::size_t>(hit)];
+        float sampled[4];
+        sample(src, box.x + (cell.s0 + u * cell.ds) * box.w, box.y + (cell.t0 + v * cell.dt) * box.h, sampled);
+        std::uint8_t *o = buf.data() + (static_cast<std::size_t>(y - ya) * cw + (x - cx0)) * 4;
+        for (int k = 0; k < 4; ++k) {
+          o[k] = static_cast<std::uint8_t>(std::clamp(std::lround(sampled[k]), 0L, 255L));
+        }
+        if (o[3] == 0) {
+          std::memset(o, 0, 4);
+        }
+      }
+    }
+  });
+  for (int b = 0; b < bands; ++b) {
+    const int ya = cy0 + b * kBand;
+    const int yb = std::min(cy1, ya + kBand);
+    write_pixels(out, cx0, ya, rows[static_cast<std::size_t>(b)].data(), cw, yb - ya, static_cast<std::size_t>(cw) * 4,
+                 pool);
+  }
+  return out;
+}
+
 Raster liquify_raster(const Raster &src, const float *field, int gw, int gh, ThreadPool &pool) {
   const int width = src.width();
   const int height = src.height();

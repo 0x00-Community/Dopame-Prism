@@ -4,6 +4,7 @@ import type { PageAtlas } from './atlas.ts'
 import { LEVELS } from './atlasGeometry.ts'
 import { FILTER_PARAMS, FILTER_PASS } from './layout.ts'
 import { filterShader } from './shaders.ts'
+import { warpGridWeights } from './warpGrid.ts'
 
 const FILTER_MAX_SIGMA = 8
 const FILTER_BOX_SIGMA = 2
@@ -205,6 +206,8 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
   if (params.kind === 'warp') {
     const b = params.box ?? { x: 0, y: 0, w: 1, h: 1 }
     const pts = params.points ?? []
+    const g = params.grid
+    if (g && g.cols * g.rows > 1) return { level, taps: 1, weights: warpGridWeights(b, g, pts, params.canvas ?? { w: 1, h: 1 }), boxes: null }
     return { level, taps: 1, weights: new Float32Array([b.x, b.y, b.w, b.h, 0, 0, params.canvas?.w ?? 1, params.canvas?.h ?? 1, ...pts]), boxes: null }
   }
   if (params.kind === 'motion_blur') {
