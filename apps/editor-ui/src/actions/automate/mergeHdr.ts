@@ -4,8 +4,10 @@ import { guarded } from '../core/internal.ts'
 import { buildStack } from './loadStack.ts'
 import { pickImages } from '../../platform/fileAccess.ts'
 import { notify } from '../../state/notify.ts'
+import { refuseInWorkspace } from '../core/modal.ts'
 
 export function mergeToHdr(align: boolean, keepSources: boolean): Promise<void> {
+  if (refuseInWorkspace('merge to HDR')) return Promise.resolve()
   return guarded(async () => {
     const files = await pickImages()
     if (!files || files.length < 2) {

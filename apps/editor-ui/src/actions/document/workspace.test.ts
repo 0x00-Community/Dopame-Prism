@@ -3,11 +3,26 @@ import { describe, test } from 'node:test'
 import type { DocumentSession } from '../../session/session.ts'
 import { store, type AppState } from '../../state/store.ts'
 import { workspaceOpen } from '../core/modal.ts'
-import { closeAll, closeDocument, closeOthers, newDocument } from './documents.ts'
+import { closeAll, closeDocument, closeOthers, duplicateDocument, editSmartContents, newDocument } from './documents.ts'
 import { openImage } from './files.ts'
+import { cropAndStraighten } from '../image/cropStraighten.ts'
+import { contactSheet } from '../automate/contactSheet.ts'
+import { photomerge } from '../automate/photomerge.ts'
+import { mergeToHdr } from '../automate/mergeHdr.ts'
+import { loadFilesIntoStack } from '../automate/loadStack.ts'
+import { runBatch } from '../automate/batch.ts'
+import { play } from '../automate/macros.ts'
 
 function fake(id: string, calls: string[]): DocumentSession {
-  return { id, modified: false, snapshot: { width: 8, height: 8, name: id }, close: () => calls.push(`close ${id}`) } as unknown as DocumentSession
+  return {
+    id,
+    modified: false,
+    snapshot: { width: 8, height: 8, name: id },
+    activeLayer: { id: 'so', kind: 'smart', name: 'so' },
+    close: () => calls.push(`close ${id}`),
+    readSmartSource: () => (calls.push(`read ${id}`), Promise.reject(new Error('read'))),
+    idle: () => (calls.push(`idle ${id}`), Promise.reject(new Error('idle'))),
+  } as unknown as DocumentSession
 }
 
 const fieldBlur = { pins: [{ x: 1, y: 1, blur: 15 }], selected: 0 }
@@ -34,6 +49,43 @@ describe('document commands while the Blur Gallery or Content-Aware Fill is open
       assert.match(store.state.notice?.text ?? '', new RegExp(`Could not open a document while ${name} is open`))
       store.set({ fieldBlur: null, caFill: null, iris: null, tiltShift: null })
     }
+  })
+
+  test('Duplicate, Edit Contents, Crop and Straighten and the automation commands refuse before doing anything', async () => {
+    const macro = { id: 'm', name: 'M', expanded: false, steps: [] }
+    const macros = [{ id: 's', name: 'S', expanded: false, macros: [macro] }]
+    const sheet = { width: 8, height: 8, columns: 1, rows: 1, acrossFirst: true, spacing: 0, captions: false, fontSize: 12, flatten: false }
+    const runs: readonly (readonly [string, () => Promise<unknown>])[] = [
+      ['duplicate a document', duplicateDocument],
+      ['open smart object contents', editSmartContents],
+      ['crop and straighten photos', cropAndStraighten],
+      ['make a contact sheet', () => contactSheet(sheet)],
+      ['run Photomerge', () => photomerge(true)],
+      ['merge to HDR', () => mergeToHdr(true, false)],
+      ['load files into a stack', () => loadFilesIntoStack(false)],
+      ['run a batch', () => runBatch({ setId: 's', macroId: 'm', source: 'open', destination: 'none', format: 'png', quality: 90, errors: 'stop' })],
+      ['play an action', play],
+    ]
+    for (const [verb, run] of runs) {
+      const calls: string[] = []
+      store.set({ docs: [fake('a', calls)] as AppState['docs'], activeDoc: 'a', docUi: {}, notice: null, status: '', fieldBlur, macros, macroSelection: { set: 's', macro: 'm' } } as Partial<AppState>)
+      await run()
+      assert.deepEqual(calls, [], verb)
+      assert.equal(store.state.docs.length, 1, verb)
+      assert.equal(store.state.macroPlaying, null, verb)
+      assert.deepEqual(store.state.fieldBlur, fieldBlur, verb)
+      assert.equal(store.state.notice?.text, `Could not ${verb} while Field Blur is open. Apply or cancel it first.`)
+    }
+    store.set({ fieldBlur: null, macros: [], macroSelection: null })
+  })
+
+  test('without the workspace Duplicate, Edit Contents and Crop and Straighten go ahead', async () => {
+    const calls: string[] = []
+    store.set({ docs: [fake('a', calls)] as AppState['docs'], activeDoc: 'a', docUi: {}, notice: null, status: '' })
+    await editSmartContents()
+    await cropAndStraighten()
+    assert.deepEqual(calls, ['read a', 'idle a'])
+    assert.equal(workspaceOpen(), null)
   })
 
   test('without the workspace the same commands close documents as before', async () => {

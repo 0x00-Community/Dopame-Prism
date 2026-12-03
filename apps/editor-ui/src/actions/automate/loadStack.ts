@@ -9,6 +9,7 @@ import { adopt } from '../core/view.ts'
 import { stem } from '../../formats/fileNames.ts'
 import { pickImages } from '../../platform/fileAccess.ts'
 import { notify } from '../../state/notify.ts'
+import { refuseInWorkspace } from '../core/modal.ts'
 
 async function flattened(file: File): Promise<{ asset: AssetRef; width: number; height: number }> {
   return TempDoc.use(TempDoc.openFile(file, stem(file.name), 'convert'), async (temp) => {
@@ -18,6 +19,7 @@ async function flattened(file: File): Promise<{ asset: AssetRef; width: number; 
 }
 
 export function loadFilesIntoStack(align: boolean): Promise<void> {
+  if (refuseInWorkspace('load files into a stack')) return Promise.resolve()
   return guarded(async () => {
     const files = await pickImages()
     if (!files || files.length === 0) return

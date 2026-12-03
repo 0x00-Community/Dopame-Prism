@@ -2,7 +2,8 @@ import * as actions from '../../../actions/index.ts'
 import { store } from '../../../state/store.ts'
 import type { MenuContext, MenuEntry } from './types.ts'
 
-export function imageMenu({ hasDoc, depth, hasSelection, gray, indexed, duotone, bitmap }: MenuContext): MenuEntry[] {
+export function imageMenu({ hasDoc, depth, hasSelection, gray, indexed, duotone, bitmap, s }: MenuContext): MenuEntry[] {
+  const workspace = actions.workspaceOpen(s) !== null
   return [
     {
       label: 'Mode',
@@ -59,7 +60,7 @@ export function imageMenu({ hasDoc, depth, hasSelection, gray, indexed, duotone,
       ],
     },
     'separator',
-    { id: 'image.duplicate', label: 'Duplicate…', run: () => void actions.duplicateDocument(), disabled: !hasDoc },
+    { id: 'image.duplicate', label: 'Duplicate…', run: () => void actions.duplicateDocument(), disabled: !hasDoc || workspace },
     'separator',
     { id: 'image.applyImage', label: 'Apply Image…', run: () => actions.openPixelDialog('applyImage'), disabled: !hasDoc },
     { id: 'image.calculations', label: 'Calculations…', run: () => store.set({ dialog: 'calculations' }), disabled: !hasDoc || !!store.doc?.quickMask },

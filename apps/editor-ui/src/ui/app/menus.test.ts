@@ -4,6 +4,9 @@ import { commands, menuCommand, menuShortcut } from './menus.ts'
 import { parseKeys } from './shortcuts.ts'
 import { store } from '../../state/store.ts'
 import { fileMenu } from './menus/file.ts'
+import { imageMenu } from './menus/image.ts'
+import { layerMenu } from './menus/layer.ts'
+import type { AppState } from '../../state/store.ts'
 import type { MenuContext, MenuItem } from './menus/types.ts'
 
 const key = (code: string, mods: { meta?: boolean; shift?: boolean } = {}) =>
@@ -70,5 +73,31 @@ describe('File menu while a workspace is open', () => {
     store.set({ fieldBlur: { pins: [], selected: 0 } })
     assert.deepEqual(enabled(), { 'file.new': false, 'file.open': false, 'file.close': false, 'file.closeAll': false, 'file.save': true })
     store.set({ fieldBlur: null })
+  })
+
+  test('Duplicate, Edit Contents, Batch and the other automation commands that make documents are disabled too', () => {
+    const doc = { id: 'a', snapshot: { width: 8, height: 8, name: 'a' }, layers: [], selectedTop: [], selectedIds: [], activeLayer: { id: 'so', kind: 'smart', name: 'so' } }
+    store.set({ docs: [doc] as unknown as AppState['docs'], activeDoc: 'a', docUi: {} })
+    const ids = [
+      'image.duplicate',
+      'layer.smartObjects.editContents',
+      'file.automate.batch',
+      'file.automate.contactSheetII',
+      'file.automate.photomerge',
+      'file.automate.mergeToHDRPro',
+      'file.automate.cropAndStraightenPhotos',
+      'file.scripts.loadFilesIntoStack',
+    ]
+    const flat = (entries: readonly (MenuItem | 'separator')[]): MenuItem[] =>
+      entries.flatMap((e) => (e === 'separator' ? [] : [e, ...flat(e.items ?? [])]))
+    const enabled = () => {
+      const ctx = { hasDoc: true, s: store.state } as MenuContext
+      const items = flat([...fileMenu(ctx), ...imageMenu(ctx), ...layerMenu(ctx)])
+      return ids.filter((id) => items.find((e) => e.id === id)?.disabled === false || items.find((e) => e.id === id)?.disabled === undefined)
+    }
+    assert.deepEqual(enabled(), ids)
+    store.set({ fieldBlur: { pins: [], selected: 0 } })
+    assert.deepEqual(enabled(), [])
+    store.set({ fieldBlur: null, docs: [], activeDoc: null })
   })
 })

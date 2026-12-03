@@ -21,7 +21,7 @@ export function newDocument(name: string, width: number, height: number, backgro
 
 export function duplicateDocument(): Promise<void> {
   const doc = store.doc
-  if (!doc) return Promise.resolve()
+  if (!doc || refuseInWorkspace('duplicate a document')) return Promise.resolve()
   return guarded(async () => {
     adopt(await DocumentSession.duplicate(displayFactory(), doc, `${doc.snapshot.name} copy`))
   }) as Promise<void>
@@ -86,7 +86,7 @@ export function discardDocument(id: string): void {
 export function editSmartContents(): Promise<void> {
   const parent = store.doc
   const layer = parent?.activeLayer
-  if (!parent || layer?.kind !== 'smart') return Promise.resolve()
+  if (!parent || layer?.kind !== 'smart' || refuseInWorkspace('open smart object contents')) return Promise.resolve()
   return guarded(async () => {
     const { rect, bin } = await parent.readSmartSource(layer.id)
     const child = await DocumentSession.create(displayFactory(), `${layer.name}.psb`, rect.w, rect.h, 'transparent')

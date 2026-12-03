@@ -7,7 +7,7 @@ import { buildSvg } from '../export/svgExport.ts'
 import { fileIn, pickFolder, pickImages, writeBytes } from '../../platform/fileAccess.ts'
 import { adopt } from '../core/view.ts'
 import { setActiveDocument } from '../core/activeDocument.ts'
-import { anyModalEdit } from '../core/modal.ts'
+import { anyModalEdit, refuseInWorkspace } from '../core/modal.ts'
 import { playSteps } from './macros.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
@@ -39,6 +39,7 @@ async function openFile(file: File): Promise<DocumentSession> {
 }
 
 export function runBatch(o: BatchOptions): Promise<void> {
+  if (refuseInWorkspace('run a batch')) return Promise.resolve()
   return guarded(async () => {
     const set = store.state.macros.find((s) => s.id === o.setId)
     const macro = set?.macros.find((m) => m.id === o.macroId)

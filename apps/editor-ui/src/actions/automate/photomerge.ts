@@ -6,6 +6,7 @@ import { buildStack } from './loadStack.ts'
 import { pickImages } from '../../platform/fileAccess.ts'
 import { fit } from '../core/view.ts'
 import { notify } from '../../state/notify.ts'
+import { refuseInWorkspace } from '../core/modal.ts'
 
 const SEAM = 200
 
@@ -47,6 +48,7 @@ export function panoramaSeamOps(layers: readonly LayerNode[]): EditOp[] {
 }
 
 export function photomerge(blend: boolean): Promise<void> {
+  if (refuseInWorkspace('run Photomerge')) return Promise.resolve()
   return guarded(async () => {
     const files = await pickImages()
     if (!files || files.length < 2) {

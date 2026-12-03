@@ -6,6 +6,7 @@ import { displayFactory } from '../../session/displayFactory.ts'
 import { guarded } from '../core/internal.ts'
 import { adoptWhenReady } from '../core/view.ts'
 import { notify } from '../../state/notify.ts'
+import { refuseInWorkspace } from '../core/modal.ts'
 
 export interface FoundPhoto {
   readonly cx: number
@@ -23,6 +24,7 @@ export function straightenMatrix(p: FoundPhoto, width: number, height: number): 
 }
 
 export function cropAndStraighten(): Promise<void> {
+  if (refuseInWorkspace('crop and straighten photos')) return Promise.resolve()
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return

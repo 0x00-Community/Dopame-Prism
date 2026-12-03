@@ -45,17 +45,17 @@ export function fileMenu({ hasDoc, s }: MenuContext): MenuEntry[] {
     {
       label: 'Automate',
       items: [
-        { id: 'file.automate.batch', label: 'Batch…', run: () => store.set({ dialog: 'batch' }) },
+        { id: 'file.automate.batch', label: 'Batch…', run: () => store.set({ dialog: 'batch' }), disabled: workspace },
         {
           id: 'file.automate.conditionalModeChange',
           label: 'Conditional Mode Change…',
           run: () => store.set({ dialog: 'conditionalMode' }),
           disabled: !hasDoc,
         },
-        { id: 'file.automate.contactSheetII', label: 'Contact Sheet II…', run: () => store.set({ dialog: 'contactSheet' }) },
-        { id: 'file.automate.photomerge', label: 'Photomerge…', run: () => store.set({ dialog: 'photomerge' }) },
-        { id: 'file.automate.mergeToHDRPro', label: 'Merge to HDR Pro…', run: () => store.set({ dialog: 'mergeHdr' }) },
-        { id: 'file.automate.cropAndStraightenPhotos', label: 'Crop and Straighten Photos', run: () => void actions.cropAndStraighten(), disabled: !hasDoc },
+        { id: 'file.automate.contactSheetII', label: 'Contact Sheet II…', run: () => store.set({ dialog: 'contactSheet' }), disabled: workspace },
+        { id: 'file.automate.photomerge', label: 'Photomerge…', run: () => store.set({ dialog: 'photomerge' }), disabled: workspace },
+        { id: 'file.automate.mergeToHDRPro', label: 'Merge to HDR Pro…', run: () => store.set({ dialog: 'mergeHdr' }), disabled: workspace },
+        { id: 'file.automate.cropAndStraightenPhotos', label: 'Crop and Straighten Photos', run: () => void actions.cropAndStraighten(), disabled: !hasDoc || workspace },
         { id: 'file.automate.fitImage', label: 'Fit Image…', run: () => store.set({ dialog: 'fitImage' }), disabled: !hasDoc },
       ],
     },
@@ -63,7 +63,7 @@ export function fileMenu({ hasDoc, s }: MenuContext): MenuEntry[] {
       label: 'Scripts',
       items: [
         { id: 'file.scripts.imageProcessor', label: 'Image Processor…', run: () => store.set({ dialog: 'imageProcessor' }) },
-        { id: 'file.scripts.loadFilesIntoStack', label: 'Load Files into Stack…', run: () => store.set({ dialog: 'loadStack' }) },
+        { id: 'file.scripts.loadFilesIntoStack', label: 'Load Files into Stack…', run: () => store.set({ dialog: 'loadStack' }), disabled: workspace },
         { id: 'file.scripts.deleteAllEmptyLayers', label: 'Delete All Empty Layers', run: () => void deleteEmptyLayers(), disabled: !hasDoc },
         { id: 'file.scripts.flattenAllLayerEffects', label: 'Flatten All Layer Effects', run: () => void flattenAllLayerEffects(), disabled: !hasDoc },
         { id: 'file.scripts.flattenAllMasks', label: 'Flatten All Masks', run: () => void flattenAllMasks(), disabled: !hasDoc },

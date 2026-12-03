@@ -16,7 +16,9 @@ export function layerMenu({
   hasVectorMask,
   vectorEnabled,
   hasRealPath,
+  s,
 }: MenuContext): MenuEntry[] {
+  const workspace = actions.workspaceOpen(s) !== null
   return [
     { id: 'layer.newLayer', label: 'New Layer', keys: '⇧⌘N', run: actions.newLayer, disabled: !hasDoc },
     { id: 'layer.duplicateLayer', label: 'Duplicate Layer', run: actions.duplicateLayer, disabled: !hasDoc },
@@ -161,7 +163,7 @@ export function layerMenu({
           id: 'layer.smartObjects.editContents',
           label: 'Edit Contents',
           run: () => void actions.editSmartContents(),
-          disabled: store.doc?.activeLayer?.kind !== 'smart',
+          disabled: store.doc?.activeLayer?.kind !== 'smart' || workspace,
         },
         {
           id: 'layer.smartObjects.resetTransform',

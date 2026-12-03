@@ -11,6 +11,7 @@ import { adopt } from '../core/view.ts'
 import { stem } from '../../formats/fileNames.ts'
 import { pickImages } from '../../platform/fileAccess.ts'
 import { notify } from '../../state/notify.ts'
+import { refuseInWorkspace } from '../core/modal.ts'
 
 export interface ContactSheetOptions {
   readonly width: number
@@ -54,6 +55,7 @@ async function thumbnail(file: File, boxW: number, boxH: number): Promise<{ asse
 }
 
 export function contactSheet(o: ContactSheetOptions): Promise<void> {
+  if (refuseInWorkspace('make a contact sheet')) return Promise.resolve()
   return guarded(async () => {
     const files = await pickImages()
     if (!files || files.length === 0) return
