@@ -179,6 +179,21 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
                          [&](std::size_t r) { transform.apply_rgba(rgba + r * stride, static_cast<std::size_t>(w)); });
     }
   };
+  auto deep_rows = [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+    const std::size_t line = static_cast<std::size_t>(w) * 8;
+    std::vector<std::uint8_t> split(line * static_cast<std::size_t>(rows));
+    composite_region_deep(layers, IRect{ox, oy + y, w, rows}, split.data(), line, pool_);
+    pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+      const std::uint8_t *p = split.data() + r * line;
+      std::uint8_t *o = dst + r * stride;
+      for (int x = 0; x < w; ++x) {
+        for (int c = 0; c < 4; ++c) {
+          o[x * 8 + c * 2] = p[x * 8 + c];
+          o[x * 8 + c * 2 + 1] = p[x * 8 + 4 + c];
+        }
+      }
+    });
+  };
   AssetInfo info;
   Json report;
   if (layered) {
@@ -190,21 +205,6 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   } else if (format == ExportFormat::Png) {
     OutputAsset out(assets_, name, "image/png");
     const bool deep = doc.state.depth == 16 && !convert && !scaled && !matte;
-    const std::size_t line = static_cast<std::size_t>(w) * 8;
-    auto deep_rows = [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
-      std::vector<std::uint8_t> split(line * static_cast<std::size_t>(rows));
-      composite_region_deep(layers, IRect{ox, oy + y, w, rows}, split.data(), line, pool_);
-      pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
-        const std::uint8_t *p = split.data() + r * line;
-        std::uint8_t *o = dst + r * stride;
-        for (int x = 0; x < w; ++x) {
-          for (int c = 0; c < 4; ++c) {
-            o[x * 8 + c * 2] = p[x * 8 + c];
-            o[x * 8 + c * 2 + 1] = p[x * 8 + 4 + c];
-          }
-        }
-      });
-    };
     const BandSource source = deep ? BandSource(deep_rows) : BandSource(composite_rows);
     bool ok = encode_png_bands(w, h, source,
                                with_png_icc(with_png_xmp([&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, xmp),
