@@ -293,7 +293,7 @@ flowchart TB
 | Window ▸ Actions | 动作面板（History 的第二个标签）：组 → 动作 → 步骤，勾选列开关步骤，展开的步骤列出参数；底栏 Stop、Record、Play、New Set、New Action、Delete | 同 Photoshop 的布局；播放时把选中行（正在播放的步骤）滚动到可见；滤镜库的步骤按滑块名列出参数，下拉框显示选项名 | `ui/panels/actions.tsx` |
 | Actions ▸ 勾选列 | 开关一个步骤；对动作或组是其全部步骤 | 同 | `actions/automate/macros.ts` `toggleEnabled` |
 | Actions ▸ New Action… | 命名后立即开始录制 | 加到选中的组（没有组时新建一个），立即开始录制 | `newMacro`；`NewActionDialog` |
-| Actions ▸ Play | 播放选中的动作，或从选中步骤播到动作末尾 | 用同样的命令函数逐条执行（关闭录制：`setReplaying`），每步等它的提交生效（先让一个宏任务过去，因为命令可能同步或在微任务里排队提交，再等 `DocumentSession.idle()`）；某一步没让文档变化就停下并提示“不可用”，和 Photoshop 一样 | `play` |
+| Actions ▸ Play | 播放选中的动作，或从选中步骤播到动作末尾 | 用同样的命令函数逐条执行（关闭录制：`setReplaying`），每步等它的提交生效（先让一个宏任务过去，因为命令可能同步或在微任务里排队提交，再等 `DocumentSession.idle()`）；某一步没让文档变化就停下并提示“不可用”，和 Photoshop 一样；工作区（模糊画廊、内容识别填充、Select and Mask）开着时，以及 M430 起自由变换、Transform Selection、内容识别缩放、变形、操控变形、透视变形开着时，Play 按钮禁用，双击动作或直接调用 `play` 拒绝并提示“Could not play an action while Free Transform is open. Apply or cancel it first.”，和 Photoshop 在自由变换时禁用动作面板一样 | `play` |
 | Actions 默认组 | Photoshop 自带 Default Actions | 两个只用本编辑器能录制的命令组成的动作（`defaultSets`） | `state/presets/macroStore.ts` |
 | 展开的步骤 | 显示参数 | 每行一条 “名称: 值” | `stepDetails` |
 | Histogram（Expanded View） | 每通道直方图和统计；有缓存时标 “cached data” | 从合成读，级别使像素数不超过约一百万；级别大于 0 时相当于 Photoshop 的 cached data。RGB / Colors 的统计用亮度（Photoshop 的 RGB 均值与之接近） | `ui/panels/histogram.tsx` |

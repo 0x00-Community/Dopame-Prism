@@ -107,6 +107,18 @@ export function refuseInWorkspace(verb: string): boolean {
   return name !== null
 }
 
+export function transformOpen(s: AppState = store.state): string | null {
+  const t = s.transform
+  if (t) return t.contentAware ? 'Content-Aware Scale' : t.outline ? 'Transform Selection' : 'Free Transform'
+  return s.warp ? 'Warp' : s.puppet ? 'Puppet Warp' : s.perspWarp ? 'Perspective Warp' : null
+}
+
+export function refuseInTransform(verb: string): boolean {
+  const name = transformOpen()
+  if (name) notify('refusal', `Could not ${verb} while ${name} is open. Apply or cancel it first.`)
+  return name !== null
+}
+
 export function switchDocument(id: string): boolean {
   if (id === store.state.activeDoc) return true
   if (refuseInWorkspace('switch documents')) return false

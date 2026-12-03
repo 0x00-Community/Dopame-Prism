@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { DocumentSession } from '../../session/session.ts'
 import { store, type AppState } from '../../state/store.ts'
-import { switchDocument, workspaceOpen } from '../core/modal.ts'
+import { switchDocument, transformOpen, workspaceOpen } from '../core/modal.ts'
 import { closeAll, closeDocument, closeOthers, duplicateDocument, editSmartContents, newDocument } from './documents.ts'
 import { openImage } from './files.ts'
 import { cropAndStraighten } from '../image/cropStraighten.ts'
@@ -77,6 +77,32 @@ describe('document commands while the Blur Gallery or Content-Aware Fill is open
       assert.equal(store.state.notice?.text, `Could not ${verb} while Field Blur is open. Apply or cancel it first.`)
     }
     store.set({ fieldBlur: null, macros: [], macroSelection: null })
+  })
+
+  test('Play refuses while Free Transform or another transform mode is open, as Photoshop disables it', async () => {
+    const macro = { id: 'm', name: 'M', expanded: false, steps: [] }
+    const macros = [{ id: 's', name: 'S', expanded: false, macros: [macro] }]
+    const transform = { layerId: 'l' } as unknown as AppState['transform']
+    const cases: readonly (readonly [Partial<AppState>, string])[] = [
+      [{ transform }, 'Free Transform'],
+      [{ transform: { ...transform!, outline: true } }, 'Transform Selection'],
+      [{ warp: { layerId: 'l' } as unknown as AppState['warp'] }, 'Warp'],
+      [{ puppet: { layerId: 'l' } as unknown as AppState['puppet'] }, 'Puppet Warp'],
+      [{ perspWarp: { layerId: 'l', mode: 'layout', planes: [] } }, 'Perspective Warp'],
+    ]
+    for (const [open, name] of cases) {
+      const calls: string[] = []
+      store.set({ docs: [fake('a', calls)] as AppState['docs'], activeDoc: 'a', docUi: {}, notice: null, status: '', macros, macroSelection: { set: 's', macro: 'm' }, ...open } as Partial<AppState>)
+      assert.equal(transformOpen(), name)
+      assert.equal(workspaceOpen(), null)
+      await play()
+      assert.deepEqual(calls, [], name)
+      assert.equal(store.state.macroPlaying, null, name)
+      assert.equal(store.state.notice?.text, `Could not play an action while ${name} is open. Apply or cancel it first.`)
+      store.set({ transform: null, warp: null, puppet: null, perspWarp: null })
+    }
+    assert.equal(transformOpen(), null)
+    store.set({ macros: [], macroSelection: null })
   })
 
   test('without the workspace Duplicate, Edit Contents and Crop and Straighten go ahead', async () => {

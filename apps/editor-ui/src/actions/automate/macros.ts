@@ -16,7 +16,7 @@ import type { DocumentSession } from '../../session/session.ts'
 import { newId, setReplaying, update, mapMacro, findMacro } from '../../state/presets/macroStore.ts'
 import { notify } from '../../state/notify.ts'
 import { setActiveDocument } from '../core/activeDocument.ts'
-import { refuseInWorkspace } from '../core/modal.ts'
+import { refuseInTransform, refuseInWorkspace } from '../core/modal.ts'
 
 export { loadMacros, findMacro, recordStep } from '../../state/presets/macroStore.ts'
 
@@ -159,7 +159,7 @@ function dialogFront(doc: DocumentSession, dialog: boolean): DocumentSession {
 export async function play(): Promise<void> {
   const sel = store.state.macroSelection
   const found = findMacro(sel)
-  if (!found || store.state.macroPlaying || store.state.macroRecording || refuseInWorkspace('play an action')) return
+  if (!found || store.state.macroPlaying || store.state.macroRecording || refuseInWorkspace('play an action') || refuseInTransform('play an action')) return
   const { set, macro } = found
   const start = sel?.step ? Math.max(0, macro.steps.findIndex((st) => st.id === sel.step)) : 0
   const steps = macro.steps.slice(start).filter((st) => st.enabled)

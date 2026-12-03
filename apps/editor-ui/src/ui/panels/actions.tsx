@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { macros, workspaceOpen } from '../../actions/index.ts'
+import { macros, transformOpen, workspaceOpen } from '../../actions/index.ts'
 import { store, useApp } from '../../state/store.ts'
 import type { MacroSelection } from '../../model/types.ts'
 import { Icon } from '../widgets/widgets.tsx'
@@ -14,7 +14,7 @@ export function ActionsPage() {
   const recording = useApp((s) => s.macroRecording)
   const playing = useApp((s) => s.macroPlaying)
   const busy = recording !== null || playing !== null
-  const workspace = useApp((s) => workspaceOpen(s) !== null)
+  const workspace = useApp((s) => workspaceOpen(s) !== null || transformOpen(s) !== null)
   const canPlay = !busy && !workspace && macros.findMacro(selection) !== null
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
