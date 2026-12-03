@@ -400,6 +400,7 @@ add_executable(editor_tests
   tests/operators/geometry/test_transform.cpp
   tests/service/test_service.cpp
   tests/service/test_jobs.cpp
+  tests/service/test_determinism.cpp
   tests/operators/selection/test_selection.cpp
   tests/operators/segment/test_quick_select.cpp
   tests/operators/segment/test_grabcut.cpp

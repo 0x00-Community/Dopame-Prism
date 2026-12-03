@@ -25,7 +25,9 @@ struct Call {
 };
 
 struct Env {
-  ThreadPool pool{4};
+  explicit Env(unsigned threads = 4) : pool{threads} {}
+
+  ThreadPool pool;
   test_support::TempDir temp{"editor-test"};
   std::string dir = temp.path();
   Journal journal{dir};
