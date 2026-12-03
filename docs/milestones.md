@@ -6,6 +6,21 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 426：e2e 的笔画随会话不同，原因是屏幕尺寸没有固定**（2026-12-03；[page.md](page.md) 新增 §31；[native.md](native.md) §3 的“与线程数无关”一条；`AGENTS.md` 的运行方式与 e2e 共用代码两段）。M423 发现，新建文档、画一笔、转 16 位、高斯模糊、存 PSD 这一串，在不同的 dev 会话里会存出不同的 PSD，差别只在笔画边缘；runtime-smoke 的 export.png 也有 47,804 B 和 47,801 B 两种。M426 查到原因在 e2e 的输入，编辑器本身是确定的。
+
+| 问题 | 查法 | 结果 |
+|---|---|---|
+| 笔画的 op 是否不同 | 15 个会话的 journal 逐事务比较，看 `stroke.apply` 的 `dabs` 和瓦片摘要 | op 不同的两组对应页面高度 808 和 812；op 相同的，瓦片摘要和 PSD 全部相同 |
+| op 为什么不同 | 记下每次的画布矩形和页面尺寸 | 脚本按画布比例放点，画布高 690 和 694 时点的位置不同，笔刷点平均差 0.4 和 0.9 像素，最多 2.2 像素 |
+| 页面高度为什么变 | 读运行时的 `hostwin`，用 `ACDE_SIZE` 和无头会话对照 | 清单要 1440 × 900，屏幕只有 1280 × 832 点，没设 `ACDE_SIZE` 时 macOS 决定窗口大小，量到过 808、812、815 |
+| Worker 是否确定 | 把会话的事务交给新 Worker，`--threads` 1 到 10，加 `MallocScribble` | 导出的 PSD 与会话存下的逐字节相同 |
+| 页面是否依赖时间 | 看笔画的 `[input]` 行和平滑设置 | 40 个采样全部送到，默认平滑为 0，笔刷点只取决于采样位置 |
+| export.png 的 3 个字节 | 在 `main` 和 M420 之前的 `8e5c655b` 上，用无头会话把画布高度分别定在 694 和 697 | 两个提交在同一高度下逐字节相同；697 时文字下移 1 像素，得到 47,801 B，与 M420 无关 |
+
+修复分三个提交。第一个只搬移，把 runtime-smoke 里的菜单、工具、恢复对话框等辅助函数挪到 `e2e/lib/ui.ts` 的 `EditorUi`。第二个加 `bun run dev:e2e`（`ACDE_SIZE=1280x800`、`ACDE_STORAGE=`）和 `Acdev.requireScreen()`，runtime-smoke 与新的 `e2e/determinism.ts` 遇到别的页面尺寸就停下；`determinism.ts` 跑上面那一串，要求 op 摘要等于记下的值，并在 1、3 和默认线程下重放 journal，要求 PSD 与会话存下的逐字节相同。第三个在门禁里加 `tests/service/test_determinism.cpp`，同一串操作在 1、3、8 个线程下导出的 PSD 必须相同，让线程池在多于 4 个工作线程时少做一个条目的变异会被它抓到。每个提交前 `bun run check` 11 步通过，原生测试 695 个；变基到含 M422 的 `main`（`6ff6b865`）之后是 702 个。
+
+运行验证：`determinism.ts` 在 `acdev-o36` 的新会话、跑过 runtime-smoke 的会话和 `acdev-o22` 的会话里都通过，op 摘要都是 `7471ead5…`，PSD 都是 `5eb56a72…`；runtime-smoke 在 1280 × 800 上 10 步通过，export.png 是 47,671 B；没设 `ACDE_SIZE` 的会话（1440 × 808）被两个脚本拒绝。没有验证的：DPR 为 1 的显示器，以及无头会话是否画出与有窗口会话相同的 op（无头会话的页面比 `ACDE_SIZE` 少 32 像素，`requireScreen()` 按页面尺寸判断）。
+
 **里程碑 422：变形网格、操控变形与内容识别缩放的选项**（2026-12-03；[native.md](native.md) §6.48 的网格两条，§6.54 的保护与数量两条，§6.55 重写；[page.md](page.md) 新增 §30；[gpu.md](gpu.md) §6 的 weights 表两行与其后两段；[protocol.md](protocol.md) op 表两行，§5.5.1 的网格一段与求解一句，§5.5.2 的可选字段一段；[commands.md](commands.md) 的 Content-Aware Scale、Puppet Warp、Warp 三行；README 两种语言的测试数）。Warp 以前只有一块 Bézier 曲面和 Arc、Bulge、Flag 三种样式，操控变形只有刚性模式，内容识别缩放没有任何选项。这一批按 Photoshop 的选项栏补齐三者：Warp 有网格、拆分和全部 15 种样式，操控变形有模式、浓度、扩展和图钉旋转，内容识别缩放有数量、保护通道和保护肤色。两个提交（代码一个、文档一个），每个提交前 `bun run check` 11 步通过；原生测试多 7 个（变基后合计 701 个），页面单元测试净增 12 个（470 个）。
 
 | 部分 | 改前 | 改后 |
