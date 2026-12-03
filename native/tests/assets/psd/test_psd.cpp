@@ -1293,3 +1293,43 @@ TEST(psb_reads_every_global_block_with_an_8_byte_length) {
     CHECK(psd.globals[i].data == Bytes(keys[i], keys[i] + 4));
   }
 }
+
+TEST(psd_global_blocks_are_padded_by_their_length_not_by_the_file_offset) {
+  Builder f;
+  f.key("8BPS");
+  f.u16(1);
+  f.bytes(Bytes(6, 0));
+  f.u16(3);
+  f.u32(2);
+  f.u32(2);
+  f.u16(8);
+  f.u16(3);
+  f.u32(0);
+  f.u32(0);
+  Builder globals;
+  globals.key("8BIM");
+  globals.key("Patt");
+  globals.u32(0);
+  globals.key("8BIM");
+  globals.key("CAI ");
+  globals.u32(5);
+  globals.bytes(Bytes{1, 2, 3, 4, 5});
+  globals.bytes(Bytes(3, 0));
+  globals.key("8BIM");
+  globals.key("lnk2");
+  globals.u32(4);
+  globals.key("lnk2");
+  f.u32(static_cast<std::uint32_t>(4 + 4 + globals.out.size()));
+  f.u32(0);
+  f.u32(0);
+  f.bytes(globals.out);
+  f.u16(0);
+  f.bytes(Bytes(2 * 2 * 3, 77));
+  PsdDocument psd;
+  std::string error;
+  REQUIRE(read_psd(f.out.data(), f.out.size(), psd, error, ppool()));
+  REQUIRE(psd.globals.size() == 2u);
+  CHECK_EQ(psd.globals[0].key, std::string("Patt"));
+  CHECK_EQ(psd.globals[1].key, std::string("lnk2"));
+  CHECK(psd.globals[1].data == Bytes({'l', 'n', 'k', '2'}));
+}

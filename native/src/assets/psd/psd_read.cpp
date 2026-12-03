@@ -1092,6 +1092,9 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
           out.globals.push_back({key, std::vector<std::uint8_t>(r.at(start), r.at(start) + len)});
         }
         r.seek(start + len);
+        for (std::uint64_t pad = (4 - len % 4) % 4; pad > 0 && r.pos() < lm_end && *r.at(r.pos()) == 0; --pad) {
+          r.skip(1);
+        }
         while (r.pos() < lm_end && r.pos() % 4 != 0 && *r.at(r.pos()) == 0) {
           r.skip(1);
         }
