@@ -77,8 +77,8 @@ struct EditTransaction final {
 };
 
 enum class StatusCode : std::uint8_t {
-    Ok, InvalidArgument, RevisionConflict, PermissionDenied, OutOfBudget,
-    Unsupported, Interrupted, InternalError
+    Ok, InvalidArgument, NotFound, RevisionConflict, PermissionDenied, OutOfBudget,
+    Unsupported, Interrupted, DeadlineExceeded, InternalError, Cancelled
 };
 struct Status final { StatusCode code=StatusCode::Ok; std::string message; };
 struct Validation final { Status status; std::vector<std::string> warnings; };

@@ -474,7 +474,7 @@ op（`ops/registry.cpp` 的 `apply_one` 查注册表，实现在 `src/document/o
 
 | 契约 | Worker |
 |---|---|
-| `StatusCode::{Ok, InvalidArgument, RevisionConflict, PermissionDenied, OutOfBudget, Unsupported, Interrupted, InternalError}` | `editor::StatusCode` 同名枚举值，另加 `NotFound`、`DeadlineExceeded`（protocol §2 有这两个码） |
+| `StatusCode::{Ok, InvalidArgument, NotFound, RevisionConflict, PermissionDenied, OutOfBudget, Unsupported, Interrupted, DeadlineExceeded, InternalError, Cancelled}` | `editor::StatusCode`，名称和数值都相同 |
 | `Snapshot` / `LayerSummary{id, name, visible, opacity}` | 快照 JSON 的 `nodes[]`（多出 `kind`、`parent_id`、`blend_mode`、`generation`、`bounds`） |
 | `Snapshot::selection` / `SelectionSummary{bounds, generation}` | 快照 JSON 的 `selection`（`null` 或 `{bounds, generation}`）；`document-ir.schema.json` 里加了同名属性 |
 | `PixelFormat::Mask8Unorm` | `selection.read` 与 `mask.read` 的 `format: "r8"` |
