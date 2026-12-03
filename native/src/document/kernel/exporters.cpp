@@ -146,7 +146,8 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     resized = std::move(resample_layers({&full}, w, h, Resample::Bicubic, pool_).front());
   }
   const std::string &name = options.name;
-  const bool to_srgb = options.convert_srgb && format != ExportFormat::Psd;
+  const bool layered = format == ExportFormat::Psd || format == ExportFormat::Psb;
+  const bool to_srgb = options.convert_srgb && !layered;
   const ColorProfile *profile = to_srgb ? srgb_profile().get() : doc.state.profile.get();
   const bool convert = to_srgb && !is_srgb(doc.state.profile.get());
   const ColorTransform transform(doc.state.profile ? *doc.state.profile : *srgb_profile(), *srgb_profile());
@@ -179,11 +180,11 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   };
   AssetInfo info;
   Json report;
-  if (format == ExportFormat::Psd) {
+  if (layered) {
     OutputAsset out(assets_, name, "image/vnd.adobe.photoshop");
     report = export_psd(
         doc.state, layers, [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, pool_,
-        typeset_);
+        typeset_, format == ExportFormat::Psb ? PsdVersion::Psb : PsdVersion::Psd);
     info = out.close();
   } else if (format == ExportFormat::Png) {
     OutputAsset out(assets_, name, "image/png");

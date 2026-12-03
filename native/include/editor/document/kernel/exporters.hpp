@@ -16,7 +16,7 @@ namespace editor {
 class TextEngine;
 class ThreadPool;
 
-enum class ExportFormat : std::uint8_t { Png, Jpeg, Gif, Tiff, Bmp, Psd };
+enum class ExportFormat : std::uint8_t { Png, Jpeg, Gif, Tiff, Bmp, Psd, Psb };
 
 struct ExportPlan {
   DocState solo_state;

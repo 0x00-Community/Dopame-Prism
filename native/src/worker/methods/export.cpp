@@ -15,11 +15,13 @@ namespace {
 
 constexpr NameEntry<ExportFormat> kExportFormats[] = {
     {"png", ExportFormat::Png}, {"jpeg", ExportFormat::Jpeg}, {"gif", ExportFormat::Gif},
-    {"tiff", ExportFormat::Tiff}, {"bmp", ExportFormat::Bmp}, {"psd", ExportFormat::Psd}};
+    {"tiff", ExportFormat::Tiff}, {"bmp", ExportFormat::Bmp}, {"psd", ExportFormat::Psd},
+    {"psb", ExportFormat::Psb}};
 
 constexpr NameEntry<ExportFormat> kExportExtensions[] = {
     {".png", ExportFormat::Png}, {".jpg", ExportFormat::Jpeg}, {".gif", ExportFormat::Gif},
-    {".tif", ExportFormat::Tiff}, {".bmp", ExportFormat::Bmp}, {".psd", ExportFormat::Psd}};
+    {".tif", ExportFormat::Tiff}, {".bmp", ExportFormat::Bmp}, {".psd", ExportFormat::Psd},
+    {".psb", ExportFormat::Psb}};
 
 Reply export_asset(Kernel &k, const Json &payload) {
   Document &doc = k.documents().find(get_string(payload, "document_id"));
@@ -35,8 +37,9 @@ Reply export_asset(Kernel &k, const Json &payload) {
   options.quality = static_cast<int>(quality);
   const std::string solo = get_string_or(payload, "layer", "");
   const bool trim = get_bool_or(payload, "trim", false);
-  if (format == ExportFormat::Psd && (!solo.empty() || trim)) {
-    fail(StatusCode::InvalidArgument, "layer and trim do not apply to psd export");
+  const bool layered = format == ExportFormat::Psd || format == ExportFormat::Psb;
+  if (layered && (!solo.empty() || trim)) {
+    fail(StatusCode::InvalidArgument, "layer and trim do not apply to psd or psb export");
   }
   const double factor = has_field(payload, "scale") ? get_number_in(payload, "scale", 0.01, 16.0) : 1.0;
   if (has_field(payload, "scale") && (has_field(payload, "width") || has_field(payload, "height"))) {
@@ -52,8 +55,8 @@ Reply export_asset(Kernel &k, const Json &payload) {
   const int dh = area.h;
   const int sw = std::max(1, static_cast<int>(std::lround(dw * factor)));
   const int sh = std::max(1, static_cast<int>(std::lround(dh * factor)));
-  const int w = format == ExportFormat::Psd ? dw : static_cast<int>(get_int_or(payload, "width", sw));
-  const int h = format == ExportFormat::Psd ? dh : static_cast<int>(get_int_or(payload, "height", sh));
+  const int w = layered ? dw : static_cast<int>(get_int_or(payload, "width", sw));
+  const int h = layered ? dh : static_cast<int>(get_int_or(payload, "height", sh));
   if (w < 1 || h < 1 || w > kMaxCanvas || h > kMaxCanvas) {
     fail(StatusCode::InvalidArgument, "export width and height must be 1.." + std::to_string(kMaxCanvas));
   }

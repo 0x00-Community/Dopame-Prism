@@ -3,11 +3,15 @@
 #include "harness.hpp"
 #include "worker_process.hpp"
 
+#include "editor/assets/store/asset_store.hpp"
 #include "editor/assets/store/journal.hpp"
+#include "editor/base/hex.hpp"
+#include "editor/base/sha256.hpp"
 #include "editor/document/kernel/kernel.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/service.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -106,6 +110,36 @@ struct Env {
   }
 
   Json snapshot(const std::string &doc) { return call("document.snapshot", {{"document_id", doc}}).result(); }
+
+  std::string upload(const std::vector<std::uint8_t> &bytes) {
+    Call b = call("asset.begin", {{"name", "in.bin"}, {"size", bytes.size()}, {"chunk_bytes", kMinChunkBytes}});
+    if (!b.ok()) {
+      return "";
+    }
+    const std::string id = b.result()["asset_id"];
+    for (std::size_t at = 0; at < bytes.size(); at += kMinChunkBytes) {
+      const std::size_t end = std::min(bytes.size(), at + kMinChunkBytes);
+      const std::vector<std::uint8_t> part(bytes.begin() + static_cast<std::ptrdiff_t>(at),
+                                           bytes.begin() + static_cast<std::ptrdiff_t>(end));
+      call("asset.chunk", {{"asset_id", id}, {"offset", at}, {"sha256", to_hex(sha256(part.data(), part.size()))}},
+           part);
+    }
+    call("asset.commit", {{"asset_id", id}});
+    return id;
+  }
+
+  std::vector<std::uint8_t> download(const Json &exported) {
+    std::vector<std::uint8_t> file;
+    const std::size_t size = exported["size"];
+    for (std::size_t at = 0; at < size; at += std::size_t{1} << 20) {
+      Call r = call("asset.read", {{"asset_id", exported["asset_id"]}, {"offset", at}, {"length", std::size_t{1} << 20}});
+      if (!r.ok()) {
+        break;
+      }
+      file.insert(file.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+    }
+    return file;
+  }
 
   std::size_t journal_lines(const std::string &doc) {
     std::ifstream in(journal.path_for(doc));

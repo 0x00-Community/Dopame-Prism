@@ -418,6 +418,7 @@ add_executable(editor_tests
   tests/assets/codecs/test_orientation.cpp
   tests/operators/filter/test_filter.cpp
   tests/assets/psd/test_psd.cpp
+  tests/assets/psd/test_psb.cpp
   tests/document/psd/test_psd_layers.cpp
   tests/document/psd/test_psd_masks.cpp
   tests/document/psd/test_psd_kept.cpp

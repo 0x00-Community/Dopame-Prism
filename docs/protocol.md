@@ -388,7 +388,7 @@ Side-effecting methods (`document.create`, `document.duplicate`, `document.open_
 | `document.recover` | `{journal_id}` | snapshot (new `document_id`) plus `recovery: {journal_id, restored_revision, records, discarded_bytes, tiles, history: "not restored"}` | — (§7) |
 | `journal.discard` | `{journal_id}` | `{}` | — |
 | `document.export_png` | `{document_id}` | `{width, height, bytes}` | out: PNG of the composite (≤ `max_bin`) |
-| `document.export` | `{document_id, format: "png" \| "jpeg" \| "psd", quality?: 1..100 (default 90), name?}` (`layer: id` exports that layer alone; when it is an artboard and `trim` is not set, the file is cropped to the artboard's rectangle ∩ canvas, with `x`, `y` in the reply) | AssetRef plus `{width, height, format}`, plus `export_report` for PSD (§3.2) | — (read the bytes with `asset.read`, §3.1) |
+| `document.export` | `{document_id, format: "png" \| "jpeg" \| "psd" \| "psb", quality?: 1..100 (default 90), name?}` (`layer: id` exports that layer alone; when it is an artboard and `trim` is not set, the file is cropped to the artboard's rectangle ∩ canvas, with `x`, `y` in the reply) | AssetRef plus `{width, height, format}`, plus `export_report` for PSD (§3.2) | — (read the bytes with `asset.read`, §3.1) |
 | `asset.begin` | `{name?, mime?, size, chunk_bytes?}` | `{asset_id, chunk_bytes, chunks, lease_ms}` | — |
 | `asset.chunk` | `{asset_id, offset, sha256?}` | `{asset_id, received, size}` | in: the chunk's bytes |
 | `asset.commit` | `{asset_id, chunks_sha256?, sha256?}` | AssetRef | — |
@@ -507,6 +507,8 @@ Group records become group nodes (§3). A divider record (`lsct` 3) opens a grou
 - rect = its pixel bounds ∩ canvas, channels −1, 0, 1, 2 (+ −2 for a mask), RLE compressed;
 - blend key per §6, opacity `round(opacity · 255)`, the hidden flag;
 - a MacRoman Pascal name plus `luni`.
+
+**PSB (Large Document Format).** `document.export {format: "psb"}` writes exactly what `"psd"` writes (same records, blocks, report) with the PSB differences: version 2 in the header, 8-byte lengths for the layer and mask information section, the layer info section, every layer channel in its record and the additional-info blocks whose keys Photoshop writes wide (`LMsk` `Lr16` `Lr32` `Layr` `Mt16` `Mt32` `Mtrn` `Alph` `FMsk` `lnk2` `lnk3` `lnkE` `FEid` `FXid` `FELS` `PxSD` `pths` `extd` `extn` `cinf` `artd`; the reader uses the same list), and 4-byte RLE row counts in layer channels and in the composite. PSD refuses a canvas side above 30,000 px and layer data above 4 GiB with `UNSUPPORTED` and a message that suggests PSB; PSB allows 300,000 px a side and has no 4 GiB limit. The editor's own canvas limit (`max_canvas`, 16,384 px) is below both, so in practice PSB matters for layer data above 4 GiB and for keeping a `.psb` a `.psb`; the codec itself is tested with a 40,000 × 2 PSB (`test_psb.cpp`).
 
 Alpha channels (except Quick Mask) are written as composite channels after the 4th (transparency), RLE compressed, with resources 1006 and 1045 naming all extra channels ("Transparency" first, as Photoshop does) and 1053 giving identifiers 0, 1, 2, …; paths are written as resources 2000 + i named after the path, with a path fill rule record, an initial fill rule record, and per subpath its length record and knots (linked when the handles are opposite). Checked with psd-tools 1.11 (channels, names, decoded path records, composite alpha) and macOS ImageIO (composite alpha); not checked in Photoshop itself.
 

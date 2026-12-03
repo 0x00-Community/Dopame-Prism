@@ -2,6 +2,7 @@
 # Cross-checks the worker's PSD import/export against psd-tools (an independent decoder).
 #   psd-check.py <editor-worker> import <file.psd>...     worker layers vs psd-tools layers
 #   psd-check.py <editor-worker> roundtrip <file.psd>...  also export PSD from the worker and read it back with psd-tools
+#   psd-check.py <editor-worker> roundtrip-psb <file.psd>...  the same with a PSB (Large Document Format) export
 #   psd-check.py <editor-worker> layers                   adjustment and fill layers made in the worker, read by psd-tools
 #   psd-check.py <editor-worker> text [<file.psd>...]     type layers made, opened, edited and saved by the worker, read by psd-tools
 #   psd-check.py <editor-worker> artboards [<file.psd>...] artboards made (or opened) and saved by the worker, read by psd-tools
@@ -562,13 +563,16 @@ def main():
         report = opened.get('import_report', {})
         problems = compare_layers(w, psd, doc, nodes, 'import')
         all_nodes = nodes
-        if mode == 'roundtrip':
-            exported, _ = w.call('document.export', {'document_id': doc, 'format': 'psd'})
+        if mode in ('roundtrip', 'roundtrip-psb'):
+            large = mode == 'roundtrip-psb'
+            exported, _ = w.call('document.export', {'document_id': doc, 'format': 'psb' if large else 'psd'})
             blob = w.download(exported['asset_id'], exported['size'])
-            out = tempfile.NamedTemporaryFile(suffix='.psd', delete=False)
+            out = tempfile.NamedTemporaryFile(suffix='.psb' if large else '.psd', delete=False)
             out.write(blob)
             out.close()
             again = PSDImage.open(out.name)
+            if again.version != (2 if large else 1):
+                problems.append(f'export: version {again.version}')
             layers = pixel_layers(again)
             nodes = [n for n in nodes if n.get('kind') != 'group']
             if len(layers) != len(nodes):

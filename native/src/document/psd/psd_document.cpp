@@ -1189,7 +1189,7 @@ bool flat_pixel_image(const DocState &state) {
 }
 
 Json export_flat(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
-                 ThreadPool &pool, bool indexed) {
+                 ThreadPool &pool, bool indexed, PsdVersion version) {
   Report report;
   std::vector<PsdResource> resources;
   if (state.profile && indexed) {
@@ -1216,7 +1216,7 @@ Json export_flat(const DocState &state, const std::vector<CompositeLayer> &visib
       [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
         composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
       },
-      sink, pool, resources);
+      sink, pool, resources, version);
   report.preserved(state.bitmap ? std::string("Bitmap mode (1 bit per pixel)")
                                 : "Indexed Color mode (" + std::to_string(palette.size()) + " colors)");
   if (state.layers.size() > 1) {
@@ -1536,7 +1536,7 @@ struct PsdExporter {
   }
 
   void write(const std::vector<PsdOutChannel> &channels, const std::vector<PsdResource> &resources,
-             const std::vector<PsdBlock> &globals) {
+             const std::vector<PsdBlock> &globals, PsdVersion version) {
     const int w = state.width;
     write_psd(
         state.width, state.height, out,
@@ -1547,7 +1547,7 @@ struct PsdExporter {
             composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
           }
         },
-        sink, pool, channels, resources, state.depth == 16 ? 16 : 8, state.gray, globals);
+        sink, pool, channels, resources, state.depth == 16 ? 16 : 8, state.gray, globals, version);
   }
 
   void report_counts(const std::vector<PsdOutChannel> &channels) {
@@ -1620,10 +1620,10 @@ struct PsdExporter {
 }
 
 Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
-                ThreadPool &pool, TextEngine &engine) {
+                ThreadPool &pool, TextEngine &engine, PsdVersion version) {
   const bool indexed = !state.palette.empty() && state.depth == 8 && flat_pixel_image(state);
   if (state.bitmap || indexed) {
-    return export_flat(state, visible, sink, pool, indexed);
+    return export_flat(state, visible, sink, pool, indexed, version);
   }
   PsdExporter ex(state, visible, sink, pool, engine);
   ex.report_conversions();
@@ -1633,7 +1633,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   std::vector<PsdResource> resources = ex.document_resources();
   std::vector<PsdBlock> globals;
   ex.kept.documents(state, resources, &globals);
-  ex.write(channels, resources, globals);
+  ex.write(channels, resources, globals, version);
   ex.report_counts(channels);
   return ex.report.json();
 }

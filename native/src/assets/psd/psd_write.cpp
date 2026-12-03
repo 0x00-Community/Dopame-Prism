@@ -27,9 +27,32 @@ struct Plane {
   IRect rect;
   int lane = 0;
   bool mask = false;
-  std::vector<std::uint16_t> rows;
+  std::vector<std::uint32_t> rows;
   std::uint64_t length = 2;
 };
+
+struct Layout {
+  bool psb = false;
+
+  std::uint64_t count_bytes() const { return psb ? 4 : 2; }
+  std::uint64_t channel_entry() const { return psb ? 10 : 6; }
+};
+
+template <class W> void put_count(W &out, const Layout &layout, std::uint32_t n) {
+  if (layout.psb) {
+    out.u32(n);
+  } else {
+    out.u16(static_cast<std::uint16_t>(n));
+  }
+}
+
+template <class W> void put_length(W &out, bool wide, std::uint64_t n) {
+  if (wide) {
+    out.u64(n);
+  } else {
+    out.u32(static_cast<std::uint32_t>(n));
+  }
+}
 
 using PlaneRows = std::function<void(int y, int rows, std::uint8_t *dst, std::size_t stride)>;
 
@@ -66,7 +89,8 @@ void scan_rows(const IRect &rect, int lanes, const PlaneRows &read, ThreadPool &
   (void)pool;
 }
 
-void measure(const std::vector<Plane *> &planes, int lanes, const PlaneRows &read, ThreadPool &pool, int depth) {
+void measure(const std::vector<Plane *> &planes, int lanes, const PlaneRows &read, ThreadPool &pool, int depth,
+             const Layout &layout) {
   const IRect rect = planes.front()->rect;
   for (Plane *plane : planes) {
     plane->rows.assign(static_cast<std::size_t>(rect.h), 0);
@@ -80,27 +104,28 @@ void measure(const std::vector<Plane *> &planes, int lanes, const PlaneRows &rea
         build_line(src, rect.w, lanes, plane->lane, depth, line);
         packed.clear();
         packbits_encode(line.data(), line.size(), packed);
-        plane->rows[static_cast<std::size_t>(y) + r] = static_cast<std::uint16_t>(packed.size());
+        plane->rows[static_cast<std::size_t>(y) + r] = static_cast<std::uint32_t>(packed.size());
       }
     });
   });
   for (Plane *plane : planes) {
-    std::uint64_t total = rect.empty() ? 2 : 2 + static_cast<std::uint64_t>(rect.h) * 2;
-    for (std::uint16_t n : plane->rows) {
+    std::uint64_t total = rect.empty() ? 2 : 2 + static_cast<std::uint64_t>(rect.h) * layout.count_bytes();
+    for (std::uint32_t n : plane->rows) {
       total += n;
     }
     plane->length = total;
   }
 }
 
-void emit(const Plane &plane, int lanes, const PlaneRows &read, Writer &out, ThreadPool &pool, int depth) {
+void emit(const Plane &plane, int lanes, const PlaneRows &read, Writer &out, ThreadPool &pool, int depth,
+          const Layout &layout) {
   if (plane.rect.empty()) {
     out.u16(0);
     return;
   }
   out.u16(1);
-  for (std::uint16_t n : plane.rows) {
-    out.u16(n);
+  for (std::uint32_t n : plane.rows) {
+    put_count(out, layout, n);
   }
   scan_rows(plane.rect, lanes, read, pool, [&](int y, int rows, const std::uint8_t *band, std::size_t stride) {
     std::vector<ByteBuffer> packed(static_cast<std::size_t>(rows));
@@ -166,6 +191,15 @@ std::uint8_t palette_index(const std::vector<std::array<std::uint8_t, 3>> &palet
   return static_cast<std::uint8_t>(best);
 }
 
+void check_psd_size(int width, int height, PsdVersion version) {
+  const int limit = version == PsdVersion::Psb ? kPsbMaxSide : kPsdMaxSide;
+  if (width > limit || height > limit) {
+    fail(StatusCode::Unsupported, version == PsdVersion::Psb
+                                      ? "PSB documents are limited to 300,000 pixels a side"
+                                      : "PSD documents are limited to 30,000 pixels a side; save as PSB (Large Document Format)");
+  }
+}
+
 }
 
 bool psd_mask_params_set(const PsdMaskParams &p) {
@@ -217,7 +251,7 @@ std::vector<std::uint8_t> psd_mask_record(const IRect &rect, std::uint8_t defaul
 
 void write_psd_flat(int width, int height, int mode, const std::vector<std::array<std::uint8_t, 3>> &palette,
                     const PsdRows &rgba, const PsdSink &sink, ThreadPool &pool,
-                    const std::vector<PsdResource> &resources) {
+                    const std::vector<PsdResource> &resources, PsdVersion version) {
   if (mode != 0 && mode != 2) {
     fail(StatusCode::InternalError, "flat PSD export is for Bitmap and Indexed Color only");
   }
@@ -231,9 +265,10 @@ void write_psd_flat(int width, int height, int mode, const std::vector<std::arra
     ByteWriter<std::vector<std::uint8_t>>(count.data).u16(n);
     blocks.push_back(std::move(count));
   }
+  check_psd_size(width, height, version);
   Writer out(sink);
   out.fourcc("8BPS");
-  out.u16(1);
+  out.u16(static_cast<std::uint16_t>(version));
   const std::uint8_t reserved[6] = {0, 0, 0, 0, 0, 0};
   out.bytes(reserved, 6);
   out.u16(1);
@@ -255,7 +290,7 @@ void write_psd_flat(int width, int height, int mode, const std::vector<std::arra
   }
   out.u32(static_cast<std::uint32_t>(resources_length(blocks)));
   write_resources(out, blocks);
-  out.u32(0);
+  put_length(out, version == PsdVersion::Psb, 0);
   out.u16(0);
   const std::size_t row_bytes = mode == 0 ? static_cast<std::size_t>((width + 7) / 8) : static_cast<std::size_t>(width);
   scan_rows(IRect{0, 0, width, height}, 4, rgba, pool, [&](int, int rows, const std::uint8_t *band, std::size_t stride) {
@@ -337,22 +372,23 @@ void add_layer_planes(Prepared &p, const PsdOutLayer &layer, int colour_planes, 
 }
 
 void measure_layer_planes(Prepared &p, const PsdOutLayer &layer, int colour_planes, int layer_lanes, bool record,
-                          ThreadPool &pool, int depth) {
+                          ThreadPool &pool, int depth, const Layout &layout) {
   std::vector<Plane *> colour;
   for (int i = 0; i < colour_planes; ++i) {
     colour.push_back(&p.planes[static_cast<std::size_t>(i)]);
   }
-  measure(colour, layer_lanes, layer.rgba, pool, depth);
+  measure(colour, layer_lanes, layer.rgba, pool, depth, layout);
   if (record) {
     std::vector<Plane *> masks;
     for (std::size_t i = static_cast<std::size_t>(colour_planes); i < p.planes.size(); ++i) {
       masks.push_back(&p.planes[i]);
     }
-    measure(masks, 1, layer.mask, pool, depth);
+    measure(masks, 1, layer.mask, pool, depth, layout);
   }
 }
 
-void write_layer_extra(ByteBuffer &x, const PsdOutLayer &layer, const std::vector<std::uint8_t> &mask_record) {
+void write_layer_extra(ByteBuffer &x, const PsdOutLayer &layer, const std::vector<std::uint8_t> &mask_record,
+                       const Layout &layout) {
   ByteWriter<ByteBuffer> w(x);
   w.u32(static_cast<std::uint32_t>(mask_record.size()));
   w.bytes(mask_record.data(), mask_record.size());
@@ -389,15 +425,15 @@ void write_layer_extra(ByteBuffer &x, const PsdOutLayer &layer, const std::vecto
   for (const PsdBlock &b : layer.blocks) {
     w.fourcc("8BIM");
     w.raw(b.key);
-    const std::uint32_t block_padded = (static_cast<std::uint32_t>(b.data.size()) + 3) & ~3u;
-    w.u32(block_padded);
+    const std::uint64_t block_padded = (static_cast<std::uint64_t>(b.data.size()) + 3) & ~std::uint64_t{3};
+    put_length(w, layout.psb && psb_wide_block(b.key), block_padded);
     w.bytes(b.data.data(), b.data.size());
     w.zeros(block_padded - b.data.size());
   }
   for (const PsdBlock &b : layer.kept) {
     w.fourcc("8BIM");
     w.raw(b.key);
-    w.u32(static_cast<std::uint32_t>(b.data.size()));
+    put_length(w, layout.psb && psb_wide_block(b.key), b.data.size());
     w.bytes(b.data.data(), b.data.size());
     w.zeros(b.data.size() % 2);
   }
@@ -411,23 +447,24 @@ void write_layer_extra(ByteBuffer &x, const PsdOutLayer &layer, const std::vecto
   }
 }
 
-Prepared prepare_layer(const PsdOutLayer &layer, int colour_planes, int layer_lanes, ThreadPool &pool, int depth) {
+Prepared prepare_layer(const PsdOutLayer &layer, int colour_planes, int layer_lanes, ThreadPool &pool, int depth,
+                       const Layout &layout) {
   Prepared p{&layer, {}, {}};
   const bool record = layer.has_mask || psd_mask_params_set(layer.mask_params);
   bool real = false;
   const std::vector<std::uint8_t> mask_record = layer_mask_record(layer, record, real);
   add_layer_planes(p, layer, colour_planes, record, real);
-  measure_layer_planes(p, layer, colour_planes, layer_lanes, record, pool, depth);
-  write_layer_extra(p.extra, layer, mask_record);
+  measure_layer_planes(p, layer, colour_planes, layer_lanes, record, pool, depth, layout);
+  write_layer_extra(p.extra, layer, mask_record, layout);
   return p;
 }
 
 std::vector<Prepared> prepare_layers(const std::vector<PsdOutLayer> &layers, int colour_planes, int layer_lanes,
-                                     ThreadPool &pool, int depth, std::uint64_t &info) {
+                                     ThreadPool &pool, int depth, const Layout &layout, std::uint64_t &info) {
   std::vector<Prepared> prepared;
   for (const PsdOutLayer &layer : layers) {
-    Prepared p = prepare_layer(layer, colour_planes, layer_lanes, pool, depth);
-    info += 16 + 2 + static_cast<std::uint64_t>(p.planes.size()) * 6 + 12 + 4 + p.extra.size();
+    Prepared p = prepare_layer(layer, colour_planes, layer_lanes, pool, depth, layout);
+    info += 16 + 2 + static_cast<std::uint64_t>(p.planes.size()) * layout.channel_entry() + 12 + 4 + p.extra.size();
     for (const Plane &plane : p.planes) {
       info += plane.length;
     }
@@ -436,10 +473,10 @@ std::vector<Prepared> prepare_layers(const std::vector<PsdOutLayer> &layers, int
   return prepared;
 }
 
-std::uint64_t global_length(const std::vector<PsdBlock> &globals) {
+std::uint64_t global_length(const std::vector<PsdBlock> &globals, const Layout &layout) {
   std::uint64_t global_len = 0;
   for (const PsdBlock &b : globals) {
-    global_len += 12 + ((b.data.size() + 3) & ~std::uint64_t{3});
+    global_len += (layout.psb && psb_wide_block(b.key) ? 16 : 12) + ((b.data.size() + 3) & ~std::uint64_t{3});
   }
   return global_len;
 }
@@ -471,7 +508,7 @@ PsdRows matted_rows(const PsdRows &merged, int width, int merged_lanes) {
 }
 
 std::vector<Plane> merged_planes_of(const IRect &canvas, int colour_planes, bool gray, int merged_lanes,
-                                    const PsdRows &matted, ThreadPool &pool, int depth) {
+                                    const PsdRows &matted, ThreadPool &pool, int depth, const Layout &layout) {
   const int merged_lane_ids[4] = {0, 1, 2, 3};
   const int gray_lane_ids[2] = {0, 3};
   std::vector<Plane> merged_planes(static_cast<std::size_t>(colour_planes));
@@ -481,16 +518,16 @@ std::vector<Plane> merged_planes_of(const IRect &canvas, int colour_planes, bool
     merged_planes[static_cast<std::size_t>(c)].lane = gray ? gray_lane_ids[c] : merged_lane_ids[c];
     merged_ptrs.push_back(&merged_planes[static_cast<std::size_t>(c)]);
   }
-  measure(merged_ptrs, merged_lanes, matted, pool, depth);
+  measure(merged_ptrs, merged_lanes, matted, pool, depth, layout);
   return merged_planes;
 }
 
 std::vector<Plane> alpha_planes_of(const std::vector<PsdOutChannel> &channels, const IRect &canvas, ThreadPool &pool,
-                                   int depth) {
+                                   int depth, const Layout &layout) {
   std::vector<Plane> alpha_planes(channels.size());
   for (std::size_t i = 0; i < channels.size(); ++i) {
     alpha_planes[i].rect = canvas;
-    measure({&alpha_planes[i]}, 1, channels[i].rows, pool, depth);
+    measure({&alpha_planes[i]}, 1, channels[i].rows, pool, depth, layout);
   }
   return alpha_planes;
 }
@@ -531,9 +568,9 @@ std::vector<PsdResource> channel_resources(const std::vector<PsdResource> &resou
 }
 
 void write_header(Writer &out, int width, int height, int colour_planes, const std::vector<PsdOutChannel> &channels,
-                  int depth, bool gray) {
+                  int depth, bool gray, const Layout &layout) {
   out.fourcc("8BPS");
-  out.u16(1);
+  out.u16(layout.psb ? 2 : 1);
   const std::uint8_t reserved[6] = {0, 0, 0, 0, 0, 0};
   out.bytes(reserved, 6);
   out.u16(static_cast<std::uint16_t>(colour_planes + static_cast<int>(channels.size())));
@@ -544,7 +581,7 @@ void write_header(Writer &out, int width, int height, int colour_planes, const s
   out.u32(0);
 }
 
-void write_layer_records(Writer &out, const std::vector<Prepared> &prepared) {
+void write_layer_records(Writer &out, const std::vector<Prepared> &prepared, const Layout &layout) {
   for (const Prepared &p : prepared) {
     const PsdOutLayer &layer = *p.layer;
     out.u32(static_cast<std::uint32_t>(layer.rect.y));
@@ -554,7 +591,7 @@ void write_layer_records(Writer &out, const std::vector<Prepared> &prepared) {
     out.u16(static_cast<std::uint16_t>(p.planes.size()));
     for (const Plane &plane : p.planes) {
       out.u16(static_cast<std::uint16_t>(plane.id));
-      out.u32(static_cast<std::uint32_t>(plane.length));
+      put_length(out, layout.psb, plane.length);
     }
     out.fourcc("8BIM");
     out.fourcc(pad_key(layer.blend_key));
@@ -568,12 +605,12 @@ void write_layer_records(Writer &out, const std::vector<Prepared> &prepared) {
 }
 
 void write_layer_channels(Writer &out, const std::vector<Prepared> &prepared, int layer_lanes, ThreadPool &pool,
-                          int depth) {
+                          int depth, const Layout &layout) {
   std::uint64_t written = 2;
   for (const Prepared &p : prepared) {
-    written += 16 + 2 + static_cast<std::uint64_t>(p.planes.size()) * 6 + 12 + 4 + p.extra.size();
+    written += 16 + 2 + static_cast<std::uint64_t>(p.planes.size()) * layout.channel_entry() + 12 + 4 + p.extra.size();
     for (const Plane &plane : p.planes) {
-      emit(plane, plane.mask ? 1 : layer_lanes, plane.mask ? p.layer->mask : p.layer->rgba, out, pool, depth);
+      emit(plane, plane.mask ? 1 : layer_lanes, plane.mask ? p.layer->mask : p.layer->rgba, out, pool, depth, layout);
       written += plane.length;
     }
   }
@@ -582,11 +619,11 @@ void write_layer_channels(Writer &out, const std::vector<Prepared> &prepared, in
   }
 }
 
-void write_globals(Writer &out, const std::vector<PsdBlock> &globals) {
+void write_globals(Writer &out, const std::vector<PsdBlock> &globals, const Layout &layout) {
   for (const PsdBlock &b : globals) {
     out.fourcc("8BIM");
     out.fourcc(b.key.c_str());
-    out.u32(static_cast<std::uint32_t>(b.data.size()));
+    put_length(out, layout.psb && psb_wide_block(b.key), b.data.size());
     out.bytes(b.data.data(), b.data.size());
     for (std::size_t i = b.data.size(); i % 4 != 0; ++i) {
       out.u8(0);
@@ -594,16 +631,17 @@ void write_globals(Writer &out, const std::vector<PsdBlock> &globals) {
   }
 }
 
-void write_row_counts(Writer &out, const std::vector<Plane> &merged_planes, const std::vector<Plane> &alpha_planes) {
+void write_row_counts(Writer &out, const std::vector<Plane> &merged_planes, const std::vector<Plane> &alpha_planes,
+                      const Layout &layout) {
   out.u16(1);
   for (const Plane &plane : merged_planes) {
-    for (std::uint16_t n : plane.rows) {
-      out.u16(n);
+    for (std::uint32_t n : plane.rows) {
+      put_count(out, layout, n);
     }
   }
   for (const Plane &plane : alpha_planes) {
-    for (std::uint16_t n : plane.rows) {
-      out.u16(n);
+    for (std::uint32_t n : plane.rows) {
+      put_count(out, layout, n);
     }
   }
 }
@@ -648,42 +686,45 @@ void write_alpha_pixels(Writer &out, const std::vector<PsdOutChannel> &channels,
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
                const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels,
                const std::vector<PsdResource> &resources, int depth, bool gray,
-               const std::vector<PsdBlock> &globals) {
+               const std::vector<PsdBlock> &globals, PsdVersion version) {
+  check_psd_size(width, height, version);
+  const Layout layout{version == PsdVersion::Psb};
+  const std::uint64_t length_bytes = layout.psb ? 8 : 4;
   const int layer_lanes = depth == 16 ? 8 : 4;
   const int colour_planes = gray ? 2 : 4;
   std::uint64_t info = 2;
-  const std::vector<Prepared> prepared = prepare_layers(layers, colour_planes, layer_lanes, pool, depth, info);
+  const std::vector<Prepared> prepared = prepare_layers(layers, colour_planes, layer_lanes, pool, depth, layout, info);
   if (info % 2 != 0) {
     ++info;
   }
-  const std::uint64_t global_len = global_length(globals);
+  const std::uint64_t global_len = global_length(globals, layout);
   const IRect canvas{0, 0, width, height};
   const int merged_lanes = layer_lanes;
   const PsdRows matted = matted_rows(merged, width, merged_lanes);
   const std::vector<Plane> merged_planes =
-      merged_planes_of(canvas, colour_planes, gray, merged_lanes, matted, pool, depth);
-  const std::vector<Plane> alpha_planes = alpha_planes_of(channels, canvas, pool, depth);
+      merged_planes_of(canvas, colour_planes, gray, merged_lanes, matted, pool, depth, layout);
+  const std::vector<Plane> alpha_planes = alpha_planes_of(channels, canvas, pool, depth, layout);
   const std::vector<PsdResource> blocks = channel_resources(resources, channels);
   const std::uint64_t resource_len = resources_length(blocks);
-  const std::uint64_t info_pad = (26 + 4 + 4 + resource_len + 4 + 4 + info + 4) % 4;
-  if (info + info_pad + 4 + 4 + global_len > 0xffffffffull) {
-    fail(StatusCode::Unsupported, "PSD layer data exceeds 4 GiB; PSB export is not supported");
+  const std::uint64_t info_pad = (26 + 4 + 4 + resource_len + length_bytes * 2 + info + 4) % 4;
+  if (!layout.psb && info + info_pad + 4 + 4 + global_len > 0xffffffffull) {
+    fail(StatusCode::Unsupported, "PSD layer data exceeds 4 GiB; save as PSB (Large Document Format)");
   }
   Writer out(sink);
-  write_header(out, width, height, colour_planes, channels, depth, gray);
+  write_header(out, width, height, colour_planes, channels, depth, gray, layout);
   out.u32(static_cast<std::uint32_t>(resource_len));
   write_resources(out, blocks);
-  out.u32(static_cast<std::uint32_t>(4 + info + info_pad + 4 + global_len));
-  out.u32(static_cast<std::uint32_t>(info + info_pad));
+  put_length(out, layout.psb, length_bytes + info + info_pad + 4 + global_len);
+  put_length(out, layout.psb, info + info_pad);
   out.u16(static_cast<std::uint16_t>(-static_cast<int>(layers.size())));
-  write_layer_records(out, prepared);
-  write_layer_channels(out, prepared, layer_lanes, pool, depth);
+  write_layer_records(out, prepared, layout);
+  write_layer_channels(out, prepared, layer_lanes, pool, depth, layout);
   for (std::uint64_t i = 0; i < info_pad; ++i) {
     out.u8(0);
   }
   out.u32(0);
-  write_globals(out, globals);
-  write_row_counts(out, merged_planes, alpha_planes);
+  write_globals(out, globals, layout);
+  write_row_counts(out, merged_planes, alpha_planes, layout);
   write_merged_pixels(out, merged_planes, matted, width, merged_lanes, pool, depth);
   write_alpha_pixels(out, channels, canvas, width, pool, depth);
 }

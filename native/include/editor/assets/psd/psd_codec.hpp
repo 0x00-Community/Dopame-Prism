@@ -180,13 +180,18 @@ struct PsdOutChannel {
   PsdRows rows;
 };
 
+enum class PsdVersion : std::uint16_t { Psd = 1, Psb = 2 };
+
+constexpr int kPsdMaxSide = 30000;
+constexpr int kPsbMaxSide = 300000;
+
 void write_psd_flat(int width, int height, int mode, const std::vector<std::array<std::uint8_t, 3>> &palette,
                     const PsdRows &rgba, const PsdSink &sink, ThreadPool &pool,
-                    const std::vector<PsdResource> &resources = {});
+                    const std::vector<PsdResource> &resources = {}, PsdVersion version = PsdVersion::Psd);
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
                const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels = {},
                const std::vector<PsdResource> &resources = {}, int depth = 8, bool gray = false,
-               const std::vector<PsdBlock> &globals = {});
+               const std::vector<PsdBlock> &globals = {}, PsdVersion version = PsdVersion::Psd);
 
 }
