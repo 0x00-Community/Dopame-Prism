@@ -207,6 +207,16 @@ struct WarpBins {
   std::vector<int> start;
   std::vector<int> list;
 
+  bool covers(const int *row_start, int dx, double px, double py) const {
+    const int bx = dx / kWarpBin;
+    for (int q = row_start[bx]; q < row_start[bx + 1]; ++q) {
+      const WarpPiece &p = pieces[static_cast<std::size_t>(list[static_cast<std::size_t>(q)])];
+      if (px >= p.x0 && px <= p.x1 && py >= p.y0 && py <= p.y1) {
+        return true;
+      }
+    }
+    return false;
+  }
 };
 
 WarpBins warp_bins(std::vector<WarpPiece> pieces, int cx0, int cy0, int cw, int ch) {
@@ -266,6 +276,9 @@ Raster warp_raster(const Raster &src, const WarpPatch &patch, const IRect &box, 
   const int cw = cx1 - cx0;
   const double eu = 1.0 / std::max(1, box.w);
   const double ev = 1.0 / std::max(1, box.h);
+  std::vector<WarpPiece> pieces;
+  patch_pieces(patch, eu, ev, std::max(x1 - x0, y1 - y0) + 4.0, 0, pieces);
+  const WarpBins bins = warp_bins(std::move(pieces), cx0, cy0, cw, cy1 - cy0);
   const int bands = (cy1 - cy0 + kBand - 1) / kBand;
   std::vector<std::vector<std::uint8_t>> rows(static_cast<std::size_t>(bands));
   pool.parallel_for(static_cast<std::size_t>(bands), [&](std::size_t b) {
@@ -274,10 +287,11 @@ Raster warp_raster(const Raster &src, const WarpPatch &patch, const IRect &box, 
     std::vector<std::uint8_t> &buf = rows[b];
     buf.assign(static_cast<std::size_t>(cw) * (yb - ya) * 4, 0);
     for (int y = ya; y < yb; ++y) {
+      const int *row_start = &bins.start[static_cast<std::size_t>((y - cy0) / kWarpBin) * bins.nbx];
       double u = 0.5;
       double v = 0.5;
       for (int x = cx0; x < cx1; ++x) {
-        if (!warp_solve(patch, x + 0.5, y + 0.5, eu, ev, u, v)) {
+        if (!bins.covers(row_start, x - cx0, x + 0.5, y + 0.5) || !warp_solve(patch, x + 0.5, y + 0.5, eu, ev, u, v)) {
           u = 0.5;
           v = 0.5;
           continue;
