@@ -16,7 +16,7 @@ namespace editor {
 
 class ThreadPool;
 
-enum class ThumbnailChannel : std::uint8_t { Pixels, Mask };
+enum class ThumbnailChannel : std::uint8_t { Pixels, Mask, FilterMask };
 
 struct FoundPhotos {
   std::vector<FoundPhoto> photos;

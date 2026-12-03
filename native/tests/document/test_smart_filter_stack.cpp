@@ -281,3 +281,18 @@ TEST(smart_filter_mask_follows_links_canvas_changes_and_recovery) {
   CHECK(std::vector<std::uint8_t>(px.bytes(), px.bytes() + px.size) == layer_now);
   journal.close_all();
 }
+
+TEST(smart_filter_mask_has_a_thumbnail) {
+  Smart s(64, 48);
+  REQUIRE(s.edit("filter.apply", {{"kind", "find_edges"}}).ok());
+  CHECK_EQ(s.env.call("layer.thumbnail", {{"document_id", s.doc}, {"layer_id", s.layer}, {"channel", "filter_mask"}}).code(),
+           std::string("NOT_FOUND"));
+  REQUIRE(s.edit("layer.smart.mask.add", {{"from", "hide_all"}}).ok());
+  Call thumb = s.env.call("layer.thumbnail",
+                          {{"document_id", s.doc}, {"layer_id", s.layer}, {"max", 16}, {"channel", "filter_mask"}});
+  REQUIRE(thumb.ok());
+  CHECK_EQ(thumb.result()["width"].get<int>(), 16);
+  CHECK_EQ(thumb.result()["height"].get<int>(), 12);
+  REQUIRE(thumb.binary.size == 16u * 12u * 4u);
+  CHECK_EQ(int(thumb.binary.bytes()[0]), 0);
+}

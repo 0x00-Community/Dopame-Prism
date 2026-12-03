@@ -47,7 +47,8 @@ ReadChannel read_channel(const std::string &name) {
 }
 
 constexpr NameEntry<ThumbnailChannel> kThumbnailChannels[] = {{"pixels", ThumbnailChannel::Pixels},
-                                                              {"mask", ThumbnailChannel::Mask}};
+                                                              {"mask", ThumbnailChannel::Mask},
+                                                              {"filter_mask", ThumbnailChannel::FilterMask}};
 
 int parse_level(const Json &payload) {
   std::int64_t level = get_int_or(payload, "level", 0);

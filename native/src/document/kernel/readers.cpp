@@ -198,6 +198,12 @@ std::vector<std::uint8_t> Readers::thumbnail(const Layer &layer, ThumbnailChanne
     }
     return mask_thumbnail(*layer.mask, max, w, h, pool_);
   }
+  if (channel == ThumbnailChannel::FilterMask) {
+    if (!layer.smart || !layer.smart->mask) {
+      fail(StatusCode::NotFound, "layer " + layer.id + " has no smart filter mask");
+    }
+    return mask_thumbnail(*layer.smart->mask, max, w, h, pool_);
+  }
   return editor::thumbnail(layer.raster, max, w, h, pool_);
 }
 
