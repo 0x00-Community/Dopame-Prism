@@ -6,12 +6,13 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
-**里程碑 419：工作区里的文档命令、Select and Mask 与选中项按文档（R15 余项）**（2026-12-03；[page.md](page.md) §4 的字段分组表与其后一段，§23.1 末段，§23.2 的工作区命令表与其后一段，§25.5 的测试表；[commands.md](commands.md) 的 Image ▸ Duplicate 与 Select ▸ Select and Mask 两行；README 两种语言的状态行与测试数）。这一批做完里程碑 418 留下的三件事，每件一个行为提交，每个提交前 `bun run check` 11 步通过；单元测试从 429 个增加到 434 个。
+**里程碑 419：工作区里的文档命令、Select and Mask 与选中项按文档（R15 余项）**（2026-12-03；[page.md](page.md) §4 的字段分组表与其后一段，§23.1 末段，§23.2 的工作区命令表与其后一段，§25.5 的测试表；[commands.md](commands.md) 的 Image ▸ Duplicate 与 Select ▸ Select and Mask 两行；README 两种语言的状态行与测试数）。这一批做完里程碑 418 留下的三件事，再补上运行验证时发现的一处（对话框开着时切换文档），每件一个行为提交，每个提交前 `bun run check` 11 步通过；单元测试从 429 个增加到 435 个。
 
 | 提交 | 改前 | 改后 |
 |---|---|---|
 | 工作区里会加入文档的命令 | 模糊画廊或内容识别填充开着时，Image ▸ Duplicate、编辑智能对象内容、裁剪并拉直、Contact Sheet II、Photomerge、Merge to HDR Pro、Load Files into Stack 和批处理都先取消工作区再执行；Actions 面板的 Play 在开着的工作区下照常播放 | 菜单项与 Play 按钮禁用，命令在打开文件选择器、读 Worker 之前拒绝并提示，工作区留着 |
 | Select and Mask 按工作区处理 | 对话框让指针穿过，点另一个文档标签会带着对话框切换，预览留在原文档，画笔、预览与 OK 作用在新文档上 | `workspaceOpen` 也报告 Select and Mask，切换、新建、打开、关闭、复制文档与上一行的命令都拒绝 |
+| 对话框开着时不切换文档 | Color Range、Replace Color 和取样中的调整对话框也让指针穿过，点标签会带着对话框换到另一个文档 | `switchDocument` 在 `dialog` 不为空时拒绝并提示 |
 | 选中的参考线与注释按文档 | `guideSelected`、`noteSelected` 是全局的：A 选中第 2 条注释，B 上也选中第 2 条；在 B 上选中参考线后回到 A，A 的选中没了 | 两个字段进 `DOC_UI_KEYS`，各文档各有一份，切回时恢复 |
 
 | 项 | Photoshop 的做法（按使用经验） | 核对情况 |
@@ -31,10 +32,11 @@
 | A 上 ⌘J 后自由变换并拖动，Image ▸ Duplicate…，再点回 A | 多出 copy 文档；回到 A 时变换的选项栏还在 | 相同（不变） |
 | 接着在 A 上播放 Sepia Toning (layer) | 动作播放，变换仍开着 | 相同（不变，见上表最后一行） |
 | A 上全选后打开 Select and Mask，点 B 的标签 | 换到 B，对话框还开着，B 整幅盖上叠加层的红色 | 留在 A，状态栏与提示框 “Could not switch documents while Select and Mask is open. Apply or cancel it first.” |
+| A 上打开 Select ▸ Color Range…，点 B 的标签（第四个提交，改前是 `03e48d7c`） | 第二个标签变成活动标签，Color Range 对话框还开着 | 仍是第一个标签，状态栏与提示框 “Could not switch documents while a dialog is open. Click OK or Cancel first.” |
 | B 上用注释工具加两条注释（2 of 2），A 上加一条（1 of 1），回到 B | Notes 面板 1 of 2 | 2 of 2 |
 | A 上从左标尺拖出参考线并用移动工具选中，B 上同样选中一条，回到 A | A 的参考线是未选中的细青线 | A 的参考线是选中的蓝色粗线 |
 
-- **还没做**：自由变换等可停放草稿开着时播放动作，动作照常作用在草稿所在的文档上（Photoshop 里应当不可用）。Color Range 与 Replace Color 两个对话框也让指针穿过，开着时同样能点标签切换文档，没有处理。New Guide Layout 对话框的预览 `guidePreview` 仍是全局的。运行验证时还看到第二次 File ▸ New 的默认名仍是 “Untitled-1”（`newDocument` 收到名字时不递增计数），这是改前就有的行为，这一批没有改。
+- **还没做**：自由变换等可停放草稿开着时播放动作，动作照常作用在草稿所在的文档上（Photoshop 里应当不可用）。New Guide Layout 对话框的预览 `guidePreview` 仍是全局的。运行验证时还看到第二次 File ▸ New 的默认名仍是 “Untitled-1”（`newDocument` 收到名字时不递增计数），这是改前就有的行为，这一批没有改。
 
 **里程碑 418：按文档的界面状态收尾（R15）**（2026-12-03；[page.md](page.md) §4 的字段分组表、状态栏来源表与函数表，§23.1 末段，§23.2 新增的工作区命令表、工具切换与状态栏两段，§25.5 的测试表）。这一批做完里程碑 413（R11）留下的三件事，再把 R11 留着取消工作区的新建、打开、关闭改成禁用。四件都是行为改动，每件一个提交，每个提交前 `bun run check` 11 步通过；单元测试从 411 个增加到 429 个。
 

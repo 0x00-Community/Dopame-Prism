@@ -1040,8 +1040,9 @@ M397 之前有两套顺序。`endSession` 从自由变换往下取消（变换�
 | File ▸ Automate ▸ Batch…、Contact Sheet II…、Photomerge…、Merge to HDR Pro…、Crop and Straighten Photos，File ▸ Scripts ▸ Load Files into Stack… | 取消工作区 | 取消工作区 | 菜单项禁用，命令拒绝并提示 |
 | Actions 面板的 Play 按钮与双击动作 | 动作照常在开着工作区的文档上播放 | 同左 | 按钮禁用，`play` 拒绝并提示 |
 | Select and Mask 开着时点另一个文档标签 | 带着对话框切换 | 带着对话框切换 | 拒绝并提示 |
+| Color Range、Replace Color，或 Levels、Curves 等调整对话框在吸管取样时点另一个文档标签 | 带着对话框切换 | 带着对话框切换 | 拒绝并提示“Could not switch documents while a dialog is open. Click OK or Cancel first.” |
 
-拒绝提示都用 `refuseInWorkspace(verb)`，例如“Could not duplicate a document while Field Blur is open. Apply or cancel it first.”。这些命令在打开文件选择器、读 Worker 之前就返回，所以文档和工作区都不变。没有工作区时，自由变换这类可停放的草稿仍按 `park` 停进旧文档：Duplicate 之后切回 A，变换还开着。批处理在开始时有可停放的草稿时仍按 `end` 两边取消，和 M416 相同。
+最后一行来自 `switchDocument`：有对话框开着（`dialog` 不为空）时也拒绝切换。不让指针穿过的对话框本来就挡住了标签，所以这条只对让指针穿过的几个对话框起作用，和 Photoshop 的模态对话框一样。其余各行的拒绝提示都用 `refuseInWorkspace(verb)`，例如“Could not duplicate a document while Field Blur is open. Apply or cancel it first.”。这些命令在打开文件选择器、读 Worker 之前就返回，所以文档和工作区都不变。没有工作区时，自由变换这类可停放的草稿仍按 `park` 停进旧文档：Duplicate 之后切回 A，变换还开着。批处理在开始时有可停放的草稿时仍按 `end` 两边取消，和 M416 相同。
 
 M413 之前（M397 起）所有入口都先结束全部模态编辑。现在按 Photoshop 的做法分两类。自由变换和 Edit ▸ Transform 的各种模式、变形、操控变形、透视变形、移除工具攒着的笔画、裁剪框、文字编辑、多边形套索的未闭合草稿和钢笔的开放子路径在 Photoshop 里都是文档上的待定编辑：切到别的文档再切回来，编辑还开着，可以继续拖、提交或取消。模糊画廊（Iris、Tilt-Shift、Field）和内容识别填充是占住整个窗口的工作区，开着时 Photoshop 不能激活别的文档，所以点标签被拒绝，提示用户先应用或取消。Photoshop 在这两个工作区里也禁用 File 菜单的新建、打开和关闭，M413 曾把这三条命令做成先取消工作区再执行，M418 改为禁用，M419 把复制、编辑智能对象内容、自动化命令和播放动作也改为禁用（上表）。Select and Mask 在 Photoshop 里同样占住整个窗口，M419 起按工作区处理。关闭文档时它的模态编辑随之结束；没在前台的文档关闭时，它停着的草稿直接丢掉，草稿在显示后端上的预览随会话一起销毁。
 
@@ -1278,7 +1279,7 @@ M416 给其余的动作步骤也加上了文档参数，动作能录下的每一
 | `state/docUi.test.ts`（M413） | `switchDocUi` 停放与恢复、空草稿不占条目、关闭的文档去掉条目，`patchDocUi`、`renameDocUi`；M418 加上状态栏消息的停放与恢复，标尺、取样点与仿制源随文档切换、清空后不占条目；M419 加上选中的参考线与注释随文档切换 |
 | `actions/core/docStatus.test.ts`（M418） | 移除工具的提示随文档离开、切回时恢复；没有模态编辑的拒绝提示切换后清掉且不回来；停放的变换带着拒绝提示回来；应用的消息与 `'app'` 拒绝留在状态栏上；被应用的消息覆盖的提示不停放；切换后才返回的移除提交只清自己的消息 |
 | `actions/paint/setTool.test.ts`（M418） | 在 B 上换工具不动 A 停着的多边形与裁剪框，回到 A 选回对应工具时恢复；磁性套索草稿只随磁性套索恢复；同一个文档上换工具仍清掉草稿、复位裁剪框；带回来的草稿遇到别的工具时清掉 |
-| `actions/document/workspace.test.ts`（M418） | 四种工作区开着时新建、打开、关闭、全部关闭、关闭其他都拒绝，工作区与文档不变；没有工作区时照常关闭；M419 加上复制、编辑智能对象内容、裁剪并拉直、四个自动化命令、批处理与播放动作在 Field Blur 开着时拒绝且不碰文档，没有工作区时照常执行，Select and Mask 开着时切换、关闭与复制拒绝 |
+| `actions/document/workspace.test.ts`（M418） | 四种工作区开着时新建、打开、关闭、全部关闭、关闭其他都拒绝，工作区与文档不变；没有工作区时照常关闭；M419 加上复制、编辑智能对象内容、裁剪并拉直、四个自动化命令、批处理与播放动作在 Field Blur 开着时拒绝且不碰文档，没有工作区时照常执行，Select and Mask 开着时切换、关闭与复制拒绝，Color Range 开着时点标签拒绝 |
 | `ui/app/menus.test.ts`、`ui/app/canvasMenu.test.ts`（M418 的部分） | Field Blur 开着时 File 菜单的 New、Open、Close、Close All 禁用而 Save 不受影响；内容识别填充开着时标签菜单的 Close、Close Others 禁用；M419 加上 Image、Layer 与 File 菜单里会加入文档的八项 |
 | `ui/tools/gestures.test.ts`（M418 的部分） | 在 A 上设的仿制源到 B 上不可用，B 上的仿制图章拒绝，回到 A 时源点还在 |
 
