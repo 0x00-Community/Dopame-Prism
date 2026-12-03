@@ -13,4 +13,9 @@ describe('workerCandidates', () => {
       '/public/bin/darwin-arm64/editor-worker',
     ])
   })
+
+  test('finds the worker where newer acdev dev and the 1.x tail put the backend bundle', () => {
+    const here = '/cache/acdev/dev/dopame-prism/backend/apps/editor-backend'
+    assert.equal(workerCandidates(here, '/', 'darwin-arm64', 'editor-worker')[1], '/cache/acdev/dev/dopame-prism/web/bin/darwin-arm64/editor-worker')
+  })
 })
