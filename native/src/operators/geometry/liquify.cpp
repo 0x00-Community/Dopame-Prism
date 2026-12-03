@@ -110,7 +110,9 @@ void bernstein(double t, double *b, double *d) {
   d[3] = 3.0 * t * t;
 }
 
-bool newton(const WarpPatch &patch, double x, double y, double eu, double ev, double &u, double &v) {
+enum class Root { Inside, Outside, None };
+
+Root newton_root(const WarpPatch &patch, double x, double y, double eu, double ev, double &u, double &v) {
   for (int it = 0; it < kWarpIterations; ++it) {
     double bu[4], du[4], bv[4], dv[4];
     bernstein(u, bu, du);
@@ -131,24 +133,23 @@ bool newton(const WarpPatch &patch, double x, double y, double eu, double ev, do
     const double ex = px - x;
     const double ey = py - y;
     if (ex * ex + ey * ey < kWarpTolerance * kWarpTolerance) {
-      return u >= -eu && u <= 1.0 + eu && v >= -ev && v <= 1.0 + ev;
+      return u >= -eu && u <= 1.0 + eu && v >= -ev && v <= 1.0 + ev ? Root::Inside : Root::Outside;
     }
     const double det = xu * yv - xv * yu;
     if (std::fabs(det) < 1e-12) {
-      return false;
+      return Root::None;
     }
     u = std::clamp(u - (yv * ex - xv * ey) / det, -0.5, 1.5);
     v = std::clamp(v - (-yu * ex + xu * ey) / det, -0.5, 1.5);
   }
-  return false;
+  return Root::None;
 }
 
+bool newton(const WarpPatch &patch, double x, double y, double eu, double ev, double &u, double &v) {
+  return newton_root(patch, x, y, eu, ev, u, v) == Root::Inside;
 }
 
-bool warp_solve(const WarpPatch &patch, double x, double y, double eu, double ev, double &u, double &v) {
-  if (newton(patch, x, y, eu, ev, u, v)) {
-    return true;
-  }
+bool warp_restart(const WarpPatch &patch, double x, double y, double eu, double ev, double &u, double &v) {
   for (int k = 0; k < 10; ++k) {
     u = k == 0 ? 0.5 : (1 + 2 * ((k - 1) % 3)) / 6.0;
     v = k == 0 ? 0.5 : (1 + 2 * ((k - 1) / 3)) / 6.0;
@@ -159,9 +160,16 @@ bool warp_solve(const WarpPatch &patch, double x, double y, double eu, double ev
   return false;
 }
 
+}
+
+bool warp_solve(const WarpPatch &patch, double x, double y, double eu, double ev, double &u, double &v) {
+  return newton(patch, x, y, eu, ev, u, v) || warp_restart(patch, x, y, eu, ev, u, v);
+}
+
 namespace {
 
 constexpr int kWarpBin = 8;
+constexpr double kWarpTie = 0.001;
 constexpr double kWarpPieceSide = 32.0;
 constexpr int kWarpMaxPieces = 16;
 constexpr double kWarpSlack = 0.01;
@@ -434,9 +442,21 @@ Raster warp_grid_raster(const Raster &src, const WarpGrid &grid, const IRect &bo
       int hit = -1;
       double u = 0.5;
       double v = 0.5;
-      int warmed = -1;
+      int started = -1;
+      int tried = -1;
+      const auto rescue = [&]() {
+        const int k = std::exchange(tried, -1);
+        const WarpCell *cell = k >= 0 ? &cells[static_cast<std::size_t>(k)] : nullptr;
+        if (cell && warp_restart(cell->patch, px, py, cell->eu, cell->ev, u, v)) {
+          hit = k;
+        }
+        return hit >= 0;
+      };
       for (int q = row_start[bx]; q < row_start[bx + 1]; ++q) {
         const WarpPiece &piece = bins.pieces[static_cast<std::size_t>(bins.list[static_cast<std::size_t>(q)])];
+        if (piece.cell != tried && rescue()) {
+          break;
+        }
         if (px < piece.x0 || px > piece.x1 || py < piece.y0 || py > piece.y1) {
           continue;
         }
@@ -444,10 +464,16 @@ Raster warp_grid_raster(const Raster &src, const WarpGrid &grid, const IRect &bo
         if (px < cell.x0 || px > cell.x1 || py < cell.y0 || py > cell.y1) {
           continue;
         }
-        if (piece.cell == last && warmed != last) {
-          warmed = last;
+        if (piece.cell != started) {
+          started = piece.cell;
           u = lu;
           v = lv;
+          if (started == last && newton(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
+            hit = piece.cell;
+            break;
+          }
+          u = 0.5;
+          v = 0.5;
           if (newton(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
             hit = piece.cell;
             break;
@@ -455,10 +481,19 @@ Raster warp_grid_raster(const Raster &src, const WarpGrid &grid, const IRect &bo
         }
         u = piece.u;
         v = piece.v;
-        if (newton(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
+        const Root root = newton_root(cell.patch, px, py, cell.eu, cell.ev, u, v);
+        if (root == Root::Inside) {
           hit = piece.cell;
           break;
         }
+        const double tu = cell.eu + kWarpTie;
+        const double tv = cell.ev + kWarpTie;
+        if (root == Root::None || (u >= -tu && u <= 1.0 + tu && v >= -tv && v <= 1.0 + tv)) {
+          tried = piece.cell;
+        }
+      }
+      if (hit < 0) {
+        rescue();
       }
       last = hit;
       if (hit < 0) {
