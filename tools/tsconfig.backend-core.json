@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": [],
+    "jsx": "preserve"
+  },
+  "include": ["../apps/editor-backend/core/*.ts"],
+  "exclude": ["../apps/editor-backend/core/*.test.ts"]
+}

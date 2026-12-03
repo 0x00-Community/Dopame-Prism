@@ -108,6 +108,25 @@ for (const e of all.flat()) {
 }
 const tests = files.filter((f) => TEST_FILE.test(f)).length
 
+const BACKEND = join(dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'editor-backend')
+const CORE = 'core/'
+const CORE_TEST_MODULES = new Set(['node:test', 'node:assert/strict'])
+const SPECIFIER = /(?:^|\n)\s*(?:import|export)\s[^'";]*?from\s*'([^']+)'|(?:^|\n)\s*import\s*'([^']+)'|import\(\s*'([^']+)'\s*\)|require\(\s*'([^']+)'\s*\)|\/\/\/\s*<reference\s+types="([^"]+)"/g
+
+const backendFiles = walk(BACKEND).map((f) => relative(BACKEND, f))
+const coreFiles = backendFiles.filter((f) => f.startsWith(CORE))
+for (const file of coreFiles) {
+  const isTest = TEST_FILE.test(file)
+  for (const m of readFileSync(join(BACKEND, file), 'utf8').matchAll(SPECIFIER)) {
+    const spec = m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? ''
+    const where = `apps/editor-backend/${file} -> ${spec}`
+    if (spec.startsWith('.')) {
+      if (!normalize(join(dirname(file), spec)).startsWith(CORE)) bad.push(`${where} (forbidden: the backend core imports only core files, never an adapter)`)
+    } else if (isTest && CORE_TEST_MODULES.has(spec)) continue
+    else bad.push(`${where} (forbidden: the backend core runs on any runtime, so no node:, bun: or package imports)`)
+  }
+}
+
 const graph = new Map<string, string[]>(files.map((f) => [relative(ROOT, f), []]))
 for (const e of all.flat()) if (!e.typeOnly && graph.has(e.to)) graph.get(e.from)!.push(e.to)
 
@@ -156,5 +175,6 @@ if (bad.length > 0 || loops.length > 0) {
 }
 console.log(
   `layer check: ok, ${files.length} files (${tests} tests, held to the same rules), no cycles (${order}); ` +
-    `exceptions left: ${BARREL_BYPASS.size} UI imports past actions/index.ts, ${UI_VALUE_IMPORTS.size} UI value imports from render/ or session/`,
+    `exceptions left: ${BARREL_BYPASS.size} UI imports past actions/index.ts, ${UI_VALUE_IMPORTS.size} UI value imports from render/ or session/; ` +
+    `backend core: ${coreFiles.length} files import only core files (tests also node:test and node:assert/strict)`,
 )

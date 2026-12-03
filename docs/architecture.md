@@ -311,6 +311,8 @@ flowchart TB
 | `NativeChild.kill(signal)` | 结束子进程 | `kill('SIGTERM' / 'SIGKILL')` | `terminate()`，两种信号都发 SIGKILL |
 | `NativeChild.exited` | 退出码和信号 | `exit` 与 `error` 事件 | `exited` |
 
+核心不依赖运行时这一点由门禁守住。`tools/check-layers.ts` 不许 `apps/editor-backend/core/` 里的文件导入 `node:`、`bun:`、npm 包或适配层，只有核心的单元测试可以导入 `node:test` 和 `node:assert/strict`。`tools/tsconfig.backend-core.json` 不加载 Node 和 Bun 的类型，再对核心做一次类型检查，所以核心里写 `process` 或 `Buffer` 也通不过。
+
 请求体超过 64 MiB 时，核心直接回 413，不转发给 Worker。`/agent/*` 是给 Dopame OS 智能体接口预留的入口，目前回 501。
 
 `WorkerSupervisor` 用适配层找到的 Worker 可执行文件，在第一次请求时启动它，并用 `session.handshake` 确认协议版本。Worker 退出时，所有在途请求都以 “worker exited” 失败。下一个请求到来时，它再启动一个新的 Worker。如果一分钟内已经启动了三次，它就不再启动，请求直接失败，`/health` 报告的状态是 `crashed`。

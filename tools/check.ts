@@ -28,8 +28,14 @@ function psdOracleMissing(): string | null {
 }
 
 const STEPS: readonly Step[] = [
-  { name: 'typecheck (tsc --noEmit)', commands: [[join(ROOT, 'node_modules', '.bin', 'tsc'), '--noEmit', '-p', ROOT]] },
-  { name: 'page layers (tools/check-layers.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-layers.ts')]] },
+  {
+    name: 'typecheck (tsc --noEmit; the backend core again without Node types)',
+    commands: [
+      [join(ROOT, 'node_modules', '.bin', 'tsc'), '--noEmit', '-p', ROOT],
+      [join(ROOT, 'node_modules', '.bin', 'tsc'), '--noEmit', '-p', join(ROOT, 'tools', 'tsconfig.backend-core.json')],
+    ],
+  },
+  { name: 'page and backend layers (tools/check-layers.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-layers.ts')]] },
   { name: 'repo rules (tools/check-rules.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-rules.ts')]] },
   { name: 'native JSON boundary (tools/check-native-json.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-native-json.ts')]] },
   { name: 'dead exports (tools/check-exports.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-exports.ts')]] },
