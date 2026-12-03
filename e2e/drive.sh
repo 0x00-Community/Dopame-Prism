@@ -1,9 +1,9 @@
 #!/bin/sh
-# Drives the running editor (acdev-next dev) with keyboard and pointer input only:
+# Drives the running editor (acdev dev) with keyboard and pointer input only:
 #   e2e/drive.sh newdoc | closeall | stroke <shape> [x y w h steps] | keys <key> [mods...] | tool <letter> | shot <file>
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-CLI=${ACDEV_CLI:-$HERE/../build/acdev-o22}
+CLI=${ACDEV_CLI:-$HERE/../build/acdev-o36}
 BUN=${BUN:-$HERE/../build/tools/bun/node_modules/.bin/bun}
 WEB=${ACDEV_WEB:-$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HERE/acde.config.jsonc" | head -1)}
 

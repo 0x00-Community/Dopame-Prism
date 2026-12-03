@@ -46,8 +46,8 @@ A file may import from its own directory tree and from any lower layer, never up
 ```bash
 tools/build-native.sh                      # CMake + Ninja → public/bin/darwin-arm64/editor-worker, runs native tests
 bun install                                # once
-../build/acdev-o22 dev --verbose           # default (bun run dev): the upstream CLI (renamed acdev) with the O22/O23 runtime; see ../docs/os/o23-editor-on-new-runtime.md
-../build/acdev-next dev --verbose          # old runtime (bun run dev:old), built from GitHub Akira-TL/acdev-next by ../build/build-next.sh; see ../build/README.md
+../build/acdev-o36 dev --verbose           # default (bun run dev): acdev d93379c3 (last 1.x CLI with dev) + the runtime fixes landed on libacde main; see ../docs/os/o36-upstream-landing.md
+../build/acdev-o22 dev --verbose           # fallback (bun run dev:o22): the O22/O23 runtime; see ../docs/os/o23-editor-on-new-runtime.md
 ```
 
 ## Gate and working rules
@@ -60,5 +60,5 @@ bun install                                # once
 - After two different failed fixes of the same failing check, stop and report instead of trying a third.
 - Moving code and changing behaviour go in separate commits.
 - Allowlists and exception lists (for example `FORBIDDEN`, `BARREL_BYPASS` and `UI_VALUE_IMPORTS` in `check-layers.ts`, `LONG_FILES` and `STORAGE_SITES` in `check-rules.ts`, `TEST_REFERENCES` in `check-exports.ts`, `JSON_FILES` in `check-native-json.ts`, `BUILD_OUTPUTS` and `HISTORY` in `check-docs.ts`) only shrink. The checks fail on entries that no longer match anything, so remove an entry in the change that fixes it.
-- e2e scripts and tools share code instead of carrying copies: `e2e/lib/acdev.ts` (the `Acdev` client: `cli`, `page`, `input`, `press`, `click`, `drag`, `shot`, `choose`, `console` / `consoleLines` / `lastSeq`, `modal`; `until`, `sleep`; the CLI path from `ACDEV_CLI` or `../build/acdev-o22` next to the repository, the app id from `ACDEV_WEB` or `acde.config.jsonc`), `e2e/lib/dom.ts` (DOM query expressions, one active-tab selector), `tools/lib/worker.ts` (`WorkerClient`, the worker stdio client; it uses the frame codec in `apps/editor-backend/core/frames.ts`, which stays the only implementation: scripts may import from `apps/`, the apps never import from `tools/` or `e2e/`), `tools/lib/png.ts` (`encodePng`) and `apps/editor-ui/src/model/pixelDiff.ts` (`pixelDiff`, the one pixel difference pass that `GoldenDiff`, `diffStats`, `e2e/parity-cases.ts` and `tools/proof-check.ts` use).
+- e2e scripts and tools share code instead of carrying copies: `e2e/lib/acdev.ts` (the `Acdev` client: `cli`, `page`, `input`, `press`, `click`, `drag`, `shot`, `choose`, `console` / `consoleLines` / `lastSeq`, `modal`; `until`, `sleep`; the CLI path from `ACDEV_CLI` or `../build/acdev-o36` next to the repository, the app id from `ACDEV_WEB` or `acde.config.jsonc`), `e2e/lib/dom.ts` (DOM query expressions, one active-tab selector), `tools/lib/worker.ts` (`WorkerClient`, the worker stdio client; it uses the frame codec in `apps/editor-backend/core/frames.ts`, which stays the only implementation: scripts may import from `apps/`, the apps never import from `tools/` or `e2e/`), `tools/lib/png.ts` (`encodePng`) and `apps/editor-ui/src/model/pixelDiff.ts` (`pixelDiff`, the one pixel difference pass that `GoldenDiff`, `diffStats`, `e2e/parity-cases.ts` and `tools/proof-check.ts` use).
 - Partial or unsupported features are reported as such in the UI and in results, never as success.

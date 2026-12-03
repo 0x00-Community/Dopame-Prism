@@ -121,7 +121,7 @@ The editor runs as three processes. The page is React 19 and TypeScript inside t
 
 One edit goes through all three. The page draws the preview on the GPU while the pointer moves, and it sends the operation to the worker when the pointer is released. The worker applies it in a transaction, writes it to the journal and returns the changed rectangles in a receipt. The page then replaces its preview with the worker's pixels in a single frame, and golden tests and `e2e/parity.ts` compare the two.
 
-Inside each process the modules form layers that may only depend downwards. The page has eight ranks from `ui/` down to `model/`, and `tools/check-layers.ts` checks every import. The worker builds each layer as its own static library, and a link check fails the build when a lower library calls a higher one. When the editor reaches a limit of the platform, the fix goes into the runtime repositories (libacde-next, acdev-next, blitz) rather than into a workaround here. [docs/architecture.md](docs/architecture.md) draws the processes, their modules and the main flows level by level.
+Inside each process the modules form layers that may only depend downwards. The page has eight ranks from `ui/` down to `model/`, and `tools/check-layers.ts` checks every import. The worker builds each layer as its own static library, and a link check fails the build when a lower library calls a higher one. When the editor reaches a limit of the platform, the fix goes into the runtime repositories (libacde, acdev and blitz) rather than into a workaround here. [docs/architecture.md](docs/architecture.md) draws the processes, their modules and the main flows level by level.
 
 ## Features
 
@@ -141,12 +141,12 @@ The editor does not have CMYK, Lab or 32-bit document modes yet, and it has no k
 
 ## Quick start
 
-You need macOS on Apple Silicon or Linux, Clang 20 or newer or GCC, CMake, Ninja, HarfBuzz, FreeType, fontconfig, zlib and [Bun](https://bun.sh). You also need `acdev`, the developer tool of the Dopame runtime, built from `Akira-TL/acdev-next`.
+You need macOS on Apple Silicon or Linux, Clang 20 or newer or GCC, CMake, Ninja, HarfBuzz, FreeType, fontconfig, zlib and [Bun](https://bun.sh). You also need `acdev`, the developer tool of the Dopame runtime, from the 1.x line of `0x00-Community/acdev` (the last release with `acdev dev`) with the runtime fixes that landed on libacde main.
 
 ```bash
 tools/build-native.sh   # builds the worker, runs the native tests, copies it to public/bin/<os>-<arch>/
 bun install
-bun run dev             # opens the editor in acdev (expects ../build/acdev-o22; edit package.json for yours)
+bun run dev             # opens the editor in acdev (expects ../build/acdev-o36; edit package.json for yours)
 ```
 
 The editor runs only in the Dopame runtime and not in a browser, because the page uses the runtime's `acde:` system modules for files and pickers. A data directory left by the old app id `dopame-ps` is moved into `dopame-prism` on the first start, as [docs/page.md](docs/page.md) §21 describes.

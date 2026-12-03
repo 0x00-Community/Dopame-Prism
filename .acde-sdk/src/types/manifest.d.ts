@@ -17,6 +17,9 @@ export interface DesktopManifest {
   readonly description?: string
   readonly entry: string
   readonly lock?: string
+  /** the desktop's icon: a `.svg` or `.png` inside the package (a path like `entry`); hosts without acdes show it for the session, such as
+   * in the macOS Dock */
+  readonly icon?: string
   readonly services?: readonly (string | DesktopService)[]
   readonly heapMb?: number
   readonly backend?: DesktopBackend
@@ -74,15 +77,28 @@ export interface AppLifecycle {
 
 export interface AppWindow {
   readonly material?: import('./window-look/index').MaterialName | import('./window-look/index').WindowMaterial
+  readonly preload?: string
+  readonly hidden?: boolean
+  readonly world?: 'main' | 'isolated'
 }
+
+/** `window`: each window has its own backend, started again when the page reloads; `app`: the app's windows share one
+ * backend, which page reloads leave running and the last window's close stops; `self`: shared as with `app`, but the
+ * app runs as long as its backend does, with or without windows, until the backend exits by itself (an Electron app's
+ * main process). Host sessions share; an acdes session keeps one per window. */
+export type BackendLifetime = 'window' | 'app' | 'self'
 
 export interface AppBackend {
   readonly entry: string
   readonly port?: number
+  readonly lifetime?: BackendLifetime
+  readonly runtime?: 'bun' | 'node' | null
+  /** Variables the backend starts with on top of the launcher's own; `${ACDE_APP_DATA}` in a value is the app's data folder. ACDE_*, LD_*, DYLD_*, NODE_*, BUN_* and the launcher's own (PORT, PATH, HOME…) are refused. */
+  readonly env?: Readonly<Record<string, string>>
 }
 
 export interface Capabilities {
-  readonly fs?: boolean | { readonly roots: readonly FsRootName[] }
+  readonly fs?: boolean | { readonly roots?: readonly FsRootName[]; readonly paths?: boolean }
   readonly terminal?: boolean
   readonly network?: boolean
   readonly system?: boolean

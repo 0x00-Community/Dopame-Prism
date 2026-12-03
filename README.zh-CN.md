@@ -121,7 +121,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 
 一次编辑会经过这三个进程。指针移动时页面在 GPU 上画预览，松手时把 op 发给 Worker。Worker 在事务里执行它，写进日志，再用回执返回变了的矩形。页面随后在同一帧里用 Worker 的像素换掉预览，两边的结果由 golden 测试和 `e2e/parity.ts` 核对。
 
-每个进程内部的模块都分层，只许向下依赖。页面从 `ui/` 到 `model/` 共 8 层，`tools/check-layers.ts` 检查每一条 import。Worker 每层编成一个静态库，下层库调用上层时链接检查会让构建失败。编辑器碰到平台的限制时，修改做在运行时仓库里（libacde-next、acdev-next、blitz），不在这里绕过去。进程、模块和主链路逐层的图见 [docs/architecture.md](docs/architecture.md)。
+每个进程内部的模块都分层，只许向下依赖。页面从 `ui/` 到 `model/` 共 8 层，`tools/check-layers.ts` 检查每一条 import。Worker 每层编成一个静态库，下层库调用上层时链接检查会让构建失败。编辑器碰到平台的限制时，修改做在运行时仓库里（libacde、acdev 和 blitz），不在这里绕过去。进程、模块和主链路逐层的图见 [docs/architecture.md](docs/architecture.md)。
 
 ## 功能
 
@@ -141,12 +141,12 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 
 ## 构建与运行
 
-需要 Apple Silicon 上的 macOS 或 Linux，Clang 20 以上或 GCC，CMake、Ninja、HarfBuzz、FreeType、fontconfig、zlib 和 [Bun](https://bun.sh)。还需要 Dopame 运行时的开发工具 `acdev`，从 `Akira-TL/acdev-next` 构建。
+需要 Apple Silicon 上的 macOS 或 Linux，Clang 20 以上或 GCC，CMake、Ninja、HarfBuzz、FreeType、fontconfig、zlib 和 [Bun](https://bun.sh)。还需要 Dopame 运行时的开发工具 `acdev`，用 `0x00-Community/acdev` 的 1.x 线（最后一个带 `acdev dev` 的版本）加上已合进 libacde main 的运行时修正构建。
 
 ```bash
 tools/build-native.sh   # 构建 Worker，跑原生测试，复制到 public/bin/<os>-<arch>/
 bun install
-bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o22，位置不同就改 package.json）
+bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o36，位置不同就改 package.json）
 ```
 
 编辑器只能跑在 Dopame 运行时里，浏览器不行，因为页面要用运行时的 `acde:` 系统模块访问文件和选择器。旧应用 id `dopame-ps` 留下的数据目录会在第一次启动时移进 `dopame-prism`，做法见 [docs/page.md](docs/page.md) §21。

@@ -1,6 +1,6 @@
 {
   "name": "@acde/api",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "acde SDK: type declarations only (no JavaScript). Types of acde.config.jsonc, the package manifest, the services, the capabilities and the acde:* modules the runtime injects into a page.",
   "license": "AGPL-3.0-only",
@@ -8,7 +8,7 @@
   "sideEffects": false,
   "repository": {
     "type": "git",
-    "url": "https://github.com/Akira-TL/libacde-next",
+    "url": "https://github.com/0x00-Community/libacde",
     "directory": "acde-api"
   },
   "types": "./src/index.d.ts",

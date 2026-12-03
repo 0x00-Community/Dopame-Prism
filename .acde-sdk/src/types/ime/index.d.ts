@@ -9,15 +9,36 @@ export interface ImeCounts {
 
 export type ImeLayout = 'horizontal' | 'vertical'
 
+export type ImeChoice = 'acdes' | 'fcitx5' | 'none'
+
+export type ImeMode = 'chinese' | 'english'
+
 export interface ImeInputMethod {
-  readonly kind: 'acdes' | 'fcitx5' | 'none' | 'custom'
+  readonly kind: ImeChoice | 'custom'
   readonly running: boolean
+  readonly available: readonly ImeChoice[]
+  readonly mode?: ImeMode
+  readonly pinyin?: 'ready' | 'missing' | 'downloading' | 'failed'
+}
+
+export type ImeRerank = 'auto' | 'on' | 'off'
+
+export interface ImeTier {
+  readonly level: 'cpu' | 'weak' | 'missing'
+  readonly cores: number
+  readonly memoryMb: number
+  readonly vectors: boolean
+  readonly npu: string | null
+  readonly model: string | null
 }
 
 export interface ImeState {
   readonly paused: boolean
   readonly layout: ImeLayout
   readonly inputMethod: ImeInputMethod
+  readonly voiceKey: string | null
+  readonly rerank: ImeRerank
+  readonly tier: ImeTier
   readonly counts: ImeCounts
   readonly bytes: number
   readonly importedAt: number | null
@@ -64,12 +85,68 @@ export interface ImeExport {
   readonly hotwords: unknown[]
 }
 
+export interface ImeOptionBase {
+  readonly key: string
+  readonly label: string
+  readonly sub?: string
+  readonly note?: string
+  readonly disabled?: boolean
+  readonly group?: string
+}
+
+export interface ImeChoiceOption extends ImeOptionBase {
+  readonly kind: 'choice'
+  readonly value: string
+  readonly choices: readonly { readonly value: string; readonly label: string; readonly sub?: string }[]
+}
+
+export interface ImeSwitchOption extends ImeOptionBase {
+  readonly kind: 'switch'
+  readonly value: boolean
+}
+
+export interface ImeKeyOption extends ImeOptionBase {
+  readonly kind: 'key'
+  readonly value: string | null
+}
+
+export interface ImeNumberOption extends ImeOptionBase {
+  readonly kind: 'number'
+  readonly value: number
+  readonly min?: number
+  readonly max?: number
+  readonly step?: number
+  readonly unit?: string
+}
+
+export interface ImeComponentOption extends ImeOptionBase {
+  readonly kind: 'component'
+  readonly state: 'installed' | 'missing' | 'downloading' | 'failed'
+  readonly sizeMb: number
+  readonly progress?: number
+  readonly error?: string
+}
+
+export type ImeOption = ImeChoiceOption | ImeSwitchOption | ImeKeyOption | ImeNumberOption | ImeComponentOption
+
+export type ImeOptionValue = string | boolean | number | null
+
+export interface ImeOptions {
+  readonly inputMethod: ImeChoice | 'custom'
+  readonly label: string
+  readonly options: readonly ImeOption[]
+}
+
 export interface ImeChangedEvent {
   readonly type: 'imechanged'
   readonly counts: ImeCounts
   readonly paused: boolean
   readonly layout: ImeLayout
   readonly inputMethod: ImeInputMethod
+  readonly voiceKey: string | null
+  readonly rerank: ImeRerank
+  readonly tier: ImeTier
+  readonly options?: true
 }
 
 export interface AcdeIme {
@@ -80,37 +157,16 @@ export interface AcdeIme {
   clear(kinds?: readonly ImeEntryKind[]): Promise<{ removed: number }>
   setLearning(paused: boolean): Promise<{ paused: boolean }>
   setLayout(layout: ImeLayout): Promise<void>
+  setVoiceKey(key: string | null): Promise<void>
+  setInputMethod(kind: ImeChoice): Promise<void>
+  setMode(mode: ImeMode): Promise<void>
+  setRerank(mode: ImeRerank): Promise<{ layout: ImeLayout; voiceKey: string | null; rerank: ImeRerank; tier: ImeTier }>
   export(): Promise<ImeExport>
   importRime(options?: { readonly dir?: string }): Promise<{ words: number; skipped: number }>
   hotwords(): Promise<{ hotwords: ImeHotword[] }>
   setHotwords(list: readonly string[]): Promise<{ hotwords: ImeHotword[] }>
+  options(): Promise<ImeOptions>
+  setOption(key: string, value: ImeOptionValue): Promise<ImeOptions>
+  download(key: string): Promise<void>
   on(type: 'changed', handler: (event: ImeChangedEvent) => void): () => boolean
-}
-
-export interface ImeLookShadow {
-  readonly color?: string
-  readonly blur?: number
-  readonly y?: number
-}
-
-export interface ImeLook {
-  readonly surface?: string
-  readonly line?: string
-  readonly divider?: string
-  readonly shadow?: ImeLookShadow
-  readonly blur?: number
-  readonly text?: string
-  readonly textMuted?: string
-  readonly textDisabled?: string
-  readonly accent?: string
-  readonly onAccent?: string
-  readonly hover?: string
-  readonly danger?: string
-  readonly gradient?: readonly [string, string]
-  readonly radius?: { readonly panel?: number; readonly item?: number; readonly small?: number }
-  readonly font?: { readonly candidate?: number; readonly body?: number; readonly small?: number }
-  readonly rowHeight?: number
-  readonly buttonHeight?: number
-  readonly space?: number
-  readonly fonts?: { readonly text?: string; readonly digits?: string }
 }

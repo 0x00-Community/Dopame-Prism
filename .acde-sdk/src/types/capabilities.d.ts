@@ -6,6 +6,10 @@ export type FeatureSupport = 'full' | 'approximated' | 'unsupported'
 
 export interface WindowFeatures {
   readonly backdrop: FeatureSupport
+  readonly size: FeatureSupport
+  readonly position: FeatureSupport
+  readonly visibility: FeatureSupport
+  readonly frame: FeatureSupport
 }
 
 export interface PlatformSupport {
