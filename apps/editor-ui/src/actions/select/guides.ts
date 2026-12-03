@@ -1,6 +1,6 @@
 import { guarded } from '../core/internal.ts'
 import { op } from '../../model/ops.ts'
-import { store } from '../../state/store.ts'
+import { store, type AppState } from '../../state/store.ts'
 import { extraShown } from '../../state/extras.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import type { Guides } from '../../model/types.ts'
@@ -14,6 +14,11 @@ const SNAP_PX = 8
 
 export function guidesOf(doc: DocumentSession | null | undefined): Guides {
   return doc?.snapshot.guides ?? NONE
+}
+
+export function guidePreviewOf(doc: Pick<DocumentSession, 'id'> | null | undefined, s: Pick<AppState, 'guidePreview'> = store.state): Guides | null {
+  const preview = s.guidePreview
+  return doc && preview?.doc === doc.id ? preview.guides : null
 }
 
 function setGuides(doc: DocumentSession, label: string, next: Guides): void {

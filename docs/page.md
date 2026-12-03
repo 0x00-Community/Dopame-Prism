@@ -546,7 +546,7 @@ M403 起 `AppState` 的字段按用途分在 `state/slices/` 的八个文件里�
 | 文档自己的状态栏文字 | `docStatus` | M418 |
 | 文档上的选中项 | `guideSelected`（移动工具选中的参考线）、`noteSelected`（Notes 面板与画布上选中的注释的下标） | M419 |
 
-拖动中的参考线 `guideDrag` 和 New Guide Layout 对话框的预览 `guidePreview` 仍是全局的：前者只在按住鼠标时存在，后者属于开着的对话框。`selectMask` 也不进条目，因为 Select and Mask 开着时不能切换文档（§23.1）。
+拖动中的参考线 `guideDrag` 仍是全局的，它只在按住鼠标时存在。New Guide Layout 对话框的预览 `guidePreview` 是画布上真画出来的状态，M430 起和 `guideSelected` 一样带着文档 id（`{ doc, guides }`）：参考线覆盖层只用 `guidePreviewOf(doc)` 取属于当前文档的预览，移动工具也只在当前文档有预览时隐藏选中参考线的高亮。它不进条目，因为对话框开着时切换文档被拒绝，对话框关闭时预览清空；带上文档 id 之后，绕过 `switchDocument` 换了前台文档（例如打开文件）也不会把一个文档的预览画到另一个文档上。`selectMask` 也不进条目，因为 Select and Mask 开着时不能切换文档（§23.1）。
 
 顶层的这些字段始终是活动文档的那一份，读写它们的代码和以前一样；其他文档的这些字段停在 `docUi` 里，键是文档 id，值是同样这些字段（`DocUiState`）。所有字段都是初值（空数组算作初值）的文档不占条目；`docStatus` 不参与这个判断，只有别的字段让条目留下时它才跟着留下。仿制源的五个字段里有三个（`cloneXf`、`cloneSlot`、`cloneSlots`）在 `PaintState` 里，所以 `DocUiState` 从 `ModalState` 和 `PaintState` 两片里取字段。
 

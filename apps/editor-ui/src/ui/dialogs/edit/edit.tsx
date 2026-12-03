@@ -137,7 +137,7 @@ export function NewGuideLayoutDialog() {
   const [preview, setPreview] = useState(true)
   const doc = store.doc
   useEffect(() => {
-    const show = preview && doc ? guideLayout(spec, doc.snapshot.width, doc.snapshot.height, guidesOf(doc)) : null
+    const show = preview && doc ? { doc: doc.id, guides: guideLayout(spec, doc.snapshot.width, doc.snapshot.height, guidesOf(doc)) } : null
     store.set({ guidePreview: show, ...(show ? { showGuides: true, extras: true } : {}) })
   }, [spec, preview, doc])
   useEffect(() => () => store.set({ guidePreview: null }), [])

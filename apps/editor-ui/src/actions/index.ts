@@ -258,7 +258,7 @@ export { contactSheet, sheetCells, type ContactSheetOptions } from './automate/c
 export { copyCss, copySvg } from './export/copyCss.ts'
 export { applyDataSet, exportDataSets, parseCsv, saveVariables, savedVariables } from './automate/dataSets.ts'
 export { DEFAULT_GUIDE_LAYOUT, addGuide, applyGuideLayout, clearGuides, deleteSelectedGuide, guideAt, guideLayout, guidesFromShape } from './select/guides.ts'
-export { guidesOf, placeGuide, rulerSteps, selectGuide, selectedGuide, snapShift, snapToTick, snapValue, type GuideAxis } from './select/guides.ts'
+export { guidePreviewOf, guidesOf, placeGuide, rulerSteps, selectGuide, selectedGuide, snapShift, snapToTick, snapValue, type GuideAxis } from './select/guides.ts'
 export { type GuideLayoutSpec, type GuideRef } from './select/guides.ts'
 export { conditionalModeChange, type BitmapOptions, type ColorModeName } from './image/image.ts'
 export { generateImageAssets, toggleGenerateAssets } from './export/imageAssets.ts'

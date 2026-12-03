@@ -94,7 +94,7 @@ export interface ModalState {
   readonly samplers: ReadonlyArray<{ readonly x: number; readonly y: number }>
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly from?: { readonly axis: 'h' | 'v'; readonly index: number } } | null
   readonly guideSelected: { readonly doc: string; readonly axis: 'h' | 'v'; readonly index: number; readonly pos: number } | null
-  readonly guidePreview: Guides | null
+  readonly guidePreview: { readonly doc: string; readonly guides: Guides } | null
   readonly activePath: string | null
   readonly penSubpath: number | null
   readonly noteSelected: number | null

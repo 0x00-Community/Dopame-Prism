@@ -1,6 +1,6 @@
 import { visibleDocRect } from '../../model/viewXf.ts'
 import { useRef } from 'react'
-import { guidesOf, selectedGuide } from '../../actions/index.ts'
+import { guidePreviewOf, guidesOf, selectedGuide } from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { extraShown } from '../../state/extras.ts'
 import { contentBounds } from '../../model/layerTree.ts'
@@ -17,10 +17,10 @@ export function GuideOverlay() {
   const subdivisions = useApp((s) => s.gridSubdivisions)
   const grid = showGrid ? { spacing, sub: subdivisions } : null
   const draft = useApp((s) => s.guideDrag)
-  const preview = useApp((s) => s.guidePreview)
+  const preview = useApp((s) => guidePreviewOf(doc, s))
   const ruler = useApp((s) => (s.tool === 'ruler' ? s.ruler : null))
   const samplers = useApp((s) => s.samplers)
-  const picked = useApp((s) => (s.tool === 'move' && !s.guidePreview ? s.guideSelected : null))
+  const picked = useApp((s) => (s.tool === 'move' && !guidePreviewOf(doc, s) ? s.guideSelected : null))
   const ref = useRef<HTMLCanvasElement>(null)
   useOverlayCanvas(ref, (begin) => {
     if (!doc) return
