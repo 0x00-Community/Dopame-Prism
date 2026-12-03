@@ -6,6 +6,34 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 425：滤镜库按参数名取值，不再按滑块下标**（2026-12-03；[native.md](native.md) §6.19.1 的一段、新增的 §6.19.2、§6.90 的 `apply_gallery` 一行、§13 的两行；[page.md](page.md) 新增 §32，§24 的目录表与 Worker 预览防抖一条；[protocol.md](protocol.md) §5.11 的滤镜库参数一段；[commands.md](commands.md) 智能滤镜与 Window ▸ Actions 两行；README 两种语言的测试数）。原生审计 C6 第 19 步：滤镜库 47 种滤镜共用一个 `GalleryParams`，三个滑块 `sliders[0..2]` 的含义要看 `parse_gallery` 里那一行，`filter_art.cpp` 的共用阶段里有 125 处 `sliders[i]`。页面这边存的也是按位置的数组 `art: [a, b, c]`。这一批在 Worker 里给每种滤镜一个具名结构，在页面上把值改成按键的对象，旧数组只在页面的一个函数里解码。五个代码提交加一个文档提交，每个提交前 `bun run check` 11 步通过；原生测试多 1 个（变基后合计 703 个），页面单元测试多 11 个（481 个）。
+
+| 提交 | 内容 | 验证 |
+|---|---|---|
+| 扫描工具 | `tools/gallery-sweep.ts`：在固定的 256 × 192 夹具上把 47 种滤镜各跑 5 组设置（缺省、最小、最大、混合、带颜色），记下参数 JSON 与合成结果的 SHA-256；改前在 `main` 上记录 `native/bench/gallery_sweep.json` | 235 项，扫描摘要 `c6daaf112e701048` |
+| 搬移 | `FilterKind` 移到 `model/filter_kind.hpp`，不改行为 | 摘要不变 |
+| Worker | `model/filter_gallery.hpp` 的 47 个结构与 `GallerySettings`；`parse_gallery` 按种类选结构、按键读值；`apply_gallery` 用 `std::visit` 和每种滤镜一对 `gallery_plan` / `gallery_pixel`，共用阶段只收具名的数 | 235 项参数与像素摘要全部相同；新测试检查 47 种都解析到对应结构 |
+| 页面 | `EFFECTS` 每行一个 `key`；`model/galleryArt.ts` 解码与迁移；`filterArgs` 由表生成；对话框、动作、对话框记忆按键 | 扫描改用按键的值，235 项参数与像素摘要仍与 `main` 相同；单元测试 |
+| 修正 | 编辑滤镜库的智能滤镜时在原位置替换这一组，Cancel 结束编辑 | 单元测试；运行验证 |
+
+Worker 的改写保持每个表达式的类型和运算顺序（`-ffp-contract=off`），所以输出逐字节不变。扫描在 `main` 的 Worker 与新 Worker 上各跑三次，都在 0.6 到 0.9 秒之间，没有变慢。`bun run perf` 的 24 项输出摘要都没变。时间上的 “slower” 出现在笔画、模糊、变换等与滤镜库无关的项上，跑的时候其他代理在构建，每核负载 0.86 到 2.0，与 M410 记下的机器变慢一致，基线没有重录。
+
+兼容旧数据的证据如下。先在 `main` 的构建上用单独的应用 id 录下数据：把夹具转成智能对象，在滤镜库里叠 Charcoal（5 / 2 / 70）和 Texturizer（150 / 30 / Canvas），录一个动作 “Action 3”（Rough Pastels 30 / 15 / 40），存一份 PSD，不保存就结束，留下 journal。
+
+| 数据 | 检查 | 结果 |
+|---|---|---|
+| journal | `main` 的 Worker 与新 Worker 分别 `document.recover` 这份 journal | 三个智能滤镜都带着旧的 `ui`，合成摘要都是 `c8f4a7701e83ff37`，导出的 PSD 都是 `02886060f6d33f4a`（424,064 B） |
+| PSD | 两个 Worker 打开存下的 PSD 再导出 | 合成都是 `bf4c61873af480f7`，导出都是 `74a5c2ecc0594f2e`（393,495 B） |
+| 动作 | 新构建启动后读 `localStorage` | 步骤改成 `{stroke_length: 30, stroke_detail: 15, relief: 40}`；面板列出 Stroke Length 30、Stroke Detail 15、Relief 40；播放后多了一个 Rough Pastels，状态栏显示 “Played "Action 3".” |
+| 对话框记忆 | 第一次打开滤镜库后读 `localStorage` | 47 种效果的数组都改成按键，效果图层也按键 |
+| 智能滤镜 | 恢复后双击 Charcoal | 对话框带出 Texturizer 150 / 30 / Canvas 与 Charcoal 5 / 2 / 70 |
+
+PSD 不写智能滤镜的描述，导出时启用的智能滤镜只体现在像素里（native §10.4），所以 PSD 的字节与这次改动无关，智能滤镜靠 journal 恢复。
+
+运行验证用 `build/acdev-o36`，每一步都看了截图，包括状态栏。把上面的智能滤镜改成 Charcoal 5 / 4 / 40、Texturizer 150 / 20 后按 OK，第一次运行时整组被追加成新的两个智能滤镜，原来的两个还在。原因是滤镜库的 OK 走 `finishWorkerFilters`，它不看 `filterEdit`，这在 M425 之前就是如此。修正提交之后从同一份 journal 重来，这一组在原位置被替换，后面的 Rough Pastels 不动，图像变亮。撤销一步回到恢复时的图像，重做回来；再打开看到 5 / 4 / 40 和 150 / 20，Cancel 后不变。最后在同一个文档上打开滤镜库，删到一层，叠 Chalk & Charcoal（14 / 4 / 3）、Texturizer（80 / 12）、Rough Pastels（10 / 8 / 25）、Underpainting（20 / 30 / 10），按 OK 后加了四个智能滤镜，记下的值都按键。
+
+留下的问题有四个。用 `ui` 划分一组，两次相邻地应用完全相同的一组效果时会被当成一组（page §32.3）。编辑滤镜库的智能滤镜时不预览新的设置。滤镜库对话框里效果图层的名字较长时（Rough Pastels、Chalk & Charcoal）折成两行，与下一行重叠，这与本次改动无关。审计 N11 留下的一项，让 `tools/check-native-json.ts` 也检查原生测试和基准，没有做。
+
 **里程碑 426：e2e 的笔画随会话不同，原因是屏幕尺寸没有固定**（2026-12-03；[page.md](page.md) 新增 §31；[native.md](native.md) §3 的“与线程数无关”一条；`AGENTS.md` 的运行方式与 e2e 共用代码两段）。M423 发现，新建文档、画一笔、转 16 位、高斯模糊、存 PSD 这一串，在不同的 dev 会话里会存出不同的 PSD，差别只在笔画边缘；runtime-smoke 的 export.png 也有 47,804 B 和 47,801 B 两种。M426 查到原因在 e2e 的输入，编辑器本身是确定的。
 
 | 问题 | 查法 | 结果 |

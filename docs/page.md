@@ -951,7 +951,7 @@ M392 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md)（第 7 节第 4–9 
 
 - **显示常量**（`model/display.ts`）：`TILE`（瓦片边长 256）、`MAX_LEVEL`（金字塔最粗级别 4）与 `displayLevel` 放在一起；GPU 图集的 `LEVELS` 是 `MAX_LEVEL + 1`，GPU 引擎、CPU 显示、Navigator、磁性套索、`model/tileReply.ts` 都从这里取，改级别上限只改一处。十六进制颜色统一用 `model/color.ts` `rgbToHex`（要先取整的调用方自己 `map(Math.round)`）。
 - **叠加层画布**（`ui/overlays/overlayFrame.ts` `beginOverlay`、`docToOverlay`；`ui/hooks/overlayCanvas.ts` `useOverlayCanvas(ref, draw)`）：画布的设备尺寸取 `Math.round(视口 × dpr)`，不同才改尺寸（改尺寸会清空画布），复位变换、清空，再按视图旋转 / 翻转（`applyViewRotation`）。`draw(begin)` 里先做自己的判断，再调 `begin(view)` 拿 `{ ctx, dpr, w, h }`；`begin()` 不带视图时不旋转（Select and Mask 先清空，有内容时才旋转）；Type 工具传入渲染时的 `dpr`。Remove Strokes 的判断还要取消分片任务，所以保留自己的 effect、直接调 `beginOverlay`。
-- **Worker 预览防抖**（`ui/hooks/workerPreview.ts`）：`useDebouncedPreview(deps, show, revert, delay)` 在依赖变化后延迟 `delay` 调 `show`；卸载时若没有提交就调 `revert`；返回的 `settle()` 取消计时并标记已提交（之后调用方自己提交、关闭）。`useWorkerOpPreview(label, op, preview, after?)` 是 `previewWorkerOp` 的 250 ms 版本（Apply Image、Match Color、Focus Area、Calculations；Calculations 用 `after` 切换通道目标）；滤镜对话框的 `useWorkerPreview`（200 ms，卸载时还取消滤镜编辑）和 Filter Gallery（300 ms，`previewWorkerFilters`）也建在它上面。
+- **Worker 预览防抖**（`ui/hooks/workerPreview.ts`）：`useDebouncedPreview(deps, show, revert, delay)` 在依赖变化后延迟 `delay` 调 `show`；卸载时若没有提交就调 `revert`；返回的 `settle()` 取消计时并标记已提交（之后调用方自己提交、关闭）。`useWorkerOpPreview(label, op, preview, after?)` 是 `previewWorkerOp` 的 250 ms 版本（Apply Image、Match Color、Focus Area、Calculations；Calculations 用 `after` 切换通道目标）；滤镜对话框的 `useWorkerPreview`（200 ms，卸载时还取消滤镜编辑）和 Filter Gallery（300 ms，`previewWorkerFilters`，M425 起卸载时也取消滤镜编辑）也建在它上面。
 - **滑块行**（`ui/widgets/sliderField.tsx` `SliderField`）：`Field` + `Slider`，`unit` 拼在数字后（或给 `format`），宽度照各处原值传入。
 - **持久化**（`platform/storage.ts` `persisted(key, parse, fallback, encode?)`）：除了 `platform/legacyStorage.ts`（整体导入旧存储），所有 localStorage 读写都经它：键不存在、JSON 坏、解析函数抛错时取 `fallback()`；`save` 存 `encode(value)` 并返回是否写成功；键可以是列表，只有前面的键不存在时才读后面的（动作的旧键 `dopame-ps.actions.v1`）。键名一个没改（`docs/measurements/2026-12-02_r2-storage-keys.txt`）。新键用 `dopame.<功能>` 或 `dopame.<功能>.<子项>`；内容格式要变时在键尾加 `.v2` 并把旧键放进键列表，不改写旧键。
 - **调试参数**（`platform/flags.ts`）：页面地址的查询参数只在这里解析一次（`debugFlags()`，只读的 `DebugFlags`）。GPU 相关的一组（`GpuDebugFlags`）在 `GpuEngine.create(flags.gpu)` 时交给引擎，成为只读字段；设备丢失重建时用同一组。
@@ -1123,6 +1123,7 @@ M401 做完了审计第 7 节的第 14、16 步。菜单表按顶层菜单拆成
 | `ui/dialogs/select/` | 选区对话框、焦点区域、描边路径、通道选项 | 4 |
 | `ui/dialogs/filters/` | 各滤镜对话框，M401 起也包括液化 | 15 |
 | `model/filterGallery.ts` | 滤镜库 47 种效果的参数表 `EFFECTS`，纯数据 | 1 |
+| `model/galleryArt.ts` | 滤镜库的值按键解码、Worker 参数与旧数据迁移（M425，§32） | 1 |
 | `model/wire/` | 线上类型按主题分的六个文件，见 §5 | 6 |
 
 `ui/dialogs/` 顶层只留三个共用文件：`frame.tsx` 是对话框外框，`index.tsx` 统一导出，`registry.tsx` 是对话框表。
@@ -1649,3 +1650,60 @@ Worker 对同样的 op 是确定的。把会话 journal 里的三个事务交给
 | Worker 重放 | 用 `builtWorker()` 在 1、3 和默认线程下重放，导出的 PSD 与会话存下的逐字节相同 | Worker 里依赖线程数、调度或未初始化内存的结果 |
 
 在 1280 × 800 的屏幕上，runtime-smoke 的 export.png 在两个会话里都是 47,671 B。记下的摘要来自 1280 × 800、DPR 2 的会话，`acdev-o36` 和 `acdev-o22` 上相同，在跑过 runtime-smoke 的会话里也相同。改了笔刷点的计算或新建文档的默认值时摘要会变，要在 `bun run dev:e2e` 的会话里重跑并更新脚本里的常量。
+
+## 32. 滤镜库的参数键（M425）
+
+M425 按原生审计 C6 第 19 步，把滤镜库的值从按位置的数组改成按键的对象。Worker 的 `filter.apply` 一直用具名的键，例如 `{kind: "rough_pastels", stroke_length: 30, stroke_detail: 15, relief: 40}`，按位置存值的只有页面。以前一种效果的三个值是 `art: [30, 15, 40]`，含义取决于 `EFFECTS` 里行的顺序，`model/filterArgs.ts` 为 47 种效果各写一行，把下标换成键。动作、对话框记住的值和智能滤镜的对话框状态都存着这种数组，行的顺序一变，存下的值就对不上。Worker 一侧同一步的改动见 [native.md](native.md) §6.19.2。
+
+现在 `EFFECTS` 的每一行有自己的 `key`（与 Worker 的键相同），缺省值 `defaults` 也按键写。一种效果的值是 `GalleryValues`（`Record<键, number>`），对话框、预览、动作、上次滤镜和智能滤镜的状态都用它。
+
+### 32.1 值的去处
+
+```mermaid
+flowchart LR
+  table["model/filterGallery.ts<br/>EFFECTS：key、范围、defaults"]
+  decode["model/galleryArt.ts<br/>galleryValues"]
+  dialog["gallery.tsx<br/>按 key 读写滑块"]
+  args["filterArgs<br/>galleryArgs"]
+  worker["Worker<br/>filter.apply"]
+  table --> decode
+  decode --> dialog
+  decode --> args
+  args --> worker
+```
+
+| 环节 | 位置 | 做法 |
+|---|---|---|
+| 解码 | `model/galleryArt.ts` `galleryValues(effect, art)` | 数组按行序取值，对象按键取值，缺的值或不是有限数时取缺省值；页面上只有这里读旧数组 |
+| Worker 参数 | `galleryArgs`，`model/filterArgs.ts` 的 `GALLERY_ARGS` | 由 `EFFECTS` 生成 47 项，参数是 `{kind, 各键, 颜色}`，键的顺序与改前相同 |
+| 颜色 | `galleryArgs` | 用前景色和背景色的素描滤镜带 `foreground` 和 `background`，扩散亮光与彩色铅笔带 `background`，染色玻璃带 `foreground`，霓虹灯光有前景色时带 `color` |
+| 对话框 | `ui/dialogs/filters/gallery.tsx` | 滑块与下拉框按 `r.key` 读写；效果图层的槽用 `galleryLayers` 整理，不认识的效果丢掉 |
+| 动作步骤的参数 | `actions/automate/macros.ts` `stepDetails` | `galleryRows` 按滑块名列出，下拉框显示选项名（例如 “Texture: Canvas”）；以前显示 “Art: 30, 15, 40” |
+
+### 32.2 旧数据的迁移
+
+| 数据 | 存在哪里 | 何时迁移 |
+|---|---|---|
+| 动作 | `localStorage` 的 `dopame-prism.actions.v1` | `loadMacros` 启动时迁移滤镜步骤的 `art`，有变化就写回一次 |
+| 对话框记住的值 | `localStorage` 的 `dopame.dialog.filterGallery`（槽依次是效果、各效果的值、预览开关、发光颜色、效果图层、选中层） | 第一次打开对话框时（`state/dialogMemory.ts` 的 `MIGRATIONS`），有变化就写回一次 |
+| 智能滤镜的 `ui.slots` | Worker 里智能滤镜的参数，随 journal 恢复 | 重新打开编辑时 `loadSticky` 迁移；编辑提交后存的是键，不编辑就保持原样 |
+| 上次滤镜 | 内存 | 不需要 |
+
+读写 `localStorage` 仍只经过 `platform/storage.ts` 的 `persisted`。迁移只改滤镜库效果的数组，别的滤镜和别的对话框原样保留，迁移过的数据再迁移一次不变。迁移写回原来的存储键，所以回到 M425 以前的版本时，旧版本读不懂按键的值：它的 `filterArgs` 对对象取下标得到 `undefined`，用缺省值，对话框的 `conform` 也退回缺省值，不会出错，只是滤镜库的值回到缺省。
+
+### 32.3 编辑滤镜库的智能滤镜
+
+滤镜库一次应用几层效果时，每层成为一个智能滤镜，它们带着同一份 `ui`。双击其中任一个，对话框打开整组效果。M425 之前按 OK 走 `finishWorkerFilters`，它不看 `store.state.filterEdit`，于是整组作为新的智能滤镜追加在最上面，原来的几个还在，编辑状态也没有结束；按 Cancel 也不结束编辑。这在运行验证时发现。
+
+现在 `finishWorkerFilters` 在编辑时交给 `finishStackEdit`。它把与被编辑的滤镜相邻、`ui` 相同的一段当作这一组，删掉这一组和它后面的滤镜，追加新的一组，再按原顺序追加后面的滤镜，原来关掉的仍然关掉。这些都在一个提交里，历史一步 “Edit <滤镜名>”。Worker 没有插入智能滤镜的操作，所以后面的滤镜要先删再加。滤镜库的 Cancel 现在像别的滤镜对话框一样调用 `cancelFilterEdit`。
+
+两次相邻地应用完全相同的一组效果时，两组的 `ui` 相同，会被当成一组，编辑后只剩一组。这是用 `ui` 划分组的局限。
+
+### 32.4 单元测试
+
+| 测试文件 | 测什么 |
+|---|---|
+| `model/galleryArt.test.ts` | 47 种效果的旧数组按行序解码，与按键的值相同，多出的第四个值忽略；缺的值、`null`、`NaN` 和不认识的键取缺省值；每种效果的旧数组与按键的值得到相同的 Worker 参数，键序为 `kind` 后接行的键；下拉框显示选项名；旧的滤镜步骤改成按键，按键的步骤和别的滤镜原样返回；`main` 上记下的整份对话框槽迁移后每种效果按键、效果图层也按键、其余槽不变、再迁移不变；效果图层的整理 |
+| `state/presets/storedGallery.test.ts` | 假的 `localStorage` 里存着旧的对话框槽，打开对话框得到按键的值并写回；智能滤镜的旧槽经 `loadSticky` 迁移；`main` 上录的动作载入后滤镜库步骤按键、别的步骤不变、写回一次，再载入不再改写 |
+| `actions/filters/filters.test.ts` | 编辑一组两个滤镜库滤镜、换成三个：删掉这一组和后面的滤镜，追加新的三个（带 `ui`），后面的滤镜按原样追加并保持关闭，一个提交，编辑状态结束 |
+
