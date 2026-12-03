@@ -14,6 +14,7 @@ export interface ThumbsHost {
 export class SessionThumbs {
   readonly thumbs = new Map<string, Thumb>()
   readonly maskThumbs = new Map<string, Thumb>()
+  readonly filterMaskThumbs = new Map<string, Thumb>()
   readonly channelThumbs = new Map<string, Thumb>()
   colorThumbs: { rgb: Thumb; r: Thumb; g: Thumb; b: Thumb } | null = null
   #thumbTimer: ReturnType<typeof setTimeout> | null = null
@@ -87,21 +88,28 @@ export class SessionThumbs {
         const reply = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.#host.id, layer_id: id, max: 64 })
         this.thumbs.set(id, { width: reply.result.width, height: reply.result.height, data: new Uint8ClampedArray(reply.bin), generation: node.generation })
       }
-      if (node.mask && this.maskThumbs.get(id)?.generation === node.mask.generation) return
-      if (node.mask) {
-        const m = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.#host.id, layer_id: id, max: 64, channel: 'mask' })
-        const { width, height } = m.result
-        let data = new Uint8ClampedArray(m.bin)
-        if (data.length === width * height) {
-          const rgba = new Uint8ClampedArray(width * height * 4)
-          for (let i = 0; i < width * height; i++) rgba.set([data[i]!, data[i]!, data[i]!, 255], i * 4)
-          data = rgba
-        }
-        this.maskThumbs.set(id, { width, height, data, generation: node.mask.generation })
-      } else this.maskThumbs.delete(id)
+      await this.#maskThumb(id, 'mask', node.mask?.generation, this.maskThumbs)
+      await this.#maskThumb(id, 'filter_mask', node.smart?.mask?.generation, this.filterMaskThumbs)
     } catch (error) {
       console.log(`[editor] thumbnail ${id}: ${String(error)}`)
     }
+  }
+
+  async #maskThumb(id: string, channel: 'mask' | 'filter_mask', generation: number | undefined, into: Map<string, Thumb>): Promise<void> {
+    if (generation === undefined) {
+      into.delete(id)
+      return
+    }
+    if (into.get(id)?.generation === generation) return
+    const m = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.#host.id, layer_id: id, max: 64, channel })
+    const { width, height } = m.result
+    let data = new Uint8ClampedArray(m.bin)
+    if (data.length === width * height) {
+      const rgba = new Uint8ClampedArray(width * height * 4)
+      for (let i = 0; i < width * height; i++) rgba.set([data[i]!, data[i]!, data[i]!, 255], i * 4)
+      data = rgba
+    }
+    into.set(id, { width, height, data, generation })
   }
 
   stop(): void {

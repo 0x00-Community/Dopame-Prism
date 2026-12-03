@@ -92,8 +92,8 @@ export function commitStroke(doc: DocumentSession, layerId: string, stroke: Stro
     void commitLocal(doc, label, [op('stroke.apply', layerId, args)], QUICK_MASK_LAYER, true, bin)
     return
   }
-  const args = { ...stroke, color: [...stroke.color], ...(onMask ? ({ channel: 'mask' } as const) : {}) }
-  if (stroke.tool === 'heal' || stroke.tool === 'spot_heal' || stroke.tool === 'smudge' || stroke.tool === 'pencil' || stroke.tool === 'color_replace') {
+  const args = { ...stroke, color: [...stroke.color], ...(onMask ? channelArg(doc) : {}) }
+  if (doc.filterMaskTarget || stroke.tool === 'heal' || stroke.tool === 'spot_heal' || stroke.tool === 'smudge' || stroke.tool === 'pencil' || stroke.tool === 'color_replace') {
     void guarded(() => doc.commit(label, [op('stroke.apply', layerId, args)], bin ? { bin } : {}))
     return
   }

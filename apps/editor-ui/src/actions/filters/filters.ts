@@ -89,7 +89,7 @@ export function cancelRunningJob(): boolean {
   return true
 }
 
-const argsFor = (doc: NonNullable<typeof store.doc>, f: FilterPreview) => ({ ...filterArgs(f), ...(doc.maskTarget ? { channel: 'mask' as const } : {}) })
+const argsFor = (doc: NonNullable<typeof store.doc>, f: FilterPreview) => ({ ...filterArgs(f), ...(doc.maskTarget ? { channel: doc.filterMaskTarget ? ('filter_mask' as const) : ('mask' as const) } : {}) })
 
 function filterLayer(doc: NonNullable<typeof store.doc>) {
   return guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', locks: { verb: 'complete the command', refuse: ['pixels'] } })

@@ -4,6 +4,7 @@ import { viewport } from '../../../platform/viewport.ts'
 import { effectiveLocks } from '../../../model/layerTree.ts'
 import { perf } from '../../../platform/perf.ts'
 import type { LockName } from '../../../model/types.ts'
+import type { DisplayBackend } from '../../../model/display.ts'
 import { store } from '../../../state/store.ts'
 import { tipOf } from '../../../state/presets/brushTips.ts'
 import { brushTexture } from '../../../paint/brushTexture.ts'
@@ -19,6 +20,10 @@ import { concatBytes } from '../../../formats/bytes.ts'
 import { notify } from '../../../state/notify.ts'
 
 type ToningTool = 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'mixer'
+
+type StrokeInk = Pick<DisplayBackend, 'beginStroke' | 'recolorStroke' | 'addDabs' | 'addDualDabs' | 'endStroke'>
+
+const unseenInk = (w: number, h: number): StrokeInk => ({ beginStroke: () => {}, recolorStroke: () => {}, addDabs: () => {}, addDualDabs: () => {}, endStroke: async () => ({ x: 0, y: 0, w, h }) })
 
 export const BRUSH_TOOLS = ['brush', 'pencil', 'colorReplace', 'patternStamp', 'eraser', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing'] as const
 export type BrushTool = (typeof BRUSH_TOOLS)[number]
@@ -72,6 +77,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
   const rate = active === 'smudge' ? strength ** (smudgeSpacing / (base.size * 0.25)) : strength
   const settings = toning ? { ...base, opacity: rate, flow: mixer ? mixer.flow : 1 } : base
   const onMask = d.maskTarget || !!d.channelTarget
+  const ink = d.filterMaskTarget ? unseenInk(d.snapshot.width, d.snapshot.height) : d.display
   const jitter = base.colorDynamics && !onMask && !toning && active !== 'eraser' && active !== 'historyBrush' && active !== 'cloneStamp' && active !== 'healing' && active !== 'spotHealing'
   const paintsBg = active === 'eraser' && !onMask && (actions.backgroundFill(d, layerId) !== null || effectiveLocks(d.layers, layerId).transparent)
   const picked = (onMask && active === 'eraser') || paintsBg ? store.state.bg : jitter ? jitterColor(store.state.fg, store.state.bg, base) : store.state.fg
@@ -130,10 +136,10 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
     const placed = dualScatter ? dualScatter.apply(added, dualPath.recent) : added
     const out = dualMirror ? dualMirror.apply(placed).dabs : placed
     dualAll.push(...out)
-    d.display.addDualDabs(out)
+    ink.addDualDabs(out)
   }
   if (e.pointerType === 'pen' && !store.state.penSeen) store.set({ penSeen: true })
-  d.display.beginStroke(style)
+  ink.beginStroke(style)
   const sx = Math.floor(start.x)
   const sy = Math.floor(start.y)
   const autoErase =
@@ -143,7 +149,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
           .then((px) => {
             if (!(px[3]! > 0 && px[0] === fg[0] && px[1] === fg[1] && px[2] === fg[2])) return
             fg = inMode(store.state.bg)
-            d.display.recolorStroke(fg)
+            ink.recolorStroke(fg)
             viewport.invalidate()
           })
           .catch(() => undefined)
@@ -182,11 +188,11 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
     }
     const unit = perTip ? colors.map((v) => v / 255) : undefined
     if (!mirror) {
-      d.display.addDabs(placed, shapes, unit)
+      ink.addDabs(placed, shapes, unit)
       return
     }
     const copies = mirror.apply(placed, shapes)
-    d.display.addDabs(copies.dabs, copies.shapes, unit)
+    ink.addDabs(copies.dabs, copies.shapes, unit)
   }
   const feed = (samples: readonly PointerEvent[]) => {
     for (const s of samples) {
@@ -261,7 +267,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
         place(lastRaw.x, lastRaw.y, lastPen)
         viewport.invalidate()
       }
-      const rect = await d.display.endStroke()
+      const rect = await ink.endStroke()
       meter.current.flush(active === 'eraser' ? 'eraser' : 'brush')
       viewport.invalidate()
       const dabs = mirror ? mirror.dabs : scatter ? scatter.all : path.all

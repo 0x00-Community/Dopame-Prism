@@ -224,7 +224,7 @@ export function PropertiesPanel() {
     const page = <FillProperties key={`${layer.id}:${JSON.stringify(layer.fill_layer)}`} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }
-  if (doc && layer?.mask && doc.maskTarget && layer.kind !== 'adjustment') {
+  if (doc && layer?.mask && doc.maskTarget && !doc.filterMaskTarget && layer.kind !== 'adjustment') {
     const page = <MaskProperties key={layer.id} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }

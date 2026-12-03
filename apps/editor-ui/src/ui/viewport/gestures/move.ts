@@ -73,7 +73,7 @@ export function moveLayers(ctx: GestureContext): Gesture {
   }
   const node = d.activeLayer
   const part: 'layer' | 'mask' | 'vector_mask' =
-    d.maskTarget && node?.mask && node.mask.linked === false
+    d.maskTarget && !d.filterMaskTarget && node?.mask && node.mask.linked === false
       ? 'mask'
       : node?.vector_mask && node.vector_mask.linked === false && actions.vectorMaskTargeted(d, store.state.activePath)
         ? 'vector_mask'

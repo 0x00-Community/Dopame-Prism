@@ -56,8 +56,9 @@ export function topLevel(doc: DocumentSession): LayerNode[] {
   return doc.layers.filter((n) => !n.parent_id).reverse()
 }
 
-export function channelArg(doc: DocumentSession): { channel?: 'mask' | 'alpha'; channel_id?: string } {
+export function channelArg(doc: DocumentSession): { channel?: 'mask' | 'filter_mask' | 'alpha'; channel_id?: string } {
   if (doc.channelTarget) return { channel: 'alpha', channel_id: doc.channelTarget }
+  if (doc.filterMaskTarget) return { channel: 'filter_mask' }
   return doc.maskTarget ? { channel: 'mask' } : {}
 }
 

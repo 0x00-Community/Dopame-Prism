@@ -89,6 +89,7 @@ export class DocumentSession {
   readonly #preview = new SessionPreview(this, this.#queue, () => this.#ensureOpen())
   reshapeShift: readonly [number, number] | null = null
   maskTarget = false
+  filterMaskTarget = false
   view: View = { zoom: 1, panX: 0, panY: 0, rotation: 0 }
   fitted = false
   #listeners = new Set<() => void>()
@@ -325,11 +326,12 @@ export class DocumentSession {
     for (const listener of this.#listeners) listener()
   }
 
-  setActive(id: string, mask = false): void {
+  setActive(id: string, mask = false, filterMask = false): void {
     const node = this.snapshot.nodes.find((n) => n.id === id)
     if (!node) return
     if (this.#channels.active) this.setChannelTarget(null)
-    this.maskTarget = (mask || (!!node && isAdjustment(node))) && !!node?.mask
+    this.filterMaskTarget = filterMask && !!node.smart?.mask
+    this.maskTarget = this.filterMaskTarget || ((mask || isAdjustment(node)) && !!node.mask)
     this.activeLayerId = id
     this.selectedIds = new Set([id])
     this.#program.push()
@@ -402,6 +404,7 @@ export class DocumentSession {
   setChannelTarget(id: string | null): void {
     if (!this.#channels.setChannelTarget(id)) return
     this.maskTarget = false
+    this.filterMaskTarget = false
     this.#receipt.forgetMask(QUICK_MASK_LAYER)
     this.display.release(QUICK_MASK_LAYER)
     this.#channels.hideQuickMask()
@@ -423,6 +426,10 @@ export class DocumentSession {
 
   get maskThumbs(): Map<string, Thumb> {
     return this.#thumbs.maskThumbs
+  }
+
+  get filterMaskThumbs(): Map<string, Thumb> {
+    return this.#thumbs.filterMaskThumbs
   }
 
   get channelThumbs(): Map<string, Thumb> {

@@ -16,7 +16,7 @@ import { PopupMenu } from '../widgets/popupMenu.tsx'
 import { LayerThumb, VectorMaskThumb } from './thumb.tsx'
 import { dragSession } from '../widgets/drag.ts'
 import { LockBadge, LockButtons } from './layerLocks.tsx'
-import { EffectRows, SmartFilterRows } from './layerSubRows.tsx'
+import { EffectRows, filterMaskItems, SmartFilterRows } from './layerSubRows.tsx'
 
 function isClipBase(nodes: readonly LayerNode[], node: LayerNode): boolean {
   const i = nodes.indexOf(node)
@@ -317,7 +317,7 @@ export function LayersPanel() {
                       else if (doc!.maskView) doc!.toggleMaskView(null)
                     }}
                   >
-                    <LayerThumb thumb={doc!.maskThumbs.get(node.id)} target={active && doc!.maskTarget} />
+                    <LayerThumb thumb={doc!.maskThumbs.get(node.id)} target={active && doc!.maskTarget && !doc!.filterMaskTarget} />
                   </span>
                 ) : null}
                 {node.vector_mask ? (
@@ -470,6 +470,8 @@ export function LayersPanel() {
               ? [
                   { label: filterMenu.enabled ? 'Disable Smart Filters' : 'Enable Smart Filters', run: () => actions.setSmartFilter(filterMenu.id, -1, !filterMenu.enabled) },
                   { label: 'Clear Smart Filters', run: () => actions.deleteSmartFilter(filterMenu.id, -1) },
+                  'separator',
+                  ...filterMaskItems(filterMenu.id, doc?.layers.find((n) => n.id === filterMenu.id)?.smart?.mask),
                 ]
               : [
                   { label: filterMenu.enabled ? 'Disable Smart Filter' : 'Enable Smart Filter', run: () => actions.setSmartFilter(filterMenu.id, filterMenu.index, !filterMenu.enabled) },

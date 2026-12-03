@@ -22,6 +22,7 @@ export interface ReceiptHost {
   activeLayerId: string
   selectedIds: ReadonlySet<string>
   maskTarget: boolean
+  filterMaskTarget: boolean
   mask: SelectionMask | null
   reshapeShift: readonly [number, number] | null
   readonly view: View
@@ -162,7 +163,8 @@ export class ReceiptApplier {
     options.onApply?.()
     this.#setMask(mask)
     this.#setLayerMasks(layerMasks)
-    if (s.maskTarget && !s.activeLayer?.mask) s.maskTarget = false
+    if (s.filterMaskTarget && !s.activeLayer?.smart?.mask) s.filterMaskTarget = s.maskTarget = false
+    if (s.maskTarget && !s.filterMaskTarget && !s.activeLayer?.mask) s.maskTarget = false
     if (s.activeLayer && isAdjustment(s.activeLayer) && s.activeLayer.mask) s.maskTarget = true
     const groups = new Set(s.snapshot.nodes.filter(isGroup).map((n) => n.id))
     for (const id of receipt.affected.created) if (!groups.has(id)) s.display.invalidate(id, this.#fullCanvas(), bounds.get(id) ?? null)

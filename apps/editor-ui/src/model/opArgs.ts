@@ -327,7 +327,7 @@ export interface OpArgs {
   'selection.grow': { readonly tolerance: number; readonly similar: boolean; readonly sample: 'layer' | 'composite' }
   'pixels.background_erase': { readonly dabs: readonly number[]; readonly size: number; readonly hardness: number; readonly tolerance: number; readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly protect?: readonly number[] }
   'pixels.magic_erase': { readonly x: number; readonly y: number; readonly tolerance: number; readonly contiguous: boolean; readonly antialias: boolean; readonly opacity: number; readonly sample: 'layer' | 'composite' }
-  'filter.apply': { readonly channel?: 'mask' } & (
+  'filter.apply': { readonly channel?: 'mask' | 'filter_mask' } & (
     | { readonly kind: 'gaussian_blur'; readonly radius: number }
     | { readonly kind: 'unsharp_mask'; readonly radius: number; readonly amount: number; readonly threshold: number }
     | { readonly kind: 'box_blur'; readonly radius: number }

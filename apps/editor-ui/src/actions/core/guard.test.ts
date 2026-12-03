@@ -4,6 +4,7 @@ import type { LayerNode } from '../../model/types.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import { guardLayer, type LayerGuard } from './guard.ts'
+import { channelArg } from './internal.ts'
 
 const FULL: LayerGuard = { group: 'run it', hidden: 'run it', text: 'running it', mask: 'Pixels only.', locks: { verb: 'run it', refuse: ['pixels'] } }
 
@@ -65,5 +66,15 @@ describe('guardLayer', () => {
     assert.equal(refusal(fakeDoc({ locks: { ...locks, pixels: false, position: true } })), null)
     assert.equal(refusal(fakeDoc({ locks: { ...locks, pixels: false, all: true } })), 'Could not run it because the layer is locked.')
     store.set({ status: '', notice: null })
+  })
+})
+
+describe('filter mask target', () => {
+  test('a smart object with its filter mask targeted takes paint on channel filter_mask', () => {
+    const doc = fakeDoc({ kind: 'smart', smart: { mask: { enabled: true, linked: false, default: 255, generation: 1 } } }, { maskTarget: true, filterMaskTarget: true })
+    assert.equal(guardLayer(doc, { text: 'painting on it', locks: { verb: 'paint', refuse: [] } }), doc.activeLayer)
+    assert.deepEqual(channelArg(doc), { channel: 'filter_mask' })
+    assert.deepEqual(channelArg(fakeDoc({ kind: 'smart' }, { maskTarget: true })), { channel: 'mask' })
+    assert.equal(refusal(fakeDoc({ kind: 'smart' }), { text: 'painting on it', locks: { verb: 'paint', refuse: [] } }), 'This smart object must be rasterized before painting on it (Layer > Rasterize Smart Object).')
   })
 })

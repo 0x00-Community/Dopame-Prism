@@ -39,3 +39,22 @@ export function cancelSmartFilterBlending(): Promise<void> {
   const doc = store.doc
   return doc ? guarded(() => doc.dropPreview()) : Promise.resolve()
 }
+
+export function addSmartFilterMask(layerId: string, from: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse' = 'reveal_all'): void {
+  const doc = store.doc
+  if (!doc) return
+  void guarded(() => doc.commit('Add Filter Mask', [op('layer.smart.mask.add', layerId, { from })]))
+}
+
+export function deleteSmartFilterMask(layerId: string): void {
+  const doc = store.doc
+  if (!doc) return
+  void guarded(() => doc.commit('Delete Filter Mask', [op('layer.smart.mask.delete', layerId, {})]))
+}
+
+export function setSmartFilterMask(layerId: string, change: { readonly enabled: boolean } | { readonly linked: boolean }): void {
+  const doc = store.doc
+  if (!doc) return
+  const label = 'enabled' in change ? (change.enabled ? 'Enable Filter Mask' : 'Disable Filter Mask') : change.linked ? 'Link Filter Mask' : 'Unlink Filter Mask'
+  void guarded(() => doc.commit(label, [op('layer.smart.mask.set', layerId, change)]))
+}

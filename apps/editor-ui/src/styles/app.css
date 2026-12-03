@@ -3850,6 +3850,21 @@ input:disabled {
   flex: none;
 }
 
+.smart-filter-thumb {
+  margin-right: var(--s3);
+  flex: none;
+}
+
+.smart-filter-thumb .layer-thumb {
+  width: 24px;
+  height: 18px;
+}
+
+.smart-filter-thumb .layer-thumb canvas {
+  max-width: 22px;
+  max-height: 16px;
+}
+
 .smart-filter-indent {
   width: 28px;
   flex: none;

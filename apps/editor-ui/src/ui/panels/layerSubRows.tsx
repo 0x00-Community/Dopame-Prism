@@ -1,8 +1,10 @@
 import * as actions from '../../actions/index.ts'
 import { store } from '../../state/store.ts'
 import { STYLE_PAGES, type EffectKey } from '../../model/styles.ts'
-import type { LayerNode } from '../../model/types.ts'
+import type { LayerNode, SmartFilterMaskWire } from '../../model/types.ts'
+import type { MenuEntry } from '../widgets/popupMenu.tsx'
 import { Icon } from '../widgets/widgets.tsx'
+import { LayerThumb } from './thumb.tsx'
 
 export function EffectRows({ node, depth }: { node: LayerNode; depth: number }) {
   const style = node.style
@@ -54,7 +56,7 @@ export function SmartFilterRows({ node, depth, open }: { node: LayerNode; depth:
           {anyOn ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
         </span>
         {indent}
-        <span className="smart-filter-mask" />
+        <FilterMaskThumb node={node} />
         <span className="layer-name">Smart Filters</span>
       </div>
       {filters
@@ -93,4 +95,42 @@ export function SmartFilterRows({ node, depth, open }: { node: LayerNode; depth:
         ))}
     </>
   )
+}
+
+function FilterMaskThumb({ node }: { node: LayerNode }) {
+  const mask = node.smart?.mask
+  const doc = store.doc
+  if (!mask || !doc) return <span className="smart-filter-mask" title="Right-click to add a filter mask" />
+  const target = doc.activeLayerId === node.id && doc.filterMaskTarget
+  return (
+    <span
+      className={mask.enabled ? 'mask-thumb smart-filter-thumb' : 'mask-thumb smart-filter-thumb disabled'}
+      role="button"
+      aria-label="Filter mask"
+      aria-pressed={target}
+      title="Filter mask. Click: edit · Shift-click: disable"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.stopPropagation()
+        if (e.shiftKey) actions.setSmartFilterMask(node.id, { enabled: !mask.enabled })
+        else doc.setActive(node.id, false, true)
+      }}
+    >
+      <LayerThumb thumb={doc.filterMaskThumbs.get(node.id)} target={target} />
+    </span>
+  )
+}
+
+export function filterMaskItems(layerId: string, mask: SmartFilterMaskWire | undefined): MenuEntry[] {
+  if (!mask) {
+    return [
+      { label: 'Add Filter Mask', run: () => actions.addSmartFilterMask(layerId) },
+      { label: 'Add Filter Mask from Selection', run: () => actions.addSmartFilterMask(layerId, 'selection'), disabled: !store.doc?.selection },
+    ]
+  }
+  return [
+    { label: mask.enabled ? 'Disable Filter Mask' : 'Enable Filter Mask', run: () => actions.setSmartFilterMask(layerId, { enabled: !mask.enabled }) },
+    { label: mask.linked ? 'Unlink Filter Mask' : 'Link Filter Mask', run: () => actions.setSmartFilterMask(layerId, { linked: !mask.linked }) },
+    { label: 'Delete Filter Mask', run: () => actions.deleteSmartFilterMask(layerId) },
+  ]
 }

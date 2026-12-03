@@ -139,7 +139,7 @@ function run(cmd: MacroCommand, doc: DocumentSession): void | Promise<void> {
       const layer = {
         new: () => newLayer(doc),
         duplicate: () => duplicateLayer(doc),
-        delete: () => deleteLayer(undefined, dialogFront(doc, !!doc.maskTarget && !!doc.activeLayer?.mask)),
+        delete: () => deleteLayer(undefined, dialogFront(doc, !!doc.maskTarget && !doc.filterMaskTarget && !!doc.activeLayer?.mask)),
         mergeDown: () => mergeDown(doc),
         mergeVisible: () => mergeVisible(doc),
         stampVisible: () => stampVisible(doc),

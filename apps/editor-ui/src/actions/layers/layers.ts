@@ -11,6 +11,7 @@ import { viewport } from '../../platform/viewport.ts'
 import { notify } from '../../state/notify.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { stylePixels } from './stylePixels.ts'
+import { deleteSmartFilterMask } from './smartFilters.ts'
 
 export function newLayer(doc: DocumentSession | null = store.doc): void {
   if (!doc) return
@@ -30,6 +31,10 @@ export function deleteLayer(id?: string, doc: DocumentSession | null = store.doc
   if (!doc || doc.layers.length <= 1) return
   const ids = id ? [id] : doc.selectedTop
   if (ids.length === 0) return
+  if (!id && doc.filterMaskTarget) {
+    deleteSmartFilterMask(doc.activeLayerId)
+    return
+  }
   if (!id && doc.maskTarget && doc.activeLayer?.mask) {
     store.set({ dialog: 'maskRemove' })
     return
