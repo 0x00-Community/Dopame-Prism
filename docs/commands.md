@@ -1,13 +1,75 @@
 # 用户命令对照（Photoshop → 本实现）
 
-每一行是一个用户能触发的命令：菜单路径 / 工具 / 快捷键，Photoshop 里它做什么，我们怎么做、有什么限制，以及入口函数。入口函数都在 `apps/editor-ui/src` 下：命令在 `actions/*`（经 `actions/index.ts` 汇出，菜单、快捷键、面板共用），菜单表在 `ui/app/menus/`（每个顶层菜单一个文件，`ui/app/menus.ts` 按顺序拼装并查命令），全局快捷键在 `ui/app/app.tsx` 的 `shortcut`，画布上的手势在 `ui/viewport/viewport.tsx`。线协议的章节号指 [protocol.md](protocol.md)。
+本文逐条列出用户在编辑器里能触发的命令，并把每条命令和 Photoshop 的同一条命令对照。每一行回答三个问题：这条命令在 Photoshop 里做什么，我们做到了哪一步，实现它的代码在哪里。改动一条命令的行为时，应当同时更新它所在的那一行。
 
-共同规则：
+本文只写命令的行为，不写命令背后的结构。命令、菜单和命令 id 在页面代码里的位置见 [page.md](page.md) §0.3 与 §27，进程之间怎样协作见 [architecture.md](architecture.md)，命令发出的方法和 op 以 [protocol.md](protocol.md) 为准。文中的文件路径都相对 `apps/editor-ui/src`。
 
-- **拒绝提示集中在 `actions/core/guard.ts`，经 `state/notify.ts` 的 `notify('refusal', …)` 显示在画布顶部。** `guardLayer` 的 `locks: { verb, refuse }` 表示“这些锁（图层自己的或所在组的）任一生效就拒绝”，`verb` 接在 “Could not …” 后面组成 Photoshop 的提示。不经过 `guardLayer` 的命令用 `actions/core/internal.ts` 的 `lockBlocks`（拒绝时显示同样的提示并返回 true）。`lockRefusal`：目标是蒙版时只有“全部锁定”生效，目标是像素时才看列出的那几把锁。
-- **快速蒙版模式下画笔画到通道上**，不管当前图层是什么（`guardLayer`）；需要 `guard.mask` 的命令在快速蒙版里拒绝：“This command does not work in Quick Mask mode yet.”。组的蒙版和普通蒙版一样能画，组本身没有像素（以 group 为目标时提示 “because the target layer is a group”，调整图层同理）。
-- **用历史步骤做预览的对话框**（Layer Style、Fade、Background Eraser 的拖动等）：第一次提交是新步骤，之后的提交带 `amend` 替换它，所以对话框只留下一步；Cancel 撤掉这一步。Esc 执行对话框自己的 Cancel（`DialogFrame` 的 `buttons.cancel`，或对话框自己的 `useCancel`；取消函数按打开顺序入栈，上层对话框关闭后下层的 Cancel 仍然有效），不会把预览步骤留下。按住 ⌥ 时 Cancel 变成 Reset。
-- **可录制的命令**在检查通过、即将提交时调 `recordStep`（`state/presets/macroStore.ts`），被拒绝的命令不留步骤（见“窗口 ▸ 动作”）。
+## 怎样读这份文档
+
+第 1 节到第 7 节大致按菜单栏的顺序排列，第 8 节是工具。早期加入的几条文件、选择和图层菜单的命令留在第 1 节里，没有挪到对应的节，所以按菜单找不到一条命令时，可以在全文里搜索它的菜单路径。
+
+命令表都有四列，每列只写一类内容。第一列的表头在第 5 节写作“菜单”，在第 7 节写作“面板 / 命令”，在第 8 节写作“工具”。第三列在第 5 节写作“本实现 / 初值”。
+
+| 列 | 内容 |
+|---|---|
+| 命令 | 菜单路径、工具名或面板上的操作，括号里是默认快捷键 |
+| Photoshop | 这条命令在 Photoshop 里的行为，是对照的基准 |
+| 本实现 / 限制 | 我们的行为，以及它与 Photoshop 的差别 |
+| 入口 | 实现这条命令的文件、函数或组件 |
+
+“本实现 / 限制”一列有三种写法，从写法就能看出命令实现到了什么程度。
+
+| 写法 | 含义 |
+|---|---|
+| 只写“同” | 行为与 Photoshop 一致 |
+| 以“同”开头，后面有补充 | 行为一致，补充的是实现方式或细小的差别 |
+| 不以“同”开头 | 只实现了一部分，单元格先写做了什么，再用“没有”“只做”“v1 不做”等词写出缺少的部分 |
+
+“入口”一列给出路径时，路径相对 `apps/editor-ui/src`。只给出名字时，它通常是同一行或上一行给出的文件里的函数，或者是 `actions/index.ts` 转出的命令函数。“protocol §5.18”这样的引用指 [protocol.md](protocol.md) 的章节。
+
+第 2 节的“调整控件”和第 6 节的“画布右键菜单”是两张附表，列的含义写在各自的表头里。
+
+## 命令在代码里的结构
+
+一条菜单命令由菜单项和命令函数两部分组成。菜单项写在 `ui/app/menus/` 里，每个顶层菜单一个文件。每个菜单项带一个稳定的命令 id，例如 `edit.transform.scale`，菜单改名或移动时 id 不变。`ui/app/menus.ts` 按顺序拼装菜单栏，并提供按 id 和按快捷键查找命令的函数。菜单项的 `run` 调用 `actions/` 里的命令函数，界面只经 `actions/index.ts` 调用它们，所以菜单、快捷键、右键菜单、面板和动作回放执行的是同一个函数。
+
+```mermaid
+flowchart TB
+  subgraph entry["触发命令的地方"]
+    menubar["menuBar.tsx<br/>菜单栏"]
+    keys["app.tsx shortcut<br/>快捷键"]
+    canvas["canvasMenu.tsx<br/>右键菜单"]
+    gestures["ui/viewport/gestures/<br/>画布手势"]
+  end
+  subgraph menus["菜单表"]
+    files["ui/app/menus/*.ts<br/>菜单项、id、keys"]
+    lookup["ui/app/menus.ts<br/>拼装、按 id 查找"]
+  end
+  barrel["actions/index.ts"]
+  dirs["actions/ 的各目录<br/>命令函数"]
+  menubar --> lookup
+  keys -- "menuShortcut" --> lookup
+  canvas -- "menuCommand(id)" --> lookup
+  lookup --> files
+  files -- "run" --> barrel
+  canvas --> barrel
+  gestures --> barrel
+  barrel --> dirs
+```
+
+按下快捷键时，`ui/app/app.tsx` 的 `shortcut` 先处理 Esc 和模态编辑，再用 `menuShortcut` 按菜单项的 `keys` 找到命令。用户改过的快捷键按命令 id 存储，所以菜单改名不会让它们失效。命令 id 的写法、查找方式和快捷键覆盖的存储见 [page.md](page.md) §27。画布上的手势在 `ui/viewport/gestures/` 里，由 `ui/viewport/viewport.tsx` 分派，它们也只经 `actions/index.ts` 调用命令。
+
+## 共同规则
+
+下面四条规则对所有命令都成立，表里不再逐行重复。
+
+**拒绝提示。** 命令不能执行时，拒绝提示集中由 `actions/core/guard.ts` 发出，经 `state/notify.ts` 的 `notify('refusal', …)` 显示在画布顶部。`guardLayer` 的参数 `locks: { verb, refuse }` 列出一组锁，图层自己的或所在组的这些锁中任何一把生效，命令就被拒绝。`verb` 接在 “Could not …” 后面，组成与 Photoshop 相同的提示。不经过 `guardLayer` 的命令改用 `actions/core/internal.ts` 的 `lockBlocks`，它在拒绝时显示同样的提示并返回 true。两者都由 `lockRefusal` 判断是否拒绝。目标是蒙版时，只有“全部锁定”会拒绝。目标是像素时，列出的每一把锁都会拒绝。
+
+**快速蒙版与组。** 在快速蒙版模式下，画笔画到通道上，不管当前图层是什么，这由 `guardLayer` 决定。需要 `guard.mask` 的命令在快速蒙版里被拒绝，提示是 “This command does not work in Quick Mask mode yet.”。组的蒙版和普通蒙版一样能画，但组本身没有像素，所以以组为目标的像素命令提示 “because the target layer is a group”。调整图层同理。
+
+**用历史步骤做预览的对话框。** Layer Style、Fade 和 Background Eraser 的拖动等操作用历史步骤做预览。第一次提交是一个新步骤，之后的提交带 `amend` 替换它，所以对话框只留下一步，Cancel 会撤掉这一步。Esc 执行对话框自己的 Cancel，也就是 `DialogFrame` 的 `buttons.cancel` 或对话框自己的 `useCancel`，因此不会把预览步骤留下。取消函数按打开顺序入栈，上层对话框关闭以后，下层对话框的 Cancel 仍然有效。按住 ⌥ 时，Cancel 按钮变成 Reset。
+
+**动作录制。** 可录制的命令在检查通过、即将提交时调用 `recordStep`（`state/presets/macroStore.ts`）。被拒绝的命令不会留下步骤，详见“窗口 ▸ 动作”。
 
 ## 1. 编辑（Edit）
 
@@ -55,7 +117,7 @@
 | Image ▸ Apply Image… | 把源（文档 / 图层 / 通道，可反相）按混合模式与不透明度混合到当前图层；保留透明区域、蒙版 | 源是“合并”或本文档的一个图层，通道 RGB / 红 / 绿 / 蓝，反相、混合模式（图层混合模式列表）、不透明度；没有别的文档、蒙版与“保留透明区域”；Worker 预览 | `ui/dialogs/image/applyImage.tsx`（`image.apply`） |
 | Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | Worker 的 `canvas.trim` 合成并找出与透明（或角点颜色）不同的范围，只裁勾选的边，一个事务；没有可裁的给出提示、不留历史步骤 | `TrimDialog`（`ui/dialogs/image/image.tsx`）；`actions/image/image.ts` `trimImage` |
 | Image ▸ Reveal All | 把画布扩大到能装下所有图层（含画布外的隐藏像素） | 同（Worker `canvas.reveal_all`），背景图层新增部分填背景色；一个历史步骤 “Reveal All” | `actions/image/image.ts` `revealAll` |
-| 裁剪工具 ▸ 删除裁剪的像素 | 勾选时删掉画布外的像素；不勾选时保留为隐藏像素 | 同（`canvas.crop` 的 `delete_cropped`，默认勾选）；Image ▸ Crop 与裁切总是删除 | 选项栏 `OptionsBar.tsx`；`store.cropDelete` |
+| 裁剪工具 ▸ 删除裁剪的像素 | 勾选时删掉画布外的像素；不勾选时保留为隐藏像素 | 同（`canvas.crop` 的 `delete_cropped`，默认勾选）；Image ▸ Crop 与裁切总是删除 | 选项栏 `ui/options/optionsBar.tsx`；`store.cropDelete` |
 | Image ▸ Image Rotation | 整个画布旋转 / 翻转 | 无损（protocol §5.19） | `rotateImage` |
 | Image ▸ Crop | 裁到选区 | 画布裁到选区边界 | `cropToSelection` |
 | Image ▸ Adjustments ▸ HDR Toning… | 局部适应：边缘光（半径、强度）、色调和细节（灰度系数、曝光、细节）、高级（阴影、高光、自然饱和度、饱和度）、色调曲线；其他方法 | 只有“局部适应”，没有色调曲线与其他三种方法；对数亮度的基础 / 细节分解（protocol §5.11）；它是滤镜种类，所以对智能对象会成为智能滤镜；Worker 预览 | `HdrToningDialog`（`tone.tsx`） |
@@ -156,7 +218,7 @@
 | Filter ▸ Render ▸ Lens Flare… | 镜头光晕：在预览图上点选中心，亮度 10–300 %，四种镜头 | 同 PS 的对话框布局（缩略图上点选中心、亮度、镜头类型）；画面是本编辑器自己的光晕模型（核心、光晕、光环、沿中心线的鬼影、电影镜头的横向条纹），不是 Photoshop 的像素复刻；GPU 预览与 Worker 同一公式（protocol §5.11） | `LensFlareDialog` |
 | Image ▸ Adjustments ▸ Shadows/Highlights… | 按局部明暗提亮阴影、压暗高光：数量、色调、半径（另有颜色、中间调等） | 阴影 35 %、高光 0 %、色调 50 %、半径 30 px 的默认值同 PS；没有颜色校正、中间调、黑白剪切。它是一个滤镜种类，所以对智能对象就成为智能滤镜。预览由 Worker 计算（提交后撤销再提交，200 ms 防抖），因为局部亮度需要先模糊整层。protocol §5.11 | `ui/dialogs/filters/tone.tsx`；`previewWorkerFilter` / `finishWorkerFilter` |
 | Blur ▸ Smart Blur… | 半径、阈值、品质（低 / 中 / 高）、模式（正常 / 仅限边缘 / 叠加边缘） | 同（Worker 预览，`smart_blur`）；品质隔行取样窗口 | `SmartBlurDialog` |
-| Blur ▸ Surface Blur… | 保边模糊：只平均与中心像素相近的值（Radius、Threshold） | 权重 `1 − |差| / (2.5·Threshold)`（截到 0），按邻居 alpha 加权；Worker 用滑动直方图，每像素与半径无关地扫 256 级；GPU 预览在半径大于 8 时降到 mip 级别计算（protocol §5.11） | `SurfaceBlurDialog` |
+| Blur ▸ Surface Blur… | 保边模糊：只平均与中心像素相近的值（Radius、Threshold） | 权重 `1 − \|差\| / (2.5·Threshold)`（截到 0），按邻居 alpha 加权；Worker 用滑动直方图，每像素与半径无关地扫 256 级；GPU 预览在半径大于 8 时降到 mip 级别计算（protocol §5.11） | `SurfaceBlurDialog` |
 | Pixelate ▸ Color Halftone… | 最大半径、各通道网角 | 同 Photoshop 的 RGB 用法（三个通道角度，默认 108° / 162° / 90°）；Worker 预览 | `ColorHalftoneDialog`（`ui/dialogs/filters/artistic.tsx`） |
 | Stylize ▸ Oil Paint… | 画笔（风格化、清洁度、缩放、硬毛刷细节）、光照（角度、闪亮） | 风格化、清洁度、角度、闪亮；没有缩放与硬毛刷细节；Kuwahara 近似，不是 Photoshop 的笔触算法；Worker 预览（300 ms 防抖） | `OilPaintDialog` |
 | Noise ▸ Reduce Noise… | 强度、保留细节、减少杂色（颜色）、锐化细节；高级模式可逐通道 | 亮度 / 色度分开：亮度做保边（表面模糊）去噪再轻微锐化，色度单独高斯模糊；没有逐通道高级模式和 JPEG 伪影选项。Worker 预览（共用 `useWorkerPreview`）。protocol §5.11 | `ReduceNoiseDialog`（`ui/dialogs/filters/detail.tsx`） |
