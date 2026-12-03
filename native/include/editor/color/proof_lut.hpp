@@ -43,6 +43,7 @@ bool icc_is_cmyk_output(const std::uint8_t *data, std::size_t size);
 std::string icc_description(const std::vector<std::uint8_t> &icc);
 const std::vector<std::uint8_t> &synthetic_cmyk_profile();
 std::vector<ProofProfileInfo> find_cmyk_profiles(const std::vector<std::string> &dirs);
+std::string user_home();
 std::vector<std::string> system_profile_dirs();
 bool load_proof_profile(const std::string &path, const std::vector<std::string> &dirs, std::vector<std::uint8_t> &icc,
                         std::string &reason);

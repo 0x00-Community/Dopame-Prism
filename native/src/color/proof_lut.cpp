@@ -12,6 +12,8 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <pwd.h>
+#include <unistd.h>
 
 namespace editor {
 
@@ -395,19 +397,32 @@ const std::vector<std::uint8_t> &synthetic_cmyk_profile() {
   return bytes;
 }
 
+std::string user_home() {
+  if (const char *home = std::getenv("HOME"); home && *home) {
+    return home;
+  }
+  std::vector<char> buf(16384);
+  passwd entry{};
+  passwd *found = nullptr;
+  if (getpwuid_r(getuid(), &entry, buf.data(), buf.size(), &found) == 0 && found && found->pw_dir) {
+    return found->pw_dir;
+  }
+  return {};
+}
+
 std::vector<std::string> system_profile_dirs() {
   std::vector<std::string> dirs;
-  const char *home = std::getenv("HOME");
+  const std::string home = user_home();
 #ifdef __APPLE__
   dirs = {"/System/Library/ColorSync/Profiles", "/Library/ColorSync/Profiles"};
-  if (home) {
-    dirs.push_back(std::string(home) + "/Library/ColorSync/Profiles");
+  if (!home.empty()) {
+    dirs.push_back(home + "/Library/ColorSync/Profiles");
   }
 #else
   dirs = {"/usr/share/color/icc", "/usr/local/share/color/icc"};
-  if (home) {
-    dirs.push_back(std::string(home) + "/.local/share/icc");
-    dirs.push_back(std::string(home) + "/.color/icc");
+  if (!home.empty()) {
+    dirs.push_back(home + "/.local/share/icc");
+    dirs.push_back(home + "/.color/icc");
   }
 #endif
   return dirs;

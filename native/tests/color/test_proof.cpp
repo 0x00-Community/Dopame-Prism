@@ -4,6 +4,7 @@
 #include "editor/color/proof_lut.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -158,6 +159,21 @@ TEST(proof_lut_against_direct_lcms_transform_system_cmyk) {
     settings.intent = ProofIntent::Perceptual;
     report((p.name + " perceptual 33").c_str(), compare_lut(srgb, srgb, settings, 33));
   }
+}
+
+TEST(proof_profile_dirs_find_the_user_folder_without_home) {
+  const char *saved = std::getenv("HOME");
+  const std::string home = saved ? saved : "";
+  const std::vector<std::string> with_home = system_profile_dirs();
+  unsetenv("HOME");
+  const std::string from_passwd = user_home();
+  const std::vector<std::string> without_home = system_profile_dirs();
+  if (saved) {
+    setenv("HOME", home.c_str(), 1);
+  }
+  CHECK(!from_passwd.empty());
+  CHECK(without_home.size() == with_home.size());
+  CHECK(without_home.back().rfind(from_passwd + "/", 0) == 0);
 }
 
 TEST(proof_gamut_flags_saturated_but_not_neutral_colours) {
