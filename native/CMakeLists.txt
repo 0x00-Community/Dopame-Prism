@@ -215,8 +215,10 @@ if(EDITOR_TEXT)
   add_library(editor_text STATIC
     src/text/font_source.cpp
     src/text/layout.cpp
+    src/text/layout_vertical.cpp
     src/text/line_break.cpp
     src/text/raster.cpp
+    src/text/shape.cpp
   )
   target_include_directories(editor_text SYSTEM PRIVATE ${HARFBUZZ_INCLUDE_DIR} ${FREETYPE_INCLUDE_DIRS})
   target_link_libraries(editor_text PUBLIC editor_base PRIVATE ${HARFBUZZ_LIBRARY} ${FREETYPE_LIBRARIES})
