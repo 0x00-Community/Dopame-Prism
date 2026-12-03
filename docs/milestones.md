@@ -6,6 +6,36 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 419：工作区里的文档命令、Select and Mask 与选中项按文档（R15 余项）**（2026-12-03；[page.md](page.md) §4 的字段分组表与其后一段，§23.1 末段，§23.2 的工作区命令表与其后一段，§25.5 的测试表；[commands.md](commands.md) 的 Image ▸ Duplicate 与 Select ▸ Select and Mask 两行；README 两种语言的状态行与测试数）。这一批做完里程碑 418 留下的三件事，每件一个行为提交，每个提交前 `bun run check` 11 步通过；单元测试从 429 个增加到 434 个。
+
+| 提交 | 改前 | 改后 |
+|---|---|---|
+| 工作区里会加入文档的命令 | 模糊画廊或内容识别填充开着时，Image ▸ Duplicate、编辑智能对象内容、裁剪并拉直、Contact Sheet II、Photomerge、Merge to HDR Pro、Load Files into Stack 和批处理都先取消工作区再执行；Actions 面板的 Play 在开着的工作区下照常播放 | 菜单项与 Play 按钮禁用，命令在打开文件选择器、读 Worker 之前拒绝并提示，工作区留着 |
+| Select and Mask 按工作区处理 | 对话框让指针穿过，点另一个文档标签会带着对话框切换，预览留在原文档，画笔、预览与 OK 作用在新文档上 | `workspaceOpen` 也报告 Select and Mask，切换、新建、打开、关闭、复制文档与上一行的命令都拒绝 |
+| 选中的参考线与注释按文档 | `guideSelected`、`noteSelected` 是全局的：A 选中第 2 条注释，B 上也选中第 2 条；在 B 上选中参考线后回到 A，A 的选中没了 | 两个字段进 `DOC_UI_KEYS`，各文档各有一份，切回时恢复 |
+
+| 项 | Photoshop 的做法（按使用经验） | 核对情况 |
+|---|---|---|
+| 工作区里的复制与自动化 | 模糊画廊和内容识别填充占住整个窗口，菜单栏的大部分命令和面板不可用，Image ▸ Duplicate、File ▸ Automate 与 Actions 面板都走不到 | 没有 Photoshop 可用，未逐项复核；这里只禁用会加入文档或播放动作的入口，菜单里其他命令照旧 |
+| Select and Mask | 进入后整个窗口换成它的工作区，不能激活别的文档 | 未复核，有把握；按工作区处理 |
+| 选中的参考线与注释 | 注释属于文档，Notes 面板显示活动文档的注释与选中项；参考线的“选中”在 Photoshop 里没有明显的持久状态（拖动时才高亮），是否按文档记住没有把握 | 注释按 Photoshop；参考线按文档保存，与其他按文档的界面状态一致 |
+| 自由变换开着时复制或播放动作 | Photoshop 在变换进行中禁用大部分菜单命令，Actions 面板也不能播放；是否禁用 Image ▸ Duplicate 没有把握 | 这一批没有改：Duplicate 后变换按 `park` 停在 A，切回时还在；播放动作时变换不结束，动作的步骤照常作用在 A 上 |
+
+在运行中的编辑器里（`build/acdev-o22`，Bun 1.4.5，Apple M4 16 GB），改前是 `main` 的 `f74f3bcf`、应用 id `dopame-prism-m419before`，改后是这一批第三个提交、应用 id `dopame-prism-m419after`，两份都是 `git archive` 的副本，每次清空应用数据后新开会话。同一个脚本建两个 1920 × 1080 的新文档 A、B，在两边各跑一遍，每步截图并读状态栏、选项栏、Notes 面板的计数、标签和 File 菜单：
+
+| 场景 | 改前 | 改后 |
+|---|---|---|
+| A 上打开 Field Blur，打开 Image 菜单，点 Duplicate… | Duplicate 可用；点下去 Field Blur 被取消，多出 “Untitled-1 copy” | Duplicate 禁用；点下去没有反应，标签仍是两个，Field Blur 还开着 |
+| Field Blur 开着时看 File ▸ Automate | （改前 Field Blur 已被 Duplicate 取消，没有读到） | Batch、Contact Sheet II、Photomerge、Merge to HDR Pro、Crop and Straighten Photos 禁用，Conditional Mode Change 与 Fit Image 可用；New、Open、Close、Close All 禁用 |
+| Field Blur 开着时在 Actions 面板选 Sepia Toning (layer) 点 Play | 动作照常播放，Field Blur 下面多出 Background copy，状态栏 “Played "Sepia Toning (layer)".” | Play 按钮是 `disabled`，什么也没发生 |
+| A 上 ⌘J 后自由变换并拖动，Image ▸ Duplicate…，再点回 A | 多出 copy 文档；回到 A 时变换的选项栏还在 | 相同（不变） |
+| 接着在 A 上播放 Sepia Toning (layer) | 动作播放，变换仍开着 | 相同（不变，见上表最后一行） |
+| A 上全选后打开 Select and Mask，点 B 的标签 | 换到 B，对话框还开着，B 整幅盖上叠加层的红色 | 留在 A，状态栏与提示框 “Could not switch documents while Select and Mask is open. Apply or cancel it first.” |
+| B 上用注释工具加两条注释（2 of 2），A 上加一条（1 of 1），回到 B | Notes 面板 1 of 2 | 2 of 2 |
+| A 上从左标尺拖出参考线并用移动工具选中，B 上同样选中一条，回到 A | A 的参考线是未选中的细青线 | A 的参考线是选中的蓝色粗线 |
+
+- **还没做**：自由变换等可停放草稿开着时播放动作，动作照常作用在草稿所在的文档上（Photoshop 里应当不可用）。Color Range 与 Replace Color 两个对话框也让指针穿过，开着时同样能点标签切换文档，没有处理。New Guide Layout 对话框的预览 `guidePreview` 仍是全局的。运行验证时还看到第二次 File ▸ New 的默认名仍是 “Untitled-1”（`newDocument` 收到名字时不递增计数），这是改前就有的行为，这一批没有改。
+
 **里程碑 418：按文档的界面状态收尾（R15）**（2026-12-03；[page.md](page.md) §4 的字段分组表、状态栏来源表与函数表，§23.1 末段，§23.2 新增的工作区命令表、工具切换与状态栏两段，§25.5 的测试表）。这一批做完里程碑 413（R11）留下的三件事，再把 R11 留着取消工作区的新建、打开、关闭改成禁用。四件都是行为改动，每件一个提交，每个提交前 `bun run check` 11 步通过；单元测试从 411 个增加到 429 个。
 
 | 提交 | 改前 | 改后 |
