@@ -29,12 +29,6 @@ ByteReader psd_reader(const std::uint8_t *data, std::size_t size) {
 
 std::uint64_t length(ByteReader &r, bool wide) { return wide ? r.u64() : r.u32(); }
 
-bool wide_block(const std::string &key) {
-  static const char *const kWide[] = {"LMsk", "Lr16", "Lr32", "Layr", "Mt16", "Mt32", "Mtrn",
-                                      "Alph", "FMsk", "lnk2", "FEid", "FXid", "PxSD"};
-  return std::any_of(std::begin(kWide), std::end(kWide), [&](const char *k) { return key == k; });
-}
-
 struct ChannelPlan {
   int compression = 0;
   int h = 0;
@@ -382,7 +376,7 @@ void parse_extra(ByteReader &r, std::size_t end, PsdLayer &layer, bool wide_file
       break;
     }
     const std::string key = r.fourcc();
-    const std::uint64_t len = length(r, wide_file && wide_block(key));
+    const std::uint64_t len = length(r, wide_file && psb_wide_block(key));
     const std::size_t start = r.pos();
     if (start + len > end) {
       throw PsdError("PSD layer block " + key + " runs past the layer record");
@@ -914,7 +908,7 @@ bool find_layer_area(ByteReader &r, bool wide, LayerArea &area) {
       return true;
     }
     const std::string key = r.fourcc();
-    const std::uint64_t len = length(r, wide && wide_block(key));
+    const std::uint64_t len = length(r, wide && psb_wide_block(key));
     const std::size_t start = r.pos();
     if ((key == "Lr16" || key == "Layr") && len > 0) {
       area = walk_layer_records(r, wide);
@@ -1086,7 +1080,7 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
           break;
         }
         const std::string key = r.fourcc();
-        const std::uint64_t len = length(r, wide && wide_block(key));
+        const std::uint64_t len = length(r, wide && psb_wide_block(key));
         const std::size_t start = r.pos();
         if (start + len > lm_end) {
           break;

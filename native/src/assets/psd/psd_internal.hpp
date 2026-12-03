@@ -7,8 +7,10 @@
 #include "editor/base/status.hpp"
 #include "editor/base/text_encoding.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,6 +22,11 @@ struct PsdError : ParseError {
   using ParseError::ParseError;
 };
 
+inline bool psb_wide_block(const std::string &key) {
+  static const char *const kWide[] = {"LMsk", "Lr16", "Lr32", "Layr", "Mt16", "Mt32", "Mtrn",
+                                      "Alph", "FMsk", "lnk2", "FEid", "FXid", "PxSD"};
+  return std::any_of(std::begin(kWide), std::end(kWide), [&](const char *k) { return key == k; });
+}
 
 }
 }
