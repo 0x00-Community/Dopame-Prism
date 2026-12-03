@@ -3,6 +3,7 @@ import { applyToAll, applyToRange, editContent, type RunStyle } from '../../mode
 import type { TextWarp } from '../../model/geometry/warpStyles.ts'
 
 import { isTypeMaskTool, isTypeTool, store, type ToolId } from '../../state/store.ts'
+import type { SelectionDraft } from '../../state/slices/modal.ts'
 import { op, type EditOp } from '../../model/ops.ts'
 import { guarded } from '../core/internal.ts'
 import { viewport } from '../../platform/viewport.ts'
@@ -11,11 +12,20 @@ import type { Subpath } from '../../model/types.ts'
 import { notify } from '../../state/notify.ts'
 import { insertSlot } from '../../model/layerTree.ts'
 
+function draftTool(draft: SelectionDraft | null): ToolId | null {
+  if (draft?.kind !== 'polygon') return null
+  return draft.magnetic ? 'magneticLasso' : 'polygon'
+}
+
 export function setTool(tool: ToolId): void {
   const doc = store.doc
-  const edit = store.state.textEdit
+  const { textEdit: edit, tool: was, draft, crop } = store.state
   if (edit && (!isTypeTool(tool) || isTypeMaskTool(tool) !== !!edit.mask)) commitText()
-  store.set({ tool, menu: null, draft: null, crop: tool === 'crop' && doc ? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height } : null })
+  const resumed = was !== tool
+  const keepDraft = resumed && draftTool(draft) === tool ? draft : null
+  const full = doc ? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height } : null
+  const nextCrop = tool !== 'crop' ? null : resumed && crop ? crop : full
+  store.set({ tool, menu: null, draft: keepDraft, crop: nextCrop })
   viewport.invalidate()
 }
 
