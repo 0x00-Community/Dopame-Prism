@@ -90,7 +90,7 @@ export function SaveCopyDialog() {
   return (
     <DialogFrame title="Save a Copy" body="dialog-body column adjust" buttons={{ ok: { label: 'Save', run: ok } }}>
       <Field label="Format:">
-        <Dropdown<CopyFormat> value={format} options={FORMATS.map((f) => ({ id: f.id, label: f.label }))} width={190} onChange={setFormat} />
+        <Dropdown<CopyFormat> value={format} options={FORMATS.map((f) => ({ id: f.id, label: f.label }))} width={270} onChange={setFormat} />
       </Field>
       {format === 'jpeg' || format === 'pdf' ? (
         <Field label="Quality:">
