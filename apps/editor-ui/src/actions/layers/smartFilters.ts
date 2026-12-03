@@ -1,6 +1,9 @@
 import { store } from '../../state/store.ts'
 import { op } from '../../model/ops.ts'
+import type { BlendMode } from '../../model/types.ts'
+import { viewport } from '../../platform/viewport.ts'
 import { guarded } from '../core/internal.ts'
+import { filterLabel } from '../filters/filters.ts'
 
 export function setSmartFilter(layerId: string, index: number, enabled: boolean): void {
   const doc = store.doc
@@ -13,4 +16,26 @@ export function deleteSmartFilter(layerId: string, index: number): void {
   const doc = store.doc
   if (!doc) return
   void guarded(() => doc.commit(index < 0 ? 'Clear Smart Filters' : 'Delete Smart Filter', [op('layer.smart.filter.delete', layerId, { index })]))
+}
+
+export function openSmartFilterBlending(layerId: string, index: number): void {
+  const doc = store.doc
+  const f = doc?.layers.find((n) => n.id === layerId)?.smart?.filters?.[index]
+  if (!doc || !f) return
+  doc.setActive(layerId)
+  store.set({ filterBlend: { layerId, index, label: filterLabel(f.args.kind) }, dialog: 'smartFilterBlend' })
+}
+
+export function previewSmartFilterBlending(target: { readonly layerId: string; readonly index: number }, blend: BlendMode, opacity: number, first: boolean): Promise<void> {
+  const doc = store.doc
+  if (!doc) return Promise.resolve()
+  const args = { index: target.index, blend, opacity: Math.round(opacity * 100) / 100 }
+  return guarded(() => doc.commitPreview('Smart Filter Blending Options', [op('layer.smart.filter.set', target.layerId, args)], 'smart-filter-blend', { amend: !first })).then(() =>
+    viewport.invalidate(),
+  )
+}
+
+export function cancelSmartFilterBlending(): Promise<void> {
+  const doc = store.doc
+  return doc ? guarded(() => doc.dropPreview()) : Promise.resolve()
 }

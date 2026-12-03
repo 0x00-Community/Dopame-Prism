@@ -150,6 +150,7 @@ const DIALOG_IDS = [
   'liquify',
   'recover',
   'layerStyle',
+  'smartFilterBlend',
 ] as const
 
 export type DialogId = (typeof DIALOG_IDS)[number]

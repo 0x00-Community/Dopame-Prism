@@ -473,6 +473,7 @@ export function LayersPanel() {
                 ]
               : [
                   { label: filterMenu.enabled ? 'Disable Smart Filter' : 'Enable Smart Filter', run: () => actions.setSmartFilter(filterMenu.id, filterMenu.index, !filterMenu.enabled) },
+                  { label: 'Edit Smart Filter Blending Options…', run: () => actions.openSmartFilterBlending(filterMenu.id, filterMenu.index) },
                   { label: 'Delete Smart Filter', run: () => actions.deleteSmartFilter(filterMenu.id, filterMenu.index) },
                 ]
           }

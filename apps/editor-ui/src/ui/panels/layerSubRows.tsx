@@ -76,6 +76,19 @@ export function SmartFilterRows({ node, depth, open }: { node: LayerNode; depth:
             {indent}
             <span className="smart-filter-indent" />
             <span className="layer-name">{actions.filterLabel(f.args.kind)}</span>
+            {(f.blend ?? 'normal') !== 'normal' || (f.opacity ?? 1) < 1 ? <span className="layer-badge">{`${Math.round((f.opacity ?? 1) * 100)}%`}</span> : null}
+            <span
+              className="smart-filter-blend"
+              role="button"
+              aria-label={`Blending options for ${actions.filterLabel(f.args.kind)}`}
+              title="Double-click to edit the filter blending options"
+              onDoubleClick={(e) => {
+                e.stopPropagation()
+                actions.openSmartFilterBlending(node.id, index)
+              }}
+            >
+              <Icon name="sliders" size={12} />
+            </span>
           </div>
         ))}
     </>

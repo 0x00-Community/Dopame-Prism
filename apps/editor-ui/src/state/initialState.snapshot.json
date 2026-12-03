@@ -544,6 +544,7 @@
   "transform": null,
   "warp": null,
   "filterEdit": null,
+  "filterBlend": null,
   "activeComp": null,
   "tiltShift": null,
   "iris": null,

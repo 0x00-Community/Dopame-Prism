@@ -185,6 +185,8 @@ export interface VectorMaskWire {
 export interface SmartFilterWire {
   readonly args: { readonly kind: string } & Readonly<Record<string, unknown>>
   readonly enabled: boolean
+  readonly blend?: BlendMode
+  readonly opacity?: number
 }
 
 export interface LayerLocks {

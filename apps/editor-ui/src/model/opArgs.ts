@@ -297,7 +297,13 @@ export interface OpArgs {
   'document.comps.set': { readonly comps: readonly LayerComp[] }
   'document.info.set': { readonly info: Omit<DocInfo, 'copyright_status'> & { readonly copyright_status?: 'unknown' | 'copyrighted' | 'public' } }
   'document.guides.set': { readonly h: readonly number[]; readonly v: readonly number[] }
-  'layer.smart.filter.set': { readonly index: number; readonly enabled?: boolean; readonly args?: Readonly<Record<string, unknown>> }
+  'layer.smart.filter.set': {
+    readonly index: number
+    readonly enabled?: boolean
+    readonly args?: Readonly<Record<string, unknown>>
+    readonly blend?: BlendMode
+    readonly opacity?: number
+  }
   'layer.smart.filter.delete': { readonly index: number }
   'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
   'selection.quick': {

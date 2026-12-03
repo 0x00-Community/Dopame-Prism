@@ -187,7 +187,7 @@ export {
 } from './filters/filters.ts'
 export { openLiquify, readLiquifySource, commitLiquify } from './filters/liquify.ts'
 export { beginWarp, updateWarp, setWarpStyle, setWarpGrid, setWarpSplit, splitWarp, selectWarpAnchor, commitWarp, cancelWarp } from './transform/warp.ts'
-export { setSmartFilter, deleteSmartFilter } from './layers/smartFilters.ts'
+export { setSmartFilter, deleteSmartFilter, openSmartFilterBlending, previewSmartFilterBlending, cancelSmartFilterBlending } from './layers/smartFilters.ts'
 export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp, layerCompsToFiles, type CompsToFilesOptions } from './layers/comps.ts'
 export { beginTiltShift, updateTiltShift, previewTiltShift, commitTiltShift, cancelTiltShift } from './filters/tiltShift.ts'
 export { beginIrisBlur, updateIrisBlur, previewIrisBlur, commitIrisBlur, cancelIrisBlur } from './filters/irisBlur.ts'

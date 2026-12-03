@@ -3855,6 +3855,18 @@ input:disabled {
   flex: none;
 }
 
+.smart-filter-blend {
+  margin-left: auto;
+  padding: 0 var(--s3);
+  color: var(--text-dim);
+  cursor: default;
+  flex: none;
+}
+
+.smart-filter-blend:hover {
+  color: var(--text);
+}
+
 .props-grid span.pattern-picker {
   width: 70%;
   max-width: none;

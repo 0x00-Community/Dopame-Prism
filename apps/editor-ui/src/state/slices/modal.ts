@@ -86,6 +86,7 @@ export interface ModalState {
   readonly caFill: CaFill | null
   readonly selectMask: SelectMask | null
   readonly filterEdit: { readonly layerId: string; readonly index: number; readonly label: string } | null
+  readonly filterBlend: { readonly layerId: string; readonly index: number; readonly label: string } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly perspCrop: Quad | null
   readonly artboardDraft: { readonly id: string | null; readonly rect: Rect } | null
@@ -160,6 +161,7 @@ export const MODAL_DEFAULTS: ModalState = {
   caFill: null,
   selectMask: null,
   filterEdit: null,
+  filterBlend: null,
   crop: null,
   perspCrop: null,
   artboardDraft: null,
