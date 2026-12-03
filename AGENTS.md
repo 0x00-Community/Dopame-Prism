@@ -48,8 +48,6 @@ tools/build-native.sh                      # CMake + Ninja → public/bin/darwin
 bun install                                # once
 ../build/acdev-o36 dev --verbose           # default (bun run dev): acdev d93379c3 (last 1.x CLI with dev) + the runtime fixes landed on libacde main; see ../docs/os/o36-upstream-landing.md
 ../build/acdev-o22 dev --verbose           # fallback (bun run dev:o22): the O22/O23 runtime; see ../docs/os/o23-editor-on-new-runtime.md
-bun run build:acde --id <test-id>          # acdev 2.0 package in dist/acde/package: page bundle, acde adapter, worker; runs ../build/acdev2 build and check
-ACDE_PATH=dist/acde/package ../build/acdev2 runtime app <test-id>   # stock acde 2.0 has no acdev dev; docs/architecture.md §3.1
 ```
 
 ## Gate and working rules
