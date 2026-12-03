@@ -1,6 +1,6 @@
 #include "editor/document/psd/psd_smart.hpp"
 
-#include "../../assets/psd/psd_descriptor_internal.hpp"
+#include "psd_filters_internal.hpp"
 
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
@@ -15,6 +15,8 @@
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/geometry/perspective_warp.hpp"
 #include "editor/operators/geometry/transform.hpp"
+#include "editor/operators/selection/layer_mask.hpp"
+#include "editor/operators/style/smart_object.hpp"
 
 #include <algorithm>
 #include <array>
@@ -381,8 +383,17 @@ std::string psd_smart_id(const std::string &key, const std::vector<std::uint8_t>
   return {};
 }
 
-PsdSmartImport smart_from_psd(const PsdLayer &l, const std::vector<PsdLinkedFile> &files, PsdSmartCache &cache,
+std::string psd_placed_id(const std::vector<std::uint8_t> &sold) {
+  Descriptor d;
+  if (!smart_descriptor(sold, d) || !d.contains("placed") || !d["placed"].is_string()) {
+    return {};
+  }
+  return strip_nul(d["placed"].get<std::string>());
+}
+
+PsdSmartImport smart_from_psd(const PsdLayer &l, const PsdSmartContext &context, PsdSmartCache &cache,
                               ThreadPool &pool, TextEngine &typeset) {
+  const std::vector<PsdLinkedFile> &files = context.files;
   PsdSmartImport out;
   const PsdBlock *sold = find_block(l, "SoLd");
   const PsdBlock *sole = find_block(l, "SoLE");
@@ -403,10 +414,6 @@ PsdSmartImport smart_from_psd(const PsdLayer &l, const std::vector<PsdLinkedFile
   std::string id = sold ? psd_smart_id("SoLd", sold->data) : std::string();
   if (id.empty() && plld) {
     id = placed_id(plld->data);
-  }
-  if (desc.contains("filterFX")) {
-    out.why = "it has smart filters";
-    return out;
   }
   Descriptor placed_warp;
   std::optional<std::array<double, 8>> quad;
@@ -489,6 +496,34 @@ PsdSmartImport smart_from_psd(const PsdLayer &l, const std::vector<PsdLinkedFile
     smart->matrix.m[7] = 0.0;
     smart->matrix.m[8] = 1.0;
   }
+  if (desc.contains("filterFX") && desc["filterFX"].is_object()) {
+    PsdFilterStack stack = filters_from_psd(desc["filterFX"]);
+    smart->filters = std::move(stack.filters);
+    out.notes = std::move(stack.notes);
+    const std::string placed = desc.contains("placed") && desc["placed"].is_string()
+                                   ? strip_nul(desc["placed"].get<std::string>())
+                                   : std::string();
+    for (const PsdFilterEffect &e : context.effects) {
+      if (e.id != placed || placed.empty() || !e.has_mask) {
+        continue;
+      }
+      const IRect canvas{0, 0, context.width, context.height};
+      const IRect rect = intersect(e.mask_rect, canvas);
+      if (e.mask.size() != static_cast<std::size_t>(e.mask_rect.w) * static_cast<std::size_t>(e.mask_rect.h)) {
+        out.notes.push_back("its filter mask could not be read");
+        break;
+      }
+      const std::uint8_t *origin =
+          e.mask.data() + static_cast<std::size_t>(rect.y - e.mask_rect.y) * static_cast<std::size_t>(e.mask_rect.w) +
+          static_cast<std::size_t>(rect.x - e.mask_rect.x);
+      LayerMask mask(mask_from_bytes(context.width, context.height, 255, rect, origin,
+                                     static_cast<std::size_t>(e.mask_rect.w), pool),
+                     255, stack.mask_enabled, 0);
+      mask.linked = stack.mask_linked;
+      smart->mask = std::move(mask);
+      break;
+    }
+  }
   out.smart = std::move(smart);
   return out;
 }
@@ -515,7 +550,9 @@ std::shared_ptr<const SmartFile> smart_file_for(const SmartObject &smart, const 
   return file;
 }
 
-std::vector<PsdBlock> smart_to_psd(const SmartObject &smart, const SmartFile &file, const std::string &seed) {
+PsdSmartExport smart_to_psd(const SmartObject &smart, const SmartFile &file, const std::string &seed, int width,
+                            int height, ThreadPool &pool) {
+  PsdSmartExport out;
   const std::string key = seed + "/" + file.id;
   const std::string placed = uuid_of(sha256(key.data(), key.size()));
   const double w = smart.source.width();
@@ -566,6 +603,19 @@ std::vector<PsdBlock> smart_to_psd(const SmartObject &smart, const SmartFile &fi
   comp["compID"] = -1;
   comp["originalCompID"] = -1;
   d["compInfo"] = std::move(comp);
+  const Descriptor fx = filters_to_psd(smart, out.notes);
+  if (!fx.is_null()) {
+    d["filterFX"] = fx;
+    const Raster base = render_smart(smart, width, height, pool);
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+    read_pixels(base, IRect{0, 0, width, height}, rgba.data(), static_cast<std::size_t>(width) * 4, pool);
+    std::vector<std::uint8_t> mask;
+    if (smart.mask) {
+      mask.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+      read_layer_mask(*smart.mask, IRect{0, 0, width, height}, mask.data(), static_cast<std::size_t>(width), pool);
+    }
+    out.effect = psd_filter_effect_entry(placed, width, height, rgba.data(), smart.mask ? mask.data() : nullptr);
+  }
   std::vector<std::uint8_t> sold;
   {
     Writer out(sold);
@@ -574,7 +624,9 @@ std::vector<PsdBlock> smart_to_psd(const SmartObject &smart, const SmartFile &fi
   }
   const std::vector<std::uint8_t> body = versioned_descriptor(d);
   sold.insert(sold.end(), body.begin(), body.end());
-  return {{"PlLd", std::move(plld)}, {"SoLd", std::move(sold)}};
+  out.blocks = {{"PlLd", std::move(plld)}, {"SoLd", std::move(sold)}};
+  out.placed = placed;
+  return out;
 }
 
 }

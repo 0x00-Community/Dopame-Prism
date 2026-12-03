@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/assets/psd/psd_codec.hpp"
+#include "editor/assets/psd/psd_filter_effects.hpp"
 #include "editor/model/smart_object.hpp"
 
 #include <cstddef>
@@ -37,13 +38,30 @@ struct PsdSmartImport {
   bool found = false;
   SmartPtr smart;
   std::string why;
+  std::vector<std::string> notes;
+};
+
+struct PsdSmartContext {
+  const std::vector<PsdLinkedFile> &files;
+  const std::vector<PsdFilterEffect> &effects;
+  int width = 0;
+  int height = 0;
+};
+
+struct PsdSmartExport {
+  std::vector<PsdBlock> blocks;
+  std::string placed;
+  std::vector<std::uint8_t> effect;
+  std::vector<std::string> notes;
 };
 
 using PsdSmartCache = std::map<std::string, SmartPtr>;
 
-PsdSmartImport smart_from_psd(const PsdLayer &l, const std::vector<PsdLinkedFile> &files, PsdSmartCache &cache,
+PsdSmartImport smart_from_psd(const PsdLayer &l, const PsdSmartContext &context, PsdSmartCache &cache,
                               ThreadPool &pool, TextEngine &typeset);
 std::shared_ptr<const SmartFile> smart_file_for(const SmartObject &smart, const std::string &name, ThreadPool &pool);
-std::vector<PsdBlock> smart_to_psd(const SmartObject &smart, const SmartFile &file, const std::string &seed);
+std::string psd_placed_id(const std::vector<std::uint8_t> &sold);
+PsdSmartExport smart_to_psd(const SmartObject &smart, const SmartFile &file, const std::string &seed, int width,
+                            int height, ThreadPool &pool);
 
 }

@@ -167,9 +167,17 @@ void op_smart_filter_set(OpContext &c, const Json &op, const Json &args) {
   if (has_field(args, "enabled")) {
     const bool enabled = get_bool(args, "enabled");
     for (std::size_t k = 0; k < next->filters.size(); ++k) {
-      if (index < 0 || static_cast<std::int64_t>(k) == index) {
-        next->filters[k].enabled = enabled;
+      SmartFilter &filter = next->filters[k];
+      if (index >= 0 && static_cast<std::int64_t>(k) != index) {
+        continue;
       }
+      if (enabled && kept_smart_filter(filter)) {
+        if (index >= 0) {
+          fail(StatusCode::InvalidArgument, "this Photoshop smart filter is kept from the file and cannot be applied");
+        }
+        continue;
+      }
+      filter.enabled = enabled;
     }
   }
   render_smart_layer(c, idx, std::move(next));

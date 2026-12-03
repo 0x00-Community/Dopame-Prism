@@ -171,6 +171,7 @@ add_library(editor_io STATIC
   src/assets/store/journal.cpp
   src/assets/codecs/png_codec.cpp
   src/assets/psd/psd_descriptor.cpp
+  src/assets/psd/psd_filter_effects.cpp
   src/assets/psd/psd_read.cpp
   src/assets/psd/psd_write.cpp
 )
@@ -286,6 +287,7 @@ add_library(editor_document STATIC
   src/document/path.cpp
   src/document/psd/psd_document.cpp
   src/document/psd_kept.cpp
+  src/document/psd/psd_filters.cpp
   src/document/psd/psd_smart.cpp
   src/document/psd/psd_engine_data.cpp
   src/document/psd/psd_text.cpp
@@ -429,6 +431,7 @@ add_executable(editor_tests
   tests/document/psd/test_psd_masks.cpp
   tests/document/psd/test_psd_kept.cpp
   tests/document/psd/test_psd_smart.cpp
+  tests/document/psd/test_psd_smart_filters.cpp
   tests/document/psd/test_psd_text.cpp
   tests/document/psd/test_psd_stream.cpp
   tests/document/kernel/test_recovery.cpp

@@ -451,6 +451,9 @@ struct KeptWriter {
   std::set<std::string> keys;
   std::set<std::string> smart_ids;
   std::map<std::string, std::shared_ptr<const SmartFile>> smart_files;
+  std::set<std::string> placed_ids{};
+  std::vector<std::vector<std::uint8_t>> effects{};
+  bool effects_written = false;
   bool text_generated = false;
 
   bool attach(PsdOutLayer &o, const Layer &layer) {
@@ -482,6 +485,9 @@ struct KeptWriter {
         if (!id.empty()) {
           smart_ids.insert(id);
         }
+        if (b.key == "SoLd") {
+          placed_ids.insert(psd_placed_id(*b.data));
+        }
       }
     }
     if (!dropped.empty()) {
@@ -507,6 +513,28 @@ struct KeptWriter {
     if (!linked.empty()) {
       globals->push_back({"lnk2", std::move(linked)});
     }
+    if (!effects.empty() && !effects_written) {
+      std::vector<std::uint8_t> block = psd_filter_effects_block();
+      for (const std::vector<std::uint8_t> &e : effects) {
+        append_filter_effect(block, e.data(), e.size());
+      }
+      globals->push_back({"FEid", std::move(block)});
+      ++written;
+    }
+  }
+
+  std::vector<std::uint8_t> merged_effects(const std::vector<std::uint8_t> &kept_block) {
+    std::vector<std::uint8_t> block(kept_block.begin(), kept_block.begin() + std::min<std::size_t>(4, kept_block.size()));
+    for (const PsdFilterEffect &e : psd_filter_effects(kept_block, false)) {
+      if (placed_ids.count(e.id) != 0) {
+        append_filter_effect(block, kept_block.data() + e.entry, e.entry_size);
+      }
+    }
+    for (const std::vector<std::uint8_t> &e : effects) {
+      append_filter_effect(block, e.data(), e.size());
+    }
+    effects_written = true;
+    return block;
   }
 
   void kept_documents(const DocKept &k, const DocState &state, std::vector<PsdResource> &resources,
@@ -541,6 +569,13 @@ struct KeptWriter {
           }
         }
         written += used ? 1 : 0;
+        continue;
+      }
+      if (globals && (g.key == "FEid" || g.key == "FXid") && !effects.empty()) {
+        if (!effects_written) {
+          globals->push_back({g.key, merged_effects(*g.data)});
+          ++written;
+        }
         continue;
       }
       if (globals && g.key == "Txt2" && text_generated) {
@@ -858,6 +893,10 @@ struct PsdImporter {
         const std::vector<PsdLinkedFile> files = psd_linked_files(g.data);
         linked.insert(linked.end(), files.begin(), files.end());
       }
+      if (g.key == "FEid" || g.key == "FXid") {
+        std::vector<PsdFilterEffect> found = psd_filter_effects(g.data, true);
+        effects.insert(effects.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+      }
     }
   }
 
@@ -963,11 +1002,22 @@ struct PsdImporter {
   }
 
   void import_smart(const PsdLayer &l, Layer &layer, const std::string &name) {
-    const PsdSmartImport smart = smart_from_psd(l, linked, smart_cache, pool, engine);
+    const PsdSmartImport smart = smart_from_psd(l, PsdSmartContext{linked, effects, w, h}, smart_cache, pool, engine);
     if (smart.smart) {
-      layer.smart = smart.smart;
+      if (smart.smart->mask) {
+        auto stamped = std::make_shared<SmartObject>(*smart.smart);
+        stamped->mask->generation = ++generation_clock;
+        layer.smart = std::move(stamped);
+      } else {
+        layer.smart = smart.smart;
+      }
       ++layer.smart_version;
       ++smart_objects;
+      smart_filters += static_cast<int>(layer.smart->filters.size());
+      filter_masks += layer.smart->mask ? 1 : 0;
+      for (const std::string &note : smart.notes) {
+        report.degraded("smart object " + name + ": " + note);
+      }
     } else if (smart.found) {
       report.degraded("smart object " + name + " imported as pixels (" + smart.why + ")");
     }
@@ -1114,6 +1164,10 @@ struct PsdImporter {
     if (smart_objects > 0) {
       report.preserved(std::to_string(smart_objects) + " smart objects with their embedded contents and transforms");
     }
+    if (smart_filters > 0) {
+      report.preserved(std::to_string(smart_filters) + " smart filters with their blending options" +
+                       (filter_masks > 0 ? " and " + std::to_string(filter_masks) + " filter masks" : std::string()));
+    }
     if (kept_blocks > 0) {
       report.preserved(std::to_string(kept_blocks) +
                        " layer data blocks the editor does not model, written back on PSD export while their layers are unchanged");
@@ -1143,10 +1197,13 @@ struct PsdImporter {
   const bool streamed;
   std::set<const PsdMask *> decoded;
   std::vector<PsdLinkedFile> linked;
+  std::vector<PsdFilterEffect> effects;
   PsdSmartCache smart_cache;
   std::vector<std::string> open;
   int vector_masks = 0;
   int smart_objects = 0;
+  int smart_filters = 0;
+  int filter_masks = 0;
   int type_layers = 0;
   int pixel_layers = 0;
   int adjustments = 0;
@@ -1433,14 +1490,15 @@ struct PsdExporter {
       const bool original = std::any_of(o.kept.begin(), o.kept.end(), [](const PsdBlock &b) { return smart_key(b.key); });
       if (!original) {
         std::shared_ptr<const SmartFile> file = smart_file_for(*layer.smart, layer.name, pool);
-        const std::vector<PsdBlock> blocks = smart_to_psd(*layer.smart, *file, layer.id);
-        o.blocks.insert(o.blocks.end(), blocks.begin(), blocks.end());
+        PsdSmartExport made = smart_to_psd(*layer.smart, *file, layer.id, canvas.w, canvas.h, pool);
+        o.blocks.insert(o.blocks.end(), made.blocks.begin(), made.blocks.end());
         kept.smart_files.emplace(file->id, file);
-      }
-      if (std::any_of(layer.smart->filters.begin(), layer.smart->filters.end(),
-                      [](const SmartFilter &f) { return f.enabled; })) {
-        report.degraded("smart object " + quoted(layer.name) +
-                        ": smart filters saved only in its pixels (Photoshop re-renders it without them)");
+        if (!made.effect.empty()) {
+          kept.effects.push_back(std::move(made.effect));
+        }
+        for (const std::string &note : made.notes) {
+          report.degraded("smart object " + quoted(layer.name) + ": " + note);
+        }
       }
       ++smart_layers;
     }

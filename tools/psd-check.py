@@ -6,6 +6,7 @@
 #   psd-check.py <editor-worker> layers                   adjustment and fill layers made in the worker, read by psd-tools
 #   psd-check.py <editor-worker> text [<file.psd>...]     type layers made, opened, edited and saved by the worker, read by psd-tools
 #   psd-check.py <editor-worker> artboards [<file.psd>...] artboards made (or opened) and saved by the worker, read by psd-tools
+#   psd-check.py <editor-worker> smart-filters [<file.psd>...] smart filters, their blending and filter masks saved by the worker, read by psd-tools
 import hashlib
 import json
 import struct
@@ -16,7 +17,8 @@ import tempfile
 import numpy as np
 from attr import astuple
 from psd_tools import PSDImage
-from psd_tools.constants import Tag
+from psd_tools.compression import decompress
+from psd_tools.constants import Compression, Tag
 
 MAGIC = 0x31465044
 CHUNK = 8 << 20
@@ -533,6 +535,129 @@ def check_artboards(w, files):
     return problems
 
 
+def fx_items(layer):
+    block = layer._record.tagged_blocks.get_data(Tag.SMART_OBJECT_LAYER_DATA1)
+    if block is None or b'filterFX' not in block.data:
+        return None, []
+    style = block.data[b'filterFX']
+    return style, list(style[b'filterFXList'])
+
+
+def fx_value(v):
+    for attr in ('value', 'enum'):
+        if hasattr(v, attr):
+            v = getattr(v, attr)
+    return v.decode() if isinstance(v, bytes) else v
+
+
+def fx_masks(psd):
+    blocks = psd._record.layer_and_mask_information.tagged_blocks
+    found = blocks.get_data(Tag.FILTER_EFFECTS2) or blocks.get_data(Tag.FILTER_EFFECTS1)
+    out = {}
+    for e in found or []:
+        if e.extra is None:
+            out[e.uuid] = None
+            continue
+        t, l, b, r = e.extra.rectangle
+        data = decompress(e.extra.data, Compression(e.extra.compression), r - l, b - t, 8, 2)
+        out[e.uuid] = np.frombuffer(data, np.uint8).reshape(b - t, r - l)
+    return out
+
+
+def check_smart_filters(w, files):
+    problems = []
+
+    def export_read(doc, fmt):
+        exported, _ = w.call('document.export', {'document_id': doc, 'format': fmt})
+        blob = w.download(exported['asset_id'], exported['size'])
+        w.call('asset.release', {'asset_id': exported['asset_id']})
+        out = tempfile.NamedTemporaryFile(suffix='.' + fmt, delete=False)
+        out.write(blob)
+        out.close()
+        return out.name, PSDImage.open(out.name)
+
+    d, _ = w.call('document.create', {'width': 64, 'height': 40, 'background': 'transparent'})
+    doc = d['document_id']
+    layer = d['nodes'][0]['id']
+    rev = 0
+
+    def commit(ops):
+        nonlocal rev
+        tx = {'schema_version': '1.0', 'transaction_id': f't{rev}', 'document_id': doc, 'expected_revision': rev,
+              'origin': 'human', 'label': 'psd-check', 'operations': [dict(o, target_id=layer) for o in ops],
+              'policy': {'principal': 'user', 'scopes': ['document:write'], 'approved': True}}
+        w.call('edit.commit', {'document_id': doc, 'transaction': tx})
+        rev += 1
+
+    commit([{'op': 'gradient.apply', 'args': {'kind': 'linear', 'x0': 0, 'y0': 0, 'x1': 64, 'y1': 40, 'from': [230, 40, 20, 255],
+                                              'to': [20, 60, 240, 255], 'opacity': 1}}])
+    commit([{'op': 'layer.smart.convert', 'args': {}}])
+    commit([{'op': 'filter.apply', 'args': {'kind': 'gaussian_blur', 'radius': 2.5}}])
+    commit([{'op': 'filter.apply', 'args': {'kind': 'motion_blur', 'angle': 30, 'distance': 6}}])
+    commit([{'op': 'filter.apply', 'args': {'kind': 'rough_pastels', 'stroke_length': 6, 'stroke_detail': 4, 'relief': 20}}])
+    commit([{'op': 'layer.smart.filter.set', 'args': {'index': 1, 'blend': 'multiply', 'opacity': 0.5}}])
+    commit([{'op': 'layer.smart.mask.add', 'args': {}}])
+    commit([{'op': 'fill.apply', 'args': {'channel': 'filter_mask', 'color': [0, 0, 0, 255], 'rect': {'x': 0, 'y': 0, 'w': 24, 'h': 40}}}])
+    snap, _ = w.call('document.snapshot', {'document_id': doc})
+    ours = snap['nodes'][0]['smart']['filters']
+    mask = np.frombuffer(w.call('mask.read', {'document_id': doc, 'layer_id': layer, 'filter': True,
+                                              'rect': {'x': 0, 'y': 0, 'w': 64, 'h': 40}})[1], np.uint8).reshape(40, 64)
+    want = [('Gaussian Blur...', b'GsnB', 'Nrml', 100.0), ('Motion Blur...', b'MtnB', 'Mltp', 50.0),
+            ('Filter Gallery...', b'GEfc', 'Nrml', 100.0)]
+    for fmt in ('psd', 'psb'):
+        path, again = export_read(doc, fmt)
+        found = []
+        smart = [l for l in again.descendants() if l.kind == 'smartobject']
+        style, items = fx_items(smart[0]) if smart else (None, [])
+        got = [(str(fx_value(i[b'Nm  '])).rstrip('\x00'), i[b'Fltr'].classID, fx_value(i[b'blendOptions'][b'Md  ']),
+                float(fx_value(i[b'blendOptions'][b'Opct']))) for i in items]
+        if got != want:
+            found.append(f'{fmt}: filterFX {got} vs {want}')
+        if items and float(fx_value(items[0][b'Fltr'][b'Rds '])) != 2.5:
+            found.append(f'{fmt}: Gaussian Blur radius {fx_value(items[0][b"Fltr"][b"Rds "])}')
+        placed = smart[0]._record.tagged_blocks.get_data(Tag.SMART_OBJECT_LAYER_DATA1).data[b'placed'] if smart else None
+        masks = fx_masks(again)
+        theirs = masks.get(str(fx_value(placed)).rstrip('\x00')) if placed is not None else None
+        if theirs is None or not np.array_equal(theirs, mask):
+            found.append(f'{fmt}: FEid mask for {fx_value(placed)!r} missing or different (entries {list(masks)})')
+        source = w.upload(open(path, 'rb').read(), 'again.' + fmt)
+        opened, _ = w.call('document.open', {'asset_id': source})
+        w.call('asset.release', {'asset_id': source})
+        back = opened['nodes'][0]['smart']['filters']
+        if [f['args'] for f in back] != [f['args'] for f in ours]:
+            found.append(f'{fmt}: reopened filters differ')
+        w.call('document.close', {'document_id': opened['document_id']})
+        print(('OK   ' if not found else 'FAIL ') + f'made ({fmt}): {got}, mask {int((theirs == 0).sum()) if theirs is not None else "-"} black pixels')
+        problems += found
+    w.call('document.close', {'document_id': doc})
+    for path in files:
+        name = path.split('/')[-1]
+        psd = PSDImage.open(path)
+        source = w.upload(open(path, 'rb').read(), name)
+        opened, _ = w.call('document.open', {'asset_id': source})
+        w.call('asset.release', {'asset_id': source})
+        found = []
+        theirs = [fx_items(l)[1] for l in psd.descendants() if l.kind == 'smartobject']
+        nodes = [n for n in opened['nodes'] if 'smart' in n]
+        names = [[str(fx_value(i[b'Nm  '])).rstrip('\x00') for i in items] for items in theirs if items]
+        kinds = [[f['args']['kind'] for f in n['smart'].get('filters', [])] for n in nodes if n['smart'].get('filters')]
+        if [len(n) for n in names] != [len(k) for k in kinds]:
+            found.append(f'{name}: {names} vs {kinds}')
+        _, again = export_read(opened['document_id'], 'psd')
+        after = [[str(fx_value(i[b'Nm  '])).rstrip('\x00') for i in fx_items(l)[1]] for l in again.descendants()
+                 if l.kind == 'smartobject' and fx_items(l)[1]]
+        if after != names:
+            found.append(f'{name}: exported {after} vs {names}')
+        if fx_masks(again).keys() != fx_masks(psd).keys():
+            found.append(f'{name}: FEid entries {list(fx_masks(again))} vs {list(fx_masks(psd))}')
+        print(('OK   ' if not found else 'FAIL ') + f'{name}: {names} -> {kinds}')
+        problems += found
+        w.call('document.close', {'document_id': opened['document_id']})
+    for p in problems:
+        print('  ' + p)
+    return problems
+
+
 def main():
     worker_path, mode, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     w = Worker(worker_path)
@@ -543,6 +668,11 @@ def main():
         sys.exit(1 if problems else 0)
     if mode == 'text':
         problems = check_text(w, files)
+        w.proc.stdin.close()
+        w.proc.wait()
+        sys.exit(1 if problems else 0)
+    if mode == 'smart-filters':
+        problems = check_smart_filters(w, files)
         w.proc.stdin.close()
         w.proc.wait()
         sys.exit(1 if problems else 0)

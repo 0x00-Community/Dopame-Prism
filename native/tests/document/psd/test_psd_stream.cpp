@@ -707,6 +707,6 @@ TEST(psd_streamed_import_matches_buffered_import_on_the_fixtures_and_corpus) {
   }
   std::printf("    psd stream: %d fixtures, %d corpus files, %d opened, all identical unless reported\n", fixture_count,
               static_cast<int>(files.size()) - fixture_count, opened);
-  CHECK_EQ(fixture_count, 4);
+  CHECK_EQ(fixture_count, 6);
   CHECK(opened >= fixture_count);
 }
