@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace editor {
@@ -122,6 +123,7 @@ constexpr double kWarpSlack = 0.01;
 struct WarpPiece {
   int cell;
   double x0, y0, x1, y1;
+  double u, v;
 };
 
 void blossom(const double *p, std::size_t stride, double t0, double t1, double t2, double *out) {
@@ -168,7 +170,7 @@ void patch_pieces(const WarpPatch &patch, double eu, double ev, double side, int
       for (int j = 0; j < 4; ++j) {
         restrict_cubic(band + j * 8, 2, u0, u1, piece + j * 8, 2);
       }
-      WarpPiece b{index, piece[0], piece[1], piece[0], piece[1]};
+      WarpPiece b{index, piece[0], piece[1], piece[0], piece[1], 0.5 * (u0 + u1), 0.5 * (v0 + v1)};
       for (int q = 1; q < 16; ++q) {
         b.x0 = std::min(b.x0, piece[q * 2]);
         b.x1 = std::max(b.x1, piece[q * 2]);
@@ -187,21 +189,22 @@ void patch_pieces(const WarpPatch &patch, double eu, double ev, double side, int
 struct WarpBins {
   int nbx = 0;
   int nby = 0;
+  std::vector<WarpPiece> pieces;
   std::vector<int> start;
   std::vector<int> list;
 
 };
 
-WarpBins warp_bins(const std::vector<WarpPiece> &pieces, int cx0, int cy0, int cw, int ch) {
+WarpBins warp_bins(std::vector<WarpPiece> pieces, int cx0, int cy0, int cw, int ch) {
   WarpBins bins;
+  bins.pieces = std::move(pieces);
   bins.nbx = (cw + kWarpBin - 1) / kWarpBin;
   bins.nby = (ch + kWarpBin - 1) / kWarpBin;
   const std::size_t count = static_cast<std::size_t>(bins.nbx) * static_cast<std::size_t>(bins.nby);
-  std::vector<int> stamp(count, -1);
   bins.start.assign(count + 1, 0);
   const auto visit = [&](const auto &fn) {
-    std::fill(stamp.begin(), stamp.end(), -1);
-    for (const WarpPiece &b : pieces) {
+    for (std::size_t p = 0; p < bins.pieces.size(); ++p) {
+      const WarpPiece &b = bins.pieces[p];
       const int xa = static_cast<int>(std::ceil(b.x0 - 0.5)) - cx0;
       const int xb = static_cast<int>(std::floor(b.x1 - 0.5)) - cx0;
       const int ya = static_cast<int>(std::ceil(b.y0 - 0.5)) - cy0;
@@ -211,11 +214,7 @@ WarpBins warp_bins(const std::vector<WarpPiece> &pieces, int cx0, int cy0, int c
       }
       for (int by = std::max(0, ya) / kWarpBin; by <= std::min(ch - 1, yb) / kWarpBin; ++by) {
         for (int bx = std::max(0, xa) / kWarpBin; bx <= std::min(cw - 1, xb) / kWarpBin; ++bx) {
-          const std::size_t i = static_cast<std::size_t>(by) * bins.nbx + bx;
-          if (stamp[i] != b.cell) {
-            stamp[i] = b.cell;
-            fn(i, b.cell);
-          }
+          fn(static_cast<std::size_t>(by) * bins.nbx + bx, static_cast<int>(p));
         }
       }
     }
@@ -226,7 +225,7 @@ WarpBins warp_bins(const std::vector<WarpPiece> &pieces, int cx0, int cy0, int c
   }
   bins.list.resize(static_cast<std::size_t>(bins.start[count]));
   std::vector<int> fill(bins.start.begin(), bins.start.end() - 1);
-  visit([&](std::size_t i, int k) { bins.list[static_cast<std::size_t>(fill[i]++)] = k; });
+  visit([&](std::size_t i, int p) { bins.list[static_cast<std::size_t>(fill[i]++)] = p; });
   return bins;
 }
 
@@ -376,7 +375,7 @@ Raster warp_grid_raster(const Raster &src, const WarpGrid &grid, const IRect &bo
     const double side = std::max(cell.x1 - cell.x0, cell.y1 - cell.y0);
     patch_pieces(cell.patch, cell.eu, cell.ev, side, static_cast<int>(k), pieces);
   }
-  const WarpBins bins = warp_bins(pieces, cx0, cy0, cw, cy1 - cy0);
+  const WarpBins bins = warp_bins(std::move(pieces), cx0, cy0, cw, cy1 - cy0);
   const int bands = (cy1 - cy0 + kBand - 1) / kBand;
   std::vector<std::vector<std::uint8_t>> rows(static_cast<std::size_t>(bands));
   pool.parallel_for(static_cast<std::size_t>(bands), [&](std::size_t b) {
@@ -396,16 +395,29 @@ Raster warp_grid_raster(const Raster &src, const WarpGrid &grid, const IRect &bo
         int hit = -1;
         double u = 0.5;
         double v = 0.5;
+        int warmed = -1;
         for (int q = row_start[bx]; q < row_start[bx + 1]; ++q) {
-          const int k = bins.list[static_cast<std::size_t>(q)];
-          const WarpCell &cell = cells[static_cast<std::size_t>(k)];
+          const WarpPiece &piece = bins.pieces[static_cast<std::size_t>(bins.list[static_cast<std::size_t>(q)])];
+          if (px < piece.x0 || px > piece.x1 || py < piece.y0 || py > piece.y1) {
+            continue;
+          }
+          const WarpCell &cell = cells[static_cast<std::size_t>(piece.cell)];
           if (px < cell.x0 || px > cell.x1 || py < cell.y0 || py > cell.y1) {
             continue;
           }
-          u = k == last ? lu : 0.5;
-          v = k == last ? lv : 0.5;
-          if (warp_solve(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
-            hit = k;
+          if (piece.cell == last && warmed != last) {
+            warmed = last;
+            u = lu;
+            v = lv;
+            if (newton(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
+              hit = piece.cell;
+              break;
+            }
+          }
+          u = piece.u;
+          v = piece.v;
+          if (newton(cell.patch, px, py, cell.eu, cell.ev, u, v)) {
+            hit = piece.cell;
             break;
           }
         }
