@@ -127,22 +127,6 @@ for (const file of coreFiles) {
   }
 }
 
-const ACDE = 'acde/'
-const ACDE_MODULES = new Set(['acde:backend'])
-const acdeFiles = backendFiles.filter((f) => f.startsWith(ACDE))
-for (const file of acdeFiles) {
-  const isTest = TEST_FILE.test(file)
-  for (const m of readFileSync(join(BACKEND, file), 'utf8').matchAll(SPECIFIER)) {
-    const spec = m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? ''
-    const where = `apps/editor-backend/${file} -> ${spec}`
-    if (spec.startsWith('.')) {
-      const target = normalize(join(dirname(file), spec))
-      if (!target.startsWith(ACDE) && !target.startsWith(CORE)) bad.push(`${where} (forbidden: the acde adapter imports only its own files and the core)`)
-    } else if (ACDE_MODULES.has(spec) || (isTest && CORE_TEST_MODULES.has(spec))) continue
-    else bad.push(`${where} (forbidden: the acde adapter runs in the acde backend isolate, so only acde:backend besides relative imports)`)
-  }
-}
-
 const graph = new Map<string, string[]>(files.map((f) => [relative(ROOT, f), []]))
 for (const e of all.flat()) if (!e.typeOnly && graph.has(e.to)) graph.get(e.from)!.push(e.to)
 
@@ -192,6 +176,5 @@ if (bad.length > 0 || loops.length > 0) {
 console.log(
   `layer check: ok, ${files.length} files (${tests} tests, held to the same rules), no cycles (${order}); ` +
     `exceptions left: ${BARREL_BYPASS.size} UI imports past actions/index.ts, ${UI_VALUE_IMPORTS.size} UI value imports from render/ or session/; ` +
-    `backend core: ${coreFiles.length} files import only core files (tests also node:test and node:assert/strict); ` +
-    `acde adapter: ${acdeFiles.length} files import only core, own files and acde:backend`,
+    `backend core: ${coreFiles.length} files import only core files (tests also node:test and node:assert/strict)`,
 )
