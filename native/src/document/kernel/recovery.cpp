@@ -584,7 +584,10 @@ struct JournalRestore {
           Json args = f.value("args", Json::object());
           const bool enabled = f.value("enabled", true);
           auto params = Parsed<FilterParams>::from([&] { return parse_filter_params(args); });
-          smart->filters.push_back(make_smart_filter(std::move(params), std::move(args), enabled));
+          SmartFilter filter = make_smart_filter(std::move(params), std::move(args), enabled);
+          parse_blend_mode(f.value("blend", std::string("normal")), filter.blend);
+          filter.opacity = std::clamp(f.value("opacity", 1.0), 0.0, 1.0);
+          smart->filters.push_back(std::move(filter));
         }
       }
       if (sm.contains("file") && sm.at("file").is_object()) {

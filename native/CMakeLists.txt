@@ -436,6 +436,7 @@ add_executable(editor_tests
   tests/document/test_styles.cpp
   tests/document/test_shapes.cpp
   tests/document/test_smart.cpp
+  tests/document/test_smart_filter_stack.cpp
   tests/operators/geometry/test_liquify.cpp
   tests/operators/geometry/test_seam_carve.cpp
   tests/document/test_locks.cpp

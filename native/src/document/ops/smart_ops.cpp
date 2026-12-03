@@ -142,7 +142,26 @@ void op_smart_filter_set(OpContext &c, const Json &op, const Json &args) {
     Json stored = replace;
     stored.erase("channel");
     SmartFilter &filter = next->filters[static_cast<std::size_t>(index)];
-    filter = make_smart_filter(std::move(parsed), std::move(stored), filter.enabled);
+    SmartFilter replaced = make_smart_filter(std::move(parsed), std::move(stored), filter.enabled);
+    replaced.blend = filter.blend;
+    replaced.opacity = filter.opacity;
+    filter = std::move(replaced);
+  }
+  if (has_field(args, "blend") || has_field(args, "opacity")) {
+    if (index < 0) {
+      fail(StatusCode::InvalidArgument, "blend and opacity need the index of one smart filter");
+    }
+    SmartFilter &filter = next->filters[static_cast<std::size_t>(index)];
+    if (has_field(args, "blend")) {
+      BlendMode mode = BlendMode::Normal;
+      if (!parse_blend_mode(get_string(args, "blend"), mode)) {
+        fail(StatusCode::InvalidArgument, "blend must be a layer blend mode such as \"normal\" or \"multiply\"");
+      }
+      filter.blend = mode;
+    }
+    if (has_field(args, "opacity")) {
+      filter.opacity = get_number_in(args, "opacity", 0.0, 1.0);
+    }
   }
   if (has_field(args, "enabled")) {
     const bool enabled = get_bool(args, "enabled");
@@ -206,7 +225,12 @@ void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObje
       if (f.enabled) {
         FilterParams params = f.params.get();
         scope_filter(params, {0, 0, frame.w, frame.h}, nullptr);
+        const Raster input = out;
         apply_filter(out, params, c.pool, nullptr);
+        if (f.blend != BlendMode::Normal || f.opacity < 1.0) {
+          const Raster filtered = out;
+          fade_raster(out, input, filtered, {0, 0, frame.w, frame.h}, static_cast<float>(f.opacity), f.blend, c.pool);
+        }
       }
     }
     return out;
@@ -258,7 +282,7 @@ void add_smart_ops(OpTable &table) {
   table.insert(table.end(), {
       {"layer.smart.replace", op_smart_replace, {"binary_index", "h", "w"}, one_binary},
       {"layer.smart.convert", adapt_op<&op_smart_convert>(), {}, no_binary},
-      {"layer.smart.filter.set", op_smart_filter_set, {"args", "enabled", "index"}, no_binary},
+      {"layer.smart.filter.set", op_smart_filter_set, {"args", "blend", "enabled", "index", "opacity"}, no_binary},
       {"layer.smart.filter.delete", op_smart_filter_delete, {"index"}, no_binary},
   });
 }

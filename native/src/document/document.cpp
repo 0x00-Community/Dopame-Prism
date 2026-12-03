@@ -647,7 +647,8 @@ Json layer_json(const DocState &state, std::size_t i) {
   if (layer.smart) {
     Json filters = Json::array();
     for (const SmartFilter &f : layer.smart->filters) {
-      filters.push_back({{"args", f.args->json}, {"enabled", f.enabled}});
+      filters.push_back(
+          {{"args", f.args->json}, {"enabled", f.enabled}, {"blend", blend_mode_name(f.blend)}, {"opacity", f.opacity}});
     }
     out["smart"] =
         Json{{"w", layer.smart->source.width()},

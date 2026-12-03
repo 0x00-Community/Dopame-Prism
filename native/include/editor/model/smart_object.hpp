@@ -3,6 +3,7 @@
 #include "editor/base/parsed.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/base/tile_store.hpp"
+#include "editor/model/blend_mode.hpp"
 #include "editor/model/filter.hpp"
 #include "editor/model/transform.hpp"
 
@@ -19,6 +20,8 @@ struct SmartFilter {
   Parsed<FilterParams> params;
   std::shared_ptr<const SmartFilterArgs> args;
   bool enabled = true;
+  BlendMode blend = BlendMode::Normal;
+  double opacity = 1.0;
 };
 
 struct SmartFile {
