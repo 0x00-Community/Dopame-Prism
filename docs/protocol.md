@@ -1,6 +1,320 @@
 # Wire protocol v1 (page ↔ Backend ↔ native worker)
 
-Normative for `native/` (C++17 worker), `apps/editor-backend` and `apps/editor-ui`. Implements SPEC-06 (control plane), SPEC-03 M1 / SPEC-07 M2 (pixels never travel in JSON), SPEC-02 (transactions). Schemas: `packages/contracts/`.
+This document is the normative description of the messages that pass between the page, the App Backend and the C++ worker. It binds three code bases: the worker in `native/`, the Backend in `apps/editor-backend/` and the page in `apps/editor-ui/`. When the code and the text disagree, the text is the reference. Where the text can be read in two ways, §9 gives the reading the worker implements.
+
+The protocol implements parts of four product specifications. SPEC-06 is the control plane, which covers the envelope, the error codes and idempotency. SPEC-03 M1 and SPEC-07 M2 require that pixels never travel inside JSON, so every pixel, file and lookup table travels in the binary part of a frame. SPEC-02 defines transactions. The JSON schemas these specifications refer to are in `packages/contracts/`.
+
+This document describes the wire, not the code behind it. How the three processes fit together is in [architecture.md](architecture.md) §1, §3 and §4. The worker's method adapters and op registry are in [native.md](native.md) §1.3 and §1.4, and the page's commit queue and receipt handling are in [page.md](page.md) §1.
+
+## How to read this document
+
+§0 is a map of the protocol. It walks down the layers of a request, from the transport to a single op, and names the files that implement each layer. It adds no rules, so where it summarises a rule, the section it points to decides. §1 to §9 are the normative text. §10 records conventions the page relies on, and §11 describes a design contract that is not implemented. The structure section is numbered §0, as in page.md, so that the section numbers other documents cite stay the same.
+
+| § | Content | When to read |
+|---|---|---|
+| §0 Structure | Transport, envelope, method families, transactions, ops, error codes and two message sequences | First reading, or before adding a method or an op |
+| §1 Transport | DPF1 frames, HTTP frame bodies, reply order and worker exit codes | Changing the Backend or the worker's frame loop |
+| §2 Control envelope | Request and response fields, error codes, memory refusal, idempotency and deadlines | Handling an error or retrying a request |
+| §3 Methods | Every method with its payload, result and binary | Calling or adding a method |
+| §3.0 | Uniform tiles in pixel reads | Changing tile reads |
+| §3.1 | Assets, then the snapshot, the transaction and the receipt | Uploading or downloading files, or reading a snapshot or receipt |
+| §3.2 to §3.3.1 | PSD and PSB, colour profiles and soft proofing | Changing import, export or colour management |
+| §4 Operations | Every op with its target, args and binary, and the rule for unknown keys | Writing a transaction |
+| §5 | The pixel rules of each op family, from the brush to Fade | Changing an operator or its GPU preview |
+| §6 Compositing | Blend modes, groups, masks, styles and artboards in display and export | Changing compositing |
+| §7 Undo, history and journal | History entries, journal files, recovery and compaction | Changing history or persistence |
+| §8 Limits | Tile size, canvas size, frame limits and body limits | Sizing a request |
+| §9 Clarifications | Rules for text that can be read two ways | When the text above is ambiguous |
+| §10 How the page uses the protocol | Page conventions for reads, receipts, edits, compositing, locks and colour modes | Changing the page side of a method |
+| §11 Agent editing gateway contract | The `AgentEditingGateway` design contract | Planning agent access |
+
+## 0. Structure
+
+A request passes through four layers. The transport (§0.1) carries frames between the three processes. The envelope (§0.2) names the method and carries its payload and binary. Two methods, `edit.commit` and `edit.validate`, carry a transaction, and a transaction is a list of ops (§0.3). Every layer can fail with one of ten error codes (§0.4). §0.5 follows two requests through all four layers.
+
+### 0.1 Transport
+
+A request crosses two hops. The page sends it as the body of `fetch('/rpc')`, and the Dopame runtime forwards that same-origin request to the unix socket the Backend listens on. The Backend writes it as a DPF1 frame to the worker's stdin and reads the reply frame from the worker's stdout. The reply travels back the same way. The worker's stderr carries only log lines, which the Backend copies into its own log.
+
+```mermaid
+flowchart LR
+  subgraph page["Page"]
+    session["session/<br/>DocumentSession"]
+    rpc["platform/rpc.ts<br/>call()"]
+  end
+  subgraph runtime["Dopame runtime"]
+    fwd["same-origin<br/>forwarding"]
+  end
+  subgraph be["App Backend"]
+    server["server.ts<br/>/rpc route"]
+    approval["approval.ts<br/>stamps origin"]
+    sup["worker.ts<br/>WorkerSupervisor"]
+    frames["frames.ts<br/>frame codecs"]
+  end
+  subgraph wk["editor-worker"]
+    main["main.cpp<br/>reads, writes frames"]
+    disp["service.cpp<br/>Dispatcher, Service"]
+    methods["methods/<br/>adapters"]
+  end
+  session --> rpc
+  rpc -- "POST /rpc<br/>HTTP frame body" --> fwd
+  fwd -- "unix socket" --> server
+  server --> approval
+  server --> frames
+  server --> sup
+  sup --> frames
+  sup -- "DPF1 frame<br/>stdin" --> main
+  main -- "DPF1 frame<br/>stdout" --> sup
+  main --> disp
+  disp --> methods
+  wk -. "stderr<br/>log lines" .-> sup
+```
+
+The two hops use two framings. The HTTP body has a known end, so it needs only the length of the JSON, and the binary is the rest of the body. The pipe between the Backend and the worker is a byte stream, so each DPF1 frame starts with a magic number and carries both lengths. A frame whose binary carries more than one binary slot packs the slots into a container (§0.3).
+
+```mermaid
+flowchart TB
+  subgraph dpf["DPF1 frame, stdin and stdout"]
+    direction LR
+    magic["magic<br/>u32 DPF1"] --- jlen["json_len<br/>u32"] --- blen["bin_len<br/>u32"] --- json["JSON<br/>envelope"] --- bin["binary"]
+  end
+  subgraph http["HTTP frame body, /rpc"]
+    direction LR
+    hjlen["json_len<br/>u32"] --- hjson["JSON<br/>envelope"] --- hbin["binary<br/>rest of body"]
+  end
+  subgraph box["slot container"]
+    direction LR
+    count["count<br/>u32"] --- len0["len<br/>u32"] --- slot0["slot 0"] --- more["…"] --- lenN["len<br/>u32"] --- slotN["slot n−1"]
+  end
+  dpf -. "binary with several slots" .-> box
+  http -. "binary with several slots" .-> box
+```
+
+All integers are little-endian. The limits are 16 MiB of JSON and 256 MiB of binary per frame, and the page keeps every HTTP body at or under 64 MiB (§8). Each format has one encoder and one decoder on each side.
+
+| Format | Written by | Read by |
+|---|---|---|
+| HTTP frame body, request | `apps/editor-ui/src/platform/rpc.ts` `call` | `apps/editor-backend/frames.ts` `decodeHttpBody` |
+| DPF1 frame, request | `apps/editor-backend/frames.ts` `encodeFrame` | `native/src/host/frame.cpp` `read_frame` |
+| DPF1 frame, reply | `native/src/host/frame.cpp` `write_frame` | `apps/editor-backend/frames.ts` `FrameDecoder` |
+| HTTP frame body, reply | `apps/editor-backend/frames.ts` `encodeHttpBody` | `apps/editor-ui/src/platform/rpc.ts` `call` |
+
+The Backend does not read the payload except to stamp transactions, but it changes three things on the way to the worker. It replaces the page's `request_id` with its own id `b<n>`, because it matches the worker's replies by that id (§1). It adds a `session_id` that names the Backend process. On `edit.commit` and `edit.validate` it removes any `origin` and `policy` the page sent and stamps its own (§3.1).
+
+The Backend also answers three failures itself, without reaching the worker. These are the only replies that do not come from the worker.
+
+| HTTP status | Code | Retryable | Cause |
+|---|---|---|---|
+| 400 | `INVALID_ARGUMENT` | no | The body is not an HTTP frame body |
+| 413 | `OUT_OF_BUDGET` | no | The body is larger than 64 MiB |
+| 503 | `INTERNAL_ERROR` | yes | The worker is not running, failed to start or exited |
+
+When the worker exits, every pending request fails with a message containing `worker exited`. The page treats that message as the signal to recover its open documents (§7).
+
+### 0.2 Envelope and methods
+
+The JSON part of a frame is the envelope (§2). It names the method, carries the method's payload and holds the fields the worker uses to check, deduplicate and match the request. The binary part of the same frame carries whatever bytes the method takes or returns.
+
+```mermaid
+flowchart TB
+  subgraph env["Envelope"]
+    ids["request_id, trace_id<br/>session_id"]
+    ctl["protocol_version<br/>idempotency_key, deadline_ms"]
+    method["method"]
+    payload["payload"]
+  end
+  bin["frame binary"]
+  subgraph svc["worker/service.cpp"]
+    service["Service<br/>checks, replays keys"]
+    table["method_table()<br/>adapter, flags"]
+    own["handshake, capabilities<br/>memory, job.cancel"]
+  end
+  subgraph adapters["worker/methods/"]
+    document["document.cpp<br/>create, open, close"]
+    assets["assets.cpp<br/>upload, read back"]
+    read["read.cpp<br/>pixels, masks, edges"]
+    export["export.cpp<br/>encode files"]
+    edit["edit.cpp<br/>commit, undo, history"]
+    journal["journal.cpp<br/>list, recover"]
+    proof["proof.cpp<br/>proof profiles, LUT"]
+    text["text.cpp<br/>text layout"]
+  end
+  ctl --> service
+  ids --> service
+  method --> table
+  service --> table
+  table --> own
+  table --> adapters
+  payload --> adapters
+  bin <--> adapters
+```
+
+The page writes most of the envelope, and the Backend writes the rest. The worker reads every field except `session_id`.
+
+| Field | Written by | Purpose |
+|---|---|---|
+| `protocol_version` | page | Selects the protocol version, which is always `1.0` |
+| `request_id` | Backend, replacing the page's | Matches the reply to its request |
+| `session_id` | Backend | Names the Backend process |
+| `method` | page | Selects the adapter |
+| `trace_id` | page | Ties the request to its performance span |
+| `idempotency_key` | page | Lets a repeated side-effecting request return the stored reply |
+| `deadline_ms` | page | Drops a request that waited too long before it started |
+| `payload` | page | Carries the method's arguments |
+
+Every method has one adapter function, and the adapters are grouped by family into the files of `native/src/worker/methods/`. An adapter parses the payload into typed arguments, calls the document kernel and turns the result into the reply ([native.md](native.md) §1.4). The four methods that do not touch a document stay in `service.cpp`.
+
+| Family | Methods | Adapter file |
+|---|---|---|
+| Session | `session.handshake`, `capabilities.list`, `system.memory`, `job.cancel` | `native/src/worker/service.cpp` |
+| Document | `document.create`, `document.duplicate`, `document.open_png`, `document.open`, `document.snapshot`, `document.close` | `native/src/worker/methods/document.cpp` |
+| Asset | `asset.begin`, `asset.chunk`, `asset.commit`, `asset.read`, `asset.release`, `asset.abort`, `asset.profile` | `native/src/worker/methods/assets.cpp` |
+| Read | `layer.read`, `composite.read`, `edges.read`, `composite.histogram`, `image.find_photos`, `layer.thumbnail`, `selection.read`, `mask.read`, `channel.read`, `path.trace` | `native/src/worker/methods/read.cpp` |
+| Export | `document.export`, `document.export_png` | `native/src/worker/methods/export.cpp` |
+| Edit and history | `edit.validate`, `edit.commit`, `edit.undo`, `edit.redo`, `edit.preview.drop`, `edit.preview.keep`, `history.list`, `history.snapshot`, `history.configure`, `history.purge` | `native/src/worker/methods/edit.cpp` |
+| Journal | `journal.list`, `journal.discard`, `document.recover` | `native/src/worker/methods/journal.cpp` |
+| Proof | `proof.profiles`, `proof.lut` | `native/src/worker/methods/proof.cpp` |
+| Text | `text.layout` | `native/src/worker/methods/text.cpp` |
+
+Most methods are described in the §3 table. Four are described in the §4 table instead, where they are marked "(method)": `path.trace`, `text.layout`, `history.configure` and `history.purge`. `asset.profile` is described in §3.3.
+
+The flags in `method_table()` also decide when a request runs. Five methods are long jobs, and only one job runs at a time on its own thread. While it runs, the worker still answers read methods at once, but every other request waits behind the job. This is why replies can arrive out of request order (§1).
+
+| Route | Methods | While a job runs |
+|---|---|---|
+| Job | `edit.commit`, `document.open`, `document.open_png`, `document.export`, `document.export_png` | Waits and runs in arrival order after the job |
+| Read | The methods in `read.cpp`, plus `session.handshake`, `capabilities.list`, `system.memory`, `job.cancel`, `document.snapshot`, `history.list` and `proof.lut` | Answered at once |
+| Write | Every other method | Waits and runs in arrival order after the job |
+
+A request whose method the worker does not know takes the read route, so its `UNSUPPORTED` reply also comes at once.
+
+### 0.3 Transactions and ops
+
+`edit.commit` and `edit.validate` carry a transaction (§3.1). A transaction names the document revision it was built against and lists the ops to apply. Each op is one object with three keys: `op` names it, `target_id` names the layer or group it works on and is empty for an op on the whole document, and `args` holds its arguments (§4).
+
+```mermaid
+flowchart TB
+  payload["edit.commit payload<br/>document_id, transaction"]
+  subgraph tx["transaction"]
+    header["transaction_id<br/>expected_revision, label"]
+    stamp["origin, policy<br/>from Backend"]
+    options["amend, preview<br/>channel"]
+    list["operations[]"]
+  end
+  subgraph opobj["operation"]
+    opname["op"]
+    target["target_id"]
+    args["args"]
+  end
+  kernel["document/kernel/<br/>Kernel"]
+  subgraph registry["document/ops/registry.cpp"]
+    spec["OpSpec<br/>name, keys, binary_slots"]
+  end
+  slots["binary slots<br/>from frame binary"]
+  impl["document/ops/*_ops.cpp<br/>op implementations"]
+  receipt["receipt<br/>revision, affected"]
+  payload --> tx
+  list --> opobj
+  payload --> kernel
+  kernel -- "apply_operations" --> registry
+  opname -- "find_op" --> spec
+  args -- "checked against keys" --> spec
+  spec -- "binary_slots(args)" --> slots
+  spec -- "apply" --> impl
+  slots --> impl
+  kernel --> receipt
+```
+
+Each op registers one `OpSpec` row in its `*_ops.cpp` file ([native.md](native.md) §1.3). The row lists the keys `args` may hold, so a misspelt key is refused instead of falling back to a default. The row also says how many binary slots the op takes for given `args`. The worker adds up the slots of all ops in the transaction. When the total is one, the frame binary is that slot. When the total is larger, the frame binary is the container shown in §0.1, and each op names its slot with `binary_index` (§4). `image.place` with an `asset_id` is the exception: it reads a committed asset instead of the frame binary (§3.1).
+
+A transaction has four guarantees, and each is enforced in one place.
+
+| Guarantee | Rule | Enforced in |
+|---|---|---|
+| Revision check | `expected_revision` must equal the document's revision, or the reply is `REVISION_CONFLICT` | `Kernel::check_revision` in `native/src/document/kernel/kernel_history.cpp` |
+| Atomicity | The ops run on a copy of the document state, and one failing op discards the copy | `apply_operations` in `native/src/document/ops/registry.cpp` |
+| Durability | The step is written to the journal and synced before the receipt is sent | `Kernel::run_commit` in `native/src/document/kernel/kernel_history.cpp` |
+| Idempotency | A repeated `idempotency_key` returns the stored reply without applying anything again | `Service::replay` in `native/src/worker/service.cpp` |
+
+The page uses the `transaction_id` as the idempotency key of a commit, so a commit that is sent twice is applied once. The page builds transactions in `apps/editor-ui/src/session/transaction.ts` and sends them, one at a time per document, from the commit queue in `apps/editor-ui/src/session/queue.ts`.
+
+### 0.4 Errors
+
+A failed reply has `ok: false` and an `error` object with `code`, `message` and `retryable` (§2). The worker defines the codes in `native/include/editor/base/status.hpp`. A retryable error means the same request may succeed if it is sent again. Only two codes are retryable, and the worker never keeps them under an idempotency key, so a retry runs again.
+
+| Code | Retryable | Typical cause |
+|---|---|---|
+| `INVALID_ARGUMENT` | no | A field is missing or malformed, or an op or its `args` has an unknown key |
+| `NOT_FOUND` | no | The document, layer, asset, mask or channel does not exist |
+| `REVISION_CONFLICT` | no | `expected_revision` differs from the document's revision |
+| `PERMISSION_DENIED` | no | The transaction's policy lacks `document:write`, or an agent edit is not approved |
+| `OUT_OF_BUDGET` | no | A frame, canvas, asset or memory limit is exceeded |
+| `UNSUPPORTED` | no | The method, op or `protocol_version` is unknown |
+| `INTERRUPTED` | yes | An asset chunk or commit fails its checksum |
+| `DEADLINE_EXCEEDED` | yes | `deadline_ms` passed before the request started |
+| `INTERNAL_ERROR` | no | The worker failed in a way it did not expect |
+| `CANCELLED` | no | `job.cancel` stopped the job before it changed anything |
+
+`OUT_OF_BUDGET` from a memory estimate carries `error.details` with the estimate and the free budget (§2). `CANCELLED` is not retryable, but it is not kept under the idempotency key either, so the same key runs the job again.
+
+### 0.5 Two requests from end to end
+
+The first sequence is a commit that carries pixels. Edit ▸ Fill with a pattern sends one `fill.pattern` op, and the pattern tile's pixels travel as the request binary. The receipt lists the changed rectangles, and the page then reads the new pixels back.
+
+```mermaid
+sequenceDiagram
+  participant C as fill.ts
+  participant Q as CommitQueue
+  participant R as rpc.ts
+  participant B as Backend
+  participant S as Service
+  participant K as Kernel
+  C->>Q: commit fill.pattern + pixels
+  Q->>R: edit.commit, key = transaction_id
+  R->>B: POST /rpc, JSON + binary
+  B->>B: stamp origin, request_id bN
+  B->>S: DPF1 frame on stdin
+  S->>S: check envelope, look up key
+  S->>K: start commit job
+  K->>K: check revision, split slots
+  K->>K: apply ops to a copy
+  K->>K: write journal, fsync
+  K-->>S: receipt
+  S-->>B: DPF1 frame on stdout
+  B-->>R: HTTP frame body
+  R-->>Q: receipt
+  Q->>Q: ReceiptApplier.apply
+  Q->>R: layer.read for affected rects
+```
+
+The second sequence is a long filter that the user cancels with Esc. The commit runs as a job. A read that arrives meanwhile is answered at once, and `job.cancel` is also answered at once. The job stops at its next check, and its own reply is `CANCELLED`.
+
+```mermaid
+sequenceDiagram
+  participant E as Esc key
+  participant Q as CommitQueue
+  participant P as other page code
+  participant B as Backend
+  participant D as Dispatcher
+  participant J as job thread
+  Q->>B: edit.commit tx-7, filter.apply
+  B->>D: frame b5
+  D->>J: run job b5
+  P->>B: layer.read
+  B->>D: frame b6
+  D-->>B: reply b6 at once
+  B-->>P: pixels
+  E->>Q: cancelRunning()
+  Q->>B: job.cancel, transaction_id tx-7
+  B->>D: frame b7
+  D->>J: request interrupt
+  D-->>B: reply b7, cancelled, running
+  J-->>D: stops at next check
+  D-->>B: reply b5, CANCELLED
+  B-->>Q: CANCELLED, document unchanged
+```
+
+A job that has already reached the journal cannot be stopped, and its reply is the normal receipt (§3 `job.cancel`). A request that is still waiting behind the job when it is cancelled is dropped and answered `CANCELLED` at once.
 
 ## 1. Transport
 
