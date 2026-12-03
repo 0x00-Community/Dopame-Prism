@@ -1,5 +1,7 @@
 #include "editor/operators/paint/content_aware.hpp"
 
+#include "content_aware_internal.hpp"
+
 #include "editor/base/color_math.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/kernels/hash.hpp"
@@ -15,34 +17,9 @@
 
 namespace editor {
 
+namespace content_aware_internal {
+
 namespace {
-
-constexpr int kMinLevelSide = 24;
-constexpr int kBand = 8;
-
-struct Level {
-  int w = 0;
-  int h = 0;
-  std::vector<float> img;
-  std::vector<float> feat;
-  float texture = 0;
-  std::vector<std::uint8_t> hole;
-  std::vector<std::uint8_t> allow;
-  std::vector<std::uint8_t> center_ok;
-  std::vector<int> centers;
-  std::vector<std::uint8_t> target;
-  std::vector<int> targets;
-  std::vector<std::size_t> band_start;
-  std::vector<int> holes;
-
-  std::size_t at(int x, int y) const { return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x; }
-};
-
-constexpr int kChannels = 6;
-constexpr int kFeatures = 8;
-constexpr float kGradientWeight = 1.5f;
-constexpr int kTextureRadius = 2;
-constexpr float kTextureWeight = 2.0f;
 
 float luma(const Level &l, int x, int y) {
   x = std::clamp(x, 0, l.w - 1);
@@ -64,6 +41,8 @@ void feature_at(Level &l, int x, int y) {
   f[7] = l.texture * c[5];
 }
 
+}
+
 void features(Level &l, bool all) {
   l.feat.resize(static_cast<std::size_t>(l.w) * l.h * kFeatures);
   if (!all) {
@@ -78,6 +57,14 @@ void features(Level &l, bool all) {
     }
   }
 }
+
+}
+
+namespace {
+
+using namespace content_aware_internal;
+
+constexpr int kMinLevelSide = 24;
 
 void texture_channels(Level &l, ThreadPool &pool) {
   const int w = l.w;
