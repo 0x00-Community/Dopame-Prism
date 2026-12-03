@@ -97,6 +97,7 @@ export function Viewport() {
       const d = store.doc
       if (!d) return
       if ((e.target as HTMLElement | null)?.className?.toString().startsWith('ruler')) return
+      if ((e.target as HTMLElement | null)?.closest?.('.canvas-panel')) return
       if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey)) {
         e.preventDefault()
         openCanvasMenu(d, canvas, e)

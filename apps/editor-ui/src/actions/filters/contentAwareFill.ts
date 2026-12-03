@@ -25,8 +25,24 @@ const FILL_DEFAULTS: FillSettings = { color: 'default', rotation: 'none', scale:
 
 const FILL_KEYS: readonly (keyof FillSettings)[] = ['color', 'rotation', 'scale', 'mirror']
 
-function fillEdit(doc: DocumentSession, s: CaFill): EditOp {
+function reach(doc: DocumentSession, bin: Uint8Array): number | null {
+  const sel = doc.selection
+  if (!sel) return null
+  const { width } = doc.snapshot
+  let far = 0
+  for (let i = 0; i < bin.length; i++) {
+    if (!bin[i]) continue
+    const x = i % width
+    const y = (i - x) / width
+    far = Math.max(far, sel.x - x, x + 1 - sel.x - sel.w, sel.y - y, y + 1 - sel.y - sel.h)
+  }
+  return far > Math.max(64, sel.w, sel.h) ? far : null
+}
+
+function fillEdit(doc: DocumentSession, s: CaFill, bin: Uint8Array): EditOp {
+  const context = reach(doc, bin)
   const extra = {
+    ...(context !== null ? { context } : {}),
     ...(s.color !== 'default' ? { color: s.color } : {}),
     ...(s.rotation !== 'none' ? { rotation: s.rotation } : {}),
     ...(s.scale ? { scale: true } : {}),
@@ -129,7 +145,8 @@ class ContentAwareFillEdit implements ModalEdit {
     if (!s || !doc) return
     this.#previewed = true
     store.set({ status: 'Content-Aware Fill preview…' })
-    void previewWorkerOp('Content-Aware Fill', fillEdit(doc, s), this.sampleMask(doc, s)).then(() => {
+    const bin = this.sampleMask(doc, s)
+    void previewWorkerOp('Content-Aware Fill', fillEdit(doc, s, bin), bin).then(() => {
       store.set({ status: '' })
       viewport.invalidate()
     })
@@ -142,7 +159,7 @@ class ContentAwareFillEdit implements ModalEdit {
     const bin = this.sampleMask(doc, s)
     store.set({ caFill: null, status: 'Content-Aware Fill…' })
     this.#custom = null
-    void finishWorkerOp('Content-Aware Fill', fillEdit(doc, s), bin).then(() => {
+    void finishWorkerOp('Content-Aware Fill', fillEdit(doc, s, bin), bin).then(() => {
       store.set({ status: '' })
       viewport.invalidate()
     })

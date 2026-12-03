@@ -33,10 +33,12 @@ function AdaptFields({ structure, color, onChange }: { structure: number; color:
   return (
     <>
       <Field label="Structure:">
-        <Slider value={structure} min={1} max={7} onChange={(v) => onChange({ structure: Math.round(v) })} width={80} />
+        <Slider value={structure} min={1} max={7} format={String} onChange={(v) => onChange({ structure: Math.round(v) })} width={80} />
+        <span className="field-static">{structure}</span>
       </Field>
       <Field label="Color:">
-        <Slider value={color} min={0} max={10} onChange={(v) => onChange({ color: Math.round(v) })} width={80} />
+        <Slider value={color} min={0} max={10} format={String} onChange={(v) => onChange({ color: Math.round(v) })} width={80} />
+        <span className="field-static">{color}</span>
       </Field>
     </>
   )

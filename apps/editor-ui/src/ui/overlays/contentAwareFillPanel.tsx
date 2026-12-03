@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react'
 import * as actions from '../../actions/index.ts'
 import type { CaColor, CaRotation, Sampling } from '../../state/types.ts'
 import { useApp } from '../../state/store.ts'
@@ -33,23 +32,10 @@ const OUTPUT: readonly { id: 'current' | 'new_layer'; label: string }[] = [
 
 export function ContentAwareFillPanel() {
   const ca = useApp((s) => s.caFill)
-  const box = useRef<HTMLDivElement>(null)
-  const open = !!ca
-  useEffect(() => {
-    const el = box.current
-    if (!el) return
-    const stop = (e: Event) => e.stopPropagation()
-    el.addEventListener('pointerdown', stop)
-    el.addEventListener('wheel', stop)
-    return () => {
-      el.removeEventListener('pointerdown', stop)
-      el.removeEventListener('wheel', stop)
-    }
-  }, [open])
   if (!ca) return null
   const set = actions.updateContentAwareFill
   return (
-    <div ref={box} className="ca-fill-panel" role="dialog" aria-label="Content-Aware Fill">
+    <div className="canvas-panel ca-fill-panel" role="dialog" aria-label="Content-Aware Fill">
       <div className="ca-fill-title">Content-Aware Fill</div>
       <div className="ca-fill-body">
         <Section id="caFill.sampling" title="Sampling Area Options">
