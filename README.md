@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU and WGSL">
-  <img src="https://img.shields.io/badge/tests-671%20native%20%2B%20435%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 671 native and 435 page tests passing">
+  <img src="https://img.shields.io/badge/tests-671%20native%20%2B%20451%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 671 native and 451 page tests passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -33,7 +33,7 @@
   Its layered source <a href="https://wwaou.lanzouv.com/ics1o4i7418d">poster.psd</a> can be downloaded from Lanzou Cloud with the password 5240, and <a href="#made-with-dopame-prism">Made with Dopame Prism</a> describes how it was built.
 </sub></p>
 
-> Status: in development. Milestones up to M419 are recorded in [docs/milestones.md](docs/milestones.md). Every commit passes the 11-step `bun run check` gate.
+> Status: in development. Milestones up to M423 are recorded in [docs/milestones.md](docs/milestones.md). Every commit passes the 11-step `bun run check` gate.
 
 ## Highlights
 
@@ -89,7 +89,7 @@ PhotoCraft leads in breadth. The table below lists where it is ahead of us today
 | Area | Dopame Prism | PhotoCraft |
 |---|---|---|
 | Code size | About one sixth of PhotoCraft | 901k lines of Rust |
-| Tests | 671 native and 435 page tests | 15,454 tests |
+| Tests | 671 native and 451 page tests | 15,454 tests |
 | Document modes | RGB documents, with CMYK only as soft proofing | CMYK, Lab and 32-bit documents |
 | Automation | No agent interface yet | MCP server and CLI |
 | Extensions | No plugin interface yet | wasm plugins |

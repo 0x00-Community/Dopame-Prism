@@ -6,6 +6,61 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 423：后端拆成与运行时无关的核心和 Bun 适配层（acdev 2.0 迁移 M1）**（2026-12-03；[architecture.md](architecture.md) §3 整节，含核心与适配层的分层图、文件表、适配层接口表、门禁规则和 Worker 候选路径；[page.md](page.md) 资源表里 `WorkerSupervisor` 的位置与旧数据迁移的调用方；[protocol.md](protocol.md) §1 图里后端各框的文件名；`AGENTS.md` 的目录表、约定和门禁说明；README 两种语言的状态行与测试数）。acdev 2.0 把应用后端放进运行时的 V8 isolate，构建时拒绝 `node:` 和 `bun:` 导入，编辑器的后端今天是 Bun 加 `node:*`，所以迁不过去（工作区 `docs/os/acdev2-migration-study.md` §5.1 的 M1）。这一批把后端拆成两层，行为不变，仍跑在今天的 1.x 运行时上。五个提交：搬移、换 `Uint8Array`、加门禁各一个，Worker 候选路径用 O36 已经写好的提交（从 `o36-editor` 的 `98fec927` 摘过来，挪进 `locate.ts`），再补一个测试提交；每个提交前 `bun run check` 11 步通过，单元测试从 435 个增加到 451 个。
+
+| 提交 | 改前 | 改后 |
+|---|---|---|
+| 拆分（只搬移） | 五个文件都在 `apps/editor-backend/` 下，`worker.ts` 和 `server.ts` 直接用 `node:child_process`、`node:fs`、`process` | 路由、帧编解码、盖章、回执转发和 `WorkerSupervisor` 进 `core/`，只经 `core/host.ts` 的 `BackendHost` 碰宿主；`server.ts`、`worker.ts`、`locate.ts`、`legacy.ts` 是 Bun 适配层 |
+| 帧编解码换成 `Uint8Array` | `frames.ts` 和监管用 `Buffer`（`readUInt32LE`、`Buffer.concat`、`toString`） | 只用 `Uint8Array`、`DataView`、`TextEncoder`、`TextDecoder`；帧格式不变，`tools/lib/worker.ts` 照旧共用这一份 |
+| 门禁 | 后端没有规则 | `tools/check-layers.ts` 不许核心导入 `node:`、`bun:`、npm 包或适配层；`tools/tsconfig.backend-core.json` 不带 Node 和 Bun 的类型，再对核心做一次类型检查 |
+| Worker 候选路径 | 四个候选，acdev `ca3557c3` 起（1.x 线末端 `d93379c3`、`build/acdev-o36`）的包里一个都对不上，后端起不来 | 第二个候选 `../../../web/bin/<os>-<arch>/`（O36 的提交），测试提交覆盖这种布局 |
+
+适配层要实现的接口如下，acde 适配层（M2）照它写。
+
+| 接口 | 成员 |
+|---|---|
+| `BackendHost` | `runtime`、`pid`、`platform`、`dataDir`、`worker`（可执行文件或 `null`）、`spawn(binary, args, {stdout, stderr})` |
+| `NativeChild` | `pid`、`exited`（退出码与信号的 Promise）、`write(bytes)`、`closeStdin()`、`kill('SIGTERM' / 'SIGKILL')` |
+| `Backend`（核心交给适配层） | `fetch(request)`、`shutdown()` |
+
+| 新测试 | 内容 |
+|---|---|
+| `core/backend.test.ts`（7 个） | 假宿主：`/rpc` 连同字节往返、`/health`、Worker 死掉后在途请求 503 并在下一个请求时重启、一分钟三次的上限、缺 Worker、413 / 400 / 404 / 501 不起 Worker、`shutdown` 关 stdin 等退出 |
+| `core/frames.test.ts`（7 个） | 带非 ASCII JSON 的往返、逐字节与头部中间切开的半帧、带偏移的视图、64 KiB 分块到达的 64 MiB 帧、失步与超限、HTTP 帧体的往返与越界 |
+| `locate.test.ts`（2 个） | 候选的顺序，新布局里后端的位置能找到包里 `web/bin` 下的 Worker |
+
+在运行中的编辑器里核对（`build/acdev-o22` 和 `build/acdev-o36`，Bun 1.4.5，Apple M4 16 GB，Worker 用这一批分支上构建的同一个，机器负载 4 到 13）。`acdev-o22` 上改前是 `main` 的 `2fa1e52f`、应用 id `dopame-prism-m423before`，改后是这一批的代码、应用 id `dopame-prism-m423after` 和 `-m423final`；`acdev-o36` 上改前是 `2fa1e52f` 只加上那一行候选路径（不加它后端找不到 Worker）、应用 id `dopame-prism-m423b36`，改后是这一批的第五个提交、应用 id `dopame-prism-m423final`，`acdev dev --out` 指到外置盘；两份都是 `git archive` 的副本，清空应用数据后新开会话，先跑 `e2e/runtime-smoke.ts`，再跑同一个临时脚本：新建 1920 × 1080 文档画一笔、Image ▸ Mode ▸ 16 Bits/Channel、Filter ▸ Blur ▸ Gaussian Blur 默认参数、File ▸ Save As 存 PSD、`kill -9` Worker 后再画一笔。
+
+| 场景 | 改前 | 改后 |
+|---|---|---|
+| `runtime-smoke` | 10 步通过，控制台无错误 | 10 步通过，控制台无错误；每步标题、图层与状态栏文字相同，导出的 PNG 逐字节相同（47,804 B） |
+| 16 位 PSD 存盘 | 761,606 B，“Saved saved16.psd (0.7 MiB)” | 逐字节相同 |
+| 杀掉 Worker | 新 Worker 起来，状态栏 “The image engine restarted. Recovered …”，五个文档按日志恢复；`/health` 为 `ready` | 相同 |
+| 结束会话 | 日志 `worker exited code=null signal=SIGTERM` | 相同 |
+| 启动 | `/health` 的 `binary` 是包里 `web/bin/darwin-arm64/editor-worker`（第一个候选） | 相同 |
+
+| `acdev-o36` 上的场景 | 改前（加候选路径） | 改后 |
+|---|---|---|
+| 启动 | `/health` 的 `binary` 是 `--out` 下 `web/bin/darwin-arm64/editor-worker`（新候选），后端在 `backend/apps/editor-backend/server.js` | 相同 |
+| `runtime-smoke` | 10 步通过，控制台无错误，打字一步打出 “Dopame 123” | 10 步通过；每步标题、图层与状态栏前段相同，导出的 PNG 与改前、与 `acdev-o22` 上的都逐字节相同 |
+| 16 位 PSD 存盘 | 762,470 B | 逐字节相同 |
+| 杀掉 Worker | 五个文档按日志恢复，`/health` 为 `ready` | 相同 |
+
+临时脚本存出的 16 位 PSD 有两种结果：761,606 B 和 762,470 B，差 9,093 个像素，都在笔画边上。哪一种取决于会话，不取决于后端代码：两种结果各自都由改前和改后的代码逐字节复现过，而且同一种结果总是伴着 Save As… 一步状态栏里指针的 Y 是 59 还是 61（菜单项的位置差 2 px）。`acdev-o36` 上改前改后都是后一种；`acdev-o22` 上改前连跑两次、改后在同样顺序的新会话里连跑两次都是前一种，改后另两次会话（一次中途重载过页面）是后一种。笔画为什么随会话变没有查。
+
+`e2e/lib/` 在 `acdev-o36` 上照常可用：`Acdev` 的 `eval`、`input`、`press`（含 ⌘⇧N、⌥⌘R、⌘D、⌘N、⌘0、Escape、Enter）、`drag`、`click`、`shot`、`choose`、`console` 在上面两个脚本里都走通，上游 `3106db3e` 以后注入的键按名字打出字符，打字一步结果正确，快捷键没有受影响。`acdev-o36 dev` 会提示 `@acde/api` 是 1.1.1、它配 1.1.2，运行时日志里有两行 V8 不认的参数（`--js-float16array`、`--inspector-live-edit`），都不影响上面的结果。
+
+| 吞吐（`layer.read` 4096²，64 MiB） | 改前 | 改后 |
+|---|---|---|
+| 直接调后端的 `fetch`（不经运行时），三轮交替各 20 次的中位数 | 59 / 47 / 44 ms | 52 / 47 / 48 ms |
+| `tools/bench-socket.sh` 直连后端 socket，第二轮（负载 10 到 11）三组的中位数 | 59 / 55 / 54 ms | 59 / 53 / 54 ms |
+| 同上，`acdev-o36`（负载 4 到 5） | 45 / 45 / 44 ms | 45 / 43 / 43 ms |
+| 只算编解码（1,024 个 64 KiB 块拼帧加 `encodeHttpBody`），三次各 40 轮的中位数 | 7.8 / 8.6 / 10.8 ms | 11.0 / 11.7 / 12.2 ms |
+
+只看编解码时新写法每 64 MiB 慢 1 到 3 ms。Bun 的 `--cpu-prof` 显示差别全在拼帧：原来是原生的 `Buffer.concat`，现在是 JS 里循环 `set()` 进一个新的 `Uint8Array`；`encodeHttpBody` 两边一样。整条请求 45 到 60 ms，这点差别在负载噪声以内。
+
+留给 M2 的事：acde 适配层本身（`spawnWorker`、`shutdown` 与 `signal`、`info`），Worker 收到的环境被清空时 `HOME` 的处理，`legacy.ts` 与 `/legacy-storage` 在 acde 上不提供；拼帧和 `encodeHttpBody` 各拷一次 64 MiB，2.0 上 stdout 每 64 KiB 回调一次，M4 量过以后再决定要不要把回复帧直接解进带 HTTP 前缀的缓冲区，省掉一次拷贝。
+
 **里程碑 419：工作区里的文档命令、Select and Mask 与选中项按文档（R15 余项）**（2026-12-03；[page.md](page.md) §4 的字段分组表与其后一段，§23.1 末段，§23.2 的工作区命令表与其后一段，§25.5 的测试表；[commands.md](commands.md) 的 Image ▸ Duplicate 与 Select ▸ Select and Mask 两行；README 两种语言的状态行与测试数）。这一批做完里程碑 418 留下的三件事，再补上运行验证时发现的一处（对话框开着时切换文档），每件一个行为提交，每个提交前 `bun run check` 11 步通过；单元测试从 429 个增加到 435 个。
 
 | 提交 | 改前 | 改后 |
