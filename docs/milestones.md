@@ -6,6 +6,34 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 427：PSB 写入、Targa、Portable Bit Map 与 Photoshop Raw**（2026-12-03；[native.md](native.md) 新增 §6.95，§1.2 的 `assets/codecs/` 行，§12.2 的 `image` 与新增的 `raw` 目标，§12.3 的种子，§13 的三行；[protocol.md](protocol.md) §3.1.1 新增，§3.2 的 PSB 一段，`document.open` 与 `document.export` 两行；[page.md](page.md) §18 的来源表、PSD 与 PSB、标题、平面格式副本、打开 Raw 五条；[commands.md](commands.md) 的 File ▸ Open、Save、Save As 与 Save a Copy 四行；README 两种语言的测试数）。Photoshop 能存成 PSB、能打开和存储 Targa、Portable Bit Map 和 Photoshop Raw，编辑器以前都不行：PSB 只能读，⌘S 打开的 .psb 时只能另存成 PSD，后三种格式完全不认识。这一批补上这四种格式，WebP 按任务要求先做分析，没有加依赖。十个提交（九个代码、一个文档），两个只搬移，每个提交前 `bun run check` 11 步通过；变基到含 M425、M426 的 main 后原生测试从 703 个增加到 724 个，页面单元测试从 481 个增加到 490 个。
+
+| 格式 | 打开 | 存储 | 位深 |
+| --- | --- | --- | --- |
+| PSB | 原有；补全 8 字节长度的全局块（`lnkE` 等 21 个键） | ⌘S 原地写回 .psb，Save As 与 Save a Copy 可选 PSB；宽高上限 300,000 | 8、16 |
+| Targa | 类型 1、2、3、9、10、11，15 / 16 / 24 / 32 位，四种原点，alpha 位数与扩展区 | Save a Copy：16 / 24 / 32 位/像素，可选 RLE；灰度文档写 8 位灰度 | 8 |
+| Portable Bit Map | P1–P7，ASCII 与二进制，maxval 1–65535 | Save a Copy：按图像模式写 PBM / PGM / PPM，或写带透明度的 PAM；ASCII 或二进制 | 1、8、16 |
+| Photoshop Raw | “Photoshop Raw Options”对话框给版式；1–56 个通道，多出的成为 Alpha 通道 | Save a Copy：文件头、交错与否、字节顺序、是否写 Alpha 通道 | 8、16 |
+
+存储的规则照 Photoshop：存不下图层的格式先拼合，写进兼容报告；Save As 改变文档的标题和存储目标，标签显示新文件名（如 `saved-as.psb`）；Save a Copy 不改。⌘S 在打开的平面格式文档上仍然问存到哪个 PSD（page.md §18）。
+
+核对分四层。原生测试每种格式一个文件（`test_psb`、`test_tga`、`test_pnm`、`test_raw`），都有字节或像素的往返、坏输入给错误码而不崩溃、经协议导出再打开三类。`tools/psd-check.py roundtrip-psb` 让 psd-tools 读 Worker 写的 PSB：语料里 29 个 PSB 与 77 个 PSD 的结果和写 PSD 时逐个相同（第一次跑时 `placedLayer.psb` 的 `lnkE` 用了 4 字节长度，由第二个提交修好）。`tools/format-check.py` 用 Pillow 与 numpy 做独立的编码器和解码器，`tga`、`pnm`、`raw` 三组 0 个问题。模糊测试：`image` 目标加上 Targa 与 Portable Bit Map 的种子，900 s 跑了 821,060 次（Targa 种子）与 708,383 次（全部种子），新的 `raw` 目标 600 s 跑了 611,547 次，都没有崩溃；ASan 构建的 `editor_tests` （`-fsanitize=address,undefined`）722 个测试全部通过，没有报告。
+
+在运行中的编辑器里核对（`build/acdev-o36 dev`，Worker 是这一批的构建，`e2e/lib` 驱动，截图都看过）：
+
+| 操作 | 看到的 |
+| --- | --- |
+| 打开 Pillow 写的 256² RLE 32 位 Targa（左 40 列透明、底部一条半透明） | 透明列显示棋盘格，半透明条透出棋盘格，圆和渐变与原图相同 |
+| Save a Copy：Targa 32 位 RLE、PPM ASCII、PAM、Raw 非交错 | 对话框的选项随格式切换；PPM 与 Raw 存后弹出兼容报告“transparency flattened over white”；四个文件解码后与原图（或压白后的原图）逐像素相同 |
+| Save As 存成 `saved-as.psb` | 标签从 `sample.tga` 变成 `saved-as.psb`；psd-tools 读出版本 2，图层像素与原图逐像素相同 |
+| 重新打开上面四个文件和 PSB | Targa、PAM 保留透明，PPM 的透明处变白，PSB 与原图相同 |
+| 打开 16 位 PPM（maxval 65535） | 标签显示 RGB/16；再存成二进制 PPM 与原文件的 16 位样本逐值相同，存成 PNG 是 16 位 |
+| 打开 256² 的 RGB Raw | 对话框按文件长度给出 256 × 256、3 通道，确定后图像正确 |
+
+耗时（Apple M4，Worker 直接跑 `tools/measure-open.py`，后台有一个模糊测试进程）：8192² 16 位单层文档存成 PSB 3.8 s，同一份内容的 PSB 打开 3.0–3.6 s，再存成 PSD 4.9 s、PSB 4.5 s，打开 PSD 2.9 s，所以 PSB 与 PSD 一样快，峰值 RSS 1.1 GB。3840 × 2160 的图存成 24 位 Targa 163 ms，打开它 174 ms，打开 32 位 RLE Targa 100 ms；PPM 存 191 ms、开 103 ms，Raw 存 156 ms。都不慢，没有再 `sample`。`bun run perf` 24 个基线场景都通过（负载约 0.8 每核），PSD 导出与打开的中位数是基线的 1.08 与 1.22 倍，最小值的比是 1.08 与 0.77，都在 30 % 的门限内。
+
+没有核对的 Photoshop 行为：Portable Bit Map 选项对话框的样子（这里是 File Type 与 Encoding 两个下拉框，PFM 没有做）；Photoshop 打开 2 个或 4 个以上通道的 Raw 是不是多通道模式（这里是灰度或 RGB 加 Alpha 通道，编辑器没有多通道模式）；Photoshop Raw 的“写入时保留文件头”；Targa 存储时 Photoshop 是否也把灰度文档写成 8 位灰度。留下的事：WebP（native.md §6.95 的分析，需要协调者决定）；兼容报告的标题对平面格式也写“PSD Compatibility”；Raw 文件头总写 0。
+
 **里程碑 425：滤镜库按参数名取值，不再按滑块下标**（2026-12-03；[native.md](native.md) §6.19.1 的一段、新增的 §6.19.2、§6.90 的 `apply_gallery` 一行、§13 的两行；[page.md](page.md) 新增 §32，§24 的目录表与 Worker 预览防抖一条；[protocol.md](protocol.md) §5.11 的滤镜库参数一段；[commands.md](commands.md) 智能滤镜与 Window ▸ Actions 两行；README 两种语言的测试数）。原生审计 C6 第 19 步：滤镜库 47 种滤镜共用一个 `GalleryParams`，三个滑块 `sliders[0..2]` 的含义要看 `parse_gallery` 里那一行，`filter_art.cpp` 的共用阶段里有 125 处 `sliders[i]`。页面这边存的也是按位置的数组 `art: [a, b, c]`。这一批在 Worker 里给每种滤镜一个具名结构，在页面上把值改成按键的对象，旧数组只在页面的一个函数里解码。五个代码提交加一个文档提交，每个提交前 `bun run check` 11 步通过；原生测试多 1 个（变基后合计 703 个），页面单元测试多 11 个（481 个）。
 
 | 提交 | 内容 | 验证 |
