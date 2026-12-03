@@ -105,6 +105,18 @@ describe('document commands while the Blur Gallery or Content-Aware Fill is open
     assert.equal(store.state.activeDoc, 'b')
   })
 
+  test('an open dialog keeps the document: a tab click refuses while Color Range is up', () => {
+    const calls: string[] = []
+    store.set({ docs: [fake('a', calls), fake('b', calls)] as AppState['docs'], activeDoc: 'a', docUi: {}, notice: null, status: '', dialog: 'colorRange' })
+    assert.equal(switchDocument('b'), false)
+    assert.equal(store.state.activeDoc, 'a')
+    assert.equal(store.state.dialog, 'colorRange')
+    assert.equal(store.state.notice?.text, 'Could not switch documents while a dialog is open. Click OK or Cancel first.')
+    store.set({ dialog: null })
+    assert.equal(switchDocument('b'), true)
+    assert.equal(store.state.activeDoc, 'b')
+  })
+
   test('without the workspace the same commands close documents as before', async () => {
     const calls: string[] = []
     store.set({ docs: [fake('a', calls), fake('b', calls), fake('c', calls)] as AppState['docs'], activeDoc: 'a', docUi: {}, notice: null })

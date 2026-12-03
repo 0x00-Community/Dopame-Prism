@@ -110,6 +110,10 @@ export function refuseInWorkspace(verb: string): boolean {
 export function switchDocument(id: string): boolean {
   if (id === store.state.activeDoc) return true
   if (refuseInWorkspace('switch documents')) return false
+  if (store.state.dialog) {
+    notify('refusal', 'Could not switch documents while a dialog is open. Click OK or Cancel first.')
+    return false
+  }
   setActiveDocument(id)
   return true
 }
