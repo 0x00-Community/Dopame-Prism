@@ -1251,3 +1251,45 @@ TEST(psd_alpha_channel_that_is_also_the_composite_transparency_is_not_read_after
     }
   }
 }
+
+TEST(psb_reads_every_global_block_with_an_8_byte_length) {
+  Builder f;
+  f.key("8BPS");
+  f.u16(2);
+  f.bytes(Bytes(6, 0));
+  f.u16(3);
+  f.u32(2);
+  f.u32(2);
+  f.u16(8);
+  f.u16(3);
+  f.u32(0);
+  f.u32(0);
+  Builder globals;
+  const char *const keys[] = {"lnkE", "pths", "cinf", "Patt"};
+  for (const char *key : keys) {
+    const bool wide = std::string(key) != "Patt";
+    globals.key("8BIM");
+    globals.key(key);
+    if (wide) {
+      globals.u32(0);
+    }
+    globals.u32(4);
+    globals.key(key);
+  }
+  f.u32(0);
+  f.u32(static_cast<std::uint32_t>(8 + 4 + globals.out.size()));
+  f.u32(0);
+  f.u32(0);
+  f.u32(0);
+  f.bytes(globals.out);
+  f.u16(0);
+  f.bytes(Bytes(2 * 2 * 3, 77));
+  PsdDocument psd;
+  std::string error;
+  REQUIRE(read_psd(f.out.data(), f.out.size(), psd, error, ppool()));
+  REQUIRE(psd.globals.size() == 4u);
+  for (std::size_t i = 0; i < 4; ++i) {
+    CHECK_EQ(psd.globals[i].key, std::string(keys[i]));
+    CHECK(psd.globals[i].data == Bytes(keys[i], keys[i] + 4));
+  }
+}

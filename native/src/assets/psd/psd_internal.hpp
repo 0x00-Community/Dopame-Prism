@@ -24,7 +24,8 @@ struct PsdError : ParseError {
 
 inline bool psb_wide_block(const std::string &key) {
   static const char *const kWide[] = {"LMsk", "Lr16", "Lr32", "Layr", "Mt16", "Mt32", "Mtrn",
-                                      "Alph", "FMsk", "lnk2", "FEid", "FXid", "PxSD"};
+                                      "Alph", "FMsk", "lnk2", "lnk3", "lnkE", "FEid", "FXid",
+                                      "FELS", "PxSD", "pths", "extd", "extn", "cinf", "artd"};
   return std::any_of(std::begin(kWide), std::end(kWide), [&](const char *k) { return key == k; });
 }
 
