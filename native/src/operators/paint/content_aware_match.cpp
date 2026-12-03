@@ -291,6 +291,15 @@ float TransformMatcher::distance_as(int p, const Placement &c, float bound, Tone
         lanes[k] += e * e;
       }
       ++n;
+      if (!Exact) {
+        float sum = 0;
+        for (int k = first; k < kFeatures; ++k) {
+          sum += lanes[k];
+        }
+        if (sum > limit) {
+          return kFar;
+        }
+      }
     }
     float sum = 0;
     for (int k = first; k < kFeatures; ++k) {
