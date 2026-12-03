@@ -282,7 +282,9 @@ add_library(editor_document STATIC
   src/document/psd/psd_document.cpp
   src/document/psd_kept.cpp
   src/document/psd/psd_smart.cpp
+  src/document/psd/psd_engine_data.cpp
   src/document/psd/psd_text.cpp
+  src/document/psd/psd_text_write.cpp
   src/document/psd/psd_layers.cpp
   src/document/kernel/read_cache.cpp
   src/document/kernel/readers.cpp
