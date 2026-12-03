@@ -7,6 +7,7 @@ describe('workerCandidates', () => {
     const here = '/out/backend'
     assert.deepEqual(workerCandidates(here, '/repo', 'darwin-arm64', 'editor-worker'), [
       '/out/web/bin/darwin-arm64/editor-worker',
+      '/web/bin/darwin-arm64/editor-worker',
       '/out/backend/bin/darwin-arm64/editor-worker',
       '/repo/public/bin/darwin-arm64/editor-worker',
       '/public/bin/darwin-arm64/editor-worker',
