@@ -880,7 +880,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - 插入点与选区（`paint/text.ts`）：竖排时 `caretAt` 给横跨列宽的一条横线，`selectionRects` 每列一个矩形。换列处的下标（前一列 `end` = 后一列 `start`）在 `carets` 里存的是后一列的顶，所以选区到前一列末尾时用 `baseline + width`（横排用 `x + width`）作终点；以前横排框文字的选区跨行时会把这一行行首到选区起点也涂上，同一处修好。
 - 方向键（`ui/overlays/text.tsx`）：竖排时 ↑ / ↓ 沿列移动一个 UTF-16 单位（跨过代理对），← / → 到下一列 / 上一列中离当前高度最近的插入点（`verticalCaretMove`），最左列再按 ← 到文末、最右列按 → 到文首；⇧ 扩展选区（`selectionDirection` 记锚点）。⌘ / ⌥ / ⌃ 组合交给 textarea 原来的行为。
 - 输入法锚点：隐藏 `textarea` 的位置在竖排时取插入点所在列的右缘、插入点的 y（`imeAnchor`，文档像素，再经 `docToScreen`，与 M368 的视图变换相同），候选窗跟着插入点走；横排仍在锚点 `(x, y)`。运行时的 `acdev input` 只有 `text` 事件（直接插入），没有组合输入事件，候选窗的位置没有在应用里看过。
-- 字符面板（`ui/panels/type.tsx`）在竖排文字上多两个勾选：Standard Vertical Roman Alignment（`upright_roman`）和 Tate-Chu-Yoko（`tcy`），作用于选中的字或整层，两者互斥（PS 把它们放在字符面板菜单里）。它们是 run 字段（`model/textRuns.ts` `RUN_KEYS`、`actions/paint/text.ts` `CHARACTER_KEYS`）。`applyToAll` 在没有 run 的文字上改非基础字段（这两个、下划线、仿粗体等）时也写进 run，不写到层上：以前写到层上的下划线不能再按选区关掉，PSD 导出也不带它。
+- 字符面板（`ui/panels/type.tsx`）在竖排文字上多两个勾选：Standard Vertical Roman Alignment（`upright_roman`）和 Tate-Chu-Yoko（`tcy`），作用于选中的字或整层，两者互斥（PS 把它们放在字符面板菜单里）。它们是 run 字段（`model/textRuns.ts` `RUN_KEYS`，`actions/paint/text.ts` `splitCharacterPatch` 按同一张表拆补丁）。`applyToAll` 在没有 run 的文字上改非基础字段（这两个、下划线、仿粗体等）时也写进 run，不写到层上：以前写到层上的下划线不能再按选区关掉，PSD 导出也不带它。
 - 段落按钮（选项栏、段落面板）在竖排时换成顶 / 中 / 底对齐的图标与提示（`alignButtons`，图标是左 / 中 / 右的字形转 90°），值仍是 `left` / `center` / `right`。
 - 测试 `paint/text.test.ts`（6 个）：竖排插入点、跨两列的选区、换列处的选区终点（竖排与横排）、方向键移动（含代理对）、输入法锚点（含 scale 2）；`model/textRuns.test.ts` 加 1 个（整层的字符标志进 run、可以再关掉）。
 
@@ -1477,3 +1477,48 @@ flowchart TB
 | `ui/app/canvasMenu.test.ts` | 右键菜单里每个 `fromMenu` 的 id 都对得上命令 |
 | `ui/app/shortcutOverrides.test.ts` | 一份 15 条的旧 `dopame.shortcuts`（含改名、移动、标签带变量、上次滤镜、重复和已删除的命令）迁移后得到预期的 id 表和 3 条对不上的条目；载入写出新键、保留旧键、只警告一次，第二次启动只读新键；保存保留 `unmapped` 直到 Dismiss；按 id 的覆盖出现在命令列表和菜单栏 |
 
+## 28. 字符与段落面板的深度（M420）
+
+字符面板和段落面板补齐 Photoshop 的字偶距、缩放、大小写、上下标、OpenType 特性、缩进与段距。字段的含义和排版做法在 Worker 一侧（native §6.94，protocol §5.10），页面只负责三件事：把字段放进 run 或层，在面板上显示和修改它们，把它们写进文字样式与 Copy CSS。
+
+```
+ui/panels/type.tsx           CharacterPage / ParagraphPage / TypePanel（面板菜单）
+  └─ ui/panels/typeControls.tsx   KerningField · StyleToggles · OpenTypeToggles · characterMenu · RESET_CHARACTER
+actions/paint/text.ts        splitCharacterPatch · styleText（插入点前的那一对）· beginText（默认值）
+actions/paint/textStyles.ts  字符样式 / 段落样式带上新字段
+actions/export/copyCss.ts    typeFeatureCss
+model/textRuns.ts            RUN_KEYS · PARAGRAPH_KEYS · baseStyle · strip · scaleText
+model/wire/text.ts           TextCharacter · TextRun · TextParagraph · TextSpec
+paint/text.ts                fontFeatures（按字体缓存 text.layout 的 features）
+state/slices/tools.ts        typeSettings.character · typeSettings.paragraph
+```
+
+### 28.1 run 的折叠
+
+`RUN_KEYS` 有 25 个字段，比 M381 多出 `kerning`、`h_scale`、`v_scale`、`caps`、`position` 和十个 OpenType 开关。`baseStyle(spec)` 是层上所有字符字段加上字体、字号、颜色和字距，所以层上的字符缺省（例如从文字工具默认值来的 Small Caps）也算基础样式。`strip` 去掉 run 里与层相同的值，层上没有这个字段时去掉等于缺省值的值。缺省值表 `RUN_DEFAULTS` 不导出，其中 `ligatures` 没有缺省：未设表示“跟着字距走”（protocol §5.10），显式的 `true` 与 `false` 都要留下。`scaleText`（Free Transform 等比缩放文字）同样缩放五个段落字段。
+
+### 28.2 面板
+
+| 位置 | 控件 | 写入 |
+|---|---|---|
+| 字符 · 第三行 | 字偶距下拉框 Metrics / Optical / Manual 与数值框（‰ em） | `kerning`：`"metrics"`、`"optical"` 或数字；选 Manual 时写 0 |
+| 字符 · 第五行 | 垂直缩放、水平缩放（%） | `v_scale`、`h_scale` |
+| 字符 · 样式按钮 | 仿粗体、仿斜体、全部大写、小型大写、上标、下标、下划线、删除线 | 布尔字段与 `caps`、`position`；两个大小写按钮互斥，上标与下标互斥 |
+| 字符 · OpenType 按钮 | fi、ơ、st、A、aa、T、1ˢᵗ、½ | `ligatures`、`contextual`、`dligatures`、`swash`、`stylistic`、`titling`、`ordinals`、`fractions` |
+| 面板菜单（字符页） | 全部样式项、全部 OpenType 项（含 Oldstyle）、Reset Character | 同上；Reset 写 `RESET_CHARACTER` |
+| 段落 · 间距 | 左缩进、右缩进、首行缩进、段前、段后（px；竖排时提示是上 / 下缩进） | `indent_left`、`indent_right`、`indent_first`、`space_before`、`space_after` |
+| 面板菜单（段落页） | Reset Paragraph | 五个段落字段归 0，左对齐，关掉两端对齐 |
+
+OpenType 按钮在字体没有这个特性时变暗并在提示里写 “(not in this font)”，已经打开的不变暗，这样能关掉。字体有哪些特性来自 `text.layout` 回复的 `features`（`paint/text.ts` `fontFeatures` 每个字体问一次，失败时不缓存）。
+
+编辑中插入点没有选字、补丁只有数值 `kerning` 时，`styleText` 改插入点前一个字符的 run，也就是 Photoshop 在两个字符之间设字偶距的位置（数值加在前一个字符之后）。面板的字偶距值相应地读插入点前那个字符。没有文字在编辑、也没有选中文字图层时，字符和段落的新字段存进 `typeSettings.character` / `typeSettings.paragraph`，`beginText` 把它们带进下一段新文字。
+
+### 28.3 样式与 CSS
+
+字符样式记下选区起点处的全部字符字段，段落样式记下五个段落字段，应用样式时照常走 run 的折叠。Copy CSS 按第一个字符的字段输出 `text-transform: uppercase`、`font-variant-caps: small-caps`、上下标的 `vertical-align` 与 58.3 % 字号、`font-kerning: none`、`font-feature-settings`、`text-indent` 和左右 `padding`。水平 / 垂直缩放与视觉字偶距没有对应的 CSS，不输出。
+
+### 28.4 单元测试
+
+| 测试文件 | 测什么 |
+|---|---|
+| `model/textRuns.test.ts`（新增 3 个，另一个加一项） | 等于缺省值的字段从 run 里去掉；显式的 `ligatures: true` 与 `false` 都留下；层上有字符缺省时 run 只留不同的值；`scaleText` 缩放缩进与段距 |

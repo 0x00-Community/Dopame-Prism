@@ -1719,7 +1719,7 @@ TextSpec（原字段不变，是“基础样式”）
 | 位置 | 内容 |
 |---|---|
 | Worker `text/font_source.cpp` | 字体解析的唯一接口：`resolve(family, bold, italic) → {path, face index}`、`fallback(codepoint) → {path, index}`。macOS 用 CoreText（`CTFontDescriptor` 取 `kCTFontURLAttribute`，`.ttc` 里按 PostScript 名找 face），Linux 用 fontconfig（`FcFontMatch`、`FcFontSort` + 字符集）。测试用 `EDITOR_FONT_DIR` 指向仓库里的子集字体，解析与回退都只在这个目录里找，所以 golden 与机器无关 |
-| Worker `text/layout.cpp`（整形） | 按 run 和字体覆盖切段（主字体缺字时找回退字体，同一回退字体的连续字符合成一段），每段 HarfBuzz 整形（`hb_ft`，不 hint，`kern` / `liga` 默认开），字距在每个簇后加 `tracking / 1000 · size` |
+| Worker `text/shape.cpp`（整形，里程碑 420 从 `layout.cpp` 拆出） | 按 run 和字体覆盖切段（主字体缺字时找回退字体，同一回退字体的连续字符合成一段），每段 HarfBuzz 整形（`hb_ft`，不 hint，`kern` / `liga` 默认开），字距在每个簇后加 `tracking / 1000 · size`；里程碑 420 加的字偶距、缩放、大小写、上下标与 OpenType 特性见 §6.94 |
 | Worker `text/line_break.cpp` | 断行（UAX #14 的子集）：空格后可断（行尾空格悬挂不计宽）；表意文字、假名、全角符号前后都可断；行首禁则（`，。、；：！？）》」』〉”’…` 等及拉丁 `,.;:!?)]}`）前不断，行尾禁则（`（《「『〈“‘([{`）后不断；一个词比框还宽时在字符间断。`\n` 是段落 |
 | Worker `text/layout.cpp`（排版） | 行盒、对齐、两端对齐（加宽空格）、竖排（里程碑 381 起见 §6.87：TTB 整形、拉丁旋转、竖排框文字）、插入点表 |
 | Worker `text/raster.cpp` | FreeType 栅格化（`FT_LOAD_NO_HINTING`，字形按 1/64 像素的小数位置平移轮廓后再扫描，所以与缩放无关）；仿粗体 `FT_Outline_Embolden`（字号的 1/24）、仿斜体切变 0.2；下划线 / 删除线用字体的 `post` / `OS/2` 位置和粗细；颜色按 run 在浮点里 over 合成，最后转直通 alpha；抗锯齿方式用与原页面相同的曲线（无 = 阈值 128）；框文字裁到框内 |
@@ -1800,7 +1800,7 @@ PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文
   - 点文字与框文字：`Rendered.Shapes.Children[0].Cookie.Photoshop.ShapeType` 0 是点文字，锚点 = 变换的平移；1 是框文字，`BoxBounds` 经变换给出 `x, y, box.w, box.h`。`Ornt` 为 `Vrtc` 时 `vertical`。`AntA`：`Anno` 无、`antiAliasSharp` 锐利、`AnCr` 犀利、`AnSt` 浑厚、`AnSm` 平滑。warp 的 `warpStyle`（去掉 `warp` 前缀，首字母小写，正好是 M187 的样式名）、`warpValue` / `warpPerspective` / `warpPerspectiveOther` 除以 100、`warpRotate` 给方向。
   - 图层像素仍取文件里的像素，打开后合成不变；只有改了文字才由 Worker 重画（§6.77）。
   - 仍按像素导入（原因写进报告）：变换带旋转、斜切或横纵缩放不同；路径文字或形状内文字（`ShapeType` 不是 0 / 1）；多个文字框；Photoshop 5 的 `tySh`；EngineData 读不出。
-  - 打开成文字、但改了之后会变的特性，每层每种报告一次 `type layer '…': … kept only in the pixels` 或 `… when edited`：水平 / 垂直缩放、全部大写 / 小型大写、上标 / 下标、描边（`StrokeFlag`）、无填充、手动或视觉字偶距、段落缩进与段前段后、各段对齐不同、逐字符行距不同、全部两端对齐、平台 LCD 抗锯齿、自定义 warp（竖排框文字从里程碑 381 起按框排，§6.87）。
+  - 打开成文字、但改了之后会变的特性，每层每种报告一次 `type layer '…': … kept only in the pixels` 或 `… when edited`：描边（`StrokeFlag`）、无填充、各段对齐不同、各段缩进或段距不同（取第一段）、带数值的自动字偶距（按 Metrics）、逐字符行距不同、全部两端对齐、平台 LCD 抗锯齿、自定义 warp（竖排框文字从里程碑 381 起按框排，§6.87）。水平 / 垂直缩放、大小写、上下标、字偶距、OpenType 开关和段落缩进 / 段距从里程碑 420 起读成字段（§6.94）。
 - **写**：
   - 导入的 `TySh` 仍是受像素守卫的保留块；`LayerKept` 新增 `text`（导入时的文字 JSON），只有 generation、矢量蒙版与文字都没变时原样写出（栅格化文字不改 generation，靠这一条不再把 `TySh` 写给已栅格化的图层）。条件不满足时不报告丢弃，改由 `text_to_psd` 生成。
   - 生成的 `TySh`：变换是平移到锚点（缩放 1）；框文字 `ShapeType 1`、`BoxBounds [0 0 w h]`，点文字 `ShapeType 0`、`PointBase [0 0]`；EngineData 有 `Editor`、`ParagraphRun`（每段一个 run，带对齐）、`StyleRun`（每个有效 run 写全部字段：字体序号、字号、仿粗斜体、行距 / 自动行距、字距、基线偏移、下划线、删除线、填充颜色）、`GridInfo`、`AntiAlias`、`Rendered`，`ResourceDict` 与 `DocumentResources` 有 `FontSet`（最后加 `AdobeInvisFont`）、Normal 样式表与段落表、上下标比例；`KinsokuSet` / `MojiKumiSet` 写空数组。字体的 PostScript 名取解析到的字体文件（`FT_Get_Postscript_Name`），用的是合成粗斜体或找不到时由家族名拼出（去空格，加 `-Bold` / `-Italic` / `-BoldItalic`）。自动行距判定：行距等于 1.2 × 最大字号。`bounds` / `boundingBox` 用图层像素范围相对锚点（框文字的 `bounds` 是框）。
@@ -1817,7 +1817,7 @@ PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文
 - **psd-tools 读我们写的文件**（`tools/psd-check.py <worker> text <files>`）：编辑器里新建的 3 个 run 的文字，以及 11 个语料文件里的文字层原样保存、和把第一个字符改成另一颜色与 1.5 倍字号后保存，psd-tools 1.11 读出的 `kind` 都是 `type`，`text` 与内容相同，合并相邻 run 后的长度、颜色、字号（乘变换缩放）都相同，字体名是 PostScript 名（`ArialMT`、`Arial-Black`、`Helvetica-Bold` 等）：40 项 OK、0 个问题。
 - **没做**：
   - 没有在 Photoshop 里打开过生成的 `TySh`（`KinsokuSet` / `MojiKumiSet` 为空、不写 `Txt2`，Photoshop 是否接受没有核对）。
-  - 旋转 / 斜切 / 横纵缩放不同的文字、路径文字、多段落不同样式、上下标、大小写、水平垂直缩放、描边、视觉字偶距没有建模；竖排框文字按竖排点文字重排（里程碑 381 起按框排，§6.87）。
+  - 旋转 / 斜切 / 横纵缩放不同的文字、路径文字、多段落不同样式、描边没有建模；视觉字偶距存成 Metrics（§6.94）；竖排框文字按竖排点文字重排（里程碑 381 起按框排，§6.87）。
   - 写出时 `TextIndex` 一律为 0，变换只有平移；`boundingBox` 用像素范围，不是字形墨迹。
   - 有文字层改过时整份 `Txt2` 都不写，没有只更新改过的那一项。
 
@@ -2067,7 +2067,7 @@ GPU：印章着色器累积 m 到描边缓冲 → composite.strokeAt / bake 读 
 - **安全**：`proof.lut` 只接受 `proof.profiles` 扫出来的路径（或内置名字），不会按任意路径读文件；单个文件上限 64 MiB。
 - **C++ 参考**：`sample_proof_lut` 是显示着色器 `proofLut` 的参考（四面体插值，输入夹到 [0, 1]），测试用它对 lcms2；页面的 `model/proofLut.ts` 是同一公式（GPU 与 CPU 显示截图差 ≤ 1，见 milestones 里程碑 378）。
 
-### 6.87 竖排文字：HarfBuzz TTB 整形、拉丁旋转、竖排框文字（`text/layout.cpp` `layout_vertical`、`text/line_break.cpp` `vertical_orientation`、`text/raster.cpp`，里程碑 381）
+### 6.87 竖排文字：HarfBuzz TTB 整形、拉丁旋转、竖排框文字（`text/layout_vertical.cpp`、`text/line_break.cpp` `vertical_orientation`、`text/raster.cpp`，里程碑 381）
 
 PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个码点直立、一字一 em、居中”，没有整形：中文标点仍是横排字形（逗号、句号在左下，括号朝向不对），拉丁字母直立，框文字不能竖排。
 
@@ -2333,6 +2333,81 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 `Resample` 没有写明底层类型，按 C++ 的规则是 `int`，所以前向声明写作 `enum class Resample;`；`Rotation` 的底层类型是 `std::uint8_t`，前向声明必须照写。
 
 **ASan。** 在这三个提交之上运行 `SANITIZE=1 tools/build-native.sh`，开始时 1 分钟负载 9.0，结束时 7.2。`editor_tests` 的 671 个测试和 `e2e_worker` 都通过，没有 ASan 报告。`every_op_survives_adversarial_arguments` 跑了 136 个 op 的 4628 次调用，最慢的一次是 `filter.apply` 收到超大数组，用时 6912 ms，在 10 s 的上限以内。里程碑 394–409 期间这个测试只在负载高时超过上限。
+
+### 6.94 字符与段落的深度：字偶距、缩放、大小写、上下标、OpenType 特性、缩进与段距（`text/features.cpp`、`text/shape.cpp`、`text/layout.cpp`、`text/layout_vertical.cpp`、`text/raster.cpp`、`args/text_args.cpp`、`psd/psd_text.cpp`、`psd/psd_text_write.cpp`，里程碑 420）
+
+Photoshop 的字符面板有字偶距、水平 / 垂直缩放、全部大写、小型大写、上下标和 OpenType 按钮，段落面板有三种缩进和段前段后间距。§6.77 的模型只有字体、字号、颜色、字距、基线偏移和仿粗斜体，PSD 导入时其余各项只留在像素里（§6.79）。这一批把它们做成字段，在排版里实现，并在 PSD 里读写。先做了两个只搬移的提交：`layout.cpp` 拆成 `shape.cpp`（整形）、`layout_vertical.cpp`（竖排）与 `layout.cpp`（解析、断行、横排），`psd_text.cpp` 拆成 `psd_engine_data.cpp`（EngineData 语法）、`psd_text.cpp`（导入）与 `psd_text_write.cpp`（导出）。
+
+```
+TextSpec（层）
+  字符字段 ── 层上一份，run 里可覆盖
+    kerning · h_scale · v_scale · caps · position
+    ligatures · contextual · dligatures · swash · stylistic · titling · ordinals · fractions · oldstyle
+  段落字段 ── 整层一份
+    indent_left · indent_right · indent_first · space_before · space_after
+
+shape()            文本变换 → 切段 → HarfBuzz 特性表 → hb_font_set_scale(x, y) → 视觉字偶距 → 数值字偶距与字距
+layout() / vertical  缩进 → 断行宽度 → 段距 → 行盒与插入点
+rasterize()        FT_Set_Char_Size(宽, 高)
+```
+
+**字符字段**
+
+| 字段 | 取值（缺省） | 整形与排版 | PSD 键 |
+|---|---|---|---|
+| `kerning` | `"metrics"` / `"optical"` / −1000..10000（`"metrics"`） | Metrics 用字体的 `kern`；Optical 关 `kern`、按字形轮廓算（下文）；数值关 `kern`，在 run 的每个字符后加 `值 / 1000 · 字号` | `AutoKerning`、`Kerning` |
+| `h_scale`、`v_scale` | 1..1000 %（100） | `hb_font_set_scale` 的 x、y 分开设，栅格化用 `FT_Set_Char_Size(宽, 高)`；行的 ascent 乘 `v_scale` | `HorizontalScale`、`VerticalScale`（小数） |
+| `caps` | `normal` / `small` / `all`（`normal`） | `all` 把段落里的文字转大写再整形；`small` 在字体有 `smcp` 时开 `smcp`，没有时小写转大写、按 0.7 倍字号整形 | `FontCaps` 0 / 1 / 2 |
+| `position` | `normal` / `super` / `sub`（`normal`） | 字号乘 0.583，基线上移或下移 0.333 倍字号（叠加 `baseline_shift`） | `FontBaseline` 0 / 1 / 2 |
+| `ligatures` | 布尔（未设） | 未设时字距或数值字偶距不为 0 就关 `liga` / `clig`，否则开；设了照设 | `Ligatures` |
+| `contextual` | 布尔（`true`） | `false` 关 `calt` 与 `clig` | `ContextualLigatures` |
+| `dligatures`、`swash`、`stylistic`、`titling`、`ordinals`、`fractions`、`oldstyle` | 布尔（`false`） | 开 `dlig`、`swsh`、`salt`、`titl`、`ordn`、`frac`、`onum`，作用于整个 run | `DLigatures`、`Swash`、`StylisticAlternates`、`Titling`、`Ordinals`、`Fractions`、`OldStyle` |
+
+0.583、0.333 和 0.7 是 Photoshop 写在 `ResourceDict` 里的 `SuperscriptSize`、`SuperscriptPosition`、`SmallCapSize` 缺省值。大写转换（`upper_case`）覆盖拉丁基本与补充、扩展 A、拉丁扩展附加、希腊、西里尔和全角拉丁，不做 `ß` → `SS` 这类一对多的转换，所以字符数和插入点表不变。合成小型大写要和原样的大写分开整形，所以切段时也按“是否合成小写”分开。字偶距只在一段之内起作用，两个 run 的交界处不做 Metrics 或 Optical 字偶距。
+
+竖排时 `v_scale` 沿列、`h_scale` 横跨列：直立的字形照原样用两个比例，转 90° 的拉丁字形交换两者。
+
+**视觉字偶距**（`optical_kern`）。HarfBuzz 没有视觉字偶距，Photoshop 的算法也没有公开，这里是一个近似。每个字形在 64 px 的 em 上栅格化一次（按字形缓存在 `Face::profiles` 里），把上升部到下降部之间分成 16 条水平带，记下每条带里墨迹离左右两侧边界的距离。一对字形在每条带上的间隙是左字形的右侧距加右字形的左侧距，上限 0.25 em。对两边都有墨迹的带，求“左字形和自己配对、右字形和自己配对的间隙平均”减去“这一对的间隙”，再取平均，就是要加的字偶距。这样 `nn`、`HH`、`oo` 一定是 0，`AV`、`To`、`Ty` 这类斜边和悬挑的字对收紧。按千分之一 em 计的结果如下（`Metrics` 是字体自带的字偶距）。
+
+| 字体 | AV | To | Ty | LT | r. | nn / HH / oo |
+|---|---|---|---|---|---|---|
+| Helvetica，Metrics | −37 | −55 | −27 | −37 | −27 | 0 |
+| Helvetica，Optical | −56 | −55 | −36 | −36 | −46 | 0 |
+| Seravek，Metrics | −68 | −75 | −65 | −80 | −65 | 0 |
+| Seravek，Optical | −57 | −53 | −46 | −30 | −48 | 0 |
+| Georgia（没有 kern 表），Optical | −49 | −67 | −34 | −51 | −54 | 0 |
+
+PSD 没有专门存视觉字偶距的键可以确认，所以导出时写 `AutoKerning true`（即 Metrics），并在导出报告的 `degraded` 里写 `type layer '…': optical kerning saved as Metrics kerning (Photoshop's optical setting is not written)`。
+
+**字体有哪些特性**（`face_features`）。`text.layout` 的回复按 run 列出字体能用的特性，页面据此把按钮变暗。没有 `morx` 的字体读 GSUB 的特性标签。有 `morx` 的字体由 HarfBuzz 按 AAT 整形，GSUB 里写着的特性不一定起作用：Trattatello 的 GSUB 列了 `smcp`、`swsh`、`salt`、`titl`、`ordn`、`onum`，但整形时只有 `liga`、`dlig`、`frac` 改变字形。所以这类字体用一串探测文字（`fi fl ffi … 1/2 3/4 1st 2nd … 0123456789 &`）分别开、关每个特性整形，字形不同才算有。macOS 编辑器字体列表里的字体中，Helvetica 和 Menlo 只有 `liga`，Georgia 一个都没有；Seravek 有 `liga`、`salt`、`ordn`、`frac`、`onum`、`smcp`。
+
+**段落字段**（层上的数值，文档像素 −1e6..1e6，缺省 0）
+
+| 字段 | 横排 | 竖排 | PSD 键 |
+|---|---|---|---|
+| `indent_left` | 行的左端右移；框文字的可用宽度减少 | 列顶下移 | `StartIndent` |
+| `indent_right` | 框文字的可用宽度减少；右对齐的点文字左移 | 列底上移 | `EndIndent` |
+| `indent_first` | 每段第一行再加这么多（可为负） | 每段第一列的顶再加 | `FirstLineIndent` |
+| `space_before`、`space_after` | 两段之间加两者之和，第一段前和最后一段后不加 | 两列段落之间多空出两者之和 | `SpaceBefore`、`SpaceAfter` |
+
+点文字居中时，行中心在 `x + (indent_left − indent_right) / 2`。段落字段整层一份；Photoshop 允许每段不同，PSD 导入时取第一段的值，各段不同时报告 `paragraphs with different indents or spacing take the first paragraph's values when edited`。
+
+**PSD**（`psd_text.cpp` 读、`psd_text_write.cpp` 写）。读时每个 run 的 `StyleSheetData` 按上表映射，数值夹到字段的范围；`AutoKerning false` 时取 `Kerning` 为数值字偶距，`AutoKerning true` 又带非 0 的 `Kerning` 时按 Metrics 并报告 `a kerning value together with automatic kerning is shown as Metrics kerning when edited`。段落键乘变换的缩放（同字号）。只与层不同的字段写进 run。写时每个 run 都写 `HorizontalScale`、`VerticalScale`、`AutoKerning`、`Kerning`、`FontCaps`、`FontBaseline`、`Ligatures`、`DLigatures`，`ContextualLigatures` 只在设了时写，其余开关只在为真时写；每段的 `ParagraphSheet` 写五个段落键。没改过的文字图层仍由 `LayerKept` 的文字守卫原样写出 `TySh`，所以只打开再保存时逐字节不变。
+
+**验证**
+
+| 检查 | 结果 |
+|---|---|
+| `test_text_features.cpp`（10 个） | `fi` 连字按开关和间距变化；特性报告（Noto Sans 夹具有 `liga`、`salt`、`ordn`、`frac`、`onum`、`smcp`，新加的 `NotoSansPlain-Test.ttf` 只有 `liga`）；`smcp` 与 `frac` 的字形号；全部大写与合成小型大写（70 % 字号）；`AV` 的 Metrics、关闭、数值 −100（−10 px）与 Optical，`nn` / `HH` / `oo` 的 Optical 等于不加；200 % 水平缩放使宽度加倍；竖排时两个比例的方向；上下标的大小与位置；横排与竖排的缩进和段距 |
+| `test_text.cpp` | 新字段的校验（越界、错名、错类型）和快照原样带回 |
+| `test_psd_text.cpp`（新增 2 个） | 带全部新字段的文字存 PSD 再打开，有效 run 与段落字段相同、视觉字偶距报告一次；手写的 Photoshop 风格 EngineData 读成对应字段 |
+| `tools/psd-check.py … roundtrip` | 用 Worker 生成两个 PSD（每个字段都非缺省的框文字、视觉字偶距的点文字；三个展示用的文字层）：2/2 通过，psd-tools 1.11 读出的 EngineData 键值与上表一致，Worker 重新打开得到同样的字段 |
+| `tools/psd-check.py … text`，12 个语料文件 | 42 项 OK、0 个问题，与改前的 Worker 输出逐行相同 |
+| `blend-and-clipping.psd` 里 `HorizontalScale 1.2` 的四个 Arial 文字层 | 改文字后由 Worker 重画，墨迹横向范围与文件里 Photoshop 画的相同（`clipping` 20–122 px 对 20–122 px，`none` 20–84 对 20–85）；去掉缩放重画是 20–105 与 20–73 |
+| `tools/psd-oracle.py` | 合成最大差逐文件不变；导入报告的 degraded 在有合并图的文件里 241 → 232（`masks.psd` / `.psb` 各少 3、`masks2.psd` / `.psb` 与 `clip-adjustment.psd` 各少 1），`blend-and-clipping.psd` 再少 4 条“水平缩放只在像素里” |
+| `text.layout`，60 段共 20,699 个字符的 Helvetica 框文字，12 次中位数 | 改前 3.0–3.2 ms，改后缺省 3.2 ms、Optical 3.5 ms、小型大写加分数 5.4 ms（Helvetica 没有 `smcp`，走合成） |
+
+**没做**：逐段落的段落设置；跨 run 的字偶距；`ß` 等一对多的大写；Photoshop 的“罗马式悬挂标点”、避头尾与连字符设置；视觉字偶距只是近似，没有与 Photoshop 的结果逐对比较。Photoshop 的行为里有几处没有核对：数值字偶距加在字符之后（Photoshop 设在两个字符之间，这里按前一个字符存）、段前间距不加在第一段前、`FontCaps` 1 / 2 与 `FontBaseline` 1 / 2 的对应（按 ag-psd 与脚本接口的枚举）、Photoshop 加字距时是否也断开连字、`frac` 与 `ordn` 对整个 run 生效（Seravek 这类不带上下文规则的字体会把 `1st` 的 `1` 变成分子）。
 
 ## 7. 测量
 
@@ -3218,7 +3293,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/document/history_memory.hpp`、`src/document/history_memory.cpp` | document | 历史的字节账：`measure_history`（当前状态、快照、预览停放分支、各条历史各自独占的瓦片字节，按指针去重）、`drop_for_budget`、`default_history_budget`（§6.70） |
 | `include/editor/document/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
 | `include/editor/document/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
-| `src/document/psd/psd_text_internal.hpp` | document | EngineData 的读写 `parse_engine_data` / `write_engine_data`，收发 `Descriptor`，只给 `psd_text.cpp` 与测试（§6.91） |
+| `src/document/psd/psd_text_internal.hpp` | document | EngineData 的读写 `parse_engine_data` / `write_engine_data`（实现在 `psd_engine_data.cpp`），收发 `Descriptor`；`RunStyle` 与 run 的 JSON 互转；只给 `psd_text.cpp`（导入）、`psd_text_write.cpp`（导出）与测试（§6.91、§6.94） |
 | `include/editor/document/psd/psd_document.hpp`、`src/document/psd/psd_document.cpp` | document | PSD ↔ `DocState`、报告；流式读入的像素行直接写进图层瓦片，条带解码失败抛 `PsdDecodeError`（§6.82） |
 | `include/editor/document/kernel/transaction.hpp`、`src/document/kernel/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
 | `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`op_arg_keys`、`is_binary_op()` / `op_takes_binary` / `op_binary_slots`（都从 `OpSpec::binary_slots` 算）、“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）、`apply_operations`；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再按 `OpSpec::keys` 查 `args`，多出的键 → `INVALID_ARGUMENT` |

@@ -6,6 +6,35 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 420：字符与段落面板的深度（字偶距、缩放、大小写、上下标、OpenType、缩进与段距）与 PSD 往返**（2026-12-03；[native.md](native.md) §6.94 整节，§6.77 整形一行，§6.79 的两条，§6.87 标题，§13 `psd_text_internal.hpp` 一行；[page.md](page.md) §28 整节与 §17 的一句；[protocol.md](protocol.md) §5.10 的字符属性表、段落字段与字距一句，`text.layout` 的 `features`；[commands.md](commands.md) Window ▸ Character / Paragraph 与 Layer ▸ Smart Objects 两行；README 两种语言的测试数）。Photoshop 字符面板的字偶距（Metrics / Optical / 数值）、水平与垂直缩放、全部大写、小型大写、上下标和 OpenType 按钮，段落面板的左、右、首行缩进与段前段后，以前都只在 PSD 的像素里，编辑后就丢了。这一批把它们做成文字的字段，在 Worker 里排版，在面板上编辑，在 PSD 里读写。六个提交，两个只搬移，每个提交前 `bun run check` 11 步通过；native 测试从 671 个增加到 684 个，页面单元测试多 3 个。
+
+| 提交 | 改前 | 改后 |
+|---|---|---|
+| 拆 `layout.cpp`（只搬移） | 整形、竖排和横排都在一个文件里 | `shape.cpp`、`layout_vertical.cpp`、`layout.cpp`，共用声明在 `layout_internal.hpp` |
+| 排版 | 只有字距会改间距，`liga` 只跟字距 | 字偶距三种方式、横纵缩放（含竖排换轴）、大小写（字体没有 `smcp` 时合成）、上下标、九个 OpenType 开关、三种缩进与段距；`text.layout` 回复每个 run 的可用特性 |
+| 拆 `psd_text.cpp`（只搬移） | EngineData 语法、导入、导出在一个文件里 | `psd_engine_data.cpp`、`psd_text.cpp`、`psd_text_write.cpp` |
+| PSD | 这些键读成说明“只在像素里” | 读成字段、写回 EngineData；视觉字偶距写成 Metrics 并在导出报告里说明 |
+| 面板 | 字符页只有字体、字号、行距、字距、颜色，段落页只有对齐 | 字偶距下拉与数值、横纵缩放、八个样式按钮、八个 OpenType 按钮（字体没有的变暗）、面板菜单；段落页五个间距框与 Reset Paragraph |
+| 修正 | 数值字偶距让连字的后半与下一个字母重叠；同时有 `morx` 与 GSUB 的字体报告了不起作用的特性 | 数值字偶距像字距一样断开缺省的连字；有 `morx` 的字体按整形探测报告特性 |
+
+在运行中的编辑器里核对（`build/acdev-o22`，Bun 1.4.5，Apple M4 16 GB，应用 id `dopame-prism-m420`，Worker 是这一批的构建）。新建文档打 “Office ½ AV 1st”（Helvetica，只有 `liga` 可用，其余 OpenType 按钮变暗）；再打开 Worker 生成的 `showcase.psd`（Seravek 一行 “Office ½ AV 1st 1/2”、Trattatello 一行加 “Quest”、三段的框文字），逐个切换并截图，裁出字形放大看。
+
+| 操作 | 截图里看到的 |
+|---|---|
+| 关标准连字 | `ffi` 从一个连字变成三个字母 |
+| Optical、Manual 0、Manual −100 | Optical 与 Metrics 只差一两个像素；0 时 `AV` 松开；−100 时整行收紧，修正后 `ffi` 断开、不再与 `c` 重叠 |
+| 全部大写、小型大写 | “OFFICE ½ AV 1ST 1/2”；Seravek 用字体自己的小型大写，数字不变 |
+| 上标、下标 | 整行缩到约 58 %，基线上移、下移约三分之一字号 |
+| 序数字、分数 | `1st` 的 `st` 变成上标字形，`1/2` 变成 ½；Seravek 的 `ordn` 和 `frac` 没有上下文规则，所以 “Office” 的小写也变成上标字形，`1st` 的 `1` 变成分子 |
+| 水平 200 %、垂直 150 % | 字形和间距横向加倍、纵向拉长，恢复 100 % 后与原样相同 |
+| Trattatello 的自由连字、小型大写 | `st` 连字；修正后小型大写按 70 % 合成（修正前用了不起作用的 `smcp`，看不出变化） |
+| 段落：左 30、右 60、首行 40、段前 12、段后 24 | 三段都右移 30，首行再缩进 40，右边提早折行，段与段之间多 36 px，第一段上方不变 |
+| 面板菜单 | 样式项、OpenType 项（Trattatello 只有标准连字、上下文替代、自由连字、分数可用）、Reset Character |
+
+PSD：`tools/psd-check.py … roundtrip` 对 Worker 生成的两个文件 2/2 通过，psd-tools 1.11 读出每个 run 的 `FontCaps`、`FontBaseline`、`AutoKerning`、`Kerning`、`HorizontalScale`、`VerticalScale`、各个连字与 OpenType 键和每段的五个段落键，Worker 重新打开得到同样的字段。`tools/psd-check.py … text` 对 12 个语料文件 42 项 OK，与改前的 Worker 逐行相同。`blend-and-clipping.psd` 里带 `HorizontalScale 1.2` 的 Arial 文字改文字后由 Worker 重画，墨迹横向范围与 Photoshop 画的相同。`tools/psd-oracle.py` 的合成差逐文件不变，degraded 少 9 条（另有无合并图的 `blend-and-clipping.psd` 少 4 条）。`bun run perf` 24 个场景全部通过；`text.layout` 排 2 万字的框文字缺省 3.2 ms（改前 3.0–3.2 ms）。
+
+没有核对的 Photoshop 行为：视觉字偶距的真实算法和它在 PSD 里存在哪里；数值字偶距加在字符之后还是之前；段前间距是否加在第一段前；`ContextualLigatures` 的缺省；加字距时是否断开连字；`FontCaps` / `FontBaseline` 1、2 的对应；`frac` / `ordn` 是否作用于整个选区。留下的事：逐段落的段落设置、跨 run 的字偶距、一对多的大写、字体列表只有 9 个家族（PSD 里的其他字体能显示和编辑，但面板选不到）。
+
 **里程碑 423：后端拆成与运行时无关的核心和 Bun 适配层（acdev 2.0 迁移 M1）**（2026-12-03；[architecture.md](architecture.md) §3 整节，含核心与适配层的分层图、文件表、适配层接口表、门禁规则和 Worker 候选路径；[page.md](page.md) 资源表里 `WorkerSupervisor` 的位置与旧数据迁移的调用方；[protocol.md](protocol.md) §1 图里后端各框的文件名；`AGENTS.md` 的目录表、约定和门禁说明；README 两种语言的状态行与测试数）。acdev 2.0 把应用后端放进运行时的 V8 isolate，构建时拒绝 `node:` 和 `bun:` 导入，编辑器的后端今天是 Bun 加 `node:*`，所以迁不过去（工作区 `docs/os/acdev2-migration-study.md` §5.1 的 M1）。这一批把后端拆成两层，行为不变，仍跑在今天的 1.x 运行时上。五个提交：搬移、换 `Uint8Array`、加门禁各一个，Worker 候选路径用 O36 已经写好的提交（从 `o36-editor` 的 `98fec927` 摘过来，挪进 `locate.ts`），再补一个测试提交；每个提交前 `bun run check` 11 步通过，单元测试从 435 个增加到 451 个。
 
 | 提交 | 改前 | 改后 |
