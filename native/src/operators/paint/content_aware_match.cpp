@@ -488,6 +488,8 @@ void TransformMatcher::random_search(int p, std::size_t t, std::uint32_t pass) {
     return;
   }
   const Placement start = match_[t];
+  const float range = a_.scale > 1.0f ? std::log(a_.scale) : 0.0f;
+  const float origin = a_.scale > 1.0f ? std::log(start.scale) : 0.0f;
   const int top = a_.anchored ? std::max(1, static_cast<int>(a_.reach)) : std::max(l_.w, l_.h);
   std::uint32_t k = 0;
   for (int radius = top; radius >= 1; radius /= 2, ++k) {
@@ -502,8 +504,7 @@ void TransformMatcher::random_search(int p, std::size_t t, std::uint32_t pass) {
         c.angle = wrap(start.angle + (2.0f * unit(g) - 1.0f) * a_.rotation * frac);
       }
       if (a_.scale > 1.0f) {
-        const float range = std::log(a_.scale);
-        const float ls = std::log(start.scale) + (2.0f * unit(hash3(g, 0x53u, seed_)) - 1.0f) * range * frac;
+        const float ls = origin + (2.0f * unit(hash3(g, 0x53u, seed_)) - 1.0f) * range * frac;
         c.scale = std::exp(std::clamp(ls, -range, range));
       }
       if (a_.mirror && k == 0) {
