@@ -1,8 +1,9 @@
 import * as actions from '../../../actions/index.ts'
+import { bitDepth } from '../../../model/colorProfile.ts'
 import { netpbmFormat, type NetpbmFormat } from '../../../formats/fileNames.ts'
 import type { ExportFormat } from '../../../model/types.ts'
 import { useDoc } from '../../../state/store.ts'
-import { Check, Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
+import { Check, Dropdown, Field, NumberField, Slider } from '../../widgets/widgets.tsx'
 import { DialogFrame, close } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 
@@ -10,6 +11,8 @@ type CopyFormat = Exclude<ExportFormat, NetpbmFormat> | 'pdf' | 'netpbm'
 type TgaBits = '16' | '24' | '32'
 type NetpbmType = 'standard' | 'pam'
 type Encoding = 'binary' | 'ascii'
+type RawOrder = 'interleaved' | 'planar'
+type ByteOrder = 'mac' | 'ibm'
 
 const FORMATS: readonly { id: CopyFormat; label: string; note: string }[] = [
   { id: 'psd', label: 'Photoshop (*.PSD)', note: 'Layers, masks, styles, channels and paths are kept.' },
@@ -20,6 +23,7 @@ const FORMATS: readonly { id: CopyFormat; label: string; note: string }[] = [
   { id: 'pdf', label: 'Photoshop PDF (*.PDF)', note: 'One page at the document size (72 ppi = 1 pt per pixel), the flattened image embedded as JPEG.' },
   { id: 'png', label: 'PNG (*.PNG)', note: 'Flattened with transparency.' },
   { id: 'netpbm', label: 'Portable Bit Map (*.PBM;*.PGM;*.PPM;*.PAM)', note: 'Flattened, 16 bits per channel when the document is. Standard picks PBM, PGM or PPM from the image mode and flattens transparency over white (PBM thresholds at 50%); Portable Any Map keeps transparency.' },
+  { id: 'raw', label: 'Photoshop Raw (*.RAW)', note: 'Flattened over white; only the channel samples are written, so the width, height, channel count and depth are needed to open it again. Alpha channels follow the color channels.' },
   { id: 'tga', label: 'Targa (*.TGA)', note: 'Flattened, 8 bits per channel. 32 bits/pixel keeps transparency; 16 and 24 flatten it over white (16 keeps it as one bit). Grayscale documents are saved as 8-bit grayscale.' },
   { id: 'tiff', label: 'TIFF (*.TIF)', note: 'Flattened RGBA, uncompressed, with the colour profile.' },
 ]
@@ -40,6 +44,16 @@ const ENCODINGS: readonly { id: Encoding; label: string }[] = [
   { id: 'ascii', label: 'ASCII' },
 ]
 
+const RAW_ORDERS: readonly { id: RawOrder; label: string }[] = [
+  { id: 'interleaved', label: 'Interleaved Order' },
+  { id: 'planar', label: 'Non-interleaved Order' },
+]
+
+const BYTE_ORDERS: readonly { id: ByteOrder; label: string }[] = [
+  { id: 'mac', label: 'Mac' },
+  { id: 'ibm', label: 'IBM PC' },
+]
+
 const PROFILE_FORMATS: readonly CopyFormat[] = ['png', 'jpeg', 'tiff']
 
 export function SaveCopyDialog() {
@@ -52,6 +66,12 @@ export function SaveCopyDialog() {
   const [rle, setRle] = keep(false)
   const [netpbmType, setNetpbmType] = keep<NetpbmType>('standard')
   const [encoding, setEncoding] = keep<Encoding>('binary')
+  const [header, setHeader] = keep(0)
+  const [rawOrder, setRawOrder] = keep<RawOrder>('interleaved')
+  const [byteOrder, setByteOrder] = keep<ByteOrder>('mac')
+  const [alphas, setAlphas] = keep(true)
+  const deep = bitDepth(doc?.snapshot.color) === 16
+  const hasAlphas = (doc?.snapshot.channels ?? []).some((c) => !c.quick_mask)
   const info = FORMATS.find((f) => f.id === format)!
   const gray = doc?.snapshot.color_mode === 'gray' || doc?.snapshot.color_mode === 'bitmap'
   const ok = () => {
@@ -59,6 +79,10 @@ export function SaveCopyDialog() {
     if (format === 'netpbm') {
       const pam = netpbmType === 'pam'
       void actions.saveCopy(netpbmFormat(doc?.snapshot.color_mode, pam), quality, embed, { ascii: !pam && encoding === 'ascii' })
+      return
+    }
+    if (format === 'raw') {
+      void actions.saveCopy(format, quality, embed, { raw_header: header, interleaved: rawOrder === 'interleaved', byte_order: byteOrder, alpha_channels: alphas })
       return
     }
     void actions.saveCopy(format, quality, embed, format === 'tga' ? { tga_bits: Number(tgaBits) as 16 | 24 | 32, rle } : {})
@@ -93,6 +117,22 @@ export function SaveCopyDialog() {
               <Dropdown<Encoding> value={encoding} options={ENCODINGS} width={150} onChange={setEncoding} />
             </Field>
           ) : null}
+        </>
+      ) : null}
+      {format === 'raw' ? (
+        <>
+          <Field label="Header:">
+            <NumberField value={header} min={0} max={65536} unit="bytes" width={80} onChange={(v) => setHeader(Math.round(v))} />
+          </Field>
+          <Field label="Save Channels in:">
+            <Dropdown<RawOrder> value={rawOrder} options={RAW_ORDERS} width={190} onChange={setRawOrder} />
+          </Field>
+          {deep ? (
+            <Field label="Byte Order:">
+              <Dropdown<ByteOrder> value={byteOrder} options={BYTE_ORDERS} width={150} onChange={setByteOrder} />
+            </Field>
+          ) : null}
+          {hasAlphas ? <Check label="Alpha Channels" checked={alphas} onChange={setAlphas} /> : null}
         </>
       ) : null}
       {PROFILE_FORMATS.includes(format) ? <Check label="Embed Color Profile" checked={embed} onChange={setEmbed} /> : null}

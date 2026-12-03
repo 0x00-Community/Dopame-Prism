@@ -142,6 +142,7 @@ const DIALOG_IDS = [
   'ripple',
   'compat',
   'profileMismatch',
+  'rawOptions',
   'assignProfile',
   'convertProfile',
   'proofSetup',
@@ -159,6 +160,7 @@ export interface DialogsState {
   readonly picker: { readonly title: string; readonly color: Rgb; readonly pick: (c: Rgb) => void; readonly live: boolean } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
   readonly profileMismatch: { readonly file: string; readonly embedded: string; readonly resolve: (policy: ProfilePolicy | null) => void } | null
+  readonly rawOptions: { readonly file: string; readonly size: number; readonly resolve: (layout: import('../../model/rawLayout.ts').RawLayout | null) => void } | null
   readonly purgeKind: PurgeKind
   readonly channelOptionsFor: string | null
 }
@@ -169,6 +171,7 @@ export const DIALOGS_DEFAULTS: DialogsState = {
   picker: null,
   compat: null,
   profileMismatch: null,
+  rawOptions: null,
   purgeKind: 'all',
   channelOptionsFor: null,
 }

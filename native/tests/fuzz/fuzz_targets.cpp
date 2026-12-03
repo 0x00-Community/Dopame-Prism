@@ -2,6 +2,7 @@
 
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
+#include "editor/assets/codecs/raw_codec.hpp"
 #include "editor/assets/codecs/tiff_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/assets/store/asset_store.hpp"
@@ -151,6 +152,64 @@ void image_open(const std::uint8_t *data, std::size_t size) {
   std::string error;
   DecodeStats stats;
   decode_image(data, size, sink, error, &stats, &sink);
+}
+
+void raw_layout(const std::uint8_t *data, std::size_t size) {
+  if (size < 4) {
+    return;
+  }
+  RawLayout l;
+  l.width = 1 + data[0] % 64;
+  l.channels = data[1] & 0x80 ? data[1] % 64 : 1 + data[1] % 8;
+  l.depth = data[2] & 1 ? 16 : 8;
+  l.interleaved = (data[2] & 2) != 0;
+  l.little_endian = (data[2] & 4) != 0;
+  l.header = data[3] % 64;
+  const std::uint8_t *body = data + 4;
+  const std::size_t n = size - 4;
+  const std::uint64_t row = static_cast<std::uint64_t>(l.width) * static_cast<std::uint64_t>(std::max(l.channels, 1)) *
+                            static_cast<std::uint64_t>(l.depth / 8);
+  l.height = static_cast<int>(std::min<std::uint64_t>(n > l.header ? (n - l.header) / row : 0, 4096)) + (data[2] & 8 ? 1 : 0);
+  std::string error;
+  Bytes planes;
+  const std::size_t sample = static_cast<std::size_t>(l.depth / 8);
+  const bool ok = decode_raw(
+      body, n, l,
+      [&](int, int rows, const std::uint8_t *src) {
+        planes.insert(planes.end(), src, src + static_cast<std::size_t>(rows) * static_cast<std::size_t>(l.width) *
+                                                    static_cast<std::size_t>(l.channels) * sample);
+      },
+      error);
+  if (!ok) {
+    return;
+  }
+  const std::size_t plane = static_cast<std::size_t>(l.width) * static_cast<std::size_t>(l.height) * sample;
+  const int band = std::min(raw_band_rows(l), l.height);
+  Bytes ordered(planes.size());
+  std::size_t at = 0;
+  for (int y = 0; y < l.height; y += band) {
+    const std::size_t slice = static_cast<std::size_t>(std::min(band, l.height - y)) * static_cast<std::size_t>(l.width) * sample;
+    for (int c = 0; c < l.channels; ++c) {
+      std::memcpy(ordered.data() + static_cast<std::size_t>(c) * plane + static_cast<std::size_t>(y) * l.width * sample,
+                  planes.data() + at, slice);
+      at += slice;
+    }
+  }
+  Bytes again;
+  encode_raw(
+      l,
+      [&](int y, int rows, std::uint8_t *dst) {
+        const std::size_t slice = static_cast<std::size_t>(rows) * static_cast<std::size_t>(l.width) * sample;
+        for (int c = 0; c < l.channels; ++c) {
+          std::memcpy(dst + static_cast<std::size_t>(c) * slice,
+                      ordered.data() + static_cast<std::size_t>(c) * plane + static_cast<std::size_t>(y) * l.width * sample, slice);
+        }
+      },
+      [&](const std::uint8_t *d, std::size_t k) { again.insert(again.end(), d, d + k); });
+  if (again.size() != l.header + raw_data_bytes(l) ||
+      std::memcmp(again.data() + l.header, body + l.header, static_cast<std::size_t>(raw_data_bytes(l))) != 0) {
+    std::abort();
+  }
 }
 
 void image_stb(const std::uint8_t *data, std::size_t size) {
@@ -405,6 +464,7 @@ const std::vector<Target> &targets() {
       {"psd-import", FUZZ_GUARD(psd_import)},
       {"image", FUZZ_GUARD(image_open)},
       {"image-stb", FUZZ_GUARD(image_stb)},
+      {"raw", FUZZ_GUARD(raw_layout)},
       {"png", FUZZ_GUARD(png_whole)},
       {"tiff", FUZZ_GUARD(tiff_whole)},
       {"icc", FUZZ_GUARD(icc_profile)},

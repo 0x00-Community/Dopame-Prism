@@ -1,7 +1,9 @@
 import { CANVAS_MAX_AREA, canvasMaxSide } from '../../platform/canvasLimits.ts'
 import { jpegPdf, tiffIcc } from '../../formats/pdf.ts'
-import type { ProfilePolicy } from '../../model/colorProfile.ts'
+import type { ProfilePolicy, ProfileProbe } from '../../model/colorProfile.ts'
 import { askProfilePolicy } from './profiles.ts'
+import { askRawLayout } from './rawFile.ts'
+import { isRawName, rawWire } from '../../model/rawLayout.ts'
 import { readAsset, releaseAsset, saveAsset, uploadFile, writeAsset } from '../../session/assets.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
@@ -18,7 +20,7 @@ import { refuseInWorkspace } from '../core/modal.ts'
 
 const IMAGE_TYPES = [
   {
-    description: 'Images (PSD, PSB, PNG, JPEG, GIF, BMP, TIFF, Targa, Portable Bit Map, SVG)',
+    description: 'Images (PSD, PSB, PNG, JPEG, GIF, BMP, TIFF, Targa, Portable Bit Map, Photoshop Raw, SVG)',
     accept: {
       'image/vnd.adobe.photoshop': ['.psd', '.psb'],
       'image/png': ['.png'],
@@ -28,6 +30,7 @@ const IMAGE_TYPES = [
       'image/tiff': ['.tif', '.tiff'],
       'image/x-tga': ['.tga', '.vda', '.icb', '.vst'],
       'image/x-portable-anymap': ['.pbm', '.pgm', '.ppm', '.pnm', '.pam'],
+      'application/octet-stream': ['.raw'],
       'image/svg+xml': ['.svg'],
     },
   },
@@ -45,6 +48,7 @@ const EXPORT_TYPES = {
   pgm: { description: 'Portable Gray Map', accept: { 'image/x-portable-graymap': ['.pgm'] } },
   ppm: { description: 'Portable Pixel Map', accept: { 'image/x-portable-pixmap': ['.ppm'] } },
   pam: { description: 'Portable Any Map', accept: { 'image/x-portable-arbitrarymap': ['.pam'] } },
+  raw: { description: 'Photoshop Raw', accept: { 'application/octet-stream': ['.raw'] } },
 }
 function fileBase(doc: DocumentSession): string {
   return doc.source ? stem(doc.source.name) : doc.snapshot.name
@@ -109,11 +113,13 @@ export function openImage(): Promise<void> {
   return guarded(async () => {
     const picked = await pickFileHandle(IMAGE_TYPES)
     if (!picked) return
+    const raw = isRawName(picked.file.name) ? await askRawLayout(picked.file.name, picked.file.size) : null
+    if (isRawName(picked.file.name) && !raw) return
     const file = isSvg(picked.file) ? await rasterizeSvg(picked.file) : picked.file
     store.set({ status: `Reading ${file.name}…` })
     const asset = await uploadFile(file, progress('Reading', file.name))
     try {
-      const probe = await DocumentSession.probeProfile(asset)
+      const probe: ProfileProbe = raw ? { embedded: false } : await DocumentSession.probeProfile(asset)
       const prefs = store.state.prefs
       const preferred: ProfilePolicy = prefs.rgbPolicy === 'convert' ? 'convert' : prefs.rgbPolicy === 'off' ? 'discard' : 'keep'
       let policy: ProfilePolicy = 'keep'
@@ -128,7 +134,7 @@ export function openImage(): Promise<void> {
         policy = chosen
       }
       store.set({ status: `Decoding ${file.name}…` })
-      const { session, report, profile } = await DocumentSession.openAsset(displayFactory(), stripImageExtension(file.name), asset, policy)
+      const { session, report, profile } = await DocumentSession.openAsset(displayFactory(), stripImageExtension(file.name), asset, policy, raw ? rawWire(raw) : undefined)
       session.source = { name: picked.file.name, format: sourceFormat(picked.file.name), handle: picked.handle }
       adopt(session)
       showSvgNote()

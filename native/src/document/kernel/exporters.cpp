@@ -4,6 +4,7 @@
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/codecs/pnm_codec.hpp"
+#include "editor/assets/codecs/raw_codec.hpp"
 #include "editor/assets/codecs/raster_formats.hpp"
 #include "editor/assets/codecs/tga_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
@@ -281,6 +282,95 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
       degraded.push_back("Indexed Color saved as RGB");
     }
     report = Json{{"preserved", preserved}, {"degraded", degraded}, {"lost", Json::array()}};
+  } else if (format == ExportFormat::Raw) {
+    const bool deep = doc.state.depth == 16 && !convert && !scaled && !matte;
+    const int color = doc.state.gray ? 1 : 3;
+    std::vector<const AlphaChannel *> extras;
+    for (const AlphaChannel &ch : doc.state.channels) {
+      if (options.alpha_channels && !scaled && ch.id != kQuickMaskId &&
+          color + static_cast<int>(extras.size()) < kRawMaxChannels) {
+        extras.push_back(&ch);
+      }
+    }
+    RawLayout raw;
+    raw.width = w;
+    raw.height = h;
+    raw.channels = color + static_cast<int>(extras.size());
+    raw.depth = deep ? 16 : 8;
+    raw.interleaved = options.interleaved;
+    raw.little_endian = options.little_endian;
+    raw.header = options.raw_header;
+    const std::size_t b = deep ? 2 : 1;
+    const unsigned top = deep ? 65535u : 255u;
+    std::vector<std::uint8_t> pixels;
+    std::vector<std::uint8_t> mask;
+    OutputAsset out(assets_, name, "application/octet-stream");
+    encode_raw(
+        raw,
+        [&](int y, int rows, std::uint8_t *planes) {
+          const std::size_t n = static_cast<std::size_t>(rows) * static_cast<std::size_t>(w);
+          const std::size_t slice = n * b;
+          pixels.resize(n * 4 * b);
+          if (deep) {
+            deep_rows(y, rows, pixels.data(), static_cast<std::size_t>(w) * 8);
+          } else {
+            composite_rows(y, rows, pixels.data(), static_cast<std::size_t>(w) * 4);
+          }
+          pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+            for (std::size_t i = r * static_cast<std::size_t>(w); i < (r + 1) * static_cast<std::size_t>(w); ++i) {
+              unsigned v[4];
+              for (std::size_t c = 0; c < 4; ++c) {
+                const std::uint8_t *p = pixels.data() + (i * 4 + c) * b;
+                v[c] = deep ? (static_cast<unsigned>(p[0]) << 8) | p[1] : p[0];
+              }
+              for (std::size_t c = 0; c < 3; ++c) {
+                v[c] = static_cast<unsigned>((static_cast<std::uint64_t>(v[c]) * v[3] +
+                                              static_cast<std::uint64_t>(top) * (top - v[3]) + top / 2) /
+                                             top);
+              }
+              if (color == 1) {
+                v[0] = static_cast<unsigned>((30ull * v[0] + 59ull * v[1] + 11ull * v[2] + 50ull) / 100ull);
+              }
+              for (int c = 0; c < color; ++c) {
+                std::uint8_t *o = planes + static_cast<std::size_t>(c) * slice + i * b;
+                o[0] = static_cast<std::uint8_t>(deep ? v[c] >> 8 : v[c]);
+                if (deep) {
+                  o[1] = static_cast<std::uint8_t>(v[c] & 255u);
+                }
+              }
+            }
+          });
+          mask.resize(n);
+          for (std::size_t e = 0; e < extras.size(); ++e) {
+            read_layer_mask(extras[e]->mask, IRect{ox, oy + y, w, rows}, mask.data(), static_cast<std::size_t>(w), pool_);
+            std::uint8_t *o = planes + (static_cast<std::size_t>(color) + e) * slice;
+            for (std::size_t i = 0; i < n; ++i) {
+              o[i * b] = mask[i];
+              if (deep) {
+                o[i * b + 1] = mask[i];
+              }
+            }
+          }
+        },
+        [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); });
+    info = out.close();
+    Json preserved = Json::array({std::string(color == 3 ? "RGB" : "Grayscale") + " at " + std::to_string(raw.depth) +
+                                  " bits per channel"});
+    if (!extras.empty()) {
+      preserved.push_back(std::to_string(extras.size()) + " alpha channels");
+    }
+    Json degraded = Json::array({"transparency flattened over white"});
+    if (doc.state.depth == 16 && !deep) {
+      degraded.push_back("16 bits per channel saved as 8");
+    }
+    if (!doc.state.palette.empty()) {
+      degraded.push_back("Indexed Color saved as RGB");
+    }
+    Json lost = Json::array();
+    if (scaled && options.alpha_channels && !doc.state.channels.empty()) {
+      lost.push_back("alpha channels (the export is resized)");
+    }
+    report = Json{{"preserved", preserved}, {"degraded", degraded}, {"lost", lost}};
   } else if (format == ExportFormat::Gif) {
     const std::size_t stride = static_cast<std::size_t>(w) * 4;
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));

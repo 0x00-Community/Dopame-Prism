@@ -12,6 +12,7 @@ import { Disposer } from '../platform/dispose.ts'
 import { pageBytes, type TileReply, tileData } from '../model/tileReply.ts'
 import type { HistoryMemory, HistorySourceRef } from '../model/memory.ts'
 import type { DocSource } from '../model/saveTarget.ts'
+import type { RawWire } from '../model/rawLayout.ts'
 import { ChannelView, type ColorChannel } from './channels.ts'
 import { SessionProgram } from './displayProgram.ts'
 import { SessionHistory } from './history.ts'
@@ -272,8 +273,9 @@ export class DocumentSession {
     name: string,
     asset: AssetRef,
     policy: ProfilePolicy = 'keep',
+    raw?: RawWire,
   ): Promise<{ session: DocumentSession; report: CompatReport | null; profile: ProfileReport | null }> {
-    const payload = { name, asset_id: asset.asset_id, profile_policy: policy }
+    const payload = { name, asset_id: asset.asset_id, profile_policy: policy, ...(raw ? { raw } : {}) }
     const reply = await call<Snapshot & { import_report?: CompatReport; profile_report?: ProfileReport }>('document.open', payload, { idempotencyKey: newId('open') })
     const session = await DocumentSession.#loaded(new DocumentSession(factory, reply.result))
     return { session, report: reply.result.import_report ?? null, profile: reply.result.profile_report ?? null }

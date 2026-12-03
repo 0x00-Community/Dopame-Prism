@@ -22,6 +22,7 @@ import { ColorTableDialog, IndexedColorDialog } from './image/indexedColor.tsx'
 import { BitmapDialog } from './image/bitmap.tsx'
 import { FitImageDialog } from './automate/fitImage.tsx'
 import { ExportAsDialog } from './export/exportAs.tsx'
+import { RawOptionsDialog } from './file/rawOptions.tsx'
 import { SaveCopyDialog } from './file/saveCopy.tsx'
 import { ColorSettingsDialog } from './prefs/colorSettings.tsx'
 import { SearchDialog } from './edit/search.tsx'
@@ -275,6 +276,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   ripple: RippleDialog,
   compat: CompatDialog,
   profileMismatch: ProfileMismatchDialog,
+  rawOptions: RawOptionsDialog,
   assignProfile: AssignProfileDialog,
   convertProfile: ConvertProfileDialog,
   proofSetup: ProofSetupDialog,

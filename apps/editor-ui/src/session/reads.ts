@@ -24,6 +24,10 @@ export interface ExportOptions {
   readonly tga_bits?: 16 | 24 | 32
   readonly rle?: boolean
   readonly ascii?: boolean
+  readonly raw_header?: number
+  readonly interleaved?: boolean
+  readonly byte_order?: 'mac' | 'ibm'
+  readonly alpha_channels?: boolean
 }
 
 export type ExportResult = AssetRef & { export_report?: CompatReport; empty?: boolean; x?: number; y?: number; width?: number; height?: number }

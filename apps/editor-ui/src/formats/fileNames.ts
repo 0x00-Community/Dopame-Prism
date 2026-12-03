@@ -13,6 +13,7 @@ export const EXTENSION: Readonly<Record<ExportFormat | 'svg' | 'pdf', string>> =
   pgm: 'pgm',
   ppm: 'ppm',
   pam: 'pam',
+  raw: 'raw',
   svg: 'svg',
   pdf: 'pdf',
 }
@@ -25,7 +26,7 @@ export function stem(name: string): string {
 }
 
 export function stripImageExtension(name: string): string {
-  return name.replace(/\.(png|jpe?g|gif|bmp|tiff?|psd|psb|tga|p[bgpna]m)$/i, '')
+  return name.replace(/\.(png|jpe?g|gif|bmp|tiff?|psd|psb|tga|p[bgpna]m|raw)$/i, '')
 }
 
 export type NetpbmFormat = 'pbm' | 'pgm' | 'ppm' | 'pam'

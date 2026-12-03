@@ -17,6 +17,7 @@ describe('file names', () => {
     assert.equal(stripImageExtension('scan.PGM'), 'scan')
     assert.equal(stripImageExtension('any.pnm'), 'any')
     assert.equal(stripImageExtension('alpha.pam'), 'alpha')
+    assert.equal(stripImageExtension('dump.RAW'), 'dump')
     assert.equal(stripImageExtension('map.pdm'), 'map.pdm')
     assert.equal(stripImageExtension('notes.txt'), 'notes.txt')
     assert.equal(stripImageExtension('png'), 'png')
@@ -41,6 +42,7 @@ describe('file names', () => {
     assert.equal(EXTENSION.tiff, 'tif')
     assert.equal(EXTENSION.psb, 'psb')
     assert.equal(EXTENSION.pam, 'pam')
+    assert.equal(EXTENSION.raw, 'raw')
   })
 
   test('netpbmFormat follows the document mode unless Portable Any Map is chosen', () => {

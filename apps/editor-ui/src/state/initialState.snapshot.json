@@ -597,6 +597,7 @@
   "canvasMenu": null,
   "compat": null,
   "profileMismatch": null,
+  "rawOptions": null,
   "selectionView": 0,
   "journals": [],
   "typeSettings": {

@@ -222,8 +222,104 @@ std::unique_ptr<Document> Kernel::new_document(const std::string &name, int widt
   return doc;
 }
 
+StagedOpen Kernel::open_raw(const OpenOptions &options, const std::uint8_t *data, std::size_t size,
+                            const RawLayout &l) {
+  std::string error;
+  if (!check_raw_layout(l, size, error)) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  check_canvas(l.width, l.height);
+  const int w = l.width;
+  const int h = l.height;
+  const int color = l.channels >= 3 ? 3 : 1;
+  const int extras = l.channels - color;
+  const bool deep = l.depth == 16;
+  const std::size_t pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  admit(tile_grid_bytes(w, h) * (deep ? 2 : 1) + static_cast<std::uint64_t>(extras) * pixels * 2, false,
+        open_label(options));
+  auto doc = new_document(options.name.get(), w, h);
+  Layer layer;
+  layer.id = documents_.next_layer_id();
+  layer.name = "Background";
+  layer.generation = ++doc->generation_clock;
+  layer.raster = Raster(w, h);
+  Raster low = deep ? Raster(w, h) : Raster();
+  std::vector<std::vector<std::uint8_t>> alphas(static_cast<std::size_t>(extras), std::vector<std::uint8_t>(pixels));
+  const std::size_t b = deep ? 2 : 1;
+  const std::size_t band_pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(std::min(raw_band_rows(l), h));
+  std::vector<std::uint8_t> hi(band_pixels * 4);
+  std::vector<std::uint8_t> lo(deep ? hi.size() : 0);
+  const bool ok = decode_raw(
+      data, size, l,
+      [&](int y, int rows, const std::uint8_t *planes) {
+        const std::size_t n = static_cast<std::size_t>(rows) * static_cast<std::size_t>(w);
+        const std::size_t slice = n * b;
+        pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+          for (std::size_t i = r * static_cast<std::size_t>(w); i < (r + 1) * static_cast<std::size_t>(w); ++i) {
+            for (std::size_t k = 0; k < 3; ++k) {
+              const std::uint8_t *s = planes + (color == 3 ? k : 0) * slice + i * b;
+              hi[i * 4 + k] = s[0];
+              if (deep) {
+                lo[i * 4 + k] = s[1];
+              }
+            }
+            hi[i * 4 + 3] = 255;
+            if (deep) {
+              lo[i * 4 + 3] = 255;
+            }
+          }
+        });
+        write_pixels(layer.raster, 0, y, hi.data(), w, rows, static_cast<std::size_t>(w) * 4, pool_);
+        if (deep) {
+          write_plane(low, 0, y, lo.data(), w, rows, static_cast<std::size_t>(w) * 4, pool_);
+        }
+        for (int e = 0; e < extras; ++e) {
+          const std::uint8_t *s = planes + static_cast<std::size_t>(color + e) * slice;
+          std::uint8_t *dst = alphas[static_cast<std::size_t>(e)].data() + static_cast<std::size_t>(y) * w;
+          for (std::size_t i = 0; i < n; ++i) {
+            dst[i] = s[i * b];
+          }
+        }
+      },
+      error);
+  if (!ok) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  if (deep) {
+    layer.low = std::move(low);
+    doc->state.depth = 16;
+  }
+  doc->state.layers.push_back(std::move(layer));
+  doc->state.gray = color == 1;
+  for (int e = 0; e < extras; ++e) {
+    AlphaChannel ch;
+    ch.id = "C" + std::to_string(e + 1);
+    ch.name = "Alpha " + std::to_string(e + 1);
+    ch.mask.value = 0;
+    ch.mask.grid = mask_from_bytes(w, h, 0, IRect{0, 0, w, h}, alphas[static_cast<std::size_t>(e)].data(),
+                                   static_cast<std::size_t>(w), pool_);
+    doc->state.channels.push_back(std::move(ch));
+    alphas[static_cast<std::size_t>(e)] = {};
+  }
+  Json preserved = Json::array({std::string(color == 3 ? "RGB" : "Grayscale") + " at " + std::to_string(l.depth) +
+                                " bits per channel"});
+  Json degraded = Json::array();
+  if (extras > 0) {
+    preserved.push_back(std::to_string(extras) + " alpha channels");
+    if (deep) {
+      degraded.push_back("alpha channels kept at 8 bits");
+    }
+  }
+  Json report{{"preserved", preserved}, {"degraded", degraded}, {"lost", Json::array()}};
+  Json profile_report = adopt_profile(doc->state, {}, options.policy.get(), pool_);
+  return StagedOpen{std::move(doc), std::move(report), std::move(profile_report), "open_raw"};
+}
+
 StagedOpen Kernel::stage_open_asset(const std::string &asset_id, const OpenOptions &options) {
   MappedFile file = assets_.map(asset_id);
+  if (const std::optional<RawLayout> &raw = options.raw.get()) {
+    return open_raw(options, file.data(), file.size(), *raw);
+  }
   if (psd_signature(file.data(), file.size())) {
     int pw = 0;
     int ph = 0;

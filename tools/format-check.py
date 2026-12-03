@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Cross-checks the worker's flat image codecs against Pillow (an independent encoder and decoder).
-#   format-check.py <editor-worker> [tga|pnm]...
+#   format-check.py <editor-worker> [tga|pnm|raw]...
 # For each format: files written by Pillow are opened in the worker and compared with Pillow's own decode, and files
 # exported by the worker are decoded by Pillow and compared with the worker's composite. Run it with the Python that
 # has Pillow and numpy (the psd-tools venv, docs/native.md 12).
@@ -258,7 +258,63 @@ def check_pnm(w):
     return problems
 
 
-CHECKS = {'tga': check_tga, 'pnm': check_pnm}
+def raw_file(planes, interleaved, little, header):
+    data = planes.transpose(1, 2, 0) if interleaved else planes
+    if data.dtype == np.uint16:
+        data = data.astype('<u2' if little else '>u2')
+    return bytes(header) + data.tobytes()
+
+
+def check_raw(w):
+    problems = []
+    img = sample(45, 31, 5)
+    h, wd = img.shape[:2]
+    rng = np.random.default_rng(9)
+    for depth in (8, 16):
+        for interleaved in (True, False):
+            for little in (False, True):
+                planes = rng.integers(0, 256 if depth == 8 else 65536, (5, h, wd), dtype=np.uint8 if depth == 8 else np.uint16)
+                blob = raw_file(planes, interleaved, little, b'\x7f' * 9)
+                layout = {'width': wd, 'height': h, 'channels': 5, 'depth': depth, 'interleaved': interleaved,
+                          'byte_order': 'ibm' if little else 'mac', 'header': 9}
+                opened = w.open(blob, {'raw': layout})
+                doc = opened['document_id']
+                got = w.composite(doc, wd, h)
+                hi = (planes >> 8).astype(np.uint8) if depth == 16 else planes
+                diff = worst(got[..., :3], hi[:3].transpose(1, 2, 0))
+                channels = w.call('document.snapshot', {'document_id': doc})[0]['channels']
+                for k, ch in enumerate(channels):
+                    _, data = w.call('channel.read', {'document_id': doc, 'channel_id': ch['id']})
+                    diff = max(diff, worst(np.frombuffer(data, np.uint8).reshape(h, wd), hi[3 + k]))
+                ok = diff == 0 and len(channels) == 2
+                label = f'numpy raw {depth}-bit {"interleaved" if interleaved else "planar"} {"ibm" if little else "mac"}'
+                if not ok:
+                    problems.append(f'{label}: max difference {diff}, {len(channels)} alpha channels')
+                print(f'{"OK  " if ok else "FAIL"} {label}: {len(blob)} bytes, max difference {diff}, {len(channels)} alpha channels')
+                if depth == 16:
+                    out, _ = w.export(doc, {'format': 'raw', 'interleaved': interleaved, 'byte_order': 'ibm' if little else 'mac', 'raw_header': 9})
+                    again = raw_file(planes, interleaved, little, bytes(9))
+                    alphas = np.repeat(hi[3:].astype(np.uint16)[..., None], 2, -1)
+                    alphas = (alphas[..., 0] << 8) | alphas[..., 1]
+                    expect = raw_file(np.concatenate([planes[:3], alphas]), interleaved, little, bytes(9))
+                    same = out == expect
+                    if not same:
+                        problems.append(f'{label}: worker export differs from the numpy layout')
+                    print(f'{"OK  " if same else "FAIL"} worker raw export of it: {len(out)} bytes, identical to numpy {same}')
+                w.call('document.close', {'document_id': doc})
+    doc = make_document(w, img)
+    shown = over_white(w.composite(doc, wd, h))
+    out, _ = w.export(doc, {'format': 'raw', 'interleaved': False})
+    planes = np.frombuffer(out, np.uint8).reshape(3, h, wd)
+    diff = worst(planes.transpose(1, 2, 0), shown[..., :3])
+    if diff:
+        problems.append(f'worker raw 8-bit planar: max difference {diff}')
+    print(f'{"OK  " if diff == 0 else "FAIL"} worker raw 8-bit planar of a transparent layer: max difference {diff} against the composite over white')
+    w.call('document.close', {'document_id': doc})
+    return problems
+
+
+CHECKS = {'tga': check_tga, 'pnm': check_pnm, 'raw': check_raw}
 
 
 def main():

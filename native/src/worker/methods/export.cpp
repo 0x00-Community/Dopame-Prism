@@ -17,13 +17,15 @@ constexpr NameEntry<ExportFormat> kExportFormats[] = {
     {"png", ExportFormat::Png}, {"jpeg", ExportFormat::Jpeg}, {"gif", ExportFormat::Gif},
     {"tiff", ExportFormat::Tiff}, {"bmp", ExportFormat::Bmp}, {"psd", ExportFormat::Psd},
     {"psb", ExportFormat::Psb}, {"tga", ExportFormat::Tga}, {"pbm", ExportFormat::Pbm},
-    {"pgm", ExportFormat::Pgm}, {"ppm", ExportFormat::Ppm}, {"pam", ExportFormat::Pam}};
+    {"pgm", ExportFormat::Pgm}, {"ppm", ExportFormat::Ppm}, {"pam", ExportFormat::Pam}, {"raw", ExportFormat::Raw}};
 
 constexpr NameEntry<ExportFormat> kExportExtensions[] = {
     {".png", ExportFormat::Png}, {".jpg", ExportFormat::Jpeg}, {".gif", ExportFormat::Gif},
     {".tif", ExportFormat::Tiff}, {".bmp", ExportFormat::Bmp}, {".psd", ExportFormat::Psd},
     {".psb", ExportFormat::Psb}, {".tga", ExportFormat::Tga}, {".pbm", ExportFormat::Pbm},
-    {".pgm", ExportFormat::Pgm}, {".ppm", ExportFormat::Ppm}, {".pam", ExportFormat::Pam}};
+    {".pgm", ExportFormat::Pgm}, {".ppm", ExportFormat::Ppm}, {".pam", ExportFormat::Pam}, {".raw", ExportFormat::Raw}};
+
+constexpr NameEntry<bool> kByteOrders[] = {{"mac", false}, {"ibm", true}};
 
 Reply export_asset(Kernel &k, const Json &payload) {
   Document &doc = k.documents().find(get_string(payload, "document_id"));
@@ -81,6 +83,10 @@ Reply export_asset(Kernel &k, const Json &payload) {
   if (options.ascii && format == ExportFormat::Pam) {
     fail(StatusCode::InvalidArgument, "pam has no ascii encoding");
   }
+  options.raw_header = static_cast<std::uint64_t>(has_field(payload, "raw_header") ? get_int_in(payload, "raw_header", 0, 1 << 20) : 0);
+  options.interleaved = get_bool_or(payload, "interleaved", true);
+  options.little_endian = get_enum_or(payload, "byte_order", kByteOrders, false, true);
+  options.alpha_channels = get_bool_or(payload, "alpha_channels", true);
   ExportResult exported = k.exporters().export_asset(doc, plan, options);
   Json result = asset_json(exported.info);
   result["width"] = w;

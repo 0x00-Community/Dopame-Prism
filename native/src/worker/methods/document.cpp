@@ -12,6 +12,8 @@ namespace methods {
 
 namespace {
 
+constexpr NameEntry<bool> kRawByteOrders[] = {{"mac", false}, {"ibm", true}};
+
 constexpr NameEntry<Rgba8> kBackgrounds[] = {{"white", {{255, 255, 255, 255}}}, {"transparent", {{0, 0, 0, 0}}}};
 
 OpenOptions open_options(const Json &payload) {
@@ -19,6 +21,27 @@ OpenOptions open_options(const Json &payload) {
   options.name = Parsed<std::string>::from([&] { return get_string_or(payload, "name", ""); });
   options.policy = Parsed<ProfilePolicy>::from(
       [&] { return get_enum_or(payload, "profile_policy", kProfilePolicies, ProfilePolicy::Keep, true); });
+  options.raw = Parsed<std::optional<RawLayout>>::from([&]() -> std::optional<RawLayout> {
+    if (!has_field(payload, "raw")) {
+      return std::nullopt;
+    }
+    const Json &raw = payload["raw"];
+    if (!raw.is_object()) {
+      fail(StatusCode::InvalidArgument, "raw must be an object");
+    }
+    RawLayout l;
+    l.width = static_cast<int>(get_int_in(raw, "width", 1, kRawMaxSide));
+    l.height = static_cast<int>(get_int_in(raw, "height", 1, kRawMaxSide));
+    l.channels = static_cast<int>(get_int_in(raw, "channels", 1, kRawMaxChannels));
+    l.depth = static_cast<int>(has_field(raw, "depth") ? get_int_in(raw, "depth", 8, 16) : 8);
+    if (l.depth != 8 && l.depth != 16) {
+      fail(StatusCode::InvalidArgument, "raw.depth must be 8 or 16");
+    }
+    l.interleaved = get_bool_or(raw, "interleaved", true);
+    l.little_endian = get_enum_or(raw, "byte_order", kRawByteOrders, false, true);
+    l.header = static_cast<std::uint64_t>(has_field(raw, "header") ? get_int_in(raw, "header", 0, static_cast<std::int64_t>(kRawMaxHeader)) : 0);
+    return l;
+  });
   return options;
 }
 

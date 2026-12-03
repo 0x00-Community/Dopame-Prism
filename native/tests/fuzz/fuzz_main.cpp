@@ -646,6 +646,11 @@ int seeds(const fs::path &out, int argc, char **argv, int from) {
   const std::string deep_pgm = "P5\n# deep\n3 2 1000\n";
   images.push_back(Bytes(deep_pgm.begin(), deep_pgm.end()));
   images.back().resize(images.back().size() + 12, 0x83);
+  for (const std::uint8_t mode : {0x00, 0x03, 0x05, 0x06, 0x0B}) {
+    Bytes raw = {17, 3, mode, 5};
+    raw.insert(raw.end(), px.begin(), px.end());
+    write_file(out / "raw" / name_of(raw), raw);
+  }
   for (const Bytes &img : images) {
     write_file(out / "image" / name_of(img), img);
     write_file(out / "image-stb" / name_of(img), img);

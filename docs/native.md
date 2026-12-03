@@ -221,7 +221,7 @@ flowchart LR
 | `operators/geometry/` | `editor_ops` | 变换、旋转、图像大小、液化、透视变形、接缝裁剪、对齐 | `align`、`liquify`、`perspective_warp`、`resize`、`rotate`、`seam_carve`、`transform` |
 | `operators/style/` | `editor_ops` | 图层样式效果与增量重算、填充图层、形状、智能对象 | `effects`、`effects_internal`、`effects_update`、`fill_layer`、`layer_style`、`shape`、`smart_object` |
 | `operators/kernels/` | `editor_ops` | 多处算子共用的核：方框模糊、距离变换、Otsu、重采样、缩略图、哈希 | `box_blur`、`edt`、`hash`、`otsu`、`resample`、`thumbnail` |
-| `assets/codecs/` | `editor_io` | PNG、JPEG、GIF、TIFF、BMP 等编解码，PackBits 与分段 zlib | `codec_internal`、`compression`、`compression_internal`、`gif_codec`、`gif_write`、`image_codec`、`png_codec`、`pnm_codec`、`raster_formats`、`tga_codec`、`tiff_codec`、`tiff_read`、`zlib_stream` |
+| `assets/codecs/` | `editor_io` | PNG、JPEG、GIF、TIFF、BMP 等编解码，PackBits 与分段 zlib | `codec_internal`、`compression`、`compression_internal`、`gif_codec`、`gif_write`、`image_codec`、`png_codec`、`pnm_codec`、`raster_formats`、`raw_codec`、`tga_codec`、`tiff_codec`、`tiff_read`、`zlib_stream` |
 | `assets/psd/` | `editor_io` | PSD 与 PSB 的字节层：读、写、描述符 | `psd_codec`、`psd_descriptor`、`psd_descriptor_internal`、`psd_internal`、`psd_read`、`psd_write` |
 | `assets/store/` | `editor_io` | 资产库与 journal 文件 | `asset_store`、`journal` |
 | `text/` | `editor_text` | 字体来源、排版、换行、栅格化 | `font_source`、`layout`、`line_break`、`line_break_internal`、`raster`、`text_disabled`、`text_internal`、`text_layout`、`text_spec` |
@@ -2465,7 +2465,7 @@ PSD 没有专门存视觉字偶距的键可以确认，所以导出时写 `AutoK
 
 **没做**：逐段落的段落设置；跨 run 的字偶距；`ß` 等一对多的大写；Photoshop 的“罗马式悬挂标点”、避头尾与连字符设置；视觉字偶距只是近似，没有与 Photoshop 的结果逐对比较。Photoshop 的行为里有几处没有核对：数值字偶距加在字符之后（Photoshop 设在两个字符之间，这里按前一个字符存）、段前间距不加在第一段前、`FontCaps` 1 / 2 与 `FontBaseline` 1 / 2 的对应（按 ag-psd 与脚本接口的枚举）、Photoshop 加字距时是否也断开连字、`frac` 与 `ordn` 对整个 run 生效（Seravek 这类不带上下文规则的字体会把 `1st` 的 `1` 变成分子）。
 
-### 6.95 平面文件格式：Targa、Portable Bit Map（`tga_codec.cpp`、`pnm_codec.cpp`，里程碑 427）
+### 6.95 平面文件格式：Targa、Portable Bit Map、Photoshop Raw（`tga_codec.cpp`、`pnm_codec.cpp`、`raw_codec.cpp`，里程碑 427）
 
 这一节记录 Photoshop 能打开和存储、但 PNG / JPEG / GIF / TIFF / BMP 之外的平面格式。它们都放在 `assets/codecs/` 里，每种格式一个文件，只处理字节，不认识文档：解码器把像素按行交给 `RowSink`（与 PNG、TIFF 相同的接口），编码器从 `BandSource` 按条带取合成图、经 `ByteSink` 流式写进 `OutputAsset`，所以导出不需要整张编码后的副本。
 
@@ -2491,6 +2491,23 @@ PSD 没有专门存视觉字偶距的键可以确认，所以导出时写 `AutoK
 | `pam` | P7 | 8 或 16 位 | 保留 | 无 |
 
 **核对。** `tools/format-check.py <editor-worker> pnm` 分三组。第一组让 Worker 打开别人写的文件：Pillow 写的 P6、P5、P4 与 16 位 P5，脚本手写的 ASCII P3、`maxval 1000` 的 P2、P1，以及 PAM 的 `RGB_ALPHA`、`GRAYSCALE_ALPHA` 与 16 位 `RGB`；打开后的像素与 Pillow 的解码（或已知的数组）逐像素相同，颜色模式与位深符合上面的规则。第二组让 Pillow 读 Worker 写的二进制与 ASCII 的 PPM、PGM、PBM，结果与压白后的合成、亮度、50% 阈值逐像素相同；PAM 由脚本解析，与合成相同。第三组把 16 位文档导出成 PAM 和 PPM，`maxval` 是 65535，重新打开后仍是 16 位，合成不变。Photoshop 的 PFM（32 位浮点）没有做，因为文档没有 32 位模式。
+
+**Photoshop Raw。** Raw 文件只有可选的文件头和通道样本，没有任何描述，所以不参与嗅探：打开时由页面的“Photoshop Raw 选项”对话框给出版式，`document.open` 的 `raw` 参数带上宽、高、通道数、位深（8 或 16）、是否交错、字节顺序（`mac` 大端或 `ibm` 小端，只对 16 位有意义）和文件头字节数。`check_raw_layout` 先核对版式：宽高 1–2²⁰、通道 1–56（Photoshop 的上限）、文件头不超过 1 GiB，文件头加 `宽 × 高 × 通道 × 每样本字节` 不超过文件长度，否则报 `INVALID_ARGUMENT` 并写明需要和实有的字节数；文件更长时多出的字节不读，与 Photoshop 相同。`decode_raw` 按条带把每个通道的一段平面交给调用方（条带高度让一条带不超过 8 MiB），交错与否、字节顺序都在这里换成大端平面。`Kernel::open_raw` 用前 1 个或前 3 个通道建灰度或 RGB 的背景层（2 个通道 = 灰度加 1 个 Alpha 通道，4 个以上 = RGB 加 Alpha 通道），其余通道依次成为 `Alpha 1`、`Alpha 2`……；16 位时颜色进 `low` 平面，文档是 16 位，Alpha 通道只保留高字节（导入报告的 `degraded` 记一条）。
+
+**Photoshop Raw 写入。** `document.export {format: "raw"}` 把合成图压在白色上，灰度文档写一个通道（亮度），其余写 R、G、B 三个通道，`alpha_channels`（默认 true）时再按文档顺序写 Alpha 通道（快速蒙版不写）。`interleaved`（默认 true）选交错或逐通道平面，`byte_order` 选 16 位样本的字节顺序，`raw_header` 在前面写那么多个 0 字节（Photoshop 的“文件头”选项）。16 位文档在不缩放、不换颜色空间、没有 `matte` 时写 16 位样本，Alpha 通道的 8 位值复制成高低两个字节。逐通道平面时 `encode_raw` 每写一个通道就重新取一遍合成图，换来不必把整张图留在内存里；交错时只取一遍。
+
+| 选项 | 打开（`raw`） | 写入（`document.export`） |
+| --- | --- | --- |
+| 尺寸 | `width`、`height`，必填 | 文档或导出区域的尺寸 |
+| 通道 | `channels`，1–56 | 1 或 3 个颜色通道加 Alpha 通道 |
+| 位深 | `depth`，8 或 16 | 跟随文档 |
+| 交错 | `interleaved`，默认 true | `interleaved`，默认 true |
+| 字节顺序 | `byte_order`，默认 `mac` | `byte_order`，默认 `mac` |
+| 文件头 | `header`，跳过的字节数 | `raw_header`，写 0 字节，最多 1 MiB |
+
+**核对。** `editor_tests raw` 有五个测试：8 / 16 位、交错与否、两种字节顺序和带文件头的往返逐字节相同；一个 2 × 1 像素的例子逐字节核对交错、平面和字节顺序；装不下的版式给出错误；打开时灰度、RGB、Alpha 通道和 16 位都按上面的规则；导出再按同一版式打开，颜色、压白和 Alpha 通道不变。`tools/format-check.py <editor-worker> raw` 用 numpy 独立地排列字节：numpy 写的 5 通道文件（8 / 16 位、交错与否、两种字节顺序、9 字节文件头）打开后颜色与两个 Alpha 通道逐值相同，16 位的那几个再由 Worker 导出，与 numpy 按同一版式排出的字节完全相同；透明图层逐通道导出后与压白的合成相同。模糊测试目标 `raw` 从输入的前 4 个字节推出版式，解码成功时要求按同一版式重新编码得到相同的字节。Photoshop 的“写入时保留文件头”没有做，写入的文件头总是 0。
+
+**WebP 的决定：M427 不加。** Worker 现在的第三方代码（§0）都是放进仓库的小型源码（stb、nlohmann/json、Little CMS），或者 FreeType 这样按系统库链接的依赖。WebP 只有 libwebp 一种完整实现，它是 BSD-3 许可（另附 Google 的专利授权），与现有许可兼容，但体量和风险都是一个新的大依赖：Homebrew 的 libwebp 1.6.0 静态库有 112 个目标文件（只解码的 `libwebpdecoder.a` 64 个），链进一个空程序后，arm64 剥离符号的可执行文件从 33 KB 增到 151 KB（只解码）或 302 KB（解码加有损与无损编码，含 `libsharpyuv`）。2023 年 libwebp 无损解码器的堆溢出（CVE-2023-4863）被在野利用过，所以加入时还要固定在修复后的版本、把 WebP 加进模糊测试。可行的做法有两种：一是像 FreeType 那样在 macOS 链接 Homebrew 的静态库、在 Dopame OS 链接发行版的 `libwebp`，构建改动小，但两个平台的版本不同；二是把 libwebp 的源码放进 `native/third_party/`，版本一致，但仓库里要多一个几十 K 行的 C 库。两种都要协调者决定，M427 不做；Photoshop 打开 WebP 只需要解码，若只加解码器，代价是上面的 118 KB。
 
 ## 7. 测量
 
@@ -3240,6 +3257,7 @@ Apple clang 不带 libFuzzer 运行时（`-fsanitize=fuzzer` 链接时找不到 
 | `psd-import` | `read_psd(…, Streamed)` + `fetch`，`psd_composite_rows`、`psd_alpha_bytes`、`psd_mask_bytes`，`import_psd`（16 位时 `complete_low_planes`） | M369 / M374 的流式路径；`TySh` / EngineData 文字、`lfx2` 样式、调整与填充图层、`SoLd` / `PlLd` / `lnk2` 智能对象（含嵌套 PSD）、`artb` 画板、矢量蒙版 |
 | `image` | `sniff_image`、`embedded_icc`、`embedded_xmp`、`image_orientation`、`oriented_dimensions`、`estimate_image`、`decode_image`（含 16 位低字节输出） | 流式 PNG、JPEG（stb）、EXIF、GIF、BMP、TIFF、Portable Bit Map 与 Targa（§6.95） |
 | `image-stb` | `decode_image_stb` | stb_image 回退路径 |
+| `raw` | `decode_raw`、`encode_raw` | Photoshop Raw 的版式核对、交错与平面、字节顺序；解码成功时按同一版式重新编码必须得到原字节（§6.95） |
 | `png` | `decode_png` | 整张 PNG 解码 |
 | `tiff` | `decode_tiff`、`tiff_icc`、`tiff_orientation`、`tiff_xmp` | 自己的 TIFF 读取 |
 | `icc` | `parse_icc`、`profile_from_icc` + 两个方向的 `ColorTransform`、`linear_table`、`icc_is_cmyk_output`、`icc_description`（lcms2） | 自己的 ICC 曲线 / 矩阵解析与 lcms2 打开描述文件 |
@@ -3368,6 +3386,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `src/assets/psd/psd_descriptor_internal.hpp`、`psd_descriptor.cpp` | io | PSD 描述符：`Descriptor`（`nlohmann::ordered_json`）的读写与取值函数，只给 `assets/psd/` 与 `document/psd/`（§6.91） |
 | `include/editor/assets/psd/psd_codec.hpp`、`src/assets/psd/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版、alpha 通道由 `psd_mask_bytes` / `psd_alpha_bytes` 在导入时逐个解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
 | `include/editor/assets/codecs/pnm_codec.hpp`、`src/assets/codecs/pnm_codec.cpp` | io | Portable Bit Map 读写（§6.95）：P1–P7 文件头与注释、maxval 1–65535（超过 255 时 16 位）、PBM / PGM / PPM 的二进制与 ASCII 写入、带 alpha 的 PAM 写入 |
+| `include/editor/assets/codecs/raw_codec.hpp`、`src/assets/codecs/raw_codec.cpp` | io | Photoshop Raw 读写（§6.95）：版式核对、按条带把交错或平面、两种字节顺序的样本换成大端平面，以及反方向的写入 |
 | `include/editor/assets/codecs/tga_codec.hpp`、`src/assets/codecs/tga_codec.cpp` | io | Targa 读写（§6.95）：文件头校验兼嗅探、RLE、四种原点、色板、alpha 位数与扩展区、16 / 24 / 32 位与灰度写入 |
 | `src/assets/codecs/compression.cpp`、`compression_internal.hpp` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/store/asset_store.hpp`、`src/assets/store/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |

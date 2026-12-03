@@ -120,7 +120,7 @@ export interface HistoryEntry {
   readonly origin: string
 }
 
-export type ExportFormat = 'png' | 'jpeg' | 'gif' | 'tiff' | 'bmp' | 'psd' | 'psb' | 'tga' | 'pbm' | 'pgm' | 'ppm' | 'pam'
+export type ExportFormat = 'png' | 'jpeg' | 'gif' | 'tiff' | 'bmp' | 'psd' | 'psb' | 'tga' | 'pbm' | 'pgm' | 'ppm' | 'pam' | 'raw'
 
 export interface CompatReport {
   readonly preserved: readonly string[]

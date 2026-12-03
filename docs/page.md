@@ -896,7 +896,7 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 | 打开的 .psd，句柄只读 | 存储选择器，建议原文件名；状态栏：“… was opened read-only, so Save can’t write to it. Choose where to save; pick … to replace it.” | 同左（不带说明） |
 | 打开的 .psd，请求写权限被拒（M386） | 存储选择器，建议原文件名；状态栏：“Writing to … wasn’t allowed, so Save asks where to save instead; pick … to replace it.” | 同左（不带说明） |
 | 打开的 .psb（M427 起） | 与 .psd 相同：句柄可写就原地写回 PSB，只读或被拒时存储选择器建议原文件名 | 存储选择器，建议原文件名（.psb） |
-| 打开的 PNG / JPEG / GIF / BMP / TIFF / SVG | 存储选择器，建议 `<名字>.psd`，说明这种格式存不下图层；原文件不动 | 同左 |
+| 打开的 PNG / JPEG / GIF / BMP / TIFF / Targa / Portable Bit Map / Photoshop Raw / SVG | 存储选择器，建议 `<名字>.psd`，说明这种格式存不下图层；原文件不动 | 同左 |
 | 上次 Save / Save As 写过的文件 | 原地写回，不弹窗 | 存储选择器，建议这个文件名 |
 | 原地写回失败（权限、磁盘满、句柄失效） | 状态栏 “Couldn’t write … (原因). Choose where to save it.”，然后出存储选择器 | — |
 
@@ -906,6 +906,8 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - 来源记在 `DocumentSession.source`（`{name, format, handle}`）：File ▸ Open（`openImage`，`pickFileHandle` 同时拿到 `File` 和句柄）设成打开的文件；每次成功的分层存储（`writePsd`）设成刚写的文件，`format` 是 `'psd'` 或 `'psb'`。
 - PSD 与 PSB（M427）：分层存储写哪种由选中文件名的扩展名决定（`model/saveTarget.ts` `layeredFormat`：`.psb` 写 PSB，其余写 PSD），Save As 的选择器给两种类型，排在前面的是文档当前的格式；`saveTarget` 对 .psd 与 .psb 用同一套规则，建议名保留原扩展名。Save a Copy 也列出 Large Document Format (*.PSB)，写副本不改变文档的来源。
 - 标题跟着文件走（M427）：文档标签显示来源文件名（含扩展名，如 `poster.psb @ 100%`），没有来源时显示文档名；Save As 写到新文件后标签随之改名，Save a Copy 不改，这与 Photoshop 相同。导出与存副本的建议名也用来源文件名去掉扩展名的部分（`actions/document/files.ts` `fileBase`）。
+- 平面格式的副本（M427）：Save a Copy 另外列出 Targa、Portable Bit Map 与 Photoshop Raw，各带 Photoshop 对应的选项（`ui/dialogs/file/saveCopy.tsx`）。Portable Bit Map 的 File Type 选 Standard 时由 `formats/fileNames.ts` `netpbmFormat` 按图像模式决定写 PBM（位图）、PGM（灰度）还是 PPM（其余），选 Portable Any Map 写 PAM；Encoding 只对 Standard 有效。Photoshop Raw 的选项是文件头字节数、交错或非交错顺序、16 位文档的字节顺序和是否写 Alpha 通道。三种格式都把图层拼合，打开的文档、标题和存储目标都不变。
+- 打开 Photoshop Raw（M427）：Raw 没有文件头描述，`openImage` 看到 `.raw` 扩展名时先等 `actions/document/rawFile.ts` `askRawLayout` 打开的“Photoshop Raw Options”对话框（`ui/dialogs/file/rawOptions.tsx`），取消就不打开。对话框的版式规则在 `model/rawLayout.ts`：初始版式先试正方形的灰度和 RGB（文件长度恰好是边长平方乘 1 或 3），否则按 Guess 的规则；Guess 在已填宽高时把多出的字节算作文件头，否则用当前的通道数、位深和文件头找最接近正方形、恰好用完文件的宽高；Swap 交换宽高；版式需要的字节多于文件时 OK 变灰，并写明差多少。确定的版式本次会话内记住，下次打开 Raw 时只要还装得下就沿用。打开 Raw 不问嵌入的颜色配置文件（Raw 没有）。
 - 脏标记：`writePsd` 在导出前取 `savePoint()`，写完 `markSaved(at)`，所以存储进行中又改的步骤保持 `*`。取消选择器或写失败时标记不变（关闭时 Save Changes ▸ Save 取消选择器 = 不关闭）。
 - 每次决定在控制台打一行 `[save] in place <名字>` 或 `[save] ask <建议名>[: 原因]`，`e2e/save-target.ts` 靠它判断走了哪条路。
 

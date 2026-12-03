@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/assets/codecs/raw_codec.hpp"
 #include "editor/assets/store/asset_store.hpp"
 #include "editor/base/name_table.hpp"
 #include "editor/base/parsed.hpp"
@@ -40,6 +41,7 @@ struct NewDocument {
 struct OpenOptions {
   Parsed<std::string> name;
   Parsed<ProfilePolicy> policy;
+  Parsed<std::optional<RawLayout>> raw;
 };
 
 struct StagedOpen {
@@ -147,6 +149,7 @@ private:
   std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
   StagedOpen open_flat(const OpenOptions &options, const std::uint8_t *data, std::size_t size, int width, int height,
                        const char *kind);
+  StagedOpen open_raw(const OpenOptions &options, const std::uint8_t *data, std::size_t size, const RawLayout &layout);
 
   ThreadPool &pool_;
   AssetStore &assets_;

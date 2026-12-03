@@ -165,6 +165,7 @@ add_library(editor_io STATIC
   src/assets/codecs/raster_formats.cpp
   src/assets/codecs/tiff_read.cpp
   src/assets/codecs/pnm_codec.cpp
+  src/assets/codecs/raw_codec.cpp
   src/assets/codecs/tga_codec.cpp
   src/assets/codecs/image_codec.cpp
   src/assets/store/journal.cpp
@@ -418,6 +419,7 @@ add_executable(editor_tests
   tests/assets/codecs/test_png.cpp
   tests/assets/codecs/test_tga.cpp
   tests/assets/codecs/test_pnm.cpp
+  tests/assets/codecs/test_raw.cpp
   tests/assets/store/test_assets.cpp
   tests/assets/codecs/test_orientation.cpp
   tests/operators/filter/test_filter.cpp
