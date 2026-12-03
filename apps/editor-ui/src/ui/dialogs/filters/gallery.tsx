@@ -132,7 +132,9 @@ export function FilterGalleryDialog() {
                   >
                     <Icon name="eye" size={14} />
                   </span>
-                  <span>{labelOf(l.effect)}</span>
+                  <span className="gallery-layer-name" title={labelOf(l.effect)}>
+                    {labelOf(l.effect)}
+                  </span>
                 </div>
               ))}
             <div className="gallery-layer-actions">

@@ -4163,6 +4163,7 @@ input:disabled {
 }
 
 .gallery-layer {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--s4);
@@ -4171,12 +4172,21 @@ input:disabled {
   cursor: default;
 }
 
+.gallery-layer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .gallery-layer.selected {
   background: var(--accent, var(--accent));
   color: var(--text-on-accent);
 }
 
 .gallery-eye {
+  flex: none;
   display: inline-flex;
   opacity: 0.25;
 }
