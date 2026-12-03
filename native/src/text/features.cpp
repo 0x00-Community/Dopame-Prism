@@ -189,22 +189,22 @@ std::uint32_t face_features(Face &face) {
   if (!hb || !font) {
     return face.features;
   }
-  if (hb_ot_layout_has_substitution(hb)) {
-    unsigned total = hb_ot_layout_table_get_feature_tags(hb, HB_OT_TAG_GSUB, 0, nullptr, nullptr);
-    std::vector<hb_tag_t> tags(total);
-    hb_ot_layout_table_get_feature_tags(hb, HB_OT_TAG_GSUB, 0, &total, tags.data());
-    for (const FeatureTag &f : kTags) {
-      if (std::find(tags.begin(), tags.end(), f.tag) != tags.end()) {
-        face.features |= f.bit;
-      }
-    }
-  } else if (hb_aat_layout_has_substitution(hb)) {
+  if (hb_aat_layout_has_substitution(hb)) {
     const int upem = hb_face_get_upem(hb);
     hb_font_set_scale(font, upem, upem);
     for (const FeatureTag &f : kTags) {
       const hb_feature_t on{f.tag, 1, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END};
       const hb_feature_t off{f.tag, 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END};
       if (probe_glyphs(font, &on) != probe_glyphs(font, &off)) {
+        face.features |= f.bit;
+      }
+    }
+  } else if (hb_ot_layout_has_substitution(hb)) {
+    unsigned total = hb_ot_layout_table_get_feature_tags(hb, HB_OT_TAG_GSUB, 0, nullptr, nullptr);
+    std::vector<hb_tag_t> tags(total);
+    hb_ot_layout_table_get_feature_tags(hb, HB_OT_TAG_GSUB, 0, &total, tags.data());
+    for (const FeatureTag &f : kTags) {
+      if (std::find(tags.begin(), tags.end(), f.tag) != tags.end()) {
         face.features |= f.bit;
       }
     }
@@ -217,7 +217,8 @@ void shaping_features(const Style &st, bool real_small, std::vector<hb_feature_t
   if (st.kerning != TextKerning::Metrics) {
     add(out, HB_TAG('k', 'e', 'r', 'n'), 0);
   }
-  if (!st.ligatures.value_or(st.tracking == 0.0)) {
+  const bool spaced = st.tracking != 0.0 || (st.kerning == TextKerning::Manual && st.kern != 0.0);
+  if (!st.ligatures.value_or(!spaced)) {
     add(out, HB_TAG('l', 'i', 'g', 'a'), 0);
     add(out, HB_TAG('c', 'l', 'i', 'g'), 0);
   }

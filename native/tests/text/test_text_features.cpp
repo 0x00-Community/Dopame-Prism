@@ -59,7 +59,7 @@ std::size_t ink_rows(const TextRaster &r) {
 
 }
 
-TEST(text_ligatures_follow_the_flag_and_tracking_only_breaks_them_when_unset) {
+TEST(text_ligatures_follow_the_flag_and_spacing_only_breaks_them_when_unset) {
   use_test_fonts();
   CHECK_EQ(lay(spec("fi", 100)).glyphs.size(), std::size_t{1});
   CHECK_EQ(lay(styled("fi", 100, {{"ligatures", false}})).glyphs.size(), std::size_t{2});
@@ -70,6 +70,9 @@ TEST(text_ligatures_follow_the_flag_and_tracking_only_breaks_them_when_unset) {
   TextLayout kept = lay(tracked);
   CHECK_EQ(kept.glyphs.size(), std::size_t{1});
   CHECK_NEAR(advance(kept), advance(lay(spec("fi", 100))) + 2 * 5.0, 1.0 / 64.0);
+  CHECK_EQ(lay(styled("fi", 100, {{"kerning", -100}})).glyphs.size(), std::size_t{2});
+  CHECK_EQ(lay(styled("fi", 100, {{"kerning", 0}})).glyphs.size(), std::size_t{1});
+  CHECK_EQ(lay(styled("fi", 100, {{"kerning", -100}, {"ligatures", true}})).glyphs.size(), std::size_t{1});
 }
 
 TEST(text_font_features_are_reported_per_run) {
