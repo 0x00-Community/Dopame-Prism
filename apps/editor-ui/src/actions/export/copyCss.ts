@@ -1,4 +1,5 @@
 import { knownLayout, layoutText, parseFont, rememberLayout, render, type TextSpec } from '../../paint/text.ts'
+import { styleTraits } from '../../model/fontMenu.ts'
 import { triangleOutline } from '../../model/shapeOutline.ts'
 import { store } from '../../state/store.ts'
 import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../../model/types.ts'
@@ -6,6 +7,8 @@ import { guarded } from '../core/internal.ts'
 import { notify } from '../../state/notify.ts'
 import { rgbToHex } from '../../model/color.ts'
 import { styleAt } from '../../model/textRuns.ts'
+
+const cssWeight = (w: number): string => (w === 700 ? 'bold' : String(w))
 
 function hex(c: Rgb3): string {
   return rgbToHex(c.map(Math.round))
@@ -61,8 +64,9 @@ export function layerCss(n: LayerNode): string {
   if (t) {
     const f = parseFont(t.font)
     lines.push(`  font-family: "${f.family}";`, `  font-size: ${t.size}px;`, `  line-height: ${t.leading}px;`, `  color: ${hex(t.color)};`)
-    if (/bold/i.test(f.style)) lines.push('  font-weight: bold;')
-    if (/italic/i.test(f.style)) lines.push('  font-style: italic;')
+    const traits = styleTraits(f.style)
+    if (traits.weight !== 400) lines.push(`  font-weight: ${cssWeight(traits.weight)};`)
+    if (traits.italic) lines.push('  font-style: italic;')
     if (t.align !== 'left') lines.push(`  text-align: ${t.align};`)
     if (t.tracking) lines.push(`  letter-spacing: ${+(t.tracking / 1000).toFixed(3)}em;`)
     lines.push(...typeFeatureCss(t))
@@ -229,8 +233,9 @@ function svgText(spec: TextSpec, opacity: number): string {
         return line
       })
   const spacing = spec.tracking ? ` letter-spacing="${num((spec.tracking / 1000) * spec.size)}"` : ''
-  const weight = /bold/i.test(f.style) ? ' font-weight="bold"' : ''
-  const italic = /italic/i.test(f.style) ? ' font-style="italic"' : ''
+  const traits = styleTraits(f.style)
+  const weight = traits.weight !== 400 ? ` font-weight="${cssWeight(traits.weight)}"` : ''
+  const italic = traits.italic ? ' font-style="italic"' : ''
   const anchor = !known && spec.align !== 'left' ? ` text-anchor="${spec.align === 'center' ? 'middle' : 'end'}"` : ''
   const spans = lines.map((l) => `<tspan x="${num(l.x)}" y="${num(l.baseline)}">${xml(l.text)}</tspan>`).join('')
   return `<text font-family="${xml(f.family)}" font-size="${spec.size}" fill="${hex(spec.color)}"${weight}${italic}${spacing}${anchor}${fade} xml:space="preserve">${spans}</text>`

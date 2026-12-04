@@ -1,12 +1,11 @@
 import type { Rect, TextAntialias, TextStyle, TextSpec } from '../model/types.ts'
 import { isWarped, warpMapper, warpPixels } from '../model/geometry/warpStyles.ts'
+import { CLASSIC_STYLES } from '../model/fontMenu.ts'
 import { call } from '../platform/rpc.ts'
 
 export type { TextAlign, TextStyle, TextSpec } from '../model/types.ts'
 
-export const FONTS: readonly string[] = ['Helvetica', 'Arial', 'Times New Roman', 'Georgia', 'Courier New', 'Menlo', 'PingFang SC', 'Hiragino Sans GB', 'Songti SC']
-
-const STYLE_PREFIX: Record<TextStyle, string> = { Regular: '', Bold: 'bold ', Italic: 'italic ', 'Bold Italic': 'bold italic ' }
+const STYLE_PREFIX: Readonly<Record<string, string>> = { regular: '', bold: 'bold ', italic: 'italic ', 'bold italic': 'bold italic ' }
 
 export type AntialiasMode = 'none' | TextAntialias
 
@@ -27,15 +26,22 @@ export function antialiasPatch(mode: AntialiasMode): { antialias: boolean; aa?: 
 }
 
 export function fontString(family: string, style: TextStyle): string {
-  return `${STYLE_PREFIX[style]}"${family}"`
+  const prefix = STYLE_PREFIX[style.trim().toLowerCase()]
+  return prefix === undefined ? `"${family}" ${style.trim()}` : `${prefix}"${family}"`
 }
 
 export function parseFont(font: string): { family: string; style: TextStyle } {
   const quote = font.indexOf('"')
-  const prefix = quote >= 0 ? font.slice(0, quote).trim() : ''
-  const family = quote >= 0 ? font.slice(quote + 1, font.lastIndexOf('"')) : font
-  const style: TextStyle = prefix === 'bold italic' ? 'Bold Italic' : prefix === 'bold' ? 'Bold' : prefix === 'italic' ? 'Italic' : 'Regular'
-  return { family, style }
+  const last = font.lastIndexOf('"')
+  if (quote < 0) return { family: font, style: 'Regular' }
+  const family = font.slice(quote + 1, last > quote ? last : undefined)
+  const named = last > quote ? font.slice(last + 1).trim() : ''
+  const classic = CLASSIC_STYLES.find((c) => c.toLowerCase() === named.toLowerCase())
+  if (named) return { family, style: classic ?? named }
+  const prefix = font.slice(0, quote).trim().toLowerCase()
+  const bold = prefix.includes('bold')
+  const italic = prefix.includes('italic')
+  return { family, style: bold && italic ? 'Bold Italic' : bold ? 'Bold' : italic ? 'Italic' : 'Regular' }
 }
 
 export interface TextLine {

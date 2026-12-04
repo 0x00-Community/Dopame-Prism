@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { store, useApp } from '../../state/store.ts'
-import { FONTS, parseFont } from '../../paint/text.ts'
+import { parseFont } from '../../paint/text.ts'
+import { FontFamilyField } from '../widgets/fontPicker.tsx'
 import { Dropdown, Panel } from '../widgets/widgets.tsx'
 import { notify } from '../../state/notify.ts'
 import { persisted } from '../../platform/storage.ts'
@@ -128,7 +129,7 @@ function GlyphsPage() {
   return (
     <div className={large ? 'glyphs-page large' : 'glyphs-page'}>
       <div className="glyphs-bar">
-        <Dropdown<string> value={font} options={[...new Set([font, ...FONTS])].map((f) => ({ id: f, label: f }))} width={150} onChange={setFamily} />
+        <FontFamilyField value={font} width={150} label="Glyphs font" onChange={setFamily} />
         <Dropdown<string> value={block} options={BLOCKS.map((b) => ({ id: b.id, label: b.label }))} width={170} onChange={setBlock} />
       </div>
       <div className="glyphs-recent" role="listbox" aria-label="Recently used glyphs">

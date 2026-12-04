@@ -2,7 +2,8 @@ import { Fragment } from 'react'
 import * as actions from '../../actions/index.ts'
 import { isVerticalTypeTool, store, useApp, useDoc } from '../../state/store.ts'
 import type { Rgb3, TextAlign, TextKerning, TextParagraph, TextSpec, TextStyle } from '../../model/types.ts'
-import { FONTS, fontString, parseFont } from '../../paint/text.ts'
+import { fontString, parseFont } from '../../paint/text.ts'
+import { FontFamilyField, FontStyleField, useStyleFor } from '../widgets/fontPicker.tsx'
 import { PARAGRAPH_KEYS, RUN_KEYS, styleAt, type RunStyle } from '../../model/textRuns.ts'
 import { Check, ColorField, Dropdown, Icon, NumberField, Panel, type IconName } from '../widgets/widgets.tsx'
 import type { MenuEntry } from '../widgets/popupMenu.tsx'
@@ -16,8 +17,6 @@ import {
   type CharacterLook,
   type CharacterPatch,
 } from './typeControls.tsx'
-
-const STYLES: readonly TextStyle[] = ['Regular', 'Bold', 'Italic', 'Bold Italic']
 
 const TARGET_NOTES = {
   layer: 'Applies to the selected type layer',
@@ -178,21 +177,12 @@ export function CharacterPage({ embedded = false }: { embedded?: boolean }) {
   const s = useTypeState()
   const set = (patch: Partial<TextSpec> & RunStyle) => apply(s, patch, 'Character')
   const tags = useFontFeatures(s.font)
+  const styleFor = useStyleFor()
   return (
     <div className="type-panel">
       <div className="type-row">
-        <Dropdown
-          value={s.family}
-          options={FONTS.map((f) => ({ id: f, label: f }))}
-          width={150}
-          onChange={(family) => set({ font: fontString(family, s.style) })}
-        />
-        <Dropdown
-          value={s.style}
-          options={STYLES.map((v) => ({ id: v, label: v }))}
-          width={96}
-          onChange={(style) => set({ font: fontString(s.family, style) })}
-        />
+        <FontFamilyField value={s.family} width={150} onChange={(family) => set({ font: fontString(family, styleFor(family, s.style)) })} />
+        <FontStyleField family={s.family} value={s.style} width={96} onChange={(style) => set({ font: fontString(s.family, style) })} />
       </div>
       <div className="type-grid">
         <span className="type-label" title="Font size">

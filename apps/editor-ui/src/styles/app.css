@@ -1525,6 +1525,13 @@ textarea {
   border-color: var(--accent);
 }
 
+.dropdown-button > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .dropdown-list {
   overflow-y: auto;
 }
@@ -6244,4 +6251,79 @@ input:disabled {
   display: inline-flex;
   align-items: center;
   gap: var(--s4);
+}
+
+.font-field {
+  position: relative;
+}
+
+.font-input {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--s3);
+  text-overflow: ellipsis;
+}
+
+.font-input:focus {
+  border-color: var(--accent);
+}
+
+.font-input.missing {
+  color: var(--text-dim);
+}
+
+.font-menu {
+  padding: var(--s2) 0;
+}
+
+.font-scroll {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.font-rows {
+  position: relative;
+}
+
+.font-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s5);
+  padding: 0 var(--s5);
+  white-space: nowrap;
+}
+
+.font-row.active {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.font-row.selected .font-name {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.font-row.active .font-name {
+  color: var(--text-on-accent);
+}
+
+.font-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.font-sample {
+  flex: none;
+  font-size: var(--font-lg);
+}
+
+.font-empty,
+.font-note {
+  padding: var(--s2) var(--s5);
+  color: var(--text-dim);
 }

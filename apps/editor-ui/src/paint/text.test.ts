@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { TextSpec } from '../model/types.ts'
-import { caretAt, imeAnchor, selectionRects, verticalCaretMove, type TextLayout } from './text.ts'
+import { caretAt, fontString, imeAnchor, parseFont, selectionRects, verticalCaretMove, type TextLayout } from './text.ts'
 
 const columns = (scale = 1): TextLayout => ({
   vertical: true,
@@ -82,5 +82,26 @@ describe('vertical caret and selection geometry', () => {
     assert.deepEqual(imeAnchor(columns(2), spec, 5), { x: 172, y: 140 })
     assert.deepEqual(imeAnchor(undefined, spec, 1), { x: 200, y: 100 })
     assert.deepEqual(imeAnchor(columns(), { ...spec, vertical: false }, 1), { x: 200, y: 100 })
+  })
+})
+
+describe('font strings with trait prefixes and named styles', () => {
+  test('the four classic styles keep the prefix form the worker and old documents use', () => {
+    assert.equal(fontString('Helvetica', 'Regular'), '"Helvetica"')
+    assert.equal(fontString('Helvetica', 'Bold Italic'), 'bold italic "Helvetica"')
+    assert.equal(fontString('Helvetica', 'italic'), 'italic "Helvetica"')
+    assert.deepEqual(parseFont('bold "Avenir Next"'), { family: 'Avenir Next', style: 'Bold' })
+    assert.deepEqual(parseFont('"Avenir Next"'), { family: 'Avenir Next', style: 'Regular' })
+  })
+
+  test('other styles are written after the family and read back unchanged', () => {
+    assert.equal(fontString('Avenir Next', 'Demi Bold'), '"Avenir Next" Demi Bold')
+    assert.deepEqual(parseFont('"Avenir Next" Demi Bold'), { family: 'Avenir Next', style: 'Demi Bold' })
+    assert.deepEqual(parseFont('"Helvetica Neue"  Condensed Black '), { family: 'Helvetica Neue', style: 'Condensed Black' })
+    assert.deepEqual(parseFont('"Avenir Next" bold italic'), { family: 'Avenir Next', style: 'Bold Italic' })
+    assert.deepEqual(parseFont('Menlo'), { family: 'Menlo', style: 'Regular' })
+    for (const style of ['Regular', 'Bold', 'Italic', 'Bold Italic', 'Ultra Light', 'W6', 'Heavy Italic']) {
+      assert.deepEqual(parseFont(fontString('Hiragino Sans', style)), { family: 'Hiragino Sans', style })
+    }
   })
 })

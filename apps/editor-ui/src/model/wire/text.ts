@@ -2,7 +2,31 @@ import type { Rgb } from './style.ts'
 
 export type TextAlign = 'left' | 'center' | 'right'
 
-export type TextStyle = 'Regular' | 'Bold' | 'Italic' | 'Bold Italic'
+export type TextStyle = string
+
+export interface FontFace {
+  readonly style: string
+  readonly postscript: string
+  readonly weight: number
+  readonly stretch: number
+  readonly italic: boolean
+  readonly file?: string
+  readonly index?: number
+}
+
+export interface FontFamily {
+  readonly family: string
+  readonly styles: readonly FontFace[]
+}
+
+export interface FontsReply {
+  readonly source: string
+  readonly families: readonly FontFamily[]
+  readonly family_count: number
+  readonly face_count: number
+  readonly enumerate_ms: number
+  readonly cached: boolean
+}
 
 export type TextAntialias = 'sharp' | 'crisp' | 'strong' | 'smooth'
 

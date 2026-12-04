@@ -3,14 +3,14 @@ import { isVerticalTypeTool, store, useApp } from '../../state/store.ts'
 import { alignButtons } from '../panels/type.tsx'
 import { rgbToHex } from '../../model/color.ts'
 import { Dropdown, Field, Icon, NumberField } from '../widgets/widgets.tsx'
-import { ANTIALIAS_MODES, FONTS, antialiasOf, antialiasPatch, parseFont, type AntialiasMode } from '../../paint/text.ts'
+import { ANTIALIAS_MODES, antialiasOf, antialiasPatch, parseFont, type AntialiasMode } from '../../paint/text.ts'
+import { FontFamilyField, FontStyleField, useStyleFor } from '../widgets/fontPicker.tsx'
 import { textPatch } from './typePatch.ts'
 import { styleAt } from '../../model/textRuns.ts'
 
-const STYLES = ['Regular', 'Bold', 'Italic', 'Bold Italic'] as const
-
 export function TypeOptions() {
   const t = useApp((s) => s.typeSettings)
+  const styleFor = useStyleFor()
   const edit = useApp((s) => s.textEdit)
   const fg = useApp((s) => s.fg)
   const layerText = useApp(() => {
@@ -45,8 +45,8 @@ export function TypeOptions() {
   }
   return (
     <>
-      <Dropdown value={current.family} options={FONTS.map((f) => ({ id: f, label: f }))} width={150} onChange={(family) => set({ family })} />
-      <Dropdown value={current.style} options={STYLES.map((s) => ({ id: s, label: s }))} width={100} onChange={(style) => set({ style })} />
+      <FontFamilyField value={current.family} width={150} onChange={(family) => set({ family, style: styleFor(family, current.style) })} />
+      <FontStyleField family={current.family} value={current.style} width={130} onChange={(style) => set({ style })} />
       <Field label="Size:">
         <NumberField value={size} min={1} max={2000} unit="px" onChange={(v) => set({ size: v })} />
       </Field>
