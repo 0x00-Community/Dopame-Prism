@@ -7,6 +7,13 @@ import type { ReceiptApplier } from './receipt.ts'
 import type { CommitOptions } from './session.ts'
 import { buildTransaction } from './transaction.ts'
 
+export interface JobProgress {
+  readonly running: boolean
+  readonly progress?: number
+  readonly stage?: string
+  readonly transaction_id?: string
+}
+
 export interface QueueHost {
   readonly id: string
   readonly snapshot: Snapshot
@@ -83,6 +90,13 @@ export class CommitQueue {
     this.#running = null
     void call<{ cancelled: boolean }>('job.cancel', { transaction_id: tx }).catch(() => undefined)
     return true
+  }
+
+  async progress(): Promise<JobProgress | null> {
+    const tx = this.#running
+    if (!tx) return null
+    const reply = await call<JobProgress>('job.progress', {})
+    return reply.result.running && reply.result.transaction_id === tx ? reply.result : null
   }
 
   run(method: 'edit.undo' | 'edit.redo' | 'edit.preview.drop', extra: Record<string, string> = {}, ready = () => true): Promise<Receipt | null> {

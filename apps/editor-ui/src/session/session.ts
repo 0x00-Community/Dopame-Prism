@@ -17,7 +17,7 @@ import { ChannelView, type ColorChannel } from './channels.ts'
 import { SessionProgram } from './displayProgram.ts'
 import { SessionHistory } from './history.ts'
 import { SessionPreview } from './preview.ts'
-import { CommitQueue } from './queue.ts'
+import { CommitQueue, type JobProgress } from './queue.ts'
 import { ReceiptApplier } from './receipt.ts'
 import { SessionThumbs } from './thumbs.ts'
 import { type ExportOptions, type ExportResult, exportAsset, layersAt, proofLut, sampleArea } from './reads.ts'
@@ -454,6 +454,10 @@ export class DocumentSession {
 
   cancelRunning(): boolean {
     return this.#queue.cancelRunning()
+  }
+
+  jobProgress(): Promise<JobProgress | null> {
+    return this.#queue.progress()
   }
 
   commitPreview(label: string, operations: EditOp[], sig: string, options: CommitOptions = {}): Promise<void> {

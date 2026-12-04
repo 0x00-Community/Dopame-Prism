@@ -1,9 +1,9 @@
-import { op, type EditOp } from '../../model/ops.ts'
+import { op, type EditOp, type PanoLayout } from '../../model/ops.ts'
 import { store } from '../../state/store.ts'
 import type { LayerNode, Rect } from '../../model/types.ts'
 import { guarded } from '../core/internal.ts'
-import { buildStack } from './loadStack.ts'
-import { pickImages } from '../../platform/fileAccess.ts'
+import { buildStack, type StackSource } from './loadStack.ts'
+import type { DocumentSession } from '../../session/session.ts'
 import { fit } from '../core/view.ts'
 import { notify } from '../../state/notify.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
@@ -47,26 +47,76 @@ export function panoramaSeamOps(layers: readonly LayerNode[]): EditOp[] {
   return ops
 }
 
-export function photomerge(blend: boolean): Promise<void> {
+export interface PhotomergeOptions {
+  readonly layout: PanoLayout
+  readonly sources: readonly StackSource[]
+  readonly blend: boolean
+  readonly vignette: boolean
+  readonly distortion: boolean
+  readonly fill: boolean
+}
+
+function watchProgress(doc: DocumentSession, verb: string): () => void {
+  let stopped = false
+  const tick = async () => {
+    while (!stopped) {
+      await new Promise((r) => setTimeout(r, 250))
+      if (stopped) return
+      const p = await doc.jobProgress().catch(() => null)
+      if (!stopped && p) store.set({ status: `${verb}: ${p.stage || 'working'}${p.progress ? ` ${Math.round(p.progress * 100)} %` : ''} (Esc cancels)` })
+    }
+  }
+  void tick()
+  return () => {
+    stopped = true
+  }
+}
+
+async function fillTransparent(doc: DocumentSession): Promise<void> {
+  const top = doc.layers[doc.layers.length - 1]
+  if (!top) return
+  store.set({ status: 'Photomerge: stamping the panorama…' })
+  const receipt = await doc.commit('Content-Aware Fill', [op('layer.stamp', top.id, { name: 'Panorama' })])
+  const stamped = receipt?.affected.created[0]
+  if (!stamped) return
+  const stop = watchProgress(doc, 'Photomerge: filling transparent areas')
+  try {
+    await doc.commit(
+      'Content-Aware Fill',
+      [
+        op('selection.from_alpha', stamped, { mode: 'replace' }),
+        op('selection.invert', '', {}),
+        op('selection.modify', '', { kind: 'expand', radius: 2 }),
+        op('fill.content_aware', stamped, { seed: 1 }),
+        op('selection.clear', '', {}),
+      ],
+      { amend: true, cancellable: true },
+    )
+  } finally {
+    stop()
+  }
+}
+
+export function photomerge(o: PhotomergeOptions): Promise<void> {
   if (refuseInWorkspace('run Photomerge')) return Promise.resolve()
   return guarded(async () => {
-    const files = await pickImages()
-    if (!files || files.length < 2) {
-      if (files && files.length === 1) notify('refusal', 'Photomerge needs at least two images.')
+    if (o.sources.length < 2) {
+      notify('refusal', 'Photomerge needs at least two images.')
       return
     }
     const t0 = performance.now()
-    const doc = await buildStack(files, 'Untitled_Panorama', 'chain')
-    store.set({ status: 'Photomerge: revealing the whole panorama…' })
-    await doc.commit('Reveal All', [op('canvas.reveal_all', '', {})])
-    let seams = 0
-    if (blend) {
-      const ops = panoramaSeamOps(doc.layers)
-      seams = ops.length / 2
-      if (ops.length > 0) await doc.commit('Blend Images Together', ops)
+    const doc = await buildStack(o.sources, 'Untitled_Panorama', false, 'Photomerge')
+    const ids = doc.layers.map((n) => n.id)
+    const stop = watchProgress(doc, 'Photomerge')
+    try {
+      await doc.commit('Photomerge', [op('layers.photomerge', '', { ids, layout: o.layout, blend: o.blend, vignette: o.vignette, distortion: o.distortion })], { cancellable: true })
+    } finally {
+      stop()
     }
+    if (o.fill) await fillTransparent(doc)
     fit(doc)
+    const placed = doc.layers.filter((n) => ids.includes(n.id) && n.visible).length
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    notify('info', `Photomerge: ${files.length} images into ${doc.snapshot.width} × ${doc.snapshot.height}${blend ? `, ${seams} blended seam${seams === 1 ? '' : 's'}` : ''} in ${seconds} s`)
+    notify('info', `Photomerge: ${placed} of ${o.sources.length} images into ${doc.snapshot.width} × ${doc.snapshot.height} in ${seconds} s${placed < o.sources.length ? '; the hidden layers did not overlap the others' : ''}`)
   }) as Promise<void>
 }

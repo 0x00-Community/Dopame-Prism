@@ -1,7 +1,7 @@
 import { op } from '../../model/ops.ts'
 import { store } from '../../state/store.ts'
 import { guarded } from '../core/internal.ts'
-import { buildStack } from './loadStack.ts'
+import { buildStack, fileSource } from './loadStack.ts'
 import { pickImages } from '../../platform/fileAccess.ts'
 import { notify } from '../../state/notify.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
@@ -15,7 +15,7 @@ export function mergeToHdr(align: boolean, keepSources: boolean): Promise<void> 
       return
     }
     const t0 = performance.now()
-    const doc = await buildStack(files, 'Untitled_HDR', align)
+    const doc = await buildStack(files.map(fileSource), 'Untitled_HDR', align)
     const sources = doc.layers.map((n) => n.id)
     store.set({ status: `Merge to HDR Pro: fusing ${sources.length} exposures…` })
     const t1 = performance.now()

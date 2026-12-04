@@ -11,8 +11,17 @@ import { pickImages } from '../../platform/fileAccess.ts'
 import { notify } from '../../state/notify.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
 
-async function flattened(file: File): Promise<{ asset: AssetRef; width: number; height: number }> {
-  return TempDoc.use(TempDoc.openFile(file, stem(file.name), 'convert'), async (temp) => {
+export interface StackSource {
+  readonly name: string
+  readonly open: () => Promise<TempDoc>
+}
+
+export const fileSource = (file: File): StackSource => ({ name: stem(file.name), open: () => TempDoc.openFile(file, stem(file.name), 'convert') })
+
+export const docSource = (doc: DocumentSession): StackSource => ({ name: stem(doc.snapshot.name), open: () => TempDoc.duplicate(doc) })
+
+async function flattened(source: StackSource): Promise<{ asset: AssetRef; width: number; height: number }> {
+  return TempDoc.use(source.open(), async (temp) => {
     const asset = await temp.export('png', { convert_srgb: true, embed_profile: false })
     return { asset, width: temp.snapshot.width, height: temp.snapshot.height }
   })
@@ -24,18 +33,18 @@ export function loadFilesIntoStack(align: boolean): Promise<void> {
     const files = await pickImages()
     if (!files || files.length === 0) return
     const t0 = performance.now()
-    const doc = await buildStack(files, 'Untitled Stack', align)
+    const doc = await buildStack(files.map(fileSource), 'Untitled Stack', align)
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
     notify('info', `Loaded ${files.length} file${files.length === 1 ? '' : 's'} into a ${doc.snapshot.width} × ${doc.snapshot.height} stack${align ? ' and aligned them' : ''} in ${seconds} s`)
   }) as Promise<void>
 }
 
-export async function buildStack(files: readonly File[], name: string, align: boolean | 'chain'): Promise<DocumentSession> {
+export async function buildStack(sources: readonly StackSource[], name: string, align: boolean | 'chain', verb = 'Load Files into Stack'): Promise<DocumentSession> {
   const images: { name: string; asset: AssetRef; width: number; height: number }[] = []
   try {
-    for (const [i, file] of files.entries()) {
-      store.set({ status: `Load Files into Stack: reading ${i + 1} of ${files.length} — ${file.name}` })
-      images.push({ name: stem(file.name), ...(await flattened(file)) })
+    for (const [i, source] of sources.entries()) {
+      store.set({ status: `${verb}: reading ${i + 1} of ${sources.length} — ${source.name}` })
+      images.push({ name: source.name, ...(await flattened(source)) })
     }
     const width = Math.max(...images.map((m) => m.width))
     const height = Math.max(...images.map((m) => m.height))
@@ -43,13 +52,13 @@ export async function buildStack(files: readonly File[], name: string, align: bo
     adopt(doc)
     const blank = doc.layers[0]?.id
     for (const [i, m] of images.entries()) {
-      store.set({ status: `Load Files into Stack: placing ${i + 1} of ${images.length} — ${m.name}` })
+      store.set({ status: `${verb}: placing ${i + 1} of ${images.length} — ${m.name}` })
       await doc.commit('Place', [op('image.place', '', { name: m.name, x: 0, y: 0, index: doc.layers.length, asset_id: m.asset.asset_id })])
     }
     if (blank) await doc.commit('Delete Layer', [op('layer.delete', blank, {})])
     const ids = doc.layers.map((n) => n.id)
     if (align && ids.length > 1) {
-      store.set({ status: 'Load Files into Stack: aligning…' })
+      store.set({ status: `${verb}: aligning…` })
       await doc.commit('Auto-Align Layers', [op('layers.auto_align', '', { ids, ...(align === 'chain' ? { chain: true } : {}) })])
     }
     if (ids.length > 0) doc.selectLayers(ids, ids[ids.length - 1]!)

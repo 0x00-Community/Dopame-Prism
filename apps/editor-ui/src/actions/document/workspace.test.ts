@@ -60,7 +60,7 @@ describe('document commands while the Blur Gallery or Content-Aware Fill is open
       ['open smart object contents', editSmartContents],
       ['crop and straighten photos', cropAndStraighten],
       ['make a contact sheet', () => contactSheet(sheet)],
-      ['run Photomerge', () => photomerge(true)],
+      ['run Photomerge', () => photomerge({ layout: 'auto', sources: [], blend: true, vignette: false, distortion: false, fill: false })],
       ['merge to HDR', () => mergeToHdr(true, false)],
       ['load files into a stack', () => loadFilesIntoStack(false)],
       ['run a batch', () => runBatch({ setId: 's', macroId: 'm', source: 'open', destination: 'none', format: 'png', quality: 90, errors: 'stop' })],
