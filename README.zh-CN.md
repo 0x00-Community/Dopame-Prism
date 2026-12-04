@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU 与 WGSL">
-  <img src="https://img.shields.io/badge/tests-763%20native%20%2B%20535%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 763 个、页面 535 个全部通过">
+  <img src="https://img.shields.io/badge/tests-776%20native%20%2B%20535%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 776 个、页面 535 个全部通过">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="许可：私有">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 | 方面 | Dopame Prism | PhotoCraft |
 |---|---|---|
 | 代码量 | 约为 PhotoCraft 的六分之一 | 90.1 万行 Rust |
-| 测试 | 原生 763 个，页面 535 个 | 15,454 个 |
+| 测试 | 原生 776 个，页面 535 个 | 15,454 个 |
 | 文档模式 | RGB 文档，CMYK 只有软校样 | CMYK、Lab 和 32 位文档 |
 | 自动化 | 还没有 Agent 接口 | MCP 服务和 CLI |
 | 扩展 | 还没有插件接口 | wasm 插件 |
@@ -134,6 +134,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 | 形状与路径 | 矩形，圆角矩形，椭圆，三角形，多边形，直线，自定形状，钢笔，曲率钢笔 |
 | 文字 | Worker 里用 HarfBuzz 和 FreeType 排版，逐字符样式，中日韩断行，竖排文字，路径文字与形状内文字 |
 | 文件 | PSD 与 PSB 读写，PNG，JPEG，导出 PDF，⌘S 写回原文件 |
+| 自动化 | 用特征点匹配、六种布局、图割接缝和多频段融合的 Photomerge；合并到 HDR Pro，载入堆栈，批处理，联系表 II |
 | 色彩 | 用 Little CMS 生成的 33³ LUT 做 CMYK 软校样，色域警告 |
 | 显示 | 按 256² 页流式加载的 WebGPU 视口，视口前缀缓存，没有 GPU 时的 CPU 显示 |
 
@@ -199,7 +200,7 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 |---|---|
 | Agent 接口 | 无头的 `apps/editor-cli`，MCP 外壳对应 validate、preview、commit 和 undo |
 | 色彩 | LUT 型 ICC 配置文件 |
-| 功能 | 挖空，带特征点匹配的 Photomerge，WebP |
+| 功能 | 挖空，WebP |
 | 引擎 | 菜单、动作、搜索和 Agent 共用一张命令表 |
 | 扩展 | 跑在页面 Web Worker 里的 wasm 插件 ABI |
 

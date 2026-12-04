@@ -440,7 +440,7 @@ flowchart TB
 - `expected_revision` 在**轮到它执行时**才取 `snapshot.revision`，所以排队中的提交总是基于前一个回执之后的版本。
 - `transaction_id` 同时用作幂等键和 trace id。`amend: true` 时会话把自己上一次同名提交的事务 id 发给 Worker（`amend: "<tx>"`），Worker 只在历史栈顶正是那一步时合并；中间撤销过或栈顶是别人的步骤就新开一步。
 - 对话框预览走 `commitPreview` / `dropPreview` / `keepPreview`（`SessionPreview`，`session/preview.ts`）：预览提交带 `preview: true`，Worker 把重做分支暂存在文档的预览槽里；取消调 `edit.preview.drop`（撤销预览并放回重做分支），确定调 `edit.preview.keep`（丢弃重做分支，和任何新编辑一样）。`history.list` 有预览时带 `preview`，`historyView` 据此显示对话框打开前的历史（历史面板只读 `historyView`，撤销逻辑仍用原始 `history` / `historyCursor`）。
-- **取消长提交**：`commit` 带 `cancellable: true` 时（滤镜：`applyFilter` 的提交和 `previewWorkerFilter` 的预览提交），会话在 `edit.commit` 在途期间记下它的 `transaction_id`；`cancelRunning()` 发 `job.cancel {transaction_id}`（protocol §3），Worker 回 `CANCELLED`，这次提交像其他失败的提交一样 reject，文档、历史、回执和恢复都不受影响。`actions.cancelRunningJob()` 调它，并在没有菜单和对话框时由 Esc 触发；状态栏显示 Cancelled，不弹拒绝提示。`previewWorkerFilter` 每次被调用（参数变了或对话框关闭）先取消还在跑的旧预览；按了 OK 之后再按 Esc，`finishWorkerFilter` 发现预览已被取消就不再重新提交。
+- **取消长提交**：`commit` 带 `cancellable: true` 时（滤镜：`applyFilter` 的提交和 `previewWorkerFilter` 的预览提交；Photomerge 的拼接与填充，§36），会话在 `edit.commit` 在途期间记下它的 `transaction_id`；`cancelRunning()` 发 `job.cancel {transaction_id}`（protocol §3），`progress()` 发 `job.progress`，只在 Worker 正在跑的正是这次提交时返回进度与阶段名，否则返回 null；Worker 回 `CANCELLED`，这次提交像其他失败的提交一样 reject，文档、历史、回执和恢复都不受影响。`actions.cancelRunningJob()` 调它，并在没有菜单和对话框时由 Esc 触发；状态栏显示 Cancelled，不弹拒绝提示。`previewWorkerFilter` 每次被调用（参数变了或对话框关闭）先取消还在跑的旧预览；按了 OK 之后再按 Esc，`finishWorkerFilter` 发现预览已被取消就不再重新提交。
 - `idle()` 在队列里所有已排的提交、撤销、重做都应用完之后 resolve；动作播放每步之间等它。
 
 ### 1.2 回执的应用顺序（`session/receipt.ts` `ReceiptApplier.apply`）
@@ -1838,3 +1838,45 @@ Photoshop 的文字工具停在路径上时光标变成带波浪线的 I 形，�
 | 单元测试 | 内容 |
 | --- | --- |
 | `model/geometry/textPath.test.ts` | 展平步数与 Worker 一致、弧长取点、投影与所在一侧、闭合路径的内外、在路径上和在形状内的目标、标记位置与拖动（含起点不越过终点、绕过第一个锚点和翻转）、椭圆、星形、旋转矩形和直线的轮廓 |
+
+## 36. Photomerge（M440）
+
+Photoshop 的 File ▸ Automate ▸ Photomerge 对话框左边是六种布局（Auto、Perspective、Cylindrical、Spherical、Collage、Reposition），中间是源文件列表和 Browse…、Remove、Add Open Files 三个按钮，下面是 Blend Images Together、Vignette Removal、Geometric Distortion Correction 和 Content-Aware Fill Transparent Areas 四个勾选。M440 之前页面只把选中的文件载入堆栈，按链式相位相关平移对齐，再用渐变蒙版遮住重叠处。现在对话框与 Photoshop 相同，拼接全部由 Worker 的 `layers.photomerge`（protocol §4 的 op 表与 Photomerge 一段，native §6.99）完成。
+
+### 36.1 分工
+
+| 环节 | 文件 | 做什么 |
+| --- | --- | --- |
+| 对话框 | `ui/dialogs/automate/photomerge.tsx` | 布局单选、源列表（`role="listbox"`，单击选中一项）、三个按钮、四个勾选；少于两张时 OK 不可用；布局和勾选按对话框记住 |
+| 源 | `actions/automate/loadStack.ts` | `StackSource` 是名字加一个打开临时文档的函数：`fileSource` 打开文件，`docSource` 复制已打开的文档，所以 Add Open Files 不改原文档 |
+| 堆栈 | `actions/automate/loadStack.ts` `buildStack` | 逐个拼合成 PNG，放进新文档 `Untitled_Panorama` 的图层，状态栏写 “Photomerge: reading 2 of 3 — …” |
+| 拼接 | `actions/automate/photomerge.ts` `photomerge` | 一次可取消的提交 “Photomerge”，带布局和三个勾选；完成后适合窗口，状态栏写放进了几张、画布多大、用了几秒 |
+| 进度 | `actions/automate/photomerge.ts` `watchProgress`、`session/queue.ts` `progress` | 提交在途时每 250 ms 调一次 `job.progress`，只在正在跑的是自己的事务时显示，状态栏写 “Photomerge: finding seams 35 % (Esc cancels)” |
+| 取消 | `actions.cancelRunningJob` | Esc 发 `job.cancel`（§1.1），Worker 回 `CANCELLED`，状态栏写 Cancelled，文档停在堆栈的样子 |
+| 填充透明区域 | `actions/automate/photomerge.ts` `fillTransparent` | 先盖印出一个 “Panorama” 图层，再在同一步里选它的透明区域、扩 2 px、做内容识别填充（种子 1）并取消选区 |
+
+### 36.2 历史
+
+新文档的历史是每张图一步 Place、一步 Delete Layer（删掉空白的底层）和一步 Photomerge；勾选填充时再多一步 Content-Aware Fill（盖印和填充用 amend 合成一步）。撤销 Photomerge 回到未对齐的堆栈。Photoshop 把填充直接做在拼好的图层上；这里放在盖印出的新图层上，因为每张照片的图层要保留各自的像素和蒙版。
+
+### 36.3 验证
+
+在 `build/acdev-o40` 的开发会话（1280 × 800，`ACDE_STORAGE=`）里，`e2e/photomerge.ts` 打开对话框、选布局、经 Browse… 选文件、设四个勾选、截对话框，按 OK 后等状态栏出现 “Photomerge: N of M images” 再截结果；`--mask` 再按住 ⌥ 单击第二个图层的蒙版缩略图看蒙版，`--cancel-after` 在进度出现后按 Esc。截图都看过。
+
+| 场景 | 看到的结果 |
+| --- | --- |
+| 合成场景 3 × 1600 × 1200，Auto | 柱面布局，三个图层各带一个蒙版，100 % 下看不出接缝 |
+| 同上，看第二层的蒙版 | 白色只占中间一段，上下沿是这一张投到柱面后的弯边，左右两条接缝落在与邻图的重叠区里 |
+| 同上，Perspective | 中间一张不变形，两边的张向外拉成领结形 |
+| 同上，不融合 | 三张的曝光台阶和直边看得见，没有蒙版 |
+| 照片场景 3 × 1200 × 800（暗角 0.25），勾选填充 | 透明的角被内容识别填满，“Panorama” 图层在最上面，没有亮带 |
+| 同上，看第二层的蒙版 | 接缝在重叠区中间，沿内容曲折，不贴重叠区的边 |
+| 同上，不融合 | 曝光台阶和每张的暗角都看得见 |
+| 3 × 12 MP，Auto | 8710 × 3073，整个流程 3.7–4.2 s，其中 Worker 约 1.2 s；状态栏依次出现 finding seams、blending、placing layers |
+| 3 × 12 MP，进度出现后按 Esc | 状态栏 Cancelled，文档是没有蒙版的堆栈 |
+
+缩小到 25 % 时，两个互补的硬边蒙版之间偶尔有一条细线，这是显示缩小时两层各自取样造成的，像素里没有；100 % 下看不到。
+
+| 单元测试 | 内容 |
+| --- | --- |
+| `actions/document/workspace.test.ts` | 工作区打开时 Photomerge 被拒绝 |

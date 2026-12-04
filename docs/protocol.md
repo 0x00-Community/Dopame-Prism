@@ -127,7 +127,7 @@ flowchart TB
   subgraph svc["worker/service.cpp"]
     service["Service<br/>checks, replays keys"]
     table["method_table()<br/>adapter, flags"]
-    own["handshake, capabilities<br/>memory, job.cancel"]
+    own["handshake, capabilities<br/>memory, job.cancel, job.progress"]
   end
   subgraph adapters["worker/methods/"]
     document["document.cpp<br/>create, open, close"]
@@ -166,7 +166,7 @@ Every method has one adapter function, and the adapters are grouped by family in
 
 | Family | Methods | Adapter file |
 |---|---|---|
-| Session | `session.handshake`, `capabilities.list`, `system.memory`, `job.cancel` | `native/src/worker/service.cpp` |
+| Session | `session.handshake`, `capabilities.list`, `system.memory`, `job.cancel`, `job.progress` | `native/src/worker/service.cpp` |
 | Document | `document.create`, `document.duplicate`, `document.open_png`, `document.open`, `document.snapshot`, `document.close` | `native/src/worker/methods/document.cpp` |
 | Asset | `asset.begin`, `asset.chunk`, `asset.commit`, `asset.read`, `asset.release`, `asset.abort`, `asset.profile` | `native/src/worker/methods/assets.cpp` |
 | Read | `layer.read`, `composite.read`, `edges.read`, `composite.histogram`, `image.find_photos`, `layer.thumbnail`, `selection.read`, `mask.read`, `channel.read`, `path.trace` | `native/src/worker/methods/read.cpp` |
@@ -183,7 +183,7 @@ The flags in `method_table()` also decide when a request runs. Five methods are 
 | Route | Methods | While a job runs |
 |---|---|---|
 | Job | `edit.commit`, `document.open`, `document.open_png`, `document.export`, `document.export_png` | Waits and runs in arrival order after the job |
-| Read | The methods in `read.cpp`, plus `session.handshake`, `capabilities.list`, `system.memory`, `job.cancel`, `document.snapshot`, `history.list` and `proof.lut` | Answered at once |
+| Read | The methods in `read.cpp`, plus `session.handshake`, `capabilities.list`, `system.memory`, `job.cancel`, `job.progress`, `document.snapshot`, `history.list` and `proof.lut` | Answered at once |
 | Write | Every other method | Waits and runs in arrival order after the job |
 
 A request whose method the worker does not know takes the read route, so its `UNSUPPORTED` reply also comes at once.
@@ -411,6 +411,7 @@ Side-effecting methods (`document.create`, `document.duplicate`, `document.open_
 | `history.list` | `{document_id}` | `{entries: [{transaction_id, label, revision, origin}], cursor, snapshots: [{index, name}], preview?: {transaction_id, parked: [entries]}, source: {step} \| {snapshot} \| null, memory: {history_bytes, budget_bytes, budget_from: "automatic" \| "preferences" \| "document", snapshot_bytes, document_bytes, physical_bytes}}` | `preview` only while a preview is on top: the page shows History as it was before the dialog (entries without the preview, plus the parked branch as redo steps). `source` is the History Brush source the worker keeps (set with `history.configure`; `null` = none set). `memory` counts tile bytes once each (shared and copy-on-write tiles are deduplicated by pointer, a fill shared by every tile slot is one tile): `document_bytes` the current state holds, `snapshot_bytes` only snapshots hold, `history_bytes` only History steps (and a parked preview branch) hold, i.e. what dropping every step would free |
 | `history.snapshot` | `{document_id, name?}` | like `history.list` (Photoshop's "Create new snapshot": keeps the current state, at most 64, not journaled) | — |
 | `job.cancel` | `{job_id?, transaction_id?}` (at least one; `job_id` is the `request_id` the worker received, `transaction_id` matches an `edit.commit`) | `{cancelled: true, state: "running" \| "waiting", job_id}` or `{cancelled: false}` when nothing matches | Answered at once, also while a job runs. A running job stops at its next check (every row, tile or band handed out by the thread pool, i.e. within milliseconds) unless it has already reached the journal; its own reply is then `CANCELLED` and the document, history and journal are unchanged. A request still waiting behind the running job is dropped and answered `CANCELLED` right away. `cancelled: true` means the request was asked to stop; the job's own reply says whether it did |
+| `job.progress` | `{}` | `{running: false}` when no job runs, else `{running: true, job_id, transaction_id?, progress, stage}` | Answered at once, also while a job runs. `progress` is 0..1 and `stage` a short English phrase (`""` when the job does not report one); both come from the running job's interrupt, which operators update with `Interrupt::progress` (native §6.99). Only Photomerge reports stages today; other jobs stay at 0 with an empty stage. The page polls it every 250 ms during a cancellable commit |
 | `proof.profiles` | `{}` | `{profiles: [{name, path, synthetic}], working}` | — CMYK output profiles (`prtr` + `CMYK` header) found in the system ICC folders (macOS: `/System/Library/ColorSync/Profiles`, `/Library/ColorSync/Profiles`, `~/Library/ColorSync/Profiles`; Linux: `/usr/share/color/icc`, `/usr/local/share/color/icc`, `~/.local/share/icc`, `~/.color/icc`; two levels deep), sorted by name, plus the built-in `builtin:synthetic-cmyk` (“Dopame Synthetic CMYK”, an approximation, last). `working` is the first whose name contains `SWOP` or `Generic CMYK`, else the first found, else the built-in (§3.3.1) |
 | `proof.lut` | `{document_id, profile, intent?: "perceptual" \| "relative" \| "saturation" \| "absolute" (relative), bpc?: bool (true), simulate?: "none" \| "ink" \| "paper" (none), display?: "srgb" \| "display-p3" (srgb), size?: 17 \| 33 \| 65 (33)}` | `{size, format: "rgba16", name, out_of_gamut, build_ms, gamut_cached}` | out: `size³ × 4` little-endian u16, node `(r, g, b)` at `((b · size + g) · size + r) · 4`: display-encoded R, G, B and a gamut flag (0 or 65535) for the document value `(r, g, b) / (size − 1)` (§3.3.1). `profile` must be a `path` from `proof.profiles` (else `NOT_FOUND`); lcms2 refusing the chain → `UNSUPPORTED` |
 | `capabilities.list` | `{}` | `{methods[], ops[], blend_modes[]}` | — |
@@ -626,6 +627,7 @@ The worker samples, with Little CMS 2.16, the chain document profile (untagged =
 | `annotations.set` | — | `{notes?: [{x, y, text, author?, color?}], counts?: [{name, color?, visible?, points: [[x, y], …]}]}` replaces the given list (the other is kept); at most 10000 items each, 1 MiB in total. The snapshot carries `annotations` | — |
 | `layers.auto_align` | — | `{ids: [≥ 2 layer ids], reference_id?}` Auto-Align Layers, Reposition: every layer but the reference (default: the lowest in the stack) is translated so it lines up with the reference. The shift comes from phase correlation of alpha-weighted luminance at ≤ 512 px (Hann window, zero padding), refined at full size within ±scale px by sampled squared differences | — |
 | `layers.auto_blend` | — | `{ids: [≥ 2 raster layer ids]}` Auto-Blend Layers, Stack Images: replaces each layer's mask so the stack keeps every layer's sharpest areas. Sharpness = squared Laplacian of luminance, box-blurred twice (radius = shorter side / 200, ≥ 2); the per-pixel winner gets weight 1, weights are blurred the same way, then turned into stacked masks `a_k = w_k / (1 − Σ weights above)` (the lowest layer 255) | — |
+| `layers.photomerge` | — | `{ids: [2..250 raster layer ids], layout?: "auto" \| "perspective" \| "cylindrical" \| "spherical" \| "collage" \| "reposition" (auto), blend? (true), vignette? (false), distortion? (false), seed? 0..2^31−1 (1)}` Photomerge (File ▸ Automate ▸ Photomerge; stages and layouts in the Photomerge paragraph after this table): registers the layers by feature matching, grows the canvas to the panorama (top-left origin, at most 16384 px a side; larger results are scaled down with a warning) and replaces each layer's pixels with its warped image. With `blend` each layer gets a hard 0 / 255 mask from the seams and its pixels under the mask are the multi-band blend; without it existing masks are removed. Layers that overlap nothing are hidden. Warnings: one summary line (`photomerge: <layout> layout, <projection> projection, k of n images, p pairs, rms e px, b bands`) and one per note (scaled down, images left out, distortion or vignette not applied). Errors: fewer than two layers, non-raster or locked layers, no overlapping pair, a layout that cannot hold the images → `INVALID_ARGUMENT`. Runs as a job: `job.progress` reports its stages and `job.cancel` stops it | — |
 | `layers.stack` | — | `{ids: [≥ 2 pixel layers], mode: "mean" \| "median" \| "minimum" \| "maximum" \| "range" \| "sum" \| "std_dev" \| "variance" \| "entropy" \| "skewness" \| "exposure_fusion", name?}` Statistics / stack mode: a new layer above the topmost id whose every pixel is the statistic of the layers at that pixel (colour from opaque samples only; alpha the maximum, or the minimum in minimum mode). `exposure_fusion` (Merge to HDR Pro) is global instead: Mertens fusion with per-pixel weights contrast × saturation × well-exposedness, normalised, blended through Gaussian (weights) and Laplacian (images) pyramids of up to 10 levels; the result is opaque | — |
 | `document.global_light.set` | — | `{angle? −180..360, altitude? 0..90}` sets the document's global light (snapshot `global_light`) and rewrites the angle — and for Bevel & Emboss the altitude — of every drop shadow, inner shadow and bevel whose `use_global_light` is true (the default), re-rendering those layers | — |
 | `layer.effects.visible` | layer | `{visible}` hides or shows the layer's whole layer style without changing it (node `effects_hidden: true`; PSD masterFXSwitch) | — |
@@ -690,6 +692,18 @@ Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` t
 
 
 **Auto-Align chain** (`layers.auto_align {ids, chain: true}`, Photomerge): the layers are taken in stack order and each one is estimated against the one below it, all on the unmoved pixels, and the shifts are accumulated, so a panorama whose first and last frames do not overlap lines up. The phase correlation uses a Tukey window (cosine taper on the outer 12.5 % of each side) so overlaps at the frame edges keep their weight.
+
+**Photomerge** (`layers.photomerge`, native §6.99) works in stages, each of which `job.progress` names: `reading` (each layer read at most 1.5 MP for matching), `finding features`, `matching`, `aligning`, `matching exposure`, `finding seams`, `warping`, `blending`, `placing layers`. `layout` picks the motion model and the projection:
+
+| Layout | Model | Projection |
+|---|---|---|
+| `auto` | rotation with focal length when its residual is at most the larger of 1.5 × and 1 px above the homography residual, else homography | perspective for spans up to 100° × 70° whose area stays within 2.5 × the images, spherical above 100° vertical, else cylindrical; homography → planar |
+| `perspective` | rotation, or homography when the rotation fits worse or the canvas would be too large | perspective (planar with homographies) |
+| `cylindrical` / `spherical` | rotation with focal length | cylindrical / spherical |
+| `collage` | similarity (rotation, scale, shift) | planar |
+| `reposition` | translation | planar |
+
+`vignette` fits one radial falloff `exp(a·r² + b·r⁴)` (r relative to the half diagonal) shared by all images from their overlaps and divides it out; `distortion` adds one radial lens term `k1` to the rotation model (ignored, with a warning, when a homography wins). `seed` fixes RANSAC sampling, so the same layers and arguments always give the same pixels.
 
 ## 5. Brush and eraser (`stroke.apply`)
 

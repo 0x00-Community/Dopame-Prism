@@ -434,9 +434,9 @@ HistoryEntry { transaction_id, label, origin, revision,
 ## 3. 线程
 
 - **读帧线程**：阻塞读 stdin，每帧记时间戳（`deadline_ms` 的起点）后放入有界队列（≤ 8 帧且 ≤ 512 MiB）。
-- **主线程**：按序取帧 → `Dispatcher::submit`（`service.cpp`）→ `writev` 写回。没有 job 在跑时，普通方法直接走 `Service::handle`；方法表里带 `kJob` 的方法（`edit.commit`、`document.open`、`document.open_png`、`document.export`、`document.export_png`，即原来标 heavy 或会跑滤镜等长算子的写）由 `Service::begin` 在主线程做信封校验、幂等查找和准备（`Kernel::begin_commit`：找文档、策略、`expected_revision`、二进制切片、amend / preview 判断、`history.reserve`），再交给 job 线程。job 在跑时，带 `kRead` 的方法（`layer.read`、`composite.read`、`composite.histogram`、`layer.thumbnail`、`selection.read`、`mask.read`、`channel.read`、`document.snapshot`、`history.list`、`image.find_photos`、`path.trace`、`capabilities.list`、`system.memory`、`session.handshake`、`job.cancel`）立即在主线程处理，读的是已安装的状态；其余方法（所有写、`edit.validate`、`asset.*`、`journal.*`、`document.close`、`history.snapshot`……）按到达顺序排队，job 的结果安装后依次处理，遇到下一个 job 就再交出去。所以写永远是串行的，`expected_revision` 在前一个 job 安装之后才检查；页面的提交队列（`session.ts` 的 `#queue`）本来就等到回执才发下一个，不受影响。文档状态仍只在主线程上改。
+- **主线程**：按序取帧 → `Dispatcher::submit`（`service.cpp`）→ `writev` 写回。没有 job 在跑时，普通方法直接走 `Service::handle`；方法表里带 `kJob` 的方法（`edit.commit`、`document.open`、`document.open_png`、`document.export`、`document.export_png`，即原来标 heavy 或会跑滤镜等长算子的写）由 `Service::begin` 在主线程做信封校验、幂等查找和准备（`Kernel::begin_commit`：找文档、策略、`expected_revision`、二进制切片、amend / preview 判断、`history.reserve`），再交给 job 线程。job 在跑时，带 `kRead` 的方法（`layer.read`、`composite.read`、`composite.histogram`、`layer.thumbnail`、`selection.read`、`mask.read`、`channel.read`、`document.snapshot`、`history.list`、`image.find_photos`、`path.trace`、`capabilities.list`、`system.memory`、`session.handshake`、`job.cancel`、`job.progress`）立即在主线程处理，读的是已安装的状态；其余方法（所有写、`edit.validate`、`asset.*`、`journal.*`、`document.close`、`history.snapshot`……）按到达顺序排队，job 的结果安装后依次处理，遇到下一个 job 就再交出去。所以写永远是串行的，`expected_revision` 在前一个 job 安装之后才检查；页面的提交队列（`session.ts` 的 `#queue`）本来就等到回执才发下一个，不受影响。文档状态仍只在主线程上改。
 - **job 线程**（常驻一个）：`Kernel::run_commit` 在 `InterruptScope` 里跑 `apply_operations`，结束时再查一次中断；之后不再可取消，接着做 `diff_states`、代号分配、历史条目、journal 记录（新瓦片 SHA-256）、写 pack、追加 WAL。它只读活文档（`state`、`snapshots`、`packed`、`generation_clock`、`revision`），这些只有写方法会改，而写在 job 期间都在排队，所以不加锁；`next_layer_id` 用副本，安装时取较大值。完成后唤醒主线程（读帧队列上的 `woken` 标志），主线程的 `Kernel::finish_commit` 只做不抛异常的移动（历史、状态、revision、preview 停放）、合并 `packed`、`checkpoint_quietly`，再回执。任何时刻只有一个写者碰 journal，所以 WAL 的顺序就是安装顺序。打开：`stage_open_png` / `stage_open_asset` 解码加 `journal_document` 在 job 线程，`adopt` 在主线程把文档放进 `docs_`；导出：整个 `export_asset` / `export_png` 在 job 线程（只读文档、写资产，`asset.*` 在此期间排队）。
-- **取消**：`Interrupt`（`include/editor/scheduler/interrupt.hpp`）是一个原子标志；`InterruptScope` 把它设成线程局部的“当前中断”。`ThreadPool::parallel_for` 记下调用者的当前中断，工作线程在领每个条目前检查它，并在执行期间把它设成自己的当前中断，所以所有走线程池的算子（滤镜按行、缩放、变换、内容感知、导出合成……）每领一行 / 一块瓦片 / 一条带就检查一次，不用改算子签名；串行循环可以自己调 `Interrupt::check()`。检查失败抛 `Error(StatusCode::Cancelled)`，`parallel_for` 等已领的条目做完后在调用线程重新抛出。被取消的 commit 回 `CANCELLED`，文档、历史和 journal 都没动；`CANCELLED` 不进幂等缓存。`job.cancel` 也能按 `job_id` / `transaction_id` 撤掉还在排队的请求，立即回它 `CANCELLED`。
+- **取消**：`Interrupt`（`include/editor/scheduler/interrupt.hpp`）是一个原子标志；`InterruptScope` 把它设成线程局部的“当前中断”。`ThreadPool::parallel_for` 记下调用者的当前中断，工作线程在领每个条目前检查它，并在执行期间把它设成自己的当前中断，所以所有走线程池的算子（滤镜按行、缩放、变换、内容感知、导出合成……）每领一行 / 一块瓦片 / 一条带就检查一次，不用改算子签名；串行循环可以自己调 `Interrupt::check()`。检查失败抛 `Error(StatusCode::Cancelled)`，`parallel_for` 等已领的条目做完后在调用线程重新抛出。被取消的 commit 回 `CANCELLED`，文档、历史和 journal 都没动；`CANCELLED` 不进幂等缓存。`job.cancel` 也能按 `job_id` / `transaction_id` 撤掉还在排队的请求，立即回它 `CANCELLED`。同一个 `Interrupt` 还带进度：`Interrupt::progress(fraction, stage)` 把 0..1 的进度（存成千分数）和一个静态的阶段名写进当前中断，没有当前中断时什么也不做；`job.progress` 在主线程读出正在跑的 job 的这两个值（M440，目前只有 Photomerge 报告阶段）。
 - **读用的线程池**：`parallel_for` 持有 `call_mutex_`，job 的一次 `parallel_for` 往往就是整个滤镜的一遍（几百毫秒），读若去抢主池就要等它。所以 job 在跑时主线程处理读之前装一个 `ThreadPool::Redirect`，读里的 `parallel_for` 改到一个小池（`--read-threads N`，默认 2 = 调用线程 + 1 个工作线程；`N = 1` 即串行），job 一直独占主池，不让步。选 2 的依据见 §7.9。
 - **线程池**（S5）：`hardware_concurrency()` 个参与者（含调用线程，M4 上 = 10）。`parallel_for(n, fn)`：原子计数器领任务，调用线程同时干活，最后等所有已领任务完成；任务里抛的第一个异常在调用线程重新抛出；在池内再调 `parallel_for` 会串行执行（不会死锁）。
 - 并行的地方：笔刷（按瓦片，工作量大的先做）、油漆桶（连续：按“轮次”并行处理当前前沿上的瓦片；全局：按瓦片）、渐变（按瓦片）、画布大小 / 图像大小（所有图层 × 目标瓦片放进**一次** `parallel_for`，层与层之间没有屏障）、自由变换（按 ≤ 64×64 的目标块）、调整（按瓦片；内容相同的共享瓦片一组一个任务；带选区时查表的 256 行按行并行）、蒙版（绘制、查表、平移、缩放、变换、`mask.apply` 都按瓦片）、`pixels.move`（按目标瓦片）、合成 / 导出（按瓦片）、`layer.read`（按瓦片）、填充 / 清除 / 平移 / 合并 / 写像素（按瓦片）、缩略图（按输出行）、PNG 编码（滤波按 16 行、压缩按 ~1 MiB 块）、journal 瓦片哈希（按瓦片）。
@@ -450,6 +450,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `capabilities.list` | `Service::capabilities` | 方法表、`supported_ops()`、`blend_mode_names()` |
 | `system.memory` | `memory_report`（`service.cpp`） | `physical_memory()` 与 `process_footprint()`（`base/memory.cpp`，同 §6.70 历史预算用的探测）加 `heap_state()`；握手的 `memory.physical_bytes` 也来自它 |
 | `job.cancel` | `Service` | 恒 `{cancelled:false}`（没有长任务） |
+| `job.progress` | `Service` → `Dispatcher::progress` | 没有 `Dispatcher` 或没有 job 在跑时回 `{running:false}`，否则回 job 的 `job_id`、`transaction_id`、`progress` 和 `stage` |
 | `document.create` | `methods::document_create` → `Kernel::create_document` | 一个 `Background` 层；`white` / `transparent` / `[r,g,b,a]` 直写；尺寸 ≤ 0 → `INVALID_ARGUMENT`，> 16384 → `OUT_OF_BUDGET` |
 | `document.open_png` | `methods::document_open_png` → `Kernel::stage_open_png` | 先 `stbi_info` 查尺寸再解码；不是 PNG → `INVALID_ARGUMENT` |
 | `document.snapshot` / `document.close` | `methods::document_snapshot` / `document_close` → `Kernel::close_document` | close 关闭 journal fd，文件保留 |
@@ -2715,6 +2716,75 @@ Photoshop 的文字工具点在路径上时，文字沿路径排列（Type on a 
 
 **没有确认的地方。** 生成的 `Txt2` 没有在 Photoshop 里打开过；区域文字的框在 Photoshop 样例里的含义只按 ag-psd 的读法推断；`TxPT`、`TxPR`、`TxMP` 这几个图层键不读也不写；Photoshop 存的显式闭合范围（不是 −1）只在样例里见过一种；字形在路径上的位置没有和 Photoshop 的像素对照。
 
+### 6.99 Photomerge：特征点配准、投影、接缝与多频段融合（`operators/stitch/`、`ops/layer_ops.cpp`，里程碑 440）
+
+Photoshop 的 File ▸ Automate ▸ Photomerge 把几张有重叠的照片拼成全景：先把它们载入一个文档的不同图层，再按特征点配准、投影到一个共同的面上、找接缝、调曝光，最后每张照片仍是一个图层，带一个只露出自己那块的蒙版。M440 之前菜单项只把文件载入堆栈，再用 `layers.auto_align {chain: true}` 按相位相关平移对齐，只能处理平移。现在 Worker 有一个 op `layers.photomerge`（protocol §4 的 op 表与 Photomerge 一段），做完整的流程；页面的对话框与进度见 page §36。
+
+**流程。** 每一步都在一个 `Interrupt` 里跑，开始时用 `Interrupt::progress` 报阶段名和进度（§3），所以页面能显示 “finding seams 35 %”，`job.cancel` 也能在任何一步停下。
+
+| 阶段 | 文件 | 做法 |
+|---|---|---|
+| 读入 | `photomerge.cpp` `make_work_image` | 每层在画布内的像素按整数倍盒式缩小到不超过 1.5 MP，得到 RGBA 和灰度两份 |
+| 特征点 | `features.cpp` | 类 ORB：5 级金字塔（比例 1.3），FAST-9 阈值 16，按 Harris 响应排序并按 10 × 10 的格子分配，每张最多 2500 个；方向用半径 15 的灰度质心，描述子是 256 对点比较（半径 13 内，按方向旋转）的 256 位串 |
+| 匹配 | `features.cpp` `match_features` | 所有图像两两之间暴力求 Hamming 最近与次近，比值小于 0.8、距离不超过 80，且双向互为最近 |
+| 单对模型 | `registration.cpp` `estimate_pair` | RANSAC：单应 4 点（最多 2000 次）、相似 2 点、平移 1 点（最多 500 次），门限 3 px × 缩小倍数，次数按 99.5 % 置信度提前结束，再用内点重算 3 轮；内点不超过 `8 + 0.3 × 匹配数` 的对丢掉；单应还要求内点外接框的四角映射后仍是同向的凸四边形，面积比在 0.2 到 5 之间 |
+| 整体配准 | `bundle.cpp` | 在最大的连通分量里按单对置信度取一棵最大生成树，参考图是树上离心率最小的一张，沿树连乘得到初值，再用 Levenberg–Marquardt 解全部图像（Huber 损失）；平面模型解每张的单应、相似或平移，旋转模型解每张的旋转（3 个参数）、一个共同的焦距和可选的径向畸变 `k1` |
+| 投影 | `projection.cpp`、`photomerge.cpp` `make_map` | 旋转模型做波形校正（把各相机的上方向拉到一个平面里），再投影到透视、柱面或球面；画布尺寸超过 16384 时整体缩小并写进警告 |
+| 曝光 | `compose.cpp` `fit_vignette`、`solve_gains` | 把每张以不超过 1.5 MP 的总画布分辨率投影一份，用重叠处的均值按 Brown 与 Lowe 的最小二乘解每张每通道的增益（噪声 σ 10、增益先验 σ 3，再以参考图为 1 归一）；勾选 Vignette Removal 时先用重叠处的比值拟合一个共同的径向衰减 `exp(a·r² + b·r⁴)` |
+| 接缝 | `compose.cpp` `find_seams` | 同一低分辨率上，每对重叠用图割（push-relabel）分开：边权是两图的颜色差除以梯度，所以接缝走两图一致、纹理强的地方；离重叠区边缘越近另加代价（`kSeamEdgeCost`，按到边缘的 BFS 深度），只被一张图覆盖的像素接到那张图的端点 |
+| 变形 | `compose.cpp` `warp_full` | 每张按映射逆向取样（双三次，按 alpha 加权），同时乘上增益与暗角校正（夹在 0.25 到 4 倍），写成画布大小的图层 |
+| 融合 | `blend.cpp` `blend_layers` | 接缝标签放大到全分辨率成为 0 / 255 蒙版；拉普拉斯金字塔多频段融合（频段数 `ceil(log2(0.05·√面积)) − 1`，1 到 10），按 256 px 的核心块加 128 px 边距并行，结果写回每层蒙版内的像素 |
+
+**布局。** `layout` 决定模型和投影：Reposition 用平移，Collage 用相似变换，两者都在平面上；Cylindrical 和 Spherical 用旋转模型投到柱面或球面；Perspective 用旋转模型投到参考图的平面，旋转模型比单应差或画布会太大时改用单应。Auto 先比较旋转模型和单应的残差，旋转模型不比单应差太多（不超过 1.5 倍或 1 px）时按视角选投影：水平 100°、垂直 70° 以内且透视画布不超过图像总面积的 2.5 倍时用透视，垂直超过 100° 用球面，其余用柱面；否则用单应。Geometric Distortion Correction 只在旋转模型里有效，单应胜出时写一条警告。
+
+**图层与蒙版。** 每张照片保留为自己的图层，像素换成变形后的图像，画布扩大到全景的大小。勾选融合时每层得到一个硬边蒙版，只露出接缝分给它的部分，蒙版内的像素是融合后的值，蒙版外仍是这张照片自己（校正过增益）的像素，所以以后改蒙版仍能露出原图。不融合时去掉已有的蒙版，图层按堆栈顺序互相遮挡。和别的图都不重叠的照片被隐藏，并在警告里说明。
+
+**两个修正。** 接缝的图割起初把源点和汇点的容量设成 `1e9`，单精度下与 0.1 量级的边权相加后丢掉了全部精度，push-relabel 得到的割常常贴在重叠区的边上，融合的低频段因此在那里出现约 6 级的亮带。容量改成 64 以后，割落在重叠区中间、沿内容的边走。融合时较粗的频段在覆盖范围的边缘外用推拉补洞的值，会把边外的颜色带进来；现在每层在每一级的权重乘上 `1e−3 + valid³²`，`valid` 是这一级和下一级覆盖率的较小值。
+
+**确定性。** RANSAC 的随机数由 `seed`（默认 1）、两张图的序号混合而成；所有并行步骤只写自己的行、块或图像对，没有跨线程的浮点归约，所以同样的图层和参数在不同线程数下得到逐字节相同的图层与蒙版（测试比较 1 个和 6 个线程）。
+
+**基准。** `editor-bench --photomerge` 从一张场景图（`--scene` 读 PNG / JPEG，`--scene-size` 生成合成场景）按已知的旋转、焦距、曝光、暗角和畸变渲染出若干张视图（`--grid`、`--view-size`、`--hfov`、`--overlap`、`--exposure-spread`、`--vignette`、`--distortion`），跑一次 Photomerge，打印各阶段时间、`footprint`、增益、与真值比较的点对误差和接缝处的梯度误差；`--dump` 写出视图、合成图、标签图和各层。以下在 Apple M4 上 10 个线程，场景 8192 × 4096，柱面布局，三张之间的曝光比最大 1.353：
+
+| 测量 | 3 × 12 MP（1 × 3） | 6 × 24 MP（2 × 3） |
+|---|---|---|
+| 画布 | 8710 × 3073 | 13746 × 7651 |
+| 总时间 | 785 ms | 2375 ms |
+| 找接缝 | 257 ms | 400 ms |
+| 变形 | 171 ms | 697 ms |
+| 融合 | 251 ms | 1048 ms |
+| 峰值 footprint | 777 MB | 1.87 GB |
+| 开始前的 footprint | 320 MB | 798 MB |
+| 点对误差（平均 / 最大） | 0.301 / 0.726 px | 0.605 / 1.54 px |
+| 校正后的曝光比 | 1.011 | 1.026 |
+
+6 × 24 MP 解出的焦距是 5195.1，真值 5196.2。接缝的可见度用梯度误差量：拿同一组视图在曝光相同时的合成作参照，算结果与参照的横向亮度梯度之差，除以参照的平均梯度；分别统计分属两张图的相邻像素对（接缝处）和同属一张图的像素对（其他地方，是插值和噪声带来的底数）。
+
+| 数据 | 接缝处 | 其他地方 |
+|---|---|---|
+| 3 × 12 MP | 0.326 | 0.256 |
+| 6 × 24 MP | 0.467 | 0.277 |
+| 合成场景 3 × 1600 × 1200 | 0.289 | 0.247 |
+| 照片场景 3 × 1200 × 800，暗角 0.25 | 0.542 | 0.458 |
+| 透视 3 × 12 MP，视角 40°，暗角 0.3，`k1` −0.05 | 0.726 | 0.336 |
+
+最后一行解出的 `k1` 是 −0.0491（真值 −0.05），焦距 5550（真值 5495），暗角 a = −0.292、b = −0.062。视角加到 60°（总跨度 144°）时 Perspective 放不下，改用单应并写一条警告，此时不做畸变校正，接缝处的误差是 2.58。
+
+**火焰图。** 6 × 24 MP 重复 6 次，用 `sample` 采样、`tools/sample-folded.ts` 折叠、inferno 画图。优化前变形占一半以上；`warp_full` 加了不查边界的内部快速路径、暗角的 `exp` 每像素只算一次，`label_rect` 缓存上一次的图层和瓦片，`down` 的横向一遍去掉内部的夹值，6 × 24 MP 的变形从 1223 ms 降到约 660 ms。之后的分布：
+
+| 函数 | 样本占比 |
+|---|---|
+| `warp_full` | 29 % |
+| `label_rect` | 13 % |
+| `down` | 11 % |
+| `solve_push_relabel`（每对串行） | 10 % |
+| 融合的逐块循环 | 5.5 % |
+| `detect_features` | 4.8 % |
+| `best_two` | 4.7 % |
+
+**测试。** `tests/operators/stitch/test_photomerge.cpp` 有 11 个，场景由 `tests/support/panorama_scene.hpp` 按已知的旋转和焦距渲染：特征点在平移的裁切上 835 个匹配里 814 个在 3 px 内；RANSAC 在离群点中找回单应，角点误差 0.079 px；三张旋转视图对齐到 1 px 以内（Auto 布局平均 0.113 px、最大 0.302 px）；六种布局各选到预期的投影；6 张转满一圈的视图首尾闭合（平均 0.124 px、最大 0.342 px）；Reposition 和 Collage 找回平面上的位移（Collage 最大 0.135 px）；融合把接缝处的梯度误差从硬接缝不调增益的 7.63 降到 0.468（底数 0.177）；1 个和 6 个线程逐字节相同；暗角拟合的角落增益 1.532（真值 1.538）；畸变校正得到 `k1` −0.0751（真值 −0.08），残差从 1.378 降到 0.796 px；最后一个走 op：画布变宽、蒙版互不重叠、撤销复原、Reposition 不融合时没有蒙版、少于两层和错误的布局被拒绝。`tests/service/test_jobs.cpp` 多了 `job.progress` 的两个。
+
+**没有确认的地方。** 没有和 Photoshop 的输出对照过投影的选择、接缝位置或曝光；没有用真正分别拍摄的照片测过，照片场景是从一张照片渲染的视图；Perspective 在跨度很大时退回单应，不做畸变校正；每对重叠的图割串行，6 × 24 MP 时约 0.4 s；`label_rect` 每个块重算一次标签；所有图像两两匹配，所以张数多时匹配按平方增长，op 最多收 250 张。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -3572,6 +3642,12 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/operators/geometry/resize.hpp`、`src/operators/geometry/resize.cpp` | ops | §5.3 画布大小、§5.4 图像大小 |
 | `include/editor/operators/geometry/transform.hpp`、`src/operators/geometry/transform.cpp` | ops | §5.5 自由变换（仿射与透视，逆映射、预乘采样、按 64×64 目标块并行） |
 | `include/editor/operators/geometry/rotate.hpp`、`src/operators/geometry/rotate.cpp` | ops | §5.19 图像旋转 / 翻转（无损） |
+| `include/editor/operators/stitch/features.hpp`、`src/operators/stitch/features.cpp` | ops | §6.99 类 ORB 特征点（FAST-9、Harris、方向、256 位描述子）与双向比值匹配 |
+| `include/editor/operators/stitch/registration.hpp`、`src/operators/stitch/registration.cpp`、`stitch_math.hpp` | ops | §6.99 单对 RANSAC（单应、相似、平移）、3 × 3 矩阵与小型线性代数 |
+| `src/operators/stitch/bundle.cpp` | ops | §6.99 生成树初值、平面与旋转模型的 Levenberg–Marquardt 整体配准、焦距与 `k1`、波形校正 |
+| `include/editor/operators/stitch/photomerge.hpp`、`src/operators/stitch/photomerge.cpp`、`projection.cpp` | ops | §6.99 Photomerge 流程、布局选择、透视 / 柱面 / 球面投影（`PanoMap`）、画布放置、进度 |
+| `src/operators/stitch/compose.cpp`、`stitch_internal.hpp` | ops | §6.99 低分辨率投影、暗角拟合、增益、图割接缝、全分辨率变形 |
+| `src/operators/stitch/blend.cpp` | ops | §6.99 接缝标签到蒙版、分块的拉普拉斯多频段融合 |
 | `include/editor/operators/selection/selection.hpp`、`src/operators/selection/mask.cpp` | ops | `Mask` 的成员实现与瓦片工具（共享的全 255 / 均匀瓦片、`finish_mask_tile`） |
 | `src/operators/selection/selection_shape.cpp` | ops | 形状光栅化（矩形 / 椭圆 / 多边形 / 全选，4×4 超采样）、`rasterize_shape` |
 | `src/operators/selection/selection_feather.cpp` | ops | 可分离高斯羽化（`blur_tile`、`gaussian_weights`）、组合模式（`apply_grid`、`apply_coverage`）、`feather_selection` |
@@ -3630,3 +3706,4 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `src/worker/main.cpp` | worker | 参数、`ReaderThread`（读帧线程 + 有界队列，析构时 join）、请求循环、退出码 |
 | `tests/<模块>/*.cpp`、`tests/support/`（`harness.hpp`、`service_env.hpp`、`worker_process.hpp`、`test_main.cpp`） | — | 单元测试 + 端到端测试；`TempDir`（析构时删除目录）与 `WorkerProcess`（管道带 `FD_CLOEXEC`，析构时关管道、杀掉未等待的子进程并 `waitpid`）由测试、e2e 与 bench 共用 |
 | `bench/bench.cpp` | — | `editor-bench` 基准与 profile 循环（`--filter` 还打印每个结果的摘要，用来确认重构逐字节不变） |
+| `bench/photomerge_bench.cpp` | — | `editor-bench --photomerge`：按已知相机渲染视图，跑 Photomerge，打印各阶段时间、footprint、点对误差与接缝误差（§6.99） |
