@@ -64,4 +64,10 @@ inline bool is_vector_mask_path(const std::string &id) { return id.rfind(kVector
 
 inline std::string vector_mask_path_id(const std::string &layer_id) { return kVectorMaskPathPrefix + layer_id; }
 
+inline const char *const kTypePathPrefix = "tp:";
+
+inline bool is_type_path(const std::string &id) { return id.rfind(kTypePathPrefix, 0) == 0; }
+
+inline std::string type_path_id(const std::string &layer_id) { return kTypePathPrefix + layer_id; }
+
 }

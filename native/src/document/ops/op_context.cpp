@@ -305,6 +305,15 @@ void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy) {
   };
   shift(text["x"], dx);
   shift(text["y"], dy);
+  if (text.contains("path") && text["path"].contains("subpaths")) {
+    for (Json &sp : text["path"]["subpaths"]) {
+      for (Json &anchor : sp["anchors"]) {
+        for (std::size_t i = 0; i < anchor.size(); ++i) {
+          anchor[i] = anchor[i].get<double>() + static_cast<double>(i % 2 == 0 ? dx : dy);
+        }
+      }
+    }
+  }
 }
 
 std::string new_layer_id(OpContext &c) { return "L" + std::to_string(++c.next_layer_id); }

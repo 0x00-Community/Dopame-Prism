@@ -33,8 +33,21 @@ std::size_t vector_mask_layer(OpContext &c, const std::string &path_id) {
   return static_cast<std::size_t>(idx);
 }
 
+std::size_t type_path_layer(OpContext &c, const std::string &path_id) {
+  const std::string layer_id = path_id.substr(std::string(kTypePathPrefix).size());
+  const int idx = find_layer(c.state, layer_id);
+  if (idx < 0 || !c.state.layers[static_cast<std::size_t>(idx)].text ||
+      !c.state.layers[static_cast<std::size_t>(idx)].text->contains("path")) {
+    fail(StatusCode::NotFound, "path " + path_id + " not found");
+  }
+  return static_cast<std::size_t>(idx);
+}
+
 const Json &subpaths_of(OpContext &c, const Json &args) {
   const std::string id = get_string(args, "path_id");
+  if (is_type_path(id)) {
+    return (*c.state.layers[type_path_layer(c, id)].text)["path"]["subpaths"];
+  }
   if (is_vector_mask_path(id)) {
     return c.state.layers[vector_mask_layer(c, id)].vmask->subpaths;
   }
@@ -62,6 +75,13 @@ void op_path_set(OpContext &c, const Json &args) {
     return;
   }
   const std::string id = get_string(args, "path_id");
+  if (is_type_path(id)) {
+    const std::size_t idx = type_path_layer(c, id);
+    Json text = *c.state.layers[idx].text;
+    text["path"]["subpaths"] = std::move(subpaths);
+    replace_text(c, idx, Json{{"text", std::move(text)}});
+    return;
+  }
   if (is_vector_mask_path(id)) {
     const std::size_t idx = vector_mask_layer(c, id);
     require_unlocked(c, idx);
@@ -79,6 +99,9 @@ void op_path_set(OpContext &c, const Json &args) {
 }
 
 void op_path_rename(OpContext &c, const Json &args) {
+  if (is_type_path(get_string(args, "path_id"))) {
+    fail(StatusCode::InvalidArgument, "a type path cannot be renamed");
+  }
   if (is_vector_mask_path(get_string(args, "path_id"))) {
     fail(StatusCode::InvalidArgument, "a vector mask path cannot be renamed");
   }
@@ -92,6 +115,9 @@ void op_path_rename(OpContext &c, const Json &args) {
 
 void op_path_delete(OpContext &c, const Json &args) {
   const std::string id = get_string(args, "path_id");
+  if (is_type_path(id)) {
+    fail(StatusCode::InvalidArgument, "a type path is deleted with its type layer");
+  }
   if (is_vector_mask_path(id)) {
     const std::size_t idx = vector_mask_layer(c, id);
     require_unlocked(c, idx);

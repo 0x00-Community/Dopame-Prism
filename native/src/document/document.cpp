@@ -1061,6 +1061,12 @@ Json snapshot_paths_json(const DocState &state) {
                          {"subpaths", l.vmask->subpaths},
                          {"vector_mask", l.id}});
     }
+    if (l.text && l.text->contains("path")) {
+      out.push_back(Json{{"id", type_path_id(l.id)},
+                         {"name", l.name + " Type Path"},
+                         {"subpaths", (*l.text)["path"]["subpaths"]},
+                         {"type_path", l.id}});
+    }
   }
   return out;
 }

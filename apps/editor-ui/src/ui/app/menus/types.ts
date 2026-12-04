@@ -1,4 +1,4 @@
-import { pathOf } from '../../../model/paths.ts'
+import { pathOf, pathOwner } from '../../../model/paths.ts'
 import { bitDepth } from '../../../model/colorProfile.ts'
 import { store } from '../../../state/store.ts'
 
@@ -25,7 +25,7 @@ export function menuContext() {
   const hasVectorMask = !!activeVector
   const vectorEnabled = activeVector?.enabled
   const s = store.state
-  const hasRealPath = !!store.doc?.snapshot.paths?.some((p) => p.id === s.activePath && !p.vector_mask)
+  const hasRealPath = !!store.doc?.snapshot.paths?.some((p) => p.id === s.activePath && !pathOwner(p))
   const activePathShape = !!store.doc && !!pathOf(store.doc.snapshot.paths, s.activePath, store.doc.activeLayerId)
   const gray = store.doc?.snapshot.color_mode === 'gray'
   const indexed = store.doc?.snapshot.color_mode === 'indexed'

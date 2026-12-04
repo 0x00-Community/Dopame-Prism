@@ -117,6 +117,7 @@ template <typename Fn> IRect with_alpha_lock(OpContext &c, std::size_t idx, Alph
   return rect;
 }
 void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy);
+void replace_text(OpContext &c, std::size_t idx, const Json &args);
 std::string new_layer_id(OpContext &c);
 std::size_t insert_index(OpContext &c, const Json &args);
 std::string insert_parent(OpContext &c, const Json &args, std::size_t index);

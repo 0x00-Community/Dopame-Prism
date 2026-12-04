@@ -117,8 +117,11 @@ std::size_t text_target(OpContext &c, const Json &op) {
   return idx;
 }
 
-void op_text_update(OpContext &c, const Json &op, const Json &args) {
-  std::size_t idx = text_target(c, op);
+void op_text_update(OpContext &c, const Json &op, const Json &args) { replace_text(c, text_target(c, op), args); }
+
+}
+
+void replace_text(OpContext &c, std::size_t idx, const Json &args) {
   if (layer_locked(c, idx, kLockPixels)) {
     fail(StatusCode::InvalidArgument, "the layer's pixels are locked");
   }
@@ -133,6 +136,8 @@ void op_text_update(OpContext &c, const Json &op, const Json &args) {
     add_rect(c, layer.id, rect);
   }
 }
+
+namespace {
 
 void op_layer_rasterize(OpContext &c, const Json &op) {
   std::size_t idx = target_index(c, op);

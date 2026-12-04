@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc, type SelectionMode } from '../../state/store.ts'
 import type { PathInfo } from '../../model/types.ts'
-import { flatten } from '../../model/paths.ts'
+import { flatten, pathOwner } from '../../model/paths.ts'
 import { Icon } from '../widgets/widgets.tsx'
 
 export function PathsPage() {
@@ -10,7 +10,7 @@ export function PathsPage() {
   const active = useApp((s) => s.activePath)
   const [editing, setEditing] = useState<string | null>(null)
   if (!doc) return <div className="empty">No document</div>
-  const paths = (doc.snapshot.paths ?? []).filter((p) => !p.vector_mask || p.vector_mask === doc.activeLayerId)
+  const paths = (doc.snapshot.paths ?? []).filter((p) => !pathOwner(p) || pathOwner(p) === doc.activeLayerId)
   const chosen = paths.find((p) => p.id === active) ?? null
   const mode = (e: { shiftKey: boolean; altKey: boolean }): SelectionMode => (e.shiftKey && e.altKey ? 'intersect' : e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace')
   return (
@@ -29,7 +29,7 @@ export function PathsPage() {
               }
               actions.selectPath(p.id)
             }}
-            onDoubleClick={() => !p.vector_mask && setEditing(p.id)}
+            onDoubleClick={() => !pathOwner(p) && setEditing(p.id)}
           >
             <span className="channel-thumb">
               <PathThumb path={p} width={doc.snapshot.width} height={doc.snapshot.height} />
@@ -53,7 +53,7 @@ export function PathsPage() {
                 }}
               />
             ) : (
-              <span className={p.name === 'Work Path' || p.vector_mask ? 'channel-name work-path' : 'channel-name'}>{p.name}</span>
+              <span className={p.name === 'Work Path' || pathOwner(p) ? 'channel-name work-path' : 'channel-name'}>{p.name}</span>
             )}
           </div>
         ))}
@@ -74,7 +74,7 @@ export function PathsPage() {
         <span className="disabled" title="Create new path (not available yet)">
           <Icon name="plus" size={15} />
         </span>
-        <span className={chosen ? '' : 'disabled'} title="Delete current path" onClick={() => chosen && actions.deletePath(chosen.id)}>
+        <span className={chosen && !chosen.type_path ? '' : 'disabled'} title="Delete current path" onClick={() => chosen && !chosen.type_path && actions.deletePath(chosen.id)}>
           <Icon name="trash" size={15} />
         </span>
       </footer>

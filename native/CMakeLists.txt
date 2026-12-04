@@ -420,6 +420,7 @@ add_executable(editor_tests
   tests/operators/selection/test_mask.cpp
   tests/document/test_mask_service.cpp
   tests/document/test_text.cpp
+  tests/document/test_text_path_ops.cpp
   tests/text/test_text_features.cpp
   tests/text/test_text_fonts.cpp
   tests/text/test_text_layout.cpp

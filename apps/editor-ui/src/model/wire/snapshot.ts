@@ -80,6 +80,7 @@ export interface PathInfo {
   readonly name: string
   readonly subpaths: readonly Subpath[]
   readonly vector_mask?: string
+  readonly type_path?: string
 }
 
 export interface ChannelInfo {

@@ -59,7 +59,12 @@ export function flatten(subpaths: readonly Subpath[]): number[][] {
 
 export function pathOf(paths: readonly PathInfo[] | undefined, id: string | null, activeLayer?: string): PathInfo | null {
   const path = (id && paths?.find((p) => p.id === id)) || null
-  return path?.vector_mask && path.vector_mask !== activeLayer ? null : path
+  const owner = path ? pathOwner(path) : undefined
+  return owner && owner !== activeLayer ? null : path
+}
+
+export function pathOwner(path: PathInfo): string | undefined {
+  return path.vector_mask ?? path.type_path
 }
 
 export interface AnchorRef {

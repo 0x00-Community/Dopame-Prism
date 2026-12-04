@@ -177,7 +177,7 @@ export function LayersPanel() {
                     if (next) doc!.selectLayers(next.ids, next.active)
                     return
                   }
-                  if (activePath?.startsWith('vm:')) store.set({ activePath: null, penSubpath: null, pathAnchor: null })
+                  if (activePath?.startsWith('vm:') || activePath?.startsWith('tp:')) store.set({ activePath: null, penSubpath: null, pathAnchor: null })
                   const onThumb = !!(e.target as HTMLElement).closest('.layer-thumb-slot')
                   if (node.id !== doc!.activeLayerId || onThumb || doc!.selectedIds.size > 1 || !doc!.maskTarget) doc!.setActive(node.id)
                   const startX = e.clientX
@@ -312,7 +312,7 @@ export function LayersPanel() {
                         return
                       }
                       doc!.setActive(node.id, true)
-                      if (activePath?.startsWith('vm:')) store.set({ activePath: null, penSubpath: null, pathAnchor: null })
+                      if (activePath?.startsWith('vm:') || activePath?.startsWith('tp:')) store.set({ activePath: null, penSubpath: null, pathAnchor: null })
                       if (e.altKey) doc!.toggleMaskView(node.id)
                       else if (doc!.maskView) doc!.toggleMaskView(null)
                     }}
