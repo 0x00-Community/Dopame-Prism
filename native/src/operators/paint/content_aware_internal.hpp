@@ -91,7 +91,8 @@ private:
   float distance(int p, const Placement &c, float bound, Tone &tone) const;
   template <bool Exact, bool Toned> float distance_as(int p, const Placement &c, float bound, Tone &tone) const;
   void sample(const Placement &c, int dx, int dy, float *out) const;
-  void try_candidate(int p, std::size_t t, const Placement &c);
+  Tone tone_of(std::size_t t) const { return toned_ ? tone_[t] : Tone{}; }
+  void try_candidate(int p, std::size_t t, const Placement &c, const Tone &prior);
   void improve(int p, std::size_t t, int nx, int ny, int y0, int y1, int ox, int oy);
   void random_search(int p, std::size_t t, std::uint32_t pass);
   Placement random_placement(int p, std::uint32_t h) const;

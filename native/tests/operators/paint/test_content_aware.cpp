@@ -712,6 +712,36 @@ TEST(content_aware_colour_adaptation_matches_contrast_and_brightness) {
   CHECK(e[3] < 0.7 * e[1]);
 }
 
+TEST(content_aware_colour_adaptation_keeps_the_contrast_inside_the_hole) {
+  ThreadPool pool{4};
+  const int w = 320;
+  const int h = 260;
+  const auto diagonal = [](int x, int y) { return 128.0 + 90.0 * std::sin(kTwoPi * (x + y) / (16.0 * std::sqrt(2.0))); };
+  const std::vector<std::uint8_t> truth = zones(w, h, 0, diagonal, diagonal);
+  const Raster original = from_pixels(truth, w, h, pool);
+  const double want = spread_in_disc(original, 160, 130, 36);
+  MaskPtr hole = disc_mask(w, h, 160, 130, 40, pool);
+  for (const float gain : {1.15f, 1.4f}) {
+    Raster r = original;
+    ContentAwareParams p;
+    p.seed = 3;
+    p.rotation = 3.14159265f;
+    p.scale = true;
+    p.mirror = true;
+    p.gain = gain;
+    p.bias = gain > 1.2f ? 40.0f : 16.0f;
+    p.seamless = true;
+    std::string error;
+    content_aware_fill(r, *hole, p, pool, nullptr, error);
+    CHECK(error.empty());
+    const double got = spread_in_disc(r, 160, 130, 36);
+    CHECK(got > 0.95 * want);
+    if (got <= 0.95 * want) {
+      std::printf("  gain %.2f: spread inside the hole %.2f, original %.2f\n", gain, got, want);
+    }
+  }
+}
+
 TEST(content_aware_adaptation_is_deterministic_across_thread_counts) {
   ThreadPool one{1};
   ThreadPool four{4};

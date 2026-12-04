@@ -269,6 +269,11 @@ float TransformMatcher::distance_as(int p, const Placement &c, float bound, Tone
   F4 sab = {};
   F4 sbb = {};
   F4 saa = {};
+  F4 ka = {};
+  F4 kb = {};
+  F4 kbb = {};
+  F4 kaa = {};
+  int nk = 0;
   int n = 0;
   const float limit = bound == kFar ? kFar : bound * static_cast<float>(area);
   constexpr int first = Toned ? 3 : 0;
@@ -283,6 +288,7 @@ float TransformMatcher::distance_as(int p, const Placement &c, float bound, Tone
     }
     const float *row = &l_.feat[l_.at(px, y) * kFeatures];
     const std::uint8_t *known = known_ ? &(*known_)[l_.at(px, y)] : nullptr;
+    const std::uint8_t *holes = &l_.hole[l_.at(px, y)];
     const float *src = Exact ? &l_.feat[l_.at(sx, sy + dy) * kFeatures] : nullptr;
     const int start = Exact ? dx0 : dx0 + ((dx0 + r_) & 1);
     for (int dx = start; dx <= dx1; dx += stride) {
@@ -312,6 +318,13 @@ float TransformMatcher::distance_as(int p, const Placement &c, float bound, Tone
         sab += a0 * b0;
         sbb += b0 * b0;
         saa += a0 * a0;
+        if (!holes[dx]) {
+          ka += a0;
+          kb += b0;
+          kbb += b0 * b0;
+          kaa += a0 * a0;
+          ++nk;
+        }
       }
       const F4 e0 = a0 - b0;
       const F4 e1 = load4(a + 4) - b1;
@@ -338,9 +351,15 @@ float TransformMatcher::distance_as(int p, const Placement &c, float bound, Tone
       const double s[5] = {sa[k], sb[k], sab[k], sbb[k], saa[k]};
       const double ma = s[0] / dn;
       const double mb = s[1] / dn;
-      const double vb = s[3] / dn - mb * mb;
-      const double cov = s[2] / dn - ma * mb;
-      double g = vb > 1e-3 ? cov / vb : 1.0;
+      double g = tone.gain[k];
+      if (nk * 3 >= n) {
+        const double dk = nk;
+        const double kma = ka[k] / dk;
+        const double kmb = kb[k] / dk;
+        const double kvb = kbb[k] / dk - kmb * kmb;
+        const double kva = kaa[k] / dk - kma * kma;
+        g = kvb > 1e-3 ? std::sqrt(std::max(0.0, kva) / kvb) : 1.0;
+      }
       g = std::clamp(g, 1.0 / static_cast<double>(a_.gain), static_cast<double>(a_.gain));
       const double beta = std::clamp(ma - g * mb, -static_cast<double>(a_.bias), static_cast<double>(a_.bias));
       const double res =
@@ -364,11 +383,11 @@ float TransformMatcher::distance(int p, const Placement &c, float bound, Tone &t
   return c.exact ? distance_as<true, false>(p, c, bound, tone) : distance_as<false, false>(p, c, bound, tone);
 }
 
-void TransformMatcher::try_candidate(int p, std::size_t t, const Placement &c) {
+void TransformMatcher::try_candidate(int p, std::size_t t, const Placement &c, const Tone &prior) {
   if ((set_[t] && same(c, match_[t])) || !valid(p, c)) {
     return;
   }
-  Tone tone;
+  Tone tone = prior;
   const float d = distance(p, c, dist_[t], tone);
   if (d < dist_[t] || !set_[t]) {
     dist_[t] = d;
@@ -481,7 +500,7 @@ void TransformMatcher::randomize(std::uint32_t round) {
         set_[t] = 1;
       }
     }
-    Tone tone;
+    Tone tone = tone_of(t);
     dist_[t] = set_[t] ? distance(p, match_[t], kFar, tone) : kFar;
     if (toned_ && set_[t]) {
       tone_[t] = tone;
@@ -500,7 +519,7 @@ void TransformMatcher::improve(int p, std::size_t t, int nx, int ny, int y0, int
   Placement c = match_[static_cast<std::size_t>(nt)];
   c.x += c.m[0] * static_cast<float>(ox) + c.m[1] * static_cast<float>(oy);
   c.y += c.m[2] * static_cast<float>(ox) + c.m[3] * static_cast<float>(oy);
-  try_candidate(p, t, c);
+  try_candidate(p, t, c, tone_of(static_cast<std::size_t>(nt)));
 }
 
 void TransformMatcher::random_search(int p, std::size_t t, std::uint32_t pass) {
@@ -534,7 +553,7 @@ void TransformMatcher::random_search(int p, std::size_t t, std::uint32_t pass) {
     if (moves_) {
       place(c);
     }
-    try_candidate(p, t, c);
+    try_candidate(p, t, c, tone_of(t));
   }
   if (a_.rotation > 0.0f || a_.scale > 1.0f) {
     Placement c = match_[t];
@@ -543,9 +562,10 @@ void TransformMatcher::random_search(int p, std::size_t t, std::uint32_t pass) {
     c.angle = 0.0f;
     c.scale = 1.0f;
     place(c);
-    try_candidate(p, t, c);
+    try_candidate(p, t, c, tone_of(t));
   }
-  try_candidate(p, t, random_placement(p, hash3(static_cast<std::uint32_t>(p), pass + 1000, seed_)));
+  try_candidate(p, t, random_placement(p, hash3(static_cast<std::uint32_t>(p), pass + 1000, seed_)),
+                tone_of(t));
 }
 
 void TransformMatcher::search(int pass) {
@@ -714,7 +734,7 @@ void TransformMatcher::vote(bool winner) {
     if (!set_[t]) {
       return;
     }
-    Tone tone;
+    Tone tone = tone_of(t);
     dist_[t] = distance(l_.targets[t], match_[t], kFar, tone);
     if (toned_) {
       tone_[t] = tone;
