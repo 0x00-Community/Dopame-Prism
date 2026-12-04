@@ -6,6 +6,8 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 436：默认运行时从 `build/acdev-o36` 换成 `build/acdev-o40`**（2026-12-04；`AGENTS.md` 的运行方式与 e2e 共用代码两段；README 两种语言的快速开始；[architecture.md](architecture.md) §3 的 Worker 候选路径一句；[gpu.md](gpu.md) 的对照命令；[page.md](page.md) 的 save-target 一条）。O40 查明 `build/acdev-o36` 链进了 V8 15.8，页面或启动器里任何一个未捕获的错误或未处理的拒绝都会让运行时中止；`build/acdev-o40` 是同样的源码按 V8 15.2 重新链接，加上 O39 修过孤儿进程的 CLI，M433 在它上面跑过整套 e2e。用户确定开发仍在 main 分支上，acdev 1.2.3 只是新 Dopame OS 镜像的版本要求，所以按 M433 原来的计划切换。`dev` 和 `dev:e2e` 改指 `build/acdev-o40`，旧的留作 `bun run dev:o36`，`dev:o22` 不变；`e2e/lib/acdev.ts`、`e2e/drive.sh`、`e2e/filter-golden.sh` 和 `tools/measure-idle-memory.sh` 的默认 CLI 也改成 o40。历史里程碑里的 o36 不改。验证：在 `dev:e2e`（o40，1280 × 800）里 `e2e/runtime-smoke.ts` 10 步通过，export.png 47,671 B，看过第 9 步的截图（文字图层 “Dopame 123”）；会话日志里没有 V8 致命错误和页面错误，`kill -INT` 结束后没有留下后端和 Worker。提交前 `bun run check` 通过。
+
 **里程碑 433：编辑器在 `build/acdev-o40` 上的整套 e2e，parity 适应 `dev:e2e`**（2026-12-04；运行时一侧的记录在工作区 `docs/os/o40-reload-v8-fatal.md` §8）。O40 查明默认运行时 `build/acdev-o36` 链进了 V8 15.8，按正确的 V8 15.2 重编的是 `build/acdev-o40`。本里程碑原计划在整套 e2e 之后把 `dev` 和 `dev:e2e` 切到 o40，做到一半时用户决定编辑器改用 acdev v1.2.3（下一个目标构建并切换），所以默认运行时没有改，o40 上的结果留作基线。代码只有一个 e2e 提交，提交前 `bun run check` 11 步通过。
 
 | 脚本 | 会话 | o40 的结果 | o36 上对照 |

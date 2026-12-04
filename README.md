@@ -146,7 +146,7 @@ You need macOS on Apple Silicon or Linux, Clang 20 or newer or GCC, CMake, Ninja
 ```bash
 tools/build-native.sh   # builds the worker, runs the native tests, copies it to public/bin/<os>-<arch>/
 bun install
-bun run dev             # opens the editor in acdev (expects ../build/acdev-o36; edit package.json for yours)
+bun run dev             # opens the editor in acdev (expects ../build/acdev-o40; edit package.json for yours)
 ```
 
 The editor runs only in the Dopame runtime and not in a browser, because the page uses the runtime's `acde:` system modules for files and pickers. A data directory left by the old app id `dopame-ps` is moved into `dopame-prism` on the first start, as [docs/page.md](docs/page.md) §21 describes.

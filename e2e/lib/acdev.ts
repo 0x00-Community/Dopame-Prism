@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-export const CLI = process.env.ACDEV_CLI ?? join(ROOT, '..', 'build', 'acdev-o36')
+export const CLI = process.env.ACDEV_CLI ?? join(ROOT, '..', 'build', 'acdev-o40')
 export const WEB = process.env.ACDEV_WEB ?? appId()
 export const RECOVER = 'Recover Documents'
 

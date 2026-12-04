@@ -3,7 +3,7 @@
 #   e2e/drive.sh newdoc | closeall | stroke <shape> [x y w h steps] | keys <key> [mods...] | tool <letter> | shot <file>
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-CLI=${ACDEV_CLI:-$HERE/../build/acdev-o36}
+CLI=${ACDEV_CLI:-$HERE/../build/acdev-o40}
 BUN=${BUN:-$HERE/../build/tools/bun/node_modules/.bin/bun}
 WEB=${ACDEV_WEB:-$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HERE/acde.config.jsonc" | head -1)}
 
