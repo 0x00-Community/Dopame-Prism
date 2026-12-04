@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { useApp, useDoc } from '../../state/store.ts'
-import { bounds, caretAt, imeAnchor, layoutText, rememberLayout, selectionRects, verticalCaretMove, type CaretKey, type TextLayout } from '../../paint/text.ts'
+import { bounds, caretAt, imeAnchor, layoutText, pathCaret, pathSelection, rememberLayout, selectionRects, verticalCaretMove, type CaretKey, type TextLayout } from '../../paint/text.ts'
 import { perf } from '../../platform/perf.ts'
 import type { Rect, TextSpec } from '../../model/types.ts'
 import { useOverlayCanvas } from '../hooks/overlayCanvas.ts'
@@ -75,12 +75,13 @@ function useWorkerLayout(spec: TextSpec | null, viewScale: number, view: { panX:
 export function TextOverlay() {
   const doc = useDoc()
   const edit = useApp((s) => s.textEdit)
+  const drag = useApp((s) => s.typePathDrag)
   const ref = useRef<HTMLCanvasElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const [blink, setBlink] = useState(true)
   const dpr = viewport.dpr
   const viewScale = doc ? doc.view.zoom * dpr : 1
-  const shown = useWorkerLayout(edit?.spec ?? null, viewScale, { panX: doc?.view.panX ?? 0, panY: doc?.view.panY ?? 0, rotated: !!doc?.view.rotation })
+  const shown = useWorkerLayout(edit?.spec ?? drag?.spec ?? null, viewScale, { panX: doc?.view.panX ?? 0, panY: doc?.view.panY ?? 0, rotated: !!doc?.view.rotation })
   const sel = edit?.sel ?? [edit?.spec.content.length ?? 0, edit?.spec.content.length ?? 0]
   useEffect(() => {
     if (!edit) return
@@ -96,17 +97,18 @@ export function TextOverlay() {
     }
   }, [edit?.layerId, edit?.spec.x, edit?.spec.y, !!edit])
   useOverlayCanvas(ref, (begin) => {
-    if (!doc || !edit) return
+    const previewed = edit?.spec ?? drag?.spec
+    if (!doc || !previewed) return
     const frame = begin(doc.view, dpr)
     if (!frame) return
     const { ctx } = frame
-    const spec = edit.spec
+    const spec = previewed
     const ox = doc.view.panX
     const oy = doc.view.panY
     const l = shown?.layout
     const k = l ? viewScale / l.scale : 1
     const put = (x: number, y: number) => [x * k + ox, y * k + oy] as const
-    if (edit.mask) {
+    if (edit?.mask) {
       ctx.fillStyle = 'rgba(255, 0, 0, 0.5)'
       ctx.fillRect(ox, oy, doc.snapshot.width * viewScale, doc.snapshot.height * viewScale)
       ctx.globalCompositeOperation = 'destination-out'
@@ -117,23 +119,45 @@ export function TextOverlay() {
       ctx.drawImage(shown.image, x, y, l.rect.w * k, l.rect.h * k)
     }
     ctx.globalCompositeOperation = 'source-over'
+    if (!edit) return
     if (l && typedAt > 0 && shown?.key.endsWith(JSON.stringify(spec))) {
       perf.span('text', 'key-to-pixels', performance.now() - typedAt, { chars: spec.content.length })
       typedAt = 0
     }
-    const b = bounds(spec)
-    ctx.strokeStyle = 'rgba(160, 160, 160, 0.9)'
-    ctx.lineWidth = dpr
-    ctx.setLineDash([2 * dpr, 2 * dpr])
-    ctx.strokeRect(Math.round(b.x * viewScale + ox) + 0.5, Math.round(b.y * viewScale + oy) + 0.5, Math.round(b.w * viewScale), Math.round(b.h * viewScale))
-    ctx.setLineDash([])
+    if (!spec.path) {
+      const b = bounds(spec)
+      ctx.strokeStyle = 'rgba(160, 160, 160, 0.9)'
+      ctx.lineWidth = dpr
+      ctx.setLineDash([2 * dpr, 2 * dpr])
+      ctx.strokeRect(Math.round(b.x * viewScale + ox) + 0.5, Math.round(b.y * viewScale + oy) + 0.5, Math.round(b.w * viewScale), Math.round(b.h * viewScale))
+      ctx.setLineDash([])
+    }
     if (!l) return
-    if (sel[1] > sel[0]) {
+    const along = l.path_carets ? pathCaret(l, sel[1]) : null
+    if (sel[1] > sel[0] && l.path_carets) {
+      ctx.fillStyle = 'rgba(40, 110, 230, 0.35)'
+      for (const [a, b] of pathSelection(l, sel[0], sel[1])) {
+        ctx.beginPath()
+        ctx.moveTo(...put(a[0], a[1]))
+        ctx.lineTo(...put(a[2], a[3]))
+        ctx.lineTo(...put(b[2], b[3]))
+        ctx.lineTo(...put(b[0], b[1]))
+        ctx.closePath()
+        ctx.fill()
+      }
+    } else if (sel[1] > sel[0]) {
       ctx.fillStyle = 'rgba(40, 110, 230, 0.35)'
       for (const r of selectionRects(l, sel[0], sel[1])) {
         const [x, y] = put(r.x, r.y)
         ctx.fillRect(x, y, r.w * k, r.h * k)
       }
+    } else if (blink && along) {
+      ctx.strokeStyle = '#000000'
+      ctx.lineWidth = Math.max(1, dpr)
+      ctx.beginPath()
+      ctx.moveTo(...put(along[0], along[1]))
+      ctx.lineTo(...put(along[2], along[3]))
+      ctx.stroke()
     } else if (blink) {
       const at = caretAt(l, sel[1])
       ctx.fillStyle = '#000000'
@@ -142,6 +166,7 @@ export function TextOverlay() {
       else ctx.fillRect(Math.round(x), Math.round(y), Math.max(1, dpr), Math.round((at.bottom - at.top) * k))
     }
   })
+  if (doc && !edit && drag) return <canvas ref={ref} className="transform-overlay" />
   if (!doc || !edit) return null
   const anchor = imeAnchor(shown?.layout, edit.spec, sel[1])
   const [anchorX, anchorY] = docToScreen(doc.view, dpr, viewport.width * dpr, viewport.height * dpr, anchor.x, anchor.y)

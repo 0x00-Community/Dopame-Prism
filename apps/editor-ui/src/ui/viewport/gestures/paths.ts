@@ -13,11 +13,23 @@ import {
   convertAnchor,
 } from '../../../model/paths.ts'
 import type { CurvePoint } from '../../../model/paths.ts'
+import type { TextPath } from '../../../model/types.ts'
 import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
+import { typePathMarker } from './text.ts'
+
+function typedPath(d: GestureContext['d'], path: { readonly type_path?: string }) {
+  const owner = path.type_path ? d.layers.find((n) => n.id === path.type_path) : undefined
+  const spec = owner?.text
+  if (!owner || !spec?.path) return null
+  const tp = spec.path
+  return { preview: (subpaths: TextPath['subpaths']) => actions.previewTypePath(owner.id, { ...spec, path: { ...tp, subpaths } }) }
+}
 
 export function pathSelect(ctx: GestureContext): Gesture | null {
+  const marker = typePathMarker(ctx)
+  if (marker) return marker
   const { d, canvas, active, start } = ctx
   const tol = 6 / d.view.zoom
   let path = pathOf(d.snapshot.paths, store.state.activePath, d.activeLayerId)
@@ -54,15 +66,18 @@ export function pathSelect(ctx: GestureContext): Gesture | null {
   }
   if (!edit) return null
   let preview: typeof base | null = null
+  const typed = typedPath(d, path)
   return {
     move: (ev) => {
       const p = toDoc(d, canvas, ev)
       preview = edit!(p.x - start.x, p.y - start.y, ev.altKey)
       actions.previewPath(id, preview, label)
+      if (typed) typed.preview(preview)
     },
     up: () => {
       store.set({ pathPreview: null })
-      if (preview) actions.editPath(id, preview, label)
+      if (typed) actions.commitTypePath(label)
+      else if (preview) actions.editPath(id, preview, label)
     },
   }
 }
@@ -99,6 +114,7 @@ export function editAnchor(ctx: GestureContext): Gesture | null {
   const ref = handle ? store.state.pathAnchor : anchor
   if (!ref) return null
   store.set({ pathAnchor: ref })
+  const typed = typedPath(d, path)
   let preview: typeof base | null = null
   return {
     move: (ev) => {
@@ -106,10 +122,12 @@ export function editAnchor(ctx: GestureContext): Gesture | null {
       if (Math.hypot(p.cssX - start.cssX, p.cssY - start.cssY) < 3) return
       preview = handle ? moveHandle(base, ref, handle, p.x, p.y, true) : convertAnchor(base, ref, { x: p.x, y: p.y })
       actions.previewPath(id, preview, handle ? 'Drag Handle' : 'Convert Point')
+      typed?.preview(preview)
     },
     up: () => {
       store.set({ pathPreview: null })
-      actions.editPath(id, preview ?? convertAnchor(base, ref, null), handle ? 'Drag Handle' : 'Convert Point')
+      if (typed && preview) actions.commitTypePath(handle ? 'Drag Handle' : 'Convert Point')
+      else actions.editPath(id, preview ?? convertAnchor(base, ref, null), handle ? 'Drag Handle' : 'Convert Point')
     },
   }
 }

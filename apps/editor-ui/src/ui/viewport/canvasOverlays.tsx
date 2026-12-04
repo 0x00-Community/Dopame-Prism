@@ -4,6 +4,7 @@ import { ArtboardOverlay } from '../overlays/artboard.tsx'
 import { TextOverlay } from '../overlays/text.tsx'
 import { SelectionOverlay } from '../overlays/selection.tsx'
 import { PathOverlay } from '../overlays/path.tsx'
+import { TypePathOverlay } from '../overlays/typePath.tsx'
 import { TransformOverlay } from '../overlays/transform.tsx'
 import { WarpOverlay } from '../overlays/warp.tsx'
 import { TiltShiftOverlay } from '../overlays/tiltShift.tsx'
@@ -34,6 +35,7 @@ export const CanvasOverlays = memo(function CanvasOverlays() {
       <FieldBlurOverlay />
       <SelectionOverlay />
       <PathOverlay />
+      <TypePathOverlay />
       <ArtboardOverlay />
       <GuideOverlay />
       <SymmetryOverlay />

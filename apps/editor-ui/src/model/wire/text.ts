@@ -1,4 +1,5 @@
 import type { Rgb } from './style.ts'
+import type { Subpath } from './snapshot.ts'
 
 export type TextAlign = 'left' | 'center' | 'right'
 
@@ -76,6 +77,16 @@ export interface TextParagraph {
   readonly space_after?: number
 }
 
+export type TextPathMode = 'on' | 'in'
+
+export interface TextPath {
+  readonly mode: TextPathMode
+  readonly subpaths: readonly Subpath[]
+  readonly start?: number
+  readonly end?: number
+  readonly flip?: boolean
+}
+
 export interface TextSpec extends Omit<TextCharacter, 'font' | 'size' | 'color'>, TextParagraph {
   readonly content: string
   readonly font: string
@@ -92,4 +103,5 @@ export interface TextSpec extends Omit<TextCharacter, 'font' | 'size' | 'color'>
   readonly warp?: import('../geometry/warpStyles.ts').TextWarp
   readonly vertical?: boolean
   readonly runs?: readonly TextRun[]
+  readonly path?: TextPath
 }

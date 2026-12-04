@@ -63,6 +63,9 @@ export interface TextLayout {
   readonly rect?: Rect
   readonly scale: number
   readonly features?: readonly (readonly string[])[]
+  readonly overflow?: boolean
+  readonly path_carets?: readonly number[]
+  readonly path_length?: number
 }
 
 export interface LaidOut {
@@ -145,6 +148,37 @@ export function selectionRects(l: TextLayout, start: number, end: number): Rect[
   return out
 }
 
+export type Segment = readonly [number, number, number, number]
+
+export function pathCaret(l: TextLayout, index: number): Segment | null {
+  const pc = l.path_carets
+  const line = l.lines[0]
+  if (!pc || pc.length < 3 || !line) return null
+  const i = Math.max(0, Math.min(index, pc.length / 3 - 1))
+  const x = pc[3 * i]!
+  const y = pc[3 * i + 1]!
+  const c = Math.cos(pc[3 * i + 2]!)
+  const s = Math.sin(pc[3 * i + 2]!)
+  if (l.vertical) {
+    const u0 = line.x - line.ascent
+    const u1 = line.x + line.descent
+    return [x + u0 * c, y + u0 * s, x + u1 * c, y + u1 * s]
+  }
+  const v0 = line.baseline - line.ascent
+  const v1 = line.baseline + line.descent
+  return [x - v0 * s, y + v0 * c, x - v1 * s, y + v1 * c]
+}
+
+export function pathSelection(l: TextLayout, start: number, end: number): (readonly [Segment, Segment])[] {
+  const out: (readonly [Segment, Segment])[] = []
+  for (let i = Math.min(start, end); i < Math.max(start, end); i++) {
+    const a = pathCaret(l, i)
+    const b = pathCaret(l, i + 1)
+    if (a && b) out.push([a, b])
+  }
+  return out
+}
+
 export type CaretKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
 
 function lineIndexOf(l: TextLayout, index: number): number {
@@ -184,6 +218,8 @@ export function verticalCaretMove(l: TextLayout, content: string, index: number,
 }
 
 export function imeAnchor(l: TextLayout | undefined, spec: TextSpec, index: number): { x: number; y: number } {
+  const along = l ? pathCaret(l, index) : null
+  if (l && along) return { x: along[2] / l.scale, y: along[3] / l.scale }
   if (!l || !spec.vertical || l.lines.length === 0) return { x: spec.x, y: spec.y }
   const at = caretAt(l, index)
   return { x: (at.x + (at.across ?? 0)) / l.scale, y: at.top / l.scale }

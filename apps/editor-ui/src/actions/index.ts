@@ -158,6 +158,7 @@ export {
 } from './select/paths.ts'
 export { setTool, beginText, editTextLayer, updateText, cancelText, commitText, restyleSelectedText, rasterizeType, convertToSmartObject } from './paint/text.ts'
 export { restyleTextLayer, styleText, setTextSelection, warpTextEdit, updateAllTextLayers, pasteLoremIpsum, toggleTextOrientation } from './paint/text.ts'
+export { previewTypePath, commitTypePath } from './paint/typePath.ts'
 export { deleteHiddenLayers, findLayers, isolateLayers, setLayerColor } from './layers/layers.ts'
 export { newSmartObjectViaCopy, resetSmartTransform, replaceSmartContents, exportSmartContents } from './layers/smartObjects.ts'
 export { gradientFill, patternFill, newPresetFillLayer, placeCustomShape } from './paint/shapes.ts'

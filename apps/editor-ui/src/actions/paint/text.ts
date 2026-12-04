@@ -1,6 +1,7 @@
 import { antialiasPatch, fontString, needsPagePixels, render, type TextSpec } from '../../paint/text.ts'
 import { applyToAll, applyToRange, editContent, RUN_KEYS, type RunStyle } from '../../model/textRuns.ts'
 import type { TextWarp } from '../../model/geometry/warpStyles.ts'
+import type { TextPath } from '../../model/types.ts'
 
 import { isTypeMaskTool, isTypeTool, store, type ToolId } from '../../state/store.ts'
 import type { SelectionDraft } from '../../state/slices/modal.ts'
@@ -29,7 +30,7 @@ export function setTool(tool: ToolId): void {
   viewport.invalidate()
 }
 
-export function beginText(x: number, y: number, box?: { w: number; h: number }, mask = false, vertical = false): void {
+export function beginText(x: number, y: number, box?: { w: number; h: number }, mask = false, vertical = false, path?: TextPath): void {
   const doc = store.doc
   if (!doc) return
   const t = store.state.typeSettings
@@ -44,8 +45,9 @@ export function beginText(x: number, y: number, box?: { w: number; h: number }, 
     leading: t.leading ?? Math.round(t.size * 1.2),
     ...antialiasPatch(t.aa ?? 'sharp'),
     ...(box ? { box } : {}),
+    ...(path ? { path } : {}),
     ...(t.tracking ? { tracking: t.tracking } : {}),
-    ...(box && t.justify ? { justify: true } : {}),
+    ...((box || path?.mode === 'in') && t.justify ? { justify: true } : {}),
     ...(vertical ? { vertical: true } : {}),
     ...t.character,
     ...t.paragraph,

@@ -608,6 +608,7 @@
     "align": "left"
   },
   "textEdit": null,
+  "typePathDrag": null,
   "panels": {
     "color": true,
     "properties": true,

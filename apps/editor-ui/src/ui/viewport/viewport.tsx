@@ -3,7 +3,7 @@ import { setPointer } from '../hooks/pointer.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { viewport } from '../../platform/viewport.ts'
-import { store, useApp, useDoc } from '../../state/store.ts'
+import { isTypeTool, isVerticalTypeTool, store, useApp, useDoc } from '../../state/store.ts'
 import { Rulers } from '../overlays/rulers.tsx'
 import { clearHud, PointerHud } from '../overlays/hud.tsx'
 import { CanvasOverlays } from './canvasOverlays.tsx'
@@ -23,6 +23,8 @@ import type { DocumentSession } from '../../session/session.ts'
 import { trackMagnetic } from './gestures/select.ts'
 import { NoticeToast } from './notice.tsx'
 import { wheelView } from '../hooks/dialogNav.ts'
+import { typePathAt } from './gestures/text.ts'
+import { typePathCursor } from './typeCursor.ts'
 
 function openCanvasMenu(d: DocumentSession, canvas: HTMLCanvasElement, e: PointerEvent): void {
   const x = e.clientX
@@ -60,6 +62,7 @@ export function Viewport() {
   const guide = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const spaceDown = useRef(false)
   const [docPoint, setDocPoint] = useState<{ x: number; y: number } | null>(null)
+  const [pathHover, setPathHover] = useState<'on' | 'in' | null>(null)
   const meter = useRef(new InputMeter())
   const lastDown = useRef({ x: 0, y: 0, t: 0 })
 
@@ -121,6 +124,8 @@ export function Viewport() {
         const p = toDoc(d, canvas, e)
         setDocPoint({ x: Math.floor(p.x), y: Math.floor(p.y) })
         setPointer({ x: Math.floor(p.x), y: Math.floor(p.y) })
+        const t = store.state.tool
+        setPathHover(isTypeTool(t) && !gesture.current ? (typePathAt(d, p.x, p.y, isVerticalTypeTool(t))?.mode ?? null) : null)
         const draft = store.state.draft
         if (draft?.kind === 'polygon' && draft.magnetic) trackMagnetic(p.x, p.y)
         else if (draft?.kind === 'polygon' && draft.cursor) store.set({ draft: { ...draft, cursor: [p.x, p.y] } })
@@ -166,7 +171,7 @@ export function Viewport() {
   return (
     <div className="document-area">
       {screen === 'standard' ? <DocTabs active={doc?.id} /> : null}
-      <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : picking ? 'crosshair' : masking ? 'none' : canvasCursor(TOOL_DESCRIPTORS[tool].cursor, TOOL_DESCRIPTORS[tool].cursor === 'none', prefs) }}>
+      <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : picking ? 'crosshair' : masking ? 'none' : pathHover && isTypeTool(tool) ? typePathCursor(pathHover, isVerticalTypeTool(tool)) : canvasCursor(TOOL_DESCRIPTORS[tool].cursor, TOOL_DESCRIPTORS[tool].cursor === 'none', prefs) }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
         <canvas ref={overlayRef} className="viewport-marks" width={0} height={0} />
         <CanvasOverlays />

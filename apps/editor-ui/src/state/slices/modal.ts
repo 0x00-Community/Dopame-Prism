@@ -91,6 +91,7 @@ export interface ModalState {
   readonly perspCrop: Quad | null
   readonly artboardDraft: { readonly id: string | null; readonly rect: Rect } | null
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec; readonly mask?: boolean; readonly sel?: readonly [number, number] } | null
+  readonly typePathDrag: { readonly layerId: string; readonly spec: TextSpec } | null
   readonly ruler: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | null
   readonly samplers: ReadonlyArray<{ readonly x: number; readonly y: number }>
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly from?: { readonly axis: 'h' | 'v'; readonly index: number } } | null
@@ -166,6 +167,7 @@ export const MODAL_DEFAULTS: ModalState = {
   perspCrop: null,
   artboardDraft: null,
   textEdit: null,
+  typePathDrag: null,
   ruler: null,
   samplers: [],
   guideDrag: null,

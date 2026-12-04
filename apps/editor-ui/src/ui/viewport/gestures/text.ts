@@ -4,12 +4,48 @@ import { bounds as textBounds, knownLayout } from '../../../paint/text.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import { typeLayerAt } from '../../../model/layerTree.ts'
 import type { GestureContext } from './context.ts'
-import type { LayerNode, Rect } from '../../../model/types.ts'
+import type { LayerNode, Rect, Subpath, TextPath } from '../../../model/types.ts'
+import { pathOf } from '../../../model/paths.ts'
+import { dragMarker, hitMarker, shapeSubpaths, typePathTarget, type TypePathHit } from '../../../model/geometry/textPath.ts'
+import type { DocumentSession } from '../../../session/session.ts'
 
 function glyphBox(n: LayerNode): Rect | null {
   if (!n.text) return null
   if (n.text.box || knownLayout(n.text) || n.bounds.w <= 0 || n.bounds.h <= 0) return textBounds(n.text)
   return n.bounds
+}
+
+function typePathGroups(d: DocumentSession): Subpath[][] {
+  const groups: Subpath[][] = []
+  const chosen = pathOf(d.snapshot.paths, store.state.activePath, d.activeLayerId)
+  if (chosen && !chosen.type_path) groups.push([...chosen.subpaths])
+  const layer = d.activeLayer
+  if (layer?.shape) groups.push(shapeSubpaths(layer.shape))
+  const mask = layer ? d.snapshot.paths?.find((p) => p.vector_mask === layer.id) : undefined
+  if (mask && mask.id !== chosen?.id) groups.push([...mask.subpaths])
+  return groups
+}
+
+export function typePathAt(d: DocumentSession, x: number, y: number, vertical: boolean): TypePathHit | null {
+  if (store.state.textEdit) return null
+  return typePathTarget(typePathGroups(d), x, y, 4 / d.view.zoom, !vertical)
+}
+
+export function typePathMarker(ctx: GestureContext): Gesture | null {
+  const { d, canvas, start } = ctx
+  const layer = d.activeLayer
+  const spec = layer?.text
+  if (!layer || !spec?.path || spec.path.mode !== 'on' || store.state.textEdit) return null
+  const which = hitMarker(spec.path, start.x, start.y, 6 / d.view.zoom)
+  if (!which) return null
+  const path = spec.path
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      actions.previewTypePath(layer.id, { ...spec, path: dragMarker(path, which, p.x, p.y, 8 / d.view.zoom) })
+    },
+    up: () => actions.commitTypePath(which === 'start' ? 'Move Type Start' : 'Move Type End'),
+  }
 }
 
 export function typeTool(ctx: GestureContext, mask = false, vertical = false): Gesture | null {
@@ -24,6 +60,13 @@ export function typeTool(ctx: GestureContext, mask = false, vertical = false): G
   const hit = mask ? null : typeLayerAt(d.layers, start.x, start.y, glyphBox)
   if (hit) {
     actions.editTextLayer(hit.id)
+    return null
+  }
+  const target = typePathAt(d, start.x, start.y, vertical)
+  if (target) {
+    const path: TextPath =
+      target.mode === 'on' ? { mode: 'on', subpaths: [target.subpath], start: Math.round(target.s * 100) / 100, flip: false } : { mode: 'in', subpaths: target.subpaths }
+    actions.beginText(start.x, start.y, undefined, mask, vertical, path)
     return null
   }
   let box: { x: number; y: number; w: number; h: number } | null = null
