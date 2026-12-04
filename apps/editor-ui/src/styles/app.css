@@ -5956,7 +5956,8 @@ input:disabled {
 }
 
 /* Notices: a refused action or a finished export shows for a few seconds near the top of the
-   canvas, like a Photoshop tooltip; it never takes a click. */
+   canvas, like a Photoshop tooltip; it never takes a click. With a dialog open, notice.tsx places
+   it below the dialog, else above it, else below its title bar, so the title stays visible. */
 .notice-toast {
   position: absolute;
   top: 28px;
