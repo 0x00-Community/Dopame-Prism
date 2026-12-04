@@ -43,7 +43,7 @@ export function createBackend(host: BackendHost): Backend {
     try {
       const reply = await worker.call({ ...stampApproval(json, PAGE_APPROVAL), protocol_version: json.protocol_version ?? '1.0', session_id: session }, bin)
       const t2 = performance.now()
-      const body = encodeHttpBody(relayReply(json, reply.json), reply.bin)
+      const body = encodeHttpBody(relayReply(json, reply.json), reply.bin, reply.room)
       return new Response(body, {
         headers: {
           'content-type': FRAME_TYPE,

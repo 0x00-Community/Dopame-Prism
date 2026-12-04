@@ -4,6 +4,7 @@ import type { BackendHost, NativeChild } from './host.ts'
 export interface WorkerReply {
   readonly json: Record<string, unknown>
   readonly bin: Uint8Array
+  readonly room: number
 }
 
 interface Pending {
@@ -135,7 +136,7 @@ export class WorkerSupervisor {
         continue
       }
       this.#pending.delete(id)
-      pending.resolve({ json, bin: frame.bin })
+      pending.resolve({ json, bin: frame.bin, room: frame.room })
     }
   }
 

@@ -1,0 +1,34 @@
+node:crypto node:crypto:1;anonymous (native):0;internal:streams/lazy_transform lazy_transform:1;anonymous (native):0;internal:streams/transform transform:1;anonymous (native):0 2301
+node:crypto node:crypto:1;anonymous (native):0;internal:streams/lazy_transform lazy_transform:1;anonymous (native):0;internal:streams/transform transform:1;anonymous (native):0;internal:streams/duplex duplex:1;anonymous (native):0 1161
+fetch backend.ts:70;fetch backend.ts:70;rpc backend.ts:29;rpc backend.ts:29 47897
+rpc backend.ts:29;call supervisor.ts:54;call supervisor.ts:54;ensure supervisor.ts:45;#start supervisor.ts:84;#start supervisor.ts:84;spawn worker.ts:43;spawnChild worker.ts:9;spawn node:child_process:15;spawn node:child_process:700;nextTick (native):40 1023
+rpc backend.ts:29;call supervisor.ts:54;call supervisor.ts:54;ensure supervisor.ts:45;#start supervisor.ts:84;#start supervisor.ts:84;spawn worker.ts:43;spawnChild worker.ts:9;spawn node:child_process:15;spawn node:child_process:700;get node:child_process:893;#createStdioObject node:child_process:652;get node:child_process:854;#getBunSpawnIo node:child_process:573;writableFromFileSink streams:469;WriteStream streams:197 1114
+(anonymous) native-readable:42;handleNumberResult native-readable:74;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;addChunk readable:261;emit node:events:85;#receive supervisor.ts:121;push frames.ts:35;Uint8Array (native):0 2452
+call supervisor.ts:54;#send supervisor.ts:74;Promise (native):1;(anonymous) supervisor.ts:77;write worker.ts:25;writeFast streams:370;write (native):0 247563
+(anonymous) (native):0 90778
+(anonymous) native-readable:42;handleArrayBufferViewResult native-readable:84;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;addChunk readable:261;emit node:events:85;#receive supervisor.ts:121;push frames.ts:35;Uint8Array (native):0 39096
+processTicksAndRejections (native):7;emitReadable_ readable:398;flow readable:602;(anonymous) readable:319;emit node:events:85;#receive supervisor.ts:121;push frames.ts:35;set (native):0 127561
+processTicksAndRejections (native):7;emitReadable_ readable:398;flow readable:602;(anonymous) readable:319;read native-readable:19;setFlowing (native):0 1537184
+processTicksAndRejections (native):7;(anonymous) (native):0;rpc backend.ts:29;Response (native):0 146340
+(anonymous) native-readable:42;handleArrayBufferViewResult native-readable:84;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;addChunk readable:261 26633
+(anonymous) native-readable:42;handleArrayBufferViewResult native-readable:84;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;addChunk readable:261;emit node:events:85;#receive supervisor.ts:121;push frames.ts:35 878549
+processTicksAndRejections (native):7;emitReadable_ readable:398;flow readable:602;(anonymous) readable:319;read native-readable:19;pull (native):0 10607
+processTicksAndRejections (native):7;emitReadable_ readable:398;flow readable:602;(anonymous) readable:319;read native-readable:19;handleArrayBufferViewResult native-readable:84;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;_uint8ArrayToBuffer internal:stream:82;get buffer (native):0 1298
+processTicksAndRejections (native):7;(anonymous) (native):0;rpc backend.ts:29 1401
+rpc backend.ts:29;Response (native):0 120069
+call supervisor.ts:54;#send supervisor.ts:74;Promise (native):1;(anonymous) supervisor.ts:77 50783
+processTicksAndRejections (native):7;(anonymous) (native):0;(anonymous) (native):0 1045
+processTicksAndRejections (native):7;maybeReadMore_ readable:408;(anonymous) readable:319;read native-readable:19;handleNumberResult native-readable:74 1518
+fetch backend.ts:70 49585
+(anonymous) native-readable:42;handleResult native-readable:50;handleArrayBufferViewResult native-readable:84;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;addChunk readable:261;maybeReadMore readable:404;nextTick (native):40;::bunternal:: internal:validators:31 70740
+(anonymous) native-readable:42;handleResult native-readable:50;handleArrayBufferViewResult native-readable:84;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;addChunk readable:261;emit node:events:85;#receive supervisor.ts:121;push frames.ts:35 1683859
+processTicksAndRejections (native):7;emitReadable_ readable:398;flow readable:602;(anonymous) readable:319;emit node:events:85;#receive supervisor.ts:121;push frames.ts:35;parse (native):0 1407
+processTicksAndRejections (native):7;emitReadable_ readable:398;flow readable:602;(anonymous) readable:319;emit node:events:85;#receive supervisor.ts:121;push frames.ts:35;subarray (native):0 1099
+processTicksAndRejections (native):7;emitReadable_ readable:398;flow readable:602;(anonymous) readable:319;emit node:events:85;(anonymous) worker.ts:17;stdout supervisor.ts:99;#receive supervisor.ts:121;push frames.ts:35;set (native):0 128578
+rpc backend.ts:29;call supervisor.ts:54 104249
+processTicksAndRejections (native):7;emitReadable_ readable:398;flow readable:602;(anonymous) readable:319;read native-readable:19;handleResult native-readable:50;handleArrayBufferViewResult native-readable:84;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;isArrayBufferView (native):0 1034
+(anonymous) native-readable:42;handleResult native-readable:50;handleArrayBufferViewResult native-readable:84;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;addChunk readable:261;emit node:events:85;#receive supervisor.ts:121;push frames.ts:35;set (native):0 85173
+processTicksAndRejections (native):7;emitReadable_ readable:398;flow readable:602;(anonymous) readable:319;read native-readable:19;handleResult native-readable:50;handleArrayBufferViewResult native-readable:84;pushAndCheck native-readable:67;readableAddChunkPushByteMode readable:223;_uint8ArrayToBuffer internal:stream:82 1229
+processTicksAndRejections (native):7 1260
+call supervisor.ts:54;#send supervisor.ts:74;Promise (native):1;(anonymous) supervisor.ts:77;set (native):0 54220
+stop bench-backend.ts:33;stop supervisor.ts:59;Promise (native):1;(anonymous) supervisor.ts:62;setTimeout (native):0 90828

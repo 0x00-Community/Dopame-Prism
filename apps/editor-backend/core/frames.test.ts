@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { decodeHttpBody, encodeFrame, encodeHttpBody, FrameDecoder, HEADER, MAGIC, MAX_BIN } from './frames.ts'
+import { decodeHttpBody, encodeFrame, encodeHttpBody, FRAME_ROOM, FrameDecoder, HEADER, MAGIC, MAX_BIN } from './frames.ts'
 
 function concat(parts: readonly Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0))
@@ -107,6 +107,29 @@ describe('HTTP frame body', () => {
     backing.set(body, 3)
     assert.deepEqual(decodeHttpBody(backing.subarray(3)).json, { request_id: 'p1', label: 'é' })
     assert.equal(decodeHttpBody(encodeHttpBody({ a: 1 })).bin.byteLength, 0)
+  })
+
+  test('a decoded frame becomes the HTTP body in place when the new JSON fits in its room', () => {
+    const bin = pattern(4096)
+    const wire = concat(encodeFrame({ request_id: 'b7', ok: true }, bin))
+    const decoder = new FrameDecoder()
+    const frame = [...decoder.push(wire.subarray(0, 100)), ...decoder.push(wire.subarray(100))][0]!
+    assert.equal(frame.room, FRAME_ROOM + wire.byteLength - HEADER - bin.byteLength)
+    const reply = { request_id: 'page-request-0123456789', ok: true }
+    const body = encodeHttpBody(reply, frame.bin, frame.room)
+    assert.equal(body.buffer, frame.bin.buffer)
+    assert.equal(body.byteOffset + body.byteLength, frame.bin.byteOffset + frame.bin.byteLength)
+    const back = decodeHttpBody(body)
+    assert.deepEqual(back.json, reply)
+    assert.deepEqual(back.bin, bin)
+    const long = { request_id: 'x'.repeat(frame.room), ok: true }
+    const copied = encodeHttpBody(long, frame.bin, frame.room)
+    assert.notEqual(copied.buffer, frame.bin.buffer)
+    assert.deepEqual(decodeHttpBody(copied).json, long)
+    assert.deepEqual(decodeHttpBody(copied).bin, bin)
+    const plain = encodeHttpBody(reply, frame.bin)
+    assert.notEqual(plain.buffer, frame.bin.buffer)
+    assert.deepEqual(decodeHttpBody(plain).bin, bin)
   })
 
   test('rejects a short body and a JSON length past the end', () => {

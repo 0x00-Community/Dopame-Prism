@@ -317,6 +317,18 @@ Bun 适配层按 `locate.ts` 的顺序找 Worker 可执行文件，用第一个�
 
 `WorkerSupervisor` 用适配层找到的 Worker 可执行文件，在第一次请求时启动它，并用 `session.handshake` 确认协议版本。Worker 退出时，所有在途请求都以 “worker exited” 失败。下一个请求到来时，它再启动一个新的 Worker。如果一分钟内已经启动了三次，它就不再启动，请求直接失败，`/health` 报告的状态是 `crashed`。
 
+### 3.1 大帧在核心里只拷一次
+
+一次 `layer.read` 读 4096² 的图层，回执带 64 MiB 的二进制。Worker 的 stdout 按块到达，核心要把它们拼成一段连续的字节，再在前面加上 HTTP 帧体的长度和 JSON。M438 以前，`FrameDecoder` 先把块存成列表，整帧到齐后拼进一个新缓冲区，`encodeHttpBody` 又分配一个新缓冲区，把 64 MiB 再拷一遍。现在 `FrameDecoder` 读到帧头就按帧的总长分配缓冲区，前面多留 `FRAME_ROOM`（256 字节），块到一个拷一个。`Frame.room` 是二进制前面可以覆盖的字节数，也就是这 256 字节加上 Worker 的 JSON。`encodeHttpBody(json, bin, room)` 在新的 JSON 放得下时把长度和 JSON 写在二进制前面，返回同一个缓冲区上的视图，放不下或者没给 `room` 时照旧分配一个新缓冲区。核心仍然只用 `Uint8Array` 和 `DataView`。
+
+| 读 64 MiB 的回执 | M438 以前 | M438 以后 |
+|---|---|---|
+| 核心里的拷贝 | 2 次：拼帧，`encodeHttpBody` | 1 次：块到达时拷进帧缓冲区 |
+| 核心里新分配的缓冲区 | 2 个 64 MiB | 1 个 64 MiB 加 256 字节 |
+| 帧到齐前同时持有的字节 | 所有块，到齐时另加 64 MiB 的拼接结果 | 帧缓冲区和当前的一块 |
+
+剩下的拷贝不在核心里：Bun 把 `Response` 的字节写进 socket，运行时再把响应体转给页面。`tools/bench-backend.ts` 在第二个 Bun 进程里用 unix socket 服务核心，写一张 4096 × 4092 的图层再读回 4096²，核对字节并报告每次的中位数、MiB/s、`x-backend-*` 三段和后端的峰值 RSS 与指令数，数字见 [milestones.md](milestones.md) 的 M438。
+
 ## 4. Worker
 
 Worker 的源码分在七个静态库里，库之间的依赖只能向下。`native/CMakeLists.txt` 为每个库生成一个 `editor_layer_check_<库>` 目标，只用下层的库去链接这一层的全部代码，所以任何向上的引用都会在链接时报错。头文件目录 `native/include/editor/` 和源码目录 `native/src/` 用同一套子目录，一个模块在两边的位置相同。
