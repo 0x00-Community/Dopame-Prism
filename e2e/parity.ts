@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { LEGACY_RELOADED } from '../apps/editor-ui/src/platform/legacyStorage.ts'
 import { Acdev, MODAL, RECOVER, ROOT, sleep, until, type ConsoleLine, type InputEvent } from './lib/acdev.ts'
 import { ACTIVE_TAB_TITLE, centre, LAYER_ROWS, TAB_COUNT_WITH_HIDDEN } from './lib/dom.ts'
 const LIMIT = 1
@@ -137,12 +138,22 @@ function query(budget: string): string {
   return `${budget === 'default' ? '?perf' : `?perf&budget=${budget}`}${opts.query ? `&${opts.query}` : ''}`
 }
 
+function sameQuery(search: string, q: string): boolean {
+  const params = (s: string): string => {
+    const p = new URLSearchParams(s)
+    p.delete(LEGACY_RELOADED)
+    p.sort()
+    return p.toString()
+  }
+  return params(search) === params(q)
+}
+
 async function load(budget: string): Promise<number> {
   const q = query(budget)
   const from = acdev.lastSeq()
   acdev.page<number>(`(location.search = ${JSON.stringify(q)}, 1)`)
   const mib = await until(`the page to reload with ${q}`, 60_000, () => {
-    if (acdev.page<string>('location.search') !== q) return null
+    if (!sameQuery(acdev.page<string>('location.search'), q)) return null
     const line = acdev.consoleLines(from + 1).find((l) => l.text.includes('[gpu] page budget'))
     const m = line && /page budget (\d+) MiB/.exec(line.text)
     return m ? Number(m[1]) : null
@@ -181,7 +192,7 @@ async function verify(budget: string, c: CaseFile, pass: Pass, since: number, t0
   acdev.press('g', 'Control', 'Alt')
   const seen = await until(`[golden] for ${c.name}`, 600_000, () => {
     const [search, open] = acdev.page<[string, string | null]>(`[location.search, ${MODAL}]`)
-    if (search !== query(budget)) return { reloaded: true, golden: null }
+    if (!sameQuery(search, query(budget))) return { reloaded: true, golden: null }
     if (open !== null) return { reloaded: false, golden: null, error: `the "${open}" dialog opened while waiting for the golden` }
     const hit = acdev.consoleLines(from + 1).find((l) => l.text.startsWith('[golden] ') && l.text.includes('"composite"'))
     return hit ? { reloaded: false, golden: JSON.parse(hit.text.slice('[golden] '.length)) as Golden } : null
