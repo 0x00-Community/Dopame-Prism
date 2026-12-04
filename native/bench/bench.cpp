@@ -1922,6 +1922,42 @@ double hole_error(const Raster &r, const std::vector<std::uint8_t> &truth, const
   return n ? sum / static_cast<double>(n) : 0.0;
 }
 
+struct HoleContrast {
+  double detail = 0;
+  double sd = 0;
+};
+
+HoleContrast hole_contrast(const std::vector<std::uint8_t> &px, const RemoveCase &c) {
+  constexpr int kWindow = 3;
+  double detail = 0;
+  double sum = 0;
+  double sq = 0;
+  long n = 0;
+  for (int y = c.cy - c.hole; y <= c.cy + c.hole; ++y) {
+    for (int x = c.cx - c.hole; x <= c.cx + c.hole; ++x) {
+      if (std::hypot(x - c.cx + 0.5, y - c.cy + 0.5) >= c.hole - kWindow) {
+        continue;
+      }
+      for (int k = 0; k < 3; ++k) {
+        double local = 0;
+        for (int dy = -kWindow; dy <= kWindow; ++dy) {
+          for (int dx = -kWindow; dx <= kWindow; ++dx) {
+            local += px[(static_cast<std::size_t>(y + dy) * c.w + x + dx) * 4 + k];
+          }
+        }
+        local /= (2 * kWindow + 1) * (2 * kWindow + 1);
+        const double v = px[(static_cast<std::size_t>(y) * c.w + x) * 4 + k];
+        detail += std::abs(v - local);
+        sum += v;
+        sq += v * v;
+        ++n;
+      }
+    }
+  }
+  const double mean = sum / static_cast<double>(n);
+  return {detail / static_cast<double>(n), std::sqrt(std::max(0.0, sq / static_cast<double>(n) - mean * mean))};
+}
+
 double lowpass_error(const Raster &r, const std::vector<std::uint8_t> &truth, const RemoveCase &c) {
   double worst = 0;
   for (int y = c.cy - c.hole; y <= c.cy + c.hole; y += 8) {
@@ -1947,6 +1983,23 @@ double lowpass_error(const Raster &r, const std::vector<std::uint8_t> &truth, co
     }
   }
   return worst;
+}
+
+void dump_remove(const std::string &path, const std::vector<std::uint8_t> &px, const std::vector<std::uint8_t> &got,
+                 const RemoveCase &c, ThreadPool &pool) {
+  const IRect crop{c.cx - 3 * c.hole, c.cy - 2 * c.hole, 6 * c.hole, 4 * c.hole};
+  std::vector<std::uint8_t> both(static_cast<std::size_t>(crop.w) * crop.h * 8);
+  for (int y = 0; y < crop.h; ++y) {
+    const std::size_t row = static_cast<std::size_t>(crop.y + y) * c.w + crop.x;
+    std::memcpy(both.data() + static_cast<std::size_t>(y) * crop.w * 8, px.data() + row * 4,
+                static_cast<std::size_t>(crop.w) * 4);
+    std::memcpy(both.data() + static_cast<std::size_t>(y) * crop.w * 8 + static_cast<std::size_t>(crop.w) * 4,
+                got.data() + row * 4, static_cast<std::size_t>(crop.w) * 4);
+  }
+  std::vector<std::uint8_t> png =
+      to_vector(encode_png(both.data(), crop.w * 2, crop.h, static_cast<std::size_t>(crop.w) * 8, &pool));
+  std::ofstream(path, std::ios::binary)
+      .write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
 }
 
 int remove_bench(Bench &b, int iterations, const std::string &loop, double seconds, const std::string &dump) {
@@ -2031,14 +2084,21 @@ int remove_bench(Bench &b, int iterations, const std::string &loop, double secon
     }
     auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
     int n = 0;
+    Raster r;
     while (Clock::now() < end) {
-      Raster r = photo;
+      r = photo;
       content_aware_fill(r, *hole, chosen->params, b.pool, nullptr, error);
       ++n;
     }
     std::printf("loop %s (%s): %d iterations\n", loop.c_str(), chosen->name.c_str(), n);
+    if (!dump.empty() && n > 0) {
+      std::vector<std::uint8_t> got(static_cast<std::size_t>(c.w) * c.h * 4);
+      read_pixels(r, IRect{0, 0, c.w, c.h}, got.data(), static_cast<std::size_t>(c.w) * 4, b.pool);
+      dump_remove(dump, px, got, c, b.pool);
+    }
     return 0;
   }
+  const HoleContrast truth_contrast = hole_contrast(truth, c);
   for (const Run &run : runs) {
     const bool defaults = &run == &runs[0];
     ContentAwareStats st;
@@ -2061,20 +2121,11 @@ int remove_bench(Bench &b, int iterations, const std::string &loop, double secon
     std::vector<std::uint8_t> got(static_cast<std::size_t>(c.w) * c.h * 4);
     read_pixels(out, IRect{0, 0, c.w, c.h}, got.data(), static_cast<std::size_t>(c.w) * 4, b.pool);
     std::printf("digest remove %s\n", to_hex(sha256(got.data(), got.size())).substr(0, 16).c_str());
+    const HoleContrast got_contrast = hole_contrast(got, c);
+    std::printf("  inside the hole: local detail %.2f (truth %.2f), standard deviation %.2f (truth %.2f)\n",
+                got_contrast.detail, truth_contrast.detail, got_contrast.sd, truth_contrast.sd);
     if (defaults && !dump.empty()) {
-      const IRect crop{c.cx - 3 * c.hole, c.cy - 2 * c.hole, 6 * c.hole, 4 * c.hole};
-      std::vector<std::uint8_t> both(static_cast<std::size_t>(crop.w) * crop.h * 8);
-      for (int y = 0; y < crop.h; ++y) {
-        const std::size_t row = static_cast<std::size_t>(crop.y + y) * c.w + crop.x;
-        std::memcpy(both.data() + static_cast<std::size_t>(y) * crop.w * 8, px.data() + row * 4,
-                    static_cast<std::size_t>(crop.w) * 4);
-        std::memcpy(both.data() + static_cast<std::size_t>(y) * crop.w * 8 + static_cast<std::size_t>(crop.w) * 4,
-                    got.data() + row * 4, static_cast<std::size_t>(crop.w) * 4);
-      }
-      std::vector<std::uint8_t> png =
-          to_vector(encode_png(both.data(), crop.w * 2, crop.h, static_cast<std::size_t>(crop.w) * 8, &b.pool));
-      std::ofstream(dump, std::ios::binary)
-          .write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
+      dump_remove(dump, px, got, c, b.pool);
     }
   }
   for (const auto &[structure, color] : {std::pair<int, int>{4, 0}, {7, 10}, {1, 5}}) {
