@@ -98,7 +98,7 @@ flowchart TB
 | 0 | `model/` | 纯数据与数学：线上类型、op 表、颜色、渐变、路径、图层树、显示接口、几何 |
 | 1 | `platform/` | 运行时服务：`rpc`、`perf`、偏好、存储、文件访问、调试参数、视口端口 |
 | 1 | `formats/` | 不需要文档的文件格式：PDF 封装、.abr 解析、文件名、字节拼接 |
-| 2 | `paint/` | 页面上的笔迹数学：印点、对称、双重画笔、颜色动态、笔尖纹理、文字栅格化 |
+| 2 | `paint/` | 页面上的笔迹数学：印点、对称、双重画笔、颜色动态、笔尖纹理、文字栅格化，已安装字体的列表（`fonts.ts`，§34） |
 | 3 | `render/` | 显示引擎：`render/gpu/` 是 WebGPU 引擎，`render/cpu/` 是没有 WebGPU 时的 CPU 显示 |
 | 3 | `session/` | 一个打开的文档与 Worker 的对话，临时文档，资产通道，协议核对 |
 | 4 | `state/` | 应用 store、按切片分的字段与初值、预设、对话框记忆 |
@@ -290,7 +290,7 @@ flowchart TB
 | `ui/viewport/` | 画布、文档标签、渲染循环、开始屏幕 | `viewport.tsx` |
 | `ui/viewport/gestures/` | 每种工具在画布上的指针手势 | `index.ts` |
 | `ui/overlays/` | 画在画布上方的选区、变换框、参考线、路径、标尺等 | 由视口挂载 |
-| `ui/widgets/` | 数字框、滑块、色块、弹出菜单、拖动等共用控件 | 无 |
+| `ui/widgets/` | 数字框、滑块、色块、弹出菜单、拖动、字体框（`fontPicker.tsx`，§34）等共用控件 | 无 |
 | `ui/hooks/` | 对话框导航、叠加层画布、指针、记忆值、Worker 预览防抖 | 无 |
 
 图里省略了几条反向的引用，它们都只取一个共用的定义。
@@ -1757,3 +1757,36 @@ M429 让智能滤镜像 Photoshop 那样各有混合选项，并给智能对象�
 | `actions/core/guard.test.ts` | 以滤镜蒙版为目标时，画笔发 `channel: "filter_mask"` |
 | `ui/panels/layerSubRows.test.ts` | 没有蒙版时菜单给出添加；有蒙版时按启用和链接状态给出相反的命令和删除 |
 | `actions/filters/filters.test.ts` | `psd_kept` 滤镜的名字；编辑和打开它都被拒绝且不提交，关掉它照常提交 |
+
+## 34. 已安装字体的字体菜单（M437）
+
+M437 之前选项栏、字符面板和字形面板的字体菜单是 `paint/text.ts` 里写死的 9 个家族，样式菜单只有 Regular、Bold、Italic 和 Bold Italic。Photoshop 列出所有已安装的家族，每个家族有自己的样式，家族框可以直接打字搜索，菜单里每一行带一段用该字体画出的样本。现在页面从 Worker 的 `text.fonts`（protocol §4，native §6.97）取已安装字体的列表，三个面板共用同一个家族框和样式框。
+
+### 34.1 数据流
+
+| 环节 | 文件 | 做什么 |
+| --- | --- | --- |
+| 取列表 | `paint/fonts.ts` | 第一次有字体框挂载时调用 `text.fonts`，结果放在模块里，整个页面只取一次；控制台记一行 `[fonts] 246 families, 631 faces from coretext (…)` |
+| 失败时 | `paint/fonts.ts` | 调用失败或列表为空时退回旧的 9 个家族和四种样式，状态是 `fallback`，菜单底部写明 “Built-in list: installed fonts unavailable”，控制台记下原因 |
+| 订阅 | `ui/hooks/fonts.ts` | `useFontList` 用 `useSyncExternalStore` 读列表，列表到达时所有字体框一起刷新 |
+| 菜单模型 | `model/fontMenu.ts` | 搜索、样式表、换家族时选样式、样式名到 CSS 字重、键盘动作、可见行，全是纯函数 |
+| 界面 | `ui/widgets/fontPicker.tsx` | `FontFamilyField`（可输入的家族框和弹出列表）、`FontStyleField`（样式下拉框）、`useStyleFor` |
+
+字体串的格式见 protocol §5.10：四种经典样式仍写成 `bold italic "Family"`，其他样式写成 `"Family" Style`。`paint/text.ts` 的 `fontString` 和 `parseFont` 负责两种写法，所以文字工具的默认值、字符样式预设和已经存下的文档都不用迁移。
+
+### 34.2 家族框与样式框
+
+家族框是一个 `role="combobox"` 的输入框。单击或按 ↓ 打开列表并定位到当前家族；打字时列表只留匹配的家族，名字以输入开头的排在前面，其次是某个词以输入开头的，再次是名字里含有输入的，最后是去掉空格后含有输入的（输入 “avenirnext c” 也能找到 Avenir Next Condensed）。↑ / ↓ 移动高亮但不回绕，Page Up / Page Down 按一屏移动，Enter 选中高亮的家族，Escape 关闭列表并保留原来的家族，没有匹配时显示 “No font matches”。每行左边是家族名，右边是用这个家族最接近 Regular 的字面写的 “Sample”，字重、斜体和宽度来自列表里的数据，用 CSS 交给运行时画。246 个家族不全部渲染，列表按 24 px 的行高只渲染可见的行和上下各 6 行。文字用的字体不在列表里时（例如打开的 PSD 用了没装的字体），框里显示 `[家族名]`，颜色变暗，提示写明没有安装。
+
+换家族时样式按 `pickStyle` 决定：新家族有同名样式就保留，否则选字重和斜体最接近的样式，正常宽度优先。所以从 Helvetica Bold 换到 Futura 得到 Futura Bold，从 Regular 换到 Futura 得到 Medium（Futura 没有 Regular），换到 Hiragino Sans 时 Bold 落在 W6。样式框列出这个家族的全部样式，顺序与 Worker 相同；当前样式不在列表里时排在最前面，写成 `[样式名]`。
+
+拷贝 CSS 和拷贝 SVG 现在按样式名给出字重：`styleTraits` 认 Thin、Ultra Light、Light、Medium、Demi / Semi Bold、Bold、Extra Bold / Heavy、Black 和 W1–W9，700 仍写成 `bold`，其他写数字，斜体看名字里有没有 italic 或 oblique。
+
+### 34.3 验证
+
+`e2e/font-menu.ts` 在 `bun run dev:e2e` 的会话里新建文档，选文字工具，打开选项栏的家族框，打 “aven”，用 ↓ 和 Enter 选 Avenir Next，在样式框里选 Demi Bold，在画布上打字并提交，再检查选项栏显示的是这个图层的家族和样式，最后确认没有匹配的搜索会说明、Escape 不改家族。`--family` 和 `--style` 可以换成别的字体。截图看过：列表里的样本用的是各自的字体，搜索后只剩 Avenir、Avenir Next 和 Avenir Next Condensed，样式框列出 Avenir Next 的 12 种样式，画布上的字是 Avenir Next Demi Bold，字符面板也显示 Avenir Next / Demi Bold。
+
+| 单元测试 | 内容 |
+| --- | --- |
+| `model/fontMenu.test.ts` | 搜索的四档排序、不分大小写查家族、未知家族给四种经典样式、换家族时的样式选择、样式名到字重和斜体、预览用的 CSS、退回列表、键盘动作、可见行 |
+| `paint/text.test.ts` | 字体串的两种写法与互相转换，经典样式保持前缀写法 |
