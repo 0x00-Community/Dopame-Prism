@@ -81,6 +81,15 @@ enum TextFeature : std::uint32_t {
   kFeatureSmcp = 1u << 9,
 };
 
+struct FontName {
+  std::string family;
+  bool bold = false;
+  bool italic = false;
+};
+
+FontName parse_font_name(const std::string &font);
+std::string font_name_string(const FontName &name);
+
 class TextEngine {
 public:
   TextEngine();

@@ -224,7 +224,7 @@ flowchart LR
 | `assets/codecs/` | `editor_io` | PNG、JPEG、GIF、TIFF、BMP 等编解码，PackBits 与分段 zlib | `codec_internal`、`compression`、`compression_internal`、`gif_codec`、`gif_write`、`image_codec`、`png_codec`、`pnm_codec`、`raster_formats`、`raw_codec`、`tga_codec`、`tiff_codec`、`tiff_read`、`zlib_stream` |
 | `assets/psd/` | `editor_io` | PSD 与 PSB 的字节层：读、写、描述符 | `psd_codec`、`psd_descriptor`、`psd_descriptor_internal`、`psd_internal`、`psd_read`、`psd_write` |
 | `assets/store/` | `editor_io` | 资产库与 journal 文件 | `asset_store`、`journal` |
-| `text/` | `editor_text` | 字体来源、排版、换行、栅格化 | `font_source`、`layout`、`line_break`、`line_break_internal`、`raster`、`text_disabled`、`text_internal`、`text_layout`、`text_spec` |
+| `text/` | `editor_text` | 字体来源、字体名串、排版、换行、栅格化 | `font_name`、`font_source`、`layout`、`line_break`、`line_break_internal`、`raster`、`text_disabled`、`text_internal`、`text_layout`、`text_spec` |
 | `document/` | `editor_document` | 文档模型：`Document`、图层树、路径、矢量蒙版、双色调、历史字节账、PSD 保留块 | `document`、`duotone`、`history_memory`、`layer_tree`、`path`、`psd_kept`、`smart_filter`、`vector_mask` |
 | `document/args/` | `editor_document` | 各结构的 JSON 参数解析 | `adjust_args`、`args`、`asset_args`、`blend_if_args`、`fill_layer_args`、`filter_args`、`gradient_args`、`shape_args`、`style_args`、`text_args` |
 | `document/psd/` | `editor_document` | PSD 与文档之间的映射：文档、图层、文字、智能对象 | `psd_document`、`psd_layers`、`psd_smart`、`psd_text`、`psd_text_internal` |

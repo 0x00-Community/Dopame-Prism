@@ -59,11 +59,6 @@ void overlay(Descriptor &base, const Descriptor *top) {
   }
 }
 
-std::string font_string(const std::string &family, bool bold, bool italic) {
-  const std::string prefix = bold && italic ? "bold italic " : bold ? "bold " : italic ? "italic " : "";
-  return prefix + "\"" + family + "\"";
-}
-
 bool ends_with(const std::string &s, const std::string &tail) {
   return s.size() > tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
 }
@@ -120,7 +115,7 @@ struct Importer {
       guess_font(ps, family, bold, italic);
       note("font " + ps + " is not installed; it is shown as " + family + " when the text is edited");
     }
-    const std::string f = font_string(family, bold, italic);
+    const std::string f = font_name_string({family, bold, italic});
     fonts.emplace(ps, f);
     return f;
   }
@@ -129,7 +124,7 @@ struct Importer {
     RunStyle s;
     const int font = static_cast<int>(number(at(data, "Font"), 0));
     s.font = font >= 0 && static_cast<std::size_t>(font) < names.size() ? font_for(names[static_cast<std::size_t>(font)])
-                                                                          : font_string("Helvetica", false, false);
+                                                                          : font_name_string({"Helvetica", false, false});
     s.size = rounded(number(at(data, "FontSize"), 12.0) * scale, 1e-4);
     const Descriptor *fill = at(data, "FillColor");
     const Descriptor *values = fill ? at(*fill, "Values") : nullptr;
@@ -236,20 +231,6 @@ bool read_tysh(const std::vector<std::uint8_t> &data, TySh &out, std::string &wh
   return true;
 }
 
-}
-
-void parse_font(const std::string &font, std::string &family, bool &bold, bool &italic) {
-  const std::size_t q = font.find('"');
-  if (q == std::string::npos) {
-    family = font;
-    bold = italic = false;
-    return;
-  }
-  const std::string prefix = font.substr(0, q);
-  const std::size_t last = font.rfind('"');
-  family = last > q ? font.substr(q + 1, last - q - 1) : font.substr(q + 1);
-  bold = prefix.find("bold") != std::string::npos;
-  italic = prefix.find("italic") != std::string::npos;
 }
 
 std::string guess_postscript(const std::string &family, bool bold, bool italic) {

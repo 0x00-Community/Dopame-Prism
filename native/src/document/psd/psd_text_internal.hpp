@@ -48,7 +48,6 @@ bool has_character_extras(const RunStyle &s);
 void apply_character(const Json &o, RunStyle &s);
 
 Json run_json(const RunStyle &s);
-void parse_font(const std::string &font, std::string &family, bool &bold, bool &italic);
 std::string guess_postscript(const std::string &family, bool bold, bool italic);
 
 }

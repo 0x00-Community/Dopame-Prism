@@ -101,13 +101,10 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset)
 
   std::vector<std::string> fonts;
   auto font_index = [&](const std::string &font) {
-    std::string family;
-    bool bold = false;
-    bool italic = false;
-    parse_font(font, family, bold, italic);
-    std::string ps = typeset.font_postscript_name(family, bold, italic);
+    const FontName name = parse_font_name(font);
+    std::string ps = typeset.font_postscript_name(name.family, name.bold, name.italic);
     if (ps.empty()) {
-      ps = guess_postscript(family, bold, italic);
+      ps = guess_postscript(name.family, name.bold, name.italic);
     }
     auto it = std::find(fonts.begin(), fonts.end(), ps);
     if (it != fonts.end()) {

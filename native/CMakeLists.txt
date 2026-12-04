@@ -220,6 +220,7 @@ if(EDITOR_TEXT)
   find_package(Freetype REQUIRED)
   add_library(editor_text STATIC
     src/text/features.cpp
+    src/text/font_name.cpp
     src/text/font_source.cpp
     src/text/layout.cpp
     src/text/layout_vertical.cpp
@@ -263,7 +264,7 @@ if(EDITOR_TEXT)
   set(CMAKE_FIND_LIBRARY_SUFFIXES ${EDITOR_SAVED_SUFFIXES})
   message(STATUS "editor_text: HarfBuzz ${HARFBUZZ_LIBRARY}, FreeType ${FREETYPE_LIBRARIES}")
 else()
-  add_library(editor_text STATIC src/text/text_disabled.cpp)
+  add_library(editor_text STATIC src/text/font_name.cpp src/text/text_disabled.cpp)
   target_link_libraries(editor_text PUBLIC editor_base)
   message(STATUS "editor_text: disabled (EDITOR_TEXT=OFF); text.layout and pixel-less text ops are UNSUPPORTED")
 endif()

@@ -13,17 +13,10 @@ namespace text {
 namespace {
 
 void parse_font(const std::string &font, Style &s) {
-  const std::size_t q = font.find('"');
-  if (q == std::string::npos) {
-    s.family = font;
-    s.bold = s.italic = false;
-    return;
-  }
-  const std::string prefix = lower(font.substr(0, q));
-  const std::size_t last = font.rfind('"');
-  s.family = last > q ? font.substr(q + 1, last - q - 1) : font.substr(q + 1);
-  s.bold = prefix.find("bold") != std::string::npos;
-  s.italic = prefix.find("italic") != std::string::npos;
+  const FontName name = parse_font_name(font);
+  s.family = name.family;
+  s.bold = name.bold;
+  s.italic = name.italic;
 }
 
 void apply(const TextStyleSpec &o, Style &s) {
