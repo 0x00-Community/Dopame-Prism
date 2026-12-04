@@ -5,10 +5,12 @@
 #   psd-check.py <editor-worker> roundtrip-psb <file.psd>...  the same with a PSB (Large Document Format) export
 #   psd-check.py <editor-worker> layers                   adjustment and fill layers made in the worker, read by psd-tools
 #   psd-check.py <editor-worker> text [<file.psd>...]     type layers made, opened, edited and saved by the worker, read by psd-tools
+#   psd-check.py <editor-worker> text-path [<file.psd>...] type on a path and in a shape saved by the worker, its Txt2 frames read by psd-tools
 #   psd-check.py <editor-worker> artboards [<file.psd>...] artboards made (or opened) and saved by the worker, read by psd-tools
 #   psd-check.py <editor-worker> smart-filters [<file.psd>...] smart filters, their blending and filter masks saved by the worker, read by psd-tools
 import hashlib
 import json
+import math
 import struct
 import subprocess
 import sys
@@ -421,6 +423,139 @@ def check_text(w, files):
     return problems
 
 
+def txt2_tree(psd):
+    raw = psd._record.layer_and_mask_information.tagged_blocks.get_data(b'Txt2')
+
+    def norm(o):
+        if hasattr(o, 'items'):
+            return {str(k).strip("b'"): norm(v) for k, v in o.items()}
+        if isinstance(o, (str, bytes, int, float, bool)) or o is None:
+            return o
+        if hasattr(o, 'value') and not hasattr(o, '__iter__'):
+            return o.value
+        try:
+            return [norm(x) for x in o]
+        except TypeError:
+            return getattr(o, 'value', o)
+    return norm(raw) if raw is not None else None
+
+
+def check_text_path(w, files):
+    rev = {}
+
+    def commit(doc, op):
+        r = rev.get(doc, 0)
+        tx = {'schema_version': '1.0', 'transaction_id': f'p{doc}{r}', 'document_id': doc, 'expected_revision': r,
+              'origin': 'human', 'label': 'psd-check', 'operations': [op],
+              'policy': {'principal': 'user', 'scopes': ['document:write'], 'approved': True}}
+        result, _ = w.call('edit.commit', {'document_id': doc, 'transaction': tx})
+        rev[doc] = r + 1
+        return result
+
+    def saved(doc):
+        exported, _ = w.call('document.export', {'document_id': doc, 'format': 'psd'})
+        out = tempfile.NamedTemporaryFile(suffix='.psd', delete=False)
+        out.write(w.download(exported['asset_id'], exported['size']))
+        out.close()
+        w.call('asset.release', {'asset_id': exported['asset_id']})
+        return out.name, exported.get('export_report', {})
+
+    def reopen(path):
+        source = w.upload(open(path, 'rb').read(), path.split('/')[-1])
+        opened, _ = w.call('document.open', {'asset_id': source})
+        w.call('asset.release', {'asset_id': source})
+        return opened
+
+    def frames_of(psd):
+        tree = txt2_tree(psd)
+        frames = tree['0']['8']['0']
+        objects = tree['1']['1']
+        out = {}
+        for layer in psd.descendants():
+            if layer.kind != 'type':
+                continue
+            index = layer._record.tagged_blocks.get_data(Tag.TYPE_TOOL_OBJECT_SETTING).text_data.get(b'TextIndex')
+            obj = objects[int(index)]
+            frame = frames[int(obj['1']['0'][0]['0'])]['0']
+            kind = frame.get('2', {}).get('0', 0)
+            points = len(frame.get('1', {}).get('0', [])) // 8
+            out[layer.name] = (kind, points, obj['0']['0'].rstrip('\r'), layer.text.rstrip('\r'))
+        return out
+
+    problems = []
+    k = 0.5522847498 * 60
+    circle = {'closed': True, 'anchors': [[200, 100, 200, 100 - k, 200, 100 + k], [140, 160, 140 + k, 160, 140 - k, 160],
+                                          [80, 100, 80, 100 + k, 80, 100 - k], [140, 40, 140 - k, 40, 140 + k, 40]]}
+    wave = {'closed': False, 'anchors': [[10, 150, 10, 150, 60, 90], [140, 150, 90, 210, 190, 90], [270, 150, 220, 210, 270, 150]]}
+    star = {'closed': True, 'anchors': [[140 + 60 * math.cos(a), 100 + 60 * math.sin(a)] * 3
+                                        for a in [math.pi * (i / 5 - 0.5) for i in range(10)]]}
+    for i, a in enumerate(star['anchors']):
+        if i % 2:
+            r = 25
+            ang = math.pi * (i / 5 - 0.5)
+            star['anchors'][i] = [140 + r * math.cos(ang), 100 + r * math.sin(ang)] * 3
+    base = {'font': '"Helvetica"', 'size': 16, 'color': [10, 20, 30], 'x': 0, 'y': 0, 'align': 'left', 'leading': 20,
+            'antialias': True, 'aa': 'smooth'}
+    specs = {
+        'round': dict(base, content='Text on a circle, all the way round', path={'mode': 'on', 'subpaths': [circle], 'start': 20, 'flip': False}),
+        'wave': dict(base, content='Flipped on a wave', align='center',
+                     path={'mode': 'on', 'subpaths': [wave], 'start': 10, 'end': 300, 'flip': True}),
+        'star': dict(base, content='Words inside a star shape wrap line by line', align='center',
+                     path={'mode': 'in', 'subpaths': [star]}),
+        'point': dict(base, content='point', x=10, y=20),
+    }
+    d, _ = w.call('document.create', {'width': 300, 'height': 220})
+    doc = d['document_id']
+    for name, spec in specs.items():
+        commit(doc, {'op': 'text.create', 'args': {'name': name, 'text': spec}})
+    path, report = saved(doc)
+    psd = PSDImage.open(path)
+    frames = frames_of(psd)
+    want = {'round': (2, 4), 'wave': (2, 2), 'star': (1, 10), 'point': (0, 0)}
+    for name, (kind, points) in want.items():
+        got = frames.get(name)
+        ok = got is not None and got[0] == kind and got[1] == points and got[2] == got[3] == specs[name]['content']
+        print(f'{"OK  " if ok else "FAIL"} made {name!r}: psd-tools Txt2 frame kind/segments/text {got}')
+        if not ok:
+            problems.append(f'made {name!r}: {got} != {(kind, points)}')
+    opened = reopen(path)
+    for node in opened['nodes']:
+        if node.get('kind') != 'text':
+            continue
+        spec = node['text']
+        want_mode = specs[node['name']].get('path', {}).get('mode')
+        ok = spec.get('path', {}).get('mode') == want_mode
+        print(f'{"OK  " if ok else "FAIL"} reopened {node["name"]!r}: path mode {spec.get("path", {}).get("mode")}')
+        if not ok:
+            problems.append(f'reopened {node["name"]!r}: path mode {spec.get("path", {}).get("mode")} != {want_mode}')
+    again, _ = saved(opened['document_id'])
+    same = PSDImage.open(again)._record.layer_and_mask_information.tagged_blocks.get_data(b'Txt2') is not None
+    a = open(path, 'rb').read()
+    b = open(again, 'rb').read()
+    ok = same and txt2_bytes(a) == txt2_bytes(b)
+    print(f'{"OK  " if ok else "FAIL"} unchanged save keeps the Txt2 block byte for byte')
+    if not ok:
+        problems.append('unchanged save rewrote Txt2')
+    for source in files:
+        opened = reopen(source)
+        paths = [n['name'] for n in opened['nodes'] if n.get('kind') == 'text' and 'path' in n['text']]
+        out, _ = saved(opened['document_id'])
+        ok = bool(paths) and txt2_bytes(open(source, 'rb').read()) == txt2_bytes(open(out, 'rb').read())
+        print(f'{"OK  " if ok else "FAIL"} {source.split("/")[-1]}: path type layers {paths}, unchanged save keeps Txt2')
+        if not ok:
+            problems.append(f'{source}: {paths}')
+    print(f'{len(problems)} problems')
+    return problems
+
+
+def txt2_bytes(data):
+    at = data.find(b'8BIMTxt2')
+    if at < 0:
+        return None
+    size = struct.unpack('>I', data[at + 8:at + 12])[0]
+    return data[at + 12:at + 12 + size]
+
+
 ARTBOARD_KINDS = {1: 'white', 2: 'black', 3: 'transparent', 4: 'custom'}
 
 
@@ -668,6 +803,11 @@ def main():
         sys.exit(1 if problems else 0)
     if mode == 'text':
         problems = check_text(w, files)
+        w.proc.stdin.close()
+        w.proc.wait()
+        sys.exit(1 if problems else 0)
+    if mode == 'text-path':
+        problems = check_text_path(w, files)
         w.proc.stdin.close()
         w.proc.wait()
         sys.exit(1 if problems else 0)
