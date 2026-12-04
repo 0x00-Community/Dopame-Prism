@@ -187,6 +187,44 @@ TEST(jobs_cancel_a_waiting_commit_before_it_starts) {
   CHECK_EQ((*j.reply(bad))["error"]["code"].get<std::string>(), std::string("INVALID_ARGUMENT"));
 }
 
+TEST(job_progress_reports_the_running_commit_and_idle_afterwards) {
+  Jobs j;
+  std::string layer;
+  const std::string doc = noisy_document(j, 2048, 1536, layer);
+  const std::string idle = j.submit("job.progress", Json::object());
+  CHECK(!(*j.reply(idle))["result"]["running"].get<bool>());
+  const std::string long_id = j.commit(doc, 1, "tx-progress", radial(layer));
+  const std::string poll = j.submit("job.progress", Json::object());
+  REQUIRE(j.reply(poll) != nullptr);
+  const Json &r = (*j.reply(poll))["result"];
+  CHECK(r["running"].get<bool>());
+  CHECK_EQ(r["job_id"].get<std::string>(), long_id);
+  CHECK_EQ(r["transaction_id"].get<std::string>(), std::string("tx-progress"));
+  CHECK(r["progress"].get<double>() >= 0.0 && r["progress"].get<double>() <= 1.0);
+  CHECK(r["stage"].is_string());
+  j.dispatcher.drain();
+  CHECK((*j.reply(long_id))["ok"].get<bool>());
+  const std::string after = j.submit("job.progress", Json::object());
+  CHECK(!(*j.reply(after))["result"]["running"].get<bool>());
+}
+
+TEST(interrupt_progress_reaches_the_scoped_interrupt_only) {
+  Interrupt::progress(0.5, "nobody");
+  Interrupt interrupt;
+  CHECK(interrupt.stage() == nullptr);
+  {
+    InterruptScope scope(&interrupt);
+    Interrupt::progress(0.25, "matching");
+    CHECK_EQ(interrupt.fraction(), 0.25);
+    CHECK(std::string(interrupt.stage()) == "matching");
+    Interrupt::progress(1.7, nullptr);
+    CHECK_EQ(interrupt.fraction(), 1.0);
+    CHECK(std::string(interrupt.stage()) == "matching");
+  }
+  Interrupt::progress(0.0, "after");
+  CHECK_EQ(interrupt.fraction(), 1.0);
+}
+
 TEST(jobs_kernel_commit_with_a_raised_interrupt_changes_nothing) {
   Env env;
   Json snap = env.create(512, 512);

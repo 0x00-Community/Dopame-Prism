@@ -43,6 +43,7 @@ public:
   OutFrame finish(ServiceJob &job) noexcept;
   OutFrame refuse(const InFrame &in, StatusCode code, const std::string &message) noexcept;
   void set_cancel(std::function<Json(const Json &payload)> cancel) { cancel_ = std::move(cancel); }
+  void set_progress(std::function<Json()> progress) { progress_ = std::move(progress); }
   std::size_t cached_keys() const { return cache_.size(); }
 
 private:
@@ -65,6 +66,7 @@ private:
   std::deque<std::string> cache_order_;
   std::string spare_fallback_;
   std::function<Json(const Json &)> cancel_;
+  std::function<Json()> progress_;
 };
 
 class Dispatcher {
@@ -90,6 +92,7 @@ private:
   };
   void start(InFrame &&in, ReadStatus status);
   Json cancel(const Json &payload);
+  Json progress() const;
   void job_loop();
   void stop_thread() noexcept;
 

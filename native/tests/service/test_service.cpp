@@ -89,6 +89,7 @@ TEST(service_handshake_and_envelope) {
   }
   CHECK_EQ(found, 5);
   CHECK_EQ(env.call("job.cancel", {{"job_id", "j1"}}).result()["cancelled"].get<bool>(), false);
+  CHECK_EQ(env.call("job.progress", Json::object()).result()["running"].get<bool>(), false);
 
   InFrame bad;
   bad.json = "{\"protocol_version\":\"9.9\",\"request_id\":\"x\",\"method\":\"document.create\",\"payload\":{}}";

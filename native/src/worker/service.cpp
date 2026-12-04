@@ -120,6 +120,7 @@ const MethodTable &method_table() {
       {"capabilities.list", {capabilities, kRead}},
       {"system.memory", {memory_report, kRead}},
       {"job.cancel", {not_direct, kRead}},
+      {"job.progress", {not_direct, kRead}},
       {"document.create", {methods::document_create, kSideEffecting}},
       {"document.duplicate", {methods::document_duplicate, kSideEffecting}},
       {"document.open_png", {not_direct, kHeavy | kSideEffecting | kJob, methods::document_open_png}},
@@ -435,6 +436,9 @@ OutFrame Service::respond(const InFrame &in, ReadStatus status) {
         if (env.method == "job.cancel") {
           return Reply{cancel_ ? cancel_(payload) : Json{{"cancelled", false}}, {}};
         }
+        if (env.method == "job.progress") {
+          return Reply{progress_ ? progress_() : Json{{"running", false}}, {}};
+        }
         if (spec.job) {
           JobWork work = spec.job(kernel_, payload, in);
           work.run(nullptr);
@@ -567,7 +571,9 @@ Dispatcher::Dispatcher(Service &service, ThreadPool *read_pool, Emit emit, Wake 
   thread_ = std::thread([this] { job_loop(); });
   try {
     service_.set_cancel([this](const Json &payload) { return cancel(payload); });
+    service_.set_progress([this] { return progress(); });
   } catch (...) {
+    service_.set_cancel(nullptr);
     stop_thread();
     throw;
   }
@@ -575,6 +581,7 @@ Dispatcher::Dispatcher(Service &service, ThreadPool *read_pool, Emit emit, Wake 
 
 Dispatcher::~Dispatcher() {
   service_.set_cancel(nullptr);
+  service_.set_progress(nullptr);
   stop_thread();
 }
 
@@ -688,6 +695,21 @@ void Dispatcher::drain() {
     }
     poll();
   }
+}
+
+Json Dispatcher::progress() const {
+  if (!active_) {
+    return Json{{"running", false}};
+  }
+  const char *stage = active_->interrupt.stage();
+  Json out{{"running", true},
+           {"job_id", active_->env.request_id},
+           {"progress", active_->interrupt.fraction()},
+           {"stage", stage ? stage : ""}};
+  if (!active_->transaction_id.empty()) {
+    out["transaction_id"] = active_->transaction_id;
+  }
+  return out;
 }
 
 Json Dispatcher::cancel(const Json &payload) {
