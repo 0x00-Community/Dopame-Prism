@@ -86,10 +86,18 @@ std::vector<std::string> text_export_notes(const Json &spec) {
       break;
     }
   }
+  if (spec.contains("path") && spec["path"].is_object()) {
+    out.push_back(std::string(spec["path"].value("mode", std::string("on")) == "in" ? "type in a shape" : "type on a path") +
+                  " saved in a generated document text block (Txt2) that has not been checked in Photoshop");
+  }
   return out;
 }
 
 PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset) {
+  return text_to_psd_object(spec, pixels, typeset, 0).block;
+}
+
+PsdTextOut text_to_psd_object(const Json &spec, const IRect &pixels, TextEngine &typeset, std::int64_t index) {
   std::vector<std::uint16_t> units = utf8_to_utf16(spec.value("content", std::string()));
   for (std::uint16_t &u : units) {
     if (u == '\n') {
@@ -185,9 +193,14 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset)
   }
 
   const std::string align = spec.value("align", std::string("left"));
-  const bool boxed = spec.contains("box") && spec["box"].is_object();
+  const Json *path = spec.contains("path") && spec["path"].is_object() && spec["path"].contains("subpaths") &&
+                             spec["path"]["subpaths"].is_array() && !spec["path"]["subpaths"].empty()
+                         ? &spec["path"]
+                         : nullptr;
+  const bool area = path && path->value("mode", std::string("on")) == "in";
+  const bool boxed = path || (spec.contains("box") && spec["box"].is_object());
   std::int64_t justification = align == "right" ? 1 : align == "center" ? 2 : 0;
-  if (boxed && spec.value("justify", false)) {
+  if ((area || (!path && boxed)) && spec.value("justify", false)) {
     justification += 3;
   }
   Descriptor para_props = Descriptor{{"Justification", justification},
@@ -217,10 +230,34 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset)
   }
 
   const bool vertical = spec.value("vertical", false);
-  const double x = spec.value("x", 0.0);
-  const double y = spec.value("y", 0.0);
-  const double bw = boxed ? spec["box"].value("w", 0.0) : 0.0;
-  const double bh = boxed ? spec["box"].value("h", 0.0) : 0.0;
+  double x = spec.value("x", 0.0);
+  double y = spec.value("y", 0.0);
+  double bw = boxed && !path ? spec["box"].value("w", 0.0) : 0.0;
+  double bh = boxed && !path ? spec["box"].value("h", 0.0) : 0.0;
+  if (path) {
+    double x0 = INFINITY;
+    double y0 = INFINITY;
+    double x1 = -INFINITY;
+    double y1 = -INFINITY;
+    for (const Json &sp : (*path)["subpaths"]) {
+      for (const Json &a : sp.value("anchors", Json::array())) {
+        for (std::size_t k = 0; k + 1 < a.size() && k < 6; k += 2) {
+          const double px = a[k].is_number() ? a[k].get<double>() : 0.0;
+          const double py = a[k + 1].is_number() ? a[k + 1].get<double>() : 0.0;
+          x0 = std::min(x0, px);
+          y0 = std::min(y0, py);
+          x1 = std::max(x1, px);
+          y1 = std::max(y1, py);
+        }
+      }
+    }
+    if (x1 >= x0 && y1 >= y0) {
+      x = x0;
+      y = y0;
+      bw = x1 - x0;
+      bh = y1 - y0;
+    }
+  }
   Descriptor photoshop = Descriptor{{"ShapeType", std::int64_t{boxed ? 1 : 0}}};
   if (boxed) {
     photoshop["BoxBounds"] = Descriptor::array({0.0, 0.0, bw, bh});
@@ -332,7 +369,7 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset)
   text["AntA"] = desc_enum("Annt", aa_id);
   text["bounds"] = boxed ? box(0.0, 0.0, bw, bh) : box(il, it, ir, ib);
   text["boundingBox"] = box(il, it, ir, ib);
-  text["TextIndex"] = 0;
+  text["TextIndex"] = index;
   text["EngineData"] = Descriptor{{"_raw", "tdta"}, {"_hex", to_hex(engine.data(), engine.size())}};
 
   Descriptor warp = desc_object("warp");
@@ -365,7 +402,28 @@ PsdBlock text_to_psd(const Json &spec, const IRect &pixels, TextEngine &typeset)
   for (int k = 0; k < 4; ++k) {
     end.u32(0);
   }
-  return PsdBlock{"TySh", std::move(data)};
+  PsdTextOut result;
+  result.block = PsdBlock{"TySh", std::move(data)};
+  PsdTextObject &object = result.object;
+  object.text = utf16_to_utf8(units);
+  for (const Descriptor &len : para_lengths) {
+    object.paragraphs.push_back(len.get<std::int64_t>());
+  }
+  object.justification = justification;
+  object.fonts = fonts;
+  for (std::size_t k = 0; k < style_runs.size(); ++k) {
+    object.styles.emplace_back(style_runs[k]["StyleSheet"]["StyleSheetData"], style_lengths[k].get<std::int64_t>());
+  }
+  if (path) {
+    object.frame = text_path_frame(*path, x, y);
+  } else if (boxed) {
+    object.frame.kind = 1;
+    object.frame.segments = {{0.0, 0.0, 0.0, 0.0, bw, 0.0, bw, 0.0},
+                             {bw, 0.0, bw, 0.0, bw, bh, bw, bh},
+                             {bw, bh, bw, bh, 0.0, bh, 0.0, bh},
+                             {0.0, bh, 0.0, bh, 0.0, 0.0, 0.0, 0.0}};
+  }
+  return result;
 }
 
 }

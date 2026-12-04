@@ -2,6 +2,7 @@
 
 #include "../../assets/psd/psd_descriptor_internal.hpp"
 #include "editor/base/json_types.hpp"
+#include "editor/document/psd/psd_text.hpp"
 #include "editor/text/text_layout.hpp"
 
 #include <cstddef>
@@ -13,6 +14,8 @@ namespace editor {
 
 bool parse_engine_data(const std::uint8_t *data, std::size_t size, Descriptor &out, std::string &error);
 std::vector<std::uint8_t> write_engine_data(const Descriptor &value);
+bool parse_engine_body(const std::uint8_t *data, std::size_t size, Descriptor &out, std::string &error);
+std::vector<std::uint8_t> write_engine_body(const Descriptor &value);
 
 struct RunStyle {
   std::string font;
@@ -43,6 +46,25 @@ struct RunStyle {
   bool fractions = false;
   bool oldstyle = false;
 };
+
+struct PsdTextObject {
+  std::string text;
+  std::vector<std::int64_t> paragraphs;
+  std::int64_t justification = 0;
+  std::vector<std::string> fonts;
+  std::vector<std::pair<Descriptor, std::int64_t>> styles;
+  PsdTextFrame frame;
+};
+
+struct PsdTextOut {
+  PsdBlock block;
+  PsdTextObject object;
+};
+
+PsdTextOut text_to_psd_object(const Json &spec, const IRect &pixels, TextEngine &typeset, std::int64_t index);
+std::vector<std::uint8_t> build_txt2(const std::vector<PsdTextObject> &objects);
+bool text_frame_path(const PsdTextFrame &frame, const double t[6], Json &path, std::string &why);
+PsdTextFrame text_path_frame(const Json &path, double x, double y);
 
 bool same_style(const RunStyle &a, const RunStyle &b);
 bool has_character_extras(const RunStyle &s);

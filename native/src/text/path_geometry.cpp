@@ -1,5 +1,7 @@
 #include "path_internal.hpp"
 
+#include "editor/text/text_path.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -188,6 +190,88 @@ std::vector<Span> band_spans(const std::vector<Polyline> &rings, double top, dou
   return out;
 }
 
+}
+
+namespace {
+
+std::vector<std::vector<double>> segment_arcs(const TextSubpath &sp) {
+  std::vector<std::vector<double>> out;
+  const std::size_t n = sp.anchors.size();
+  const std::size_t count = n < 2 ? 0 : sp.closed ? n : n - 1;
+  for (std::size_t k = 0; k < count; ++k) {
+    const std::array<double, 6> &a = sp.anchors[k];
+    const std::array<double, 6> &b = sp.anchors[(k + 1) % n];
+    const int steps = text::cubic_steps(a[0], a[1], a[4], a[5], b[2], b[3], b[0], b[1]);
+    std::vector<double> cum{0.0};
+    double px = a[0];
+    double py = a[1];
+    for (int i = 1; i <= steps; ++i) {
+      const double t = static_cast<double>(i) / steps;
+      const double u = 1.0 - t;
+      const double w0 = u * u * u;
+      const double w1 = 3.0 * u * u * t;
+      const double w2 = 3.0 * u * t * t;
+      const double w3 = t * t * t;
+      const double x = w0 * a[0] + w1 * a[4] + w2 * b[2] + w3 * b[0];
+      const double y = w0 * a[1] + w1 * a[5] + w2 * b[3] + w3 * b[1];
+      cum.push_back(cum.back() + std::hypot(x - px, y - py));
+      px = x;
+      py = y;
+    }
+    out.push_back(std::move(cum));
+  }
+  return out;
+}
+
+}
+
+double text_path_length(const TextSubpath &sp) {
+  double total = 0.0;
+  for (const std::vector<double> &cum : segment_arcs(sp)) {
+    total += cum.back();
+  }
+  return total;
+}
+
+double text_path_arc_at(const TextSubpath &sp, double position) {
+  const std::vector<std::vector<double>> segs = segment_arcs(sp);
+  if (segs.empty() || !std::isfinite(position)) {
+    return 0.0;
+  }
+  position = std::clamp(position, 0.0, static_cast<double>(segs.size()));
+  const std::size_t i = std::min(static_cast<std::size_t>(position), segs.size() - 1);
+  double base = 0.0;
+  for (std::size_t k = 0; k < i; ++k) {
+    base += segs[k].back();
+  }
+  const std::vector<double> &cum = segs[i];
+  const double steps = static_cast<double>(cum.size() - 1);
+  const double u = std::clamp((position - static_cast<double>(i)) * steps, 0.0, steps);
+  const std::size_t k = std::min(static_cast<std::size_t>(u), cum.size() - 2);
+  return base + cum[k] + (cum[k + 1] - cum[k]) * (u - static_cast<double>(k));
+}
+
+double text_path_position_at(const TextSubpath &sp, double arc) {
+  const std::vector<std::vector<double>> segs = segment_arcs(sp);
+  if (segs.empty() || !std::isfinite(arc)) {
+    return 0.0;
+  }
+  double left = std::max(arc, 0.0);
+  for (std::size_t i = 0; i < segs.size(); ++i) {
+    const std::vector<double> &cum = segs[i];
+    if (left > cum.back() && i + 1 < segs.size()) {
+      left -= cum.back();
+      continue;
+    }
+    left = std::min(left, cum.back());
+    const std::size_t steps = cum.size() - 1;
+    std::size_t k = static_cast<std::size_t>(std::upper_bound(cum.begin(), cum.end(), left) - cum.begin());
+    k = std::clamp<std::size_t>(k, 1, steps) - 1;
+    const double piece = cum[k + 1] - cum[k];
+    const double f = piece > 0.0 ? std::clamp((left - cum[k]) / piece, 0.0, 1.0) : 0.0;
+    return static_cast<double>(i) + (static_cast<double>(k) + f) / static_cast<double>(steps);
+  }
+  return static_cast<double>(segs.size());
 }
 
 }

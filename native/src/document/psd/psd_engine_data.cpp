@@ -4,6 +4,7 @@
 #include "editor/base/status.hpp"
 #include "editor/base/text_encoding.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -70,6 +71,22 @@ struct EngineParser {
       return utf16_to_utf8(units);
     }
     return Descriptor{{"_bytes", to_hex(bytes.data(), bytes.size())}};
+  }
+
+  Descriptor body() {
+    Descriptor d = Descriptor::object();
+    while (true) {
+      ws();
+      if (i >= n) {
+        return d;
+      }
+      if (p[i] != '/') {
+        bad("key expected");
+      }
+      ++i;
+      const std::string key = word();
+      d[key] = value(1);
+    }
   }
 
   Descriptor value(int depth) {
@@ -245,6 +262,64 @@ void put_value(std::string &out, const Descriptor &v, int indent) {
   }
 }
 
+void put_body_value(std::string &out, const Descriptor &v);
+
+void put_body_dict(std::string &out, const Descriptor &d) {
+  std::vector<std::string> keys;
+  for (auto it = d.begin(); it != d.end(); ++it) {
+    keys.push_back(it.key());
+  }
+  std::stable_sort(keys.begin(), keys.end(), [](const std::string &a, const std::string &b) {
+    const bool na = !a.empty() && std::all_of(a.begin(), a.end(), [](char c) { return c >= '0' && c <= '9'; });
+    const bool nb = !b.empty() && std::all_of(b.begin(), b.end(), [](char c) { return c >= '0' && c <= '9'; });
+    if (na && nb && a.size() != b.size()) {
+      return a.size() < b.size();
+    }
+    return a < b;
+  });
+  for (const std::string &k : keys) {
+    out += " /" + k + " ";
+    put_body_value(out, d[k]);
+  }
+}
+
+void put_body_value(std::string &out, const Descriptor &v) {
+  if (v.is_object() && !scalar(v)) {
+    out += "<<";
+    put_body_dict(out, v);
+    out += " >>";
+  } else if (v.is_array()) {
+    out += "[";
+    for (const Descriptor &x : v) {
+      out += ' ';
+      put_body_value(out, x);
+    }
+    out += " ]";
+  } else {
+    put_value(out, v, 0);
+  }
+}
+
+}
+
+bool parse_engine_body(const std::uint8_t *data, std::size_t size, Descriptor &out, std::string &error) {
+  try {
+    EngineParser p{data, size};
+    out = p.body();
+    return true;
+  } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
+    error = e.what();
+    return false;
+  }
+}
+
+std::vector<std::uint8_t> write_engine_body(const Descriptor &value) {
+  std::string out;
+  put_body_dict(out, value);
+  return std::vector<std::uint8_t>(out.begin(), out.end());
 }
 
 bool parse_engine_data(const std::uint8_t *data, std::size_t size, Descriptor &out, std::string &error) {

@@ -267,7 +267,7 @@ if(EDITOR_TEXT)
   set(CMAKE_FIND_LIBRARY_SUFFIXES ${EDITOR_SAVED_SUFFIXES})
   message(STATUS "editor_text: HarfBuzz ${HARFBUZZ_LIBRARY}, FreeType ${FREETYPE_LIBRARIES}")
 else()
-  add_library(editor_text STATIC src/text/font_name.cpp src/text/text_disabled.cpp)
+  add_library(editor_text STATIC src/text/font_name.cpp src/text/path_geometry.cpp src/text/text_disabled.cpp)
   target_link_libraries(editor_text PUBLIC editor_base)
   message(STATUS "editor_text: disabled (EDITOR_TEXT=OFF); text.layout and pixel-less text ops are UNSUPPORTED")
 endif()
@@ -295,6 +295,7 @@ add_library(editor_document STATIC
   src/document/psd/psd_smart.cpp
   src/document/psd/psd_engine_data.cpp
   src/document/psd/psd_text.cpp
+  src/document/psd/psd_text_frames.cpp
   src/document/psd/psd_text_write.cpp
   src/document/psd/psd_layers.cpp
   src/document/kernel/read_cache.cpp
@@ -440,6 +441,7 @@ add_executable(editor_tests
   tests/document/psd/test_psd_smart.cpp
   tests/document/psd/test_psd_smart_filters.cpp
   tests/document/psd/test_psd_text.cpp
+  tests/document/psd/test_psd_text_path.cpp
   tests/document/psd/test_psd_stream.cpp
   tests/document/kernel/test_recovery.cpp
   tests/document/test_adjust_layers.cpp

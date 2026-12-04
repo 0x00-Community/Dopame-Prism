@@ -2,6 +2,7 @@
 #include "editor/document/kernel/transaction.hpp"
 
 #include "../../assets/psd/psd_descriptor_internal.hpp"
+#include "psd_text_internal.hpp"
 
 #include "editor/base/endian.hpp"
 #include "editor/document/args/blend_if_args.hpp"
@@ -455,19 +456,46 @@ struct KeptWriter {
   std::vector<std::vector<std::uint8_t>> effects{};
   bool effects_written = false;
   bool text_generated = false;
+  bool text_rewrite = false;
+  std::vector<PsdTextObject> text_objects{};
+
+  static bool pixels_kept(const Layer &layer) {
+    if (!layer.psd_kept || layer.psd_kept->layer_id != layer.id) {
+      return false;
+    }
+    const LayerKept &k = *layer.psd_kept;
+    return layer.generation == k.generation && layer.smart_version == k.smart_version &&
+           (layer.text ? *layer.text : Json()) == k.text && vector_mask_state(layer) == k.vector_mask;
+  }
+
+  void plan_text(const std::vector<Layer> &layers) {
+    bool path = false;
+    bool changed = false;
+    for (const Layer &layer : layers) {
+      if (layer.text) {
+        path = path || layer.text->contains("path");
+        changed = changed || !pixels_kept(layer);
+      }
+    }
+    text_rewrite = path && changed;
+    if (text_rewrite) {
+      report.degraded("type layers rewritten so the document text data (Txt2) can hold type on a path or in a shape");
+    }
+  }
 
   bool attach(PsdOutLayer &o, const Layer &layer) {
     if (!layer.psd_kept || layer.psd_kept->layer_id != layer.id) {
       return false;
     }
     const LayerKept &k = *layer.psd_kept;
-    const bool pixels = layer.generation == k.generation && layer.smart_version == k.smart_version &&
-                        (layer.text ? *layer.text : Json()) == k.text &&
-                        vector_mask_state(layer) == k.vector_mask;
+    const bool pixels = pixels_kept(layer);
     const bool style = style_state(layer) == k.style;
     std::set<std::string> dropped;
     bool style_kept = false;
     for (const KeptBlock &b : k.blocks) {
+      if (text_rewrite && layer.text && b.key == "TySh") {
+        continue;
+      }
       const bool ok = b.guard == KeptGuard::Free || (b.guard == KeptGuard::Pixels && pixels) ||
                       (b.guard == KeptGuard::Style && style);
       if (!ok) {
@@ -505,6 +533,9 @@ struct KeptWriter {
     }
     if (!globals) {
       return;
+    }
+    if (text_rewrite && !text_objects.empty()) {
+      globals->push_back({"Txt2", build_txt2(text_objects)});
     }
     for (const auto &entry : smart_files) {
       const std::vector<std::uint8_t> bytes = psd_linked_entry(*entry.second);
@@ -576,6 +607,9 @@ struct KeptWriter {
           globals->push_back({g.key, merged_effects(*g.data)});
           ++written;
         }
+        continue;
+      }
+      if (g.key == "Txt2" && text_rewrite) {
         continue;
       }
       if (globals && g.key == "Txt2" && text_generated) {
@@ -893,6 +927,9 @@ struct PsdImporter {
         const std::vector<PsdLinkedFile> files = psd_linked_files(g.data);
         linked.insert(linked.end(), files.begin(), files.end());
       }
+      if (g.key == "Txt2") {
+        text_frames = text_frames_from_psd(g.data);
+      }
       if (g.key == "FEid" || g.key == "FXid") {
         std::vector<PsdFilterEffect> found = psd_filter_effects(g.data, true);
         effects.insert(effects.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
@@ -988,7 +1025,7 @@ struct PsdImporter {
   }
 
   void import_text(const PsdLayer &l, Layer &layer, const std::string &name) {
-    const PsdTextImport text = text_from_psd(l, engine);
+    const PsdTextImport text = text_from_psd(l, engine, &text_frames);
     if (text.ok) {
       layer.text = text.spec;
       ++layer.text_version;
@@ -1198,6 +1235,7 @@ struct PsdImporter {
   std::set<const PsdMask *> decoded;
   std::vector<PsdLinkedFile> linked;
   std::vector<PsdFilterEffect> effects;
+  PsdTextFrames text_frames;
   PsdSmartCache smart_cache;
   std::vector<std::string> open;
   int vector_masks = 0;
@@ -1474,7 +1512,15 @@ struct PsdExporter {
   void put_text(PsdOutLayer &o, const Layer &layer, const IRect &rect) {
     if (layer.text) {
       const bool original = std::any_of(o.kept.begin(), o.kept.end(), [](const PsdBlock &b) { return b.key == "TySh"; });
-      if (!original) {
+      if (!original && kept.text_rewrite) {
+        PsdTextOut made = text_to_psd_object(*layer.text, rect, engine, static_cast<std::int64_t>(kept.text_objects.size()));
+        o.blocks.push_back(std::move(made.block));
+        kept.text_objects.push_back(std::move(made.object));
+        kept.text_generated = true;
+        for (const std::string &note : text_export_notes(*layer.text)) {
+          report.degraded("type layer " + quoted(layer.name) + ": " + note);
+        }
+      } else if (!original) {
         o.blocks.push_back(text_to_psd(*layer.text, rect, engine));
         kept.text_generated = true;
         for (const std::string &note : text_export_notes(*layer.text)) {
@@ -1686,6 +1732,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   PsdExporter ex(state, visible, sink, pool, engine);
   ex.report_conversions();
   ex.count_dividers();
+  ex.kept.plan_text(state.layers);
   ex.export_layers();
   const std::vector<PsdOutChannel> channels = ex.alpha_channels();
   std::vector<PsdResource> resources = ex.document_resources();

@@ -339,7 +339,7 @@ void apply_character(const Json &o, RunStyle &s) {
   s.oldstyle = o.value("oldstyle", s.oldstyle);
 }
 
-PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset) {
+PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset, const PsdTextFrames *frames) {
   PsdTextImport out;
   const PsdBlock *block = nullptr;
   for (const PsdBlock &b : l.kept) {
@@ -577,6 +577,28 @@ PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset) {
     const double v = rounded(number(at(first, k[0]), 0.0) * s, 1e-4);
     if (v != 0.0) {
       spec[k[1]] = std::clamp(v, -1.0e6, 1.0e6);
+    }
+  }
+  const double index = desc_number(ty.text, "TextIndex", -1.0);
+  if (shape == 1 && frames && index >= 0.0 && index < static_cast<double>(frames->size()) &&
+      (*frames)[static_cast<std::size_t>(index)]) {
+    Json shape_path;
+    std::string why;
+    if (text_frame_path(*(*frames)[static_cast<std::size_t>(index)], t, shape_path, why)) {
+      if (shape_path["mode"] == "in" && orient == "Vrtc") {
+        im.note("vertical type in a shape is edited as a text box");
+      } else {
+        spec.erase("box");
+        if (shape_path["mode"] == "on") {
+          spec.erase("justify");
+          const Json &first = shape_path["subpaths"][0]["anchors"][0];
+          spec["x"] = first[0];
+          spec["y"] = first[1];
+        }
+        spec["path"] = shape_path;
+      }
+    } else if (!why.empty()) {
+      im.note(why + "; edited as a text box");
     }
   }
   const bool extra = has_character_extras(base);
