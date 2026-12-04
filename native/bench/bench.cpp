@@ -3578,7 +3578,16 @@ int run(int argc, char **argv) {
   return 0;
 }
 
+namespace editor {
+int photomerge_bench(int argc, char **argv);
+}
+
 int main(int argc, char **argv) {
+  for (int i = 1; i < argc; ++i) {
+    if (std::string(argv[i]) == "--photomerge") {
+      return editor::photomerge_bench(argc, argv);
+    }
+  }
   const Json load_start = loadavg_json();
   run_info().next_load = load1();
   int code = 0;

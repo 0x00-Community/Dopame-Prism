@@ -388,7 +388,7 @@ target_link_libraries(editor_layer_check_model PRIVATE "$<LINK_LIBRARY:WHOLE_ARC
 add_executable(editor-worker src/worker/main.cpp)
 target_link_libraries(editor-worker PRIVATE editor_service)
 
-add_executable(editor-bench bench/bench.cpp)
+add_executable(editor-bench bench/bench.cpp bench/photomerge_bench.cpp)
 target_link_libraries(editor-bench PRIVATE editor_service)
 target_include_directories(editor-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
 
