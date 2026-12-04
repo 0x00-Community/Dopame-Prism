@@ -106,6 +106,29 @@ char32_t upper_case(char32_t cp);
 std::uint32_t face_features(Face &face);
 void shaping_features(const Style &st, bool real_small, std::vector<hb_feature_t> &out);
 double optical_kern(FaceRegistry &reg, std::size_t face, std::uint32_t left, std::uint32_t right);
+struct Prepared {
+  Style base;
+  std::u32string cps;
+  std::vector<std::size_t> u16;
+  std::vector<std::size_t> run_of;
+  std::vector<Paragraph> paras;
+};
+
+struct LineMetrics {
+  double ascent = 0.0;
+  double descent = 0.0;
+  double layout_ascent = 0.0;
+};
+
+Prepared prepare(FaceRegistry &reg, const TextSpec &spec, double scale, std::vector<Style> &styles, TextLayout &out);
+const Style &style_at(const Prepared &pr, const std::vector<Style> &styles, std::size_t cp);
+LineMetrics line_metrics(FaceRegistry &reg, const Prepared &pr, const Paragraph &p, const LineSpan &ls,
+                         const std::vector<Style> &styles, double scale);
+std::size_t visible_end(const Paragraph &p, const LineSpan &ls);
+std::size_t space_count(const Paragraph &p, const LineSpan &ls);
+void emit_line(FaceRegistry &reg, const Prepared &pr, const Paragraph &p, const LineSpan &ls,
+               const std::vector<Style> &styles, double scale, double gap, TextLine &line, TextLayout &out);
+TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, std::vector<Style> &styles);
 void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, const std::u32string &cps,
                      const std::vector<std::size_t> &u16, const std::vector<std::size_t> &run_of,
                      std::vector<Style> &styles, std::vector<Paragraph> &paras, TextLayout &out);

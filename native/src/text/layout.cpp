@@ -132,38 +132,34 @@ std::vector<LineSpan> wrap(const Paragraph &p, const std::u32string &cps, double
   return out;
 }
 
-TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, std::vector<Style> &styles) {
-  TextLayout out;
+Prepared prepare(FaceRegistry &reg, const TextSpec &spec, double scale, std::vector<Style> &styles, TextLayout &out) {
+  Prepared pr;
   out.scale = scale;
   out.vertical = spec.vertical;
-  Style base;
-  apply(spec.style, base);
-  const std::string &content = spec.content;
-  std::u32string cps;
-  std::vector<std::size_t> u16;
-  decode(content, cps, u16);
-  const std::size_t units = u16.back();
-  std::vector<std::size_t> run_of(cps.size(), 0);
+  apply(spec.style, pr.base);
+  decode(spec.content, pr.cps, pr.u16);
+  const std::size_t units = pr.u16.back();
+  pr.run_of.assign(pr.cps.size(), 0);
   styles.clear();
   if (!spec.runs.empty()) {
     std::size_t at = 0;
     std::size_t cp = 0;
     for (const TextRunSpec &r : spec.runs) {
-      Style s = base;
+      Style s = pr.base;
       apply(r.style, s);
       const std::size_t len = r.length;
       const std::size_t idx = styles.size();
       styles.push_back(s);
       at += len;
-      while (cp < cps.size() && u16[cp] < at) {
-        run_of[cp++] = idx;
+      while (cp < pr.cps.size() && pr.u16[cp] < at) {
+        pr.run_of[cp++] = idx;
       }
     }
-    while (cp < cps.size()) {
-      run_of[cp++] = styles.size() - 1;
+    while (cp < pr.cps.size()) {
+      pr.run_of[cp++] = styles.size() - 1;
     }
   } else {
-    styles.push_back(base);
+    styles.push_back(pr.base);
   }
   for (Style &s : styles) {
     s.face = reg.primary(s.family, s.style, s.bold, s.italic);
@@ -175,27 +171,132 @@ TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, st
     out.features.push_back(face_features(reg.face(s.face)));
   }
   out.carets.assign(units + 1, 0.0);
-  const double leading = spec.leading.value_or(base.size * 1.2) * scale;
-  const double x0 = spec.x * scale;
-  const double y0 = spec.y * scale;
-  std::vector<Paragraph> paras;
   std::size_t start = 0;
-  for (std::size_t i = 0; i <= cps.size(); ++i) {
-    if (i == cps.size() || cps[i] == U'\n') {
+  for (std::size_t i = 0; i <= pr.cps.size(); ++i) {
+    if (i == pr.cps.size() || pr.cps[i] == U'\n') {
       Paragraph p;
       p.start = start;
       p.end = i;
-      paras.push_back(std::move(p));
+      pr.paras.push_back(std::move(p));
       start = i + 1;
     }
   }
-  auto style_at = [&](std::size_t cp) -> const Style & {
-    return styles[cp < run_of.size() ? run_of[cp] : (run_of.empty() ? 0 : run_of.back())];
-  };
+  return pr;
+}
+
+const Style &style_at(const Prepared &pr, const std::vector<Style> &styles, std::size_t cp) {
+  return styles[cp < pr.run_of.size() ? pr.run_of[cp] : (pr.run_of.empty() ? 0 : pr.run_of.back())];
+}
+
+LineMetrics line_metrics(FaceRegistry &reg, const Prepared &pr, const Paragraph &p, const LineSpan &ls,
+                         const std::vector<Style> &styles, double scale) {
+  double asc = 0.0;
+  double desc = 0.0;
+  if (ls.from == ls.to) {
+    const Style &st = style_at(pr, styles, ls.start < pr.cps.size() ? ls.start : (ls.start > 0 ? ls.start - 1 : 0));
+    asc = reg.face(st.face).ascender * st.size * st.v_scale * scale;
+    desc = reg.face(st.face).descender * st.size * st.v_scale * scale;
+  }
+  double ink_asc = asc;
+  double ink_desc = desc;
+  for (std::size_t k = ls.from; k < ls.to; ++k) {
+    const Cluster &c = p.clusters[k];
+    const Style &st = styles[c.run];
+    asc = std::max(asc, reg.face(st.face).ascender * st.size * st.v_scale * scale);
+    desc = std::max(desc, reg.face(st.face).descender * st.size * st.v_scale * scale);
+    for (std::size_t g = c.glyph; g < c.glyph + c.glyphs; ++g) {
+      const Face &used = reg.face(p.glyphs[g].face);
+      ink_asc = std::max(ink_asc, used.ascender * p.glyphs[g].ey + raise(st) * scale);
+      ink_desc = std::max(ink_desc, used.descender * p.glyphs[g].ey - raise(st) * scale);
+    }
+  }
+  LineMetrics m;
+  m.layout_ascent = asc;
+  m.ascent = std::max(asc, ink_asc);
+  m.descent = std::max(desc, ink_desc);
+  return m;
+}
+
+std::size_t visible_end(const Paragraph &p, const LineSpan &ls) {
+  std::size_t visible = ls.to;
+  while (visible > ls.from && p.clusters[visible - 1].space) {
+    --visible;
+  }
+  return visible;
+}
+
+std::size_t space_count(const Paragraph &p, const LineSpan &ls) {
+  std::size_t spaces = 0;
+  for (std::size_t k = ls.from, end = visible_end(p, ls); k < end; ++k) {
+    spaces += p.clusters[k].space ? 1 : 0;
+  }
+  return spaces;
+}
+
+void emit_line(FaceRegistry &reg, const Prepared &pr, const Paragraph &p, const LineSpan &ls,
+               const std::vector<Style> &styles, double scale, double gap, TextLine &line, TextLayout &out) {
+  const std::vector<std::size_t> &u16 = pr.u16;
+  const std::size_t visible = visible_end(p, ls);
+  double pen = line.x;
+  for (std::size_t k = ls.from; k < ls.to; ++k) {
+    const Cluster &c = p.clusters[k];
+    const Style &st = styles[c.run];
+    const double lift = raise(st) * scale;
+    const std::size_t cps_in = c.end - c.start;
+    for (std::size_t j = c.start; j < c.end; ++j) {
+      const double at = pen + c.advance * static_cast<double>(j - c.start) / static_cast<double>(cps_in);
+      out.carets[u16[j]] = at;
+      if (u16[j + 1] - u16[j] == 2) {
+        out.carets[u16[j] + 1] = at;
+      }
+    }
+    double gx = pen;
+    for (std::size_t g = c.glyph; g < c.glyph + c.glyphs; ++g) {
+      const Glyph &gl = p.glyphs[g];
+      if (!c.space) {
+        out.glyphs.push_back({gl.face, gl.id, gx + gl.dx, line.baseline - gl.dy - lift, gl.ey, c.run, false, gl.ex});
+      }
+      gx += gl.advance;
+    }
+    const double adv = c.advance + (c.space && k < visible ? gap : 0.0);
+    if (st.underline || st.strike) {
+      const Face &f = reg.face(st.face);
+      const double px = st.size * scale;
+      auto add = [&](double pos, double thick) {
+        const double t = std::max(thick * px, 1.0 * scale);
+        const double cy = line.baseline - pos * px - lift;
+        TextDecoration d{pen, pen + adv, cy - t / 2.0, cy + t / 2.0, c.run};
+        if (!out.decorations.empty()) {
+          TextDecoration &prev = out.decorations.back();
+          if (prev.run == d.run && std::abs(prev.x1 - d.x0) < 1e-9 && prev.y0 == d.y0) {
+            prev.x1 = d.x1;
+            return;
+          }
+        }
+        out.decorations.push_back(d);
+      };
+      if (st.underline && k < visible) {
+        add(f.underline_position, f.underline_thickness);
+      }
+      if (st.strike && k < visible) {
+        add(f.strike_position, f.strike_thickness);
+      }
+    }
+    pen += adv;
+  }
+  out.carets[u16[ls.end]] = pen;
+}
+
+TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, std::vector<Style> &styles) {
+  TextLayout out;
+  Prepared pr = prepare(reg, spec, scale, styles, out);
   if (out.vertical) {
-    layout_vertical(reg, spec, scale, cps, u16, run_of, styles, paras, out);
+    layout_vertical(reg, spec, scale, pr.cps, pr.u16, pr.run_of, styles, pr.paras, out);
     return out;
   }
+  const double leading = spec.leading.value_or(pr.base.size * 1.2) * scale;
+  const double x0 = spec.x * scale;
+  const double y0 = spec.y * scale;
   const bool boxed = spec.box.has_value();
   const double box_w = boxed ? spec.box->w * scale : 0.0;
   const bool justify = boxed && spec.justify;
@@ -208,54 +309,28 @@ TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, st
   double first_ascent = -1.0;
   double extra = 0.0;
   std::size_t line_no = 0;
-  for (std::size_t pi = 0; pi < paras.size(); ++pi) {
-    Paragraph &p = paras[pi];
+  for (std::size_t pi = 0; pi < pr.paras.size(); ++pi) {
+    Paragraph &p = pr.paras[pi];
     if (pi > 0) {
       extra += between;
     }
-    shape(reg, p, cps, run_of, styles, scale, faces_for(reg, p, cps, run_of, styles, out.missing), nullptr);
+    shape(reg, p, pr.cps, pr.run_of, styles, scale, faces_for(reg, p, pr.cps, pr.run_of, styles, out.missing), nullptr);
     bool first_line = true;
-    for (const LineSpan &ls : wrap(p, cps, avail - first_indent, avail, boxed)) {
+    for (const LineSpan &ls : wrap(p, pr.cps, avail - first_indent, avail, boxed)) {
       const double indent = left + (first_line ? first_indent : 0.0);
       const double width_here = avail - (first_line ? first_indent : 0.0);
       first_line = false;
       TextLine line;
-      line.start = u16[ls.start];
-      line.end = u16[ls.end];
-      double asc = 0.0;
-      double desc = 0.0;
-      if (ls.from == ls.to) {
-        const Style &st = style_at(ls.start < cps.size() ? ls.start : (ls.start > 0 ? ls.start - 1 : 0));
-        asc = reg.face(st.face).ascender * st.size * st.v_scale * scale;
-        desc = reg.face(st.face).descender * st.size * st.v_scale * scale;
-      }
-      double ink_asc = asc;
-      double ink_desc = desc;
-      for (std::size_t k = ls.from; k < ls.to; ++k) {
-        const Cluster &c = p.clusters[k];
-        const Style &st = styles[c.run];
-        asc = std::max(asc, reg.face(st.face).ascender * st.size * st.v_scale * scale);
-        desc = std::max(desc, reg.face(st.face).descender * st.size * st.v_scale * scale);
-        for (std::size_t g = c.glyph; g < c.glyph + c.glyphs; ++g) {
-          const Face &used = reg.face(p.glyphs[g].face);
-          ink_asc = std::max(ink_asc, used.ascender * p.glyphs[g].ey + raise(st) * scale);
-          ink_desc = std::max(ink_desc, used.descender * p.glyphs[g].ey - raise(st) * scale);
-        }
-      }
+      line.start = pr.u16[ls.start];
+      line.end = pr.u16[ls.end];
+      const LineMetrics m = line_metrics(reg, pr, p, ls, styles, scale);
       if (first_ascent < 0) {
-        first_ascent = asc;
+        first_ascent = m.layout_ascent;
       }
-      line.ascent = std::max(asc, ink_asc);
-      line.descent = std::max(desc, ink_desc);
+      line.ascent = m.ascent;
+      line.descent = m.descent;
       const double natural = span_width(p, ls.from, ls.to);
-      std::size_t spaces = 0;
-      std::size_t visible = ls.to;
-      while (visible > ls.from && p.clusters[visible - 1].space) {
-        --visible;
-      }
-      for (std::size_t k = ls.from; k < visible; ++k) {
-        spaces += p.clusters[k].space ? 1 : 0;
-      }
+      const std::size_t spaces = space_count(p, ls);
       const bool spread = justify && !ls.last && spaces > 0;
       const double gap = spread ? (width_here - natural) / static_cast<double>(spaces) : 0.0;
       const double span = spread ? width_here : natural;
@@ -272,54 +347,7 @@ TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, st
       line.x = x;
       line.width = span;
       line.baseline = (boxed ? y0 + first_ascent : y0) + static_cast<double>(line_no) * leading + extra;
-      double pen = x;
-      for (std::size_t k = ls.from; k < ls.to; ++k) {
-        const Cluster &c = p.clusters[k];
-        const Style &st = styles[c.run];
-        const double lift = raise(st) * scale;
-        const std::size_t cps_in = c.end - c.start;
-        for (std::size_t j = c.start; j < c.end; ++j) {
-          const double at = pen + c.advance * static_cast<double>(j - c.start) / static_cast<double>(cps_in);
-          out.carets[u16[j]] = at;
-          if (u16[j + 1] - u16[j] == 2) {
-            out.carets[u16[j] + 1] = at;
-          }
-        }
-        double gx = pen;
-        for (std::size_t g = c.glyph; g < c.glyph + c.glyphs; ++g) {
-          const Glyph &gl = p.glyphs[g];
-          if (!c.space) {
-            out.glyphs.push_back({gl.face, gl.id, gx + gl.dx, line.baseline - gl.dy - lift, gl.ey, c.run, false, gl.ex});
-          }
-          gx += gl.advance;
-        }
-        const double adv = c.advance + (c.space && k < visible ? gap : 0.0);
-        if (st.underline || st.strike) {
-          const Face &f = reg.face(st.face);
-          const double px = st.size * scale;
-          auto add = [&](double pos, double thick) {
-            const double t = std::max(thick * px, 1.0 * scale);
-            const double cy = line.baseline - pos * px - lift;
-            TextDecoration d{pen, pen + adv, cy - t / 2.0, cy + t / 2.0, c.run};
-            if (!out.decorations.empty()) {
-              TextDecoration &prev = out.decorations.back();
-              if (prev.run == d.run && std::abs(prev.x1 - d.x0) < 1e-9 && prev.y0 == d.y0) {
-                prev.x1 = d.x1;
-                return;
-              }
-            }
-            out.decorations.push_back(d);
-          };
-          if (st.underline && k < visible) {
-            add(f.underline_position, f.underline_thickness);
-          }
-          if (st.strike && k < visible) {
-            add(f.strike_position, f.strike_thickness);
-          }
-        }
-        pen += adv;
-      }
-      out.carets[u16[ls.end]] = pen;
+      emit_line(reg, pr, p, ls, styles, scale, gap, line, out);
       out.lines.push_back(line);
       ++line_no;
     }
