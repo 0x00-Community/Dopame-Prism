@@ -40,6 +40,7 @@ export interface ToneRange {
 export interface FilterUi {
   readonly dialog: string
   readonly slots: readonly unknown[]
+  readonly group?: number
 }
 
 export type AdjustKind =

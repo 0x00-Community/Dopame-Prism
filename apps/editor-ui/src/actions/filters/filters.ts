@@ -150,9 +150,12 @@ export function finishWorkerOp(label: string, edit: EditOp, bin?: Uint8Array): P
   return state.worker
 }
 
-function stackOps(doc: NonNullable<typeof store.doc>, filters: readonly FilterPreview[], ui: FilterUi | null) {
+const stamped = (ui: FilterUi | null, revision: number): FilterUi | null => (ui ? { ...ui, group: revision } : null)
+
+function stackOps(doc: NonNullable<typeof store.doc>, filters: readonly FilterPreview[], given: FilterUi | null) {
   const layer = filterLayer(doc)
   if (!layer) return null
+  const ui = stamped(given, doc.snapshot.revision)
   const ops = filters.map((f) => {
     const args = argsFor(doc, f)
     return op('filter.apply', layer.id, layer.kind === 'smart' && ui ? ({ ...args, ui } as unknown as typeof args) : args)
@@ -258,8 +261,9 @@ function finishFilterEdit(filter: FilterPreview, ui: FilterUi | null): void {
   )
 }
 
-function stackEditOps(nodes: DocumentSession['layers'], layerId: string, index: number, filters: readonly FilterPreview[], ui: FilterUi | null): EditOp[] | null {
-  const list = nodes.find((n) => n.id === layerId)?.smart?.filters ?? []
+function stackEditOps(doc: DocumentSession, layerId: string, index: number, filters: readonly FilterPreview[], given: FilterUi | null): EditOp[] | null {
+  const list = doc.layers.find((n) => n.id === layerId)?.smart?.filters ?? []
+  const ui = stamped(given, doc.snapshot.revision)
   const edited = list[index]
   if (!edited) return null
   const key = JSON.stringify(edited.args.ui ?? null)
@@ -288,7 +292,7 @@ function finishStackEdit(filters: readonly FilterPreview[], ui: FilterUi | null)
   state.edit = state.edit.then(() =>
     guarded(async () => {
       await doc.dropPreview()
-      const ops = stackEditOps(doc.layers, edit.layerId, edit.index, filters, ui)
+      const ops = stackEditOps(doc, edit.layerId, edit.index, filters, ui)
       if (ops) await doc.commit(`Edit ${edit.label}`, ops)
     }).finally(() => viewport.invalidate()),
   )

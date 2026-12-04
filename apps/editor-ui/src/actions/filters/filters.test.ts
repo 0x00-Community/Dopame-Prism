@@ -8,10 +8,13 @@ import { editSmartFilter, finishWorkerFilters, smartFilterLabel } from './filter
 
 const OLD_UI = { dialog: 'filterGallery', slots: ['charcoal', {}, true, [37, 116, 255], [], 0] }
 
-function smartDoc(filters: ReadonlyArray<{ args: Record<string, unknown>; enabled: boolean }>, commits: Array<{ label: string; ops: readonly EditOp[] }>): DocumentSession {
+type Commit = { label: string; ops: readonly EditOp[] }
+
+function smartDoc(filters: ReadonlyArray<{ args: Record<string, unknown>; enabled: boolean }>, commits: Commit[], revision = 7): DocumentSession {
   const layer = { id: 'L1', name: 'Layer', kind: 'smart', visible: true, smart: { filters } }
   return {
     id: 'd',
+    snapshot: { revision, width: 64, height: 64, nodes: [layer] },
     layers: [layer],
     activeLayer: layer,
     activeLayerId: 'L1',
@@ -26,7 +29,7 @@ describe('editing a Filter Gallery smart filter', () => {
   afterEach(() => store.set({ docs, activeDoc, dialog, filterEdit, lastFilter, status }))
 
   test('replaces the filters of its stack in place and keeps the later filters and their state', async () => {
-    const commits: Array<{ label: string; ops: readonly EditOp[] }> = []
+    const commits: Commit[] = []
     const blur = { kind: 'gaussian_blur', radius: 2 }
     const later = { kind: 'add_noise', amount: 0.1, distribution: 'uniform', monochromatic: false, seed: 1 }
     const doc = smartDoc(
@@ -63,6 +66,53 @@ describe('editing a Filter Gallery smart filter', () => {
   })
 })
 
+describe('two applications of the same Filter Gallery set', () => {
+  const { docs, activeDoc, dialog, filterEdit, lastFilter, status } = store.state
+  afterEach(() => store.set({ docs, activeDoc, dialog, filterEdit, lastFilter, status }))
+  const charcoal = { kind: 'charcoal', radius: 1, art: { thickness: 5, detail: 2, balance: 70 } } as const
+  const texturizer = { kind: 'texturizer', radius: 1, art: { scaling: 150, relief: 30, texture: 2 } } as const
+  const stored = (group: number) => [
+    { args: { kind: 'charcoal', thickness: 5, detail: 2, balance: 70, ui: { ...OLD_UI, group } }, enabled: true },
+    { args: { kind: 'texturizer', scaling: 150, relief: 30, texture: 2, ui: { ...OLD_UI, group } }, enabled: true },
+  ]
+
+  test('stamp each application with the revision it was applied at', async () => {
+    const commits: Commit[] = []
+    store.set({ docs: [smartDoc([], commits, 3)] as AppState['docs'], activeDoc: 'd', dialog: 'filterGallery', filterEdit: null })
+    await finishWorkerFilters([charcoal, texturizer])
+    store.set({ docs: [smartDoc([], commits, 4)] as AppState['docs'] })
+    await finishWorkerFilters([charcoal, texturizer])
+    const groups = commits.map((c) => c.ops.map((o) => (o.args as { ui?: { group?: number } }).ui?.group))
+    assert.deepEqual(groups, [
+      [3, 3],
+      [4, 4],
+    ])
+  })
+
+  test('are edited one set at a time', async () => {
+    const commits: Commit[] = []
+    store.set({ docs: [smartDoc([...stored(3), ...stored(4)], commits, 9)] as AppState['docs'], activeDoc: 'd', dialog: 'filterGallery', filterEdit: { layerId: 'L1', index: 2, label: 'Charcoal' } })
+    await finishWorkerFilters([{ ...charcoal, art: { thickness: 2, detail: 1, balance: 10 } }])
+    const ops = commits[0]!.ops.map((o) => [o.op, o.args] as const)
+    assert.deepEqual(ops, [
+      ['layer.smart.filter.delete', { index: 3 }],
+      ['layer.smart.filter.delete', { index: 2 }],
+      ['filter.apply', { kind: 'charcoal', thickness: 2, detail: 1, balance: 10, foreground: [0, 0, 0], background: [255, 255, 255], ui: { ...(ops[2]![1] as { ui: typeof OLD_UI }).ui, group: 9 } }],
+    ])
+  })
+
+  test('sets applied before the stamp still edit as one run of equal settings', async () => {
+    const commits: Commit[] = []
+    const legacy = stored(0).map((f) => ({ ...f, args: { ...f.args, ui: OLD_UI } }))
+    store.set({ docs: [smartDoc([...legacy, ...stored(4)], commits)] as AppState['docs'], activeDoc: 'd', dialog: 'filterGallery', filterEdit: { layerId: 'L1', index: 0, label: 'Charcoal' } })
+    await finishWorkerFilters([charcoal])
+    assert.deepEqual(
+      commits[0]!.ops.map((o) => o.op),
+      ['layer.smart.filter.delete', 'layer.smart.filter.delete', 'layer.smart.filter.delete', 'layer.smart.filter.delete', 'filter.apply', 'filter.apply', 'filter.apply'],
+    )
+  })
+})
+
 describe('a Photoshop smart filter the editor keeps without applying', () => {
   const { docs, activeDoc, dialog, filterEdit, status, notice } = store.state
   afterEach(() => store.set({ docs, activeDoc, dialog, filterEdit, status, notice }))
@@ -75,7 +125,7 @@ describe('a Photoshop smart filter the editor keeps without applying', () => {
   })
 
   test('refuses to be edited or enabled and commits nothing', () => {
-    const commits: Array<{ label: string; ops: readonly EditOp[] }> = []
+    const commits: Commit[] = []
     store.set({ docs: [smartDoc([{ args: kept, enabled: false }], commits)] as AppState['docs'], activeDoc: 'd', dialog: null, filterEdit: null })
     editSmartFilter('L1', 0)
     assert.equal(store.state.dialog, null)
