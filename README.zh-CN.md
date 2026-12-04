@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU 与 WGSL">
-  <img src="https://img.shields.io/badge/tests-735%20native%20%2B%20498%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 735 个、页面 498 个全部通过">
+  <img src="https://img.shields.io/badge/tests-735%20native%20%2B%20515%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 735 个、页面 515 个全部通过">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="许可：私有">
 </p>
 
@@ -33,7 +33,7 @@
   分层源文件 <a href="https://wwaou.lanzouv.com/ics1o4i7418d">poster.psd</a> 放在蓝奏云，提取密码是 5240，制作方法见<a href="#用-dopame-prism-做的">用 Dopame Prism 做的</a>。
 </sub></p>
 
-> 状态：开发中。里程碑记到 M423（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 的 11 步都要通过。
+> 状态：开发中。里程碑记到 M432（[docs/milestones.md](docs/milestones.md)）。每次提交前 `bun run check` 的 11 步都要通过。
 
 ## 亮点
 
@@ -89,7 +89,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 | 方面 | Dopame Prism | PhotoCraft |
 |---|---|---|
 | 代码量 | 约为 PhotoCraft 的六分之一 | 90.1 万行 Rust |
-| 测试 | 原生 735 个，页面 498 个 | 15,454 个 |
+| 测试 | 原生 735 个，页面 515 个 | 15,454 个 |
 | 文档模式 | RGB 文档，CMYK 只有软校样 | CMYK、Lab 和 32 位文档 |
 | 自动化 | 还没有 Agent 接口 | MCP 服务和 CLI |
 | 扩展 | 还没有插件接口 | wasm 插件 |
