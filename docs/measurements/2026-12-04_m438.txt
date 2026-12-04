@@ -1,0 +1,67 @@
+M438 measurements, Apple M4 16 GB, 10 threads, Bun 1.4.5, 2026-12-04, machine load 2-4 (one goal on the machine).
+Instruction counts from /usr/bin/time -l, two run lengths subtracted. SVGs stay local (docs/measurements/**/*.svg is ignored).
+
+== 1. Backend /rpc frame path (tools/bench-backend.ts, 4096x4096 layer.read = 64 MiB, 4096x4092 pixels.paste)
+before = e576501d (main + the bench), after = cdc3892b
+round  layer.read median  reply part of x-backend-ms  pixels.paste median  backend peak RSS  backend instructions (whole run)
+before 1   87.0 ms  3.6 ms   52.7 ms   710 MB   12.25 G
+before 2   86.5 ms  3.2 ms   53.2 ms   647 MB   12.00 G
+before 3   87.0 ms  3.6 ms   53.8 ms   616 MB   12.00 G
+after  1   85.0 ms  0.0 ms   53.6 ms   437 MB   11.17 G
+after  2   83.8 ms  0.0 ms   56.2 ms   439 MB   11.13 G
+after  3   85.5 ms  0.0 ms   58.6 ms   439 MB   11.25 G
+instructions per layer.read ((40 reads - 10 reads) / 30): before 336 M, after 303 M
+layer.read throughput: before 735-740 MiB/s, after 749-764 MiB/s; pixels.paste 1189-1213 -> 1092-1194 MiB/s (writes are unchanged code)
+Bun --cpu-prof, 60 reads: FrameDecoder join 4.34 ms/read and encodeHttpBody 3.35 ms/read before, both gone after
+(after, the profiler charges idle time to the last JS frame, FrameDecoder.push; use the instruction counts).
+sample of the backend, 6 s during reads, busy samples (tools/sample-folded.ts):
+  before 2030: __sendto 681, _platform_memmove 412, bun 348, __bzero 190, recvfrom 137
+  after  1776: __sendto 747, _platform_memmove 315, bun 260, recvfrom 165, __bzero 64
+folded: 2026-12-04_m438-backend-read-{before,after}.folded (native), -js-{before,after}.folded (Bun CPU profile)
+
+== 2. Warp tile zeroing and scanning (editor-bench --warp, 3840x2160)
+inferno-collapse-sample on a wave 5x5 sample of 10 threads x 6,355 samples kept 1,132 samples:
+  __bzero 33.5 %, Raster::finish 26.4 %, "editor::" 33.2 %  (2026-12-04_m438-warp-wave5-inferno.folded)
+tools/sample-folded.ts on the same file keeps 63,550 samples, busy 57,329:
+  newton_root 64.0 %, sample 19.7 %, render_rows lambda 14.9 %, __bzero 0.6 %, Raster::finish 0.5 %
+  (2026-12-04_m438-warp-wave5-sample.folded)
+phase timing inside render_rows (temporary stderr timing, not committed), wave 5x5:
+  main: writable+zero 0.52-0.56 ms, rows 67.2-71.0 ms, finish 0.38 ms
+  tried (uninitialised tiles, edge-only zeroing, per-row coverage spans instead of the scan):
+        alloc 0.15-0.16 ms, rows 66.3-68.5 ms, finish 0.04-0.07 ms
+  instructions/iter wave5 7.456 -> 7.471 G, twist30 8.226 -> 8.233 G; cycles/iter 2.069 -> 2.049, 2.313 -> 2.268
+  digests of all six cases unchanged; not kept (about 1 % for 70 lines)
+digests (main): wave1 a68048b5341b208b wave5 c0f1896ad4e005af twist30 d76c58ac99a5fb89 arc5 889965b0f00633fa
+                small5 3be243de935f1b21 sparse5 5a6fc0ea72556b0d
+best of 5: wave1 75.6 ms, wave5 69.0 ms, twist30 76.9 ms, arc5 62.7 ms, small5 27.9 ms, sparse5 68.9 ms
+
+== 3. Content-Aware Fill contrast with colour adaptation (before = dd9c90c8, after = 8471858b)
+45-degree stripes 320x260, ellipse hole 120x90, sample = whole image, 4 seeds, R channel:
+setting                 sd inside / truth before   after     error before  after
+none                    63.51 / 63.47 (1.00)       same      0.83          same
+default                 63.41 (1.00)               same      1.13          same
+rotation full           63.18 (1.00)               same      2.06          same
+scale / mirror          63.32 / 63.38              same      1.53 / 1.11   same
+High                    55.40 (0.87)               63.24     7.70          1.65
+Very High               49.81 (0.78)               63.26     12.66         1.55
+rot+scale+mirror        63.25 (1.00)               same      2.92          same
+all on (Very High)      50.44 (0.79)               64.12     12.80         3.03
+all on, gain only       49.69 (0.78)               64.02     13.19         2.69
+gain variants tried, all-on sd ratio: OLS all pixels 0.79, std ratio all pixels 0.82,
+  OLS known pixels + g=1 inside 0.99 (Very High unit error 10.87 -> 12.63), known std ratio + g=1 inside (11.07),
+  known std ratio + inherited gain 1.01 (kept), plus mean-centred bias (unit 2.88 but all-adaptations centre worse)
+worker op fill.content_aware {rotation full, scale, mirror, color very_high}, seed 5, R sd inside / ring:
+  before 50.41 / 63.29, after 66.65 / 63.29; color default and geometry-only digests unchanged
+  (a94580e192d5b745, 624a6f5dcdc1e6ea); warp wave 5x5 digest ca26139450ba5ec2 before and after
+unit test errors (contrast zones): None 20.53, Default 24.85, High 13.06 -> 7.99, Very High 10.87 -> 3.76
+editor-bench --remove, 6 seeds (temporary seed override), means:
+case              whole before/after  centre r<60       worst 25x25      edge band        detail (truth 3.29)  sd (truth 44.95)
+colour high       5.41 / 4.41         5.96 / 4.54       10.34 / 7.97     3.64 / 3.20      2.90 / 3.32          42.54 / 44.95
+colour very high  6.78 / 5.69         7.91 / 6.75       15.35 / 8.78     3.29 / 3.85      2.47 / 3.42          40.16 / 45.56
+all adaptations   9.72 / 6.50         12.79 / 8.08      16.67 / 8.91     3.39 / 3.55      2.30 / 3.30          40.07 / 45.16
+the nine remove digests without gain or bias and the three patch cases are unchanged
+instructions/iter (--loop, 1 s vs 5 s): colour high 10.37 -> 11.57 G, very high 11.00 -> 11.39 G, all 18.23 -> 17.02 G;
+peak RSS 220-222 MB both
+
+== perf gate (bun run perf, baseline 2026-11-26, not re-recorded)
+24 of 24 cases ok, digests unchanged, load 0.21-0.30 per core: PASS
