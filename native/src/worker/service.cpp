@@ -149,6 +149,7 @@ const MethodTable &method_table() {
       {"selection.read", {methods::selection_read, kRead}},
       {"mask.read", {methods::mask_read, kRead}},
       {"text.layout", {methods::text_layout, kPlain}},
+      {"text.fonts", {methods::text_fonts, kPlain}},
       {"path.trace", {methods::path_trace, kRead}},
       {"channel.read", {methods::channel_read, kRead}},
       {"edit.validate", {methods::edit_validate, kPlain}},

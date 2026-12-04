@@ -28,9 +28,11 @@ TextLayout TextEngine::layout(const TextSpec &, double) { unavailable(); }
 
 TextRaster TextEngine::rasterize(const TextSpec &, const TextLayout &, const TextRect *) { unavailable(); }
 
-bool TextEngine::font_from_postscript(const std::string &, std::string &, bool &, bool &) { return false; }
+bool TextEngine::font_from_postscript(const std::string &, FontName &) { return false; }
 
-std::string TextEngine::font_postscript_name(const std::string &, bool, bool) { return {}; }
+std::string TextEngine::font_postscript_name(const FontName &) { return {}; }
+
+std::shared_ptr<const FontCatalog> TextEngine::fonts(bool, bool &) { unavailable(); }
 
 std::size_t utf16_length(const std::string &utf8) {
   std::size_t n = 0;

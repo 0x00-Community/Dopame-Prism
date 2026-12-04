@@ -3,6 +3,7 @@
 
 #include "editor/text/text_layout.hpp"
 
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -570,4 +571,51 @@ TEST(text_create_goes_inside_an_empty_group_with_parent) {
   Json bad = create_args(text_attr("Bad", 3, 4), rect(2, 1, 4, 3));
   bad["parent"] = f.text;
   CHECK(!f.env.commit(f.doc, 3, {op("text.create", "", bad)}, Json::object(), f.pixels).ok());
+}
+
+TEST(text_fonts_lists_families_with_styles_and_answers_from_the_cache) {
+  Env env;
+  use_test_fonts(env);
+  Call first = env.call("text.fonts", Json::object());
+  REQUIRE(first.ok());
+  const Json &r = first.result();
+  CHECK(r["source"] == "directory");
+  CHECK(r["cached"] == false);
+  CHECK(r["family_count"] == 3);
+  CHECK(r["face_count"] == 4);
+  REQUIRE(r["families"].size() == 3);
+  const Json &plain = r["families"][1];
+  CHECK(plain["family"] == "Noto Sans Plain");
+  REQUIRE(plain["styles"].size() == 2);
+  const Json &demi = plain["styles"][1];
+  CHECK(demi["style"] == "Demi Bold");
+  CHECK(demi["postscript"] == "NotoSansPlain-DemiBold");
+  CHECK(demi["weight"] == 600);
+  CHECK(demi["stretch"] == 100);
+  CHECK(demi["italic"] == false);
+  CHECK(demi["index"] == 0);
+  const std::string file = demi["file"];
+  CHECK(file.size() > 27 && file.compare(file.size() - 27, 27, "/NotoSansPlainDemi-Test.ttf") == 0);
+  Call second = env.call("text.fonts", Json::object());
+  REQUIRE(second.ok());
+  CHECK(second.result()["cached"] == true);
+  CHECK(second.result()["families"] == r["families"]);
+  Call fresh = env.call("text.fonts", Json{{"refresh", true}});
+  REQUIRE(fresh.ok());
+  CHECK(fresh.result()["cached"] == false);
+  CHECK_EQ(env.call("text.fonts", Json{{"refresh", "yes"}}).code(), std::string("INVALID_ARGUMENT"));
+
+  Json t = noto("Hamburg");
+  t["font"] = "\"Noto Sans Plain\"";
+  Call regular = env.call("text.layout", {{"text", t}, {"raster", true}});
+  t["font"] = "\"Noto Sans Plain\" Demi Bold";
+  Call named = env.call("text.layout", {{"text", t}, {"raster", true}});
+  t["font"] = "bold \"Noto Sans Plain\"";
+  Call faux = env.call("text.layout", {{"text", t}, {"raster", true}});
+  REQUIRE(regular.ok() && named.ok() && faux.ok());
+  CHECK(named.result()["lines"] == regular.result()["lines"]);
+  REQUIRE(named.binary.size == regular.binary.size);
+  CHECK(std::memcmp(named.binary.bytes(), regular.binary.bytes(), named.binary.size) == 0);
+  CHECK(faux.result()["rect"] != regular.result()["rect"] || faux.binary.size != regular.binary.size ||
+        std::memcmp(faux.binary.bytes(), regular.binary.bytes(), faux.binary.size) != 0);
 }

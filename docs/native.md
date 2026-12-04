@@ -224,7 +224,7 @@ flowchart LR
 | `assets/codecs/` | `editor_io` | PNG、JPEG、GIF、TIFF、BMP 等编解码，PackBits 与分段 zlib | `codec_internal`、`compression`、`compression_internal`、`gif_codec`、`gif_write`、`image_codec`、`png_codec`、`pnm_codec`、`raster_formats`、`raw_codec`、`tga_codec`、`tiff_codec`、`tiff_read`、`zlib_stream` |
 | `assets/psd/` | `editor_io` | PSD 与 PSB 的字节层：读、写、描述符 | `psd_codec`、`psd_descriptor`、`psd_descriptor_internal`、`psd_internal`、`psd_read`、`psd_write` |
 | `assets/store/` | `editor_io` | 资产库与 journal 文件 | `asset_store`、`journal` |
-| `text/` | `editor_text` | 字体来源、字体名串、排版、换行、栅格化 | `font_name`、`font_source`、`layout`、`line_break`、`line_break_internal`、`raster`、`text_disabled`、`text_internal`、`text_layout`、`text_spec` |
+| `text/` | `editor_text` | 字体来源、字体列表、字体名串、排版、换行、栅格化 | `font_catalog`、`font_name`、`font_source`、`layout`、`line_break`、`line_break_internal`、`raster`、`text_disabled`、`text_internal`、`text_layout`、`text_spec` |
 | `document/` | `editor_document` | 文档模型：`Document`、图层树、路径、矢量蒙版、双色调、历史字节账、PSD 保留块 | `document`、`duotone`、`history_memory`、`layer_tree`、`path`、`psd_kept`、`smart_filter`、`vector_mask` |
 | `document/args/` | `editor_document` | 各结构的 JSON 参数解析 | `adjust_args`、`args`、`asset_args`、`blend_if_args`、`fill_layer_args`、`filter_args`、`gradient_args`、`shape_args`、`style_args`、`text_args` |
 | `document/psd/` | `editor_document` | PSD 与文档之间的映射：文档、图层、文字、智能对象 | `psd_document`、`psd_layers`、`psd_smart`、`psd_text`、`psd_text_internal` |
@@ -1812,7 +1812,7 @@ TextSpec（原字段不变，是“基础样式”）
 
 | 位置 | 内容 |
 |---|---|
-| Worker `text/font_source.cpp` | 字体解析的唯一接口：`resolve(family, bold, italic) → {path, face index}`、`fallback(codepoint) → {path, index}`。macOS 用 CoreText（`CTFontDescriptor` 取 `kCTFontURLAttribute`，`.ttc` 里按 PostScript 名找 face），Linux 用 fontconfig（`FcFontMatch`、`FcFontSort` + 字符集）。测试用 `EDITOR_FONT_DIR` 指向仓库里的子集字体，解析与回退都只在这个目录里找，所以 golden 与机器无关 |
+| Worker `text/font_source.cpp` | 字体解析的唯一接口：`resolve(family, bold, italic) → {path, face index}`、`fallback(codepoint) → {path, index}`，M437 起还有按样式名找字面的 `by_style(family, style)` 和列出全部字面的 `list()`（§6.97）。macOS 用 CoreText（`CTFontDescriptor` 取 `kCTFontURLAttribute`，`.ttc` 里按 PostScript 名找 face），Linux 用 fontconfig（`FcFontMatch`、`FcFontSort` + 字符集）。测试用 `EDITOR_FONT_DIR` 指向仓库里的子集字体，解析与回退都只在这个目录里找，所以 golden 与机器无关 |
 | Worker `text/shape.cpp`（整形，里程碑 420 从 `layout.cpp` 拆出） | 按 run 和字体覆盖切段（主字体缺字时找回退字体，同一回退字体的连续字符合成一段），每段 HarfBuzz 整形（`hb_ft`，不 hint，`kern` / `liga` 默认开），字距在每个簇后加 `tracking / 1000 · size`；里程碑 420 加的字偶距、缩放、大小写、上下标与 OpenType 特性见 §6.94 |
 | Worker `text/line_break.cpp` | 断行（UAX #14 的子集）：空格后可断（行尾空格悬挂不计宽）；表意文字、假名、全角符号前后都可断；行首禁则（`，。、；：！？）》」』〉”’…` 等及拉丁 `,.;:!?)]}`）前不断，行尾禁则（`（《「『〈“‘([{`）后不断；一个词比框还宽时在字符间断。`\n` 是段落 |
 | Worker `text/layout.cpp`（排版） | 行盒、对齐、两端对齐（加宽空格）、竖排（里程碑 381 起见 §6.87：TTB 整形、拉丁旋转、竖排框文字）、插入点表 |
@@ -1835,6 +1835,7 @@ TextSpec（原字段不变，是“基础样式”）
 |---|---|
 | op（`text.create`、`text.update` 不带像素时） | `OpContext::typeset`，由 `apply_operations` 的参数传入 |
 | `text.layout` 方法 | `methods::text_layout`（`src/worker/methods/text.cpp`）取 `kernel.typeset()` |
+| `text.fonts` 方法 | `methods::text_fonts`（同一文件）取 `kernel.typeset().fonts()`，已安装字体的家族与样式，§6.97 |
 | PSD 导入的字体名解析 | `import_psd` → `text_from_psd`，嵌套 PSD 智能对象经 `smart_from_psd` → `decode_nested` 再传给内层的 `import_psd` |
 | PSD 导出的 PostScript 名 | `export_psd` → `text_to_psd` |
 
@@ -2210,7 +2211,7 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 
 | 所有者 | 在哪 | 管什么 |
 |---|---|---|
-| `CHandle<T, &Destroy>` | `include/editor/base/c_handle.hpp` | `std::unique_ptr` 加函数删除器 `FnDeleter`（空指针不调用）；各库的别名放在用它的模块里：`text/text_internal.hpp` 的 `FtLibrary`、`FtFace`、`HbBlob`、`HbFace`、`HbFont`、`HbBuffer`，`font_source.cpp` 的 `FcPatternHandle`、`FcCharSetHandle`（只在 Linux 编），`proof_lut.cpp` 的 `LcmsContext`、`LcmsProfile`、`LcmsTransform`、`LcmsMlu`、`LcmsPipeline`、`LcmsStage` |
+| `CHandle<T, &Destroy>` | `include/editor/base/c_handle.hpp` | `std::unique_ptr` 加函数删除器 `FnDeleter`（空指针不调用）；各库的别名放在用它的模块里：`text/text_internal.hpp` 的 `FtLibrary`、`FtFace`、`HbBlob`、`HbFace`、`HbFont`、`HbBuffer`，`font_source.cpp` 的 `FcPatternHandle`、`FcCharSetHandle`、`FcObjectSetHandle`、`FcFontSetHandle`（只在 Linux 编），`proof_lut.cpp` 的 `LcmsContext`、`LcmsProfile`、`LcmsTransform`、`LcmsMlu`、`LcmsPipeline`、`LcmsStage` |
 | `UniqueDir`、`UniqueFile` | 同上 | `DIR*`（`closedir`）、`FILE*`（`fclose`） |
 | `CFRef<Ref>`、`cf_adopt`、`cf_retain` | `include/editor/base/cf_ref.hpp`（只在 Apple 上） | CoreFoundation / CoreText 对象；`cf_adopt` 接手 Create / Copy 规则返回的引用，`cf_retain` 给 Get 规则的引用再加一次计数 |
 | `DepthGuard` | `include/editor/base/scope_guard.hpp` | 递归深度这类计数器（构造 `++`、析构 `--`），用于 `psd_smart.cpp` 的嵌套 PSD 解码 |
@@ -2629,6 +2630,39 @@ Photoshop 的每个智能滤镜有自己的混合选项（模式和不透明度�
 `tools/psd-check.py <editor-worker> smart-filters` 让 psd-tools 读我们写的文件：PSD 与 PSB 都读出三个滤镜和各自的模式、不透明度，`FEid` 的蒙版有 960 个黑像素，ag-psd 的五个样本都读得出。psd 流测试的夹具从 4 个变成 6 个，275 个文件不改就存都逐字节相同。五个样本里有合并图的两个，打开后的合成与合并图最大差 1。
 
 **没做。** 从 Photoshop 打开的、我们认得的滤镜没有对话框状态 `ui`，所以双击打不开它的对话框；`FMsk` 只保留，不生成；“没有蒙版”在 `FEid` 里我们写一个 0 字节，Photoshop 自己怎么写没有核对；没有验证 Photoshop 能否打开我们生成的 `filterFX` 和 `FEid`。
+
+### 6.97 已安装字体的列表与命名样式（`text/font_catalog.cpp`、`text/font_source.cpp`、`text/font_name.cpp`、`worker/methods/text.cpp`，里程碑 437）
+
+M437 之前页面的字体菜单是写死的 9 个家族，样式只有 Regular、Bold、Italic 和 Bold Italic 四种，于是 Avenir Next Demi Bold、Helvetica Neue Light 这类字面在编辑器里选不到，打开 PSD 时也会被换成最接近的“粗 / 斜”组合。Photoshop 的字符面板列出所有已安装的家族和每个家族的全部样式。现在 Worker 枚举已安装的字体，用新方法 `text.fonts` 交给页面，字体串也能直接写出样式名。
+
+**枚举。** 每个 `FontSource` 多了 `list`，把能用的字面逐个列出，`group_fonts` 再按家族分组和排序。三种来源的取法如下表。
+
+| 来源 | 列出字面的方式 | 字重 | 宽度 | 集合里的序号 |
+|---|---|---|---|---|
+| CoreText（macOS） | `CTFontCollectionCreateFromAvailableFonts` 的全部描述符，读家族名、样式名、PostScript 名、文件和字体特征 | `kCTFontWeightTrait` 按最近的 CSS 档换成 100–900 | `kCTFontWidthTrait` 换成百分比 | 不在枚举时算，用到时按 PostScript 名在 `.ttc` 里找 |
+| fontconfig（Linux 和 Dopame OS） | `FcFontList`，只要可缩放的字体 | `FcWeightToOpenType` | `FC_WIDTH` 本身就是百分比 | `FC_INDEX` |
+| 目录（测试与 `EDITOR_FONT_DIR`） | 用 FreeType 打开目录里的每个字面 | OS/2 的 `usWeightClass` | OS/2 的 `usWidthClass` | 字面序号 |
+
+家族名和样式名都用字体自己的英文名（CoreText 不取本地化的名字，FreeType 优先取排版家族名 ID 16 和 ID 17），所以“苹方-简”在菜单里是 PingFang SC，与 Photoshop 的英文界面相同。家族按名字不分大小写排序，同名不同大小写的家族并在一起，以点开头的隐藏家族不列。家族内的样式先按宽度（正常宽度在前），再按字重，同字重时正体在前，所以 Helvetica Neue 的 Condensed Bold 排在全部正常宽度的样式之后。同一家族里 PostScript 名重复的字面（同一个字体装在两处）只留第一个。
+
+**缓存。** 枚举结果存在 `FaceRegistry` 里，是一个不可变的 `FontCatalog`，以 `shared_ptr` 交出，第二次调用不再枚举。`set_dir` 换字体目录时清掉缓存，`text.fonts` 带 `refresh: true` 时重新枚举（装了新字体之后用）。Worker 启动时不枚举，第一次有人调用 `text.fonts` 才做，所以启动时间不变。枚举在文字引擎的锁里进行，第一次调用期间的 `text.layout` 要等它结束。
+
+**命名样式。** 字体串在原来的 `[bold] [italic] "家族"` 之外多了一种写法 `"家族" 样式名`，例如 `"Avenir Next" Demi Bold`。`parse_font_name` 把右引号之后的文字当作样式名。样式名是 Regular、Bold、Italic 或 Bold Italic（不分大小写）时仍按粗体和斜体两个特征处理，`font_name_string` 也把这四种写回老的前缀形式，所以老文档、日志和预设里的字体串不变。其他样式名由 `FontSource::by_style` 按家族名加样式名找字面：CoreText 用带两个属性的描述符，再核对得到的家族名和样式名；fontconfig 用 `FC_FAMILY` 加 `FC_STYLE` 匹配，再核对；目录来源直接比较。找到的字面不做仿粗或仿斜。找不到时，样式名里有 bold、black 或 heavy 就当粗体，有 italic 或 oblique 就当斜体，走原来的特征解析，缺的样式照旧合成。
+
+**PSD。** 打开 PSD 时 `by_postscript` 同时取回字面的样式名，所以 `AvenirNext-DemiBold` 读成 `"Avenir Next" Demi Bold`，以前读成 `bold "Avenir Next"` 后画的是 Bold 字面。存 PSD 时命名样式经 `by_style` 取回 PostScript 名；字体没装时按“家族去空格-样式去空格”猜一个名字，例如 `MissingFamily-Heavy`，再打开时它和以前一样报告字体未安装并按猜出的粗细显示。
+
+| 测量（Apple M4，本机系统字体，`native/build/editor-worker`，Bun 1.4.5 的 `WorkerClient`，负载约 3.5） | 结果 |
+|---|---|
+| 家族数与字面数 | CoreText 246 个家族、631 个字面（描述符 655 个，重复的去掉） |
+| 第一次 `text.fonts` | 枚举 44–52 ms，往返 45–54 ms（5 个新进程） |
+| 第二次 `text.fonts` | 往返 1.1 ms，`cached: true` |
+| 回执大小 | JSON 113,571 字节 |
+| Worker footprint | 枚举前 1.9 MB，枚举后 7.7–7.8 MB（多出的主要是 CoreText 自己的缓存） |
+| 同一台机器上 Homebrew fontconfig 的枚举 | 373 个家族、1,206 个字面，第一次 61 ms，第二次进程 14 ms（只用来核对 fontconfig 的代码路径） |
+
+在 CoreText 上另做的原型里，若枚举时就用 FreeType 打开每个集合文件求序号，冷缓存时要多 225 ms、热缓存时多 25 ms，所以 CoreText 的序号留到用到时再算。
+
+**测试。** `tests/text/test_text_fonts.cpp` 有 4 个：字体串的两种写法与互相转换；目录来源的列表（3 个家族、4 个字面，Noto Sans Plain 的 Regular 和 Demi Bold 的顺序、字重、文件和序号）、缓存、`refresh` 和换目录；分组时不分大小写、去掉隐藏家族与重复字面、排序和字重换算；命名样式的解析、找不到样式时的仿粗，以及 PostScript 名双向的对应。`tests/document/test_text.cpp` 加 1 个，检查 `text.fonts` 的回执形状、缓存标志和参数校验，并确认命名样式画出的像素与常规字面相同（夹具只改了名字）而 `bold` 前缀会仿粗。`tests/document/psd/test_psd_text.cpp` 加 1 个，命名样式和一个没装的命名样式存 PSD 再打开。新夹具 `NotoSansPlainDemi-Test.ttf` 由 `tools/font-variant.py` 从 `NotoSansPlain-Test.ttf` 改名字表和 OS/2 字重得来，字形不变，许可同 OFL；文件名排在 `NotoSansPlain-Test.ttf` 之后，目录来源按特征解析 Noto Sans Plain 时仍先选到原来的常规字面。fontconfig 的分支在本机用 Homebrew 的 fontconfig 编译运行过一次（上表），没有在 Linux 或 Dopame OS 客户机里跑。
 
 ## 7. 测量
 

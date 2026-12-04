@@ -2,6 +2,7 @@
 
 #include "../../assets/psd/psd_descriptor_internal.hpp"
 #include "editor/base/json_types.hpp"
+#include "editor/text/text_layout.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -48,6 +49,6 @@ bool has_character_extras(const RunStyle &s);
 void apply_character(const Json &o, RunStyle &s);
 
 Json run_json(const RunStyle &s);
-std::string guess_postscript(const std::string &family, bool bold, bool italic);
+std::string guess_postscript(const FontName &font);
 
 }

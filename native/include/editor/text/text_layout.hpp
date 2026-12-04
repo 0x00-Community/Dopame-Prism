@@ -85,10 +85,34 @@ struct FontName {
   std::string family;
   bool bold = false;
   bool italic = false;
+  std::string style;
 };
 
 FontName parse_font_name(const std::string &font);
 std::string font_name_string(const FontName &name);
+bool classic_style(const std::string &style);
+
+struct FontStyleInfo {
+  std::string style;
+  std::string postscript;
+  std::string path;
+  int index = -1;
+  int weight = 400;
+  int stretch = 100;
+  bool italic = false;
+};
+
+struct FontFamilyInfo {
+  std::string family;
+  std::vector<FontStyleInfo> styles;
+};
+
+struct FontCatalog {
+  std::string source;
+  std::vector<FontFamilyInfo> families;
+  std::size_t faces = 0;
+  double ms = 0.0;
+};
 
 class TextEngine {
 public:
@@ -101,8 +125,9 @@ public:
   std::string font_dir();
   TextLayout layout(const TextSpec &spec, double scale);
   TextRaster rasterize(const TextSpec &spec, const TextLayout &layout, const TextRect *clip = nullptr);
-  bool font_from_postscript(const std::string &name, std::string &family, bool &bold, bool &italic);
-  std::string font_postscript_name(const std::string &family, bool bold, bool italic);
+  bool font_from_postscript(const std::string &name, FontName &out);
+  std::string font_postscript_name(const FontName &name);
+  std::shared_ptr<const FontCatalog> fonts(bool refresh, bool &cached);
 
 private:
   struct State;

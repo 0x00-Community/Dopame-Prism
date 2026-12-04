@@ -14,6 +14,7 @@ namespace text {
 
 struct Style {
   std::string family = "Helvetica";
+  std::string style;
   bool bold = false;
   bool italic = false;
   double size = 12.0;

@@ -23,6 +23,12 @@ struct FontFile {
   int index = 0;
   bool synthetic_bold = false;
   bool synthetic_italic = false;
+  std::string style;
+};
+
+struct ListedFace {
+  std::string family;
+  FontStyleInfo info;
 };
 
 class FontSource {
@@ -35,6 +41,9 @@ public:
     (void)out;
     return false;
   }
+  virtual bool by_style(const std::string &family, const std::string &style, FontFile &out) = 0;
+  virtual void list(std::vector<ListedFace> &out) = 0;
+  virtual const char *kind() const = 0;
 };
 
 using FtLibrary = CHandle<FT_LibraryRec_, &FT_Done_FreeType>;
@@ -48,6 +57,9 @@ FtFace open_ft_face(FT_Library lib, const std::string &path, FT_Long index);
 
 std::unique_ptr<FontSource> make_dir_source(const std::string &dir, FT_Library lib);
 std::unique_ptr<FontSource> make_system_source(FT_Library lib);
+FontCatalog group_fonts(std::vector<ListedFace> faces);
+int css_weight(double coretext_weight);
+int stretch_of_width_class(int width_class);
 
 struct GlyphProfile {
   static constexpr int kBands = 16;
@@ -80,14 +92,15 @@ public:
   FaceRegistry(const FaceRegistry &) = delete;
   FaceRegistry &operator=(const FaceRegistry &) = delete;
 
-  std::size_t primary(const std::string &family, bool bold, bool italic);
+  std::size_t primary(const std::string &family, const std::string &style, bool bold, bool italic);
   std::size_t for_codepoint(std::size_t primary, char32_t cp, const std::string &family, bool &found);
   bool has_glyph(std::size_t face, char32_t cp) const;
   Face &face(std::size_t id) { return *faces_[id]; }
   FT_Library library() const { return lib_.get(); }
   void set_dir(const std::string &dir);
-  bool postscript(const std::string &name, std::string &family, bool &bold, bool &italic);
-  std::string postscript_name(const std::string &family, bool bold, bool italic);
+  bool postscript(const std::string &name, FontName &out);
+  std::string postscript_name(const FontName &name);
+  std::shared_ptr<const FontCatalog> catalog(bool refresh, bool &cached);
   const std::string &dir() const { return dir_; }
 
 private:
@@ -97,6 +110,7 @@ private:
   FtLibrary lib_;
   std::string dir_;
   std::unique_ptr<FontSource> source_;
+  std::shared_ptr<const FontCatalog> catalog_;
   std::vector<std::unique_ptr<Face>> faces_;
   std::unordered_map<std::string, std::size_t> primaries_;
   std::unordered_map<std::string, std::size_t> fallbacks_;

@@ -15,6 +15,7 @@ namespace {
 void parse_font(const std::string &font, Style &s) {
   const FontName name = parse_font_name(font);
   s.family = name.family;
+  s.style = name.style;
   s.bold = name.bold;
   s.italic = name.italic;
 }
@@ -165,7 +166,7 @@ TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, st
     styles.push_back(base);
   }
   for (Style &s : styles) {
-    s.face = reg.primary(s.family, s.bold, s.italic);
+    s.face = reg.primary(s.family, s.style, s.bold, s.italic);
     TextPaint paint;
     std::copy(s.color, s.color + 3, paint.color);
     paint.embolden = s.faux_bold || reg.face(s.face).file.synthetic_bold;

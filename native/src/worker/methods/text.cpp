@@ -94,5 +94,30 @@ Reply text_layout(Kernel &k, const Json &payload, const InFrame &) {
   return Reply{std::move(result), blob_from(std::move(r.rgba))};
 }
 
+Reply text_fonts(Kernel &k, const Json &payload, const InFrame &) {
+  bool cached = false;
+  const std::shared_ptr<const FontCatalog> catalog = k.typeset().fonts(get_bool_or(payload, "refresh", false), cached);
+  Json families = Json::array();
+  for (const FontFamilyInfo &f : catalog->families) {
+    Json styles = Json::array();
+    for (const FontStyleInfo &s : f.styles) {
+      Json style{{"style", s.style},     {"postscript", s.postscript}, {"weight", s.weight},
+                 {"stretch", s.stretch}, {"italic", s.italic},         {"file", s.path}};
+      if (s.index >= 0) {
+        style["index"] = s.index;
+      }
+      styles.push_back(std::move(style));
+    }
+    families.push_back({{"family", f.family}, {"styles", std::move(styles)}});
+  }
+  return Reply{Json{{"source", catalog->source},
+                    {"families", std::move(families)},
+                    {"family_count", catalog->families.size()},
+                    {"face_count", catalog->faces},
+                    {"enumerate_ms", std::round(catalog->ms * 10.0) / 10.0},
+                    {"cached", cached}},
+               {}};
+}
+
 }
 }

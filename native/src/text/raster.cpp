@@ -155,14 +155,19 @@ std::string TextEngine::font_dir() {
   return state_->registry.dir();
 }
 
-bool TextEngine::font_from_postscript(const std::string &name, std::string &family, bool &bold, bool &italic) {
+bool TextEngine::font_from_postscript(const std::string &name, FontName &out) {
   std::lock_guard<std::mutex> lock(state_->mutex);
-  return state_->registry.postscript(name, family, bold, italic);
+  return state_->registry.postscript(name, out);
 }
 
-std::string TextEngine::font_postscript_name(const std::string &family, bool bold, bool italic) {
+std::string TextEngine::font_postscript_name(const FontName &name) {
   std::lock_guard<std::mutex> lock(state_->mutex);
-  return state_->registry.postscript_name(family, bold, italic);
+  return state_->registry.postscript_name(name);
+}
+
+std::shared_ptr<const FontCatalog> TextEngine::fonts(bool refresh, bool &cached) {
+  std::lock_guard<std::mutex> lock(state_->mutex);
+  return state_->registry.catalog(refresh, cached);
 }
 
 TextLayout TextEngine::layout(const TextSpec &spec, double scale) {

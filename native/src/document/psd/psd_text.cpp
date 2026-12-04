@@ -108,14 +108,13 @@ struct Importer {
     if (known != fonts.end()) {
       return known->second;
     }
-    std::string family;
-    bool bold = false;
-    bool italic = false;
-    if (!typeset.font_from_postscript(ps, family, bold, italic)) {
-      guess_font(ps, family, bold, italic);
-      note("font " + ps + " is not installed; it is shown as " + family + " when the text is edited");
+    FontName name;
+    if (!typeset.font_from_postscript(ps, name)) {
+      name = FontName{};
+      guess_font(ps, name.family, name.bold, name.italic);
+      note("font " + ps + " is not installed; it is shown as " + name.family + " when the text is edited");
     }
-    const std::string f = font_name_string({family, bold, italic});
+    const std::string f = font_name_string(name);
     fonts.emplace(ps, f);
     return f;
   }
@@ -124,7 +123,7 @@ struct Importer {
     RunStyle s;
     const int font = static_cast<int>(number(at(data, "Font"), 0));
     s.font = font >= 0 && static_cast<std::size_t>(font) < names.size() ? font_for(names[static_cast<std::size_t>(font)])
-                                                                          : font_name_string({"Helvetica", false, false});
+                                                                          : font_name_string({"Helvetica", false, false, {}});
     s.size = rounded(number(at(data, "FontSize"), 12.0) * scale, 1e-4);
     const Descriptor *fill = at(data, "FillColor");
     const Descriptor *values = fill ? at(*fill, "Values") : nullptr;
@@ -233,15 +232,21 @@ bool read_tysh(const std::vector<std::uint8_t> &data, TySh &out, std::string &wh
 
 }
 
-std::string guess_postscript(const std::string &family, bool bold, bool italic) {
-  std::string name;
-  for (char c : family) {
-    if (c != ' ') {
-      name += c;
+std::string guess_postscript(const FontName &font) {
+  auto squeezed = [](const std::string &s) {
+    std::string out;
+    for (char c : s) {
+      if (c != ' ') {
+        out += c;
+      }
     }
-  }
-  if (bold || italic) {
-    name += std::string("-") + (bold ? "Bold" : "") + (italic ? "Italic" : "");
+    return out;
+  };
+  std::string name = squeezed(font.family);
+  if (!font.style.empty()) {
+    name += "-" + squeezed(font.style);
+  } else if (font.bold || font.italic) {
+    name += std::string("-") + (font.bold ? "Bold" : "") + (font.italic ? "Italic" : "");
   }
   return name;
 }

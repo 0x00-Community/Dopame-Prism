@@ -694,3 +694,29 @@ TEST(psd_type_character_and_paragraph_keys_written_by_photoshop_open_as_attribut
   CHECK(near(after.spec["space_after"], 7.0));
   CHECK(!before.spec.contains("indent_left"));
 }
+
+TEST(psd_type_named_styles_save_their_postscript_name_and_reopen_as_the_same_style) {
+  Env env;
+  use_test_fonts(env);
+  Json snap = env.create(200, 80, "white");
+  const std::string doc = snap["document_id"];
+  Json t = Json{{"content", "Demi Missing"}, {"font", "\"Noto Sans Plain\" Demi Bold"}, {"size", 24}, {"color", {0, 0, 0}},
+                {"x", 10},                  {"y", 40},                                  {"align", "left"}, {"leading", 30},
+                {"antialias", true}};
+  t["runs"] = Json::array({Json{{"length", 5}}, Json{{"length", 7}, {"font", "\"Missing Family\" Heavy"}}});
+  Call made = env.commit(doc, 0, {op("text.create", "", Json{{"name", "N"}, {"text", t}})});
+  REQUIRE(made.ok());
+  const Bytes file = exported(env, doc);
+
+  Env env2;
+  use_test_fonts(env2);
+  Call reopened = env2.call("document.open", {{"asset_id", upload(env2, file)}});
+  REQUIRE(reopened.ok());
+  const Json *n = node_named(reopened.result()["nodes"], "N");
+  REQUIRE(n != nullptr);
+  const Json runs = text_effective_runs((*n)["text"]);
+  REQUIRE(runs.size() == 2);
+  CHECK(runs[0]["font"] == "\"Noto Sans Plain\" Demi Bold");
+  CHECK(runs[1]["font"] == "bold \"Missing Family\"");
+  CHECK(mentions(reopened.result()["import_report"]["degraded"], "font MissingFamily-Heavy is not installed"));
+}

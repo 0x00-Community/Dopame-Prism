@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <dirent.h>
 
@@ -50,6 +53,9 @@ struct DirFace {
   bool bold = false;
   bool italic = false;
   std::string postscript;
+  std::string style;
+  int weight = 400;
+  int stretch = 100;
 };
 
 bool font_extension(const std::string &name) {
@@ -88,6 +94,13 @@ public:
         df.italic = (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0;
         const char *ps = FT_Get_Postscript_Name(f.get());
         df.postscript = ps ? ps : "";
+        df.style = f->style_name ? f->style_name : "";
+        const TT_OS2 *os2 = static_cast<const TT_OS2 *>(FT_Get_Sfnt_Table(f.get(), FT_SFNT_OS2));
+        const bool has_os2 = os2 && os2->version != 0xFFFF;
+        df.weight = has_os2 && os2->usWeightClass >= 1 && os2->usWeightClass <= 1000 ? os2->usWeightClass
+                    : df.bold                                                       ? 700
+                                                                                    : 400;
+        df.stretch = has_os2 ? stretch_of_width_class(os2->usWidthClass) : 100;
         faces_.push_back(df);
       }
     }
@@ -134,13 +147,43 @@ public:
       if (f.postscript == name) {
         out.path = f.path;
         out.index = f.index;
+        out.style = f.style;
         return true;
       }
     }
     return false;
   }
 
-  std::string first_family() const { return faces_.empty() ? std::string() : faces_.front().family; }
+  bool by_style(const std::string &family, const std::string &style, FontFile &out) override {
+    const std::string want_family = lower(family);
+    const std::string want_style = lower(style);
+    for (const DirFace &f : faces_) {
+      if (lower(f.family) == want_family && lower(f.style) == want_style) {
+        out.path = f.path;
+        out.index = f.index;
+        out.style = f.style;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void list(std::vector<ListedFace> &out) override {
+    for (const DirFace &f : faces_) {
+      ListedFace lf;
+      lf.family = f.family;
+      lf.info.style = f.style;
+      lf.info.postscript = f.postscript;
+      lf.info.path = f.path;
+      lf.info.index = f.index;
+      lf.info.weight = f.weight;
+      lf.info.stretch = f.stretch;
+      lf.info.italic = f.italic;
+      out.push_back(std::move(lf));
+    }
+  }
+
+  const char *kind() const override { return "directory"; }
 
 private:
   FT_Library lib_;
@@ -175,6 +218,22 @@ std::string cf_string(CFStringRef s) {
   return {};
 }
 
+std::string style_of(CTFontRef font) {
+  const CFRef<CTFontDescriptorRef> desc(CTFontCopyFontDescriptor(font));
+  const CFRef<CFStringRef> style(
+      desc ? static_cast<CFStringRef>(CTFontDescriptorCopyAttribute(desc.get(), kCTFontStyleNameAttribute)) : nullptr);
+  return cf_string(style.get());
+}
+
+double number_in(CFDictionaryRef dict, CFStringRef key) {
+  double v = 0.0;
+  const CFNumberRef n = dict ? static_cast<CFNumberRef>(CFDictionaryGetValue(dict, key)) : nullptr;
+  if (n && CFGetTypeID(n) == CFNumberGetTypeID()) {
+    CFNumberGetValue(n, kCFNumberDoubleType, &v);
+  }
+  return v;
+}
+
 bool file_of(FT_Library lib, CTFontRef font, FontFile &out) {
   const CFRef<CFURLRef> url(static_cast<CFURLRef>(CTFontCopyAttribute(font, kCTFontURLAttribute)));
   if (!url) {
@@ -187,6 +246,7 @@ bool file_of(FT_Library lib, CTFontRef font, FontFile &out) {
   const CFRef<CFStringRef> ps(CTFontCopyPostScriptName(font));
   out.path = path;
   out.index = face_index_for(lib, out.path, cf_string(ps.get()));
+  out.style = style_of(font);
   return true;
 }
 
@@ -267,6 +327,59 @@ public:
     return cf_string(got.get()) == name && file_of(lib_, font.get(), out);
   }
 
+  bool by_style(const std::string &family, const std::string &style, FontFile &out) override {
+    const CFRef<CFStringRef> fam(CFStringCreateWithCString(nullptr, family.c_str(), kCFStringEncodingUTF8));
+    const CFRef<CFStringRef> sty(CFStringCreateWithCString(nullptr, style.c_str(), kCFStringEncodingUTF8));
+    if (!fam || !sty) {
+      return false;
+    }
+    const void *keys[] = {kCTFontFamilyNameAttribute, kCTFontStyleNameAttribute};
+    const void *values[] = {fam.get(), sty.get()};
+    const CFRef<CFDictionaryRef> attrs(
+        CFDictionaryCreate(nullptr, keys, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
+    const CFRef<CTFontDescriptorRef> desc(attrs ? CTFontDescriptorCreateWithAttributes(attrs.get()) : nullptr);
+    const CFRef<CTFontRef> font(desc ? CTFontCreateWithFontDescriptor(desc.get(), 12.0, nullptr) : nullptr);
+    if (!font) {
+      return false;
+    }
+    const CFRef<CFStringRef> got(CTFontCopyFamilyName(font.get()));
+    if (lower(cf_string(got.get())) != lower(family) || lower(style_of(font.get())) != lower(style)) {
+      return false;
+    }
+    return file_of(lib_, font.get(), out);
+  }
+
+  void list(std::vector<ListedFace> &out) override {
+    const CFRef<CTFontCollectionRef> all(CTFontCollectionCreateFromAvailableFonts(nullptr));
+    const CFRef<CFArrayRef> descs(all ? CTFontCollectionCreateMatchingFontDescriptors(all.get()) : nullptr);
+    const CFIndex n = descs ? CFArrayGetCount(descs.get()) : 0;
+    for (CFIndex i = 0; i < n; ++i) {
+      const auto d = static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(descs.get(), i));
+      auto text = [&](CFStringRef key) {
+        const CFRef<CFStringRef> v(static_cast<CFStringRef>(CTFontDescriptorCopyAttribute(d, key)));
+        return cf_string(v.get());
+      };
+      ListedFace lf;
+      lf.family = text(kCTFontFamilyNameAttribute);
+      lf.info.style = text(kCTFontStyleNameAttribute);
+      lf.info.postscript = text(kCTFontNameAttribute);
+      const CFRef<CFURLRef> url(static_cast<CFURLRef>(CTFontDescriptorCopyAttribute(d, kCTFontURLAttribute)));
+      char path[4096];
+      if (url && CFURLGetFileSystemRepresentation(url.get(), true, reinterpret_cast<UInt8 *>(path), sizeof path)) {
+        lf.info.path = path;
+      }
+      const CFRef<CFDictionaryRef> traits(
+          static_cast<CFDictionaryRef>(CTFontDescriptorCopyAttribute(d, kCTFontTraitsAttribute)));
+      const auto symbolic = static_cast<std::uint32_t>(number_in(traits.get(), kCTFontSymbolicTrait));
+      lf.info.weight = css_weight(number_in(traits.get(), kCTFontWeightTrait));
+      lf.info.stretch = static_cast<int>(std::lround(100.0 + 50.0 * number_in(traits.get(), kCTFontWidthTrait)));
+      lf.info.italic = (symbolic & kCTFontTraitItalic) != 0;
+      out.push_back(std::move(lf));
+    }
+  }
+
+  const char *kind() const override { return "coretext"; }
+
 private:
   FT_Library lib_;
 };
@@ -275,6 +388,23 @@ private:
 
 using FcPatternHandle = CHandle<FcPattern, &FcPatternDestroy>;
 using FcCharSetHandle = CHandle<FcCharSet, &FcCharSetDestroy>;
+using FcObjectSetHandle = CHandle<FcObjectSet, &FcObjectSetDestroy>;
+using FcFontSetHandle = CHandle<FcFontSet, &FcFontSetDestroy>;
+
+std::string fc_string(FcPattern *p, const char *object) {
+  FcChar8 *v = nullptr;
+  return FcPatternGetString(p, object, 0, &v) == FcResultMatch && v ? reinterpret_cast<const char *>(v) : "";
+}
+
+bool fc_has(FcPattern *p, const char *object, const std::string &want) {
+  FcChar8 *v = nullptr;
+  for (int i = 0; FcPatternGetString(p, object, i, &v) == FcResultMatch; ++i) {
+    if (v && lower(reinterpret_cast<const char *>(v)) == lower(want)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 class FontconfigSource : public FontSource {
 public:
@@ -326,9 +456,67 @@ public:
       FcPatternGetInteger(m.get(), FC_INDEX, 0, &index);
       out.path = reinterpret_cast<const char *>(file);
       out.index = index;
+      out.style = fc_string(m.get(), FC_STYLE);
     }
     return ok;
   }
+
+  bool by_style(const std::string &family, const std::string &style, FontFile &out) override {
+    const FcPatternHandle pat(FcPatternCreate());
+    if (!pat) {
+      return false;
+    }
+    FcPatternAddString(pat.get(), FC_FAMILY, reinterpret_cast<const FcChar8 *>(family.c_str()));
+    FcPatternAddString(pat.get(), FC_STYLE, reinterpret_cast<const FcChar8 *>(style.c_str()));
+    FcConfigSubstitute(nullptr, pat.get(), FcMatchPattern);
+    FcDefaultSubstitute(pat.get());
+    FcResult result = FcResultNoMatch;
+    const FcPatternHandle m(FcFontMatch(nullptr, pat.get(), &result));
+    if (!m || !fc_has(m.get(), FC_FAMILY, family) || !fc_has(m.get(), FC_STYLE, style)) {
+      return false;
+    }
+    const std::string file = fc_string(m.get(), FC_FILE);
+    int index = 0;
+    FcPatternGetInteger(m.get(), FC_INDEX, 0, &index);
+    out.path = file;
+    out.index = index;
+    out.style = style;
+    return !file.empty();
+  }
+
+  void list(std::vector<ListedFace> &out) override {
+    const FcPatternHandle pat(FcPatternCreate());
+    const FcObjectSetHandle os(FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_POSTSCRIPT_NAME, FC_FILE, FC_INDEX, FC_WEIGHT,
+                                                FC_WIDTH, FC_SLANT, FC_SCALABLE, nullptr));
+    if (!pat || !os) {
+      return;
+    }
+    FcPatternAddBool(pat.get(), FC_SCALABLE, FcTrue);
+    const FcFontSetHandle set(FcFontList(nullptr, pat.get(), os.get()));
+    for (int i = 0; set && i < set->nfont; ++i) {
+      FcPattern *f = set->fonts[i];
+      ListedFace lf;
+      lf.family = fc_string(f, FC_FAMILY);
+      lf.info.style = fc_string(f, FC_STYLE);
+      lf.info.postscript = fc_string(f, FC_POSTSCRIPT_NAME);
+      lf.info.path = fc_string(f, FC_FILE);
+      int index = 0;
+      int weight = FC_WEIGHT_REGULAR;
+      int width = FC_WIDTH_NORMAL;
+      int slant = FC_SLANT_ROMAN;
+      FcPatternGetInteger(f, FC_INDEX, 0, &index);
+      FcPatternGetInteger(f, FC_WEIGHT, 0, &weight);
+      FcPatternGetInteger(f, FC_WIDTH, 0, &width);
+      FcPatternGetInteger(f, FC_SLANT, 0, &slant);
+      lf.info.index = index;
+      lf.info.weight = FcWeightToOpenType(weight);
+      lf.info.stretch = width;
+      lf.info.italic = slant != FC_SLANT_ROMAN;
+      out.push_back(std::move(lf));
+    }
+  }
+
+  const char *kind() const override { return "fontconfig"; }
 
 private:
   bool match(FcPattern *pat, const std::string *family, FontFile &out) {
@@ -402,6 +590,7 @@ void FaceRegistry::set_dir(const std::string &dir) {
   }
   dir_ = dir;
   source_.reset();
+  catalog_.reset();
   primaries_.clear();
   fallbacks_.clear();
 }
@@ -456,14 +645,15 @@ std::size_t FaceRegistry::open(const FontFile &file) {
   return faces_.size() - 1;
 }
 
-std::size_t FaceRegistry::primary(const std::string &family, bool bold, bool italic) {
-  const std::string key = lower(family) + (bold ? "|b" : "|") + (italic ? "i" : "");
+std::size_t FaceRegistry::primary(const std::string &family, const std::string &style, bool bold, bool italic) {
+  const std::string key = lower(family) + (bold ? "|b" : "|") + (italic ? "i" : "") + "|" + lower(style);
   auto known = primaries_.find(key);
   if (known != primaries_.end()) {
     return known->second;
   }
   FontFile file;
-  bool ok = source().resolve(family, bold, italic, file);
+  bool ok = !style.empty() && source().by_style(family, style, file);
+  ok = ok || source().resolve(family, bold, italic, file);
   if (!ok) {
     for (const char *fallback : {"Helvetica", "Noto Sans", "DejaVu Sans", "sans-serif"}) {
       if (source().resolve(fallback, bold, italic, file)) {
@@ -480,7 +670,7 @@ std::size_t FaceRegistry::primary(const std::string &family, bool bold, bool ita
   return id;
 }
 
-bool FaceRegistry::postscript(const std::string &name, std::string &family, bool &bold, bool &italic) {
+bool FaceRegistry::postscript(const std::string &name, FontName &out) {
   FontFile file;
   if (name.empty() || !source().by_postscript(name, file)) {
     return false;
@@ -489,9 +679,13 @@ bool FaceRegistry::postscript(const std::string &name, std::string &family, bool
   if (!f) {
     return false;
   }
+  std::string &family = out.family;
+  bool &bold = out.bold;
+  bool &italic = out.italic;
   family = f->family_name ? f->family_name : "";
   bold = (f->style_flags & FT_STYLE_FLAG_BOLD) != 0;
   italic = (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0;
+  out.style = classic_style(file.style) ? std::string() : file.style;
 #if defined(__APPLE__)
   if (dir_.empty()) {
     const CFRef<CFStringRef> ps(CFStringCreateWithCString(nullptr, name.c_str(), kCFStringEncodingUTF8));
@@ -509,9 +703,11 @@ bool FaceRegistry::postscript(const std::string &name, std::string &family, bool
   return !family.empty();
 }
 
-std::string FaceRegistry::postscript_name(const std::string &family, bool bold, bool italic) {
+std::string FaceRegistry::postscript_name(const FontName &name) {
   FontFile file;
-  if (!source().resolve(family, bold, italic, file) || file.synthetic_bold || file.synthetic_italic) {
+  const bool named = !name.style.empty() && source().by_style(name.family, name.style, file);
+  if (!named && (!source().resolve(name.family, name.bold, name.italic, file) || file.synthetic_bold ||
+                 file.synthetic_italic)) {
     return {};
   }
   const FtFace f = open_ft_face(lib_.get(), file.path, file.index);
@@ -520,6 +716,22 @@ std::string FaceRegistry::postscript_name(const std::string &family, bool bold, 
   }
   const char *ps = FT_Get_Postscript_Name(f.get());
   return ps ? ps : "";
+}
+
+std::shared_ptr<const FontCatalog> FaceRegistry::catalog(bool refresh, bool &cached) {
+  cached = catalog_ && !refresh;
+  if (cached) {
+    return catalog_;
+  }
+  const auto start = std::chrono::steady_clock::now();
+  std::vector<ListedFace> faces;
+  FontSource &src = source();
+  src.list(faces);
+  auto built = std::make_shared<FontCatalog>(group_fonts(std::move(faces)));
+  built->source = src.kind();
+  built->ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  catalog_ = std::move(built);
+  return catalog_;
 }
 
 bool FaceRegistry::has_glyph(std::size_t id, char32_t cp) const {

@@ -34,6 +34,7 @@ JobWork document_export_png(Kernel &kernel, const Json &payload, const InFrame &
 Reply proof_profiles(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply proof_lut(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply text_layout(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply text_fonts(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply document_recover(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply journal_list(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply journal_discard(Kernel &kernel, const Json &payload, const InFrame &in);
