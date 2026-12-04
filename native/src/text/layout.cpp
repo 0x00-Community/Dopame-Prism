@@ -254,7 +254,8 @@ void emit_line(FaceRegistry &reg, const Prepared &pr, const Paragraph &p, const 
     for (std::size_t g = c.glyph; g < c.glyph + c.glyphs; ++g) {
       const Glyph &gl = p.glyphs[g];
       if (!c.space) {
-        out.glyphs.push_back({gl.face, gl.id, gx + gl.dx, line.baseline - gl.dy - lift, gl.ey, c.run, false, gl.ex});
+        out.glyphs.push_back({gl.face, gl.id, gx + gl.dx, line.baseline - gl.dy - lift, gl.ey, c.run, false, gl.ex,
+                              pen + c.advance / 2.0, c.advance});
       }
       gx += gl.advance;
     }
@@ -360,6 +361,9 @@ TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, st
 namespace text {
 
 TextLayout layout_entry(FaceRegistry &reg, const TextSpec &spec, double scale) {
+  if (spec.path && !spec.path->subpaths.empty()) {
+    return layout_path(reg, spec, scale);
+  }
   std::vector<Style> styles;
   return layout_impl(reg, spec, scale, styles);
 }

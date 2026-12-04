@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,9 @@ struct PlacedGlyph {
   std::size_t run = 0;
   bool rotated = false;
   double size_x = 0.0;
+  double mid = 0.0;
+  double width = 0.0;
+  double angle = 0.0;
 };
 
 struct TextDecoration {
@@ -43,6 +47,25 @@ struct TextDecoration {
   double y0 = 0.0;
   double y1 = 0.0;
   std::size_t run = 0;
+};
+
+struct TextPolygon {
+  std::vector<double> x;
+  std::vector<double> y;
+  std::size_t run = 0;
+};
+
+struct TextPathPoint {
+  double x = 0.0;
+  double y = 0.0;
+  double angle = 0.0;
+};
+
+struct TextExtent {
+  double x0 = 0.0;
+  double y0 = 0.0;
+  double x1 = 0.0;
+  double y1 = 0.0;
 };
 
 struct TextPaint {
@@ -57,6 +80,11 @@ struct TextLayout {
   std::vector<double> carets;
   std::vector<PlacedGlyph> glyphs;
   std::vector<TextDecoration> decorations;
+  std::vector<TextPolygon> polygons;
+  std::vector<TextPathPoint> path_carets;
+  std::optional<TextExtent> extent;
+  double path_length = 0.0;
+  bool overflow = false;
   std::vector<std::uint32_t> missing;
   std::vector<TextPaint> paints;
   std::vector<std::uint32_t> features;

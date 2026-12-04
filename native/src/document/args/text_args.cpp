@@ -1,6 +1,7 @@
 #include "editor/document/args/text_args.hpp"
 
 #include "editor/document/args/args.hpp"
+#include "editor/document/path.hpp"
 #include "editor/text/text_layout.hpp"
 
 #include <algorithm>
@@ -118,6 +119,86 @@ void check_character(const Json &o, const std::string &where) {
       get_bool(o, key);
     }
   }
+}
+
+constexpr double kMaxPathOffset = 1.0e7;
+
+Json parse_text_path(const Json &text) {
+  const Json &path = text["path"];
+  if (!path.is_object()) {
+    fail(StatusCode::InvalidArgument, "text.path must be {mode, subpaths, start, end, flip}");
+  }
+  for (auto it = path.begin(); it != path.end(); ++it) {
+    const std::string &k = it.key();
+    if (k != "mode" && k != "subpaths" && k != "start" && k != "end" && k != "flip") {
+      fail(StatusCode::InvalidArgument, "text.path has unknown key \"" + k + "\"");
+    }
+  }
+  const std::string mode = get_string(path, "mode");
+  if (mode != "on" && mode != "in") {
+    fail(StatusCode::InvalidArgument, "text.path.mode must be \"on\" or \"in\"");
+  }
+  Json subpaths = parse_subpaths(require_field(path, "subpaths"));
+  if (subpaths.empty()) {
+    fail(StatusCode::InvalidArgument, "text.path.subpaths must not be empty");
+  }
+  if (mode == "on" && subpaths.size() != 1) {
+    fail(StatusCode::InvalidArgument, "type on a path follows exactly one subpath");
+  }
+  for (const Json &sp : subpaths) {
+    if (sp["anchors"].size() < 2) {
+      fail(StatusCode::InvalidArgument, "a type path needs at least two anchors");
+    }
+    if (mode == "in" && !sp["closed"].get<bool>()) {
+      fail(StatusCode::InvalidArgument, "type inside a path needs closed subpaths");
+    }
+  }
+  if (mode == "in" && has_field(text, "vertical") && text["vertical"].get<bool>()) {
+    fail(StatusCode::Unsupported, "vertical type inside a path is not supported");
+  }
+  if (has_field(text, "box")) {
+    fail(StatusCode::InvalidArgument, "text.box and text.path cannot be combined");
+  }
+  if (has_field(text, "warp") && text["warp"]["style"] != "none") {
+    fail(StatusCode::InvalidArgument, "type on or in a path cannot be warped");
+  }
+  Json out{{"mode", mode}, {"subpaths", std::move(subpaths)}};
+  for (const char *key : {"start", "end"}) {
+    if (has_field(path, key)) {
+      out[key] = get_number_in(path, key, 0.0, kMaxPathOffset);
+    }
+  }
+  if (has_field(path, "flip")) {
+    out["flip"] = get_bool(path, "flip");
+  }
+  return out;
+}
+
+TextPathSpec path_spec(const Json &path) {
+  TextPathSpec out;
+  out.mode = path.value("mode", std::string("on")) == "in" ? TextPathMode::In : TextPathMode::On;
+  auto subpaths = path.find("subpaths");
+  if (subpaths != path.end() && subpaths->is_array()) {
+    for (const Json &sp : *subpaths) {
+      TextSubpath sub;
+      sub.closed = sp.value("closed", false);
+      auto anchors = sp.find("anchors");
+      if (anchors != sp.end() && anchors->is_array()) {
+        for (const Json &a : *anchors) {
+          std::array<double, 6> v{};
+          for (std::size_t i = 0; i < 6 && i < a.size(); ++i) {
+            v[i] = a[i].is_number() ? a[i].get<double>() : 0.0;
+          }
+          sub.anchors.push_back(v);
+        }
+      }
+      out.subpaths.push_back(std::move(sub));
+    }
+  }
+  out.start = number_at(path, "start").value_or(0.0);
+  out.end = number_at(path, "end");
+  out.flip = flag_at(path, "flip").value_or(false);
+  return out;
 }
 
 TextAlign align_of(const std::string &name) {
@@ -274,6 +355,11 @@ Json parse_text(const Json &args) {
                                             " UTF-16 units, content has " + std::to_string(units));
     }
   }
+  if (has_field(text, "path")) {
+    Json out = text;
+    out["path"] = parse_text_path(text);
+    return out;
+  }
   return text;
 }
 
@@ -297,6 +383,10 @@ TextSpec text_spec_from_json(const Json &spec) {
   auto box = spec.find("box");
   if (box != spec.end() && box->is_object()) {
     out.box = TextBoxSpec{number_at(*box, "w").value_or(0.0), number_at(*box, "h").value_or(0.0)};
+  }
+  auto path = spec.find("path");
+  if (path != spec.end() && path->is_object()) {
+    out.path = path_spec(*path);
   }
   out.justify = flag_at(spec, "justify").value_or(false);
   out.indent_left = number_at(spec, "indent_left").value_or(0.0);

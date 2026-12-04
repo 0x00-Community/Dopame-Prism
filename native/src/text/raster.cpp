@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 
 namespace editor {
 
@@ -23,6 +24,8 @@ struct Bitmap {
   std::vector<std::uint8_t> cover;
   std::size_t run = 0;
 };
+
+bool outline_bitmap(FaceRegistry &reg, FT_Outline &outline, double fx, double fy, std::size_t run, Bitmap &out);
 
 bool render_glyph(FaceRegistry &reg, const PlacedGlyph &g, const TextPaint &paint, Bitmap &out) {
   Face &face = reg.face(g.face);
@@ -55,10 +58,20 @@ bool render_glyph(FaceRegistry &reg, const PlacedGlyph &g, const TextPaint &pain
     FT_Matrix quarter{0, 0x10000, -0x10000, 0};
     FT_Outline_Transform(&outline, &quarter);
   }
+  if (g.angle != 0.0) {
+    const FT_Fixed c = static_cast<FT_Fixed>(std::lround(std::cos(g.angle) * 65536.0));
+    const FT_Fixed sn = static_cast<FT_Fixed>(std::lround(std::sin(g.angle) * 65536.0));
+    FT_Matrix turn{c, sn, -sn, c};
+    FT_Outline_Transform(&outline, &turn);
+  }
   const double fx = std::floor(g.x);
   const double fy = std::floor(g.y);
   FT_Outline_Translate(&outline, static_cast<FT_Pos>(std::lround((g.x - fx) * 64.0)),
                        -static_cast<FT_Pos>(std::lround((g.y - fy) * 64.0)));
+  return outline_bitmap(reg, outline, fx, fy, g.run, out);
+}
+
+bool outline_bitmap(FaceRegistry &reg, FT_Outline &outline, double fx, double fy, std::size_t run, Bitmap &out) {
   FT_BBox box;
   FT_Outline_Get_CBox(&outline, &box);
   const FT_Pos x0 = box.xMin >= 0 ? box.xMin / 64 : -((-box.xMin + 63) / 64);
@@ -87,8 +100,33 @@ bool render_glyph(FaceRegistry &reg, const PlacedGlyph &g, const TextPaint &pain
   out.y = static_cast<std::int64_t>(fy) - y1;
   out.w = w;
   out.h = h;
-  out.run = g.run;
+  out.run = run;
   return true;
+}
+
+bool polygon_cover(FaceRegistry &reg, const TextPolygon &poly, Bitmap &out) {
+  const std::size_t n = std::min(poly.x.size(), poly.y.size());
+  if (n < 3 || n > 32767) {
+    return false;
+  }
+  const double fx = std::floor(*std::min_element(poly.x.begin(), poly.x.begin() + static_cast<std::ptrdiff_t>(n)));
+  const double fy = std::floor(*std::max_element(poly.y.begin(), poly.y.begin() + static_cast<std::ptrdiff_t>(n)));
+  std::vector<FT_Vector> points(n);
+  using Tag = std::remove_pointer_t<decltype(FT_Outline::tags)>;
+  using Contour = std::remove_pointer_t<decltype(FT_Outline::contours)>;
+  std::vector<Tag> tags(n, static_cast<Tag>(FT_CURVE_TAG_ON));
+  Contour contours[1] = {static_cast<Contour>(n - 1)};
+  for (std::size_t k = 0; k < n; ++k) {
+    points[k].x = static_cast<FT_Pos>(std::lround((poly.x[k] - fx) * 64.0));
+    points[k].y = -static_cast<FT_Pos>(std::lround((poly.y[k] - fy) * 64.0));
+  }
+  FT_Outline outline{};
+  outline.n_contours = 1;
+  outline.n_points = static_cast<decltype(outline.n_points)>(n);
+  outline.points = points.data();
+  outline.tags = tags.data();
+  outline.contours = contours;
+  return outline_bitmap(reg, outline, fx, fy, poly.run, out);
 }
 
 void decoration_cover(const TextDecoration &d, Bitmap &out) {
@@ -179,18 +217,25 @@ TextRaster TextEngine::rasterize(const TextSpec &spec, const TextLayout &layout,
   std::lock_guard<std::mutex> lock(state_->mutex);
   FaceRegistry &reg = state_->registry;
   std::vector<Bitmap> parts;
-  parts.reserve(layout.glyphs.size() + layout.decorations.size());
+  parts.reserve(layout.glyphs.size() + layout.decorations.size() + layout.polygons.size());
   auto outside = [&](double x0, double y0, double x1, double y1) {
     return clip && (x1 < static_cast<double>(clip->x) || y1 < static_cast<double>(clip->y) ||
                     x0 > static_cast<double>(clip->x + clip->w) || y0 > static_cast<double>(clip->y + clip->h));
   };
   for (const PlacedGlyph &g : layout.glyphs) {
     const double reach = std::max(g.size, g.size_x);
-    if (outside(g.x - reach, g.y - 2.0 * reach, g.x + 2.0 * reach, g.y + reach)) {
+    const double turned = g.angle != 0.0 ? 2.0 * reach : reach;
+    if (outside(g.x - turned, g.y - 2.0 * reach, g.x + 2.0 * reach, g.y + turned)) {
       continue;
     }
     Bitmap b;
     if (render_glyph(reg, g, layout.paints[g.run], b)) {
+      parts.push_back(std::move(b));
+    }
+  }
+  for (const TextPolygon &poly : layout.polygons) {
+    Bitmap b;
+    if (polygon_cover(reg, poly, b)) {
       parts.push_back(std::move(b));
     }
   }

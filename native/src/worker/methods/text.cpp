@@ -40,6 +40,12 @@ Json text_layout_json(const TextLayout &layout, const TextRaster *raster) {
       by1 = std::max(by1, ly1);
     }
   }
+  if (layout.extent) {
+    bx0 = layout.extent->x0;
+    by0 = layout.extent->y0;
+    bx1 = layout.extent->x1;
+    by1 = layout.extent->y1;
+  }
   Json carets = Json::array();
   for (double c : layout.carets) {
     carets.push_back(q(c));
@@ -62,6 +68,17 @@ Json text_layout_json(const TextLayout &layout, const TextRaster *raster) {
            {"glyph_count", layout.glyphs.size()},
            {"features", std::move(features)},
            {"bounds", {{"x", q(bx0)}, {"y", q(by0)}, {"w", q(bx1 - bx0)}, {"h", q(by1 - by0)}}}};
+  out["overflow"] = layout.overflow;
+  if (!layout.path_carets.empty()) {
+    Json points = Json::array();
+    for (const TextPathPoint &p : layout.path_carets) {
+      points.push_back(q(p.x));
+      points.push_back(q(p.y));
+      points.push_back(std::round(p.angle * 1.0e4) / 1.0e4);
+    }
+    out["path_carets"] = std::move(points);
+    out["path_length"] = q(layout.path_length);
+  }
   if (raster) {
     out["rect"] = {{"x", raster->rect.x}, {"y", raster->rect.y}, {"w", raster->rect.w}, {"h", raster->rect.h}};
   }

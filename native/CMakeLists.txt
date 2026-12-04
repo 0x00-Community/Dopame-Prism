@@ -224,8 +224,10 @@ if(EDITOR_TEXT)
     src/text/font_name.cpp
     src/text/font_source.cpp
     src/text/layout.cpp
+    src/text/layout_path.cpp
     src/text/layout_vertical.cpp
     src/text/line_break.cpp
+    src/text/path_geometry.cpp
     src/text/raster.cpp
     src/text/shape.cpp
   )
@@ -421,6 +423,7 @@ add_executable(editor_tests
   tests/text/test_text_features.cpp
   tests/text/test_text_fonts.cpp
   tests/text/test_text_layout.cpp
+  tests/text/test_text_path.cpp
   tests/assets/codecs/test_png.cpp
   tests/assets/codecs/test_tga.cpp
   tests/assets/codecs/test_pnm.cpp

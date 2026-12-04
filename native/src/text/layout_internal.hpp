@@ -128,6 +128,7 @@ std::size_t visible_end(const Paragraph &p, const LineSpan &ls);
 std::size_t space_count(const Paragraph &p, const LineSpan &ls);
 void emit_line(FaceRegistry &reg, const Prepared &pr, const Paragraph &p, const LineSpan &ls,
                const std::vector<Style> &styles, double scale, double gap, TextLine &line, TextLayout &out);
+TextLayout layout_path(FaceRegistry &reg, const TextSpec &spec, double scale);
 TextLayout layout_impl(FaceRegistry &reg, const TextSpec &spec, double scale, std::vector<Style> &styles);
 void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, const std::u32string &cps,
                      const std::vector<std::size_t> &u16, const std::vector<std::size_t> &run_of,

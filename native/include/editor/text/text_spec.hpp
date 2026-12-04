@@ -53,6 +53,21 @@ struct TextRunSpec {
   TextStyleSpec style;
 };
 
+enum class TextPathMode : std::uint8_t { On, In };
+
+struct TextSubpath {
+  bool closed = false;
+  std::vector<std::array<double, 6>> anchors;
+};
+
+struct TextPathSpec {
+  TextPathMode mode = TextPathMode::On;
+  std::vector<TextSubpath> subpaths;
+  double start = 0.0;
+  std::optional<double> end;
+  bool flip = false;
+};
+
 struct TextBoxSpec {
   double w = 0.0;
   double h = 0.0;
@@ -66,6 +81,7 @@ struct TextSpec {
   double x = 0.0;
   double y = 0.0;
   std::optional<TextBoxSpec> box;
+  std::optional<TextPathSpec> path;
   bool justify = false;
   TextAlign align = TextAlign::Left;
   double indent_left = 0.0;

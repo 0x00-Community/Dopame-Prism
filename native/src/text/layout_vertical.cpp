@@ -111,12 +111,14 @@ void layout_vertical(FaceRegistry &reg, const TextSpec &spec, double scale, cons
           const Glyph &gl = p.glyphs[g];
           if (!c.space) {
             if (gl.upright) {
-              out.glyphs.push_back({gl.face, gl.id, cx + gl.dx + lift, gy - gl.dy, gl.ey, c.run, false, gl.ex});
+              out.glyphs.push_back(
+                  {gl.face, gl.id, cx + gl.dx + lift, gy - gl.dy, gl.ey, c.run, false, gl.ex, pen + c.advance / 2.0, c.advance});
             } else {
               const Face &f = reg.face(gl.face);
               const double asc = em_ascent(f, gl.ey);
               const double bx = cx - (asc - (gl.ey - asc)) / 2.0;
-              out.glyphs.push_back({gl.face, gl.id, bx + gl.dy + lift, gy + gl.dx, gl.ey, c.run, true, gl.ex});
+              out.glyphs.push_back(
+                  {gl.face, gl.id, bx + gl.dy + lift, gy + gl.dx, gl.ey, c.run, true, gl.ex, pen + c.advance / 2.0, c.advance});
             }
           }
           gy += gl.advance;
