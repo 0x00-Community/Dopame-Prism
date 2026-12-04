@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU and WGSL">
-  <img src="https://img.shields.io/badge/tests-741%20native%20%2B%20527%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 741 native and 527 page tests passing">
+  <img src="https://img.shields.io/badge/tests-763%20native%20%2B%20535%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 763 native and 535 page tests passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft leads in breadth. The table below lists where it is ahead of us today
 | Area | Dopame Prism | PhotoCraft |
 |---|---|---|
 | Code size | About one sixth of PhotoCraft | 901k lines of Rust |
-| Tests | 741 native and 527 page tests | 15,454 tests |
+| Tests | 763 native and 535 page tests | 15,454 tests |
 | Document modes | RGB documents, with CMYK only as soft proofing | CMYK, Lab and 32-bit documents |
 | Automation | No agent interface yet | MCP server and CLI |
 | Extensions | No plugin interface yet | wasm plugins |
@@ -132,7 +132,7 @@ Inside each process the modules form layers that may only depend downwards. The 
 | Selection | Marquee, lasso, magnetic lasso, Quick Selection, Object Selection, Select Subject, Select and Mask |
 | Layers | Groups, masks, clipping, adjustment layers, Blend If, layer styles with up to 10 instances of 5 effects, smart objects, artboards |
 | Shapes and paths | Rectangle, rounded rectangle, ellipse, triangle, polygon, line, custom shape, Pen, Curvature Pen |
-| Type | HarfBuzz and FreeType shaping in the worker, per-character styles, CJK line breaking, vertical type |
+| Type | HarfBuzz and FreeType shaping in the worker, per-character styles, CJK line breaking, vertical type, type on a path and inside a shape |
 | Files | PSD and PSB read and write, PNG, JPEG, PDF export, ⌘S back to the source file |
 | Colour | CMYK soft proofing through a 33³ Little CMS LUT, Gamut Warning |
 | Display | WebGPU viewport streamed in 256² pages, a viewport prefix cache, a CPU display for machines without a GPU |

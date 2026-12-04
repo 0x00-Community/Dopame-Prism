@@ -2679,6 +2679,42 @@ M437 之前页面的字体菜单是写死的 9 个家族，样式只有 Regular�
 
 **测试。** `tests/text/test_text_fonts.cpp` 有 4 个：字体串的两种写法与互相转换；目录来源的列表（3 个家族、4 个字面，Noto Sans Plain 的 Regular 和 Demi Bold 的顺序、字重、文件和序号）、缓存、`refresh` 和换目录；分组时不分大小写、去掉隐藏家族与重复字面、排序和字重换算；命名样式的解析、找不到样式时的仿粗，以及 PostScript 名双向的对应。`tests/document/test_text.cpp` 加 1 个，检查 `text.fonts` 的回执形状、缓存标志和参数校验，并确认命名样式画出的像素与常规字面相同（夹具只改了名字）而 `bold` 前缀会仿粗。`tests/document/psd/test_psd_text.cpp` 加 1 个，命名样式和一个没装的命名样式存 PSD 再打开。新夹具 `NotoSansPlainDemi-Test.ttf` 由 `tools/font-variant.py` 从 `NotoSansPlain-Test.ttf` 改名字表和 OS/2 字重得来，字形不变，许可同 OFL；文件名排在 `NotoSansPlain-Test.ttf` 之后，目录来源按特征解析 Noto Sans Plain 时仍先选到原来的常规字面。fontconfig 的分支在本机用 Homebrew 的 fontconfig 编译运行过一次（上表），没有在 Linux 或 Dopame OS 客户机里跑。
 
+### 6.98 路径文字与形状内文字（`text/layout_path.cpp`、`text/path_geometry.cpp`、`ops/path_ops.cpp`、`psd/psd_text_frames.cpp`，里程碑 439）
+
+Photoshop 的文字工具点在路径上时，文字沿路径排列（Type on a Path）；点在闭合路径里面时，文字在路径围出的形状里换行（区域文字）。M439 之前编辑器只有点文字和框文字，PSD 里的路径文字打开后变成文本框。现在 `TextSpec` 多了可选的 `path`（`{mode: "on" | "in", subpaths, start?, end?, flip?}`，protocol §5.10），排版与栅格化都在 Worker 里，页面只画光标、选区和路径上的标记（page §35）。
+
+**沿路径。** `layout_on_path` 先把整段文字当作一行点文字整形（换行当空格），再把路径按 §5.16 的规则展平：直线段一步，曲线段的步数是控制多边形长度向上取整，夹在 4 到 1024 之间。`start` 与 `end` 是沿路径的弧长（文档像素）；开放路径默认从起点到终点，闭合路径的范围可以跨过起点并绕回来。每个字簇的前进宽度中点放在它的弧长上，字形绕这个点转到该处的切线方向，所以字形不会因为曲率而错位。文字在路径行进方向的左侧（屏幕坐标里叉积为负的一侧），`flip` 把路径反着走、文字换到另一侧。对齐在 `start` 与 `end` 之间进行；超出范围的字簇不画，回执的 `overflow` 为真。字距、字偶距、基线偏移、上下标、缩放都在整形时作用，基线偏移沿法线移动字形；下划线与删除线变成沿曲线的多边形带。竖排文字沿路径排一列：中日韩字符保持直立，拉丁字母转 90°，与 §6.87 相同。
+
+**形状内。** `layout_in_path` 把闭合子路径展平成环，从最上沿往下按行距逐行取文字带 `[基线 − 上升, 基线 + 下降]`，用奇偶规则求整条带都在形状内的区间。一条带里有几个区间就依次放几段文字，所以星形的两只角会各放一段。左右缩进从每个区间两端扣除，首行缩进只用于每段的第一行，段前段后间距加在段落之间。断行规则与框文字相同（§6.77）；一个词比所有区间都宽时按字符断开。放不下的文字不画，`overflow` 为真。竖排的形状内文字 → `UNSUPPORTED`。
+
+**栅格化与回执。** 栅格器按任意角度旋转字形轮廓，并能填多边形。`text.layout` 的回执多出 `overflow`、`path_carets`（每个 UTF-16 边界一组 `x, y, angle`）和 `path_length`；`bounds` 是字形实际覆盖的范围，图层的像素范围也取它。
+
+**路径的编辑。** 选中路径文字图层时，快照的 `paths` 多出一条 `tp:<图层 id>`（名字是 “<图层名> Type Path”，带 `type_path`），与 Photoshop 的路径面板一样。对它做 `path.set` 会在同一个事务里替换文字的子路径并重排、重画图层，撤销一步回到原样；重命名和删除被拒绝。移动图层、移动或裁切画布时路径跟着文字原点一起平移。
+
+**PSD。** Photoshop 只在文档级的 `Txt2`（另一份 EngineData）里存路径文字的路径和范围，图层的 `TySh` EngineData 只写 `ShapeType 1` 和路径的外接框。读写时用到的键如下表。
+
+| 位置 | 内容 | 编辑器里的对应 |
+|---|---|---|
+| `TySh` 的 `TextIndex` | 文字对象在 `Txt2` `/1/1` 里的序号 | 找到图层的文字对象 |
+| `Txt2` `/1/1[i]/…/0[0]/0` | 文字对象引用的框（frame）序号 | 找到图层的框 |
+| `Txt2` `/0/8/0[j]/0/1/0` | 每段三次曲线 8 个数（起点、两个控制点、终点） | 子路径的锚点与手柄 |
+| `Txt2` `/0/8/0[j]/0/2/0` | 框的类型：没有是点文字，1 是框或区域，2 是路径 | 1 且不是矩形时为 `in`，2 为 `on` |
+| `Txt2` `/0/8/0[j]/0/2/2` | 框到文字空间的矩阵 | 乘上 `TySh` 的变换后得到文档坐标 |
+| `Txt2` `/0/8/0[j]/0/2/6` | 范围 `[起, 止]`，单位是段序号加贝塞尔参数，−1 为默认 | `start` 与 `end`（换成弧长） |
+| `Txt2` `/0/8/0[j]/0/2/11/0` | 反向（ag-psd 称 `reversed`） | `flip` |
+
+闭合路径的默认范围从最后一个锚点开始，这与 Photoshop 自己存的样例一致。读不出来的框给出说明并按文本框打开；竖排的区域文字也按文本框打开并说明。写出时，只要文档里有路径或区域文字、且有任何文字图层改过，就生成新的 `Txt2`（字体表、字符与段落样式表、框、文字对象），所有文字图层按顺序重写 `TySh` 和 `TextIndex`；`flip` 写成反向的路径，`start` 与 `end` 换回段序号加参数（没有 `end` 时止点写 −1），导出报告写明这个 `Txt2` 没有在 Photoshop 里核对过。文档没有改过时 `Txt2` 和 `TySh` 原样写出，逐字节不变。
+
+| 测量（Apple M4，`editor_tests` 里的计时，与门禁同时运行） | 结果 |
+|---|---|
+| 2025 个字符排在 40 段的波浪路径上（10,087 px） | 排版 0.32 ms，栅格化 2.66 ms |
+| 画在范围内的字形 | 846 个，其余超出 |
+| 同一测试在高负载时 | 排版约 0.6 ms，栅格化约 4.5 ms |
+
+**测试。** `tests/text/test_text_path.cpp` 有 15 个：圆上 22 个字形中点的半径误差最大 0.025 px、角度误差最大 0.0045 rad，S 形曲线对照精确的贝塞尔切线（0.0026 rad），超出、对齐、翻转、基线偏移、字距、竖排、带内区间和区域断行，以及上面的计时。`tests/document/test_text_path_ops.cpp` 有 2 个：`tp:` 路径的列出、`path.set` 重排、拒绝重命名与删除、平移与撤销，以及参数校验。`tests/document/psd/test_psd_text_path.cpp` 有 4 个：按 Photoshop 形状手写的框、范围与翻转的往返、ag-psd 的 CS6 路径文字样例（`tests/fixtures/ag-psd-text-path.psd`，MIT，许可在 `ag-psd-LICENSE.txt`）打开后的路径与原样保存，以及编辑器做的路径文字和区域文字存出再打开、再改一次。`tools/psd-check.py text-path` 用 psd-tools 读回 `Txt2`，核对每个路径文字图层的框类型、段数、矩阵和范围；它对编辑器写出的文件和 5 个 Photoshop 样例都报告 0 个问题，ag-psd 30.1.0 也读出了生成的框。语料库 309 个文件里能打开的 269 个导出后与 `main` 的 Worker 逐字节相同，语料库里没有路径文字。
+
+**没有确认的地方。** 生成的 `Txt2` 没有在 Photoshop 里打开过；区域文字的框在 Photoshop 样例里的含义只按 ag-psd 的读法推断；`TxPT`、`TxPR`、`TxMP` 这几个图层键不读也不写；Photoshop 存的显式闭合范围（不是 −1）只在样例里见过一种；字形在路径上的位置没有和 Photoshop 的像素对照。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -3562,7 +3598,8 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `src/assets/codecs/compression.cpp`、`compression_internal.hpp` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/store/asset_store.hpp`、`src/assets/store/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/assets/store/journal.hpp`、`src/assets/store/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
-| `include/editor/text/text_spec.hpp` | text | 文字引擎的输入 `TextSpec`：内容、基本样式、逐 run 的可选样式、行距、原点、文本框、对齐、竖排与抗锯齿（§6.91） |
+| `include/editor/text/text_spec.hpp` | text | 文字引擎的输入 `TextSpec`：内容、基本样式、逐 run 的可选样式、行距、原点、文本框、对齐、竖排、抗锯齿与路径 `TextPathSpec`（§6.91、§6.98） |
+| `include/editor/text/text_path.hpp`、`src/text/path_geometry.cpp`、`path_internal.hpp`、`layout_path.cpp` | text | 路径文字（§6.98）：子路径展平、弧长与位置互换、带内区间；沿路径与形状内的排版 |
 | `include/editor/document/args/args.hpp`、`src/document/args/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum` 与 `name_to_enum`（后者收已取出的字符串和报错用的字段名，消息同样是“<字段> must be a, b or c”）、颜色、矩形、坐标 `finite_coordinate`），错误统一成 `INVALID_ARGUMENT` |
 | `include/editor/document/args/*_args.hpp`、`src/document/args/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter` = `parse_filter_params` + `scope_filter`）、文字（校验的 `parse_text` 与转换的 `text_spec_from_json`，§6.91、§6.92）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
 | `include/editor/document/smart_filter.hpp` | document | `SmartFilterArgs`（智能滤镜的原始参数，回执与 journal 原样输出）与 `make_smart_filter`（§6.91） |
@@ -3571,6 +3608,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/document/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
 | `include/editor/document/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
 | `src/document/psd/psd_text_internal.hpp` | document | EngineData 的读写 `parse_engine_data` / `write_engine_data`（实现在 `psd_engine_data.cpp`），收发 `Descriptor`；`RunStyle` 与 run 的 JSON 互转；只给 `psd_text.cpp`（导入）、`psd_text_write.cpp`（导出）与测试（§6.91、§6.94） |
+| `src/document/psd/psd_text_frames.cpp` | document | `Txt2` 的框（§6.98）：读出路径与范围、框换成路径、路径换成框，生成整个 `Txt2` |
 | `src/document/psd/psd_filters_internal.hpp`、`psd_filters.cpp` | document | `filterFX` ↔ 智能滤镜：我们的滤镜与 Photoshop 类、`filterID`、参数键的对应表，滤镜库的效果表，`psd_kept` 的保留与写回，私有键 `dopameArgs`（§6.96） |
 | `include/editor/document/psd/psd_document.hpp`、`src/document/psd/psd_document.cpp` | document | PSD ↔ `DocState`、报告；流式读入的像素行直接写进图层瓦片，条带解码失败抛 `PsdDecodeError`（§6.82） |
 | `include/editor/document/kernel/transaction.hpp`、`src/document/kernel/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
