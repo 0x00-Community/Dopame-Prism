@@ -9,6 +9,7 @@
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter/filter.hpp"
+#include "editor/operators/geometry/liquify.hpp"
 #include "editor/operators/geometry/resize.hpp"
 #include "editor/operators/geometry/seam_carve.hpp"
 #include "editor/operators/geometry/transform.hpp"
@@ -3002,6 +3003,115 @@ int scratch_bench(Bench &b, int size) {
   return 0;
 }
 
+WarpGrid warp_mesh(int n, const std::function<void(double, double, double &, double &)> &at) {
+  WarpGrid grid;
+  grid.cols = n;
+  grid.rows = n;
+  for (int k = 0; k <= n; ++k) {
+    grid.us.push_back(static_cast<double>(k) / n);
+    grid.vs.push_back(static_cast<double>(k) / n);
+  }
+  const int side = 3 * n + 1;
+  for (int j = 0; j < side; ++j) {
+    for (int i = 0; i < side; ++i) {
+      double x = 0;
+      double y = 0;
+      at(static_cast<double>(i) / (side - 1), static_cast<double>(j) / (side - 1), x, y);
+      grid.points.push_back(x);
+      grid.points.push_back(y);
+    }
+  }
+  return grid;
+}
+
+std::string warp_digest(const Raster &r, ThreadPool &pool) {
+  const IRect c = r.canvas();
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(c.w) * static_cast<std::size_t>(c.h) * 4);
+  read_pixels(r, c, bytes.data(), static_cast<std::size_t>(c.w) * 4, pool);
+  for (int ty = 0; ty < r.tiles_y(); ++ty) {
+    for (int tx = 0; tx < r.tiles_x(); ++tx) {
+      const Tile *t = r.tile(tx, ty);
+      const int fields[5] = {t ? 1 : 0, t ? t->bounds.x : 0, t ? t->bounds.y : 0, t ? t->bounds.w : 0,
+                             t ? t->bounds.h : 0};
+      const auto *raw = reinterpret_cast<const std::uint8_t *>(fields);
+      bytes.insert(bytes.end(), raw, raw + sizeof(fields));
+    }
+  }
+  return short_digest(bytes.data(), bytes.size());
+}
+
+int warp_bench(Bench &b, int iterations, const std::string &loop) {
+  const int w = 3840;
+  const int h = 2160;
+  const double pi = 3.14159265358979323846;
+  std::vector<std::uint8_t> px = photo_like(w, h);
+  Raster photo(w, h);
+  write_pixels(photo, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if ((x / 96 + y / 64) % 3 == 0) {
+        std::memset(px.data() + (static_cast<std::size_t>(y) * w + x) * 4, 0, 4);
+      }
+    }
+  }
+  Raster sparse(w, h);
+  write_pixels(sparse, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
+  const auto wave = [&](double scale) {
+    return [=](double s, double t, double &x, double &y) {
+      x = w * (0.5 + scale * (s - 0.5) + 0.06 * std::sin(2 * pi * t));
+      y = h * (0.5 + scale * (t - 0.5) + 0.08 * std::sin(2 * pi * s));
+    };
+  };
+  const auto twist = [&](double s, double t, double &x, double &y) {
+    const double dx = (s - 0.5) * w;
+    const double dy = (t - 0.5) * h;
+    const double r = std::hypot(dx, dy) / (0.5 * h);
+    const double a = r < 1 ? 1.4 * (1 - r) * (1 - r) : 0.0;
+    x = w * 0.5 + dx * std::cos(a) - dy * std::sin(a);
+    y = h * 0.5 + dx * std::sin(a) + dy * std::cos(a);
+  };
+  const auto arc = [&](double s, double t, double &x, double &y) {
+    x = w * s;
+    y = h * (t - 0.25 * (1 - (2 * s - 1) * (2 * s - 1)) * (1 - 0.4 * t));
+  };
+  const struct {
+    const char *key;
+    const char *label;
+    const Raster *src;
+    WarpGrid grid;
+  } cases[] = {
+      {"warp-wave1", "warp wave 1x1 3840x2160", &photo, warp_mesh(1, wave(1.0))},
+      {"warp-wave5", "warp wave 5x5 3840x2160", &photo, warp_mesh(5, wave(1.0))},
+      {"warp-twist30", "warp twist 30x30 3840x2160", &photo, warp_mesh(30, twist)},
+      {"warp-arc5", "warp arc 5x5 3840x2160", &photo, warp_mesh(5, arc)},
+      {"warp-small5", "warp wave 5x5 at 55% 3840x2160", &photo, warp_mesh(5, wave(0.55))},
+      {"warp-sparse5", "warp wave 5x5 sparse layer 3840x2160", &sparse, warp_mesh(5, wave(1.0))},
+  };
+  const IRect box{0, 0, w, h};
+  for (const auto &c : cases) {
+    if (!loop.empty() && loop != c.key) {
+      continue;
+    }
+    Raster out;
+    if (!loop.empty()) {
+      for (int i = 0; i < iterations; ++i) {
+        out = warp_grid_raster(*c.src, c.grid, box, b.pool);
+      }
+      std::printf("loop %s: %d iterations, digest %s\n", c.key, iterations, warp_digest(out, b.pool).c_str());
+      return 0;
+    }
+    time_op(c.label, iterations, [&] { out = warp_grid_raster(*c.src, c.grid, box, b.pool); });
+    const std::string digest = warp_digest(out, b.pool);
+    std::printf("digest %-44s %s\n", c.label, digest.c_str());
+    record_digest(c.label, digest);
+  }
+  if (!loop.empty()) {
+    std::fprintf(stderr, "unknown loop %s\n", loop.c_str());
+    return 2;
+  }
+  return 0;
+}
+
 int run(int argc, char **argv) {
   std::string loop;
   int iterations = 9;
@@ -3021,6 +3131,7 @@ int run(int argc, char **argv) {
   bool filter_only = false;
   bool seam_only = false;
   bool remove_only = false;
+  bool warp_only = false;
   bool jobs_only = false;
   bool gate = false;
   bool quick_only = false;
@@ -3069,6 +3180,8 @@ int run(int argc, char **argv) {
       filter_only = true;
     } else if (a == "--seam") {
       seam_only = true;
+    } else if (a == "--warp") {
+      warp_only = true;
     } else if (a == "--remove") {
       remove_only = true;
     } else if (a == "--quick") {
@@ -3105,13 +3218,13 @@ int run(int argc, char **argv) {
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] [--quick] [--object [--image in.png] [--box x y w h]] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
+                   "[--selection] [--quick] [--object [--image in.png] [--box x y w h]] [--adjust] [--mask] [--filter] [--seam] [--remove] [--warp] [--jobs [--read-threads N]] "
                    "[--gate] [--json out.json] [--packbits file.psd...] [--scratch] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
                    "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|quick-disc|quick-sky|object-box|subject|"
-                   "adjust-levels|adjust-hsl|remove "
+                   "adjust-levels|adjust-hsl|remove|warp-wave1|warp-wave5|warp-twist30|warp-arc5|warp-small5|warp-sparse5 "
                    "--seconds S] [--dump export.png] [--commit-sync os|device] "
                    "[--history-budget MiB] [--history-limit N] [--hold S] "
                    "[--worker path]\n");
@@ -3165,6 +3278,10 @@ int run(int argc, char **argv) {
   if (styles_only || loop == "style-all") {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());
     return style_bench(b, size, iterations, loop, seconds);
+  }
+  if (warp_only || loop.rfind("warp-", 0) == 0) {
+    std::printf("editor-bench warp: %u threads\n", b.pool.threads());
+    return warp_bench(b, iterations, loop);
   }
   if (remove_only || loop.rfind("remove", 0) == 0) {
     std::printf("editor-bench remove: %u threads\n", b.pool.threads());
