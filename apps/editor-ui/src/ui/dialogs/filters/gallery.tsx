@@ -26,8 +26,8 @@ function useGalleryPreview(filters: readonly FilterPreview[], preview: boolean):
     [JSON.stringify(filters), preview],
     () => void actions.previewWorkerFilters(preview ? filters : null),
     () => {
-      void actions.previewWorkerFilters(null)
       actions.cancelFilterEdit()
+      void actions.previewWorkerFilters(null)
     },
     300,
   )

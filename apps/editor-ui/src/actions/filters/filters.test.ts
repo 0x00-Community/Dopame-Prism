@@ -4,11 +4,11 @@ import type { EditOp } from '../../model/ops.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store, type AppState } from '../../state/store.ts'
 import { setSmartFilter } from '../layers/smartFilters.ts'
-import { editSmartFilter, finishWorkerFilters, smartFilterLabel } from './filters.ts'
+import { editSmartFilter, finishWorkerFilters, previewWorkerFilter, previewWorkerFilters, smartFilterLabel } from './filters.ts'
 
 const OLD_UI = { dialog: 'filterGallery', slots: ['charcoal', {}, true, [37, 116, 255], [], 0] }
 
-type Commit = { label: string; ops: readonly EditOp[] }
+type Commit = { label: string; ops: readonly EditOp[]; preview?: boolean }
 
 function smartDoc(filters: ReadonlyArray<{ args: Record<string, unknown>; enabled: boolean }>, commits: Commit[], revision = 7): DocumentSession {
   const layer = { id: 'L1', name: 'Layer', kind: 'smart', visible: true, smart: { filters } }
@@ -21,6 +21,7 @@ function smartDoc(filters: ReadonlyArray<{ args: Record<string, unknown>; enable
     maskTarget: false,
     dropPreview: async () => {},
     commit: async (label: string, ops: readonly EditOp[]) => void commits.push({ label, ops }),
+    commitPreview: async (label: string, ops: readonly EditOp[]) => void commits.push({ label, ops, preview: true }),
   } as unknown as DocumentSession
 }
 
@@ -110,6 +111,70 @@ describe('two applications of the same Filter Gallery set', () => {
       commits[0]!.ops.map((o) => o.op),
       ['layer.smart.filter.delete', 'layer.smart.filter.delete', 'layer.smart.filter.delete', 'layer.smart.filter.delete', 'filter.apply', 'filter.apply', 'filter.apply'],
     )
+  })
+})
+
+describe('previewing an edited Filter Gallery smart filter', () => {
+  const { docs, activeDoc, dialog, filterEdit, lastFilter, status } = store.state
+  afterEach(() => store.set({ docs, activeDoc, dialog, filterEdit, lastFilter, status }))
+  const later = { kind: 'gaussian_blur', radius: 2 }
+  const list = [
+    { args: { kind: 'charcoal', thickness: 5, detail: 2, balance: 70, ui: { ...OLD_UI, group: 2 } }, enabled: true },
+    { args: { kind: 'texturizer', scaling: 150, relief: 30, texture: 2, ui: { ...OLD_UI, group: 2 } }, enabled: true },
+    { args: later, enabled: false },
+  ]
+
+  test('shows the new settings in place of the edited set, without a group stamp', async () => {
+    const commits: Commit[] = []
+    store.set({ docs: [smartDoc(list, commits)] as AppState['docs'], activeDoc: 'd', dialog: 'filterGallery', filterEdit: { layerId: 'L1', index: 1, label: 'Texturizer' } })
+    await previewWorkerFilters([{ kind: 'charcoal', radius: 1, art: { thickness: 1, detail: 1, balance: 1 } }])
+    assert.equal(commits.length, 1)
+    assert.equal(commits[0]!.preview, true)
+    assert.deepEqual(
+      commits[0]!.ops.map((o) => [o.op, o.args] as const),
+      [
+        ['layer.smart.filter.delete', { index: 2 }],
+        ['layer.smart.filter.delete', { index: 1 }],
+        ['layer.smart.filter.delete', { index: 0 }],
+        ['filter.apply', { kind: 'charcoal', thickness: 1, detail: 1, balance: 1, foreground: [0, 0, 0], background: [255, 255, 255] }],
+        ['filter.apply', later],
+        ['layer.smart.filter.set', { index: 1, enabled: false }],
+      ],
+    )
+    assert.notEqual(store.state.filterEdit, null)
+  })
+
+  test('with Preview off shows the layer without the edited set', async () => {
+    const commits: Commit[] = []
+    store.set({ docs: [smartDoc(list, commits)] as AppState['docs'], activeDoc: 'd', dialog: 'filterGallery', filterEdit: { layerId: 'L1', index: 0, label: 'Charcoal' } })
+    await previewWorkerFilters(null)
+    assert.deepEqual(
+      commits[0]!.ops.map((o) => o.op),
+      ['layer.smart.filter.delete', 'layer.smart.filter.delete', 'layer.smart.filter.delete', 'filter.apply', 'layer.smart.filter.set'],
+    )
+  })
+
+  test('of a single filter replaces its settings in place, and Preview off turns it off', async () => {
+    const commits: Commit[] = []
+    store.set({ docs: [smartDoc([{ args: { kind: 'oil_paint', stylization: 1 }, enabled: true }], commits)] as AppState['docs'], activeDoc: 'd', dialog: 'oilPaint', filterEdit: { layerId: 'L1', index: 0, label: 'Oil Paint' } })
+    await previewWorkerFilter({ kind: 'gaussian_blur', radius: 4 })
+    await previewWorkerFilter(null)
+    assert.deepEqual(
+      commits.map((c) => [c.preview, c.ops.map((o) => [o.op, o.args])]),
+      [
+        [true, [['layer.smart.filter.set', { index: 0, enabled: true, args: { kind: 'gaussian_blur', radius: 4 } }]]],
+        [true, [['layer.smart.filter.set', { index: 0, enabled: false }]]],
+      ],
+    )
+  })
+
+  test('is skipped once the edit has ended', async () => {
+    const commits: Commit[] = []
+    store.set({ docs: [smartDoc(list, commits)] as AppState['docs'], activeDoc: 'd', dialog: 'filterGallery', filterEdit: { layerId: 'L1', index: 0, label: 'Charcoal' } })
+    const pending = previewWorkerFilters([])
+    store.set({ filterEdit: null })
+    await pending
+    assert.equal(commits.length, 0)
   })
 })
 

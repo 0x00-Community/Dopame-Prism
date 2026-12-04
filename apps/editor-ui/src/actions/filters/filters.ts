@@ -87,6 +87,8 @@ export function applyFilter(filter: FilterPreview, given?: FilterUi | null, doc:
   }).finally(clear)
 }
 
+type FilterEdit = NonNullable<typeof store.state.filterEdit>
+
 const previews = docState(() => ({ worker: Promise.resolve() as Promise<unknown>, edit: Promise.resolve() as Promise<unknown>, cancels: 0 }))
 
 export function cancelRunningJob(): boolean {
@@ -107,7 +109,8 @@ export function previewWorkerFilter(filter: FilterPreview | null): Promise<unkno
   const doc = store.doc
   if (!doc) return Promise.resolve()
   const state = previews(doc)
-  if (store.state.filterEdit) return state.worker
+  const edit = store.state.filterEdit
+  if (edit) return previewEdit(doc, edit, () => [op('layer.smart.filter.set', edit.layerId, { index: edit.index, enabled: !!filter, ...(filter ? { args: { ...filterArgs(filter) } } : {}) })])
   doc.cancelRunning()
   state.worker = state.worker
     .then(async () => {
@@ -167,7 +170,8 @@ export function previewWorkerFilters(filters: readonly FilterPreview[] | null): 
   const doc = store.doc
   if (!doc) return Promise.resolve()
   const state = previews(doc)
-  if (store.state.filterEdit) return state.worker
+  const edit = store.state.filterEdit
+  if (edit) return previewEdit(doc, edit, () => stackEditOps(doc, edit.layerId, edit.index, filters ?? [], null))
   state.worker = state.worker
     .then(async () => {
       const plan = filters && filters.length > 0 ? stackOps(doc, filters, null) : null
@@ -280,6 +284,19 @@ function stackEditOps(doc: DocumentSession, layerId: string, index: number, filt
     if (!f.enabled) ops.push(op('layer.smart.filter.set', layerId, { index: first + filters.length + i, enabled: false }))
   })
   return ops
+}
+
+function previewEdit(doc: DocumentSession, edit: FilterEdit, build: () => EditOp[] | null): Promise<unknown> {
+  const state = previews(doc)
+  state.edit = state.edit.then(() =>
+    guarded(async () => {
+      if (store.state.filterEdit !== edit) return
+      await doc.dropPreview()
+      const ops = build()
+      if (ops) await doc.commitPreview('Edit Smart Filter', ops, JSON.stringify(ops))
+    }),
+  )
+  return state.edit
 }
 
 function finishStackEdit(filters: readonly FilterPreview[], ui: FilterUi | null): Promise<unknown> {
