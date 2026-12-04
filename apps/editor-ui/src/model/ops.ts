@@ -1,6 +1,6 @@
 import type { OpArgs } from './opArgs.ts'
 
-export type { CalcBlend, ChannelOptionsWire, ChannelSourceWire, OpArgs, RefineStroke, RemoveStroke, ReplaceMode, SelectionShape, SpotHealType } from './opArgs.ts'
+export type { CalcBlend, ChannelOptionsWire, ChannelSourceWire, OpArgs, RefineStroke, PanoLayout, RemoveStroke, ReplaceMode, SelectionShape, SpotHealType } from './opArgs.ts'
 
 export type OpName = keyof OpArgs
 
@@ -74,6 +74,7 @@ const OP_TABLE: Record<OpName, true> = {
   'annotations.set': true,
   'layers.auto_align': true,
   'layers.auto_blend': true,
+  'layers.photomerge': true,
   'layers.stack': true,
   'document.global_light.set': true,
   'layer.effects.visible': true,

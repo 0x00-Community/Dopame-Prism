@@ -13,10 +13,13 @@
 #include "editor/operators/geometry/align.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/selection.hpp"
+#include "editor/operators/stitch/photomerge.hpp"
 #include "editor/operators/style/layer_style.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <unordered_map>
@@ -374,6 +377,82 @@ void op_layers_auto_align(OpContext &c, const Json &, const Json &args) {
     if (d.first != 0 || d.second != 0) {
       translate_layer(c, idx, -d.first, -d.second);
     }
+  }
+}
+
+constexpr NameEntry<PanoLayout> kPanoLayouts[] = {{"auto", PanoLayout::Auto},
+                                                  {"perspective", PanoLayout::Perspective},
+                                                  {"cylindrical", PanoLayout::Cylindrical},
+                                                  {"spherical", PanoLayout::Spherical},
+                                                  {"collage", PanoLayout::Collage},
+                                                  {"reposition", PanoLayout::Reposition}};
+
+std::string photomerge_summary(const PhotomergeStats &s, int count) {
+  char line[256];
+  std::snprintf(line, sizeof line, "photomerge: %s layout, %s projection, %d of %d images, %d pairs, rms %.2f px, %d bands",
+                pano_layout_name(s.layout), pano_projection_name(s.projection), s.placed, count, s.pairs, s.rms, s.bands);
+  return line;
+}
+
+void op_layers_photomerge(OpContext &c, const Json &, const Json &args) {
+  std::vector<std::size_t> targets = link_targets(c, args);
+  std::sort(targets.begin(), targets.end());
+  targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+  if (targets.size() < 2) {
+    fail(StatusCode::InvalidArgument, "Photomerge needs at least two layers");
+  }
+  PhotomergeParams params;
+  params.layout = get_enum_or(args, "layout", kPanoLayouts, PanoLayout::Auto, true);
+  params.blend = get_bool_or(args, "blend", true);
+  params.vignette = get_bool_or(args, "vignette", false);
+  params.distortion = get_bool_or(args, "distortion", false);
+  params.seed = static_cast<std::uint64_t>(has_field(args, "seed") ? get_int_in(args, "seed", 0, 0x7FFFFFFF) : 1);
+  params.max_canvas = kMaxCanvas;
+  const IRect canvas = canvas_of(c.state);
+  std::vector<PanoSource> sources;
+  for (std::size_t idx : targets) {
+    const Layer &l = c.state.layers[idx];
+    if (l.group || l.adjust || l.text || l.shape || l.smart || l.fill_layer) {
+      fail(StatusCode::InvalidArgument, "Photomerge works on raster layers; rasterize the others first");
+    }
+    require_unlocked(c, idx);
+    const IRect b = intersect(l.raster.bounds(), canvas);
+    if (b.empty()) {
+      fail(StatusCode::InvalidArgument, "layer " + l.id + " has no pixels on the canvas");
+    }
+    sources.push_back({&l.raster, b});
+  }
+  PhotomergeResult r = photomerge(sources, params, c.pool);
+  if (r.width != c.state.width || r.height != c.state.height) {
+    resize_canvas_to(c, r.width, r.height, 0, 0, nullptr);
+  }
+  const IRect all{0, 0, r.width, r.height};
+  for (std::size_t k = 0; k < targets.size(); ++k) {
+    Layer &l = c.state.layers[targets[k]];
+    if (!r.placed[k]) {
+      if (l.visible) {
+        l.visible = false;
+        c.touched.insert(l.id);
+      }
+      continue;
+    }
+    l.raster = std::move(r.layers[k]);
+    l.outside = nullptr;
+    l.low = Raster();
+    l.low_outside = nullptr;
+    if (r.masks[k]) {
+      l.mask = LayerMask(r.masks[k], 0, true, 0);
+      add_mask_rect(c, l.id, all);
+    } else if (l.mask) {
+      l.mask.reset();
+      add_mask_rect(c, l.id, all);
+    }
+    c.touched.insert(l.id);
+    add_rect(c, l.id, all);
+  }
+  c.warnings.push_back(c.prefix + photomerge_summary(r.stats, static_cast<int>(targets.size())));
+  for (const std::string &note : r.stats.notes) {
+    c.warnings.push_back(c.prefix + "photomerge: " + note);
   }
 }
 
@@ -761,6 +840,7 @@ void add_layer_ops(OpTable &table) {
       {"layer.unlink", op_layer_unlink, {"ids"}, no_binary},
       {"layers.auto_align", op_layers_auto_align, {"chain", "ids", "reference_id"}, no_binary},
       {"layers.auto_blend", op_layers_auto_blend, {"ids"}, no_binary},
+      {"layers.photomerge", op_layers_photomerge, {"blend", "distortion", "ids", "layout", "seed", "vignette"}, no_binary},
       {"layer.effects.visible", op_layer_effects_visible, {"visible"}, no_binary},
       {"layer.effects.create_layers", op_layer_effects_create_layers, {}, no_binary},
       {"layers.stack", op_layers_stack, {"ids", "mode", "name"}, no_binary},

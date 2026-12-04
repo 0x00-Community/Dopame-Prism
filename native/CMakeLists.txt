@@ -149,6 +149,13 @@ add_library(editor_ops STATIC
   src/operators/style/shape.cpp
   src/operators/style/smart_object.cpp
   src/operators/geometry/transform.cpp
+  src/operators/stitch/features.cpp
+  src/operators/stitch/registration.cpp
+  src/operators/stitch/bundle.cpp
+  src/operators/stitch/projection.cpp
+  src/operators/stitch/compose.cpp
+  src/operators/stitch/blend.cpp
+  src/operators/stitch/photomerge.cpp
 )
 target_link_libraries(editor_ops PUBLIC editor_model editor_base)
 # The vectorize(enable) hints in these files cover loops that call libm; whether those calls vectorize depends on the
@@ -470,6 +477,7 @@ add_executable(editor_tests
   tests/operators/filter/test_filter_video.cpp
   tests/operators/filter/test_filter_extra.cpp
   tests/operators/geometry/test_perspective_warp.cpp
+  tests/operators/stitch/test_photomerge.cpp
   tests/operators/segment/test_find_photos.cpp
   tests/support/test_worker_process.cpp
   tests/assets/test_hostile.cpp

@@ -225,6 +225,14 @@ export interface OpArgs {
   'layers.stack': { readonly ids: readonly string[]; readonly mode: string; readonly name?: string }
   'layers.auto_blend': { readonly ids: readonly string[] }
   'layers.auto_align': { readonly ids: readonly string[]; readonly reference_id?: string; readonly chain?: boolean }
+  'layers.photomerge': {
+    readonly ids: readonly string[]
+    readonly layout?: PanoLayout
+    readonly blend?: boolean
+    readonly vignette?: boolean
+    readonly distortion?: boolean
+    readonly seed?: number
+  }
   'annotations.set': { readonly notes?: readonly import('./types.ts').DocNote[]; readonly counts?: readonly import('./types.ts').CountGroup[] }
   'layer.link': { readonly ids: readonly string[] }
   'layer.unlink': { readonly ids: readonly string[] }
@@ -533,6 +541,7 @@ export interface OpArgs {
 }
 
 export type SpotHealType = 'content_aware' | 'texture' | 'proximity'
+export type PanoLayout = 'auto' | 'perspective' | 'cylindrical' | 'spherical' | 'collage' | 'reposition'
 
 export interface RefineStroke {
   readonly kind: 'refine' | 'add' | 'subtract'
