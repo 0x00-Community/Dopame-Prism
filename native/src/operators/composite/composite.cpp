@@ -305,7 +305,12 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
     if (group.blend_if) {
       o *= blend_if_weight(*group.blend_if, src, sa, rgb, a);
     }
-    if (group.keep_alpha) {
+    if (group.atop) {
+      if (a > 0.0f && sa * o > 0.0f) {
+        float opaque = 1.0f;
+        composite_pixel(group.mode, rgb, opaque, src, sa * o, 1.0f, sub.x + x, sub.y + y);
+      }
+    } else if (group.keep_alpha) {
       if (a > 0.0f && o > 0.0f) {
         float opaque = 1.0f;
         composite_pixel(group.mode, rgb, opaque, src, o, 1.0f, sub.x + x, sub.y + y);
@@ -325,6 +330,26 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
     acc[i + plane] = rgb[1];
     acc[i + 2 * plane] = rgb[2];
     acc[i + 3 * plane] = a;
+  }
+}
+
+void uncomposite_group(float *acc, const float *result, const float *back, std::size_t plane, const IRect &sub,
+                       const CompositeLayer &group, const MaskTile *mask) {
+  for (std::size_t i = 0; i < plane; ++i) {
+    float o = group.opacity;
+    if (mask) {
+      const int x = static_cast<int>(i % static_cast<std::size_t>(sub.w));
+      const int y = static_cast<int>(i / static_cast<std::size_t>(sub.w));
+      o *= unorm8(mask_row(*mask, sub.x % kTileSize + x, sub.y % kTileSize + y)[0]);
+    }
+    const float ag = acc[i + 3 * plane];
+    const float ar = result[i + 3 * plane];
+    const float ab = back[i + 3 * plane];
+    for (int c = 0; c < 3; ++c) {
+      const std::size_t k = i + static_cast<std::size_t>(c) * plane;
+      acc[k] = ag > 0.0f ? std::clamp((result[k] * ar - (1.0f - ag) * back[k] * ab) / ag, 0.0f, 1.0f) : 0.0f;
+    }
+    acc[i + 3 * plane] = ag * o;
   }
 }
 
@@ -378,6 +403,11 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       }
       --depth;
       const MaskTile *mask = entry.mask ? layer_mask_tile(*entry.mask, entry.mask_value, tx, ty) : nullptr;
+      if (entry.uncomposite && depth > 0) {
+        uncomposite_group(acc.data(), stack[depth].data(), stack[depth - 1].data(), plane, sub, entry,
+                          mask && mask->uniform == 255 ? nullptr : mask);
+        continue;
+      }
       end_group(acc.data(), stack[depth].data(), plane, sub, entry, mask && mask->uniform == 255 ? nullptr : mask);
       continue;
     }

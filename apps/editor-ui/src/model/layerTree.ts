@@ -370,14 +370,30 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     for (let p = 0; p < s.length; p++) {
       if (nodes[s[p]!]!.clipped) continue
       let q = p + 1
-      while (q < s.length && nodes[s[q]!]!.clipped && !isGroup(nodes[s[q]!]!)) baseOf.set(s[q++]!, s[p]!)
+      while (q < s.length && nodes[s[q]!]!.clipped) baseOf.set(s[q++]!, s[p]!)
       if (q > p + 1) runEnd.set(s[p]!, s[q - 1]!)
     }
   }
+  const drawn = (i: number): boolean => {
+    if (!shown(i)) return false
+    let at: number | undefined = i
+    for (let guard = 0; at !== undefined && at >= 0 && guard <= nodes.length; guard++) {
+      const base = baseOf.get(at)
+      if (base !== undefined && !shown(base)) return false
+      const parent: string | null = nodes[at]!.parent_id
+      at = parent ? index.get(parent) : undefined
+    }
+    return true
+  }
+  const passBase = (g: number): boolean => {
+    const n = nodes[g]!
+    return isGroup(n) && n.blend_mode === 'pass-through' && !n.artboard && runEnd.has(g)
+  }
+  const childrenFrom = new Map<number, number>()
   const clipStarts = new Map<number, number>()
   const clipEnds = new Map<number, number>()
   for (const [b, last] of runEnd) {
-    if (!shown(b)) continue
+    if (!drawn(b)) continue
     let start = b
     if (isGroup(nodes[b]!)) while (start > 0 && inside(start - 1, nodes[b]!.id)) start--
     clipStarts.set(start, b)
@@ -390,7 +406,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     const beginClip = () => {
       if (clipBase === undefined || clipBegun) return
       clipBegun = true
-      out.push({ id: `${nodes[clipBase]!.id}#clip`, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: !isAdjustment(nodes[clipBase]!) })
+      out.push({ id: `${nodes[clipBase]!.id}#clip`, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: !isAdjustment(nodes[clipBase]!) && !passBase(clipBase) })
     }
     const closeClip = () => {
       const b = clipEnds.get(i)
@@ -406,19 +422,29 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     for (const g of (begins.get(i) ?? []).sort((a, b) => b - a)) {
       if (clipBase !== undefined && g <= clipBase) beginClip()
       const group = nodes[g]!
-      if (shown(g)) out.push({ id: `${group.id}#begin`, visible: true, opacity: group.opacity, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: group.blend_mode !== 'pass-through' || runEnd.has(g), ...boardOf(group) })
+      if (drawn(g) && passBase(g)) childrenFrom.set(g, out.length)
+      else if (drawn(g)) out.push({ id: `${group.id}#begin`, visible: true, opacity: group.opacity, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: group.blend_mode !== 'pass-through' || runEnd.has(g) || baseOf.has(g), ...boardOf(group) })
     }
     beginClip()
     const from = out.length
     const clippedTo = baseOf.get(i)
-    if (!shown(i) || (clippedTo !== undefined && !shown(clippedTo))) {
+    if (!drawn(i)) {
       closeClip()
       return
     }
     const isBase = runEnd.has(i)
     const blendIf = isBase ? undefined : packBlendIf(n.blend_if)
+    const childrenAt = childrenFrom.get(i)
+    if (childrenAt !== undefined) {
+      const children = out.slice(childrenAt).map((m) => ({ ...m, shadow: true }))
+      out.push({ id: `${n.id}#alpha`, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: true }, ...children)
+      out.push({ id: n.id, visible: true, opacity: n.fill ?? 1, mode: 0, mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', uncomposite: true })
+      closeClip()
+      return
+    }
     if (isGroup(n)) {
-      out.push({ id: n.id, visible: true, opacity: (isBase ? 1 : n.opacity) * (n.fill ?? 1), mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase, ...(blendIf ? { blendIf } : {}), ...boardOf(n) })
+      out.push({ id: n.id, visible: true, opacity: (isBase ? 1 : n.opacity) * (n.fill ?? 1), mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase || clippedTo !== undefined, ...(clippedTo !== undefined ? { atop: true } : {}), ...(blendIf ? { blendIf } : {}), ...boardOf(n) })
+      closeClip()
       return
     }
     const layerOpacity = isBase ? 1 : n.opacity

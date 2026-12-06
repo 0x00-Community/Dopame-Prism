@@ -984,6 +984,7 @@ struct PsdImporter {
     group.fill = l.fill / 255.0;
     group.blend_if = ranges_of(l);
     group.locks = locks_from_protect(l.protect);
+    group.clipped = l.clipping;
     group.generation = ++generation_clock;
     group.content = group.generation;
     group.raster = Raster(w, h);
@@ -1489,6 +1490,7 @@ struct PsdExporter {
     folder.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
     folder.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
     folder.blend_key = layer.pass_through ? "pass" : key_from_blend(layer.blend);
+    folder.clipping = layer.clipped;
     folder.protect = protect_from_locks(layer.locks);
     put_blend_ranges(folder, layer);
     attach_mask(folder, layer);

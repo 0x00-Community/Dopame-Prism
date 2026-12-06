@@ -818,7 +818,46 @@ TEST(clipping_masks_composite) {
   art = env.snapshot(d.id)["nodes"][2]["id"];
   REQUIRE(d.commit({op("layer.group", art, Json::object())}).ok());
   std::string group = env.snapshot(d.id)["nodes"].back()["id"];
-  CHECK_EQ(d.commit({op("layer.clip.set", group, {{"clipped", true}})}).code(), std::string("UNSUPPORTED"));
+  REQUIRE(d.commit({fill(art, 0, 0, 255, 0, 0, kW, kH), op("layer.clip.set", group, {{"clipped", true}})}).ok());
+  CHECK_EQ(at(30, 30, 2), 255);
+  CHECK_EQ(at(30, 30, 0), 0);
+  CHECK_EQ(at(5, 5, 0), 255);
+  CHECK_EQ(at(5, 5, 1), 255);
+  REQUIRE(d.commit({op("layer.visibility.set", base, {{"visible", false}})}).ok());
+  CHECK_EQ(at(30, 30, 0), 255);
+  CHECK_EQ(at(30, 30, 1), 255);
+}
+
+TEST(pass_through_group_as_clipping_base_keeps_its_blending) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 255, 0, 0, 0, 0, kW, kH), op("layer.create", "", {{"name", "Shade"}})}).ok());
+  std::string shade = env.snapshot(d.id)["nodes"][1]["id"];
+  REQUIRE(d.commit({fill(shade, 128, 128, 128, 20, 20, 20, 20), op("layer.blend.set", shade, {{"mode", "multiply"}}),
+                    op("layer.group", shade, Json::object())})
+              .ok());
+  std::string group = env.snapshot(d.id)["nodes"].back()["id"];
+  REQUIRE(d.commit({op("layer.blend.set", group, {{"mode", "pass-through"}})}).ok());
+  auto at = [&](int x, int y, int c) {
+    return static_cast<int>(env.read_composite(d.id)[(static_cast<std::size_t>(y) * kW + x) * 4 + c]);
+  };
+  CHECK_EQ(at(30, 30, 0), 128);
+  CHECK_EQ(at(30, 30, 1), 0);
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Tint"}})}).ok());
+  std::string tint = env.snapshot(d.id)["nodes"].back()["id"];
+  REQUIRE(d.commit({fill(tint, 0, 255, 0, 0, 0, kW, kH), op("layer.opacity.set", tint, {{"opacity", 0.5}}),
+                    op("layer.clip.set", tint, {{"clipped", true}})})
+              .ok());
+  CHECK(std::abs(at(30, 30, 0) - 64) <= 1);
+  CHECK(std::abs(at(30, 30, 1) - 128) <= 1);
+  CHECK_EQ(at(30, 30, 2), 0);
+  CHECK_EQ(at(5, 5, 0), 255);
+  CHECK_EQ(at(5, 5, 1), 0);
+  REQUIRE(d.commit({op("layer.opacity.set", group, {{"opacity", 0.5}})}).ok());
+  CHECK(std::abs(at(30, 30, 0) - 160) <= 1);
+  CHECK(std::abs(at(30, 30, 1) - 64) <= 1);
 }
 
 TEST(selection_grow_and_similar) {

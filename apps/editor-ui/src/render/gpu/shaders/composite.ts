@@ -268,6 +268,15 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
         } else {
           acc = back;
         }
+      } else if (m.isolated == 4u) {
+        let under = stack[min(max(depth, 1u) - 1u, ${GROUP_STACK - 1}u)];
+        var rgb = vec3<f32>(0.0);
+        if (acc.a > 0.0) {
+          rgb = clamp((back.rgb * back.a - (1.0 - acc.a) * under.rgb * under.a) / acc.a, vec3<f32>(0.0), vec3<f32>(1.0));
+        }
+        acc = vec4<f32>(rgb, acc.a * k);
+      } else if (m.isolated == 2u) {
+        acc = place(back, acc, k, 1.0, m.mode, true, o * n);
       } else if (m.isolated != 0u) {
         acc = overAt(back, acc, k, 1.0, m.mode, o * n);
       } else {

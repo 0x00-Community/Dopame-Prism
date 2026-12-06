@@ -3288,9 +3288,46 @@ M449 让 `e2e/parity.ts` 跑通 `deep-16bit` 以后，这个用例的 4 次对�
 
 页面 GPU 没有改：它仍读高字节、在调整图层前量化。调整前的值落在陡曲线的暗部（平方根曲线 0 → 1 跳 16 级）时，GPU 与 Worker 的差可以超过 1，这是屏幕预览的精度，写在 precision.md §3.8 的 GPU 一行；要消除它，页面需要 16 位的页。
 
-**阈值。** 改完以后语料门禁里 `adjustments/threshold_16bits_grayscale.psd` 的 `preview.open` 从通过变成失败（37 个像素黑白相反）：16 位的阈值用 Float32 亮度与色阶比较，而 Photoshop 的合并图与“先取最近的 8 位值再比较”逐像素一致，protocol.md 对 `adjust.apply` 也是这样写的。`target_of_deep` 的阈值改用四舍五入后的 8 位输入（与色调分离相同），这个文件的打开预览恢复通过，`preview.saved` 与 `preview.renamed`（16 位合并图出自 16 位合成器）也从已知失败变成通过；`adjust.apply` 的阈值在 16 位图层上同样按最近的 8 位值判断。
+**阈值。** 改完以后语料门禁里 `adjustments/threshold_16bits_grayscale.psd` 的 `preview.open` 从通过变成失败（37 个像素黑白相反）：16 位的阈值用 Float32 亮度与色阶比较，而 Photoshop 的合并图与“先取最近的 8 位值再比较”逐像素一致，protocol.md 对 `adjust.apply` 也是这样写的。`target_of_deep` 的阈值改用四舍五入后的 8 位输入（与色调分离相同），这个文件的打开预览恢复通过，`preview.saved` 与 `preview.renamed`（16 位合并图出自 16 位合成器）也从已知失败变成通过；`adjust.apply` 的阈值在 16 位图层上同样按最近的 8 位值判断。这一步后来在 §6.109 换成了 Photoshop 自己的 15 位规则。
 
-测试：`precision_eight_bit_exit_rounds_the_sixteen_bit_adjustment_result`（随机 16 位图层上平方根曲线与色阶，8 位出口与 16 位合成器的结果之差不超过 0.5 + 0.5 / 257 LSB8；修正前 13204 与 23927 个样本超出，最大 7.97 与 3.67）与 `precision_sixteen_bit_threshold_takes_the_nearest_eight_bit_input`（16 位阈值与最近 8 位输入的 8 位阈值逐样本相同，修正前 198 个样本不同）。语料：通过 1877 → 1879，T06 的已知失败 153 → 151。
+测试：`precision_eight_bit_exit_rounds_the_sixteen_bit_adjustment_result`（随机 16 位图层上平方根曲线与色阶，8 位出口与 16 位合成器的结果之差不超过 0.5 + 0.5 / 257 LSB8；修正前 13204 与 23927 个样本超出，最大 7.97 与 3.67）与 `precision_sixteen_bit_threshold_takes_the_nearest_eight_bit_input`（16 位阈值与最近 8 位输入的 8 位阈值逐样本相同，修正前 198 个样本不同；§6.109 把它换成了 `precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values`）。语料：通过 1877 → 1879，T06 的已知失败 153 → 151。
+
+### 6.109 单个调整图层的 Photoshop 规则、编组剪贴与穿透组作基底（`adjust.cpp`、`psd_document.cpp`、`layer_tree.cpp`、`composite.cpp`、`layer_ops.cpp`；页面 `common.ts`、`composite.ts`、`layerTree.ts`，里程碑 450）
+
+T06 的已知失败里，单个调整图层的文件差在公式，剪贴的文件差在组。公式是从语料反推的：每个调整图层的蒙版占画布的一条，在同一条里把“隐藏全部调整图层后的合成”（调整的输入）与参考合并图逐值配对，再用候选规则逐个代入，找出与 Photoshop 逐值相同的那一条。
+
+| 调整 | 8 位规则 | 16 位规则 | 原来的规则 | 证据 |
+|---|---|---|---|---|
+| 色调分离 | `t = v · L div 256`，`v' = t · 255 div (L − 1)` | `t = min(v16 · L div 65536, L − 1)`，`c' = t / (L − 1)` | 四舍五入的分级，16 位取最近的 8 位值 | `posterize_rgb.psd` 128 → 1，`posterize_grayscale.psd` 128 → 0，`posterize_16bits_rgb.psd` 128 → 1，`posterize_16bits_grayscale.psd` 51 → 1 |
+| 阈值 | `300 R + 590 G + 110 B > 1000 · level − 500` | 15 位值 `round(c · 32768)`，`300 R + 590 G + 110 B ≥ 1000 · floor(level · 32768 / 255)` | `299 R + 587 G + 114 B ≥ 1000 · level`，16 位取最近的 8 位值 | `threshold_rgb.psd` 255 → 1，`threshold_16bits_rgb.psd` 255 → 1，`threshold_16bits_grayscale.psd` 保持通过 |
+| 曝光 | `x = c^2.2 · 2^e + offset`，`x^(1/gamma)`，`clamp(x)^(1/2.2)` | 同一公式 | sRGB 传递函数代替 2.2 | `exposure_rgb.psd` 19 → 1 |
+| 灰度文件的色阶与曲线 | 记录 1 是灰色通道，用于全部三个通道 | 同左 | 记录 1 只作用于红色 | `curves_grayscale.psd` 67 → 0，`levels_grayscale.psd` 47 → 11 |
+
+曝光的四个图层分别代入 sRGB 与 2.2 两种曲线，去掉蒙版边缘后的平均差如下；2.2 在四个参数组合上都只差舍入。
+
+| 曝光参数（exposure / offset / gamma） | sRGB 曲线最大差 | sRGB 曲线平均差 | 2.2 最大差 | 2.2 平均差 |
+|---|---|---|---|---|
+| 2.03 / 0.0775 / 1.52 | 7 | 3.32 | 1 | 0.018 |
+| −0.04 / 0.4144 / 0.44 | 48 | 0.835 | 48 | 0.015 |
+| 1.25 / 0 / 1.52 | 19 | 1.17 | 1 | 0.010 |
+| −1.82 / 0.1203 / 1 | 2 | 0.49 | 1 | 0.012 |
+
+第二行两种曲线的 48 都在蒙版的边缘像素上，那里同时有两个调整图层。页面 GPU 的 `common.ts` 用同样的整数规则与 2.2 曲线，所以 8 位文档上 CPU 与 GPU 在分级边界上一致。
+
+**编组剪贴。** `group-clipping.psd` 里一个组被剪贴到下面的图层，Photoshop 只显示组落在基底上的部分。原来三处都把组排除在剪贴之外：导入丢掉组记录的剪贴标志，`layer.clip.set` 对组返回 `UNSUPPORTED`，`layer_tree.cpp` 与 `layerTree.ts` 找剪贴序列时跳过组。现在组可以剪贴：被剪贴的组隔离合成，组结束时按源顶部（`atop`）落到剪贴组里，页面的组结束代码 2 用同一个 `place(..., atop)`；导出写回标志。基底隐藏时，被剪贴组里的图层也不画（`drawn`，原来只检查被剪贴的那一层，组里的图层照样画出，这是测试发现的）。`group-clipping.psd` 255 → 0。
+
+**穿透组作基底。** `passthrough_clipping_mask_blendmode.psd` 的基底是穿透组，组里有一个线性减淡图层，剪贴层在组上面。原来基底组一律隔离，线性减淡失去了背景，差 124。psd-tools 的做法是：穿透组非隔离地合成到背景上，同时单独记录组自己的透明度 `a_g`，再把结果减去背景得到组自身的颜色 `C = (R·a_R − (1 − a_g)·B·a_B) / a_g`，剪贴层落在 `C` 上，最后按组的透明度、蒙版与不透明度合成回背景。这里照做：剪贴组开始时不隔离（背景的拷贝），组内容先在拷贝上跑一遍，得到 `R`；同样的条目再在一个隔离组里跑一遍，得到 `a_g`；新的组结束 `uncomposite`（页面代码 4）从栈里取 `R` 与背景 `B` 算出 `C`，透明度为 `a_g` 乘组的填充与蒙版。代价是组内容合成两遍，只发生在穿透组作基底时。页面上第二遍的条目带 `shadow`，不参与活动图层的笔迹预览。
+
+| 文件 | 原来 | 现在 |
+|---|---|---|
+| `passthrough_clipping_mask_blendmode.psd` | 124 | 0 |
+| `clipping-mask4.psd` | 255 | 1 |
+| `passthrough_clipping_mask_adjustment.psd`（剩下的差来自曝光） | 8 | 2 |
+| `passthrough_opacity.psd`、`passthrough_vector_mask.psd`（组里的曝光） | 4、8 | 1、1 |
+
+**没有修的。** 色阶在接近黑色的一段与 `t^(1/g)` 不同（`levels_rgb.psd` 5，`levels_grayscale.psd` 11）。新版亮度/对比度是非线性的，这里仍是旧版的线性公式（177）。灰度文件的曝光用文件配置文件的灰色曲线（Dot Gain 20%，`kTRC` 的有效 gamma 约 1.73），代入 gamma 1.735–1.74 时四个图层都只差 1，但文档里不保存灰度配置文件的曲线，所以 `exposure_grayscale.psd` 仍差 26。穿透组的填充不透明度：`passthrough_fill_adjustment.psd`（69）与“填充小于 100 % 的穿透组隔离合成”逐像素相差不超过 1，`passthrough_fill_blendmode.psd`（19）却落在交叉淡化与隔离两种结果之间（组里是浅色模式，两边亮度只差 1.5），一个模型不能同时解释两者，没有改。
+
+测试：`adjust_posterize_golden` 与 `adjust_invert_desaturate_threshold_golden` 的金值换成语料的边界值；`precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values`（62 个 16 位分级边界，修正前 82 个输出不符）；`precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values`（语料里 8 个落在边界两侧的 16 位样本，16 位与 8 位出口都检查）；`adjust_more_exposure_matches_photoshop_in_gamma_two_point_two`（语料四组参数、六个灰阶）；`psd_grayscale_levels_take_the_gray_record_for_every_channel`；`clipping_masks_composite` 末尾的编组剪贴（原来断言 `UNSUPPORTED`）与 `pass_through_group_as_clipping_base_keeps_its_blending`；页面 `layerTree.test.ts` 两条。语料：通过 1879 → 1925，没有回退；T06 的已知失败 151 → 109，T07 85 → 81（4 个文件的填充重绘跟着通过）。
 
 ## 7. 测量
 

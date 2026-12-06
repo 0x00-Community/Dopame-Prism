@@ -121,6 +121,28 @@ describe('displayProgram', () => {
     assert.deepEqual([program[4]!.keepAlpha, program[4]!.mask, program[4]!.opacity, program[4]!.mode], [true, 1, 0.5, BLEND_INDEX.multiply])
   })
 
+  test('a clipped group is isolated and lands atop its base; hiding the base hides its contents', () => {
+    const nodes = [node('base'), node('a', { parent_id: 'G' }), group('G', { clipped: true })]
+    const program = displayProgram(nodes)
+    assert.deepEqual(program.map((m) => [m.id, m.op ?? 'layer']), [['base#clip', 'begin'], ['base', 'layer'], ['G#begin', 'begin'], ['a', 'layer'], ['G', 'end'], ['base#clipend', 'end']])
+    assert.equal(program[2]!.isolated, true)
+    assert.equal(program[4]!.atop, true)
+    assert.deepEqual(displayProgram([node('base', { visible: false }), ...nodes.slice(1)]).map((m) => m.id), [])
+  })
+
+  test('a pass-through group as clip base draws its contents twice and separates its own colour from the backdrop', () => {
+    const mask = { enabled: true, default: 255, generation: 1 }
+    const nodes = [node('bg'), node('a', { parent_id: 'G', blend_mode: 'multiply' }), group('G', { fill: 0.5, mask, display_mask: mask } as Partial<LayerNode>), node('clip', { clipped: true })]
+    const program = displayProgram(nodes)
+    assert.deepEqual(program.map((m) => [m.id, m.op ?? 'layer']), [['bg', 'layer'], ['G#clip', 'begin'], ['a', 'layer'], ['G#alpha', 'begin'], ['a', 'layer'], ['G', 'end'], ['clip', 'layer'], ['G#clipend', 'end']])
+    assert.equal(program[1]!.isolated, false)
+    assert.equal(program[3]!.isolated, true)
+    assert.equal(program[2]!.shadow, undefined)
+    assert.equal(program[4]!.shadow, true)
+    assert.deepEqual([program[5]!.uncomposite, program[5]!.opacity, program[5]!.mask], [true, 0.5, 1])
+    assert.equal(program[6]!.atop, true)
+  })
+
   test('layer style effects get their own entries around the layer', () => {
     const style = {
       enabled: true,

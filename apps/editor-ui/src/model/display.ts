@@ -28,6 +28,8 @@ export interface LayerDisplayMeta {
   readonly isolated?: boolean
   readonly atop?: boolean
   readonly keepAlpha?: boolean
+  readonly uncomposite?: boolean
+  readonly shadow?: boolean
   readonly adjust?: Adjustment
   readonly solo?: boolean
   readonly board?: { readonly rect: Rect; readonly fill: readonly [number, number, number, number] }

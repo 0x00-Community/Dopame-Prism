@@ -191,7 +191,7 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
           continue;
         }
         std::size_t q = p + 1;
-        while (q < s.size() && state.layers[s[q]].clipped && !state.layers[s[q]].group) {
+        while (q < s.size() && state.layers[s[q]].clipped) {
           base_of[s[q]] = s[p];
           ++q;
         }
@@ -201,10 +201,32 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       }
     }
   }
+  auto drawn = [&](std::size_t i) {
+    if (!effectively_visible(state, index, i)) {
+      return false;
+    }
+    std::size_t a = i;
+    for (std::size_t guard = 0; guard <= state.layers.size(); ++guard) {
+      if (base_of[a] != none && !effectively_visible(state, index, base_of[a])) {
+        return false;
+      }
+      const auto it = index.find(state.layers[a].parent);
+      if (state.layers[a].parent.empty() || it == index.end()) {
+        return true;
+      }
+      a = it->second;
+    }
+    return true;
+  };
+  auto pass_base = [&](std::size_t g) {
+    const Layer &l = state.layers[g];
+    return l.group && l.pass_through && !l.artboard && run_end[g] != none;
+  };
+  std::vector<std::size_t> children_from(state.layers.size(), none);
   std::map<std::size_t, std::size_t> clip_starts;
   std::map<std::size_t, std::size_t> clip_ends;
   for (std::size_t b = 0; b < state.layers.size(); ++b) {
-    if (run_end[b] != none && effectively_visible(state, index, b)) {
+    if (run_end[b] != none && drawn(b)) {
       clip_starts[state.layers[b].group ? subtree_start(state, b) : b] = b;
       clip_ends[run_end[b]] = b;
     }
@@ -220,7 +242,7 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       clip_begun = true;
       CompositeLayer b;
       b.op = CompositeOp::Begin;
-      b.isolated = !state.layers[clip_start->second].adjust;
+      b.isolated = !state.layers[clip_start->second].adjust && !pass_base(clip_start->second);
       b.index = clip_start->second;
       out.push_back(b);
     };
@@ -229,10 +251,12 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
         if (clip_start != clip_starts.end() && g <= clip_start->second) {
           begin_clip();
         }
-        if (effectively_visible(state, index, g)) {
+        if (drawn(g) && pass_base(g)) {
+          children_from[g] = out.size();
+        } else if (drawn(g)) {
           CompositeLayer b;
           b.op = CompositeOp::Begin;
-          b.isolated = !state.layers[g].pass_through || run_end[g] != none;
+          b.isolated = !state.layers[g].pass_through || run_end[g] != none || base_of[g] != none;
           b.index = g;
           if (const std::optional<Artboard> &board = state.layers[g].artboard) {
             b.board = true;
@@ -272,15 +296,37 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
     };
     const Layer &l = state.layers[i];
     const bool clipped = base_of[i] != none;
-    if (!effectively_visible(state, index, i) || (clipped && !effectively_visible(state, index, base_of[i]))) {
+    if (!drawn(i)) {
       close_clip();
       continue;
     }
     const bool base = run_end[i] != none;
+    if (l.group && pass_base(i) && children_from[i] != none) {
+      const std::vector<CompositeLayer> children(out.begin() + static_cast<std::ptrdiff_t>(children_from[i]), out.end());
+      CompositeLayer b;
+      b.op = CompositeOp::Begin;
+      b.isolated = true;
+      b.index = i;
+      out.push_back(b);
+      out.insert(out.end(), children.begin(), children.end());
+      CompositeLayer e;
+      e.op = CompositeOp::End;
+      e.uncomposite = true;
+      e.opacity = static_cast<float>(l.fill);
+      e.index = i;
+      if (const std::optional<LayerMask> m = effective_mask(l)) {
+        e.mask = m->grid.get();
+        e.mask_value = m->value;
+      }
+      out.push_back(e);
+      close_clip();
+      continue;
+    }
     if (l.group) {
       CompositeLayer e;
       e.op = CompositeOp::End;
-      e.isolated = !l.pass_through || base;
+      e.isolated = !l.pass_through || base || clipped;
+      e.atop = clipped;
       e.opacity = static_cast<float>((base ? 1.0 : l.opacity) * l.fill);
       e.mode = base ? BlendMode::Normal : l.blend;
       e.index = i;
@@ -296,6 +342,7 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
         e.clip = l.artboard->rect;
       }
       out.push_back(e);
+      close_clip();
       continue;
     }
     const double lo = base ? 1.0 : l.opacity;

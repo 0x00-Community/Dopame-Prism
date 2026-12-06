@@ -352,10 +352,6 @@ export function toggleClippingMask(): void {
   const doc = store.doc
   const layer = doc?.activeLayer
   if (!doc || !layer) return
-  if (layer.kind === 'group') {
-    notify('refusal', 'Could not create the clipping mask because the layer is a group.')
-    return
-  }
   const clipped = !layer.clipped
   void guarded(() => doc.commit(clipped ? 'Create Clipping Mask' : 'Release Clipping Mask', [op('layer.clip.set', layer.id, { clipped })])).finally(() => viewport.invalidate())
 }

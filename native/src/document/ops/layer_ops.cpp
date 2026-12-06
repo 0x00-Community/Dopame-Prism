@@ -773,11 +773,7 @@ void op_history_fade(OpContext &c, const Json &op, const Json &args) {
 void op_layer_clip_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   Layer &layer = c.state.layers[idx];
-  const bool clipped = get_bool(args, "clipped");
-  if (clipped && layer.group) {
-    fail(StatusCode::Unsupported, "a group cannot be clipped in this version");
-  }
-  layer.clipped = clipped;
+  layer.clipped = get_bool(args, "clipped");
 }
 
 void op_layer_visibility_set(OpContext &c, const Json &op, const Json &args) {

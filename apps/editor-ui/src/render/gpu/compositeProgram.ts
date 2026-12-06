@@ -85,7 +85,7 @@ export class CompositeProgram {
       mu[base + 11] = meta.mask
       mf[base + 12] = meta.maskValue / 255
       mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : meta.op === 'adjust' ? 3 : meta.op === 'quickmask' ? 4 : 0
-      mu[base + 14] = meta.isolated ? 1 : meta.atop ? 2 : meta.keepAlpha ? 3 : 0
+      mu[base + 14] = meta.uncomposite ? 4 : meta.atop ? 2 : meta.isolated ? 1 : meta.keepAlpha ? 3 : 0
       if (meta.op === 'quickmask') mu[base + 15] = meta.solo ? 1 : 0
       if (meta.board && (meta.op === 'begin' || meta.op === 'end')) {
         const owner = meta.op === 'begin' ? meta.id.slice(0, -'#begin'.length) : meta.id
@@ -120,7 +120,7 @@ export class CompositeProgram {
         mu[base + 45] = g.reverse ? 1 : 0
         mf.set(g.dir, base + 50)
       }
-      if (meta.id === activeId) activeIndex = index
+      if (meta.id === activeId && !meta.shadow) activeIndex = index
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)
     return { words: mu, active: activeIndex }
