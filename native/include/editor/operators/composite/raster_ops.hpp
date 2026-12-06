@@ -35,6 +35,11 @@ void fade_raster(Raster &dst, const Raster &before, const Raster &after, const I
 void fill_raw(Raster &raster, const Rgba8 &color);
 IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPool &pool, const Mask *mask = nullptr);
 IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool, const Mask *mask = nullptr);
+IRect fill_over_deep(Raster &raster, Raster &low, const IRect &rect, const Rgba8 &color, ThreadPool &pool,
+                     const Mask *mask = nullptr);
+IRect clear_pixels_deep(Raster &raster, Raster &low, const IRect &rect, ThreadPool &pool, const Mask *mask = nullptr);
+void copy_masked_deep(const Raster &src, const Raster &src_low, const Mask *mask, Raster &out, Raster &out_low,
+                      ThreadPool &pool);
 Raster translate_raster(const Raster &raster, int dx, int dy, ThreadPool &pool);
 Raster tile_pattern(const std::uint8_t *tile, int w, int h, int width, int height, const IRect &region,
                     ThreadPool &pool);

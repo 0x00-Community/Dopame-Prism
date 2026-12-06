@@ -403,6 +403,7 @@ add_executable(editor_tests
   tests/color/test_color.cpp
   tests/color/test_proof.cpp
   tests/document/test_deep.cpp
+  tests/document/test_deep_write_mask.cpp
   tests/operators/paint/test_content_aware.cpp
   tests/operators/paint/test_remove.cpp
   tests/operators/selection/test_matting.cpp

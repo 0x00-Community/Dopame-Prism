@@ -33,6 +33,67 @@ void fill_span(Tile &tile, int tx, int ty, const IRect &sub, const Rgba8 &color)
   }
 }
 
+alignas(16) const std::uint8_t kZeroRow[4] = {};
+
+float unorm16(const std::uint8_t *h, const std::uint8_t *l, int c) {
+  return static_cast<float>((static_cast<unsigned>(h[c]) << 8) | l[c]) / 65535.0f;
+}
+
+void store16(std::uint8_t *h, std::uint8_t *l, int c, float v) {
+  const unsigned w = static_cast<unsigned>(clamp01(v) * 65535.0f + 0.5f);
+  h[c] = static_cast<std::uint8_t>(w >> 8);
+  l[c] = static_cast<std::uint8_t>(w & 255u);
+}
+
+void writable_pair(Raster &raster, Raster &low, int tx, int ty, Tile *&h, Tile *&l) {
+  if (!low.tile(tx, ty) && raster.tile(tx, ty)) {
+    low.set_tile(tx, ty, raster.tile_ptr(tx, ty));
+  }
+  h = &raster.writable(tx, ty);
+  l = &low.writable(tx, ty);
+}
+
+void finish_pair(Raster &raster, Raster &low, int tx, int ty) {
+  raster.finish(tx, ty);
+  const TilePtr &l = low.tile_ptr(tx, ty);
+  if (l && update_tile_bounds(*l) && !raster.tile(tx, ty)) {
+    low.set_tile(tx, ty, nullptr);
+  }
+}
+
+struct MaskedSpans {
+  std::vector<TileSpan> spans;
+  std::vector<const MaskTile *> masks;
+  std::vector<std::uint8_t> skip;
+};
+
+MaskedSpans masked_spans(const Raster &raster, const IRect &region, const Mask *mask) {
+  MaskedSpans out;
+  out.spans = spans_of(raster, region);
+  out.masks.assign(out.spans.size(), nullptr);
+  out.skip.assign(out.spans.size(), 0);
+  if (mask) {
+    for (std::size_t i = 0; i < out.spans.size(); ++i) {
+      TileSpan &s = out.spans[i];
+      const MaskTile *m = mask->tile(s.tx, s.ty);
+      s.sub = m ? intersect(s.sub, mask_tile_bounds(*m, s.tx, s.ty)) : IRect{};
+      out.skip[i] = s.sub.empty() ? 1 : 0;
+      out.masks[i] = m && m->uniform != 255 ? m : nullptr;
+    }
+  }
+  return out;
+}
+
+IRect touched_union(const MaskedSpans &m) {
+  IRect out;
+  for (std::size_t i = 0; i < m.spans.size(); ++i) {
+    if (!m.skip[i]) {
+      out = unite(out, m.spans[i].sub);
+    }
+  }
+  return out;
+}
+
 Rgba8 over_transparent(const Rgba8 &color) {
   Rgba8 out{{0, 0, 0, 0}};
   float src[3] = {unorm8(color[0]), unorm8(color[1]), unorm8(color[2])};
@@ -234,6 +295,170 @@ IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPoo
     }
   }
   return out;
+}
+
+IRect fill_over_deep(Raster &raster, Raster &low, const IRect &rect, const Rgba8 &color, ThreadPool &pool,
+                     const Mask *mask) {
+  if (color[3] == 0) {
+    return {};
+  }
+  const IRect region = intersect(rect, raster.canvas());
+  const MaskedSpans m = masked_spans(raster, region, mask);
+  const bool opaque = color[3] == 255;
+  auto whole = [&](std::size_t i) {
+    return opaque && !m.skip[i] && !m.masks[i] && m.spans[i].sub == raster.tile_rect(m.spans[i].tx, m.spans[i].ty);
+  };
+  TilePtr full;
+  for (std::size_t i = 0; i < m.spans.size() && !full; ++i) {
+    if (whole(i) && m.spans[i].sub.w == kTileSize && m.spans[i].sub.h == kTileSize) {
+      full = make_zero_tile();
+      fill_span(*full, m.spans[i].tx, m.spans[i].ty, m.spans[i].sub, color);
+      update_tile_bounds(*full);
+      mark_uniform(*full, color);
+    }
+  }
+  const float src[3] = {unorm8(color[0]), unorm8(color[1]), unorm8(color[2])};
+  const float as = unorm8(color[3]);
+  pool.parallel_for(m.spans.size(), [&](std::size_t i) {
+    const TileSpan &s = m.spans[i];
+    if (m.skip[i]) {
+      return;
+    }
+    if (whole(i)) {
+      TilePtr t = full;
+      if (s.sub.w != kTileSize || s.sub.h != kTileSize) {
+        t = make_zero_tile();
+        fill_span(*t, s.tx, s.ty, s.sub, color);
+        update_tile_bounds(*t);
+      }
+      raster.set_tile(s.tx, s.ty, t);
+      low.set_tile(s.tx, s.ty, std::move(t));
+      return;
+    }
+    const MaskTile *k = m.masks[i];
+    Tile *h = nullptr;
+    Tile *l = nullptr;
+    writable_pair(raster, low, s.tx, s.ty, h, l);
+    for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
+      std::uint8_t *dh = tile_at(*h, s.tx, s.ty, s.sub.x, y);
+      std::uint8_t *dl = tile_at(*l, s.tx, s.ty, s.sub.x, y);
+      const std::uint8_t *row = k ? mask_row(*k, s.sub.x - s.tx * kTileSize, y - s.ty * kTileSize) : nullptr;
+      for (int x = 0; x < s.sub.w; ++x, dh += 4, dl += 4) {
+        if (row && row[x] == 0) {
+          continue;
+        }
+        float rgb[3] = {unorm16(dh, dl, 0), unorm16(dh, dl, 1), unorm16(dh, dl, 2)};
+        float ab = unorm16(dh, dl, 3);
+        composite_pixel_t<BlendMode::Normal>(rgb, ab, src, row ? as * unorm8(row[x]) : as);
+        for (int c = 0; c < 3; ++c) {
+          store16(dh, dl, c, rgb[c]);
+        }
+        store16(dh, dl, 3, ab);
+      }
+    }
+    finish_pair(raster, low, s.tx, s.ty);
+  });
+  return mask ? touched_union(m) : region;
+}
+
+IRect clear_pixels_deep(Raster &raster, Raster &low, const IRect &rect, ThreadPool &pool, const Mask *mask) {
+  std::vector<TileSpan> spans = spans_of(raster, rect);
+  std::vector<std::uint8_t> touched(spans.size(), 0);
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    TileSpan &s = spans[i];
+    const Tile *current = raster.tile(s.tx, s.ty);
+    const Tile *current_low = low.tile(s.tx, s.ty);
+    if (!current && !current_low) {
+      return;
+    }
+    const MaskTile *m = nullptr;
+    if (mask) {
+      m = mask->tile(s.tx, s.ty);
+      if (!m) {
+        return;
+      }
+      s.sub = intersect(s.sub, mask_tile_bounds(*m, s.tx, s.ty));
+      if (current && (!current_low || current_low == current)) {
+        s.sub = intersect(s.sub, absolute_bounds(*current, s.tx, s.ty));
+      }
+      if (s.sub.empty()) {
+        return;
+      }
+    }
+    touched[i] = 1;
+    if (!mask && s.sub == raster.tile_rect(s.tx, s.ty)) {
+      raster.set_tile(s.tx, s.ty, nullptr);
+      low.set_tile(s.tx, s.ty, nullptr);
+      return;
+    }
+    Tile *h = nullptr;
+    Tile *l = nullptr;
+    writable_pair(raster, low, s.tx, s.ty, h, l);
+    for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
+      std::uint8_t *dh = tile_at(*h, s.tx, s.ty, s.sub.x, y);
+      std::uint8_t *dl = tile_at(*l, s.tx, s.ty, s.sub.x, y);
+      if (!m) {
+        std::memset(dh, 0, static_cast<std::size_t>(s.sub.w) * 4);
+        std::memset(dl, 0, static_cast<std::size_t>(s.sub.w) * 4);
+        continue;
+      }
+      const std::uint8_t *k = mask_row(*m, s.sub.x - s.tx * kTileSize, y - s.ty * kTileSize);
+      for (int x = 0; x < s.sub.w; ++x, dh += 4, dl += 4) {
+        if (k[x] != 0 && (dh[3] != 0 || dl[3] != 0)) {
+          store16(dh, dl, 3, unorm16(dh, dl, 3) * (1.0f - unorm8(k[x])));
+        }
+      }
+    }
+    finish_pair(raster, low, s.tx, s.ty);
+  });
+  IRect out;
+  for (std::size_t i = 0; i < spans.size(); ++i) {
+    if (touched[i]) {
+      out = unite(out, spans[i].sub);
+    }
+  }
+  return out;
+}
+
+void copy_masked_deep(const Raster &src, const Raster &src_low, const Mask *mask, Raster &out, Raster &out_low,
+                      ThreadPool &pool) {
+  const std::size_t count = src.tile_count();
+  pool.parallel_for(count, [&](std::size_t i) {
+    const int tx = static_cast<int>(i % static_cast<std::size_t>(src.tiles_x()));
+    const int ty = static_cast<int>(i / static_cast<std::size_t>(src.tiles_x()));
+    const Tile *sh = src.tile(tx, ty);
+    const Tile *sl = src_low.tile(tx, ty) ? src_low.tile(tx, ty) : sh;
+    const MaskTile *m = mask ? mask->tile(tx, ty) : nullptr;
+    if (!sl || (mask && !m)) {
+      return;
+    }
+    const IRect r = src.tile_rect(tx, ty);
+    Tile *h = nullptr;
+    Tile *l = nullptr;
+    writable_pair(out, out_low, tx, ty, h, l);
+    for (int y = r.y; y < r.bottom(); ++y) {
+      const std::uint8_t *row = m ? mask_row(*m, r.x - tx * kTileSize, y - ty * kTileSize) : nullptr;
+      const std::uint8_t *ph = sh ? tile_at(*sh, tx, ty, r.x, y) : kZeroRow;
+      const std::uint8_t *pl = tile_at(*sl, tx, ty, r.x, y);
+      std::uint8_t *dh = tile_at(*h, tx, ty, r.x, y);
+      std::uint8_t *dl = tile_at(*l, tx, ty, r.x, y);
+      for (int x = 0; x < r.w; ++x, ph += sh ? 4 : 0, pl += 4, dh += 4, dl += 4) {
+        const float k = row ? unorm8(row[x]) : 1.0f;
+        float a = unorm16(ph, pl, 3) * k;
+        store16(dh, dl, 3, a);
+        if (dh[3] == 0 && dl[3] == 0) {
+          std::memset(dh, 0, 4);
+          std::memset(dl, 0, 4);
+          continue;
+        }
+        for (int c = 0; c < 3; ++c) {
+          dh[c] = ph[c];
+          dl[c] = pl[c];
+        }
+      }
+    }
+    finish_pair(out, out_low, tx, ty);
+  });
 }
 
 IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool, const Mask *mask) {

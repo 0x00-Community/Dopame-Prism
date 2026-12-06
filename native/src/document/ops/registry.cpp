@@ -136,7 +136,7 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
       ops::finish_smart_edits(c);
       if (deep && out.state.depth == 16) {
         ops::install_low_twin(out.state, twin);
-        ops::reconcile_low(before, out.state);
+        ops::reconcile_low(before, out.state, pool);
       }
     } catch (const Error &e) {
       throw Error(e.code(), c.prefix + e.what());

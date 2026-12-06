@@ -244,11 +244,13 @@ void Persistence::maybe_checkpoint(Document &doc) {
   std::unordered_set<const void *> tiles;
   std::uint64_t live = 0;
   for (const Layer &l : doc.state.layers) {
-    for (int ty = 0; ty < l.raster.tiles_y(); ++ty) {
-      for (int tx = 0; tx < l.raster.tiles_x(); ++tx) {
-        const Tile *t = l.raster.tile(tx, ty);
-        if (t && tiles.insert(t).second) {
-          live += kTileBytes;
+    for (const Raster *r : {&l.raster, &l.low}) {
+      for (int ty = 0; ty < r->tiles_y(); ++ty) {
+        for (int tx = 0; tx < r->tiles_x(); ++tx) {
+          const Tile *t = r->tile(tx, ty);
+          if (t && tiles.insert(t).second) {
+            live += kTileBytes;
+          }
         }
       }
     }

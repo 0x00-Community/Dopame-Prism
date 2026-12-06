@@ -92,6 +92,7 @@ void require_raster(OpContext &c, std::size_t idx);
 const BinarySlice &request_binary(const OpContext &c, const Json &obj, const char *label = "binary_index");
 void require_paintable(OpContext &c, std::size_t idx);
 bool layer_locked(const OpContext &c, std::size_t idx, std::uint8_t bit);
+bool deep_layer(const OpContext &c, const Layer &layer);
 void require_movable(OpContext &c, std::size_t idx);
 void require_unlocked(OpContext &c, std::size_t idx);
 
@@ -173,7 +174,7 @@ using LowTwin = std::unordered_map<std::string, std::pair<Raster, OverflowPtr>>;
 bool low_twin_op(const Json &op);
 LowTwin run_low_twin(OpContext &c, const Json &op, void (*apply)(OpContext &, const Json &));
 void install_low_twin(DocState &state, LowTwin &twin);
-std::size_t reconcile_low(const DocState &before, DocState &after);
+std::size_t reconcile_low(const DocState &before, DocState &after, ThreadPool &pool);
 void keep_gray(DocState &state, const PixelRects &rects, ThreadPool &pool);
 void keep_indexed_layers(DocState &state, const PixelRects &rects, ThreadPool &pool);
 void keep_bitmap(DocState &state, const PixelRects &rects, ThreadPool &pool);

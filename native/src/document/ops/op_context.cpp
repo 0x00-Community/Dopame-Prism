@@ -182,6 +182,10 @@ void require_raster(OpContext &c, std::size_t idx) {
   }
 }
 
+bool deep_layer(const OpContext &c, const Layer &layer) {
+  return c.state.depth == 16 && layer.low.width() == layer.raster.width() && layer.low.height() == layer.raster.height();
+}
+
 bool layer_locked(const OpContext &c, std::size_t idx, std::uint8_t bit) {
   const Layer *layer = &c.state.layers[idx];
   while (true) {

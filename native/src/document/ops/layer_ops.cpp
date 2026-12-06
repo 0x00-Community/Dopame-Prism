@@ -143,16 +143,28 @@ void op_layer_via_copy(OpContext &c, const Json &op, const Json &args) {
   layer.id = new_layer_id(c);
   layer.name = get_string_or(args, "name", "Layer");
   layer.parent = src.parent;
+  const bool deep = deep_layer(c, src);
   layer.raster = Raster(c.state.width, c.state.height);
-  merge_onto(layer.raster, src.raster, 1.0f, BlendMode::Normal, c.pool, selection.get(), 0);
+  if (deep) {
+    layer.low = Raster(c.state.width, c.state.height);
+    copy_masked_deep(src.raster, src.low, selection.get(), layer.raster, layer.low, c.pool);
+  } else {
+    merge_onto(layer.raster, src.raster, 1.0f, BlendMode::Normal, c.pool, selection.get(), 0);
+  }
   if (layer.raster.bounds().empty()) {
     fail(StatusCode::InvalidArgument, "the selected area is empty");
   }
   if (cut) {
     const IRect at = intersect(selection->bounds(), canvas_of(c.state));
-    add_rect(c, src.id,
-             has_fill ? fill_over(src.raster, at, fill, c.pool, selection.get())
-                      : clear_pixels(src.raster, at, c.pool, selection.get()));
+    if (deep) {
+      add_rect(c, src.id,
+               has_fill ? fill_over_deep(src.raster, src.low, at, fill, c.pool, selection.get())
+                        : clear_pixels_deep(src.raster, src.low, at, c.pool, selection.get()));
+    } else {
+      add_rect(c, src.id,
+               has_fill ? fill_over(src.raster, at, fill, c.pool, selection.get())
+                        : clear_pixels(src.raster, at, c.pool, selection.get()));
+    }
   }
   c.touched.insert(layer.id);
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(layer));

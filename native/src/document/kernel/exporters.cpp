@@ -214,6 +214,11 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
                                &pool_, kPngDefaultLevel, std::size_t{16} << 20, deep ? 16 : 8);
     if (deep) {
       report = Json{{"preserved", Json::array({"16 bits per channel"})}, {"degraded", Json::array()}, {"lost", Json::array()}};
+    } else if (doc.state.depth == 16) {
+      const std::string why = scaled ? "resized" : matte ? "flattened onto a matte" : "converted to sRGB";
+      report = Json{{"preserved", Json::array()},
+                    {"degraded", Json::array({"16 bits per channel saved as 8 (the export is " + why + ")"})},
+                    {"lost", Json::array()}};
     }
     if (!ok) {
       fail(StatusCode::InternalError, "png encoding failed");
@@ -433,6 +438,13 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
       fail(StatusCode::InternalError, "jpeg encoding failed");
     }
     info = assets_.put(name, "image/jpeg", encoded.data(), encoded.size());
+  }
+  if (doc.state.depth == 16 && report.is_null()) {
+    report = Json{{"preserved", Json::array()},
+                  {"degraded", Json::array({"16 bits per channel saved as 8 (the format holds 8)"})},
+                  {"lost", Json::array()}};
+  } else if (doc.state.depth == 16 && format == ExportFormat::Gif) {
+    report["degraded"].push_back("16 bits per channel saved as 8 (the format holds 8)");
   }
   ExportResult out;
   out.info = std::move(info);

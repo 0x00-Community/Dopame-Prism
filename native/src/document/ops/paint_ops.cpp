@@ -830,6 +830,10 @@ void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_paintable(c, idx);
+  if (deep_layer(c, layer) && !layer_locked(c, idx, kLockTransparent)) {
+    add_rect(c, layer.id, fill_over_deep(layer.raster, layer.low, rect, color, c.pool, selection_of(c.state)));
+    return;
+  }
   const IRect filled = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
     return fill_over(layer.raster, rect, color, c.pool, selection_of(c.state));
   });
@@ -1042,7 +1046,7 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_paintable(c, idx);
-  if (c.state.depth == 16 && layer.low.width() == layer.raster.width() && !layer_locked(c, idx, kLockTransparent)) {
+  if (deep_layer(c, layer) && !layer_locked(c, idx, kLockTransparent)) {
     add_rect(c, layer.id, apply_gradient_deep(layer.raster, layer.low, p, c.pool, selection_of(c.state)));
     return;
   }
@@ -1088,6 +1092,10 @@ void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
   }
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
+  if (deep_layer(c, layer)) {
+    add_rect(c, layer.id, clear_pixels_deep(layer.raster, layer.low, rect, c.pool, selection_of(c.state)));
+    return;
+  }
   add_rect(c, layer.id, clear_pixels(layer.raster, rect, c.pool, selection_of(c.state)));
 }
 
@@ -1156,7 +1164,7 @@ void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_paintable(c, idx);
-  if (c.state.depth == 16 && layer.low.width() == layer.raster.width()) {
+  if (deep_layer(c, layer)) {
     add_rect(c, layer.id, apply_adjustment_deep(layer.raster, layer.low, p, c.pool, selection_of(c.state)));
     return;
   }

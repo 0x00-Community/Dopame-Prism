@@ -35,6 +35,62 @@ bool same_frame(const OverflowPtr &a, const OverflowPtr &b) {
   return x.x == y.x && x.y == y.y && x.w == y.w && x.h == y.h;
 }
 
+struct LowJob {
+  const Raster *hi;
+  Raster *low;
+  const Raster *was_hi;
+  const Raster *was_lo;
+  int tx;
+  int ty;
+};
+
+alignas(64) const std::uint8_t kZeroTile[kTileBytes] = {};
+
+TilePtr reconciled_low(const TilePtr &was_hi, const TilePtr &was_lo, const TilePtr &now_hi) {
+  if (!was_lo || was_lo == was_hi) {
+    return now_hi;
+  }
+  const std::uint8_t *h0 = was_hi ? was_hi->px : kZeroTile;
+  const std::uint8_t *h1 = now_hi ? now_hi->px : kZeroTile;
+  const std::uint8_t *l0 = was_lo->px;
+  TilePtr out = std::make_shared<Tile>();
+  std::uint8_t *d = out->px;
+  unsigned off_hi = 0;
+  unsigned off_old = 0;
+  for (std::size_t i = 0; i < kTileBytes; ++i) {
+    const std::uint8_t v = h1[i] != h0[i] ? h1[i] : l0[i];
+    d[i] = v;
+    off_hi |= static_cast<unsigned>(v ^ h1[i]);
+    off_old |= static_cast<unsigned>(v ^ l0[i]);
+  }
+  if (off_hi == 0) {
+    return now_hi;
+  }
+  if (off_old == 0) {
+    return was_lo;
+  }
+  update_tile_bounds(*out);
+  return out;
+}
+
+void queue_low_jobs(const Raster &hi, Raster &low, const Raster &was_hi, const Raster &was_lo, std::vector<LowJob> &jobs) {
+  for (int ty = 0; ty < hi.tiles_y(); ++ty) {
+    for (int tx = 0; tx < hi.tiles_x(); ++tx) {
+      if (!hi.shares_tile(was_hi, tx, ty) && low.shares_tile(was_lo, tx, ty)) {
+        jobs.push_back(LowJob{&hi, &low, &was_hi, &was_lo, tx, ty});
+      }
+    }
+  }
+}
+
+void finish_pair(Raster &hi, Raster &low, int tx, int ty) {
+  hi.finish(tx, ty);
+  const TilePtr &l = low.tile_ptr(tx, ty);
+  if (l && update_tile_bounds(*l) && !hi.tile(tx, ty)) {
+    low.set_tile(tx, ty, nullptr);
+  }
+}
+
 TilePtr rounded_tile(const Tile &hi, const Tile &lo) {
   TilePtr out = clone_tile(hi);
   for (std::size_t i = 0; i < kTileBytes; ++i) {
@@ -403,9 +459,10 @@ void keep_gray(DocState &state, const PixelRects &rects, ThreadPool &pool) {
           }
         }
       }
-      hi.finish(tx, ty);
       if (l) {
-        layer->low.finish(tx, ty);
+        finish_pair(hi, layer->low, tx, ty);
+      } else {
+        hi.finish(tx, ty);
       }
     });
   }
@@ -455,7 +512,13 @@ void keep_components(const DocState &before, DocState &state, const PixelRects &
       const Tile *b = was.tile(tx, ty);
       Tile &h = hi.writable(tx, ty);
       const Tile *bl = deep ? old->low.tile(tx, ty) : nullptr;
-      Tile *l = deep && (layer->low.tile(tx, ty) || bl) ? &layer->low.writable(tx, ty) : nullptr;
+      Tile *l = nullptr;
+      if (deep && (layer->low.tile(tx, ty) || bl)) {
+        if (!layer->low.tile(tx, ty)) {
+          layer->low.set_tile(tx, ty, clone_tile(h));
+        }
+        l = &layer->low.writable(tx, ty);
+      }
       for (int y = t.y; y < t.bottom(); ++y) {
         for (int x = t.x; x < t.right(); ++x) {
           const std::size_t o = static_cast<std::size_t>(y - ty * kTileSize) * kTileStride +
@@ -466,25 +529,26 @@ void keep_components(const DocState &before, DocState &state, const PixelRects &
             }
             h.px[o + k] = b ? b->px[o + k] : 0;
             if (l) {
-              l->px[o + k] = bl ? bl->px[o + k] : 0;
+              l->px[o + k] = bl ? bl->px[o + k] : b ? b->px[o + k] : 0;
             }
           }
         }
       }
-      hi.finish(tx, ty);
       if (l) {
-        layer->low.finish(tx, ty);
+        finish_pair(hi, layer->low, tx, ty);
+      } else {
+        hi.finish(tx, ty);
       }
     });
   }
 }
 
-std::size_t reconcile_low(const DocState &before, DocState &after) {
+std::size_t reconcile_low(const DocState &before, DocState &after, ThreadPool &pool) {
   std::unordered_map<std::string, const Layer *> old;
   for (const Layer &l : before.layers) {
     old.emplace(l.id, &l);
   }
-  std::size_t rederived = 0;
+  std::vector<LowJob> jobs;
   for (Layer &l : after.layers) {
     auto it = old.find(l.id);
     const Layer *prev = it == old.end() ? nullptr : it->second;
@@ -497,22 +561,28 @@ std::size_t reconcile_low(const DocState &before, DocState &after) {
         l.low = l.raster;
       }
     } else {
-      for (int ty = 0; ty < l.raster.tiles_y(); ++ty) {
-        for (int tx = 0; tx < l.raster.tiles_x(); ++tx) {
-          if (!l.raster.shares_tile(prev->raster, tx, ty) && l.low.shares_tile(prev->low, tx, ty)) {
-            l.low.set_tile(tx, ty, l.raster.tile_ptr(tx, ty));
-            rederived += l.raster.tile(tx, ty) ? 1 : 0;
-          }
-        }
-      }
+      queue_low_jobs(l.raster, l.low, prev->raster, prev->low, jobs);
     }
     const bool outside_moved = !prev || l.outside != prev->outside;
     const bool low_outside_kept = prev && l.low_outside == prev->low_outside;
-    if (!same_frame(l.outside, l.low_outside) || (outside_moved && low_outside_kept)) {
+    if (outside_moved && low_outside_kept && l.outside && same_frame(l.outside, prev->outside) &&
+        same_frame(prev->outside, prev->low_outside)) {
+      auto low = std::make_shared<Overflow>(*prev->low_outside);
+      queue_low_jobs(l.outside->pixels, low->pixels, prev->outside->pixels, prev->low_outside->pixels, jobs);
+      l.low_outside = std::move(low);
+    } else if (!same_frame(l.outside, l.low_outside) || (outside_moved && low_outside_kept)) {
       l.low_outside = l.outside;
     }
   }
-  return rederived;
+  std::vector<TilePtr> out(jobs.size());
+  pool.parallel_for(jobs.size(), [&](std::size_t i) {
+    const LowJob &j = jobs[i];
+    out[i] = reconciled_low(j.was_hi->tile_ptr(j.tx, j.ty), j.was_lo->tile_ptr(j.tx, j.ty), j.hi->tile_ptr(j.tx, j.ty));
+  });
+  for (std::size_t i = 0; i < jobs.size(); ++i) {
+    jobs[i].low->set_tile(jobs[i].tx, jobs[i].ty, std::move(out[i]));
+  }
+  return jobs.size();
 }
 
 void add_deep_ops(OpTable &table) {
