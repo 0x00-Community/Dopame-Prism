@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { CONTOUR_PRESETS } from '../apps/editor-ui/src/model/contours.ts'
 import { pixelDiff } from '../apps/editor-ui/src/model/pixelDiff.ts'
 import { ROOT, WorkerClient as Worker } from '../tools/lib/worker.ts'
+import { backdrop, CLIP_CASES, count, drawnCurve, type Case } from './lib/parityClipCases.ts'
 import { Doc, openPsd, type Json, type Node, type Snapshot } from './lib/parityDoc.ts'
 
 function contour(name: string): Json {
@@ -18,12 +19,6 @@ const MODES = [
   'divide', 'hue', 'saturation', 'color', 'luminosity',
 ] as const
 const SPECIAL_EIGHT = ['color-burn', 'linear-burn', 'color-dodge', 'linear-dodge', 'vivid-light', 'linear-light', 'hard-mix', 'difference'] as const
-
-async function backdrop(d: Doc): Promise<void> {
-  const { width: w, height: h } = d.snap
-  await d.gradient(d.bg, 0, 0, w, h, [20, 40, 90, 255], [250, 210, 120, 255])
-  await d.op('filter.apply', d.bg, { kind: 'add_noise', amount: 0.1, seed: 3 })
-}
 
 async function stripes(d: Doc, modes: readonly string[], fill: number, opacity: (i: number) => number): Promise<void> {
   const { width: w, height: h } = d.snap
@@ -41,23 +36,9 @@ async function stripes(d: Doc, modes: readonly string[], fill: number, opacity: 
   }
 }
 
-interface Case {
-  readonly name: string
-  readonly width: number
-  readonly height: number
-  readonly build: (d: Doc) => Promise<void>
-  readonly expect: (s: Snapshot) => string[]
-}
-
-const count = (s: Snapshot, pred: (n: Node) => boolean): number => s.nodes.filter(pred).length
-
 function square(x0: number, y0: number, x1: number, y1: number): Json[] {
   const a = (x: number, y: number): number[] => [x, y, x, y, x, y]
   return [{ closed: true, anchors: [a(x0, y0), a(x1, y0), a(x1, y1), a(x0, y1)] }]
-}
-
-function drawnCurve(shift: number): number[] {
-  return Array.from({ length: 256 }, (_, i) => Math.round(40 + 0.6 * i + 4 * Math.sin(i / 10 + shift)))
 }
 
 function depthOf(s: Snapshot): number {
@@ -143,54 +124,7 @@ const CASES: readonly Case[] = [
       return n === 9 ? [] : [`expected 9 layers with Blend If, found ${n}`]
     },
   },
-  {
-    name: 'clipping',
-    width: 1024,
-    height: 768,
-    build: async (d) => {
-      await backdrop(d)
-      const base = await d.layer('base')
-      await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'ellipse', x: 200, y: 120, w: 600, h: 500 }, antialias: true, feather: 0 })
-      await d.op('fill.apply', base, { color: [40, 160, 90, 200] })
-      await d.op('selection.clear', null, {})
-      const modes = ['normal', 'multiply', 'screen', 'overlay']
-      for (const [i, mode] of modes.entries()) {
-        const id = await d.layer(`clipped ${mode}`)
-        await d.gradient(id, i * 100, 0, 1024 - i * 80, 768, [255, 40 * i, 0, 255], [0, 80, 255, 60])
-        await d.commit([
-          { op: 'layer.blend.set', target_id: id, args: { mode } },
-          { op: 'layer.opacity.set', target_id: id, args: { opacity: 0.85 } },
-          { op: 'layer.clip.set', target_id: id, args: { clipped: true } },
-        ])
-      }
-      const top = await d.layer('unclipped top')
-      await d.rect(top, 600, 400, 300, 250, [250, 250, 40, 160])
-    },
-    expect: (s) => (count(s, (n) => n.clipped === true) === 4 ? [] : [`expected 4 clipped layers, found ${count(s, (n) => n.clipped === true)}`]),
-  },
-  {
-    name: 'clip-to-adjustment',
-    width: 1024,
-    height: 768,
-    build: async (d) => {
-      await backdrop(d)
-      const base = await d.added('adjustment.create', null, { kind: 'hue_saturation', hue: 90, saturation: 30, lightness: 0, name: 'base hue' })
-      await d.op('fill.apply', base, { color: [0, 0, 0, 255], rect: { x: 0, y: 0, w: 300, h: 768 }, channel: 'mask' })
-      await d.op('fill.apply', base, { color: [128, 128, 128, 255], rect: { x: 300, y: 0, w: 200, h: 768 }, channel: 'mask' })
-      await d.commit([{ op: 'layer.opacity.set', target_id: base, args: { opacity: 0.8 } }])
-      const curve = await d.added('adjustment.create', null, { kind: 'curves', lut: drawnCurve(1), name: 'clipped curve' })
-      const paint = await d.layer('clipped paint')
-      await d.gradient(paint, 0, 0, 1024, 768, [255, 60, 0, 200], [0, 80, 255, 40])
-      const clip = (id: string) => ({ op: 'layer.clip.set', target_id: id, args: { clipped: true } })
-      await d.commit([clip(curve), clip(paint), { op: 'layer.blend.set', target_id: paint, args: { mode: 'multiply' } }])
-      const second = await d.added('adjustment.create', null, { kind: 'invert', name: 'base invert' })
-      await d.commit([{ op: 'layer.blend.set', target_id: second, args: { mode: 'luminosity' } }, { op: 'layer.opacity.set', target_id: second, args: { opacity: 0.6 } }])
-      await d.op('fill.apply', second, { color: [0, 0, 0, 255], rect: { x: 0, y: 500, w: 1024, h: 268 }, channel: 'mask' })
-      const poster = await d.added('adjustment.create', null, { kind: 'posterize', levels: 4, name: 'clipped posterize' })
-      await d.commit([clip(poster)])
-    },
-    expect: (s) => (count(s, (n) => n.clipped === true) === 3 ? [] : [`expected 3 clipped layers, found ${count(s, (n) => n.clipped === true)}`]),
-  },
+  ...CLIP_CASES,
   {
     name: 'groups-nested-12',
     width: 1024,
