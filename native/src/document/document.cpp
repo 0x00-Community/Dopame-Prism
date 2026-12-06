@@ -723,6 +723,14 @@ Json layer_json(const DocState &state, std::size_t i) {
 
 }
 
+Json precision_json(const std::vector<PrecisionNote> &notes) {
+  Json out = Json::array();
+  for (const PrecisionNote &n : notes) {
+    out.push_back(Json{{"op", n.op}, {"when", n.when}, {"loss", n.loss}});
+  }
+  return out;
+}
+
 Json nodes_json(const DocState &state) {
   Json nodes = Json::array();
   for (std::size_t i = 0; i < state.layers.size(); ++i) {

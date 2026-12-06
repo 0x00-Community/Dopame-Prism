@@ -287,6 +287,7 @@ int find_path(const DocState &state, const std::string &id);
 Json snapshot_paths_json(const DocState &state);
 int find_channel(const DocState &state, const std::string &id);
 Json nodes_json(const DocState &state);
+Json precision_json(const std::vector<PrecisionNote> &notes);
 Json snapshot_json(const Document &doc);
 Json affected_json(const Affected &affected);
 Json rect_json(const IRect &rect);
