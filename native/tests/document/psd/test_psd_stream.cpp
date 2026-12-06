@@ -693,7 +693,8 @@ TEST(psd_streamed_import_matches_buffered_import_on_the_fixtures_and_corpus) {
   const std::filesystem::path corpus =
       env ? std::filesystem::path(env) : std::filesystem::path(home ? home : "") / ".cache/dopame/psd-tools-96eb134";
   std::error_code ec;
-  if (std::filesystem::is_directory(corpus, ec)) {
+  const bool have_corpus = std::filesystem::is_directory(corpus, ec);
+  if (have_corpus) {
     for (const auto &e : std::filesystem::recursive_directory_iterator(corpus, ec)) {
       if (e.path().extension() == ".psd" || e.path().extension() == ".psb") {
         files.push_back(e.path());
@@ -709,4 +710,7 @@ TEST(psd_streamed_import_matches_buffered_import_on_the_fixtures_and_corpus) {
               static_cast<int>(files.size()) - fixture_count, opened);
   CHECK_EQ(fixture_count, 7);
   CHECK(opened >= fixture_count);
+  if (!have_corpus) {
+    SKIP("the PSD corpus is missing at " + corpus.string() + " (set PSD_CORPUS; tools/psd-corpus.sha256 lists it)");
+  }
 }

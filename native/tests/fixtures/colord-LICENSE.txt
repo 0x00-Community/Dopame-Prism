@@ -1,0 +1,10 @@
+colord-FOGRA39L_coated.icc is FOGRA39L_coated.icc from colord (https://www.freedesktop.org/software/colord/, data/profiles),
+as shipped in the Debian package colord-data 1.4.7-3 (/usr/share/color/icc/colord/FOGRA39L_coated.icc,
+sha256 b62f5c72561c15ae2e0072b92ce9df42662f76915d75fac8ca2f6be033ac74fe). The colord copyright file lists data/profiles/*
+as:
+
+Copyright: (c) 2012 Richard Hughes <richard@hughsie.com>
+License: CC0-1.0
+
+The profile is built from the FOGRA39L characterization data and is used unchanged as the pinned CMYK output profile of
+the soft-proof tests (native/tests/color/test_proof.cpp).

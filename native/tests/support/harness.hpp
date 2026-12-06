@@ -18,6 +18,8 @@ struct TestCase {
 std::vector<TestCase> &registry();
 int &failures();
 void report(const char *file, int line, const std::string &message);
+void skip(const std::string &reason);
+void record(const std::string &line);
 
 struct Registrar {
   Registrar(const char *name, std::function<void()> fn) { registry().push_back({name, std::move(fn)}); }
@@ -81,3 +83,11 @@ template <typename A, typename B> std::string describe(const A &a, const B &b) {
       return;                                                                                                          \
     }                                                                                                                  \
   } while (0)
+
+#define SKIP(reason)                                                                                                   \
+  do {                                                                                                                 \
+    testing::skip(reason);                                                                                             \
+    return;                                                                                                            \
+  } while (0)
+
+#define RECORD(line) testing::record(line)

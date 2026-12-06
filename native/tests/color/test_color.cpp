@@ -10,10 +10,12 @@ using namespace editor;
 
 namespace {
 
+#if defined(__APPLE__)
 std::vector<std::uint8_t> read_file(const char *path) {
   std::ifstream in(path, std::ios::binary);
   return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(in), {});
 }
+#endif
 
 int max_diff(const std::array<std::uint8_t, 3> &a, const std::array<std::uint8_t, 3> &b) {
   int d = 0;
@@ -130,7 +132,8 @@ TEST(icc_rejects_unsupported_and_malformed_profiles) {
   CHECK(parse_icc(cut.data(), cut.size(), out, reason) == IccResult::Malformed);
 }
 
-TEST(icc_system_profiles_match_builtins_when_present) {
+#if defined(__APPLE__)
+TEST(icc_macos_system_profiles_match_builtins) {
   struct Pair {
     const char *path;
     const char *key;
@@ -138,6 +141,7 @@ TEST(icc_system_profiles_match_builtins_when_present) {
   const Pair pairs[] = {{"/System/Library/ColorSync/Profiles/sRGB Profile.icc", "srgb"},
                         {"/System/Library/ColorSync/Profiles/Display P3.icc", "display-p3"},
                         {"/System/Library/ColorSync/Profiles/AdobeRGB1998.icc", "adobe-rgb"}};
+  int compared = 0;
   for (const Pair &pair : pairs) {
     const auto bytes = read_file(pair.path);
     if (bytes.empty()) {
@@ -157,7 +161,9 @@ TEST(icc_system_profiles_match_builtins_when_present) {
                                        {{u, static_cast<std::uint8_t>(255 - v), u}}));
     }
     CHECK(worst <= 1);
+    ++compared;
   }
+  CHECK_EQ(compared, 3);
   const auto gray = read_file("/System/Library/ColorSync/Profiles/Generic Gray Profile.icc");
   if (!gray.empty()) {
     std::string reason;
@@ -165,3 +171,4 @@ TEST(icc_system_profiles_match_builtins_when_present) {
     CHECK(parse_icc(gray.data(), gray.size(), out, reason) == IccResult::Unsupported);
   }
 }
+#endif
