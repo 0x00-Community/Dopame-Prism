@@ -398,6 +398,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 - 内存：每条历史只多占“这一步改过的瓦片”，没改的瓦片在所有状态间共享。历史有两道上限：步数（`history.configure.limit`，缺省 50）与字节（只被历史持有的瓦片字节，缺省物理内存的 1/8），超出时从最老的撤销步开始丢；快照与历史记录画笔的源不会被丢（§6.70）。
 - `revision`：创建时 0，commit / undo / redo 各 +1，永不复用。
 - `generation`：文档级单调时钟。凡是像素可能变化的图层（`affected.rects` 里有它，或它是新出现的图层）都拿一个新值，**undo/redo 也拿新值**，所以 `(layer_id, generation)` 永远唯一对应一份像素，页面可以拿它做缓存键。
+- `content`（M442）：图层的内容身份。只有提交里新建或像素改变的图层取这次的新 `generation`（`assign_content`）；撤销、重做和丢弃预览让它随图层恢复，所以编辑再撤销后它回到原值。PSD 导出用它而不是 `generation` 判断保留的块能否写回（§6.100）。
 - `bounds`：各瓦片 `bounds` 的并集，生成快照时现算（最多 4096 块，很便宜）。
 
 ### 2.3 affected（回执）
@@ -2784,6 +2785,39 @@ Photoshop 的 File ▸ Automate ▸ Photomerge 把几张有重叠的照片拼成
 **测试。** `tests/operators/stitch/test_photomerge.cpp` 有 11 个，场景由 `tests/support/panorama_scene.hpp` 按已知的旋转和焦距渲染：特征点在平移的裁切上 835 个匹配里 814 个在 3 px 内；RANSAC 在离群点中找回单应，角点误差 0.079 px；三张旋转视图对齐到 1 px 以内（Auto 布局平均 0.113 px、最大 0.302 px）；六种布局各选到预期的投影；6 张转满一圈的视图首尾闭合（平均 0.124 px、最大 0.342 px）；Reposition 和 Collage 找回平面上的位移（Collage 最大 0.135 px）；融合把接缝处的梯度误差从硬接缝不调增益的 7.63 降到 0.468（底数 0.177）；1 个和 6 个线程逐字节相同；暗角拟合的角落增益 1.532（真值 1.538）；畸变校正得到 `k1` −0.0751（真值 −0.08），残差从 1.378 降到 0.796 px；最后一个走 op：画布变宽、蒙版互不重叠、撤销复原、Reposition 不融合时没有蒙版、少于两层和错误的布局被拒绝。`tests/service/test_jobs.cpp` 多了 `job.progress` 的两个。
 
 **没有确认的地方。** 没有和 Photoshop 的输出对照过投影的选择、接缝位置或曝光；没有用真正分别拍摄的照片测过，照片场景是从一张照片渲染的视图；Perspective 在跨度很大时退回单应，不做畸变校正；每对重叠的图割串行，6 × 24 MP 时约 0.4 s；`label_rect` 每个块重算一次标签；所有图像两两匹配，所以张数多时匹配按平方增长，op 最多收 250 张。
+
+### 6.100 对象身份：内容身份、链接身份与链接智能对象（`document.cpp`、`kernel_history.cpp`、`recovery.cpp`、`psd_kept.cpp`、`psd_document.cpp`、`psd_smart.cpp`，里程碑 442）
+
+2026-12-06 外部审查报告 §3.4 / T03 指出，PSD 导出用图层的 `generation` 判断从原文件保留下来的块（`SoLd`、`SoLE`、`TySh` 等，protocol §3.2）还能不能写回。`generation` 是显示缓存的计数，撤销和重做也拿新值（§2），所以在智能对象上画一笔再撤销，像素与原来逐字节相同，`SoLE` 却不再写出，重启恢复后同样如此。M442 把“对象是不是原来那个”从显示计数里分出来，分成内容身份和链接身份两部分。
+
+| 字段 | 在哪里 | 什么时候变 | 谁用 |
+|---|---|---|---|
+| `generation` | `Layer` | 每次像素可能变化，包括撤销与重做 | 页面的瓦片缓存键 |
+| `content` | `Layer` | 只在提交里新建图层或改了它的像素时，取这次的新 `generation`（`assign_content`，`run_commit` 在 `assign_generations` 之后调用） | PSD 导出的复用判断 |
+| `LayerKept::content` | 打开 PSD 时记下 | 不变 | 与图层当前的 `content` 比较 |
+| `LayerKept::link` | 打开 PSD 时记下（`link_state`） | 不变 | 与图层当前的链接状态比较 |
+
+撤销、重做和丢弃预览不调用 `assign_content`，图层连同 `content` 一起回到 `HistoryEntry` 里存的状态，所以编辑再撤销后 `content` 回到打开时的值。日志的节点 JSON 写 `"content"`，恢复时读回；没有这个键的旧日志取 `generation`，旧的 `psd_kept` 记录同样把 `"generation"` 当作 `content` 读。
+
+`link_state` 是智能对象的源到画布矩阵，加上它的文件的 id、名字、类型、sha256 和是否内嵌，不是智能对象时为空。`pixels_kept` 要求内容身份、`smart_version`、链接状态、文字和矢量蒙版都与打开时相同。所以两种反例都会作废旧块：图层编辑后像素碰巧与原来相同（内容身份变了）；Replace Contents 换成像素完全相同的内容（文件 id 和 sha256 变了，导出写新的 UUID 和 `SoLd`）。
+
+**链接智能对象。** 以前只有 `SoLE`、或 `SoLd` 指向外部文件（`liFE` 条目或没有数据）的图层打开成普通像素图层，可以直接在上面画，画完 `SoLE` 就丢了。现在 `psd_smart.cpp` 的 `external_link` 给这种图层一个没有字节的 `SmartFile`（`PsdSmartImport::link`），`import_smart` 把图层的缓存像素当作源，生成一个链接智能对象。
+
+| 情形 | 结果 |
+|---|---|
+| 打开 | 智能对象，源是缓存像素，节点的 `smart.file.linked` 为真；报告 `degraded` 一条（链接的文件不在文档里），`preserved` 记链接智能对象的个数 |
+| 变换 | 与内嵌智能对象相同，从源重画 |
+| 改像素 | Worker 拒绝（`rasterize the smart object first`），页面询问是否栅格化（page §23.5） |
+| 栅格化 | 普通像素图层；它的 `SoLE` 不报降级，它在 `lnk2` / `lnkE` 里的条目不再写出 |
+| 没改动就存储 | 写回打开时的 `SoLE` / `SoLd` / `PlLd`，链接与 UUID 不变 |
+| 改动后存储 | 写成内嵌缓存像素的智能对象，报告链接没有写出 |
+| Replace Contents | 内嵌新内容，新 id；旧链接条目不再写出 |
+| 恢复 | 日志里没有文件字节的 `smart.file` 恢复成链接文件 |
+| 画布外有像素 | 仍是像素图层（缓存像素只覆盖画布内） |
+
+**链接条目的清理。** `KeptWriter::attach` 把每个已不再是原智能对象的图层（删除、栅格化、替换）的 `SoLd` / `SoLE` id 记进 `retired_ids`。`kept_documents` 写文档级的 `lnk2` / `lnkE` 时去掉这些 id 的条目，条目全部退役时整块不写；解析不出条目的块照旧整块写。
+
+**验证。** 原生测试五个：撤销与恢复后保留的块逐字节写回、编辑后像素相同的图层不复用（`test_psd_kept.cpp`）；链接智能对象拒绝改像素、栅格化撤销与恢复后完整写回、Replace Contents 换成相同像素后链接到新内容、移动后存成内嵌并报告（`test_psd_smart.cpp`）。`tools/psd-check.py identity <placedLayer.psd>` 对 `linked-png` 做 12 步，每步存成 PSD 并用 psd-tools 读回，比较类型、文件名、UUID、变换、`SoLE` 摘要和图层像素。
 
 ## 7. 测量
 

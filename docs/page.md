@@ -908,8 +908,27 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - 标题跟着文件走（M427）：文档标签显示来源文件名（含扩展名，如 `poster.psb @ 100%`），没有来源时显示文档名；Save As 写到新文件后标签随之改名，Save a Copy 不改，这与 Photoshop 相同。导出与存副本的建议名也用来源文件名去掉扩展名的部分（`actions/document/files.ts` `fileBase`）。
 - 平面格式的副本（M427）：Save a Copy 另外列出 Targa、Portable Bit Map 与 Photoshop Raw，各带 Photoshop 对应的选项（`ui/dialogs/file/saveCopy.tsx`）。Portable Bit Map 的 File Type 选 Standard 时由 `formats/fileNames.ts` `netpbmFormat` 按图像模式决定写 PBM（位图）、PGM（灰度）还是 PPM（其余），选 Portable Any Map 写 PAM；Encoding 只对 Standard 有效。Photoshop Raw 的选项是文件头字节数、交错或非交错顺序、16 位文档的字节顺序和是否写 Alpha 通道。三种格式都把图层拼合，打开的文档、标题和存储目标都不变。
 - 打开 Photoshop Raw（M427）：Raw 没有文件头描述，`openImage` 看到 `.raw` 扩展名时先等 `actions/document/rawFile.ts` `askRawLayout` 打开的“Photoshop Raw Options”对话框（`ui/dialogs/file/rawOptions.tsx`），取消就不打开。对话框的版式规则在 `model/rawLayout.ts`：初始版式先试正方形的灰度和 RGB（文件长度恰好是边长平方乘 1 或 3），否则按 Guess 的规则；Guess 在已填宽高时把多出的字节算作文件头，否则用当前的通道数、位深和文件头找最接近正方形、恰好用完文件的宽高；Swap 交换宽高；版式需要的字节多于文件时 OK 变灰，并写明差多少。确定的版式本次会话内记住，下次打开 Raw 时只要还装得下就沿用。打开 Raw 不问嵌入的颜色配置文件（Raw 没有）。
-- 脏标记：`writePsd` 在导出前取 `savePoint()`，写完 `markSaved(at)`，所以存储进行中又改的步骤保持 `*`。取消选择器或写失败时标记不变（关闭时 Save Changes ▸ Save 取消选择器 = 不关闭）。
-- 每次决定在控制台打一行 `[save] in place <名字>` 或 `[save] ask <建议名>[: 原因]`，`e2e/save-target.ts` 靠它判断走了哪条路。
+- 脏标记：`writePsd` 在导出前取 `savePoint()`，写完 `markSaved(at)`，所以存储进行中又改的步骤保持 `*`。取消选择器、在预检里取消、存副本或写失败时标记不变（关闭时 Save Changes ▸ Save 取消选择器 = 不关闭）。标签上的 `*` 是标题后面单独的一段，标题被省略号截断时也看得见（M442）。
+- 每次决定在控制台打一行 `[save] in place <名字>` 或 `[save] ask <建议名>[: 原因]`，`e2e/save-target.ts` 靠它判断走了哪条路。预检另打 `[save] precheck <名字>: N from opening, N changed, N not kept`，每次真正写文件打 `[save] write <名字> <sha256>`，取消打 `[save] cancelled <名字>`；e2e 按 `[save] write` 的行数数写入次数。
+
+**存储前的兼容性预检（M442）。** 2026-12-06 外部审查报告 §3.5 / T01 指出，`writePsd` 以前先写文件、标记已存，再显示 PSD Compatibility 报告，用户看到会丢什么时原文件已经被覆盖。现在存储先在 Worker 里把资源编码一次，再决定要不要问；问的时候还没有写任何东西，用户的选择只决定这同一份资源写到哪里。规则是纯函数 `model/saveFlow.ts`（单元测试 `model/saveFlow.test.ts`）；流程是 `actions/document/saveFlow.ts` `runSave`，编码、询问、选副本位置、写和释放都是注入的端口（单元测试 `actions/document/saveFlow.test.ts` 数写入次数）；对话框是 `ui/dialogs/file/savePrecheck.tsx`。
+
+| 条目 | 来源 | 什么时候列出 |
+|---|---|---|
+| 打开时就改了（原文件还有这些） | 打开时报告的 `degraded` 与 `lost` | 目标是或可能是原文件，且原文件还没被覆盖过 |
+| 这次存储改的 | 这次导出报告的 `degraded` | 总是，减去同一目标上次已接受的条目 |
+| 没保留的 | 这次导出报告的 `lost` | 总是，减去同一目标上次已接受的条目 |
+
+| 选择 | 写入 | 文档 |
+|---|---|---|
+| Replace（目标是或可能是原文件）或 Save | 预检过的资源写到目标，一次 | 来源改成目标，标记已存，条目记为已接受 |
+| Save a Copy… | 出存储选择器（建议 `<名字> copy.<扩展名>`），同一份资源写到副本，一次 | 来源、目标与 `*` 都不变 |
+| Cancel（Esc） | 不写 | 不变，`*` 保留 |
+
+- 没有条目时不问，直接写一次，例如新建的文档，或同一目标上次已接受了全部条目。
+- “是否原文件”是三态（`SameFile`）：同一个句柄或 `isSameEntry` 为真是 `yes`；名字相同而 `isSameEntry` 为假是 `maybe`，对话框说“如果是那个文件，存储会替换它”；其余是 `no`。需要 `maybe` 是因为运行时的 `isSameEntry` 比较借出的令牌（libacde-next 的 js/dom/src/dom/picker.ts），打开时借到的句柄与 Save As 选回同一路径得到的句柄比较结果为假。
+- 每份文档的存储状态记在 `DocumentSession.saving`（`SaveState`：原文件句柄、上次写的句柄、打开时的条目、原文件是否完好、已接受的条目），`openImage` 用打开报告初始化它。
+- Export As 和 Save a Copy… 对话框（任何格式，包括 PSD）不预检。它们写的是副本，文档的来源不变，但在选择器里选回原文件时也会不问就覆盖，这一条留到以后。
 
 **运行时（`acdev-o22`；libacde-next 的 js/dom/src/dom/picker.ts、src/host/picker.rs、src/runtime/fs/ranged.rs 与 access/lent.rs）带来的限制**，编辑器侧只能如上绕开：
 
@@ -1089,10 +1108,19 @@ Match Color、Apply Image、Filter Gallery 和由 Worker 预览的滤镜对话�
 
 | 命令 | 拒绝的图层 | 智能对象 |
 |---|---|---|
-| Match Color、Apply Image | 文字、形状、填充、智能对象 | 拒绝，因为 Worker 只改像素图层 |
+| Match Color、Apply Image | 文字、形状、填充、智能对象 | 询问是否栅格化（M442 起，见下），因为 Worker 只改像素图层 |
 | Filter Gallery 与 22 个 Worker 预览的滤镜对话框 | 文字、形状、填充 | 放行，滤镜成为智能滤镜（`guardLayer` 的 `smartFilters`） |
 
 22 个滤镜对话框是 Camera Raw Filter、Lens Correction、Color Lookup、Shadows/Highlights、HDR Toning、Lens Blur、Radial Blur、Shape Blur、Smart Blur、Displace、Shear、Reduce Noise、Color Halftone、Mezzotint、Lighting Effects、Flame、Picture Frame、Tree、Smart Sharpen、Extrude、Oil Paint 和 De-Interlace，名单在 `pixelDialogs.ts` 的 `FILTERS` 里。Displace 在智能对象上仍由 Worker 拒绝（它还不能作为智能滤镜），这一条没有挪到页面上。编辑图层蒙版时（`maskTarget`）不拒绝，因为改的是蒙版。
+
+**智能对象：询问栅格化（M442）。** 2026-12-06 外部审查报告 §3.4 / T03 要求照 Photoshop 拒绝直接改智能对象的像素，并把 Rasterize 作为单独、可撤销的一步给出。以前 `guardLayer` 遇到智能对象只在状态栏写一句拒绝。现在凡是 `guardLayer` 带 `text` 且不放行智能滤镜的命令（画笔类工具的笔画、填充、渐变、调整、上表的对话框等）遇到智能对象时，`askRasterizeSmart` 打开 `ui/dialogs/layer/rasterizeSmart.tsx`：标题 Dopame Prism，正文 “Could not complete your request because the smart object “<名字>” is not directly editable.”，下面一句说明栅格化后内容不能再编辑、链接智能对象的链接也不保留、Edit ▸ Undo 能找回智能对象；按钮 Rasterize 与 Cancel。
+
+| 按钮 | 结果 |
+|---|---|
+| Rasterize | `rasterizeType(图层)` 提交 `layer.rasterize`，历史里是单独的一步；原来的笔画或命令不接着执行 |
+| Cancel（Esc） | 什么都不做 |
+
+链接智能对象（节点的 `smart.file.linked`）在属性面板里显示为 Linked Smart Object，写出链接的文件名并注明不可用；Layer ▸ Smart Objects ▸ Edit Contents 对它拒绝，说链接的文件不可用。Photoshop 的对话框措辞和按钮顺序没有对照过。
 
 Calculations 和 Focus Area 不在名单里。它们读通道或合成图，不改当前图层，在文字图层上也能正常预览和完成；以前在它们的对话框里看到的 Worker 错误，是前一个对话框留在状态栏里的。
 
@@ -1275,7 +1303,8 @@ M416 给其余的动作步骤也加上了文档参数，动作能录下的每一
 | 测试文件 | 测什么 |
 |---|---|
 | `platform/viewport.test.ts` | 端口注入、转发、取出的 `invalidate` 跟随当前端口 |
-| `actions/core/guard.test.ts` | `guardLayer` 的拒绝顺序和提示：组、调整图层、隐藏、文字 / 形状 / 智能对象 / 填充、蒙版、通道与快速蒙版、锁定 |
+| `actions/core/guard.test.ts` | `guardLayer` 的拒绝顺序和提示：组、调整图层、隐藏、文字 / 形状 / 智能对象 / 填充、蒙版、通道与快速蒙版、锁定；M442 起智能对象打开栅格化询问（内嵌与链接各一项，滤镜蒙版与智能滤镜不问一项） |
+| `actions/document/saveFlow.test.ts` | `runSave`：没有条目时直接写一次；Cancel 写 0 次；Replace 写预检过的同一份资源一次；Save a Copy 只写副本；取消副本选择器不写；写失败时报错，资源仍释放 |
 | `actions/filters/blurGallery.test.ts` | 模糊画廊工厂：默认草稿、重画一次、250 ms 防抖、取消会停掉等待中的预览、文字图层的拒绝 |
 | `actions/filters/contentAwareFill.test.ts` | `caFillEdit` 作为 `ModalEdit`：没有选区时拒绝、`activeModal` 取到同一个实例、自动与矩形取样范围、自定义蒙版与改动范围、只在预览过之后取消时丢掉预览；M421 加的两项见 §29.3 |
 | `actions/paint/remove.test.ts` | `removeEdit`：正在画的一笔不算模态编辑、画完的草稿算、每笔重画一次、少于两个点的笔画被丢掉、每笔后移除提交一次 `stroke.remove`、正在画时不提交、文字图层的拒绝 |
