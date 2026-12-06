@@ -29,6 +29,8 @@ struct JournalSummary {
   std::size_t records = 0;
   std::size_t bytes = 0;
   bool recoverable = false;
+  std::string damaged_file;
+  std::uint64_t damaged_at = 0;
 };
 
 struct Recovery {
@@ -108,7 +110,7 @@ public:
   void require_writable(const Document &doc) const { journal_.refuse_broken(doc.id); }
   std::vector<JournalSummary> journals(const DocumentTable &documents);
   void discard(const DocumentTable &documents, const std::string &journal_id);
-  Recovery recover(DocumentTable &documents, const std::string &journal_id);
+  Recovery recover(DocumentTable &documents, const std::string &journal_id, bool truncate_corrupt = false);
 
 private:
   Json hash_tiles(const std::vector<TileChange> &changes);

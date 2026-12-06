@@ -1,5 +1,6 @@
 #include "editor/assets/store/journal.hpp"
 
+#include "editor/assets/store/wal_frame.hpp"
 #include "editor/base/c_handle.hpp"
 #include "editor/base/durable.hpp"
 
@@ -192,8 +193,7 @@ void Journal::close_file(const std::string &path) {
 void Journal::append(const std::string &document_id, const std::string &segment, const std::string &line) {
   refuse_broken(document_id);
   int fd = open_file(wal_file(document_id, segment));
-  std::string record = line;
-  record.push_back('\n');
+  const std::string record = frame_wal_record(line);
   const off_t start = ::lseek(fd, 0, SEEK_END);
   const bool written = write_torn(fd, record.data(), record.size(), "wal.mid_write");
   int saved = errno;
@@ -277,8 +277,7 @@ void Journal::install(const CheckpointPlan &plan) const {
     write_file(pack_tmp.path(), [&](int fd) { return write_blobs(fd, plan.blobs); });
   }
   write_file(wal_tmp.path(), [&](int fd) {
-    std::string record = plan.line;
-    record.push_back('\n');
+    const std::string record = frame_wal_record(plan.line);
     return write_all(fd, record.data(), record.size());
   });
   (void)EDITOR_FAULT("checkpoint.temp");

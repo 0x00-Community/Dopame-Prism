@@ -56,6 +56,7 @@ add_library(editor_base STATIC
   src/base/mapped_file.cpp
   src/base/memory.cpp
   src/base/sha256.cpp
+  src/base/crc32c.cpp
   src/base/status.cpp
   src/base/text_encoding.cpp
   src/base/tile_store.cpp
@@ -176,6 +177,7 @@ add_library(editor_io STATIC
   src/assets/codecs/tga_codec.cpp
   src/assets/codecs/image_codec.cpp
   src/assets/store/journal.cpp
+  src/assets/store/wal_frame.cpp
   src/assets/codecs/png_codec.cpp
   src/assets/psd/psd_descriptor.cpp
   src/assets/psd/psd_filter_effects.cpp
@@ -404,6 +406,8 @@ add_executable(editor_tests
   tests/base/test_handles.cpp
   tests/base/test_scratch.cpp
   tests/base/test_sha256.cpp
+  tests/base/test_crc32c.cpp
+  tests/assets/store/test_wal_frame.cpp
   tests/color/test_color.cpp
   tests/color/test_proof.cpp
   tests/document/test_deep.cpp
@@ -458,6 +462,7 @@ add_executable(editor_tests
   tests/document/psd/test_psd_text_path.cpp
   tests/document/psd/test_psd_stream.cpp
   tests/document/kernel/test_recovery.cpp
+  tests/document/kernel/test_wal_framing.cpp
   tests/document/test_adjust_layers.cpp
   tests/document/test_styles.cpp
   tests/document/test_shapes.cpp

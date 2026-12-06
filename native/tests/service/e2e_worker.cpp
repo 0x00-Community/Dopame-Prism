@@ -2,6 +2,7 @@
 #include "editor/base/json_types.hpp"
 #include "editor/host/frame.hpp"
 
+#include "wal_lines.hpp"
 #include "worker_process.hpp"
 
 #include <algorithm>
@@ -423,13 +424,11 @@ void session(const std::string &worker_path) {
   expect(st == editor::ReadStatus::Eof, "stdout reaches EOF after stdin EOF");
   expect(w.wait() == 0, "worker exits with code 0");
 
-  std::ifstream journal(dir + "/journal/" + doc + ".wal");
   int lines = 0;
   bool parsed = true;
-  std::string line;
-  while (std::getline(journal, line)) {
+  for (const Json &record : test_support::wal_json(dir + "/journal/" + doc + ".wal")) {
     ++lines;
-    parsed = parsed && Json::parse(line, nullptr, false).is_object();
+    parsed = parsed && record.is_object();
   }
   expect(lines == 25 && parsed, "journal holds create + 17 commits + 7 undos");
 }

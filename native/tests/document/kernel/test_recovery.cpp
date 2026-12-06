@@ -429,14 +429,7 @@ std::uint64_t file_size(const std::string &path) {
   return ec ? 0 : static_cast<std::uint64_t>(n);
 }
 
-std::vector<Json> wal_records(const std::string &path) {
-  std::vector<Json> out;
-  std::ifstream in(path);
-  for (std::string line; std::getline(in, line);) {
-    out.push_back(Json::parse(line));
-  }
-  return out;
-}
+std::vector<Json> wal_records(const std::string &path) { return test_support::wal_json(path); }
 
 }
 

@@ -121,20 +121,13 @@ std::string tile_hash(Stack &s, const std::string &doc) {
 int records_with(const std::vector<std::string> &chain, Op op) {
   int n = 0;
   for (const std::string &wal : chain) {
-    std::ifstream in(wal, std::ios::binary);
-    std::string line;
-    while (std::getline(in, line)) {
-      if (in.eof()) {
-        break;
+    for (const Json &r : test_support::wal_json(wal)) {
+      if (!r.is_object()) {
+        continue;
       }
-      try {
-        const Json r = Json::parse(line);
-        const bool undo = op == Op::Undo && r.value("kind", "") == "undo";
-        const bool commit =
-            op != Op::Undo && r.value("kind", "") == "commit" && r.value("transaction_id", "") == kTarget;
-        n += undo || commit ? 1 : 0;
-      } catch (const Json::exception &) {
-      }
+      const bool undo = op == Op::Undo && r.value("kind", "") == "undo";
+      const bool commit = op != Op::Undo && r.value("kind", "") == "commit" && r.value("transaction_id", "") == kTarget;
+      n += undo || commit ? 1 : 0;
     }
   }
   return n;

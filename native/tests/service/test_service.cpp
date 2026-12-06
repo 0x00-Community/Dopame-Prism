@@ -1,4 +1,5 @@
 #include "harness.hpp"
+#include "wal_lines.hpp"
 #include "service_env.hpp"
 
 #include "editor/assets/codecs/png_codec.hpp"
@@ -458,12 +459,7 @@ TEST(service_journal_records) {
   std::string bg = snap["nodes"][0]["id"];
   REQUIRE(env.commit(doc, 0, {stroke(bg, "brush", {250, 250, 270, 270}, 30)}).ok());
   REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 1}}).ok());
-  std::ifstream in(env.journal.path_for(doc));
-  std::vector<Json> records;
-  std::string line;
-  while (std::getline(in, line)) {
-    records.push_back(Json::parse(line));
-  }
+  std::vector<Json> records = test_support::wal_json(env.journal.path_for(doc));
   REQUIRE(records.size() == 3);
   CHECK_EQ(records[0]["kind"].get<std::string>(), std::string("create"));
   CHECK_EQ(records[1]["kind"].get<std::string>(), std::string("commit"));
@@ -480,11 +476,7 @@ TEST(service_journal_records) {
   REQUIRE(t != nullptr);
   CHECK_EQ(to_hex(sha256(t->px, kTileBytes)), records[0]["tiles"][3]["sha256"].get<std::string>());
   REQUIRE(env.commit(doc, 2, {stroke(bg, "brush", {285, 285}, 10)}).ok());
-  std::ifstream again(env.journal.path_for(doc));
-  std::vector<Json> all;
-  while (std::getline(again, line)) {
-    all.push_back(Json::parse(line));
-  }
+  std::vector<Json> all = test_support::wal_json(env.journal.path_for(doc));
   REQUIRE(all.size() == 4);
   REQUIRE(all[3]["tiles"].size() == 1);
   const Raster &now = env.kernel.documents().get(doc)->state.layers[0].raster;
@@ -763,12 +755,7 @@ TEST(service_canvas_resize_shrink_undo_redo_and_sharing) {
   CHECK_EQ(r2.result()["snapshot"]["width"].get<int>(), 101);
   CHECK(env.read_layer(doc, top) == top2);
 
-  std::ifstream in(env.journal.path_for(doc));
-  std::string line;
-  std::vector<Json> records;
-  while (std::getline(in, line)) {
-    records.push_back(Json::parse(line));
-  }
+  std::vector<Json> records = test_support::wal_json(env.journal.path_for(doc));
   REQUIRE(records.size() == 9);
   CHECK_EQ(records[3]["canvas"]["width"].get<int>(), 812);
   CHECK_EQ(records[5]["canvas"]["width"].get<int>(), 812);

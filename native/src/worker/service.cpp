@@ -255,6 +255,9 @@ void absorb(Outcome &out, std::exception_ptr error) {
   } catch (const JournalFailure &e) {
     fail_with(out, e.code(), e.what());
     out.body["details"] = Json{{"reason", "journal"}, {"outcome", e.settled() ? "not_committed" : "unknown"}};
+  } catch (const JournalCorrupt &e) {
+    fail_with(out, e.code(), e.what());
+    out.body["details"] = Json{{"reason", "corrupt"}, {"file", e.file}, {"offset", e.offset}, {"last_good_revision", e.revision}};
   } catch (const MemoryRefusal &e) {
     fail_with(out, e.code(), e.what());
     out.body["details"] = Json{{"reason", "memory"},

@@ -1,6 +1,7 @@
 #include "editor/document/kernel/persistence.hpp"
 
 #include "editor/assets/store/journal.hpp"
+#include "editor/assets/store/wal_frame.hpp"
 #include "editor/base/mapped_file.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/base/tile_grid.hpp"
@@ -66,6 +67,8 @@ struct Replay {
   Json profile;
   std::size_t records = 0;
   std::uint64_t valid_bytes = 0;
+  std::uint64_t bad_at = 0;
+  bool corrupt = false;
   std::string next;
   std::vector<std::string> packs;
 };
@@ -141,21 +144,30 @@ bool read_link(const Json &rec, std::string &next, std::vector<std::string> &pac
 
 void replay_into(Replay &r, const std::uint8_t *data, std::size_t size) {
   r.valid_bytes = 0;
+  r.corrupt = false;
   std::size_t pos = 0;
+  bool framed = false;
   const char *text = reinterpret_cast<const char *>(data);
+  auto stop = [&] {
+    r.next.clear();
+    r.bad_at = pos;
+    r.corrupt = wal_frame_follows(text, size, pos + 1);
+  };
   while (pos < size) {
-    const void *found = std::memchr(text + pos, '\n', size - pos);
-    if (!found) {
+    const WalFrame frame = read_wal_frame(text, size, pos);
+    if (frame.kind == WalFrameKind::Bad || (frame.kind == WalFrameKind::Legacy && framed)) {
+      stop();
       break;
     }
-    const std::size_t end = static_cast<std::size_t>(static_cast<const char *>(found) - text);
+    framed = framed || frame.kind == WalFrameKind::Framed;
     try {
-      const Json rec = Json::parse(text + pos, text + end);
+      const Json rec = Json::parse(text + frame.json, text + frame.json + frame.size);
       if (!rec.is_object() || !rec.contains("revision") || !numbers_fit_int(rec)) {
+        stop();
         break;
       }
       if (rec.contains("segment") && !read_link(rec, r.next, r.packs)) {
-        r.next.clear();
+        stop();
         break;
       }
       if (rec.contains("snapshot")) {
@@ -309,10 +321,10 @@ void replay_into(Replay &r, const std::uint8_t *data, std::size_t size) {
         ++r.records;
       }
     } catch (const Json::exception &) {
-      r.next.clear();
+      stop();
       break;
     }
-    pos = end + 1;
+    pos = frame.next;
     r.valid_bytes = pos;
     if (!r.next.empty()) {
       break;
@@ -328,6 +340,8 @@ struct Chain {
   std::uint64_t last_size = 0;
   std::uint64_t bytes = 0;
   std::string missing;
+  bool corrupt = false;
+  std::string corrupt_file;
 };
 
 Chain read_chain(const Journal &journal, const std::string &id) {
@@ -337,6 +351,10 @@ Chain read_chain(const Journal &journal, const std::string &id) {
     replay_into(c.r, wal.data(), wal.size());
     c.last_size = wal.size();
     c.bytes = wal.size();
+  }
+  if (c.r.corrupt) {
+    c.corrupt = true;
+    c.corrupt_file = id + ".wal";
   }
   std::set<std::string> seen;
   while (!c.r.next.empty()) {
@@ -354,6 +372,10 @@ Chain read_chain(const Journal &journal, const std::string &id) {
     c.last = next;
     c.last_size = seg.size();
     c.bytes += seg.size();
+    if (c.r.corrupt) {
+      c.corrupt = true;
+      c.corrupt_file = next + ".seg";
+    }
   }
   return c;
 }
@@ -816,8 +838,16 @@ struct JournalRestore {
   const KeptLoader kept = [this](const std::string &sha, std::size_t size) { return load_kept(sha, size); };
 };
 
-Restored restore_journal(const std::string &old_id, const Journal &journal, ThreadPool &pool) {
+Restored restore_journal(const std::string &old_id, const Journal &journal, ThreadPool &pool, bool truncate_corrupt) {
   const Chain c = read_chain(journal, old_id);
+  if (c.corrupt && !truncate_corrupt) {
+    throw JournalCorrupt("journal " + old_id + " is damaged at byte " + std::to_string(c.r.bad_at) + " of " +
+                             c.corrupt_file +
+                             ": that record fails its length or checksum while later records are intact, so the file "
+                             "was left as it is. The last intact revision is " +
+                             std::to_string(c.r.revision) + "; recover with truncate_corrupt to keep the edits up to it",
+                         c.corrupt_file, c.r.bad_at, c.r.revision);
+  }
   if (!c.missing.empty()) {
     fail(StatusCode::Interrupted, "journal " + old_id + " continues in segment " + c.missing +
                                       ", which is missing or repeats, so its later edits cannot be recovered");
@@ -905,7 +935,13 @@ void Persistence::sweep_temporaries() {
   std::set<std::string> referenced;
   try {
     for (const std::string &id : journal_.list()) {
-      for (const std::string &s : chain_files(journal_, read_chain(journal_, id))) {
+      const Chain chain = read_chain(journal_, id);
+      if (chain.corrupt) {
+        std::fprintf(stderr, "[editor-worker] kept every journal segment: journal %s is damaged in %s\n", id.c_str(),
+                     chain.corrupt_file.c_str());
+        return;
+      }
+      for (const std::string &s : chain_files(journal_, chain)) {
         referenced.insert(s);
       }
     }
@@ -942,8 +978,13 @@ std::vector<JournalSummary> Persistence::journals(const DocumentTable &documents
     if (r.records == 0) {
       continue;
     }
-    out.push_back(JournalSummary{id, r.name, r.revision, r.width, r.height, r.time_ms, r.records,
-                                 static_cast<std::size_t>(c.bytes), file_exists(journal_.pack_path(id))});
+    JournalSummary summary{id, r.name, r.revision, r.width, r.height, r.time_ms, r.records,
+                           static_cast<std::size_t>(c.bytes), file_exists(journal_.pack_path(id)), "", 0};
+    if (c.corrupt) {
+      summary.damaged_file = c.corrupt_file;
+      summary.damaged_at = r.bad_at;
+    }
+    out.push_back(std::move(summary));
   }
   return out;
 }
@@ -958,14 +999,14 @@ void Persistence::discard(const DocumentTable &documents, const std::string &id)
   journal_.remove(id, chain_files(journal_, read_chain(journal_, id)));
 }
 
-Recovery Persistence::recover(DocumentTable &documents, const std::string &old_id) {
+Recovery Persistence::recover(DocumentTable &documents, const std::string &old_id, bool truncate_corrupt) {
   if (documents.contains(old_id)) {
     fail(StatusCode::InvalidArgument, "journal " + old_id + " belongs to an open document");
   }
   if (!file_exists(journal_.path_for(old_id))) {
     fail(StatusCode::NotFound, "journal " + old_id + " not found");
   }
-  Restored rs = restore_journal(old_id, journal_, pool_);
+  Restored rs = restore_journal(old_id, journal_, pool_, truncate_corrupt);
   journal_.truncate(old_id, rs.last, rs.valid_bytes, rs.pack_valid);
   auto doc = std::make_unique<Document>();
   doc->id = "D" + std::to_string(documents.reserve_number());

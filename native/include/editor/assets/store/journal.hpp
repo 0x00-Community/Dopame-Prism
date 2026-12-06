@@ -47,6 +47,16 @@ private:
   bool settled_;
 };
 
+class JournalCorrupt : public Error {
+public:
+  JournalCorrupt(const std::string &message, std::string file, std::uint64_t offset, std::uint64_t revision)
+      : Error(StatusCode::Interrupted, message), file(std::move(file)), offset(offset), revision(revision) {}
+
+  std::string file;
+  std::uint64_t offset;
+  std::uint64_t revision;
+};
+
 struct CheckpointPlan {
   std::string document_id;
   std::string line;

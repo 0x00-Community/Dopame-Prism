@@ -1,4 +1,5 @@
 #include "harness.hpp"
+#include "wal_lines.hpp"
 #include "service_env.hpp"
 
 #include <algorithm>
@@ -34,15 +35,7 @@ Bytes read_sel(Env &env, const std::string &doc, Json *result = nullptr, const J
   return Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
 }
 
-std::vector<Json> journal_records(Env &env, const std::string &doc) {
-  std::ifstream in(env.journal.path_for(doc));
-  std::vector<Json> out;
-  std::string line;
-  while (std::getline(in, line)) {
-    out.push_back(Json::parse(line));
-  }
-  return out;
-}
+std::vector<Json> journal_records(Env &env, const std::string &doc) { return test_support::wal_json(env.journal.path_for(doc)); }
 
 Json whole(int w, int h) { return Json{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}}; }
 

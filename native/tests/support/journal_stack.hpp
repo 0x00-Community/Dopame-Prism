@@ -1,6 +1,7 @@
 #pragma once
 
 #include "service_env.hpp"
+#include "wal_lines.hpp"
 
 #include <fstream>
 #include <string>
@@ -11,13 +12,8 @@ namespace test_support {
 inline std::vector<std::string> wal_chain(const editor::Journal &journal, const std::string &id) {
   std::vector<std::string> out{journal.path_for(id)};
   while (out.size() < 64) {
-    std::ifstream in(out.back(), std::ios::binary);
     std::string next;
-    for (std::string line; std::getline(in, line);) {
-      if (in.eof()) {
-        break;
-      }
-      const editor::Json r = editor::Json::parse(line, nullptr, false);
+    for (const editor::Json &r : wal_json(out.back())) {
       if (r.is_object() && r.contains("segment") && r["segment"].contains("next")) {
         next = r["segment"]["next"].get<std::string>();
       }

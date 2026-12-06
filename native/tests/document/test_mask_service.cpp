@@ -1,4 +1,5 @@
 #include "harness.hpp"
+#include "wal_lines.hpp"
 #include "service_env.hpp"
 
 #include "editor/assets/codecs/png_codec.hpp"
@@ -300,11 +301,9 @@ TEST(service_mask_paint_composite_undo_redo) {
   REQUIRE(r3.ok());
   CHECK(read_mask(env, doc, top) == m2);
 
-  std::ifstream in(env.journal.path_for(doc));
-  std::string line;
   int with_masks = 0;
   bool null_record = false;
-  while (std::getline(in, line)) {
+  for (const std::string &line : test_support::wal_lines(env.journal.path_for(doc))) {
     Json rec = Json::parse(line);
     if (rec.contains("masks")) {
       ++with_masks;

@@ -45,7 +45,7 @@ function lastSegment(dataDir: string): Segment | null {
     .map((f) => join(dir, f))
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
   if (!wals[0]) return null
-  const records = readFileSync(wals[0], 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Json)
+  const records = readFileSync(wals[0], 'utf8').trim().split('\n').map((l) => JSON.parse(l.replace(/^R1 \d+ [0-9a-f]{8} /, '')) as Json)
   const start = records.findLastIndex((r) => r.kind === 'create')
   if (start < 0) return null
   const snap = records[start]!.snapshot as { name: string; width: number; height: number; nodes: { id: string }[] }

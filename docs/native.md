@@ -3079,6 +3079,51 @@ M443 的基准里，200 次画笔提交有 16 次同步做了检查点压缩，�
 
 **结果。** 逐文件检查里 39 项从失败变成通过，没有退步，也没有已知失败变差。转为通过的文件有 `adjustment_clipping.psd`、`adjustment_backdrop_test.psd`、`colormodes/4x4_8bit_{rgb,rgba,grayscale}.psd`、`noise-gradient-{rgb,grayscale}.psd`、`layers/gradient-fill.psd`、`colorprofiles/north_america_newspaper.psd`（另存预览）和四个 `knockout-none-*.psd`。测试：`adjustment_layer_as_clipping_base`（反相基底 + 剪贴色调分离，蒙版、隐藏剪贴层、基底不透明度 0.5、隐藏基底各验一次，修正前失败），`psd_group_fill_opacity_round_trips_and_scales_the_contents`，组测试里的填充不透明度一步，页面 `layerTree.test.ts` 的两条，以及对拍用例 `clip-to-adjustment`（gpu.md §8.1）。
 
+### 6.106 WAL 记录分帧（`wal_frame.cpp`、`crc32c.cpp`、`recovery.cpp`，里程碑 451）
+
+M451 做 media-kernel §4.4 的 MK12、MK2 与 MK3。这一节先写分帧（MK12），回执与恢复记录在后面的小节。
+
+**根因（F4）。** WAL 原来每行一条 JSON，只靠换行和 JSON 解析分帧。回放从头逐行读，遇到没有换行的尾巴或解析不了的一行就停下，`document.recover` 再把文件截到停下的位置。这带来两个问题。第一，停在第一条坏记录分不清残尾和中段损坏：第 3 条记录中间坏了一个扇区而后面的记录完好时，恢复会把后面的记录一起截掉，而且不报告。第二，坏了却仍能解析的记录会被接受，例如版本号里的一个数字变了。MK2 把回执改为从记录推出以后，后一种情况会给出错误的回执，所以分帧排在 MK2 之前。
+
+**帧格式。** 每条记录是一行：
+
+```text
+R1 <JSON 的字节数> <CRC-32C，8 位小写十六进制> <JSON>\n
+```
+
+| 部分 | 规则 | 为什么 |
+|---|---|---|
+| `R1` | 固定标签，`1` 是帧的版本 | 旧格式的行以 `{` 开头，两种行可以按首字节分开 |
+| 字节数 | 十进制，不许前导零，最多 10 位 | 帧的终点不依赖 JSON 解析；长度错了，终点那个字节就不是换行 |
+| CRC-32C | 只覆盖 JSON，Castagnoli 多项式，初值与终值异或 `0xFFFFFFFF` | 撕裂与位翻转都能发现，内容寻址仍由瓦片包的 SHA-256 负责 |
+| 换行 | 帧的最后一个字节 | 文件仍可按行查看，`grep` 与 `jq` 去掉前缀后照常可用 |
+
+CRC-32C 是自写的（`src/base/crc32c.cpp`，约 100 行），不是第三方代码，所以不涉及 ADR-011 的适配层与许可检查。arm64 上用 ARMv8 的 `crc32cx` 指令，x86-64 在开了 SSE4.2 时用 `crc32q`，其余平台用 8 张查表（slicing-by-8，表在编译期生成，是只读数据）。测试 `crc32c_known_vectors` 核对 RFC 3720 附录 B.4 的四组 32 字节向量与 `123456789` → `e3069283`，`crc32c_hardware_matches_portable_and_streams` 核对指令路径与查表路径在各种对齐和长度上一致、分段累加等于整段。
+
+**回放的判定。** `replay_into` 用 `read_wal_frame` 逐帧读。帧不完整、长度或换行不对、CRC 不符，或者 JSON 解析不了、缺 `revision`，都算坏帧，回放停在它的起点。随后 `wal_frame_follows` 从坏帧起点的下一个字节开始，在每个出现 `R1 ` 的位置完整校验一帧。
+
+| 坏帧之后 | 判定 | `document.recover` |
+|---|---|---|
+| 直到文件尾再没有完好的帧 | 残尾 | 截到坏帧起点，恢复上一条记录的版本，和以前一样 |
+| 还有完好的帧 | 中段损坏 | 不改任何文件，回复 `INTERRUPTED`，`details` 带文件名、坏帧的字节位置和最后一个完好的版本 |
+| 中段损坏，调用方带 `truncate_corrupt: true` | 确认截断 | 截到坏帧起点后恢复，后面的段文件成为孤立文件，下次启动清理 |
+
+JSON 字符串里的换行写成 `\n`，所以 `R1 ` 只可能出现在记录开头或 JSON 字符串里；后一种几乎不可能同时通过长度、换行与 CRC 三项检查。中段损坏时，启动清理孤立段文件的那一步保留全部段文件，否则读到损坏处为止的链会把后面的段当成孤立文件删掉。
+
+**旧日志的迁移。** 旧格式不做一次性转换。以 `{` 开头的行按原来的规则读，恢复以后新记录以带帧的形式追加在同一个文件后面，下一次检查点把整份日志写成新格式（检查点记录也经过 `frame_wal_record`）。一个文件里出现过带帧的行之后，再出现旧格式的行就算坏帧，这样一个首字节被改成 `{` 的坏帧不会被当成旧记录。代价是旧格式文件里的中段损坏仍然分不出来，它们会按残尾截断，和 M451 之前相同。旧版本的 Worker 读带帧的日志时第一行就解析失败，报“没有完整记录”，所以降级不受支持。
+
+**测试。** `test_wal_frame.cpp` 检查帧的编码，任意一个字节的三种位翻转与任意位置的截断都被拒绝（包括把版本号里的一个数字改成另一个数字、JSON 仍能解析的情况），旧格式的行能读，以及 `wal_frame_follows` 能越过 JSON 字符串里的假 `R1 ` 找到后面的帧。`test_wal_framing.cpp` 在真实的日志上做恢复：
+
+| 测试 | 做法 | 结果 |
+|---|---|---|
+| `wal_cut_anywhere_in_the_last_record_recovers_the_one_before`（R13） | 在末条记录内逐字节截断，每次重建一套 Journal、Kernel 与 Service 再恢复 | 每个截断点都恢复上一条记录的版本，WAL 截到末条记录的起点 |
+| `wal_damage_in_the_middle_keeps_the_file_and_reports_where`（R14） | 在中间一条记录的标签、长度、CRC、JSON 中部、版本号数字、换行等 8 处各改一个字节 | 每处都回复 `INTERRUPTED`，偏移等于这条记录的起点，WAL 与瓦片包逐字节不变，`journal.list` 带 `damaged`；带 `truncate_corrupt` 后恢复出前一个版本 |
+| `wal_simulated_power_loss_torn_sector_and_tail` | 末尾 512 字节扇区清零但文件长度不变（元数据已写、数据没到盘），以及中间一条记录里 512 字节清零 | 前者是残尾，恢复上一个版本；后者是中段损坏，文件不变 |
+| `wal_newline_framed_journals_still_open_and_upgrade_at_the_next_checkpoint` | 把日志改写成旧格式，恢复、提交、再恢复，再触发一次检查点 | 旧格式可以恢复，新记录以带帧的形式接在后面，检查点以后整份文件都是新格式 |
+| `wal_a_newline_framed_record_after_a_framed_one_ends_the_log` | 带帧的记录之后接一条旧格式的行 | 这一行算坏帧，作为残尾截掉 |
+
+系统崩溃的模拟目前只在文件层面：记录每个文件已 `fsync` 的长度、模拟断电时截到这个长度并撤销未同步的改名，需要测试构建的 Journal 记账，仍待做（media-kernel §4.4.9）。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -3894,6 +3939,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/base/tile_store.hpp`、`src/base/tile_store.cpp` | base | 256² RGBA8 瓦片、`Raster`（稀疏瓦片网格 + 写时复制）、瓦片内非透明包围盒 |
 | `include/editor/base/memory.hpp`、`src/base/memory.cpp` | base | 页分配与瓦片块缓存、堆归还（§6.18）；`physical_memory`（macOS `hw.memsize`，Linux `_SC_PHYS_PAGES`，其他 0 = 未知）与 `process_footprint`（macOS `TASK_VM_INFO.phys_footprint`，Linux `/proc/self/statm` 常驻页），§6.70 |
 | `include/editor/base/sha256.hpp`、`src/base/sha256.cpp` | base | 自写 SHA-256：ARMv8 SHA2 指令路径 + 可移植路径 |
+| `include/editor/base/crc32c.hpp`、`src/base/crc32c.cpp` | base | 自写 CRC-32C（Castagnoli）：ARMv8 CRC32 指令、x86-64 SSE4.2 指令与 8 张表的可移植路径（§6.106） |
 | `include/editor/base/mapped_file.hpp`、`src/base/mapped_file.cpp` | base | 只读 `mmap` 的 RAII 封装（资产、WAL、瓦片包）；保留文件描述符，`read` 用 `pread` 读一段（流式 PSD 解码用它代替经映射读，§6.83） |
 | `include/editor/base/blob.hpp`、`unique_fd.hpp`、`temp_file.hpp` | base | RAII：响应二进制的共享所有权；只能移动的文件描述符；`TempFile`（析构时删除，`commit()` 后保留，`moved_to()` 跟随 rename） |
 | `include/editor/assets/codecs/zlib_stream.hpp` | io | 不可复制的 `InflateStream` / `DeflateStream`（zlib 在 `z_stream` 里存了回指，不能移动） |
@@ -3970,6 +4016,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `src/assets/codecs/compression.cpp`、`compression_internal.hpp` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/store/asset_store.hpp`、`src/assets/store/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/assets/store/journal.hpp`、`src/assets/store/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
+| `include/editor/assets/store/wal_frame.hpp`、`src/assets/store/wal_frame.cpp` | io | WAL 记录的帧：`R1`、长度、CRC-32C 的编码与读取，判断坏帧之后是否还有完好的帧（§6.106） |
 | `include/editor/text/text_spec.hpp` | text | 文字引擎的输入 `TextSpec`：内容、基本样式、逐 run 的可选样式、行距、原点、文本框、对齐、竖排、抗锯齿与路径 `TextPathSpec`（§6.91、§6.98） |
 | `include/editor/text/text_path.hpp`、`src/text/path_geometry.cpp`、`path_internal.hpp`、`layout_path.cpp` | text | 路径文字（§6.98）：子路径展平、弧长与位置互换、带内区间；沿路径与形状内的排版 |
 | `include/editor/document/args/args.hpp`、`src/document/args/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum` 与 `name_to_enum`（后者收已取出的字符串和报错用的字段名，消息同样是“<字段> must be a, b or c”）、颜色、矩形、坐标 `finite_coordinate`），错误统一成 `INVALID_ARGUMENT` |
