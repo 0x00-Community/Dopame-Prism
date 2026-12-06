@@ -16,6 +16,7 @@ import numpy as np
 import PIL
 import psd_tools
 from psd_tools import PSDImage
+from psd_tools.constants import Tag
 
 ROOT = Path(__file__).resolve().parent.parent
 EXPECTED = ROOT / 'native' / 'tests' / 'fixtures' / 'psd-delivery-expected.json'
@@ -383,6 +384,8 @@ def classify(record, check, source):
     if source is not None:
         for layer in source.descendants():
             present.add(str(layer.kind))
+            if layer.tagged_blocks is not None and layer.tagged_blocks.get_data(Tag.KNOCKOUT_SETTING):
+                present.add('knockout')
             if getattr(layer, 'clipping', False):
                 present.add('clipping')
             effects = effects or bool(getattr(layer, 'effects', None))
@@ -410,6 +413,8 @@ def classify(record, check, source):
         return 'layer kinds change on save', 'T05'
     if check.startswith('rerender.'):
         return f'{check.split(".", 1)[1]} re-render differs from the stored pixels', 'T07'
+    if 'knockout' in present:
+        return 'shallow and deep knockout are not composited', 'T06'
     if 'clipping' in present or any(k in present for k in ADJUSTMENTS) or 'group' in present:
         return 'clipping, adjustment or group compositing differs from the merged image', 'T06'
     if 'shape' in present:

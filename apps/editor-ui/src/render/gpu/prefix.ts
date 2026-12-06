@@ -29,6 +29,8 @@ export function metaChanged(o: LayerDisplayMeta, m: LayerDisplayMeta): boolean {
     o.mask !== m.mask ||
     o.op !== m.op ||
     o.isolated !== m.isolated ||
+    o.keepAlpha !== m.keepAlpha ||
+    o.maskValue !== m.maskValue ||
     o.solo !== m.solo ||
     JSON.stringify(o.adjust) !== JSON.stringify(m.adjust) ||
     JSON.stringify(o.overlay) !== JSON.stringify(m.overlay) ||

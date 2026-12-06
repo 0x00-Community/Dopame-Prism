@@ -470,36 +470,14 @@
    "file": "adjustments/adjustment_backdrop_test.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
-    "rerender.fill": "fail",
+    "preview.open": "pass",
+    "rerender.fill": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 63
-    },
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 63
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 63
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 63
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -516,35 +494,20 @@
    "file": "adjustments/adjustment_clipping.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 95
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 95
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 95
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 95
+     "max": 53
     }
    },
    "degradation": {
@@ -4252,34 +4215,19 @@
    "file": "colormodes/4x4_8bit_grayscale.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 173
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 173
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 173
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 173
     }
    },
@@ -4342,35 +4290,20 @@
    "file": "colormodes/4x4_8bit_rgb.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 98
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 252
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 98
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 98
     }
    },
    "degradation": {
@@ -4388,35 +4321,20 @@
    "file": "colormodes/4x4_8bit_rgba.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 99
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 252
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 99
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 99
     }
    },
    "degradation": {
@@ -4437,32 +4355,22 @@
     "preview.open": "fail",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 88
+     "max": 37
     },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 252
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 105
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 105
     }
    },
    "degradation": {
@@ -5703,34 +5611,19 @@
    "file": "gradients/noise-gradient-grayscale.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 148
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 148
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 148
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 148
     }
    },
@@ -5764,34 +5657,19 @@
    "file": "gradients/noise-gradient-rgb.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 199
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 199
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 199
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 199
     }
    },
@@ -7127,34 +7005,19 @@
    "file": "layers/gradient-fill.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 16
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 16
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 16
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 16
     }
    },
@@ -8644,17 +8507,17 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 172
+     "max": 69
     },
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 172
+     "max": 69
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 172
+     "max": 69
     }
    },
    "degradation": {
@@ -8684,17 +8547,17 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 134
+     "max": 19
     },
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 133
+     "max": 19
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 133
+     "max": 19
     }
    },
    "degradation": {
@@ -10176,17 +10039,17 @@
    },
    "known": {
     "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     }
@@ -10216,17 +10079,17 @@
    },
    "known": {
     "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     }
@@ -10256,17 +10119,17 @@
    },
    "known": {
     "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     }
@@ -10296,17 +10159,17 @@
    },
    "known": {
     "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     }
@@ -10336,17 +10199,17 @@
    },
    "known": {
     "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     }
@@ -10376,17 +10239,17 @@
    },
    "known": {
     "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     }
@@ -10417,7 +10280,7 @@
    },
    "known": {
     "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 255
     },
@@ -10427,7 +10290,7 @@
      "max": 255
     },
     "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 255
     },
@@ -10440,7 +10303,7 @@
      "task": "T05"
     },
     "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 255
     }
@@ -10460,30 +10323,13 @@
    "file": "transparency/knockout-none-cyanbg.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -10500,30 +10346,13 @@
    "file": "transparency/knockout-none-nested.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -10540,30 +10369,13 @@
    "file": "transparency/knockout-none-normal.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -10580,30 +10392,13 @@
    "file": "transparency/knockout-none-passthrough.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -10630,17 +10425,17 @@
    },
    "known": {
     "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     }
@@ -10670,17 +10465,17 @@
    },
    "known": {
     "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     },
     "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
+     "reason": "shallow and deep knockout are not composited",
      "task": "T06",
      "max": 127
     }

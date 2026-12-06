@@ -26,6 +26,7 @@ struct CompositeLayer {
   CompositeOp op = CompositeOp::Layer;
   bool isolated = false;
   bool atop = false;
+  bool keep_alpha = false;
   std::size_t index = 0;
   const AdjustParams *adjust = nullptr;
   const Raster *low = nullptr;

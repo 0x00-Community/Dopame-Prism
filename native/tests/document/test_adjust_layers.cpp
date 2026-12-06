@@ -6,6 +6,7 @@
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/blend.hpp"
 
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -238,4 +239,43 @@ TEST(adjustment_layer_ops_and_refusals) {
   REQUIRE(exported.ok());
   CHECK(exported.result()["export_report"]["lost"].dump().find("adjustment layer") == std::string::npos);
   CHECK(exported.result()["export_report"]["preserved"].dump().find("adjustment layers") != std::string::npos);
+}
+
+TEST(adjustment_layer_as_clipping_base) {
+  Env env;
+  Json snap = env.create(32, 32);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = d.nodes()[0]["id"];
+  REQUIRE(d.commit({{{"op", "fill.apply"}, {"target_id", bg}, {"args", {{"color", {200, 100, 50, 255}}}}}}).ok());
+  REQUIRE(d.commit({{{"op", "adjustment.create"}, {"args", {{"kind", "invert"}}}}}).ok());
+  const std::string base = d.top();
+  REQUIRE(d.commit({{{"op", "adjustment.create"}, {"args", {{"kind", "posterize"}, {"levels", 2}}}}}).ok());
+  const std::string clipped = d.top();
+  REQUIRE(d.commit({{{"op", "layer.clip.set"}, {"target_id", clipped}, {"args", {{"clipped", true}}}}}).ok());
+  auto near = [&](int x, std::array<int, 3> want) {
+    const Bytes px = d.composite();
+    const std::uint8_t *p = px.data() + (static_cast<std::size_t>(5) * 32 + static_cast<std::size_t>(x)) * 4;
+    return std::abs(p[0] - want[0]) <= 1 && std::abs(p[1] - want[1]) <= 1 && std::abs(p[2] - want[2]) <= 1 && p[3] == 255;
+  };
+  CHECK(near(4, {0, 255, 255}));
+  CHECK(near(24, {0, 255, 255}));
+  REQUIRE(d.commit({{{"op", "fill.apply"},
+                     {"target_id", base},
+                     {"args",
+                      {{"channel", "mask"},
+                       {"color", {0, 0, 0, 255}},
+                       {"rect", {{"x", 0}, {"y", 0}, {"w", 16}, {"h", 32}}}}}}})
+              .ok());
+  CHECK(near(4, {200, 100, 50}));
+  CHECK(near(24, {0, 255, 255}));
+  REQUIRE(d.commit({{{"op", "layer.visibility.set"}, {"target_id", clipped}, {"args", {{"visible", false}}}}}).ok());
+  CHECK(near(4, {200, 100, 50}));
+  CHECK(near(24, {55, 155, 205}));
+  REQUIRE(d.commit({{{"op", "layer.visibility.set"}, {"target_id", clipped}, {"args", {{"visible", true}}}},
+                    {{"op", "layer.opacity.set"}, {"target_id", base}, {"args", {{"opacity", 0.5}}}}})
+              .ok());
+  CHECK(near(4, {200, 100, 50}));
+  CHECK(near(24, {100, 178, 153}));
+  REQUIRE(d.commit({{{"op", "layer.visibility.set"}, {"target_id", base}, {"args", {{"visible", false}}}}}).ok());
+  CHECK(near(24, {200, 100, 50}));
 }

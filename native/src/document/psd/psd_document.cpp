@@ -981,6 +981,7 @@ struct PsdImporter {
     group.color_label = label_from_psd(l);
     group.visible = l.visible;
     group.opacity = l.opacity / 255.0;
+    group.fill = l.fill / 255.0;
     group.blend_if = ranges_of(l);
     group.locks = locks_from_protect(l.protect);
     group.generation = ++generation_clock;
@@ -1109,7 +1110,17 @@ struct PsdImporter {
     const PsdFillImport fill = fill_from_psd(l.kept);
     if (fill.found && fill.ok) {
       layer.fill_layer = fill.spec;
-      layer.raster = render_fill_layer(fill.spec, w, h, pool);
+      Raster rendered = render_fill_layer(fill.spec, w, h, pool);
+      const IRect stored = intersect(l.pixels, IRect{0, 0, w, h});
+      if (!stored.empty() && !layer.vmask) {
+        const std::size_t stride = static_cast<std::size_t>(stored.w) * 4;
+        std::vector<std::uint8_t> kept(stride * static_cast<std::size_t>(stored.h));
+        read_pixels(layer.raster, stored, kept.data(), stride, pool);
+        write_pixels(rendered, stored.x, stored.y, kept.data(), stored.w, stored.h, stride, pool);
+      }
+      layer.raster = std::move(rendered);
+      layer.outside.reset();
+      layer.low_outside.reset();
       for (const std::string &note : fill.notes) {
         report.degraded("fill layer " + name + ": " + note);
       }
@@ -1223,7 +1234,7 @@ struct PsdImporter {
       report.preserved(std::to_string(adjustments) + " adjustment layers");
     }
     if (fills > 0) {
-      report.preserved(std::to_string(fills) + " fill layers");
+      report.preserved(std::to_string(fills) + " fill layers, showing the pixels stored in the file until they are edited");
     }
     if (styled > 0) {
       report.preserved(std::to_string(styled) + " layer styles");
@@ -1449,6 +1460,7 @@ struct PsdExporter {
     folder.section = PsdSection::GroupOpen;
     folder.visible = layer.visible;
     folder.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
+    folder.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
     folder.blend_key = layer.pass_through ? "pass" : key_from_blend(layer.blend);
     folder.protect = protect_from_locks(layer.locks);
     put_blend_ranges(folder, layer);

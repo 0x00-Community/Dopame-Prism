@@ -81,6 +81,12 @@ describe('displayProgram', () => {
     assert.equal(programDepth(program), 1)
   })
 
+  test('the fill opacity of a group scales its contents at the end bracket', () => {
+    const program = displayProgram([node('bg'), node('a', { parent_id: 'G' }), group('G', { opacity: 0.8, fill: 0.5, blend_mode: 'normal' })])
+    assert.equal(program[3]!.opacity, 0.4)
+    assert.equal(program[3]!.isolated, true)
+  })
+
   test('nested groups nest the brackets and a blend mode isolates the group', () => {
     const nodes = [node('a', { parent_id: 'inner' }), group('inner', { parent_id: 'outer', blend_mode: 'screen' }), group('outer')]
     const program = displayProgram(nodes)
@@ -101,6 +107,18 @@ describe('displayProgram', () => {
     assert.equal(program[2]!.atop, true)
     assert.equal(program[3]!.opacity, 0.6)
     assert.equal(programDepth(program), 1)
+  })
+
+  test('an adjustment layer as clip base recolours a copy of the backdrop and carries its mask to the end', () => {
+    const mask = { enabled: true, default: 255, generation: 1 }
+    const base = node('adj', { kind: 'adjustment', opacity: 0.5, blend_mode: 'multiply', adjustment: { kind: 'invert' }, mask, display_mask: mask } as Partial<LayerNode>)
+    const program = displayProgram([node('bg'), base, node('clip', { clipped: true })])
+    assert.deepEqual(program.map((m) => [m.id, m.op ?? 'layer']), [['bg', 'layer'], ['adj#clip', 'begin'], ['adj', 'adjust'], ['clip', 'layer'], ['adj', 'end']])
+    assert.equal(program[1]!.isolated, false)
+    assert.equal(program[2]!.mask, 0)
+    assert.equal(program[2]!.opacity, 1)
+    assert.equal(program[3]!.atop, true)
+    assert.deepEqual([program[4]!.keepAlpha, program[4]!.mask, program[4]!.opacity, program[4]!.mode], [true, 1, 0.5, BLEND_INDEX.multiply])
   })
 
   test('layer style effects get their own entries around the layer', () => {

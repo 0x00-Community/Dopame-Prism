@@ -390,13 +390,17 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     const beginClip = () => {
       if (clipBase === undefined || clipBegun) return
       clipBegun = true
-      out.push({ id: `${nodes[clipBase]!.id}#clip`, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: true })
+      out.push({ id: `${nodes[clipBase]!.id}#clip`, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: !isAdjustment(nodes[clipBase]!) })
     }
     const closeClip = () => {
       const b = clipEnds.get(i)
       if (b === undefined) return
       const base = nodes[b]!
       const blendIf = packBlendIf(base.blend_if)
+      if (isAdjustment(base)) {
+        out.push({ id: base.id, visible: true, opacity: base.opacity, mode: mode(base), mask: maskFlag(base), maskValue: base.display_mask?.default ?? 255, op: 'end', keepAlpha: true, ...(blendIf ? { blendIf } : {}) })
+        return
+      }
       out.push({ id: `${base.id}#clipend`, visible: true, opacity: base.opacity, mode: mode(base), mask: 0, maskValue: 255, op: 'end', isolated: true, ...(blendIf ? { blendIf } : {}) })
     }
     for (const g of (begins.get(i) ?? []).sort((a, b) => b - a)) {
@@ -414,7 +418,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     const isBase = runEnd.has(i)
     const blendIf = isBase ? undefined : packBlendIf(n.blend_if)
     if (isGroup(n)) {
-      out.push({ id: n.id, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase, ...(blendIf ? { blendIf } : {}), ...boardOf(n) })
+      out.push({ id: n.id, visible: true, opacity: (isBase ? 1 : n.opacity) * (n.fill ?? 1), mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase, ...(blendIf ? { blendIf } : {}), ...boardOf(n) })
       return
     }
     const layerOpacity = isBase ? 1 : n.opacity
@@ -444,8 +448,8 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       ...fillOf(n, layerOpacity, isBase),
       ...(blendIf ? { blendIf } : {}),
       mode: isBase ? 0 : mode(n),
-      mask: maskFlag(n),
-      maskValue: n.display_mask?.default ?? 255,
+      mask: isBase && adjust ? 0 : maskFlag(n),
+      maskValue: isBase && adjust ? 255 : (n.display_mask?.default ?? 255),
       ...(adjust ? { op: 'adjust' as const, adjust } : {}),
       ...(overlay ? { overlay: { color: overlay.color, opacity: layerOpacity * overlay.opacity, mode: BLEND_INDEX[overlay.mode] ?? 0 } } : {}),
       ...(gradient ? { gradient } : {}),

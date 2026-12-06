@@ -261,7 +261,14 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
         if (m.pad == 1u) { k = k * nm; }
       }
       k = k * blendIfWeight(m, acc, back);
-      if (m.isolated != 0u) {
+      if (m.isolated == 3u) {
+        if (back.a > 0.0 && k > 0.0) {
+          let mixed = overAt(vec4<f32>(back.rgb, 1.0), vec4<f32>(acc.rgb, 1.0), k, 1.0, m.mode, o * n);
+          acc = vec4<f32>(mixed.rgb, back.a);
+        } else {
+          acc = back;
+        }
+      } else if (m.isolated != 0u) {
         acc = overAt(back, acc, k, 1.0, m.mode, o * n);
       } else {
         acc = mixStraight(back, acc, k);

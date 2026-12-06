@@ -303,7 +303,12 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
     if (group.blend_if) {
       o *= blend_if_weight(*group.blend_if, src, sa, rgb, a);
     }
-    if (group.isolated) {
+    if (group.keep_alpha) {
+      if (a > 0.0f && o > 0.0f) {
+        float opaque = 1.0f;
+        composite_pixel(group.mode, rgb, opaque, src, o, 1.0f, sub.x + x, sub.y + y);
+      }
+    } else if (group.isolated) {
       if (sa * o > 0.0f) {
         composite_pixel(group.mode, rgb, a, src, sa * o, 1.0f, sub.x + x, sub.y + y);
       }

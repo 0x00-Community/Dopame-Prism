@@ -264,6 +264,7 @@ flowchart LR
 | `text.create`、`text.update` | UInt16 | 矢量，变形文字为 UInt8 栅格 | Float32 覆盖率 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±129 | 未声明 | `text_ops.cpp:74`、`:120` |
 | `shape.create`、`shape.update` | UInt16 | 矢量 | Float32 覆盖率 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±129 | 未声明 | `shape_ops.cpp:17`、`:36` |
 | `fill_layer.create`、`fill_layer.update`（纯色、渐变、图案） | UInt16 | UInt8 参数 | Float32 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±129，渐变填充层有 8 位色带 | 未声明 | `shape_ops.cpp:72`、`:95` |
+| PSD 打开的填充层（M447） | 文件里存的像素 | UInt8 存储像素（16 位文件另有低字节平面） | 无 | 无 | UInt8 | 存储区内读入，存储区外为 0 | 存储区内 0；存储区外按参数渲染，误差同上一行；有矢量蒙版的形状不取存储像素 | 已声明：打开报告写 “fill layers, showing the pixels stored in the file until they are edited” | `psd_document.cpp` 的 `import_fill`，`layers/gradient-fill.psd` 与 `adjustments/adjustment_clipping.psd` 合成最大差 0 |
 | `layer.smart.convert`、`layer.smart.replace` | UInt16 | UInt8 源 | 无 | UInt8 | UInt8 × 257 | 重渲染后整层 `lo := hi` | 推导 ±255 | 未声明 | `smart_ops.cpp:59`、`:114` |
 | `layer.effects.create_layers` | UInt16 | UInt8 效果 | Float32 | UInt8 | UInt8 × 257 | 新图层 `lo := hi` | 推导 ±129 | 未声明 | `layer_ops.cpp:523` |
 | `layers.auto_align`、`layers.auto_blend`、`layers.photomerge` | UInt16 | UInt8（高字节） | Float32 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `layer_ops.cpp:343`、`:471`、`:453` |
@@ -287,6 +288,7 @@ flowchart LR
 | CPU 合成器，8 位路径（原尺寸读回、全部 8 位导出、Info 面板取色） | 不适用 | UInt16 两平面（M448 以前只读高字节） | Float32 | Float32 平面 | UInt8（舍入） | 读入 | 实测最大 0.500 LSB8，修改前 1.53–1.75 LSB8；偏差的均值接近 0，原文“平均偏暗半个色阶”的推导不成立 | 无损失（8 位出口本身是用户选的格式） | `composite.cpp:395-400`、`precision_eight_bit_exit_rounds_sixteen_bit_layers` |
 | CPU 合成器，缩放级别大于 0（缩略图、缩小的读回） | 不适用 | UInt8（高字节） | Float32 | Float32 平面 | UInt8 | 不读 | 推导 −1..+0.5 LSB8 | 预览，不写文档 | `readers.cpp` 的 `level > 0` 分支 |
 | 16 位合成里的调整图层 | 不适用 | Float32 | Float32 | 按种类，见 §3.4 | UInt16 | 不适用 | 同 §3.4 | 同 §3.4 | `composite.cpp:243-259` |
+| 以调整图层为基底的剪贴组（M447） | 不适用 | 与所在路径相同 | Float32 | Float32 平面（组从背景的拷贝开始） | 与所在路径相同 | 与所在路径相同 | 背景透明度不变，结果按基底的不透明度、蒙版与模式混回背景；`adjustments/adjustment_clipping.psd` 最大差 0 | 无损失 | `composite.cpp` 的 `end_group`（`keep_alpha`），`adjustment_layer_as_clipping_base` |
 | 图层样式的效果栅格 | UInt8 | UInt8（高字节） | Float32 | UInt8 | UInt8 | 无 | 推导 ±129 | 未声明 | native.md §6.64 “代价”一段 |
 | 页面 GPU 合成（屏幕显示） | `rgba8unorm` 页 | UInt8（高字节） | GPU FP32 | `rgba8unorm` 合成目标，`rgba32float` 前缀缓存 | `rgba8unorm` | 不上传 | 推导 −1..+0.5 LSB8，与 CPU 8 位路径的差 ≤ 1 LSB8（golden） | 未声明，显示另见 L3 | gpu.md §1，`composite.ts:51`、`:436` |
 | 页面 GPU 合成里的调整图层 | 不适用 | 先量化到 UInt8 | GPU FP32 | 无 | `rgba8unorm` | 不适用 | 屏幕预览，不写文档 | 不适用 | `composite.ts:300` |

@@ -3,6 +3,9 @@
 #include "editor/document/psd/psd_layers.hpp"
 #include "../../../src/assets/psd/psd_descriptor_internal.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace service_env;
 
 namespace {
@@ -289,6 +292,50 @@ TEST(psd_adjustment_and_fill_layers_round_trip) {
     }
   }
   CHECK(env.read_composite(back.result()["document_id"]) == composite);
+}
+
+TEST(psd_group_fill_opacity_round_trips_and_scales_the_contents) {
+  Env env;
+  Json snap = env.create(16, 16);
+  const std::string doc = snap["document_id"];
+  REQUIRE(env.commit(doc, 0, Json::array({{{"op", "layer.create"}, {"args", {{"name", "Red"}, {"fill", {200, 20, 40, 255}}}}}})).ok());
+  const std::string red = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(env.commit(doc, 1, Json::array({{{"op", "layer.group"}, {"target_id", red}, {"args", {{"name", "G"}}}}})).ok());
+  std::string g;
+  const Json nodes = env.snapshot(doc)["nodes"];
+  for (const Json &n : nodes) {
+    if (n["kind"] == "group") {
+      g = n["id"];
+    }
+  }
+  REQUIRE(!g.empty());
+  REQUIRE(env.commit(doc, 2,
+                     Json::array({{{"op", "layer.blend.set"}, {"target_id", g}, {"args", {{"mode", "normal"}}}},
+                                  {{"op", "layer.opacity.set"}, {"target_id", g}, {"args", {{"opacity", 0.8}}}},
+                                  {{"op", "layer.fill.set"}, {"target_id", g}, {"args", {{"fill", 0.5}}}}}))
+              .ok());
+  const std::vector<std::uint8_t> composite = env.read_composite(doc);
+  REQUIRE(composite.size() >= 4);
+  CHECK(std::abs(composite[0] - (255 - 0.4 * 55)) <= 1.0);
+  CHECK(std::abs(composite[1] - (255 - 0.4 * 235)) <= 1.0);
+  Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(out.ok());
+  Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+  REQUIRE(back.ok());
+  double fill = -1.0;
+  for (const Json &n : back.result()["nodes"]) {
+    if (n["kind"] == "group") {
+      fill = n["fill"].get<double>();
+    }
+  }
+  CHECK(std::abs(fill - 128.0 / 255.0) < 1e-9);
+  const std::vector<std::uint8_t> reopened = env.read_composite(back.result()["document_id"]);
+  REQUIRE(reopened.size() == composite.size());
+  int worst = 0;
+  for (std::size_t i = 0; i < composite.size(); ++i) {
+    worst = std::max(worst, std::abs(int(reopened[i]) - int(composite[i])));
+  }
+  CHECK(worst <= 1);
 }
 
 TEST(psd_layer_styles_round_trip) {

@@ -27,6 +27,7 @@ export interface LayerDisplayMeta {
   readonly op?: 'layer' | 'begin' | 'end' | 'adjust' | 'quickmask'
   readonly isolated?: boolean
   readonly atop?: boolean
+  readonly keepAlpha?: boolean
   readonly adjust?: Adjustment
   readonly solo?: boolean
   readonly board?: { readonly rect: Rect; readonly fill: readonly [number, number, number, number] }

@@ -169,6 +169,29 @@ const CASES: readonly Case[] = [
     expect: (s) => (count(s, (n) => n.clipped === true) === 4 ? [] : [`expected 4 clipped layers, found ${count(s, (n) => n.clipped === true)}`]),
   },
   {
+    name: 'clip-to-adjustment',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const base = await d.added('adjustment.create', null, { kind: 'hue_saturation', hue: 90, saturation: 30, lightness: 0, name: 'base hue' })
+      await d.op('fill.apply', base, { color: [0, 0, 0, 255], rect: { x: 0, y: 0, w: 300, h: 768 }, channel: 'mask' })
+      await d.op('fill.apply', base, { color: [128, 128, 128, 255], rect: { x: 300, y: 0, w: 200, h: 768 }, channel: 'mask' })
+      await d.commit([{ op: 'layer.opacity.set', target_id: base, args: { opacity: 0.8 } }])
+      const curve = await d.added('adjustment.create', null, { kind: 'curves', lut: drawnCurve(1), name: 'clipped curve' })
+      const paint = await d.layer('clipped paint')
+      await d.gradient(paint, 0, 0, 1024, 768, [255, 60, 0, 200], [0, 80, 255, 40])
+      const clip = (id: string) => ({ op: 'layer.clip.set', target_id: id, args: { clipped: true } })
+      await d.commit([clip(curve), clip(paint), { op: 'layer.blend.set', target_id: paint, args: { mode: 'multiply' } }])
+      const second = await d.added('adjustment.create', null, { kind: 'invert', name: 'base invert' })
+      await d.commit([{ op: 'layer.blend.set', target_id: second, args: { mode: 'luminosity' } }, { op: 'layer.opacity.set', target_id: second, args: { opacity: 0.6 } }])
+      await d.op('fill.apply', second, { color: [0, 0, 0, 255], rect: { x: 0, y: 500, w: 1024, h: 268 }, channel: 'mask' })
+      const poster = await d.added('adjustment.create', null, { kind: 'posterize', levels: 4, name: 'clipped posterize' })
+      await d.commit([clip(poster)])
+    },
+    expect: (s) => (count(s, (n) => n.clipped === true) === 3 ? [] : [`expected 3 clipped layers, found ${count(s, (n) => n.clipped === true)}`]),
+  },
+  {
     name: 'groups-nested-12',
     width: 1024,
     height: 768,

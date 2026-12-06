@@ -128,6 +128,10 @@ TEST(groups_composite_pass_through_isolated_hidden_and_nested) {
   REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", g}, {"args", {{"mode", "screen"}}}}}).ok());
   CHECK(close_to(d.pixel(), over(white, isolated, 0.4f, BlendMode::Screen)));
 
+  REQUIRE(d.commit({{{"op", "layer.fill.set"}, {"target_id", g}, {"args", {{"fill", 0.5}}}}}).ok());
+  CHECK(close_to(d.pixel(), over(white, isolated, 0.2f, BlendMode::Screen)));
+  REQUIRE(d.commit({{{"op", "layer.fill.set"}, {"target_id", g}, {"args", {{"fill", 1.0}}}}}).ok());
+
   REQUIRE(d.commit({{{"op", "layer.visibility.set"}, {"target_id", g}, {"args", {{"visible", false}}}}}).ok());
   CHECK(close_to(d.pixel(), white));
   REQUIRE(d.commit({{{"op", "layer.visibility.set"}, {"target_id", g}, {"args", {{"visible", true}}}},

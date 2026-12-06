@@ -220,7 +220,7 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       clip_begun = true;
       CompositeLayer b;
       b.op = CompositeOp::Begin;
-      b.isolated = true;
+      b.isolated = !state.layers[clip_start->second].adjust;
       b.index = clip_start->second;
       out.push_back(b);
     };
@@ -260,6 +260,14 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       if (!base.blend_if.is_default()) {
         e.blend_if = &base.blend_if;
       }
+      if (base.adjust) {
+        e.isolated = false;
+        e.keep_alpha = true;
+        if (const std::optional<LayerMask> m = effective_mask(base)) {
+          e.mask = m->grid.get();
+          e.mask_value = m->value;
+        }
+      }
       out.push_back(e);
     };
     const Layer &l = state.layers[i];
@@ -273,7 +281,7 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       CompositeLayer e;
       e.op = CompositeOp::End;
       e.isolated = !l.pass_through || base;
-      e.opacity = base ? 1.0f : static_cast<float>(l.opacity);
+      e.opacity = static_cast<float>((base ? 1.0 : l.opacity) * l.fill);
       e.mode = base ? BlendMode::Normal : l.blend;
       e.index = i;
       if (!base && !l.blend_if.is_default()) {
@@ -317,7 +325,7 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       c.raster = nullptr;
       c.adjust = &*l.adjust;
     }
-    if (const std::optional<LayerMask> m = effective_mask(l)) {
+    if (const std::optional<LayerMask> m = effective_mask(l); m && !(base && l.adjust)) {
       c.mask = m->grid.get();
       c.mask_value = m->value;
     }
