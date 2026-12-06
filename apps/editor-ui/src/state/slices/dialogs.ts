@@ -174,7 +174,7 @@ export interface SavePrecheckPrompt {
   readonly file: string
   readonly label: string
   readonly kind: import('../../model/saveFlow.ts').WriteKind
-  readonly replaces: import('../../model/saveFlow.ts').SameFile
+  readonly replaces: boolean
   readonly precheck: import('../../model/saveFlow.ts').Precheck
   readonly resolve: (choice: import('../../model/saveFlow.ts').SaveChoice) => void
 }

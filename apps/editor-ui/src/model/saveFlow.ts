@@ -6,26 +6,17 @@ export interface SaveHistory {
   readonly accepted: readonly string[]
 }
 
-export type SameFile = 'yes' | 'maybe' | 'no'
-
 export type WriteKind = 'save' | 'copy'
 
 export interface TargetFacts {
-  readonly original: SameFile
-  readonly own: SameFile
+  readonly original: boolean
+  readonly own: boolean
   readonly lastSave: boolean
-}
-
-export interface EntryEvidence {
-  readonly sameHandle: boolean
-  readonly sameEntry: boolean
-  readonly sameName: boolean
-  readonly targetExists: boolean | null
 }
 
 export interface PrecheckInput {
   readonly report: CompatReport | null | undefined
-  readonly overwritesOriginal: SameFile
+  readonly overwritesOriginal: boolean
   readonly sameTargetAsLastSave: boolean
   readonly history: SaveHistory
 }
@@ -56,6 +47,10 @@ export function freshSaveState<H>(original: H | null = null, report?: CompatRepo
   return { original, savedTo: null, history: openedHistory(report) }
 }
 
+export function retarget<H>(state: SaveState<H>, facts: TargetFacts, written: H): SaveState<H> {
+  return { ...state, original: facts.original ? written : state.original, savedTo: facts.lastSave ? written : state.savedTo }
+}
+
 export function openedHistory(report: CompatReport | null | undefined): SaveHistory {
   return { opened: report ? [...report.degraded, ...report.lost] : [], originalIntact: true, accepted: [] }
 }
@@ -68,7 +63,7 @@ export function precheck(input: PrecheckInput): Precheck {
   const known = new Set(input.sameTargetAsLastSave ? input.history.accepted : [])
   const fresh = (items: readonly string[] | undefined) => (items ?? []).filter((item) => !known.has(item))
   return {
-    unverified: input.overwritesOriginal !== 'no' && input.history.originalIntact ? fresh(input.history.opened) : [],
+    unverified: input.overwritesOriginal && input.history.originalIntact ? fresh(input.history.opened) : [],
     degraded: fresh(input.report?.degraded),
     lost: fresh(input.report?.lost),
   }
@@ -78,26 +73,13 @@ export function needsAnswer(p: Precheck): boolean {
   return p.unverified.length + p.degraded.length + p.lost.length > 0
 }
 
-export function firstStep(p: Precheck, kind: WriteKind = 'save', own: SameFile = 'no', answered = false): SaveStep {
-  if (kind === 'copy' && own !== 'no') return { kind: 'ask', precheck: p }
+export function firstStep(p: Precheck, kind: WriteKind = 'save', own = false, answered = false): SaveStep {
+  if (kind === 'copy' && own) return { kind: 'ask', precheck: p }
   return needsAnswer(p) && !answered ? { kind: 'ask', precheck: p } : { kind: 'write', to: 'target' }
 }
 
-export function sameFileVerdict(e: EntryEvidence): SameFile {
-  if (e.sameHandle || e.sameEntry) return 'yes'
-  return e.sameName && e.targetExists !== false ? 'maybe' : 'no'
-}
-
-export function sameName(a: string, b: string): boolean {
-  return a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase()
-}
-
-export function strongest(...verdicts: readonly SameFile[]): SameFile {
-  return verdicts.includes('yes') ? 'yes' : verdicts.includes('maybe') ? 'maybe' : 'no'
-}
-
-export function afterCopy(history: SaveHistory, original: SameFile): SaveHistory {
-  return original === 'yes' && history.originalIntact ? { ...history, originalIntact: false } : history
+export function afterCopy(history: SaveHistory, original: boolean): SaveHistory {
+  return original && history.originalIntact ? { ...history, originalIntact: false } : history
 }
 
 export function answer(choice: SaveChoice): SaveStep {
@@ -106,9 +88,9 @@ export function answer(choice: SaveChoice): SaveStep {
   return { kind: 'cancelled' }
 }
 
-export function afterWrite(history: SaveHistory, report: CompatReport | null | undefined, overwroteOriginal: SameFile): SaveHistory {
-  const accepted = [...exportItems(report), ...(overwroteOriginal === 'no' ? [] : history.opened)]
-  return { opened: history.opened, originalIntact: history.originalIntact && overwroteOriginal !== 'yes', accepted }
+export function afterWrite(history: SaveHistory, report: CompatReport | null | undefined, overwroteOriginal: boolean): SaveHistory {
+  const accepted = [...exportItems(report), ...(overwroteOriginal ? history.opened : [])]
+  return { opened: history.opened, originalIntact: history.originalIntact && !overwroteOriginal, accepted }
 }
 
 export function copyName(name: string): string {

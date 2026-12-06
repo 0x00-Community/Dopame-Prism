@@ -16,7 +16,7 @@ import { EXTENSION, fileSafe, formatLabel, formatOfName, stem, stripImageExtensi
 import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, type FileType } from '../../platform/fileAccess.ts'
 import { layeredFormat, retryAfterFailure, saveTarget, sourceFormat, type LayeredFormat, type SaveTarget } from '../../model/saveTarget.ts'
 import { notify } from '../../state/notify.ts'
-import { copyName, freshSaveState } from '../../model/saveFlow.ts'
+import { copyName, freshSaveState, retarget } from '../../model/saveFlow.ts'
 import { askSavePrecheck, FolderWrites, logPrecheck, targetFacts, writeBytesCopy, writeCopy } from './fileWrites.ts'
 import { runSave } from './saveFlow.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
@@ -232,12 +232,12 @@ async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Pro
     return
   }
   if (outcome.kind === 'copied') {
-    doc.saving = { ...doc.saving, history: outcome.history }
+    doc.saving = { ...retarget(doc.saving, outcome.facts, outcome.handle), history: outcome.history }
     notify('info', `Saved a copy as ${outcome.handle.name} (${mib(outcome.asset.size)})`)
     return
   }
   doc.source = { name: handle.name, format, handle }
-  doc.saving = { original: saving.original, savedTo: handle, history: outcome.history }
+  doc.saving = { ...retarget(saving, outcome.facts, handle), savedTo: handle, history: outcome.history }
   doc.markSaved(at)
   notify('info', `Saved ${handle.name} (${mib(outcome.asset.size)})`)
 }

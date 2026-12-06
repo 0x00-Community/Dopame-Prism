@@ -13,10 +13,9 @@ interface Asset {
 const lossy: CompatReport = { preserved: [], degraded: ["layer 'Title': Photoshop data not written because the layer changed since it was opened (TySh)"], lost: [] }
 const clean: CompatReport = { preserved: [], degraded: [], lost: [] }
 
-const ORIGINAL: TargetFacts = { original: 'yes', own: 'yes', lastSave: false }
-const NAMED: TargetFacts = { original: 'maybe', own: 'maybe', lastSave: false }
-const ELSEWHERE: TargetFacts = { original: 'no', own: 'no', lastSave: false }
-const FACTS: Readonly<Record<string, TargetFacts>> = { 'opened.psd': ORIGINAL, 'opened copy.psd': ELSEWHERE, 'copy.psd': ELSEWHERE, 'new.psb': ELSEWHERE, 'same-name.psd': NAMED, 'out.png': ELSEWHERE }
+const ORIGINAL: TargetFacts = { original: true, own: true, lastSave: false }
+const ELSEWHERE: TargetFacts = { original: false, own: false, lastSave: false }
+const FACTS: Readonly<Record<string, TargetFacts>> = { 'opened.psd': ORIGINAL, 'opened copy.psd': ELSEWHERE, 'copy.psd': ELSEWHERE, 'new.psb': ELSEWHERE, 'out.png': ELSEWHERE }
 
 function harness(choices: readonly SaveChoice[], report: CompatReport | undefined, picks: readonly (string | null)[] = ['copy.psd']) {
   const log = { encodes: 0, asks: [] as SaveQuestion<string>[], writes: [] as Array<{ handle: string; asset: Asset }>, released: [] as Asset[], picks: 0 }
@@ -107,7 +106,7 @@ describe('runSave', () => {
     const out = await runSave({ ...original, target: 'new.psb' }, h.ports)
     assert.equal(out.kind, 'cancelled')
     assert.equal(h.log.writes.length, 0)
-    assert.deepEqual(h.log.asks.map((q) => [q.target, q.kind, q.replaces]), [['new.psb', 'save', 'no'], ['opened.psd', 'copy', 'yes']])
+    assert.deepEqual(h.log.asks.map((q) => [q.target, q.kind, q.replaces]), [['new.psb', 'save', false], ['opened.psd', 'copy', true]])
   })
 
   test('a clean first save to a new file writes once without asking', async () => {
@@ -151,20 +150,21 @@ describe('runSave for exports and copies', () => {
     const cancelled = harness(['cancel'], clean)
     assert.equal((await runSave(exported('opened.psd'), cancelled.ports)).kind, 'cancelled')
     assert.equal(cancelled.log.writes.length, 0)
-    assert.deepEqual(cancelled.log.asks.map((q) => [q.kind, q.replaces]), [['copy', 'yes']])
+    assert.deepEqual(cancelled.log.asks.map((q) => [q.kind, q.replaces]), [['copy', true]])
     assert.deepEqual(cancelled.log.asks[0]?.precheck.unverified, ['smart object linked'])
     const replaced = harness(['save'], clean)
     const out = await runSave(exported('opened.psd'), replaced.ports)
     assert.equal(out.kind, 'copied')
     assert.deepEqual(replaced.log.writes.map((w) => w.handle), ['opened.psd'])
     assert.ok(out.kind === 'copied' && !out.history.originalIntact)
+    assert.deepEqual(out.kind === 'copied' ? out.facts : null, ORIGINAL)
     assert.deepEqual(out.kind === 'copied' ? out.history.accepted : null, [])
   })
 
-  test('a target that only shares the own file\'s name asks and keeps the original counted as intact', async () => {
-    const h = harness(['save'], clean)
+  test('an existing file that is not the document\'s own is written like a new one and keeps the original counted as intact', async () => {
+    const h = harness([], clean)
     const out = await runSave(exported('same-name.psd'), h.ports)
-    assert.deepEqual(h.log.asks.map((q) => q.replaces), ['maybe'])
+    assert.equal(h.log.asks.length, 0)
     assert.equal(h.log.writes.length, 1)
     assert.ok(out.kind === 'copied' && out.history.originalIntact)
   })

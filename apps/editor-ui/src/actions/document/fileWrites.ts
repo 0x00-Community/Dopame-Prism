@@ -1,4 +1,4 @@
-import { copyName, sameFileVerdict, sameName, strongest, type Precheck, type SameFile, type SaveChoice, type TargetFacts, type WriteKind } from '../../model/saveFlow.ts'
+import { copyName, retarget, type Precheck, type SaveChoice, type TargetFacts, type WriteKind } from '../../model/saveFlow.ts'
 import type { CompatReport } from '../../model/types.ts'
 import { fileIn, pickSaveHandle, writeBytes, type FileType } from '../../platform/fileAccess.ts'
 import { bytesDigest } from '../../session/assets.ts'
@@ -12,35 +12,22 @@ export function answerSavePrecheck(choice: SaveChoice): void {
   prompt?.resolve(choice)
 }
 
-export function askSavePrecheck(file: string, label: string, kind: WriteKind, replaces: SameFile, precheck: Precheck): Promise<SaveChoice> {
+export function askSavePrecheck(file: string, label: string, kind: WriteKind, replaces: boolean, precheck: Precheck): Promise<SaveChoice> {
   answerSavePrecheck('cancel')
   return new Promise((resolve) => {
     store.set({ dialog: 'savePrecheck', savePrecheck: { file, label, kind, replaces, precheck, resolve }, status: '' })
   })
 }
 
-async function exists(handle: FileSystemFileHandle): Promise<boolean | null> {
-  try {
-    await handle.getFile()
-    return true
-  } catch (error) {
-    return (error as { name?: string } | null)?.name === 'NotFoundError' ? false : null
-  }
-}
-
-export async function sameFile(a: FileSystemFileHandle | null, b: FileSystemFileHandle | null): Promise<SameFile> {
-  if (!a || !b) return 'no'
-  const sameHandle = a === b
-  const sameEntry = sameHandle || (await a.isSameEntry(b).catch(() => false))
-  const named = sameName(a.name, b.name)
-  const targetExists = sameEntry || !named ? null : await exists(a)
-  return sameFileVerdict({ sameHandle, sameEntry, sameName: named, targetExists })
+async function sameFile(a: FileSystemFileHandle, b: FileSystemFileHandle | null): Promise<boolean> {
+  if (!b) return false
+  return a === b || (await a.isSameEntry(b).catch(() => false))
 }
 
 export async function targetFacts(doc: DocumentSession, target: FileSystemFileHandle): Promise<TargetFacts> {
   const original = await sameFile(target, doc.saving.original)
   const saved = await sameFile(target, doc.saving.savedTo)
-  return { original, own: strongest(original, saved), lastSave: saved === 'yes' }
+  return { original, own: original || saved, lastSave: saved }
 }
 
 export function logPrecheck(name: string, p: Precheck): void {
@@ -81,7 +68,7 @@ export async function writeCopy<A extends EncodedAsset>(r: CopyRequest<A>): Prom
     store.set({ status: '' })
     return null
   }
-  doc.saving = { ...doc.saving, history: outcome.history }
+  doc.saving = { ...retarget(doc.saving, outcome.facts, outcome.handle), history: outcome.history }
   return { handle: outcome.handle, asset: outcome.asset }
 }
 
@@ -116,9 +103,9 @@ export class FolderWrites {
   async file(dir: FileSystemDirectoryHandle, name: string): Promise<FileSystemFileHandle | null> {
     const existing = await dir.getFileHandle(name).catch(() => null)
     if (existing) {
-      const verdict = strongest(...(await Promise.all(ownHandles().map((h) => sameFile(existing, h)))))
-      if (verdict !== 'no') {
-        console.info(`[save] kept ${name}: ${verdict === 'yes' ? 'it is' : 'it may be'} the file of an open document`)
+      const own = await Promise.all(ownHandles().map((h) => sameFile(existing, h)))
+      if (own.includes(true)) {
+        console.info(`[save] kept ${name}: it is the file of an open document`)
         this.kept.push(name)
         return null
       }

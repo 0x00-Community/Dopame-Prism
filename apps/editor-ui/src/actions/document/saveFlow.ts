@@ -1,4 +1,4 @@
-import { afterCopy, afterWrite, answer, firstStep, precheck, type Precheck, type SameFile, type SaveChoice, type SaveHistory, type TargetFacts, type WriteKind } from '../../model/saveFlow.ts'
+import { afterCopy, afterWrite, answer, firstStep, precheck, type Precheck, type SaveChoice, type SaveHistory, type TargetFacts, type WriteKind } from '../../model/saveFlow.ts'
 import type { CompatReport } from '../../model/types.ts'
 
 export interface EncodedAsset {
@@ -16,7 +16,7 @@ export interface SaveFlowInput<H> {
 export interface SaveQuestion<H> {
   readonly target: H
   readonly kind: WriteKind
-  readonly replaces: SameFile
+  readonly replaces: boolean
   readonly precheck: Precheck
 }
 
@@ -30,8 +30,8 @@ export interface SaveFlowPorts<H, A extends EncodedAsset> {
 }
 
 export type SaveOutcome<H, A> =
-  | { readonly kind: 'saved'; readonly handle: H; readonly asset: A; readonly history: SaveHistory; readonly asked: boolean }
-  | { readonly kind: 'copied'; readonly handle: H; readonly asset: A; readonly history: SaveHistory; readonly asked: boolean }
+  | { readonly kind: 'saved'; readonly handle: H; readonly asset: A; readonly history: SaveHistory; readonly facts: TargetFacts; readonly asked: boolean }
+  | { readonly kind: 'copied'; readonly handle: H; readonly asset: A; readonly history: SaveHistory; readonly facts: TargetFacts; readonly asked: boolean }
   | { readonly kind: 'cancelled'; readonly asset: A }
 
 export async function runSave<H, A extends EncodedAsset>(input: SaveFlowInput<H>, ports: SaveFlowPorts<H, A>): Promise<SaveOutcome<H, A>> {
@@ -48,8 +48,8 @@ export async function runSave<H, A extends EncodedAsset>(input: SaveFlowInput<H>
       asked = asked || first.kind === 'ask'
       if (step.kind === 'write') {
         await ports.write(target, asset)
-        if (kind === 'save') return { kind: 'saved', handle: target, asset, history: afterWrite(input.history, asset.export_report, facts.original), asked }
-        return { kind: 'copied', handle: target, asset, history: afterCopy(input.history, facts.original), asked }
+        if (kind === 'save') return { kind: 'saved', handle: target, asset, history: afterWrite(input.history, asset.export_report, facts.original), facts, asked }
+        return { kind: 'copied', handle: target, asset, history: afterCopy(input.history, facts.original), facts, asked }
       }
       if (step.kind !== 'pickCopy') return { kind: 'cancelled', asset }
       const next = await ports.pickCopy(target)

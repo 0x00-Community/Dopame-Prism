@@ -920,22 +920,23 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 
 | 条目 | 来源 | 什么时候列出 |
 |---|---|---|
-| 打开时就改了（原文件还有这些） | 打开时报告的 `degraded` 与 `lost` | 目标是或可能是原文件，且原文件还没被覆盖过 |
+| 打开时就改了（原文件还有这些） | 打开时报告的 `degraded` 与 `lost` | 目标是原文件，且原文件还没被覆盖过 |
 | 这次存储改的 | 这次导出报告的 `degraded` | 总是，减去同一目标上次已接受的条目 |
 | 没保留的 | 这次导出报告的 `lost` | 总是，减去同一目标上次已接受的条目 |
 
 | 选择 | 写入 | 文档 |
 |---|---|---|
-| Replace（目标是或可能是原文件）或 Save | 预检过的资源写到目标，一次 | 来源改成目标，标记已存，条目记为已接受 |
+| Replace（目标是原文件）或 Save | 预检过的资源写到目标，一次 | 来源改成目标，标记已存，条目记为已接受 |
 | Save a Copy… | 出存储选择器（建议 `<名字> copy.<扩展名>`），同一份资源写到副本，一次 | 来源、目标与 `*` 都不变 |
 | Cancel（Esc） | 不写 | 不变，`*` 保留 |
 
 - 没有条目时不问，直接写一次，例如新建的文档，或同一目标上次已接受了全部条目。
-- “是否原文件”是三态（`SameFile`）：同一个句柄或 `isSameEntry` 为真是 `yes`；名字相同而 `isSameEntry` 为假是 `maybe`，对话框说“如果是那个文件，存储会替换它”；其余是 `no`。需要 `maybe` 是因为运行时的 `isSameEntry` 比较借出的令牌（libacde-next 的 js/dom/src/dom/picker.ts），打开时借到的句柄与 Save As 选回同一路径得到的句柄比较结果为假。
+- “是否原文件”只有是与否（M449）：同一个句柄，或运行时的 `isSameEntry` 为真，就是原文件（`actions/document/fileWrites.ts` `targetFacts`）。O42 起运行时按宿主上的文件身份 `(dev, ino)` 回答 `isSameEntry`（工作区 `docs/os/o42-file-identity.md`），所以 Save As 选回同一路径，或经符号链接、硬链接、只差大小写的名字选中原文件，都判为原文件，对话框写“Saving replaces “…”, the file this document was opened from”。名字相同的另一个文件不是原文件，按普通的已存在文件处理：替换由存储选择器自己问（macOS 存储面板的“已存在，要替换吗”），这与 Photoshop 的 Save As 对任何已存在的文件都问一次相同，页面不再问第二次。被别的程序改名替换过的文件也不是原文件，文档自己的 ⌘S 会被运行时以 409 拒绝，然后出选择器。M442 到 M448 之间还有第三种“可能是”（名字相同而 `isSameEntry` 为假，再读一次目标看它在不在），因为当时的运行时只比较借出的令牌；M449 换到 O42 的运行时后删掉了它。
 - 每份文档的存储状态记在 `DocumentSession.saving`（`SaveState`：原文件句柄、上次写的句柄、打开时的条目、原文件是否完好、已接受的条目），`openImage` 用打开报告初始化它。
-- 导出与副本（M443）走同一个 `runSave`，种类是 `copy`：Export As、Quick Export as PNG、Export As JPEG、Save a Copy…（任何格式，包括 PSD 与 PDF）、Save for Web、Export as SVG、Color Lookup Tables、Export Contents 与测量记录都先编码一次，这次导出有 `degraded` / `lost` 条目时先问；目标是或可能是文档自己的文件（打开的原文件或上次存储的文件）时不论有没有条目都问，按钮是 Replace、Cancel、Choose Another Name…。副本从不改变来源，也从不清除 `*`；写在原文件上时只把原文件记为已被覆盖。另选的文件名还会再判断一次，选回原文件时再问。规则与写入次数见 `actions/document/fileWrites.ts` 与单元测试 `actions/document/saveFlow.test.ts`。
-- 写进文件夹的命令（Export Layers to Files、Artboards to Files、Layer Comps to Files、Data Sets as Files、Image Assets、Batch、Image Processor）用 `FolderWrites`：目标文件已经存在且是或可能是任何打开文档自己的文件时不写，结果消息列出没有替换的文件名；这些命令是成批运行的，所以不逐个询问，也不为导出条目询问。
-- 名字相同而 `isSameEntry` 为假时，目标文件还不存在（`getFile` 是 `NotFoundError`）就判为 `no`，存在才是 `maybe`，所以导出到别的文件夹里的新文件不会因为同名而被问。
+- 导出与副本（M443）走同一个 `runSave`，种类是 `copy`：Export As、Quick Export as PNG、Export As JPEG、Save a Copy…（任何格式，包括 PSD 与 PDF）、Save for Web、Export as SVG、Color Lookup Tables、Export Contents 与测量记录都先编码一次，这次导出有 `degraded` / `lost` 条目时先问；目标是文档自己的文件（打开的原文件或上次存储的文件）时不论有没有条目都问，按钮是 Replace、Cancel、Choose Another Name…。副本从不改变来源，也从不清除 `*`；写在原文件上时只把原文件记为已被覆盖。另选的文件名还会再判断一次，选回原文件时再问。规则与写入次数见 `actions/document/fileWrites.ts` 与单元测试 `actions/document/saveFlow.test.ts`。
+- 写进文件夹的命令（Export Layers to Files、Artboards to Files、Layer Comps to Files、Data Sets as Files、Image Assets、Batch、Image Processor）用 `FolderWrites`：目标文件已经存在且是任何打开文档自己的文件时不写，结果消息列出没有替换的文件名；这些命令是成批运行的，所以不逐个询问，也不为导出条目询问。
+- 写在文档自己的文件上以后（Save As 或导出选回原文件、Replace），原文件或上次存储的角色改由刚写的句柄承担（`model/saveFlow.ts` `retarget`，`runSave` 的结果带上这次目标的 `TargetFacts`）。O42 的身份跟着句柄拿着的描述符走：运行时原子替换文件后，写的那个句柄换到新文件上，打开时的旧句柄仍指向被替换掉的文件，再和新选的句柄比较就不是同一个了。M449 的 e2e 查出这一点：Quick Export 以 Replace 写过打开的 PNG 以后，Export As 再选它时没有问。
+- 没有 O42 的运行时（`bun run dev:o40`、`dev:o36`、`dev:o22`，以及还没换上 O42 的 Dopame OS 客户机）上，`isSameEntry` 只比较借出的令牌，选回原文件也回 false，于是 Save As 或导出到原文件按“另一个已存在的文件”处理：存储面板照样问替换，但预检不列出打开时就改了的条目，导出到原文件也不再单独问。页面分不出“运行时不认身份”和“确实是另一个文件”（O42 没有给页面加能力标志），按名字的兜底又会在 O42 上把同名的另一个文件说成“可能是原文件”，所以没有保留兜底，默认运行时要求带 O42 的 `build/acdev-o42`。`e2e/save-target.ts` 第一项检查运行时认不认同一个文件（同一路径先打开、再在 Save As 里选中，两个句柄 `isSameEntry` 都为真），不认就记为失败。
 
 **运行时（`acdev-o22`；libacde-next 的 js/dom/src/dom/picker.ts、src/host/picker.rs、src/runtime/fs/ranged.rs 与 access/lent.rs）带来的限制**，编辑器侧只能如上绕开：
 
