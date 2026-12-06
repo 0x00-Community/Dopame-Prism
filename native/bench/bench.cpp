@@ -43,6 +43,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -3023,7 +3024,9 @@ int packbits_bench(Bench &b, const std::vector<std::string> &files, int iteratio
 
 struct LatencySample {
   double ms = 0;
-  bool compacted = false;
+  bool shrank = false;
+  bool rotated = false;
+  bool overlapped = false;
 };
 
 std::uintmax_t pack_bytes(Bench &b, const std::string &doc) {
@@ -3032,82 +3035,211 @@ std::uintmax_t pack_bytes(Bench &b, const std::string &doc) {
   return ec ? 0 : n;
 }
 
-void print_latency(const char *name, const char *mode, const std::vector<LatencySample> &samples) {
+bool compacting(const Document &doc) {
+  return doc.chain.running && doc.chain.running->done.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+}
+
+void print_latency(const std::string &name, const std::vector<LatencySample> &samples) {
   std::vector<double> all;
   std::vector<double> plain;
-  int compactions = 0;
-  double compacted_max = 0;
+  std::vector<double> rotated;
+  std::vector<double> overlapped;
+  std::vector<double> shrank;
   for (const LatencySample &s : samples) {
     all.push_back(s.ms);
-    if (s.compacted) {
-      ++compactions;
-      compacted_max = std::max(compacted_max, s.ms);
-    } else {
+    if (s.rotated) {
+      rotated.push_back(s.ms);
+    }
+    if (s.overlapped) {
+      overlapped.push_back(s.ms);
+    }
+    if (s.shrank) {
+      shrank.push_back(s.ms);
+    }
+    if (!s.rotated && !s.overlapped && !s.shrank) {
       plain.push_back(s.ms);
     }
   }
-  std::printf("%-6s %-6s n=%zu p50=%.2f p95=%.2f p99=%.2f max=%.2f ms; without compaction p50=%.2f p95=%.2f p99=%.2f; "
-              "compactions=%d (max %.1f ms)\n",
-              name, mode, all.size(), percentile(all, 0.5), percentile(all, 0.95), percentile(all, 0.99),
-              percentile(all, 1.0), percentile(plain, 0.5), percentile(plain, 0.95), percentile(plain, 0.99), compactions,
-              compacted_max);
+  std::printf("%-10s n=%3zu p50=%7.2f p95=%7.2f p99=%7.2f max=%7.2f ms | plain n=%3zu p50=%7.2f p95=%7.2f p99=%7.2f "
+              "max=%7.2f | started n=%2zu p50=%7.2f max=%7.2f | overlapped n=%2zu p50=%7.2f max=%7.2f | pack shrank "
+              "n=%2zu p50=%7.2f max=%7.2f\n",
+              name.c_str(), all.size(), percentile(all, 0.5), percentile(all, 0.95), percentile(all, 0.99),
+              percentile(all, 1.0), plain.size(), percentile(plain, 0.5), percentile(plain, 0.95),
+              percentile(plain, 0.99), percentile(plain, 1.0), rotated.size(), percentile(rotated, 0.5),
+              percentile(rotated, 1.0), overlapped.size(), percentile(overlapped, 0.5), percentile(overlapped, 1.0),
+              shrank.size(), percentile(shrank, 0.5), percentile(shrank, 1.0));
+  std::fflush(stdout);
 }
 
 int commit_latency_bench(Bench &b, int size, int rounds) {
-  const int strokes_per_block = 25;
-  const int pastes_per_block = 3;
-  std::string doc =
-      b.call("document.create", {{"name", "latency"}, {"width", size}, {"height", size}, {"background", "white"}})
-          .response["result"]["document_id"];
-  std::uint64_t rev = 0;
-  auto commit = [&](Json ops, const std::vector<std::uint8_t> &bin) {
-    Json tx = b.tx(rev, std::move(ops));
-    tx["document_id"] = doc;
-    return b.call("edit.commit", {{"document_id", doc}, {"transaction", tx}}, bin);
+  const int side = 4096;
+  const std::vector<std::uint8_t> photo = photo_like(side, side);
+  auto encode_variant = [&](int n) {
+    std::vector<std::uint8_t> px = photo;
+    for (std::size_t i = 0; i < px.size(); i += 4) {
+      px[i] = static_cast<std::uint8_t>(px[i] + n * 37);
+    }
+    return to_vector(encode_png(px.data(), side, side, static_cast<std::size_t>(side) * 4, &b.pool));
   };
-  commit(Json::array({Json{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Paint"}}}}}), {});
-  ++rev;
-  const std::string paint = b.call("document.snapshot", {{"document_id", doc}}).response["result"]["nodes"][1]["id"];
+  const std::vector<std::uint8_t> base_png = encode_variant(0);
   const std::vector<double> dabs = diagonal_dabs(400, size * 0.6);
-  const int paste_side = 4096;
-  const std::vector<std::uint8_t> paste =
-      to_vector(encode_png(photo_like(paste_side, paste_side).data(), paste_side, paste_side,
-                           static_cast<std::size_t>(paste_side) * 4, &b.pool));
-  std::printf("commit latency: %d x %d document, stroke = 400 dabs of a 100 px brush, paste = %d x %d RGBA "
-              "(%.0f MiB raw, %.1f MiB PNG); each commit is undone (not timed) before the next\n",
-              size, size, paste_side, paste_side, paste_side * paste_side * 4.0 / 1048576.0, paste.size() / 1048576.0);
-  std::map<std::string, std::vector<LatencySample>> stroke;
-  std::map<std::string, std::vector<LatencySample>> place;
-  auto timed = [&](Json ops, const std::vector<std::uint8_t> &bin) {
-    const std::uintmax_t before = pack_bytes(b, doc);
-    LatencySample sample;
-    sample.ms = commit(std::move(ops), bin).wall_ms;
-    ++rev;
-    sample.compacted = pack_bytes(b, doc) < before;
-    b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
-    ++rev;
-    return sample;
-  };
+  std::printf("commit latency: %d x %d document (photo layer + paint layer), %s sync per commit; stroke = 400 dabs of a "
+              "100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = %d x %d "
+              "RGBA (%.1f MiB PNG, new pixels each time); each commit is undone (not timed) before the next; "
+              "started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank "
+              "= the base tile pack shrank during it, plain = none of these\n",
+              size, size, b.journal.commit_sync() == Durability::Device ? "F_FULLFSYNC" : "fsync", side, side,
+              static_cast<double>(base_png.size()) / 1048576.0);
+  std::fflush(stdout);
   int n = 0;
-  for (int round = 0; round < rounds; ++round) {
-    for (const char *mode : {"os", "device"}) {
-      b.journal.set_commit_sync(std::string(mode) == "device" ? Durability::Device : Durability::Os);
-      for (int i = 0; i < strokes_per_block; ++i) {
-        stroke[mode].push_back(timed(Json::array({stroke_op(paint, dabs, ++n % 200)}), {}));
-      }
-      for (int i = 0; i < pastes_per_block; ++i) {
-        place[mode].push_back(timed(
-            Json::array({Json{{"op", "image.place"}, {"args", {{"name", "Pasted"}, {"x", 0}, {"y", 0}, {"binary_index", 0}}}}}),
-            paste));
+  for (int depth : {8, 16}) {
+    const std::string doc =
+        b.call("document.create", {{"name", "latency"}, {"width", size}, {"height", size}, {"background", "white"}})
+            .response["result"]["document_id"];
+    std::uint64_t rev = 0;
+    auto commit = [&](Json ops, const std::vector<std::uint8_t> &bin) {
+      Json tx = b.tx(rev, std::move(ops));
+      tx["document_id"] = doc;
+      Bench::Result r = b.call("edit.commit", {{"document_id", doc}, {"transaction", tx}}, bin);
+      ++rev;
+      return r;
+    };
+    commit(Json::array({Json{{"op", "image.place"},
+                             {"args", {{"name", "Photo"}, {"x", 0}, {"y", 0}, {"binary_index", 0}}}}}),
+           base_png);
+    commit(Json::array({Json{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Paint"}}}}}), {});
+    if (depth == 16) {
+      commit(Json::array({Json{{"op", "image.mode"}, {"target_id", ""}, {"args", {{"depth", 16}}}}}), {});
+    }
+    const Json nodes = b.call("document.snapshot", {{"document_id", doc}}).response["result"]["nodes"];
+    std::string photo_layer;
+    std::string paint;
+    for (const Json &node : nodes) {
+      if (node["name"] == "Photo") {
+        photo_layer = node["id"];
+      } else if (node["name"] == "Paint") {
+        paint = node["id"];
       }
     }
+    std::map<std::string, std::vector<LatencySample>> samples;
+    auto timed = [&](const std::string &what, Json ops, const std::vector<std::uint8_t> &bin) {
+      const Document &d = b.kernel.documents().find(doc);
+      const std::uintmax_t before = pack_bytes(b, doc);
+      const std::uint64_t rotations = d.chain.rotations;
+      LatencySample sample;
+      sample.overlapped = compacting(d);
+      sample.ms = commit(std::move(ops), bin).wall_ms;
+      sample.shrank = pack_bytes(b, doc) < before;
+      sample.rotated = d.chain.rotations != rotations;
+      samples[what].push_back(sample);
+      b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
+      ++rev;
+    };
+    for (int round = 0; round < rounds; ++round) {
+      for (int i = 0; i < 25; ++i) {
+        timed("stroke", Json::array({stroke_op(paint, dabs, ++n % 200)}), {});
+      }
+      for (int i = 0; i < 10; ++i) {
+        ++n;
+        timed("fill",
+              Json::array({Json{{"op", "fill.apply"},
+                                {"target_id", paint},
+                                {"args",
+                                 {{"color", {n % 256, 90, 200, 255}},
+                                  {"rect", {{"x", 37 * (n % 23)}, {"y", 29 * (n % 31)}, {"w", 3000}, {"h", 2000}}}}}}}),
+              {});
+      }
+      for (int i = 0; i < 4; ++i) {
+        ++n;
+        timed("adjust",
+              Json::array({Json{{"op", "adjust.apply"},
+                                {"target_id", photo_layer},
+                                {"args", {{"kind", "hue_saturation"}, {"hue", n % 360 - 180}, {"saturation", 40}, {"lightness", -20}}}}}),
+              {});
+      }
+      if (depth == 8) {
+        for (int i = 0; i < 3; ++i) {
+          const std::vector<std::uint8_t> png = encode_variant(++n);
+          timed("paste",
+                Json::array({Json{{"op", "image.place"},
+                                  {"args", {{"name", "Pasted"}, {"x", 0}, {"y", 0}, {"binary_index", 0}}}}}),
+                png);
+        }
+      }
+    }
+    for (const char *what : {"stroke", "fill", "adjust", "paste"}) {
+      if (samples.count(what) != 0) {
+        print_latency(std::string(what) + (depth == 16 ? "16" : "8"), samples[what]);
+      }
+    }
+    b.kernel.persistence().settle(b.kernel.documents().find(doc));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    const DeviceFlushStats flushes = b.kernel.persistence().device_flushes(b.kernel.documents().find(doc));
+    std::printf("idle device flush%s: %llu requests, %llu F_FULLFSYNC calls, %.2f ms each\n", depth == 16 ? " (16-bit)" : "",
+                static_cast<unsigned long long>(flushes.requested), static_cast<unsigned long long>(flushes.calls),
+                flushes.calls == 0 ? 0.0 : static_cast<double>(flushes.nanos) / 1e6 / static_cast<double>(flushes.calls));
+    b.call("document.close", {{"document_id", doc}});
   }
-  for (const char *mode : {"os", "device"}) {
-    print_latency("stroke", mode, stroke[mode]);
+  return 0;
+}
+
+int checkpoint_bench(Bench &b, int size, int strokes, double seconds) {
+  std::string doc =
+      b.call("document.create", {{"name", "checkpoint"}, {"width", size}, {"height", size}, {"background", "white"}})
+          .response["result"]["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Json tx = b.tx(rev, std::move(ops));
+    tx["document_id"] = doc;
+    Json r = b.call("edit.commit", {{"document_id", doc}, {"transaction", tx}}).response["result"];
+    rev = r["revision"];
+    return r;
+  };
+  const Json made = commit(Json::array({Json{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Paint"}}}}}));
+  const std::string paint = made["snapshot"]["nodes"][1]["id"];
+  std::mt19937 rng(11);
+  std::uniform_real_distribution<double> pos(0.0, size);
+  for (int i = 0; i < strokes; ++i) {
+    std::vector<double> dabs;
+    for (int k = 0; k < 40; ++k) {
+      dabs.push_back(pos(rng));
+      dabs.push_back(pos(rng));
+    }
+    commit(Json::array({stroke_op(paint, dabs, i % 200)}));
   }
-  for (const char *mode : {"os", "device"}) {
-    print_latency("paste", mode, place[mode]);
-  }
+  Document &d = b.kernel.documents().find(doc);
+  b.kernel.persistence().set_compaction(1, 0.0);
+  std::vector<double> rotation;
+  std::vector<double> install;
+  std::vector<double> held;
+  const auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+  int n = 0;
+  do {
+    std::vector<double> dabs;
+    for (int k = 0; k < 40; ++k) {
+      dabs.push_back(pos(rng));
+      dabs.push_back(pos(rng));
+    }
+    b.kernel.persistence().set_compaction(~0ull, 1e18);
+    commit(Json::array({stroke_op(paint, dabs, ++n % 200)}));
+    b.kernel.persistence().set_compaction(1, 0.0);
+    const HeapState heap0 = heap_state();
+    const auto t0 = Clock::now();
+    b.kernel.persistence().checkpoint_quietly(d);
+    rotation.push_back(ms_since(t0));
+    const HeapState heap1 = heap_state();
+    held.push_back((static_cast<double>(heap1.in_use) - static_cast<double>(heap0.in_use)) / 1024.0);
+    const auto t1 = Clock::now();
+    b.kernel.persistence().settle(d);
+    install.push_back(ms_since(t1));
+  } while (Clock::now() < end);
+  std::printf("checkpoint %d x %d, %d strokes: base pack %.1f MiB; n=%zu; rotation on the calling thread p50=%.2f "
+              "p95=%.2f max=%.2f ms; background install p50=%.1f p95=%.1f max=%.1f ms; heap held by the running "
+              "compaction p50=%.0f KiB max=%.0f KiB\n",
+              size, size, strokes, static_cast<double>(pack_bytes(b, doc)) / 1048576.0, rotation.size(),
+              percentile(rotation, 0.5), percentile(rotation, 0.95), percentile(rotation, 1.0),
+              percentile(install, 0.5), percentile(install, 0.95), percentile(install, 1.0), percentile(held, 0.5),
+              percentile(held, 1.0));
   return 0;
 }
 
@@ -3283,6 +3415,7 @@ int run(int argc, char **argv) {
   std::vector<int> object_box;
   std::vector<std::string> worker_args;
   std::string commit_sync;
+  bool device_flush = true;
   std::uint64_t history_budget = 0;
   int history_limit = 0;
   double hold = 0;
@@ -3356,6 +3489,9 @@ int run(int argc, char **argv) {
       latency_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
+    } else if (a == "--device-flush" && i + 1 < argc &&
+               (std::string(argv[i + 1]) == "on" || std::string(argv[i + 1]) == "off")) {
+      device_flush = std::string(argv[++i]) == "on";
     } else if (a == "--commit-sync" && i + 1 < argc &&
                (std::string(argv[i + 1]) == "os" || std::string(argv[i + 1]) == "device")) {
       commit_sync = argv[++i];
@@ -3368,8 +3504,8 @@ int run(int argc, char **argv) {
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
                    "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|quick-disc|quick-sky|object-box|subject|"
-                   "adjust-levels|adjust-hsl|remove|warp-wave1|warp-wave5|warp-twist30|warp-arc5|warp-small5|warp-sparse5 "
-                   "--seconds S] [--dump export.png] [--commit-sync os|device] "
+                   "adjust-levels|adjust-hsl|checkpoint|remove|warp-wave1|warp-wave5|warp-twist30|warp-arc5|warp-small5|warp-sparse5 "
+                   "--seconds S] [--dump export.png] [--commit-sync os|device] [--device-flush on|off] "
                    "[--history-budget MiB] [--history-limit N] [--hold S] "
                    "[--worker path]\n");
       return 2;
@@ -3383,13 +3519,20 @@ int run(int argc, char **argv) {
     return 0;
   }
   Bench b(threads);
+  b.kernel.persistence().set_device_flush(device_flush);
   run_info().threads = b.pool.threads();
   if (gate) {
     std::printf("editor-bench gate: %u threads\n", b.pool.threads());
     return gate_bench(b, iterations);
   }
   if (latency_only) {
+    if (commit_sync == "device") {
+      b.journal.set_commit_sync(Durability::Device);
+    }
     return commit_latency_bench(b, size, iterations);
+  }
+  if (loop == "checkpoint") {
+    return checkpoint_bench(b, size, iterations, seconds);
   }
   if (!commit_sync.empty()) {
     b.journal.set_commit_sync(commit_sync == "device" ? Durability::Device : Durability::Os);
