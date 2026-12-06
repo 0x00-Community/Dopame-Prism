@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU and WGSL">
-  <img src="https://img.shields.io/badge/tests-781%20native%20%2B%20553%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 781 native and 553 page tests passing">
+  <img src="https://img.shields.io/badge/tests-788%20native%20%2B%20553%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 788 native and 553 page tests passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft leads in breadth. The table below lists where it is ahead of us today
 | Area | Dopame Prism | PhotoCraft |
 |---|---|---|
 | Code size | About one sixth of PhotoCraft | 901k lines of Rust |
-| Tests | 781 native and 553 page tests | 15,454 tests |
+| Tests | 788 native and 553 page tests | 15,454 tests |
 | Document modes | RGB documents, with CMYK only as soft proofing | CMYK, Lab and 32-bit documents |
 | Automation | No agent interface yet | MCP server and CLI |
 | Extensions | No plugin interface yet | wasm plugins |
@@ -176,7 +176,7 @@ The editor runs only in the Dopame runtime and not in a browser, because the pag
 
 ## Quality gates
 
-`bun run check` must pass before every commit. It runs these 11 steps in order and stops at the first failure.
+`bun run check` must pass before every commit. It runs these 11 steps in order, stops at the first failure, and ends with a summary of each step and of the registered, run, skipped and failed tests. A skipped test or a missing PSD corpus is not a pass.
 
 | Step | Check |
 |---|---|

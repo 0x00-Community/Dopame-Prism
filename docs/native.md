@@ -873,7 +873,7 @@ filter.apply 的 args（JSON）
 - **写**：`write_psd` 不在内存里保存整个文件：每组通道（图层的 4 个通道 / 蒙版 / 合成图）先扫一遍算出每行的 RLE 长度（`measure`，只存长度），这样就能先写出各节的长度，再按通道顺序逐行压缩、输出到资产文件（`assets_.append`，边写边算 SHA-256）。合成图共做 5 次（量 1 次 + 输出 4 次，因为 PSD 要求按通道存放）。
 - **测量**（Apple M4，10 线程，8192² 照片 + 一个带蒙版的笔迹图层，噪声内容 RLE 压不下去）：导出 1355 ms，文件 399 MB；打开同一文件 660 ms；页面下载 707 ms。
 - **对照检查**（`tools/psd-check.py`，用 psd-tools 1.11 独立解码）：系统自带的 23 个 Photoshop 文件逐图层像素全部相同，可见性（含隐藏的组）与名字一致；Worker 导出的 PSD 由 psd-tools 读回，名字、可见性、不透明度、混合模式、图层像素都一致，合成图（白底合成后）差 ≤ 1；psd-tools 生成的 raw / RLE / ZIP / ZIP 预测文件也都通过。与文件里 Photoshop 自己的合成图相比，22 个不同文件中有 20 个差 ≤ 3；其余两个是报告里列出的损失（矢量蒙版和剪贴组、图层效果）。
-- **合成图对照（oracle）**：`tools/psd-oracle.py <editor-worker>` 对语料里的每个文件比较 Worker 的合成（`composite.read` 0 级）与文件自己存的合并图（psd-tools 的 `topil()` 读图像数据节，不用 psd-tools 的渲染器；`has_preview()` 为假、即没有真合并图的文件不计）。两边都按白底合成后比较（psd-tools 读时除掉了白底，见上），合并图有透明度时再比 alpha；逐像素取各通道的最大差，报告每个文件差 ≤ 1、≤ 3 的像素比例和最大差。“通过”= 每个像素差 ≤ 3。语料是 psd-tools 的测试集（`tests/psd_files`，提交 `96eb134c`，309 个文件，MIT），由 `tools/psd-corpus.sha256` 钉住：任何文件缺失或哈希不符，工具直接失败；默认位置 `~/.cache/dopame/psd-tools-96eb134`（`--corpus` 或环境变量 `PSD_CORPUS` 可改）。地板在 `native/tests/fixtures/psd-floors.json`：能打开的文件数（`opened`）和通过数（`within3`），低于地板即失败，`--update-floors` 只往上调。`bun run check` 的最后一步跑它（`--quiet`）；语料或带 psd-tools 的 Python（`PSD_PYTHON`，缺省 `~/.cache/dopame/psd-venv/bin/python`）不在时打印原因并跳过。
+- **合成图对照（oracle）**：`tools/psd-oracle.py <editor-worker>` 对语料里的每个文件比较 Worker 的合成（`composite.read` 0 级）与文件自己存的合并图（psd-tools 的 `topil()` 读图像数据节，不用 psd-tools 的渲染器；`has_preview()` 为假、即没有真合并图的文件不计）。两边都按白底合成后比较（psd-tools 读时除掉了白底，见上），合并图有透明度时再比 alpha；逐像素取各通道的最大差，报告每个文件差 ≤ 1、≤ 3 的像素比例和最大差。“通过”= 每个像素差 ≤ 3。语料是 psd-tools 的测试集（`tests/psd_files`，提交 `96eb134c`，309 个文件，MIT），由 `tools/psd-corpus.sha256` 钉住：任何文件缺失或哈希不符，工具直接失败；默认位置 `~/.cache/dopame/psd-tools-96eb134`（`--corpus` 或环境变量 `PSD_CORPUS` 可改）。地板在 `native/tests/fixtures/psd-floors.json`：能打开的文件数（`opened`）和通过数（`within3`），低于地板即失败，`--update-floors` 只往上调。`bun run check` 的最后一步跑它（`--quiet`）；语料或带 psd-tools 的 Python（`PSD_PYTHON`，缺省 `~/.cache/dopame/psd-venv/bin/python`）不在时这一步失败并打印原因；`bun run check --no-corpus` 把它和 `test_psd_stream.cpp` 的语料测试记为跳过，结论是“不是完整通过”（里程碑 441 之前打印原因后跳过，仍报告全部通过）。
 - **基线**（2026-11-25，`4659d50`）：309 个文件里 22 个没有可用的合并图（含 psd-tools 自己读不了的 3 个）；打开 247 个（打不开的 40 个：32 位 17、CMYK 15、Lab 5、多通道 1、双色调 1、图层矩形无效 1）；247 个里 87 个通过，105 个至少 99% 的像素差 ≤ 3。差异主要在混合模式、调整图层、剪贴组、16 位合成、knockout 和矢量蒙版运算。
 
 ### 6.21 Journal 恢复（protocol §7，SPEC-10）
@@ -1480,15 +1480,21 @@ oil_paint:      高斯(清洁度) ──▶ R,G,B,L,L² 的 box mean（一次）
 |---|---|---|
 | 8 → 16 | `op_image_mode` | `low = raster`：共享瓦片指针，等于 hi · 257，零拷贝 |
 | 16 → 8 | `op_image_mode` / `round_raster` | 只处理 lo ≠ hi 的瓦片，hi = (v + 128) / 257，丢掉低字节平面 |
-| 每个操作之后 | `registry.cpp` → `reconcile_low` | 高字节瓦片变了而低字节瓦片没变 → 这个操作在该瓦片上只有 8 位精度，`lo := hi`（指针共享）；新建图层、尺寸不符的平面整张重建；画布外部分同理 |
+| 每个操作之后 | `registry.cpp` → `reconcile_low` | 高字节瓦片变了而低字节瓦片仍与操作前共享时，逐样本定低字节：高字节变了的样本 `lo := hi`（这个操作在那里只有 8 位精度），高字节没变的样本保留原来的低字节（原来为空瓦片时按 lo = hi）；结果处处等于高字节时共享高字节瓦片的指针，处处等于原来时保留原指针。瓦片在线程池里并行算。新建图层、尺寸不符的平面整张重建；画布外部分在框不变时同样逐样本，框变了时整张 `lo := hi`（里程碑 441 之前整块瓦片都是 `lo := hi`，写一个像素会改掉同一瓦片里 65535 个样本的低字节） |
+| 16 位填充、清除、通过拷贝 / 剪切的图层 | `fill_over_deep`、`clear_pixels_deep`、`copy_masked_deep`（`raster_ops.cpp`），`paint_ops.cpp` `fill.apply` / `pixels.clear`、`layer_ops.cpp` `op_layer_via_copy` | 在 (hi · 256 + lo) / 65535 的浮点上按正常模式合成（羽化选区的覆盖率乘进源的 alpha），量化到 16 位（`v · 65535 + 0.5`）写回两张平面；清除把 alpha16 乘 1 − 覆盖率，颜色样本不动；通过拷贝 / 剪切把两张平面都按选区复制。锁定透明像素的填充仍走 8 位路径 |
+| 只写某些分量的 8 位算子 | `keep_components` / `keep_gray`（`deep_ops.cpp`） | 只改一个通道（`channel` 附加参数）或灰度文档时，被还原的分量同时还原高、低字节；低字节瓦片为空时先复制高字节瓦片再写，结束时低字节瓦片处处等于高字节就放回空瓦片 |
 | 与像素值无关的几何 | `low_twin_op` / `run_low_twin` | `layer.translate`、`canvas.resize`、`canvas.crop`、`image.rotate`（非任意角度）先在“影子状态”（图层栅格换成低字节平面）上再跑一遍，结果装回 `low`，所以移动、画布大小、裁剪、旋转 90° / 翻转保持 16 位精度；依赖像素内容决定几何的（修整、显示全部）和重采样类操作不在其列，走上一条规则 |
 | 16 位调整 | `apply_adjustment_deep`（`adjust.cpp`） | 输入取 (hi · 256 + lo) / 65535 的浮点；曲线在 256 项表间线性插值（有通道曲线时先插通道表，得到的浮点再插复合表），逐通道色阶两次浮点公式，色相饱和度的色彩范围 / 着色、黑白色调同 8 位公式，色阶 / 亮度对比度 / 曝光 / 反相 / 去色 / 色相饱和度直接用浮点公式，色调分离、阈值和其余逐像素类型取最近的 8 位输入；结果按选区覆盖率混合后量化到 16 位写回两张平面 |
 | 空瓦片约定 | `write_plane`（`raster_ops.cpp`） | 低字节平面里“空瓦片”表示“与高字节相同”，所以写低字节时不能用会把全 0 瓦片丢掉的 `write_pixels`；恢复时缺失的低字节瓦片按 lo = hi 补 |
-| 持久化 | `document.cpp` / `recovery.cpp` | 日志键 `<id>~lo`、`<id>~loout`，快照与步骤记录带 `bit_depth`；恢复重建两张平面 |
+| 持久化 | `document.cpp` / `recovery.cpp`，`persistence.cpp` `maybe_checkpoint` | 日志键 `<id>~lo`、`<id>~loout`，快照与步骤记录带 `bit_depth`；恢复重建两张平面。压缩日志的条件（包文件大于存活数据的 3 倍）里存活数据同时算高、低两张平面的瓦片（按指针去重）；以前只算高字节，16 位文档每次整幅提交都触发一次压缩 |
 | 16 位合成 | `composite.cpp`（`composite_region_deep`）、`layer_tree.cpp composite_program`、`AdjustMap::apply_deep` | 合成器本来就在浮点里累积，所以没有第二个合成器：`CompositeLayer::low` 存在时按 (hi·256+lo)/65535 读图层（低字节瓦片为空时读高字节，等于 lo = hi），调整图层用浮点输入的目标函数，输出量化到 16 位（每像素 8 字节：RGBA 高字节 + RGBA 低字节）。用于 16 位 PNG 导出、PSD 合成图（16 位“垫白”）、合并 / 盖印（`flatten` 同时写两张平面）。屏幕显示仍走 8 位路径 |
 | PSD | `psd_read.cpp` / `psd_write.cpp` | 16 位样本精确拆成高 / 低字节；导出时 `build_line` 生成大端 16 位行（图层来自两张平面，蒙版 / 合成图 / Alpha 通道来自 8 位源，按 v · 257） |
 
-代价：16 位文档内存约为 8 位的两倍（与 Photoshop 相同）；只跑在 8 位上的算子（画笔、滤镜、自由变换等）在被改动的瓦片上降为 8 位精度，屏幕显示仍按 8 位合成；图层样式的效果栅格是 8 位。
+导出：PNG 的 16 位只在不缩放、不垫底色、不转 sRGB 时写出，其余情况和 JPEG、TIFF、WebP、GIF 等 8 位格式一样写 8 位，导出报告的 `degraded` 写明 `16 bits per channel saved as 8 (…)` 和原因，页面的兼容性对话框显示它。
+
+代价：16 位文档内存约为 8 位的两倍（与 Photoshop 相同）；只跑在 8 位上的算子（画笔、滤镜、自由变换等）在它们改了高字节的样本上降为 8 位精度，没改到的样本保持 16 位；屏幕显示仍按 8 位合成；图层样式的效果栅格是 8 位。
+
+**写入范围（里程碑 441）。** 规则是：一个操作没有写到的样本，16 位值逐位不变。`tests/document/test_deep_write_mask.cpp` 用 512² 的 RGB16 与半透明 RGBA16 图像（每个样本的低字节都与高字节不同）检查单个像素、跨四块瓦片的 2 × 2、高字节相同而低字节不同、半透明颜色、羽化选区的填充与清除、矩形选区里的添加杂色（8 位算子）、只填红通道、通过拷贝与剪切，每种都在撤销、重做、日志恢复后再比一遍，并解码 16 位 PNG 导出。`tools/deep-check.py` 用自己的 PNG 解码和 psd-tools 读导出的 PNG 与 PSD，独立再查一遍（`~/.cache/dopame/psd-venv/bin/python tools/deep-check.py native/build/editor-worker`）。
 
 ### 6.65 绘画对称与喷枪（页面 `paint/symmetry.ts`、`gestures/paint.ts`；Worker 只改 `paint_ops.cpp` 的校验）
 
@@ -2173,7 +2179,7 @@ GPU：印章着色器累积 m 到描边缓冲 → composite.strokeAt / bake 读 
 - **lcms2**：Little CMS 2.16 原样放在 `native/third_party/lcms2`（MIT，`LICENSE` 在同一目录，NOTICE 有记录），CMake 目标 `editor_lcms2`（C99，`-w`，所以 `-Werror` 不作用于它），只由 `editor_color` 私有链接；头文件只在 `proof_lut.cpp` 里出现，其余代码看不到 lcms 类型。macOS 与 Linux（GCC）都只是普通 C，无额外依赖。矩阵 / TRC 的 RGB 转换（§6.42）仍是我们自己的精确路径，lcms2 只用于校样。
 - **链**：`build_proof_lut` 每次调用建一个 lcms 上下文（闹钟码是上下文级的，所以不同请求互不影响），打开文档、校样、显示三个配置文件，用 `cmsCreateExtendedTransform` 建 4 个配置文件的链（意图与 BPC 见 protocol §3.3.1），再建一条带 `cmsFLAGS_GAMUTCHECK` 的同样的链，在 `size³` 个格点（输入 `round(i · 65535 / (size − 1))`，r 变化最快）上各跑一遍。色域标志 = 色域链返回闹钟码 `(0x0101, 0xFEFE, 0x0303)` 而普通链没有返回它。
 - **耗时**（Apple M4，负载 8–24，Generic CMYK）：建普通链 0.6 ms，建色域链 222 ms（lcms 的色域检查要在建链时采样一个往返 ΔE 的 CLUT，这是主要开销），跑 33³ 两条链各约 20 ms；`proof.lut` 17³ 约 330 ms、33³ 约 360 ms、65³ 约 640 ms（加上扫描配置文件目录约 18 ms）。色域标志只取决于链的前两段，所以 `proof.lut` 按（文档配置文件哈希、校样配置文件路径、意图、BPC、边长）把每个格点的闹钟位缓存起来（最近 8 组，进程内，加锁），只换模拟纸色 / 黑墨或显示空间时不再建色域链（回复里 `gamut_cached: true`）。
-- **精度**（`test_proof.cpp`，sRGB 文档与显示，相对比色 + BPC，52³ 个 8 位样本与不优化的 lcms2 直接变换比，8 位显示码值）：Generic CMYK 17³ 最大 15、平均 0.328；33³ 最大 8、平均 0.108（差 > 1 的分量 1198 / 421824）；65³ 最大 5、平均 0.034；感知意图 33³ 最大 9、平均 0.110。大误差都在色域边界附近（裁剪的折点落在格点之间）。色域标志与逐样本检查不一致的比例 33³ 2.4 %、65³ 1.3 %（都在边界上）。合成近似配置 33³ 最大 4、平均 0.098。页面默认 33³。
+- **精度**（`test_proof.cpp`，sRGB 文档与显示，相对比色 + BPC，52³ 个 8 位样本与不优化的 lcms2 直接变换比，8 位显示码值）：Generic CMYK 17³ 最大 15、平均 0.328；33³ 最大 8、平均 0.108（差 > 1 的分量 1198 / 421824）；65³ 最大 5、平均 0.034；感知意图 33³ 最大 9、平均 0.110。大误差都在色域边界附近（裁剪的折点落在格点之间）。色域标志与逐样本检查不一致的比例 33³ 2.4 %、65³ 1.3 %（都在边界上）。合成近似配置 33³ 最大 4、平均 0.098。页面默认 33³。测试里的上限对仓库里钉住的配置文件检查（`proof_lut_against_direct_lcms_transform_pinned_cmyk`，`tests/fixtures/colord-FOGRA39L_coated.icc`，来自 Debian colord-data 1.4.7，CC0）：17³ 最大 ≤ 18、33³ ≤ 10、65³ ≤ 6，平均 < 0.5 / 0.15 / 0.15，感知意图 33³ ≤ 10；实测 18 / 9 / 3，平均 0.323 / 0.109 / 0.034，感知 9。17³ 的上限从 16 放到 18，因为这个配置文件在 17³ 上本来就是 18，这是格点太粗，不是实现变了；33³ 和 65³ 的上限没变。系统配置文件（macOS 的 Generic CMYK，Linux 上 Ghostscript 与 colord 的配置文件）每个都跑同样的度量，用 `RECORD` 打印并计数，超出上面的上限时标出来，但不作为通过条件，只要求最大差 < 1000（链建得起来、结果不是垃圾）；里程碑 441 之前这个测试直接用系统配置文件和同一组上限，Debian 13 上 Ghostscript 的 `default_cmyk.icc` 在 33³ 最大 16，所以同一份代码在 Linux 上失败而在 macOS 上通过。macOS 的 ColorSync 内置配置文件对照（`icc_macos_system_profiles_match_builtins`）只在 macOS 上登记，并要求三个文件都比到。
 - **对照 ColorSync**（`tools/proof-check.ts`，1200 × 600 的色相扫描 + 照片，`sips` 把原图转到 Generic CMYK 再转回 sRGB，ColorSync 用它的默认意图）：与 33³ LUT 的结果整幅平均差 1.09、最大 15、> 3 的分量 8.1 %；未校样的原图与 ColorSync 往返的平均差 15.6，所以两个 CMM 的校样结果基本一致，差别在色域外颜色的映射方式。
 - **合成近似配置**（`synthetic_cmyk_profile`，“Dopame Synthetic CMYK”）：没有系统 CMYK 配置文件时（Linux 容器、Dopame OS）的后备，也是测试不依赖系统文件的基础。v2 输出类、PCS Lab：AToB0 是 11⁴ 的 CLUT，模型为每种墨在线性 sRGB 上的透射率 `(1 − 0.9 · ink)·(1 − 0.88 · k)`，再乘一个“不纯墨”混合矩阵（对角 0.8–0.82），纸白 (0.95, 0.94, 0.88)（`wtpt`，模拟纸色用）；BToA0 是 33³ 的解析逆（混合矩阵求逆、100 % GCR、截到可达范围），所以饱和原色在色域外。它不是任何真实印刷条件，界面上标为 “built-in approximation”。
 - **安全**：`proof.lut` 只接受 `proof.profiles` 扫出来的路径（或内置名字），不会按任意路径读文件；单个文件上限 64 MiB。
@@ -2539,7 +2545,7 @@ PSD 没有专门存视觉字偶距的键可以确认，所以导出时写 `AutoK
 
 这一节记录 Photoshop 能打开和存储、但 PNG / JPEG / GIF / TIFF / BMP 之外的平面格式。它们都放在 `assets/codecs/` 里，每种格式一个文件，只处理字节，不认识文档：解码器把像素按行交给 `RowSink`（与 PNG、TIFF 相同的接口），编码器从 `BandSource` 按条带取合成图、经 `ByteSink` 流式写进 `OutputAsset`，所以导出不需要整张编码后的副本。
 
-**Targa 读取。** Targa 文件没有魔数，`sniff_image` 在所有有魔数的格式都不匹配之后才试它，并且只认合法的 18 字节文件头：图像类型 1、2、3、9、10、11（色板、真彩、灰度及其 RLE），色板类型 0 或 1，交错位（描述字节的第 6、7 位）为 0，宽高非零，色板项 15 / 16 / 24 / 32 位，像素深度与类型相符，像素数据从文件里开始。真彩支持 15、16、24、32 位，灰度支持 8 位和 8 位加 8 位 alpha，色板图像支持 8 位和 16 位索引（越界的索引读成不透明黑）。RLE 包按整张图连续解码，所以跨扫描线的旧式包也能读。原点由描述字节的第 4、5 位决定（右到左、上到下），四种组合都转成上到下、左到右。
+**Targa 读取。** Targa 文件没有魔数，`sniff_image` 在所有有魔数的格式都不匹配之后才试它，并且只认合法的 18 字节文件头：图像类型 1、2、3、9、10、11（色板、真彩、灰度及其 RLE），色板类型 0 或 1，交错位（描述字节的第 6、7 位）为 0，宽高非零，色板项 15 / 16 / 24 / 32 位，像素深度与类型相符，像素数据从文件里开始。真彩支持 15、16、24、32 位，灰度支持 8 位和 8 位加 8 位 alpha，色板图像支持 8 位和 16 位索引（越界的索引读成不透明黑）。RLE 包按整张图连续解码，所以跨扫描线的旧式包也能读。原点由描述字节的第 4、5 位决定（右到左、上到下），四种组合都转成上到下、左到右。解码前先按文件头检查长度：非 RLE 时剩余字节至少要有 `像素数 × 每像素字节`，RLE 时至少要有每 128 个像素一个包（包头加一个像素），否则报 `truncated` 且不分配整幅图像（里程碑 441；以前 65535² 的文件头会先分配 16 GiB，在 Linux 上抛 `std::bad_alloc`）。
 
 **Targa 的 alpha。** 只有描述字节的 alpha 位数大于 0 时才用 alpha：32 位用第 4 字节，16 位用最高位，16 位灰度用第 2 字节。文件末尾有 TGA 2.0 页脚和 495 字节的扩展区时再看其中的 attributes type：0、1、2 表示 alpha 通道里不是透明度，忽略；3 是普通 alpha；4 是预乘 alpha，读时除回去（`round(c · 255 / a)`）。一张标明有 alpha、但 alpha 全为 0 的图按不透明打开，因为这种文件几乎总是写入程序没填 alpha，而不是整张图透明。
 
@@ -3441,7 +3447,7 @@ PSD 里没有建模的块只在图层没有变化时原样写回（§6.40）。W
 
 打开 PNG 时 `gAMA` 块被忽略。
 
-16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、滤镜、自由变换等）在它改动的瓦片上降为 8 位精度，图层样式的效果栅格也是 8 位（§6.64）。
+16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、滤镜、自由变换等）在它们改了高字节的样本上降为 8 位精度，图层样式的效果栅格也是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG 导出是 8 位，导出报告写明。
 
 ### 10.6 持久化与平台
 
