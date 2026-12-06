@@ -16,7 +16,8 @@ import { EXTENSION, fileSafe, formatOfName, stem, stripImageExtension } from '..
 import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
 import { layeredFormat, retryAfterFailure, saveTarget, sourceFormat, type LayeredFormat, type SaveTarget } from '../../model/saveTarget.ts'
 import { notify } from '../../state/notify.ts'
-import { copyName, freshSaveState, type Precheck, type SameFile, type SaveChoice } from '../../model/saveFlow.ts'
+import { copyName, freshSaveState } from '../../model/saveFlow.ts'
+import { askSavePrecheck, sameFile } from './fileWrites.ts'
 import { runSave } from './saveFlow.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
 
@@ -190,26 +191,6 @@ export function exportImage(format: ExportFormat): Promise<void> {
       releaseAsset(asset)
     }
   }) as Promise<void>
-}
-
-export function answerSavePrecheck(choice: SaveChoice): void {
-  const prompt = store.state.savePrecheck
-  store.set({ dialog: null, savePrecheck: null })
-  prompt?.resolve(choice)
-}
-
-function askSavePrecheck(file: string, format: LayeredFormat, replaces: SameFile, precheck: Precheck): Promise<SaveChoice> {
-  answerSavePrecheck('cancel')
-  return new Promise((resolve) => {
-    store.set({ dialog: 'savePrecheck', savePrecheck: { file, format, replaces, precheck, resolve }, status: '' })
-  })
-}
-
-async function sameFile(a: FileSystemFileHandle | null, b: FileSystemFileHandle | null): Promise<SameFile> {
-  if (!a || !b) return 'no'
-  if (a === b) return 'yes'
-  const same = await a.isSameEntry(b).catch(() => false)
-  return same ? 'yes' : a.name === b.name ? 'maybe' : 'no'
 }
 
 async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Promise<void> {
