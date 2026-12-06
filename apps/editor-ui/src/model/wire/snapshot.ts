@@ -112,6 +112,15 @@ export interface Receipt {
     readonly paths?: boolean
   }
   readonly snapshot: Snapshot
+  readonly partial?: true
+}
+
+export interface PartialReceipt {
+  readonly transaction_id: string
+  readonly revision: number
+  readonly journal_id?: string
+  readonly committed: true
+  readonly partial: true
 }
 
 export interface HistoryEntry {

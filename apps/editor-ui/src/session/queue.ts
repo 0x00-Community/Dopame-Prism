@@ -1,5 +1,6 @@
 import type { EditOp } from '../model/ops.ts'
-import type { Receipt, Snapshot } from '../model/types.ts'
+import { completeReceipt } from '../model/receiptCompletion.ts'
+import type { PartialReceipt, Receipt, Snapshot } from '../model/types.ts'
 import { perf } from '../platform/perf.ts'
 import { call, newId } from '../platform/rpc.ts'
 import type { ColorChannel } from './channels.ts'
@@ -65,19 +66,24 @@ export class CommitQueue {
         ...(host.colorChannel ? { channel: host.colorChannel } : {}),
       })
       if (options.cancellable) this.#running = transaction.transaction_id
-      const reply = await call<Receipt>(
+      const reply = await call<Receipt | PartialReceipt>(
         'edit.commit',
         { document_id: host.id, transaction },
         { bin: options.bin, idempotencyKey: transaction.transaction_id, traceId: transaction.transaction_id },
       ).finally(() => {
         if (this.#running === transaction.transaction_id) this.#running = null
       })
-      this.#lastCommit = { label, tx: reply.result.transaction_id }
-      await this.#receipt.apply(reply.result, options)
+      const receipt = await this.#whole(reply.result)
+      this.#lastCommit = { label, tx: receipt.transaction_id }
+      await this.#receipt.apply(receipt, options)
       perf.span('edit', label, performance.now() - t0, { workerMs: reply.workerMs, rpcMs: reply.totalMs })
-      return reply.result
+      return receipt
     }
     return this.enqueue(run)
+  }
+
+  #whole(r: Receipt | PartialReceipt): Promise<Receipt> {
+    return completeReceipt(r, async () => (await call<Snapshot>('document.snapshot', { document_id: this.#host.id })).result)
   }
 
   idle(): Promise<void> {
@@ -105,9 +111,10 @@ export class CommitQueue {
       this.#ensureOpen()
       if (!ready()) return null
       const payload = { document_id: host.id, expected_revision: host.snapshot.revision, ...extra }
-      const reply = await call<Receipt>(method, payload, { idempotencyKey: newId(method) })
-      await this.#receipt.apply(reply.result)
-      return reply.result
+      const reply = await call<Receipt | PartialReceipt>(method, payload, { idempotencyKey: newId(method) })
+      const receipt = await this.#whole(reply.result)
+      await this.#receipt.apply(receipt)
+      return receipt
     })
   }
 }

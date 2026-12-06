@@ -118,7 +118,7 @@ export class ReceiptApplier {
     const s = this.#host
     if (s.closed) return
     const t0 = performance.now()
-    if (receipt.snapshot.width !== s.snapshot.width || receipt.snapshot.height !== s.snapshot.height) return this.#reshape(receipt)
+    if (receipt.partial || receipt.snapshot.width !== s.snapshot.width || receipt.snapshot.height !== s.snapshot.height) return this.#reshape(receipt)
     const local = options.localLayer
     const newer = local ? (this.#local.get(local) ?? 0) > 1 : false
     const now = new Set(receipt.snapshot.nodes.map((n) => n.id))
