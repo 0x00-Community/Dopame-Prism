@@ -6,12 +6,13 @@
 
 namespace test_support {
 
-enum class FaultMode { Exit, Fail, Throw };
+enum class FaultMode { Exit, Fail, Throw, Hold };
 
 constexpr int kKilledExit = 86;
 
 void arm_fault(const std::string &point, int nth, FaultMode mode);
 void disarm_faults();
+void release_held_faults();
 int fault_hits(const std::string &point);
 
 class ArmedFault {

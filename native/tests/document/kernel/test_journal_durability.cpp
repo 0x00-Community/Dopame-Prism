@@ -2,9 +2,11 @@
 #include "harness.hpp"
 #include "journal_stack.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 
 using namespace editor;
 using service_env::Call;
@@ -169,13 +171,14 @@ TEST(journal_syncs_the_directory_after_create_unlink_and_rename) {
     s.kernel.persistence().set_compaction(1, 0.0);
     test_support::disarm_faults();
     CHECK(s.commit(d.id, 1, fill(d.layer, 10), "tx-compact").ok());
+    s.settle(d.id);
     CHECK(test_support::fault_hits("checkpoint.renamed") >= 1);
   }
   Stack s(temp.path());
   Json journals = s.call("journal.list", Json::object()).result()["journals"];
   REQUIRE(journals.size() == 1);
   const std::string old_id = journals[0]["journal_id"];
-  std::ofstream(s.journal.path_for(old_id), std::ios::app) << "{\"kind\":\"commit\",\"tor";
+  std::ofstream(test_support::wal_chain(s.journal, old_id).back(), std::ios::app) << "{\"kind\":\"commit\",\"tor";
   test_support::disarm_faults();
   Call rec = s.call("document.recover", {{"journal_id", old_id}});
   REQUIRE(rec.ok());
@@ -187,6 +190,12 @@ TEST(journal_syncs_the_directory_after_create_unlink_and_rename) {
   CHECK(s.call("document.close", {{"document_id", rec.result()["document_id"]}}).ok());
   CHECK(test_support::fault_hits("dir.synced") >= 1);
   CHECK(s.call("journal.list", Json::object()).result()["journals"].empty());
+  for (const auto &e : std::filesystem::directory_iterator(temp.path() + "/journal")) {
+    const std::string name = e.path().filename().string();
+    if (name.find(".seg") != std::string::npos) {
+      testing::report(__FILE__, __LINE__, "closing the document left the journal segment " + name);
+    }
+  }
 }
 
 TEST(journal_removes_checkpoint_temporaries_left_by_a_crash) {
@@ -201,4 +210,51 @@ TEST(journal_removes_checkpoint_temporaries_left_by_a_crash) {
   CHECK(!std::filesystem::exists(dir + "/D7.pack.tmp"));
   CHECK(std::filesystem::exists(dir + "/D8.wal"));
   CHECK(std::filesystem::exists(dir + "/notes.tmp.txt"));
+}
+
+TEST(journal_removes_segments_that_no_journal_refers_to) {
+  test_support::TempDir temp("editor-durable");
+  const std::string dir = temp.path() + "/journal";
+  std::string chained;
+  {
+    Stack s(temp.path());
+    const Doc d = open_doc(s);
+    s.kernel.persistence().set_compaction(1, 0.0);
+    CHECK(s.commit(d.id, 1, fill(d.layer, 10), "tx-compact").ok());
+    s.settle(d.id);
+    const std::vector<std::string> chain = test_support::wal_chain(s.journal, d.id);
+    REQUIRE(chain.size() == 2);
+    chained = chain.back();
+  }
+  for (const char *name : {"D99-3-1.seg", "D99-3-1.segpack"}) {
+    std::ofstream(dir + "/" + name) << "x";
+  }
+  Stack s(temp.path());
+  CHECK(!std::filesystem::exists(dir + "/D99-3-1.seg"));
+  CHECK(!std::filesystem::exists(dir + "/D99-3-1.segpack"));
+  CHECK(std::filesystem::exists(chained));
+  Json journals = s.call("journal.list", Json::object()).result()["journals"];
+  REQUIRE(journals.size() == 1);
+  Call rec = s.call("document.recover", {{"journal_id", journals[0]["journal_id"]}});
+  CHECK(rec.ok() && rec.result()["revision"] == 2);
+}
+
+TEST(journal_flushes_the_device_once_the_document_is_idle) {
+  test_support::TempDir temp("editor-durable");
+  Stack s(temp.path());
+  s.kernel.persistence().set_device_flush(true, std::chrono::milliseconds(300));
+  const Doc d = open_doc(s);
+  for (int i = 0; i < 4; ++i) {
+    REQUIRE(s.commit(d.id, 1 + static_cast<std::uint64_t>(i), fill(d.layer, 10 + 10 * i), "tx-idle-" + std::to_string(i)).ok());
+  }
+  const Document &doc = s.kernel.documents().find(d.id);
+  DeviceFlushStats stats = s.kernel.persistence().device_flushes(doc);
+  CHECK_EQ(stats.requested, static_cast<std::uint64_t>(5));
+  const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (stats.flushed != stats.requested && std::chrono::steady_clock::now() < give_up) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    stats = s.kernel.persistence().device_flushes(doc);
+  }
+  CHECK_EQ(stats.flushed, stats.requested);
+  CHECK(stats.calls >= 1 && stats.calls < stats.requested);
 }

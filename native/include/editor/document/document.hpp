@@ -29,6 +29,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -173,6 +174,18 @@ struct HistoryEntry {
   std::vector<PrecisionNote> precision;
 };
 
+struct JournalCompaction;
+struct DeviceFlush;
+
+struct JournalChain {
+  std::string segment;
+  std::vector<std::string> packs;
+  std::unordered_map<std::string, std::string> where;
+  std::uint64_t rotations = 0;
+  std::shared_ptr<JournalCompaction> running;
+  std::shared_ptr<DeviceFlush> flush;
+};
+
 struct HistorySource {
   bool set = false;
   bool snapshot = false;
@@ -192,6 +205,7 @@ struct Document {
   std::vector<HistoryEntry> preview_redo;
   std::unordered_set<std::string> packed;
   std::uint64_t compact_checked = 0;
+  JournalChain chain;
   std::uint64_t history_budget = 0;
   HistorySource source;
 };

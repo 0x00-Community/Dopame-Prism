@@ -1,5 +1,6 @@
 #include "fault_points.hpp"
 
+#include <condition_variable>
 #include <map>
 #include <mutex>
 #include <new>
@@ -14,6 +15,8 @@ struct Arm {
 
 struct Plan {
   std::mutex mutex;
+  std::condition_variable released_changed;
+  bool released = false;
   std::map<std::string, Arm> arms;
   std::map<std::string, int> hits;
 };
@@ -30,7 +33,7 @@ namespace fault {
 
 Action hit(const char *point) {
   Plan &p = plan();
-  std::lock_guard<std::mutex> lock(p.mutex);
+  std::unique_lock<std::mutex> lock(p.mutex);
   const int n = ++p.hits[point];
   auto arm = p.arms.find(point);
   if (arm == p.arms.end() || n != arm->second.nth) {
@@ -43,6 +46,9 @@ Action hit(const char *point) {
     return Action::Fail;
   case test_support::FaultMode::Throw:
     throw std::bad_alloc();
+  case test_support::FaultMode::Hold:
+    p.released_changed.wait(lock, [&] { return p.released; });
+    _exit(test_support::kKilledExit);
   }
   return Action::None;
 }
@@ -57,6 +63,14 @@ void arm_fault(const std::string &point, int nth, FaultMode mode) {
   std::lock_guard<std::mutex> lock(p.mutex);
   p.arms[point] = Arm{nth, mode};
   p.hits.clear();
+  p.released = false;
+}
+
+void release_held_faults() {
+  Plan &p = plan();
+  std::lock_guard<std::mutex> lock(p.mutex);
+  p.released = true;
+  p.released_changed.notify_all();
 }
 
 void disarm_faults() {

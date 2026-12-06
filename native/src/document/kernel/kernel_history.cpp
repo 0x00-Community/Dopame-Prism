@@ -144,16 +144,14 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   job.receipt["amended"] = job.amend;
   job.journal = journal_id(job.revision);
   (void)EDITOR_FAULT("commit.applied");
-  persistence_.write(doc.id, blobs, record);
+  persistence_.write(doc, blobs, record);
 }
 
 CommitReceipt Kernel::finish_commit(CommitJob &job) {
   Document &doc = *job.doc;
   HistoryEntry &entry = job.entry;
   try {
-    for (std::string &hex : job.fresh) {
-      doc.packed.insert(std::move(hex));
-    }
+    persistence_.remember(doc, job.fresh);
   } catch (...) {
   }
   static_assert(std::is_nothrow_move_assignable<DocState>::value, "commit must not throw after the journal append");
@@ -217,7 +215,7 @@ StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forw
   std::string journal = journal_id(revision);
   Json receipt = committed_receipt(transaction_id, revision);
   persistence_.persist(doc, doc.state, target, affected);
-  persistence_.append(doc.id, record);
+  persistence_.append(doc, record);
   doc.state = std::move(target);
   doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;
   doc.revision = revision;

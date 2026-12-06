@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <set>
 #include <vector>
 #include <sys/stat.h>
 
@@ -65,9 +66,12 @@ struct Replay {
   Json profile;
   std::size_t records = 0;
   std::uint64_t valid_bytes = 0;
+  std::string next;
+  std::vector<std::string> packs;
 };
 
 struct PackEntry {
+  const std::uint8_t *base = nullptr;
   std::size_t offset = 0;
   std::uint32_t size = 0;
   Sha256Digest digest{};
@@ -113,8 +117,30 @@ bool numbers_fit_int(const Json &root) {
   return true;
 }
 
-Replay replay(const std::uint8_t *data, std::size_t size) {
-  Replay r;
+bool read_link(const Json &rec, std::string &next, std::vector<std::string> &packs) {
+  const Json &seg = rec.at("segment");
+  if (!seg.is_object() || !seg.contains("next") || !seg.at("next").is_string() ||
+      !valid_segment_name(seg.at("next").get<std::string>())) {
+    return false;
+  }
+  next = seg.at("next").get<std::string>();
+  packs.clear();
+  if (seg.contains("packs")) {
+    if (!seg.at("packs").is_array()) {
+      return false;
+    }
+    for (const Json &p : seg.at("packs")) {
+      if (!p.is_string() || !valid_segment_name(p.get<std::string>())) {
+        return false;
+      }
+      packs.push_back(p.get<std::string>());
+    }
+  }
+  return true;
+}
+
+void replay_into(Replay &r, const std::uint8_t *data, std::size_t size) {
+  r.valid_bytes = 0;
   std::size_t pos = 0;
   const char *text = reinterpret_cast<const char *>(data);
   while (pos < size) {
@@ -126,6 +152,10 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
     try {
       const Json rec = Json::parse(text + pos, text + end);
       if (!rec.is_object() || !rec.contains("revision") || !numbers_fit_int(rec)) {
+        break;
+      }
+      if (rec.contains("segment") && !read_link(rec, r.next, r.packs)) {
+        r.next.clear();
         break;
       }
       if (rec.contains("snapshot")) {
@@ -275,14 +305,70 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
       r.masks = std::move(kept_masks);
       r.revision = rec.at("revision").get<std::uint64_t>();
       r.time_ms = rec.value("time_ms", std::int64_t{0});
+      if (rec.value("kind", "") != "segment") {
+        ++r.records;
+      }
     } catch (const Json::exception &) {
+      r.next.clear();
       break;
     }
-    ++r.records;
     pos = end + 1;
     r.valid_bytes = pos;
+    if (!r.next.empty()) {
+      break;
+    }
   }
-  return r;
+}
+
+struct Chain {
+  Replay r;
+  std::vector<std::string> segments;
+  std::vector<std::string> packs;
+  std::string last;
+  std::uint64_t last_size = 0;
+  std::uint64_t bytes = 0;
+  std::string missing;
+};
+
+Chain read_chain(const Journal &journal, const std::string &id) {
+  Chain c;
+  {
+    MappedFile wal(journal.path_for(id));
+    replay_into(c.r, wal.data(), wal.size());
+    c.last_size = wal.size();
+    c.bytes = wal.size();
+  }
+  std::set<std::string> seen;
+  while (!c.r.next.empty()) {
+    const std::string next = c.r.next;
+    c.r.next.clear();
+    c.packs.insert(c.packs.end(), c.r.packs.begin(), c.r.packs.end());
+    c.r.packs.clear();
+    if (!seen.insert(next).second || !file_exists(journal.segment_path(next))) {
+      c.missing = next;
+      break;
+    }
+    MappedFile seg(journal.segment_path(next));
+    replay_into(c.r, seg.data(), seg.size());
+    c.segments.push_back(next);
+    c.last = next;
+    c.last_size = seg.size();
+    c.bytes += seg.size();
+  }
+  return c;
+}
+
+std::vector<std::string> chain_files(const Journal &journal, const Chain &c) {
+  std::vector<std::string> out;
+  for (const std::vector<std::string> *list : {&c.segments, &c.packs}) {
+    for (const std::string &s : *list) {
+      if (std::find(out.begin(), out.end(), s) == out.end() &&
+          (file_exists(journal.segment_path(s)) || file_exists(journal.segment_pack_path(s)))) {
+        out.push_back(s);
+      }
+    }
+  }
+  return out;
 }
 
 std::map<std::string, PackEntry> index_pack(const std::uint8_t *data, std::size_t size, std::uint64_t &valid,
@@ -292,6 +378,7 @@ std::map<std::string, PackEntry> index_pack(const std::uint8_t *data, std::size_
   while (pos + kPackHeader <= size && has_pack_magic(data + pos)) {
     const PackHeader header = decode_pack_header(data + pos);
     PackEntry e;
+    e.base = data;
     e.digest = header.digest;
     e.size = header.size;
     e.offset = pos + kPackHeader;
@@ -339,12 +426,14 @@ struct Restored {
   std::uint64_t clock = 0;
   std::size_t restored = 0;
   std::vector<std::string> packed;
+  std::string last;
+  std::vector<std::string> packs;
+  std::vector<std::pair<std::string, std::string>> where;
 };
 
 struct JournalRestore {
-  JournalRestore(const Replay &replayed, const MappedFile &pack_file,
-                 const std::map<std::string, PackEntry> &pack_index)
-      : r(replayed), pack(pack_file), index(pack_index) {}
+  JournalRestore(const Replay &replayed, const std::map<std::string, PackEntry> &pack_index)
+      : r(replayed), index(pack_index) {}
 
   const PackEntry *fetch(const std::string &sha, std::size_t want) {
     auto it = index.find(sha);
@@ -361,7 +450,7 @@ struct JournalRestore {
     if (!e) {
       return nullptr;
     }
-    return std::make_shared<const std::vector<std::uint8_t>>(pack.data() + e->offset, pack.data() + e->offset + e->size);
+    return std::make_shared<const std::vector<std::uint8_t>>(e->base + e->offset, e->base + e->offset + e->size);
   }
 
   DocState document_state() {
@@ -407,7 +496,7 @@ struct JournalRestore {
           continue;
         }
         TilePtr tile = make_zero_tile();
-        std::memcpy(tile->px, pack.data() + e->offset, kTileBytes);
+        std::memcpy(tile->px, e->base + e->offset, kTileBytes);
         tile->digest = e->digest;
         tile->digest_valid = true;
         if (!update_tile_bounds(*tile)) {
@@ -428,7 +517,7 @@ struct JournalRestore {
         continue;
       }
       auto tile = std::make_shared<MaskTile>();
-      std::memcpy(tile->px, pack.data() + e->offset, kMaskTilePixels);
+      std::memcpy(tile->px, e->base + e->offset, kMaskTilePixels);
       tile->digest = e->digest;
       tile->digest_valid = true;
       grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), local_of(grid.tile_rect(tx, ty), tx, ty), value));
@@ -720,7 +809,6 @@ struct JournalRestore {
   }
 
   const Replay &r;
-  const MappedFile &pack;
   const std::map<std::string, PackEntry> &index;
   std::size_t missing = 0;
   std::size_t restored = 0;
@@ -728,23 +816,44 @@ struct JournalRestore {
   const KeptLoader kept = [this](const std::string &sha, std::size_t size) { return load_kept(sha, size); };
 };
 
-Restored restore_journal(const std::string &old_id, const std::string &wal_path, const std::string &pack_path,
-                         ThreadPool &pool) {
-  MappedFile wal(wal_path);
-  const Replay r = replay(wal.data(), wal.size());
+Restored restore_journal(const std::string &old_id, const Journal &journal, ThreadPool &pool) {
+  const Chain c = read_chain(journal, old_id);
+  if (!c.missing.empty()) {
+    fail(StatusCode::Interrupted, "journal " + old_id + " continues in segment " + c.missing +
+                                      ", which is missing or repeats, so its later edits cannot be recovered");
+  }
+  const Replay &r = c.r;
   if (r.records == 0 || r.width <= 0 || r.height <= 0) {
     fail(StatusCode::Interrupted, "journal " + old_id + " has no complete record");
   }
   if (r.width > kMaxCanvas || r.height > kMaxCanvas) {
     fail(StatusCode::Interrupted, "journal " + old_id + " records a canvas larger than the editor supports");
   }
-  MappedFile pack;
-  if (file_exists(pack_path)) {
-    pack = MappedFile(pack_path);
-  }
+  const std::vector<std::string> segments = chain_files(journal, c);
+  std::vector<std::string> stems{""};
+  stems.insert(stems.end(), segments.begin(), segments.end());
+  std::vector<MappedFile> packs;
+  std::map<std::string, PackEntry> index;
+  std::vector<std::pair<std::string, std::string>> where;
   std::uint64_t pack_valid = 0;
-  const std::map<std::string, PackEntry> index = index_pack(pack.data(), pack.size(), pack_valid, pool);
-  JournalRestore jr(r, pack, index);
+  for (const std::string &stem : stems) {
+    const std::string path = journal.pack_file(old_id, stem);
+    if (!file_exists(path)) {
+      continue;
+    }
+    packs.emplace_back(path);
+    std::uint64_t valid = 0;
+    std::map<std::string, PackEntry> part = index_pack(packs.back().data(), packs.back().size(), valid, pool);
+    for (const auto &kv : part) {
+      if (index.insert(kv).second) {
+        where.emplace_back(kv.first, stem);
+      }
+    }
+    if (stem == c.last) {
+      pack_valid = valid;
+    }
+  }
+  JournalRestore jr(r, index);
   DocState state = jr.document_state();
   for (const Json &node : r.nodes) {
     state.layers.push_back(jr.restore_layer(node));
@@ -763,8 +872,15 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   out.revision = r.revision;
   out.records = r.records;
   out.valid_bytes = r.valid_bytes;
-  out.discarded = wal.size() - r.valid_bytes;
+  out.discarded = c.last_size - r.valid_bytes;
   out.pack_valid = pack_valid;
+  out.last = c.last;
+  out.where = std::move(where);
+  for (const std::string &s : segments) {
+    if (s != c.last) {
+      out.packs.push_back(s);
+    }
+  }
   out.clock = jr.clock;
   out.restored = jr.restored;
   out.packed.reserve(index.size());
@@ -782,6 +898,31 @@ void Persistence::sweep_temporaries() {
     std::fprintf(stderr, "[editor-worker] removed %zu checkpoint temporary file(s) left by an interrupted compaction\n",
                  removed);
   }
+  const std::vector<std::string> present = journal_.segments();
+  if (present.empty()) {
+    return;
+  }
+  std::set<std::string> referenced;
+  try {
+    for (const std::string &id : journal_.list()) {
+      for (const std::string &s : chain_files(journal_, read_chain(journal_, id))) {
+        referenced.insert(s);
+      }
+    }
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "[editor-worker] kept every journal segment: a journal could not be read (%s)\n", e.what());
+    return;
+  }
+  std::vector<std::string> orphans;
+  for (const std::string &s : present) {
+    if (referenced.count(s) == 0) {
+      orphans.push_back(s);
+    }
+  }
+  if (!orphans.empty()) {
+    journal_.drop_segments(orphans);
+    std::fprintf(stderr, "[editor-worker] removed %zu journal segment(s) that no journal refers to\n", orphans.size());
+  }
 }
 
 void Persistence::reserve_ids(DocumentTable &documents) {
@@ -796,13 +937,13 @@ std::vector<JournalSummary> Persistence::journals(const DocumentTable &documents
     if (documents.contains(id)) {
       continue;
     }
-    MappedFile wal(journal_.path_for(id));
-    const Replay r = replay(wal.data(), wal.size());
+    const Chain c = read_chain(journal_, id);
+    const Replay &r = c.r;
     if (r.records == 0) {
       continue;
     }
-    out.push_back(JournalSummary{id, r.name, r.revision, r.width, r.height, r.time_ms, r.records, wal.size(),
-                                 file_exists(journal_.pack_path(id))});
+    out.push_back(JournalSummary{id, r.name, r.revision, r.width, r.height, r.time_ms, r.records,
+                                 static_cast<std::size_t>(c.bytes), file_exists(journal_.pack_path(id))});
   }
   return out;
 }
@@ -814,7 +955,7 @@ void Persistence::discard(const DocumentTable &documents, const std::string &id)
   if (!file_exists(journal_.path_for(id))) {
     fail(StatusCode::NotFound, "journal " + id + " not found");
   }
-  journal_.remove(id);
+  journal_.remove(id, chain_files(journal_, read_chain(journal_, id)));
 }
 
 Recovery Persistence::recover(DocumentTable &documents, const std::string &old_id) {
@@ -824,14 +965,17 @@ Recovery Persistence::recover(DocumentTable &documents, const std::string &old_i
   if (!file_exists(journal_.path_for(old_id))) {
     fail(StatusCode::NotFound, "journal " + old_id + " not found");
   }
-  Restored rs = restore_journal(old_id, journal_.path_for(old_id), journal_.pack_path(old_id), pool_);
-  journal_.truncate(old_id, rs.valid_bytes, rs.pack_valid);
+  Restored rs = restore_journal(old_id, journal_, pool_);
+  journal_.truncate(old_id, rs.last, rs.valid_bytes, rs.pack_valid);
   auto doc = std::make_unique<Document>();
   doc->id = "D" + std::to_string(documents.reserve_number());
   doc->name = rs.name;
   doc->revision = rs.revision;
   doc->generation_clock = rs.clock;
   doc->state = std::move(rs.state);
+  doc->chain.segment = rs.last;
+  doc->chain.packs = rs.packs;
+  doc->chain.where = std::unordered_map<std::string, std::string>(rs.where.begin(), rs.where.end());
   for (const std::string &sha : rs.packed) {
     doc->packed.insert(sha);
   }

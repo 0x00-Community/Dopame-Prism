@@ -2,9 +2,33 @@
 
 #include "service_env.hpp"
 
+#include <fstream>
 #include <string>
+#include <vector>
 
 namespace test_support {
+
+inline std::vector<std::string> wal_chain(const editor::Journal &journal, const std::string &id) {
+  std::vector<std::string> out{journal.path_for(id)};
+  while (out.size() < 64) {
+    std::ifstream in(out.back(), std::ios::binary);
+    std::string next;
+    for (std::string line; std::getline(in, line);) {
+      if (in.eof()) {
+        break;
+      }
+      const editor::Json r = editor::Json::parse(line, nullptr, false);
+      if (r.is_object() && r.contains("segment") && r["segment"].contains("next")) {
+        next = r["segment"]["next"].get<std::string>();
+      }
+    }
+    if (next.empty()) {
+      break;
+    }
+    out.push_back(journal.segment_path(next));
+  }
+  return out;
+}
 
 struct JournalStack {
   editor::ThreadPool pool{2};
@@ -16,6 +40,8 @@ struct JournalStack {
 
   explicit JournalStack(const std::string &dir) : journal(dir), assets(dir), kernel(pool, journal, assets), service(kernel) {}
   ~JournalStack() { journal.close_all(); }
+
+  void settle(const std::string &doc) { kernel.persistence().settle(kernel.documents().find(doc)); }
   JournalStack(const JournalStack &) = delete;
   JournalStack &operator=(const JournalStack &) = delete;
 

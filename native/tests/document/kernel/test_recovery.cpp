@@ -1,4 +1,5 @@
 #include "harness.hpp"
+#include "journal_stack.hpp"
 #include "service_env.hpp"
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
 
 using namespace editor;
@@ -471,6 +473,7 @@ TEST(recovery_checkpoint_compacts_the_journal_and_recovers_after_it) {
     compacted = compacted || now < peak;
     peak = std::max(peak, now);
   }
+  env.kernel.persistence().settle(env.kernel.documents().find(doc));
   CHECK(compacted);
   CHECK(file_size(pack) < peak);
   std::vector<Json> records = wal_records(wal);
@@ -492,6 +495,7 @@ TEST(recovery_checkpoint_compacts_the_journal_and_recovers_after_it) {
     REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
     ++rev;
   }
+  env.kernel.persistence().settle(env.kernel.documents().find(doc));
   Expected before = capture(env, doc);
   Stack second(env.dir);
   Call rec = second.call("document.recover", {{"journal_id", doc}});
@@ -526,6 +530,7 @@ TEST(recovery_checkpoint_crash_between_renames_keeps_a_complete_journal) {
   std::filesystem::copy_file(pack, saved);
   env.kernel.persistence().set_compaction(1, 0.0);
   REQUIRE(commit({random_stroke(layer, 99)}));
+  env.kernel.persistence().settle(env.kernel.documents().find(doc));
   CHECK_EQ(wal_records(env.journal.path_for(doc)).size(), static_cast<std::size_t>(1));
   Expected before = capture(env, doc);
   env.journal.close(doc);
@@ -533,6 +538,73 @@ TEST(recovery_checkpoint_crash_between_renames_keeps_a_complete_journal) {
   Stack second(env.dir);
   Call rec = second.call("document.recover", {{"journal_id", doc}});
   REQUIRE(rec.ok());
+  CHECK(same_state(before, capture(second, rec.result()["document_id"].get<std::string>())));
+}
+
+TEST(recovery_partial_compaction_keeps_the_base_pack) {
+  Env env;
+  Json snap = env.create(512, 512);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    env.kernel.persistence().settle(env.kernel.documents().find(doc));
+    return c.ok();
+  };
+  auto live_packs = [&] {
+    int n = 0;
+    for (const auto &e : std::filesystem::directory_iterator(env.dir + "/journal")) {
+      n += e.path().filename().string().find("-live.segpack") != std::string::npos ? 1 : 0;
+    }
+    return n;
+  };
+  auto segment_packs = [&] {
+    int n = 0;
+    for (const auto &e : std::filesystem::directory_iterator(env.dir + "/journal")) {
+      n += e.path().extension() == ".segpack" ? 1 : 0;
+    }
+    return n;
+  };
+  REQUIRE(commit({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Paint"}}}}}));
+  const std::string layer = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][1]["id"];
+  auto flood = [&](std::uint8_t r) {
+    return Json{{"op", "fill.apply"},
+                {"target_id", layer},
+                {"args", {{"color", {r, 80, 40, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 512}, {"h", 512}}}}}};
+  };
+  env.kernel.persistence().set_compaction(1, 0.0, 2.0);
+  REQUIRE(commit({flood(10)}));
+  const std::string pack = env.journal.pack_path(doc);
+  struct stat full{};
+  REQUIRE(::stat(pack.c_str(), &full) == 0);
+  CHECK_EQ(segment_packs(), 0);
+  env.kernel.persistence().set_compaction(UINT64_MAX, 0.0, 0.4);
+  REQUIRE(commit({flood(20)}));
+  REQUIRE(commit({flood(30)}));
+  env.kernel.persistence().set_compaction(1, 0.0, 0.4);
+  REQUIRE(commit({flood(40)}));
+  struct stat partial{};
+  REQUIRE(::stat(pack.c_str(), &partial) == 0);
+  CHECK_EQ(partial.st_ino, full.st_ino);
+  CHECK_EQ(live_packs(), 1);
+  CHECK_EQ(segment_packs(), 1);
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+  ++rev;
+  env.kernel.persistence().settle(env.kernel.documents().find(doc));
+  struct stat after{};
+  REQUIRE(::stat(pack.c_str(), &after) == 0);
+  CHECK_EQ(after.st_ino, full.st_ino);
+  CHECK_EQ(live_packs(), 0);
+  CHECK_EQ(segment_packs(), 1);
+  CHECK_EQ(test_support::wal_chain(env.journal, doc).size(), static_cast<std::size_t>(2));
+  Expected before = capture(env, doc);
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["revision"].get<std::uint64_t>(), rev);
   CHECK(same_state(before, capture(second, rec.result()["document_id"].get<std::string>())));
 }
 

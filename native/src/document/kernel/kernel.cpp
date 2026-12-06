@@ -419,7 +419,7 @@ std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector
 void Kernel::close_document(const std::string &document_id) {
   Document &doc = documents_.find(document_id);
   std::string id = doc.id;
-  persistence_.remove(id);
+  persistence_.remove(doc);
   documents_.erase(id);
 }
 

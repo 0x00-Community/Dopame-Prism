@@ -4,6 +4,7 @@
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
+#include "editor/base/unique_fd.hpp"
 #include "editor/document/args/args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd/psd_document.hpp"
@@ -15,6 +16,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
+#include <iterator>
+#include <map>
 #include <sys/stat.h>
 #include <type_traits>
 #include <unordered_map>
@@ -132,8 +136,13 @@ Json Persistence::mask_records(const DocState &from, const DocState &to) {
 void Persistence::persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected) {
   std::vector<std::string> fresh;
   std::vector<PackBlob> blobs = collect_blobs(from, to, affected, &doc.packed, fresh);
-  journal_.store(doc.id, blobs);
+  journal_.store(doc.id, doc.chain.segment, blobs);
+  remember(doc, fresh);
+}
+
+void Persistence::remember(Document &doc, std::vector<std::string> &fresh) {
   for (std::string &hex : fresh) {
+    doc.chain.where[hex] = doc.chain.segment;
     doc.packed.insert(std::move(hex));
   }
 }
@@ -191,7 +200,7 @@ std::vector<PackBlob> Persistence::collect_blobs(const DocState &from, const Doc
   return blobs;
 }
 
-void Persistence::checkpoint(Document &doc) {
+void Persistence::rotate(Document &doc, bool background) {
   Affected all;
   for (const Layer &l : doc.state.layers) {
     all.created.push_back(l.id);
@@ -226,17 +235,145 @@ void Persistence::checkpoint(Document &doc) {
       Json{{"tiles", blobs.size()},
            {"bytes", bytes},
            {"sha256", to_hex(sha256(reinterpret_cast<const std::uint8_t *>(digests.data()), digests.size()))}};
-  journal_.compact(doc.id, dump_line(record), blobs);
+  std::vector<std::string> old = doc.chain.packs;
+  if (!doc.chain.segment.empty()) {
+    old.push_back(doc.chain.segment);
+  }
+  std::map<std::string, std::uint64_t> live_in;
+  for (std::size_t i = 0; i < blobs.size(); ++i) {
+    auto at = doc.chain.where.find(live[i]);
+    if (at != doc.chain.where.end()) {
+      live_in[at->second] += blobs[i].size;
+    }
+  }
+  auto keeps = [&](const std::string &stem) {
+    struct stat st{};
+    const std::string path = stem.empty() ? journal_.pack_path(doc.id) : journal_.segment_pack_path(stem);
+    if (::stat(path.c_str(), &st) != 0 || st.st_size == 0) {
+      return false;
+    }
+    return static_cast<double>(live_in[stem]) >= keep_ * static_cast<double>(st.st_size);
+  };
+  const bool keep_base = keeps("");
+  std::vector<std::string> kept;
+  std::vector<std::string> retire;
+  for (const std::string &stem : old) {
+    (keeps(stem) ? kept : retire).push_back(stem);
+  }
+  const std::string next = doc.id + "-" + std::to_string(doc.revision) + "-" + std::to_string(++doc.chain.rotations);
+  auto job = std::make_shared<JournalCompaction>();
+  std::uint64_t written = 0;
+  for (std::size_t i = 0; i < blobs.size(); ++i) {
+    auto at = doc.chain.where.find(live[i]);
+    const bool stays = at != doc.chain.where.end() &&
+                       (at->second.empty() ? keep_base
+                                           : std::find(kept.begin(), kept.end(), at->second) != kept.end());
+    if (!stays) {
+      written += blobs[i].size;
+      job->plan.blobs.push_back(blobs[i]);
+      job->copied.push_back(live[i]);
+    }
+  }
+  job->plan.write_pack = !keep_base || !job->plan.blobs.empty();
+  job->plan.pack = keep_base ? next + "-live" : "";
+  job->packs = kept;
+  if (keep_base && job->plan.write_pack) {
+    job->packs.push_back(job->plan.pack);
+  }
+  std::vector<std::string> listed = job->packs;
+  listed.insert(listed.end(), retire.begin(), retire.end());
+  record["segment"] = Json{{"next", next}, {"packs", listed}};
+  const Json link{{"kind", "segment"},
+                  {"document_id", doc.id},
+                  {"journal_id", journal_id(doc.revision)},
+                  {"revision", doc.revision},
+                  {"time_ms", now_ms()},
+                  {"segment", {{"next", next}}}};
+  journal_.link(doc.id, doc.chain.segment, next, dump_line(link));
+  doc.chain.segment = next;
+  doc.chain.packs = listed;
   doc.packed = std::unordered_set<std::string>(live.begin(), live.end());
-  doc.compact_checked = bytes;
+  std::uint64_t total = written;
+  for (const std::string &stem : job->packs) {
+    struct stat st{};
+    if (stem != job->plan.pack && ::stat(journal_.segment_pack_path(stem).c_str(), &st) == 0) {
+      total += static_cast<std::uint64_t>(st.st_size);
+    }
+  }
+  if (keep_base) {
+    struct stat st{};
+    total += ::stat(journal_.pack_path(doc.id).c_str(), &st) == 0 ? static_cast<std::uint64_t>(st.st_size) : 0;
+  }
+  doc.compact_checked = total;
+  job->snapshot = doc.state;
+  job->plan.document_id = doc.id;
+  job->plan.line = dump_line(record);
+  job->plan.drop_logs = old;
+  job->plan.retire = std::move(retire);
+  if (!background) {
+    journal_.install(job->plan);
+    finish(doc, *job);
+    return;
+  }
+  const JournalCompaction *plan = job.get();
+  const Journal &journal = journal_;
+  job->done = std::async(std::launch::async, [plan, &journal] { journal.install(plan->plan); });
+  doc.chain.running = std::move(job);
+}
+
+void Persistence::finish(Document &doc, JournalCompaction &job) {
+  for (const std::string &hex : job.copied) {
+    doc.chain.where[hex] = job.plan.pack;
+  }
+  for (auto it = doc.chain.where.begin(); it != doc.chain.where.end();) {
+    it = doc.packed.count(it->first) == 0 ? doc.chain.where.erase(it) : std::next(it);
+  }
+  doc.chain.packs = std::move(job.packs);
+}
+
+void Persistence::settle(Document &doc) {
+  if (!doc.chain.running) {
+    return;
+  }
+  const std::shared_ptr<JournalCompaction> job = std::move(doc.chain.running);
+  doc.chain.running.reset();
+  job->done.get();
+  finish(doc, *job);
+}
+
+void Persistence::checkpoint(Document &doc) {
+  try {
+    settle(doc);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "[editor-worker] checkpoint of %s failed: %s\n", doc.id.c_str(), e.what());
+  }
+  rotate(doc, false);
+}
+
+std::uint64_t Persistence::pack_bytes(const Document &doc) const {
+  std::uint64_t total = 0;
+  struct stat st{};
+  if (::stat(journal_.pack_path(doc.id).c_str(), &st) == 0) {
+    total += static_cast<std::uint64_t>(st.st_size);
+  }
+  std::vector<std::string> segments = doc.chain.packs;
+  segments.push_back(doc.chain.segment);
+  for (const std::string &segment : segments) {
+    if (!segment.empty() && ::stat(journal_.segment_pack_path(segment).c_str(), &st) == 0) {
+      total += static_cast<std::uint64_t>(st.st_size);
+    }
+  }
+  return total;
 }
 
 void Persistence::maybe_checkpoint(Document &doc) {
-  struct stat st{};
-  if (::stat(journal_.pack_path(doc.id).c_str(), &st) != 0) {
-    return;
+  if (doc.chain.running) {
+    if (doc.chain.running->done.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+      return;
+    }
+    settle(doc);
   }
-  const std::uint64_t pack = static_cast<std::uint64_t>(st.st_size);
+  const std::uint64_t pack = pack_bytes(doc);
   if (pack < compact_min_ || pack < doc.compact_checked + compact_min_) {
     return;
   }
@@ -256,8 +393,63 @@ void Persistence::maybe_checkpoint(Document &doc) {
     }
   }
   if (static_cast<double>(pack) > compact_ratio_ * static_cast<double>(std::max<std::uint64_t>(live, 1))) {
-    checkpoint(doc);
+    rotate(doc, true);
   }
+}
+
+DeviceFlush::~DeviceFlush() {
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    stop = true;
+  }
+  wake.notify_all();
+  if (done.valid()) {
+    done.wait();
+  }
+}
+
+void Persistence::request_device_flush(Document &doc) {
+  if (!doc.chain.flush) {
+    doc.chain.flush = std::make_shared<DeviceFlush>();
+  }
+  DeviceFlush &f = *doc.chain.flush;
+  {
+    std::lock_guard<std::mutex> lock(f.mutex);
+    f.path = journal_.wal_file(doc.id, doc.chain.segment);
+    f.due = std::chrono::steady_clock::now() + flush_idle_;
+    ++f.requested;
+    if (f.running) {
+      return;
+    }
+    f.running = true;
+  }
+  DeviceFlush *state = &f;
+  f.done = std::async(std::launch::async, [state] {
+    std::unique_lock<std::mutex> lock(state->mutex);
+    for (;;) {
+      if (state->flushed == state->requested) {
+        state->running = false;
+        return;
+      }
+      if (!state->stop && std::chrono::steady_clock::now() < state->due) {
+        state->wake.wait_until(lock, state->due);
+        continue;
+      }
+      const std::string path = state->path;
+      const std::uint64_t target = state->requested;
+      lock.unlock();
+      const auto start = std::chrono::steady_clock::now();
+      UniqueFd fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC));
+      if (fd) {
+        (void)sync_file(fd.get(), Durability::Device);
+      }
+      const auto spent = std::chrono::steady_clock::now() - start;
+      lock.lock();
+      state->flushed = target;
+      ++state->calls;
+      state->nanos += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(spent).count());
+    }
+  });
 }
 
 void Persistence::checkpoint_quietly(Document &doc) {
@@ -265,12 +457,14 @@ void Persistence::checkpoint_quietly(Document &doc) {
     return;
   }
   try {
+    if (device_flush_) {
+      request_device_flush(doc);
+    }
     maybe_checkpoint(doc);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "[editor-worker] checkpoint of %s failed: %s\n", doc.id.c_str(), e.what());
   }
 }
-
 
 void Persistence::journal_document(Document &doc, const std::string &kind) {
   Affected all;
@@ -291,7 +485,7 @@ void Persistence::journal_document(Document &doc, const std::string &kind) {
   }
   record["profile"] = profile_record(doc.state);
   persist(doc, DocState{}, doc.state, all);
-  journal_.append(doc.id, dump_line(record));
+  journal_.append(doc.id, doc.chain.segment, dump_line(record));
 }
 
 Json Persistence::step_record(const Document &doc, const char *kind, std::uint64_t revision,
@@ -352,14 +546,41 @@ Json Persistence::step_record(const Document &doc, const char *kind, std::uint64
   return record;
 }
 
-void Persistence::write(const std::string &document_id, const std::vector<PackBlob> &blobs, const Json &record) {
-  journal_.store(document_id, blobs);
-  journal_.append(document_id, dump_line(record));
+void Persistence::write(const Document &doc, const std::vector<PackBlob> &blobs, const Json &record) {
+  journal_.store(doc.id, doc.chain.segment, blobs);
+  journal_.append(doc.id, doc.chain.segment, dump_line(record));
 }
 
-void Persistence::append(const std::string &document_id, const Json &record) {
-  journal_.append(document_id, dump_line(record));
+void Persistence::append(const Document &doc, const Json &record) {
+  journal_.append(doc.id, doc.chain.segment, dump_line(record));
 }
 
-void Persistence::remove(const std::string &document_id) { journal_.remove(document_id); }
+DeviceFlushStats Persistence::device_flushes(const Document &doc) const {
+  DeviceFlushStats out;
+  if (doc.chain.flush) {
+    std::lock_guard<std::mutex> lock(doc.chain.flush->mutex);
+    out.requested = doc.chain.flush->requested;
+    out.flushed = doc.chain.flush->flushed;
+    out.calls = doc.chain.flush->calls;
+    out.nanos = doc.chain.flush->nanos;
+  }
+  return out;
+}
+
+void Persistence::remove(Document &doc) {
+  if (doc.chain.flush) {
+    std::lock_guard<std::mutex> lock(doc.chain.flush->mutex);
+    doc.chain.flush->requested = doc.chain.flush->flushed;
+  }
+  doc.chain.flush.reset();
+  try {
+    settle(doc);
+  } catch (const std::exception &) {
+  }
+  std::vector<std::string> segments = doc.chain.packs;
+  if (!doc.chain.segment.empty()) {
+    segments.push_back(doc.chain.segment);
+  }
+  journal_.remove(doc.id, segments);
+}
 }

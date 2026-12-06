@@ -47,6 +47,18 @@ private:
   bool settled_;
 };
 
+struct CheckpointPlan {
+  std::string document_id;
+  std::string line;
+  std::vector<PackBlob> blobs;
+  bool write_pack = true;
+  std::string pack;
+  std::vector<std::string> drop_logs;
+  std::vector<std::string> retire;
+};
+
+bool valid_segment_name(const std::string &name);
+
 class Journal {
 public:
   explicit Journal(std::string data_dir);
@@ -57,15 +69,25 @@ public:
   const std::string &directory() const { return dir_; }
   std::string path_for(const std::string &document_id) const;
   std::string pack_path(const std::string &document_id) const;
-  void append(const std::string &document_id, const std::string &line);
-  void store(const std::string &document_id, const std::vector<PackBlob> &blobs);
-  void close(const std::string &document_id);
+  std::string segment_path(const std::string &segment) const;
+  std::string segment_pack_path(const std::string &segment) const;
+  std::string wal_file(const std::string &document_id, const std::string &segment) const;
+  std::string pack_file(const std::string &document_id, const std::string &segment) const;
+  void append(const std::string &document_id, const std::string &line) { append(document_id, "", line); }
+  void append(const std::string &document_id, const std::string &segment, const std::string &line);
+  void store(const std::string &document_id, const std::string &segment, const std::vector<PackBlob> &blobs);
+  void close(const std::string &document_id) { close(document_id, ""); }
+  void close(const std::string &document_id, const std::string &segment);
   void close_all();
-  void remove(const std::string &document_id);
+  void remove(const std::string &document_id, const std::vector<std::string> &segments);
   void rename(const std::string &from, const std::string &to);
-  void truncate(const std::string &document_id, std::uint64_t wal_bytes, std::uint64_t pack_bytes);
-  void compact(const std::string &document_id, const std::string &line, const std::vector<PackBlob> &blobs);
+  void truncate(const std::string &document_id, const std::string &segment, std::uint64_t wal_bytes,
+                std::uint64_t pack_bytes);
+  void link(const std::string &document_id, const std::string &from, const std::string &to, const std::string &line);
+  void install(const CheckpointPlan &plan) const;
   std::vector<std::string> list() const;
+  std::vector<std::string> segments() const;
+  void drop_segments(const std::vector<std::string> &segments);
   std::size_t sweep();
   bool broken(const std::string &document_id) const { return broken_.count(document_id) != 0; }
   void refuse_broken(const std::string &document_id) const;

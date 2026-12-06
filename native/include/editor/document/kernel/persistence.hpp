@@ -6,7 +6,11 @@
 #include "editor/document/kernel/document_table.hpp"
 #include "editor/document/kernel/transaction.hpp"
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <future>
+#include <mutex>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -36,25 +40,68 @@ struct Recovery {
   std::size_t tiles = 0;
 };
 
+struct JournalCompaction {
+  DocState snapshot;
+  CheckpointPlan plan;
+  std::vector<std::string> packs;
+  std::vector<std::string> copied;
+  std::future<void> done;
+};
+
+struct DeviceFlush {
+  DeviceFlush() = default;
+  DeviceFlush(const DeviceFlush &) = delete;
+  DeviceFlush &operator=(const DeviceFlush &) = delete;
+  ~DeviceFlush();
+
+  std::mutex mutex;
+  std::condition_variable wake;
+  std::string path;
+  std::chrono::steady_clock::time_point due;
+  std::uint64_t requested = 0;
+  std::uint64_t flushed = 0;
+  std::uint64_t calls = 0;
+  std::uint64_t nanos = 0;
+  bool running = false;
+  bool stop = false;
+  std::future<void> done;
+};
+
+struct DeviceFlushStats {
+  std::uint64_t requested = 0;
+  std::uint64_t flushed = 0;
+  std::uint64_t calls = 0;
+  std::uint64_t nanos = 0;
+};
+
 class Persistence {
 public:
   Persistence(ThreadPool &pool, Journal &journal) : pool_(pool), journal_(journal) {}
 
-  void set_compaction(std::uint64_t min_bytes, double ratio) {
+  void set_compaction(std::uint64_t min_bytes, double ratio, double keep = 0.5) {
     compact_min_ = min_bytes;
     compact_ratio_ = ratio;
+    keep_ = keep;
   }
   void journal_document(Document &doc, const std::string &kind);
   Json step_record(const Document &doc, const char *kind, std::uint64_t revision, const std::string &transaction_id,
                    const DocState &target, const Affected &affected, const Json *transaction);
   void persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected);
+  void remember(Document &doc, std::vector<std::string> &fresh);
   std::vector<PackBlob> collect_blobs(const DocState &from, const DocState &to, const Affected &affected,
                                       const std::unordered_set<std::string> *skip, std::vector<std::string> &fresh);
-  void write(const std::string &document_id, const std::vector<PackBlob> &blobs, const Json &record);
-  void append(const std::string &document_id, const Json &record);
-  void remove(const std::string &document_id);
+  void write(const Document &doc, const std::vector<PackBlob> &blobs, const Json &record);
+  void append(const Document &doc, const Json &record);
+  void remove(Document &doc);
   void checkpoint(Document &doc);
   void checkpoint_quietly(Document &doc);
+  void settle(Document &doc);
+  void request_device_flush(Document &doc);
+  void set_device_flush(bool on, std::chrono::milliseconds idle = std::chrono::milliseconds(1000)) {
+    device_flush_ = on;
+    flush_idle_ = idle;
+  }
+  DeviceFlushStats device_flushes(const Document &doc) const;
 
   void reserve_ids(DocumentTable &documents);
   void sweep_temporaries();
@@ -68,11 +115,17 @@ private:
   Json selection_record(const DocState &from, const DocState &to);
   Json mask_records(const DocState &from, const DocState &to);
   void maybe_checkpoint(Document &doc);
+  void rotate(Document &doc, bool background);
+  void finish(Document &doc, JournalCompaction &job);
+  std::uint64_t pack_bytes(const Document &doc) const;
 
   ThreadPool &pool_;
   Journal &journal_;
   std::uint64_t compact_min_ = 64ull << 20;
   double compact_ratio_ = 3.0;
+  double keep_ = 0.5;
+  bool device_flush_ = true;
+  std::chrono::milliseconds flush_idle_{1000};
 };
 
 }
