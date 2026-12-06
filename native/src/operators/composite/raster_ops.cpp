@@ -1,6 +1,7 @@
 #include "editor/operators/composite/raster_ops.hpp"
 
 #include "editor/operators/adjust/adjust.hpp"
+#include "editor/operators/composite/deep_pixels.hpp"
 #include "editor/operators/kernels/thumbnail.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/selection/selection.hpp"
@@ -34,32 +35,6 @@ void fill_span(Tile &tile, int tx, int ty, const IRect &sub, const Rgba8 &color)
 }
 
 alignas(16) const std::uint8_t kZeroRow[4] = {};
-
-float unorm16(const std::uint8_t *h, const std::uint8_t *l, int c) {
-  return static_cast<float>((static_cast<unsigned>(h[c]) << 8) | l[c]) / 65535.0f;
-}
-
-void store16(std::uint8_t *h, std::uint8_t *l, int c, float v) {
-  const unsigned w = static_cast<unsigned>(clamp01(v) * 65535.0f + 0.5f);
-  h[c] = static_cast<std::uint8_t>(w >> 8);
-  l[c] = static_cast<std::uint8_t>(w & 255u);
-}
-
-void writable_pair(Raster &raster, Raster &low, int tx, int ty, Tile *&h, Tile *&l) {
-  if (!low.tile(tx, ty) && raster.tile(tx, ty)) {
-    low.set_tile(tx, ty, raster.tile_ptr(tx, ty));
-  }
-  h = &raster.writable(tx, ty);
-  l = &low.writable(tx, ty);
-}
-
-void finish_pair(Raster &raster, Raster &low, int tx, int ty) {
-  raster.finish(tx, ty);
-  const TilePtr &l = low.tile_ptr(tx, ty);
-  if (l && update_tile_bounds(*l) && !raster.tile(tx, ty)) {
-    low.set_tile(tx, ty, nullptr);
-  }
-}
 
 struct MaskedSpans {
   std::vector<TileSpan> spans;

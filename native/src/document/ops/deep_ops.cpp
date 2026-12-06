@@ -3,6 +3,7 @@
 #include "editor/document/args/args.hpp"
 #include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/composite.hpp"
+#include "editor/operators/composite/deep_pixels.hpp"
 #include "editor/operators/filter/bitmap_mode.hpp"
 #include "editor/operators/filter/palette.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -80,14 +81,6 @@ void queue_low_jobs(const Raster &hi, Raster &low, const Raster &was_hi, const R
         jobs.push_back(LowJob{&hi, &low, &was_hi, &was_lo, tx, ty});
       }
     }
-  }
-}
-
-void finish_pair(Raster &hi, Raster &low, int tx, int ty) {
-  hi.finish(tx, ty);
-  const TilePtr &l = low.tile_ptr(tx, ty);
-  if (l && update_tile_bounds(*l) && !hi.tile(tx, ty)) {
-    low.set_tile(tx, ty, nullptr);
   }
 }
 
