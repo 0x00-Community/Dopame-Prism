@@ -3021,6 +3021,96 @@ int packbits_bench(Bench &b, const std::vector<std::string> &files, int iteratio
   return 0;
 }
 
+struct LatencySample {
+  double ms = 0;
+  bool compacted = false;
+};
+
+std::uintmax_t pack_bytes(Bench &b, const std::string &doc) {
+  std::error_code ec;
+  const std::uintmax_t n = std::filesystem::file_size(b.journal.pack_path(doc), ec);
+  return ec ? 0 : n;
+}
+
+void print_latency(const char *name, const char *mode, const std::vector<LatencySample> &samples) {
+  std::vector<double> all;
+  std::vector<double> plain;
+  int compactions = 0;
+  double compacted_max = 0;
+  for (const LatencySample &s : samples) {
+    all.push_back(s.ms);
+    if (s.compacted) {
+      ++compactions;
+      compacted_max = std::max(compacted_max, s.ms);
+    } else {
+      plain.push_back(s.ms);
+    }
+  }
+  std::printf("%-6s %-6s n=%zu p50=%.2f p95=%.2f p99=%.2f max=%.2f ms; without compaction p50=%.2f p95=%.2f p99=%.2f; "
+              "compactions=%d (max %.1f ms)\n",
+              name, mode, all.size(), percentile(all, 0.5), percentile(all, 0.95), percentile(all, 0.99),
+              percentile(all, 1.0), percentile(plain, 0.5), percentile(plain, 0.95), percentile(plain, 0.99), compactions,
+              compacted_max);
+}
+
+int commit_latency_bench(Bench &b, int size, int rounds) {
+  const int strokes_per_block = 25;
+  const int pastes_per_block = 3;
+  std::string doc =
+      b.call("document.create", {{"name", "latency"}, {"width", size}, {"height", size}, {"background", "white"}})
+          .response["result"]["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops, const std::vector<std::uint8_t> &bin) {
+    Json tx = b.tx(rev, std::move(ops));
+    tx["document_id"] = doc;
+    return b.call("edit.commit", {{"document_id", doc}, {"transaction", tx}}, bin);
+  };
+  commit(Json::array({Json{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Paint"}}}}}), {});
+  ++rev;
+  const std::string paint = b.call("document.snapshot", {{"document_id", doc}}).response["result"]["nodes"][1]["id"];
+  const std::vector<double> dabs = diagonal_dabs(400, size * 0.6);
+  const int paste_side = 4096;
+  const std::vector<std::uint8_t> paste =
+      to_vector(encode_png(photo_like(paste_side, paste_side).data(), paste_side, paste_side,
+                           static_cast<std::size_t>(paste_side) * 4, &b.pool));
+  std::printf("commit latency: %d x %d document, stroke = 400 dabs of a 100 px brush, paste = %d x %d RGBA "
+              "(%.0f MiB raw, %.1f MiB PNG); each commit is undone (not timed) before the next\n",
+              size, size, paste_side, paste_side, paste_side * paste_side * 4.0 / 1048576.0, paste.size() / 1048576.0);
+  std::map<std::string, std::vector<LatencySample>> stroke;
+  std::map<std::string, std::vector<LatencySample>> place;
+  auto timed = [&](Json ops, const std::vector<std::uint8_t> &bin) {
+    const std::uintmax_t before = pack_bytes(b, doc);
+    LatencySample sample;
+    sample.ms = commit(std::move(ops), bin).wall_ms;
+    ++rev;
+    sample.compacted = pack_bytes(b, doc) < before;
+    b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
+    ++rev;
+    return sample;
+  };
+  int n = 0;
+  for (int round = 0; round < rounds; ++round) {
+    for (const char *mode : {"os", "device"}) {
+      b.journal.set_commit_sync(std::string(mode) == "device" ? Durability::Device : Durability::Os);
+      for (int i = 0; i < strokes_per_block; ++i) {
+        stroke[mode].push_back(timed(Json::array({stroke_op(paint, dabs, ++n % 200)}), {}));
+      }
+      for (int i = 0; i < pastes_per_block; ++i) {
+        place[mode].push_back(timed(
+            Json::array({Json{{"op", "image.place"}, {"args", {{"name", "Pasted"}, {"x", 0}, {"y", 0}, {"binary_index", 0}}}}}),
+            paste));
+      }
+    }
+  }
+  for (const char *mode : {"os", "device"}) {
+    print_latency("stroke", mode, stroke[mode]);
+  }
+  for (const char *mode : {"os", "device"}) {
+    print_latency("paste", mode, place[mode]);
+  }
+  return 0;
+}
+
 int scratch_bench(Bench &b, int size) {
   ShapeSpec shape;
   shape.kind = ShapeLayerKind::RoundedRect;
@@ -3185,6 +3275,7 @@ int run(int argc, char **argv) {
   bool warp_only = false;
   bool jobs_only = false;
   bool gate = false;
+  bool latency_only = false;
   bool quick_only = false;
   bool object_only = false;
   std::string object_image;
@@ -3261,6 +3352,8 @@ int run(int argc, char **argv) {
       styles_only = true;
     } else if (a == "--scratch") {
       scratch_only = true;
+    } else if (a == "--commit-latency") {
+      latency_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else if (a == "--commit-sync" && i + 1 < argc &&
@@ -3270,7 +3363,7 @@ int run(int argc, char **argv) {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
                    "[--selection] [--quick] [--object [--image in.png] [--box x y w h]] [--adjust] [--mask] [--filter] [--seam] [--remove] [--warp] [--jobs [--read-threads N]] "
-                   "[--gate] [--json out.json] [--packbits file.psd...] [--scratch] "
+                   "[--gate] [--json out.json] [--packbits file.psd...] [--scratch] [--commit-latency] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
@@ -3294,6 +3387,9 @@ int run(int argc, char **argv) {
   if (gate) {
     std::printf("editor-bench gate: %u threads\n", b.pool.threads());
     return gate_bench(b, iterations);
+  }
+  if (latency_only) {
+    return commit_latency_bench(b, size, iterations);
   }
   if (!commit_sync.empty()) {
     b.journal.set_commit_sync(commit_sync == "device" ? Durability::Device : Durability::Os);
