@@ -6,7 +6,7 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
-**里程碑 451：日志记录分帧（MK12）**（2026-12-06；[media-kernel.md](media-kernel.md) §4.4.5 与 §4.4.9 的状态、§10 的 MK12 一行；[native.md](native.md) §6.106；[protocol.md](protocol.md) §3 的 `journal.list` 与 `document.recover` 两行、§7 的日志格式与恢复）。media-kernel §4.4 的耐久性基础按 MK12、MK2、MK3 的顺序做，这一段先记 MK12。
+**里程碑 451：日志记录分帧、持久回执与恢复记录（MK12、MK2、MK3）**（2026-12-06；[media-kernel.md](media-kernel.md) §4.3、§4.4.1–§4.4.9 与 §4.5 的状态、§10 的 MK2、MK3、MK12 三行；[native.md](native.md) §6.106 与 §6.106.1–§6.106.2；[protocol.md](protocol.md) §2 的幂等一段、§3 的 `journal.list`、`document.recover`、`journal.discard`、`request.status` 四行、§7 的日志格式、请求日志、恢复记录与页面的重试、§9 第 1 条）。media-kernel §4.4 的耐久性基础按 MK12、MK2、MK3 的顺序做，三项都已完成。
 
 WAL 的每条记录改为 `R1 <字节数> <CRC-32C> <JSON>\n`。回放遇到坏帧时向后找完好的帧：找不到是残尾，照旧截掉；找得到是中段损坏，恢复回复 `INTERRUPTED` 并带文件、字节位置和最后一个完好的版本，文件一个字节也不改，调用方带 `truncate_corrupt: true` 再调用一次才截断。旧的按换行分帧的日志不转换，照旧能打开，新记录以带帧的形式接在后面，下一次检查点整份重写；降级到旧 Worker 不受支持。CRC-32C 是自写的，arm64 用 CRC32 指令，x86-64 用 SSE4.2，其余平台查表，所以不涉及 ADR-011。
 
@@ -18,6 +18,24 @@ WAL 的每条记录改为 `R1 <字节数> <CRC-32C> <JSON>\n`。回放遇到坏�
 | 旧日志 | `wal_newline_framed_journals_still_open_and_upgrade_at_the_next_checkpoint` | 旧日志恢复、追加、再恢复都通过，检查点之后整份是新格式 |
 
 `bun run check` 12 步通过（原生 825 个测试，页面与后端 577 个），`bun run perf` 24 个场景摘要不变、全部在容差内。`editor-bench --gate` 的日志提交在改动前后两轮交替运行，中位数 3.70 / 6.03 ms 与 4.39 / 4.39 ms，差别来自外接盘上 `fsync` 的波动，不是分帧。
+
+MK2 把请求键、方法和载荷摘要写进改动所在的那条 WAL 记录（`request` 字段），一次写入、一次 `fsync`，检查点带最近 4096 条回执，Kernel 构造时读每条日志链建回执索引。Worker 重启以后同一个键的重试得到 `restored: true` 的回执，而不是 `REVISION_CONFLICT`；同一个键换载荷、换方法或换文档回复 `IDEMPOTENCY_CONFLICT`。MK3 加了请求日志 `journal/requests.log`（拒绝不 `fsync`，丢弃先 `fsync` 再删），恢复先在旧链末尾追加恢复记录再改名，启动时前滚补完改名（F7 修掉），`document.recover` 的重试沿改名找到日志，`request.status` 从 Dispatcher 的运行与等待队列回答 `in_progress`。页面只记 Worker 退出时正在执行的那次提交，文档恢复以后查 `request.status`，`unknown` 时用同一个键在恢复出的文档上提交一次。
+
+| 验收 | 测试 | 结果 |
+|---|---|---|
+| 崩溃窗口表每一行 | `kill_points_*` 两个测试，47 行 | 提交、压缩、撤销、新建 40 行，恢复与丢弃 7 行，全部“一次”或不涉及编辑；撤销在写 WAL 之前被杀时重试回复 `INVALID_ARGUMENT`（恢复不带历史），生效零次 |
+| R1、R2 重启后重试 | `receipt_a_commit_retried_*`、`receipt_an_undo_retried_*` | 恢复前后都回放原回执，新建不产生第二个文档 |
+| R3 缓存淘汰与压缩之后 | `receipt_the_first_of_300_commits_*` | 第一个键在 300 次提交、一次压缩和重启之后仍回放 |
+| R4 拒绝 | `receipt_a_rejected_request_stays_rejected_after_a_restart` | 重启后 `request.status` 回答 `rejected`，重试回放同一个错误码 |
+| R10 恢复被截在记录与改名之间 | `receipt_a_recovery_cut_between_its_record_and_the_rename_rolls_forward` | 启动时前滚改名，旧 id 的重试恢复出同一个日志 |
+| R11 冲突 | `receipt_the_same_key_with_another_payload_is_a_conflict` | 换载荷、换方法、换文档都冲突，重启前后一样 |
+| R12 并发重复 | `jobs_report_a_running_commit_in_progress_and_answer_its_duplicate_once` | 运行与排队时 `in_progress`，重复请求拿到同一个版本并带 `replayed` |
+
+提交延迟（`editor-bench --commit-latency`，改动前后交替 3 轮）：4096² 笔刷普通提交 P50 / P95 / P99 从 4.55 / 5.89 / 10.75 ms 到 4.65 / 5.96 / 10.62 ms，在两边各自的离散之内；填充不变；17.6 MiB 粘贴 P50 从 85.1 到 86.6 ms，是二进制部分的 SHA-256，采样确认约 1 ms 墙钟。CRC 与摘要在笔刷提交里没有可测的代价。回执索引每条约 0.75 KiB，每个日志最多 4096 条（约 3 MiB），请求日志另 4096 条；1002 条记录的日志启动时建索引 22–34 ms。
+
+在编辑器目录以外的工作树起 `dopame-prism-m451` 会话做了界面检查（截图在 `/Volumes/dopame/offload/m451/shots/`）。打开 5000 × 3500 的图，画三笔，关掉预览以后做 Radial Blur（Zoom、Best、数量 100），点 OK 约 0.8 s 后 `kill -9` 编辑器 Worker。后端重启 Worker，页面恢复出版本 5（三笔都在），查 `request.status` 得到 `unknown`，再用同一个键提交一次；画面是一次径向模糊，History 面板里是恢复出的状态加一条 Radial Blur，状态栏写“Recovered “pattern-5000” at revision 5 (“Radial Blur” applied again)”，没有弹拒绝提示；日志里带这个键的记录恰好一条，版本 6。撤销历史没有保留，这是 §4.6 的既定限制。开着预览时被杀的是预览提交，页面不重试，恢复出的是预览之前的版本。状态栏的长通知会折成两行，挤占左边的尺寸与坐标，是状态栏本来的排版。
+
+M451 全部完成以后 `bun run check` 12 步通过（原生 835 个测试，页面与后端 581 个），`bun run perf` 24 个场景全部在容差内。
 
 **里程碑 449：默认运行时换成 `build/acdev-o42`，存储流程改按运行时的文件身份判断**（2026-12-06；[page.md](page.md) §18 的预检几条与 save-target 一条；[commands.md](commands.md) 的 Save As、Save a Copy 与 Artboards to Files 三行；[architecture.md](architecture.md) §3 一句；[gpu.md](gpu.md) 的对照命令；`AGENTS.md` 的运行方式与 e2e 共用代码；README 两种语言的快速开始；工作区 `docs/os/o42-file-identity.md` §10.1）。O42 让 `isSameEntry` 按宿主上的 `(dev, ino)` 回答（libacde `705a1941`，包装脚本 `build/acdev-o42`）。本里程碑先在同一个 Worker 上把整套 e2e 在 o40 和 o42 上各跑一遍，结果相同后切换默认运行时，再删掉 M442/M443 按名字猜的“可能是原文件”。
 

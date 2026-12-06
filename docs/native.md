@@ -3079,9 +3079,9 @@ M443 的基准里，200 次画笔提交有 16 次同步做了检查点压缩，�
 
 **结果。** 逐文件检查里 39 项从失败变成通过，没有退步，也没有已知失败变差。转为通过的文件有 `adjustment_clipping.psd`、`adjustment_backdrop_test.psd`、`colormodes/4x4_8bit_{rgb,rgba,grayscale}.psd`、`noise-gradient-{rgb,grayscale}.psd`、`layers/gradient-fill.psd`、`colorprofiles/north_america_newspaper.psd`（另存预览）和四个 `knockout-none-*.psd`。测试：`adjustment_layer_as_clipping_base`（反相基底 + 剪贴色调分离，蒙版、隐藏剪贴层、基底不透明度 0.5、隐藏基底各验一次，修正前失败），`psd_group_fill_opacity_round_trips_and_scales_the_contents`，组测试里的填充不透明度一步，页面 `layerTree.test.ts` 的两条，以及对拍用例 `clip-to-adjustment`（gpu.md §8.1）。
 
-### 6.106 WAL 记录分帧（`wal_frame.cpp`、`crc32c.cpp`、`recovery.cpp`，里程碑 451）
+### 6.106 WAL 记录分帧、持久回执与恢复记录（`wal_frame.cpp`、`crc32c.cpp`、`receipts.cpp`、`recovery.cpp`、`service.cpp`，里程碑 451）
 
-M451 做 media-kernel §4.4 的 MK12、MK2 与 MK3。这一节先写分帧（MK12），回执与恢复记录在后面的小节。
+M451 做 media-kernel §4.4 的 MK12、MK2 与 MK3。这一节先写分帧（MK12），回执（MK2）与请求日志、恢复记录（MK3）在 §6.106.1 与 §6.106.2。
 
 **根因（F4）。** WAL 原来每行一条 JSON，只靠换行和 JSON 解析分帧。回放从头逐行读，遇到没有换行的尾巴或解析不了的一行就停下，`document.recover` 再把文件截到停下的位置。这带来两个问题。第一，停在第一条坏记录分不清残尾和中段损坏：第 3 条记录中间坏了一个扇区而后面的记录完好时，恢复会把后面的记录一起截掉，而且不报告。第二，坏了却仍能解析的记录会被接受，例如版本号里的一个数字变了。MK2 把回执改为从记录推出以后，后一种情况会给出错误的回执，所以分帧排在 MK2 之前。
 
@@ -3123,6 +3123,74 @@ JSON 字符串里的换行写成 `\n`，所以 `R1 ` 只可能出现在记录开
 | `wal_a_newline_framed_record_after_a_framed_one_ends_the_log` | 带帧的记录之后接一条旧格式的行 | 这一行算坏帧，作为残尾截掉 |
 
 系统崩溃的模拟目前只在文件层面：记录每个文件已 `fsync` 的长度、模拟断电时截到这个长度并撤销未同步的改名，需要测试构建的 Journal 记账，仍待做（media-kernel §4.4.9）。
+
+#### 6.106.1 回执与提交同一条记录（MK2）
+
+**根因。** M451 之前，幂等只靠 Service 内存里最近 256 个完整回复。Worker 重启以后缓存为空，页面用同一个键重试一次已经落盘的提交，得到 `REVISION_CONFLICT`（或者在版本恰好对得上时被再执行一次）；同一个键配另一份载荷时，Service 不比较，直接回放第一次的回复。日志里有足以回答“这个请求最后怎样了”的全部信息，只是没有键。
+
+**做法。** 键、方法和载荷摘要写进改动所在的那条 WAL 记录，回执由记录推出，没有单独的回执文件，也就没有“改动已持久而回执未持久”的窗口。
+
+| 部分 | 做法 |
+|---|---|
+| 记录字段 | 步骤记录（提交、撤销、重做、丢弃预览）与首条记录（新建、复制、打开 PNG、打开 PSD）加 `request: {idempotency_key, method, payload_sha256}`，与步骤同一行，同一次 `fsync` |
+| 提交点 | 不变：瓦片包 `fsync`，再 WAL `fsync`，之后才发布与回复；`Persistence::note` 在 `commit.published` 之前把回执加进索引 |
+| 持久方法 | `document.create`、`document.duplicate`、`document.open_png`、`document.open`、`document.recover`、`journal.discard`、`edit.commit`、`edit.undo`、`edit.redo`、`edit.preview.drop`（`kDurable`）；其余带副作用的方法只有内存缓存 |
+| 载荷摘要 | SHA-256，依次喂入方法名、`payload` 除 `document_id` 以外的键与值、`transaction` 除 `document_id` 以外的键与值、二进制部分的摘要；`asset_id` 换成资产内容的 SHA-256；二进制按 1 MiB 分块在线程池上并行算 SHA-256，再把块摘要串起来算一次 |
+| 冲突 | 同键而摘要或方法不同，或者两次都带 `document_id` 而沿恢复别名解析后不同：`IDEMPOTENCY_CONFLICT`，不执行，不记缓存 |
+| 检查点 | 记录带 `receipts`，即这个日志最近 4096 条回执；轮换时从索引取出，所以包括轮换之前旧链上的全部键 |
+| 索引 | `ReceiptIndex`（`receipts.cpp`），Kernel 构造时 `Persistence::load_receipts` 读每条日志链建立；每个日志一个 4096 条的窗口，超出时最早的键出索引 |
+| 重启后的回放 | 内存缓存没有、索引有：`{restored, committed, partial, method, document_id, revision, journal_id, transaction_id?}`，信封带 `replayed: true`；不带快照，页面按 `partial` 读 `document.snapshot` |
+| 请求作用域 | `Kernel::RequestScope` 在 Service 处理请求时持有当前请求的 `RequestStamp`，提交作业复制一份，打开作业在暂存结果里带一份，作业线程不读 Service 的状态 |
+
+回放只用索引里的字段，不重算快照，所以重启后的重试不依赖文档是否已经恢复：文档还没恢复时回复里的 `document_id` 是日志的 id，恢复以后是新 id（索引随恢复改名）。
+
+#### 6.106.2 请求日志、恢复记录与在途请求（MK3）
+
+**根因（F7）。** `document.recover` 先改名 WAL，再改名瓦片包，两步之间没有任何记录。在两步之间崩溃，新 id 的 WAL 找不到同名的包，旧 id 的包成了孤立文件，下次恢复报瓦片缺失。另外，拒绝和丢弃都不写日志，重启后无从回答“这个键被拒绝过”或“这个日志已经丢弃”。
+
+| 部分 | 做法 |
+|---|---|
+| 请求日志 | `journal/requests.log`，与 WAL 同样分帧，每行一条回执 `{idempotency_key, method, payload_sha256, outcome, revision, time_ms, from?, error_code?}` |
+| 拒绝 | 持久方法不可重试的失败在回复之前追加 `outcome: "rejected"`，不 `fsync`；`NOT_FOUND`、冲突、取消与日志写入失败不记；同一个键在 WAL 里是提交时以 WAL 为准 |
+| 丢弃 | 带键的 `journal.discard` 先追加 `outcome: "discarded", from` 并 `fsync`（杀死点 `discard.recorded`），再删除文件；启动时有丢弃记录而文件还在的日志补做删除 |
+| 请求日志的大小 | 启动时读最后 4096 行进索引，超过 8192 行时写临时文件、改名、同步目录 |
+| 恢复记录 | 截掉残尾以后，在旧链最后一个文件末尾追加 `{kind: "recover", document_id, from, to, revision, journal_id, time_ms, request?}` 并 `fsync`，再改名 WAL 与包；回放不把它算作步骤 |
+| 前滚 | `load_receipts` 读每条链时顺便检查最后一条恢复记录：文件名仍是 `from` 而 `<to>.wal` 不在，补改名；文件名是 `to` 而包仍在 `from` 名下，补改包名。两种都是幂等的改名，在 `reserve_ids` 之前做 |
+| 恢复的重试 | Service 不直接回放恢复的回执；`document.recover` 在旧 id 的 WAL 不在时沿别名找到改名后的日志，文档已经打开就回复它的快照并带 `already_open: true`，否则恢复它并带 `renamed_to` |
+| `request.status` | 读路由，作业运行时也立即回答；依次查 Dispatcher 正在运行的作业与等待队列（`in_progress`）、内存缓存、回执索引，都没有就是 `unknown` |
+
+前滚和建索引共用一次读链。M451 之前启动时只在有段文件时读链，现在每次启动都读每条日志链一遍：一条 1002 条记录、不压缩的日志，Kernel 构造 22–34 ms（三次运行）（`receipt_index_build_at_startup_reads_a_1000_record_journal`）。压缩以后的日志只有检查点加尾部，读得更快。
+
+页面一侧只做最少的一件事。`CommitQueue` 在 `edit.commit` 因“worker exited”失败时记下这次提交的标签、操作、事务 id、期望版本和二进制部分（预览与合并提交除外，只记第一次）；`recoverOpenDocuments` 恢复这个文档以后调用 `request.status`，`committed` 时不再提交，`unknown` 时在恢复出的文档上用同一个事务 id 与同一个键提交一次，`rejected` 或重试失败时写进恢复通知。“worker exited”的错误不再单独弹拒绝提示，恢复通知会说明发生了什么。决定逻辑在 `model/lostCommit.ts`，有单元测试。
+
+**测试。**
+
+| 测试 | 做法 | 结果 |
+|---|---|---|
+| `kill_points_leave_each_commit_applied_exactly_once_or_not_at_all` | 40 行杀死点，重启后数带键的记录、恢复、用同一个键重试两次 | 记录数等于表中的 0 或 1；为 1 时重试得到 `restored` 回执，版本与瓦片等于不杀进程的参照；为 0 时重试执行一次；撤销在写 WAL 之前被杀时重试回复 `INVALID_ARGUMENT` |
+| `kill_points_leave_each_recovery_and_discard_done_exactly_once_or_not_at_all` | 恢复的 `wal.mid_write`、`wal.written`、`wal.synced`、`recover.renamed`、`reply.before`，丢弃的 `discard.recorded`、`reply.before` | 恢复：只剩一个 WAL，重试恢复出同一个版本与瓦片，已改名时带 `renamed_to`，再次重试回放同一个文档；丢弃：文件都删掉，重试回放 |
+| `receipt_a_commit_retried_after_a_restart_replays_its_receipt`（R1） | 提交、重启、恢复前后各重试一次，再重试新建 | 都是 `restored`，`document_id` 是当时的 id，新建不产生第二个文档 |
+| `receipt_an_undo_retried_after_a_restart_is_not_applied_twice`（R2） | 撤销、重启、恢复、重试撤销 | `restored`，版本不变 |
+| `receipt_the_first_of_300_commits_survives_the_cache_and_a_compaction`（R3） | 300 次提交，第 200 次时压缩 | 第一个键在缓存淘汰、压缩与重启之后都回放；检查点带至少 200 条回执 |
+| `receipt_the_same_key_with_another_payload_is_a_conflict`（R11） | 同一个键换载荷、换方法、换文档 | 重启前后都是 `IDEMPOTENCY_CONFLICT`，什么也不执行 |
+| `receipt_a_rejected_request_stays_rejected_after_a_restart`（R4） | 版本冲突的提交，重启 | `request.status` 回答 `rejected` 与错误码；同键同载荷重试回放 `REVISION_CONFLICT`，换载荷是冲突 |
+| `receipt_a_recovery_cut_between_its_record_and_the_rename_rolls_forward`（R10） | 恢复以后把文件改回旧名，模拟记录已写、改名未做 | 启动时前滚改名，新文档 id 不与它重号，旧 id 的重试恢复出它并带 `renamed_to` |
+| `jobs_report_a_running_commit_in_progress_and_answer_its_duplicate_once`（R12） | 长作业运行时查状态、再发同键请求 | 运行中与排队时都是 `in_progress`，另一个键是 `unknown`；重复的请求拿到同一个版本并带 `replayed`，结束后 `committed` |
+
+**测量。** 2026-12-06 21:09–21:13，Apple M4，外接盘，负载 3–6。`editor-bench --commit-latency --iterations 6` 的改动前（main `2222a90f` 加上带键的基准）与改动后（MK12 加 MK2）交替跑 3 轮，表中是 3 轮的中位数，单位 ms。“普通”是没有压缩在进行的提交。
+
+| 场景（4096²） | 改动前 P50 / P95 / P99 | 改动后 P50 / P95 / P99 | 普通提交改动前 P50 / P95 / P99 | 普通提交改动后 P50 / P95 / P99 |
+|---|---|---|---|---|
+| 笔刷 400 印点，8 位 | 4.61 / 12.63 / 521 | 4.71 / 12.85 / 572 | 4.55 / 5.89 / 10.75 | 4.65 / 5.96 / 10.62 |
+| 笔刷 400 印点，16 位 | 4.98 / 214 / 479 | 5.02 / 218 / 438 | 4.82 / 6.26 / 8.26 | 4.85 / 6.29 / 8.17 |
+| 填充 3000 × 2000，8 位 | 1.83 / 2.00 / 2.07 | 1.82 / 1.98 / 2.07 | 1.83 / 2.00 / 2.07 | 1.82 / 1.98 / 2.07 |
+| 填充 3000 × 2000，16 位 | 3.77 / 4.94 / 5.23 | 3.80 / 4.79 / 4.95 | 3.77 / 4.93 / 5.00 | 3.80 / 4.79 / 4.95 |
+| 粘贴 17.6 MiB PNG，8 位 | 85.1 / 89.3 / 94.2 | 86.6 / 89.0 / 95.3 | 85.1 / 89.3 / 94.2 | 86.6 / 89.0 / 95.3 |
+| 色相饱和度整层，16 位 | 80.1 / 342 / 345 | 80.4 / 352 / 364 | 74.2 / 77.2 / 77.2 | 75.8 / 77.2 / 77.2 |
+
+笔刷普通提交的 P50 差 0.1 ms，在两边各自 3 轮的离散之内（改动前 4.54–4.70，改动后 4.64–4.68）。P95 以上和 8 位色相饱和度的 P50 由后台压缩是否重叠决定，两边都在 0.2–0.9 s 之间跳动，不是这次的改动。唯一稳定移动的是粘贴，3 轮都慢 1.2–1.9 ms：二进制部分要算一次 SHA-256。对改动后的基准整段采样 60 s（`sample`，`tools/sample-folded.ts` 折叠），`binary_digest` 及其分块共 147 个样本，每次粘贴约 8 个线程毫秒，铺在线程池上约 1 ms 墙钟，与测到的差一致；`crc32c` 1 个样本，`frame_wal_record` 2 个，载荷摘要没有单独出现。所以 4096² 笔刷提交的 CRC 与摘要没有可测的代价，粘贴多出约 1.5%。
+
+**内存上限。** 一条回执在索引里约 0.75 KiB（33 字符的键、64 位十六进制摘要、方法名与文档 id 各一份字符串，加上哈希表与窗口里的键）：一个满窗口 4096 条约 3.0 MiB（`receipt_index_keeps_a_bounded_window_per_journal`），1002 条约 673 KiB。总量的上限是“日志数 × 3 MiB + 请求日志 3 MiB”，日志数是数据目录里打开与未恢复的文档数；页面的键（`tx-` 加时间与随机数，约 25 字符）比测试的短，实际更小。
 
 ## 7. 测量
 
@@ -4040,6 +4108,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/document/kernel/document_table.hpp`、`src/document/kernel/document_table.cpp` | document | 打开的文档、文档与图层编号 |
 | `include/editor/document/kernel/history.hpp`、`src/document/kernel/history.cpp` | document | 历史的步数与字节预算、裁剪、快照、清空 |
 | `include/editor/document/kernel/persistence.hpp`、`src/document/kernel/persistence.cpp` | document | journal 记录、pack、检查点；`recovery.cpp` 里的列出、丢弃与恢复也属于它 |
+| `include/editor/document/kernel/receipts.hpp`、`src/document/kernel/receipts.cpp` | document | 请求戳、回执记录与它的 JSON 形式，回执索引：每个日志 4096 条的窗口、请求日志的 4096 条、恢复改名的别名（§6.106.1） |
 | `include/editor/document/kernel/readers.hpp`、`src/document/kernel/readers.cpp`、`src/document/kernel/readers_proof.cpp` | document | 读像素、缩略图、直方图、边缘、找照片、描 alpha、校样 LUT |
 | `include/editor/document/kernel/exporters.hpp`、`src/document/kernel/exporters.cpp` | document | 导出 |
 | `include/editor/document/kernel/read_cache.hpp`、`src/document/kernel/read_cache.cpp` | document | `ReadCache`：`layer.read` 的画布外像素（按蒙版遮罩、缩放到画布）与灰度蒙版视图的单份缓存，`Kernel` 只持有它 |

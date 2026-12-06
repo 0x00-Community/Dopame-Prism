@@ -325,6 +325,17 @@ flowchart TB
 | `asset.begin`、`asset.commit`、`document.export` | 否，资产目录随进程清空 | `unknown`，重新执行 |
 | `history.configure`、`history.purge` | 否，只改内存 | `unknown`，重新执行 |
 
+**状态（M451，2026-12-06）。** MK2 与 MK3 已实现，根因、记录格式与测量见 [native.md](native.md) §6.106。上面三张表里标“提案”的行都已成立，实现与表述有下面几处不同。
+
+| 规则 | 现在的行为 |
+|---|---|
+| 已提交的步骤 | 字段是一个对象 `request: {idempotency_key, method, payload_sha256}`，不是单独的 `idempotency_key` 字段 |
+| 拒绝 | 请求日志是 `<数据目录>/journal/requests.log`，与 WAL 同样分帧；启动时读最后 4096 行，超过 8192 行时重写；`NOT_FOUND` 不记，因为重启后文档 id 本来就会变 |
+| 索引 | 在 Kernel 构造时由 `Persistence::load_receipts` 建，不在 Service 里；每个日志一个 4096 条的窗口，请求日志另有 4096 条 |
+| 重放 | 恢复出的回复不带快照，带 `partial: true`，页面按 F2 的同一条路径读 `document.snapshot` |
+| `edit.preview.keep` | 不写日志记录（预览那一步已经在日志里），所以不是持久方法，重启后是 `unknown` |
+| 关闭的文档 | `document.close` 删除日志，它的回执随之删除，之后同一个键是 `unknown` |
+
 跨文档作业不是事务（SPEC-02 §10.2 第 4 条）。作业协调者逐步提交，每步各带请求键，作业回执按步骤汇总。图像阶段只固定它的形状，协调者放在页面会话层，第一个用户出现时再实现（MK10）。
 
 | 字段 | 含义 |
@@ -395,7 +406,7 @@ interface JobStep {
 
 F1 还有一个后续：记录留在文件里而内存没有发布，下一次提交会写出相同的版本号。F2 的两种异常结果不同，内存不足时回复 `OUT_OF_BUDGET` 且不记缓存，JSON 异常时回复 `INVALID_ARGUMENT` 并作为不可重试的失败记进缓存，此后同一个键一直得到这个错误。
 
-**状态（M443，2026-12-06）。** F1、F2、F3、F6 已修（MK14），F5 已测量，默认值不变；F4 等 MK12（M451 已修，§4.4.5），F7 等 MK3。上面两张表里的行号是写作时的位置，修正后的顺序与根因见 [native.md](native.md) §6.101。
+**状态（M443，2026-12-06）。** F1、F2、F3、F6 已修（MK14），F5 已测量，默认值不变；F4 等 MK12（M451 已修，§4.4.5），F7 等 MK3（M451 已修，§4.4.7）。上面两张表里的行号是写作时的位置，修正后的顺序与根因见 [native.md](native.md) §6.101。
 
 | 编号 | 现在的行为 |
 |---|---|
@@ -449,6 +460,8 @@ flowchart TB
 
 图中 REC 的 `fsync` 返回就是提交点。在它之前的一切死掉都可以丢弃，在它之后的一切都可以从 REC 重建。
 
+**状态（M451，2026-12-06）。** 表中标“提案”的规则都已成立。请求的 `request` 字段与步骤在同一条 WAL 记录里，一次写入，一次 `fsync`，回复仍在它之后；提交点之后组装回复失败时仍走 F2 的回执字段回复。检查点记录的 `receipts` 由 `Persistence` 在轮换时从回执索引取出，包含轮换之前写进旧链的全部键；轮换之后写进新段的键在新链的步骤记录里，回放时加回索引。
+
 #### 4.4.3 拒绝为什么可以单独记
 
 拒绝不改文档状态。被拒绝的请求在提交点之前就停下了，既没有写 WAL，也没有发布任何东西，所以拒绝记录和文档状态之间没有需要保持一致的关系。丢了一条拒绝记录，代价只是同一个键的重试会被重新执行：原因还在时它再被拒绝一次，原因已经消失时（例如内存已经释放）它第一次也是唯一一次生效。两种结果里编辑都至多生效一次，所以丢失拒绝记录只改变重试得到哪一种合法的回答，不改变生效次数。
@@ -480,6 +493,23 @@ flowchart TB
 | 启动时建索引或前滚 | 只读，或幂等的改名 | 下次启动重做 | 不涉及编辑 |
 
 系统崩溃时，没有 `fsync` 的字节和没有同步的目录项都可能丢失，表中“`fsync` 之前”一行会变成“整条记录在，或者残尾，或者整条丢失”。结论仍然是一次，因为记录在时回执就在，记录不在时回执也不在，重试会重新执行。这正是把回执放进提交记录的好处，“恰好一次”不依赖同步级别。同步级别影响的是另一件事，即已经回复“已提交”的编辑在断电后是否还在。今天每次提交只做普通 `fsync`（F5），它在 macOS 上不清空磁盘的写缓存，断电后可能丢失最后几次已确认的提交，页面会看到恢复出的版本比它记得的旧。改成每次 `F_FULLFSYNC` 可以消除这一点，但代价要先在目标机上测，所以 MK14 只测量并记录，暂不改默认值（§4.6）。F3 的目录同步只在新建、删除和改名时发生，次数少，MK14 直接补上。
+
+**状态（M451，2026-12-06）。** 上表各行都已由 `kill_points_*` 两个测试核对（native.md §6.106），47 行的生效次数都是“一次”或者不涉及编辑，结果如下。“记录数”是重启后带这个键的记录条数，检查点的回执窗口也算在内。
+
+| 杀死点 | 操作 | 行数 | 记录数 | 同键重试得到什么 | 生效次数 |
+|---|---|---|---|---|---|
+| `commit.applied`、`pack.mid_write`、`pack.synced`、`wal.mid_write` | 提交 | 4 | 0 | 执行，版本加一；再次重试回放缓存 | 一次 |
+| `wal.written`、`wal.synced`、`commit.published`、`reply.before`、`reply.after` | 提交 | 5 | 1 | `restored: true` 的回执，版本不变 | 一次 |
+| `checkpoint.*`：一次压缩、第二次整份压缩、第二次增量压缩、压缩期间的提交 | 压缩 | 21 | 1 | `restored: true` 的回执，键在检查点窗口或段记录里 | 一次 |
+| `wal.mid_write` | 撤销 | 1 | 0 | `INVALID_ARGUMENT`，恢复不带撤销历史，无可撤销 | 零次 |
+| `wal.written`、`wal.synced`、`commit.published`、`reply.before` | 撤销 | 4 | 1 | `restored: true` 的回执 | 一次 |
+| `pack.mid_write`、`pack.synced`、`wal.mid_write` | 新建 | 3 | 没有日志 | 执行，新建一个文档 | 一次 |
+| `wal.written`、`wal.synced` | 新建 | 2 | 1 | `restored: true`，带原来的文档 id，日志仍只有一个 | 一次 |
+| `wal.mid_write` | 恢复 | 1 | 0 | 正常恢复，残尾截掉 | 不涉及编辑 |
+| `wal.written`、`wal.synced`、`recover.renamed`、`reply.before` | 恢复 | 4 | 1 | 启动时前滚改名，重试沿别名恢复同一个日志，回复带 `renamed_to` | 不涉及编辑 |
+| `discard.recorded`、`reply.before` | 丢弃 | 2 | 请求日志 1 条 | 启动时补做删除，重试回放丢弃回执 | 不涉及编辑 |
+
+撤销那一行是唯一的“零次”。撤销在写 WAL 之前被杀，恢复出的文档没有历史，同键重试无从撤销，回复 `INVALID_ARGUMENT`；这仍满足“至多一次”，但调用方看到的是拒绝而不是重新执行。
 
 #### 4.4.5 残尾与中段损坏
 
@@ -531,6 +561,8 @@ WAL 的问题有两个。第一，“停在第一条坏记录”分不清残尾�
 | `document_id` | 不计入，按恢复别名解析以后单独比较（§4.4.7） |
 | `request_id`、`trace_id`、`deadline_ms` | 不计入 |
 
+**状态（M451，2026-12-06）。** 在途表没有单独建，Dispatcher 本来就让写请求串行：`request.status` 查正在运行的作业和等待队列里的帧，键在其中就回答 `in_progress`；同键的第二次请求在等待队列里，轮到时命中缓存，拿到同一份回复并带 `replayed: true`。同键不同载荷回复 `IDEMPOTENCY_CONFLICT`，不执行，不记缓存，也不进请求日志。`document_id` 不计入摘要，按上面摘要表的最后一行单独比较：第一次与这一次都带 `document_id` 时，两者沿恢复别名解析后必须相同。
+
 #### 4.4.7 恢复改写文档 id 与丢弃日志
 
 恢复会给文档换一个新 id（`recovery.cpp:815`），而回执记录里写的是提交时的 id。回执索引因此要维护一张别名表，旧 id 指向新 id，多次恢复形成一条链。别名表必须持久，否则重启以后无从知道 D3 后来叫 D7。提案让 `document.recover` 先在旧 WAL 末尾追加一条恢复记录再改名，这条记录同时也是恢复请求的回执。
@@ -545,6 +577,8 @@ WAL 的问题有两个。第一，“停在第一条坏记录”分不清残尾�
 恢复记录必须带 `revision`，因为今天的回放遇到没有 `revision` 的记录就停下（`recovery.cpp:128`）。回放读到恢复记录时只更新别名，不改文档状态。启动时，在 `reserve_ids`（`recovery.cpp:772-776`）之前先做一次前滚。末条是恢复记录而文件名仍是 `from` 的日志，补做改名。名为 `to` 的 WAL 找不到同名的包而 `from` 的包还在时，补改包名。前滚只做幂等的改名，所以前滚本身被杀也无妨，F7 也随之修掉。回放回执时，记录里的 `document_id` 沿别名链解析到当前 id，回复带当前 id 与 `restored: true`。比较载荷时 `document_id` 也先沿链解析，所以调用方用旧 id 或新 id 重试都算同一个请求。
 
 `journal.discard` 删除的是整个日志，回执不能写进被删的文件，所以它的记录写进 Worker 级的请求日志。与拒绝不同，丢弃记录要在删除之前 `fsync`：先追加 `kind: "discard"` 记录并 `fsync`，再删除 WAL 与包，最后同步目录。启动时，对已有丢弃记录而文件还在的日志补做删除。同一个键重试时回放成功的回复，不再回复 `NOT_FOUND`。
+
+**状态（M451，2026-12-06）。** 按上表实现，F7 已修。恢复记录是 `{kind: "recover", document_id, from, to, revision, journal_id, time_ms, request?}`，追加在旧链的最后一个文件末尾；前滚放在 `Persistence::load_receipts` 里，与建索引共用一次读链，仍在 `reserve_ids` 之前。与上文不同的有三处。第一，丢弃记录是请求日志里的一条回执，`outcome: "discarded"`、`from: <journal_id>`，不是单独的 `kind: "discard"`。第二，恢复的回执不由 Service 直接回放：同键重试时 `document.recover` 自己处理，旧 id 的 WAL 不在就沿别名找到改名后的日志，文档已经打开时回复它的快照并带 `already_open: true`，没有打开时恢复它并带 `renamed_to`，这样重启之后的重试也能拿到文档，而不是一份没有快照的回执。第三，恢复不带撤销历史（§4.6），所以页面在 Worker 重启以后看到的历史只有恢复出的状态和之后的编辑。
 
 #### 4.4.8 跨文档作业
 
@@ -605,10 +639,10 @@ SPEC-10 §6 的第一条验收是“在 commit 每个 I/O 阶段强制杀死 Wor
 | `commit.applied`、`pack.*`、`wal.*`、`commit.published`、`reply.*` 对提交 | 已测，版本与记录数与 §4.4.4 一致 | 无 |
 | 同样的点对撤销 | 已测版本与记录数；恢复不带撤销历史，所以不重试 | 无 |
 | 新建 | 已测 `pack.*`、`wal.*`：日志在或不在，在时恢复为版本 0 | 无 |
-| `checkpoint.temp`、`checkpoint.renamed` | 已测版本与瓦片；`checkpoint.renamed` 之后检查点里没有请求键 | MK2 的回执窗口 |
+| `checkpoint.temp`、`checkpoint.renamed` | 已测版本与瓦片；M451 起检查点带回执窗口，键在其中 | 无 |
 | 后台压缩（M446） | 已测 19 行：一次压缩、第二次整份压缩、第二次增量压缩在 `checkpoint.rotated` 到 `checkpoint.retired` 各点，以及后台线程停在四个点时的新提交，见 native.md §6.103 | 无 |
-| 同键重试回放回执 | 待做，今天重试得到 `REVISION_CONFLICT` | MK2 |
-| `recover.renamed`、`discard.recorded` | 点已埋在 `Journal::rename`，测试待做（`discard.recorded` 还没有对应的记录） | MK3 的恢复记录与前滚 |
+| 同键重试回放回执 | M451 已测：40 行提交、压缩、撤销与新建，记录数与重试结果见 §4.4.4 的状态表 | 无 |
+| `recover.renamed`、`discard.recorded` | M451 已测，另加恢复的 `wal.*` 与两者的 `reply.before`，共 7 行 | 无 |
 | 打开文档 | 待做 | 打开走后端资产，框架要能在 `fork` 里准备资产 |
 | 系统崩溃模拟 | M451 做了文件层面的三种：末扇区清零（长度已写、数据没到盘）、中段一个字节翻转或一段清零、末条记录内逐字节截断；记录 `fsync` 长度并撤销未同步改名的 Journal 仍待做 | 测试构建的 Journal 记账 |
 
@@ -628,6 +662,8 @@ SPEC-10 §6 的第一条验收是“在 commit 每个 I/O 阶段强制杀死 Wor
 | `journal.discard` 的重试 | 同一个键回放成功的回复，不再回复 `NOT_FOUND`（§4.4.7） |
 | protocol.md §9 第 1 条 | 键的作用域从一个 Worker 会话扩大到一个数据目录 |
 | 页面提交队列 | 收到“worker exited”且文档恢复以后，对在途请求的键调用 `request.status`，`committed` 时按恢复的回执刷新，而不是报失败 |
+
+**状态（M451，2026-12-06）。** 上表都已写进 protocol.md，有两处不同。重启后的重放回复不附快照，带 `partial: true`，页面读 `document.snapshot`。页面提交队列只记下 Worker 退出时正在执行的那一次提交（预览与合并提交除外），文档恢复以后查 `request.status`：`committed` 时什么也不做，因为恢复出的版本已经包含它；`unknown` 时把同一个事务用同一个键在恢复出的文档上提交一次；`rejected` 时在恢复通知里说明。排在它后面的提交不重试。
 
 ### 4.6 暂不做
 
@@ -1240,8 +1276,8 @@ Worker 扫描器先把注释、字符串和预处理行换成空白，再按花�
 | ST3 | N6：历史配置改为注入 | S | 无 | M445 完成 | 审计 N6 的测试 |
 | ST4 | 门禁：页面 `MODULE_STATE` 与 Worker 可变静态量检查 | S | ST1–ST3 | M445 完成 | 新增一个模块级 `let` 时 `bun run check` 失败 |
 | MK1 | 名称分离：页面 `AssetRef` 改为 `AssetLease`，protocol.md 写明租约语义 | S | 无 | 是 | A4 |
-| MK2 | 请求键与载荷摘要写进提交记录，检查点带回执窗口，启动时建回执索引，在途表，重启后重放（§4.4） | M | MK12、MK13，与 M442 都改 `recovery.cpp` 时先合 M442 | 是，MK12 与 MK13 之后 | R1、R2、R3、R7、R8、R9、R11、R12 |
-| MK3 | `request.status` 与 `in_progress`、请求日志（拒绝与丢弃）、恢复记录与启动前滚、页面在 Worker 重启后查询在途请求 | M | MK2 | 是，MK2 之后 | R4、R6、R10 |
+| MK2 | 请求键与载荷摘要写进提交记录，检查点带回执窗口，启动时建回执索引，在途表，重启后重放（§4.4） | M | MK12、MK13，与 M442 都改 `recovery.cpp` 时先合 M442 | M451 完成 | R1、R2、R3、R7、R8、R9、R11、R12 |
+| MK3 | `request.status` 与 `in_progress`、请求日志（拒绝与丢弃）、恢复记录与启动前滚、页面在 Worker 重启后查询在途请求 | M | MK2 | M451 完成 | R4、R6、R10 |
 | MK4 | `Rational`、`TimeRange` 值类型、换算函数与丢帧时间码换算 | S | 无 | 是 | T1、T2、T3、T5、T6、T7、T8 |
 | MK5 | `ColorDesc`、`PrecisionDesc` 与 `BufferDesc` 值类型，读回回复加 `color` 与 `precision`（提案经评审后） | S | 无 | 是 | T4、B1 |
 | MK6 | 作业预算账：CPU 与暂存盘预留、`job.progress` 汇报、取消归还 | M | 无 | 是 | B2、B3 |
