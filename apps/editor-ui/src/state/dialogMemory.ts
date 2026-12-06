@@ -31,7 +31,6 @@ function remembered(id: string): readonly unknown[] {
   const stored = store.load()
   const slots = migrate(id, stored)
   if (JSON.stringify(slots) !== JSON.stringify(stored)) store.save(slots)
-  memory.set(id, slots)
   return slots
 }
 

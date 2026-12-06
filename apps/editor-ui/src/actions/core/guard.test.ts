@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { describe, test } from 'node:test'
+import { beforeEach, describe, test } from 'node:test'
 import type { LayerNode } from '../../model/types.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
@@ -21,6 +21,8 @@ function refusal(doc: DocumentSession, guard: LayerGuard = FULL): string | null 
 }
 
 describe('guardLayer', () => {
+  beforeEach(() => store.set({ status: '', notice: null }))
+
   test('passes a visible, unlocked pixel layer and returns it', () => {
     const doc = fakeDoc({})
     assert.equal(guardLayer(doc, FULL), doc.activeLayer)
