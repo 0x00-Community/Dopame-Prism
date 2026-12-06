@@ -151,6 +151,7 @@ const DIALOG_IDS = [
   'recover',
   'layerStyle',
   'smartFilterBlend',
+  'rasterizeSmart',
 ] as const
 
 export type DialogId = (typeof DIALOG_IDS)[number]
@@ -164,6 +165,7 @@ export interface DialogsState {
   readonly rawOptions: { readonly file: string; readonly size: number; readonly resolve: (layout: import('../../model/rawLayout.ts').RawLayout | null) => void } | null
   readonly purgeKind: PurgeKind
   readonly channelOptionsFor: string | null
+  readonly rasterizePrompt: { readonly layer: string; readonly name: string; readonly link: string | null; readonly before: string } | null
 }
 
 export const DIALOGS_DEFAULTS: DialogsState = {
@@ -175,4 +177,5 @@ export const DIALOGS_DEFAULTS: DialogsState = {
   rawOptions: null,
   purgeKind: 'all',
   channelOptionsFor: null,
+  rasterizePrompt: null,
 }

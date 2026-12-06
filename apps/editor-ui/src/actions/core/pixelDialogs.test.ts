@@ -36,8 +36,9 @@ describe('openPixelDialog', () => {
     assert.equal(store.state.dialog, 'oilPaint')
     withLayer('smart')
     openPixelDialog('applyImage')
-    assert.equal(store.state.dialog, null)
-    assert.equal(store.state.status, 'This smart object must be rasterized before using Apply Image (Layer > Rasterize Smart Object).')
+    assert.equal(store.state.dialog, 'rasterizeSmart')
+    assert.equal(store.state.rasterizePrompt?.before, 'using Apply Image')
+    store.set({ dialog: null, rasterizePrompt: null })
   })
 
   test('pixel layers and layer masks open the dialog', () => {

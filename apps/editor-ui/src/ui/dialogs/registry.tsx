@@ -4,6 +4,7 @@ import { AboutDialog, NewDocumentDialog } from './file/documents.tsx'
 import { LayerStyleDialog } from './layer/layerStyle.tsx'
 import { MaskRemoveDialog } from './layer/maskRemove.tsx'
 import { SmartFilterBlendDialog } from './layer/smartFilterBlend.tsx'
+import { RasterizeSmartDialog } from './layer/rasterizeSmart.tsx'
 import { NewActionDialog } from './automate/newAction.tsx'
 import { AssignProfileDialog, ConvertProfileDialog, ProfileMismatchDialog } from './edit/profiles.tsx'
 import { ProofSetupDialog } from './edit/proofSetup.tsx'
@@ -180,6 +181,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   photoFilter: PhotoFilterDialog,
   fade: FadeDialog,
   smartFilterBlend: SmartFilterBlendDialog,
+  rasterizeSmart: RasterizeSmartDialog,
   newAction: NewActionDialog,
   channelMixer: ChannelMixerDialog,
   selectiveColor: SelectiveColorDialog,

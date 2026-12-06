@@ -198,12 +198,19 @@ export function PropertiesPanel() {
     const sx = Math.hypot(s.matrix[0]!, s.matrix[3]!)
     const sy = Math.hypot(s.matrix[1]!, s.matrix[4]!)
     const angle = (Math.atan2(s.matrix[3]!, s.matrix[0]!) * 180) / Math.PI
+    const link = s.file?.linked ? s.file.name || s.file.id : null
     const page = (
       <div className="props" key={`${layer.id}:${s.version}`}>
         <div className="props-title">
-          <Icon name="copy" size={14} /> Embedded Smart Object
+          <Icon name="copy" size={14} /> {link ? 'Linked Smart Object' : 'Embedded Smart Object'}
         </div>
         <div className="props-grid fill-grid">
+          {link ? (
+            <>
+              <span>Linked to</span>
+              <span>{link} (not available)</span>
+            </>
+          ) : null}
           <span>Contents</span>
           <span>
             {s.w} × {s.h} px
@@ -215,7 +222,11 @@ export function PropertiesPanel() {
           <span>Angle</span>
           <span>{angle.toFixed(1)}°</span>
         </div>
-        <div className="props-sub">Transforms resample the embedded contents, so scaling down and back up loses nothing. Rasterize to paint on it.</div>
+        <div className="props-sub">
+          {link
+            ? 'The linked file is not in the document, so transforms resample the cached pixels and Edit Contents is not available. Rasterize to paint on it.'
+            : 'Transforms resample the embedded contents, so scaling down and back up loses nothing. Rasterize to paint on it.'}
+        </div>
       </div>
     )
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />

@@ -158,10 +158,20 @@ export interface LayerNode {
     readonly version: number
     readonly filters?: readonly SmartFilterWire[]
     readonly mask?: SmartFilterMaskWire
+    readonly file?: SmartFileWire
   }
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   readonly locks?: LayerLocks
   readonly artboard?: ArtboardWire
+}
+
+export interface SmartFileWire {
+  readonly id: string
+  readonly name: string
+  readonly type: string
+  readonly sha256: string
+  readonly size: number
+  readonly linked?: boolean
 }
 
 export type ArtboardBackground = 'white' | 'black' | 'transparent' | 'custom'

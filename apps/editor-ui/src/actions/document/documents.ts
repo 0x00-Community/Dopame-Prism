@@ -90,6 +90,10 @@ export function editSmartContents(): Promise<void> {
   const parent = store.doc
   const layer = parent?.activeLayer
   if (!parent || layer?.kind !== 'smart' || refuseInWorkspace('open smart object contents')) return Promise.resolve()
+  if (layer.smart?.file?.linked) {
+    notify('refusal', `Could not open the contents because the linked file “${layer.smart.file.name || layer.smart.file.id}” is not available.`)
+    return Promise.resolve()
+  }
   return guarded(async () => {
     const { rect, bin } = await parent.readSmartSource(layer.id)
     const child = await DocumentSession.create(displayFactory(), `${layer.name}.psb`, rect.w, rect.h, 'transparent')

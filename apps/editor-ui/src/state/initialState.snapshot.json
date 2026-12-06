@@ -599,6 +599,7 @@
   "compat": null,
   "profileMismatch": null,
   "rawOptions": null,
+  "rasterizePrompt": null,
   "selectionView": 0,
   "journals": [],
   "typeSettings": {
