@@ -878,7 +878,7 @@ filter.apply 的 args（JSON）
 - **写**：`write_psd` 不在内存里保存整个文件：每组通道（图层的 4 个通道 / 蒙版 / 合成图）先扫一遍算出每行的 RLE 长度（`measure`，只存长度），这样就能先写出各节的长度，再按通道顺序逐行压缩、输出到资产文件（`assets_.append`，边写边算 SHA-256）。合成图共做 5 次（量 1 次 + 输出 4 次，因为 PSD 要求按通道存放）。
 - **测量**（Apple M4，10 线程，8192² 照片 + 一个带蒙版的笔迹图层，噪声内容 RLE 压不下去）：导出 1355 ms，文件 399 MB；打开同一文件 660 ms；页面下载 707 ms。
 - **对照检查**（`tools/psd-check.py`，用 psd-tools 1.11 独立解码）：系统自带的 23 个 Photoshop 文件逐图层像素全部相同，可见性（含隐藏的组）与名字一致；Worker 导出的 PSD 由 psd-tools 读回，名字、可见性、不透明度、混合模式、图层像素都一致，合成图（白底合成后）差 ≤ 1；psd-tools 生成的 raw / RLE / ZIP / ZIP 预测文件也都通过。与文件里 Photoshop 自己的合成图相比，22 个不同文件中有 20 个差 ≤ 3；其余两个是报告里列出的损失（矢量蒙版和剪贴组、图层效果）。
-- **合成图对照（oracle）**：`tools/psd-oracle.py <editor-worker>` 对语料里的每个文件比较 Worker 的合成（`composite.read` 0 级）与文件自己存的合并图（psd-tools 的 `topil()` 读图像数据节，不用 psd-tools 的渲染器；`has_preview()` 为假、即没有真合并图的文件不计）。两边都按白底合成后比较（psd-tools 读时除掉了白底，见上），合并图有透明度时再比 alpha；逐像素取各通道的最大差，报告每个文件差 ≤ 1、≤ 3 的像素比例和最大差。“通过”= 每个像素差 ≤ 3。语料是 psd-tools 的测试集（`tests/psd_files`，提交 `96eb134c`，309 个文件，MIT），由 `tools/psd-corpus.sha256` 钉住：任何文件缺失或哈希不符，工具直接失败；默认位置 `~/.cache/dopame/psd-tools-96eb134`（`--corpus` 或环境变量 `PSD_CORPUS` 可改）。地板在 `native/tests/fixtures/psd-floors.json`：能打开的文件数（`opened`）和通过数（`within3`），低于地板即失败，`--update-floors` 只往上调。`bun run check` 的最后一步跑它（`--quiet`）；语料或带 psd-tools 的 Python（`PSD_PYTHON`，缺省 `~/.cache/dopame/psd-venv/bin/python`）不在时这一步失败并打印原因；`bun run check --no-corpus` 把它和 `test_psd_stream.cpp` 的语料测试记为跳过，结论是“不是完整通过”（里程碑 441 之前打印原因后跳过，仍报告全部通过）。
+- **合成图对照（oracle）**：`tools/psd-oracle.py <editor-worker>` 对语料里的每个文件比较 Worker 的合成（`composite.read` 0 级）与文件自己存的合并图（psd-tools 的 `topil()` 读图像数据节，不用 psd-tools 的渲染器；`has_preview()` 为假、即没有真合并图的文件不计）。两边都按白底合成后比较（psd-tools 读时除掉了白底，见上），合并图有透明度时再比 alpha；逐像素取各通道的最大差，报告每个文件差 ≤ 1、≤ 3 的像素比例和最大差。“通过”= 每个像素差 ≤ 3。语料是 psd-tools 的测试集（`tests/psd_files`，提交 `96eb134c`，309 个文件，MIT），由 `tools/psd-corpus.sha256` 钉住：任何文件缺失或哈希不符，工具直接失败；默认位置 `~/.cache/dopame/psd-tools-96eb134`（`--corpus` 或环境变量 `PSD_CORPUS` 可改）。里程碑 447 之前这里有按总数设的地板（能打开的文件数和通过数），一个文件的进步可以抵消另一个文件的退步。现在 `bun run check` 的最后一步换成逐文件的交付检查 `tools/psd-delivery.py`（§6.104），`psd-oracle.py` 只在排查时单独跑，不再有地板。语料或带 psd-tools 的 Python（`PSD_PYTHON`，缺省 `~/.cache/dopame/psd-venv/bin/python`）不在时那一步失败并打印原因；`bun run check --no-corpus` 把它和 `test_psd_stream.cpp` 的语料测试记为跳过，结论是“不是完整通过”（里程碑 441 之前打印原因后跳过，仍报告全部通过）。
 - **基线**（2026-11-25，`4659d50`）：309 个文件里 22 个没有可用的合并图（含 psd-tools 自己读不了的 3 个）；打开 247 个（打不开的 40 个：32 位 17、CMYK 15、Lab 5、多通道 1、双色调 1、图层矩形无效 1）；247 个里 87 个通过，105 个至少 99% 的像素差 ≤ 3。差异主要在混合模式、调整图层、剪贴组、16 位合成、knockout 和矢量蒙版运算。
 
 ### 6.21 Journal 恢复（protocol §7，SPEC-10）
@@ -3014,6 +3014,48 @@ M443 的基准里，200 次画笔提交有 16 次同步做了检查点压缩，�
 | 只按大小或比例触发、不看空闲 | 现在的做法 | 保留 M443 的触发条件；空闲触发要估计用户的停顿，留作以后 |
 
 后台安装本身（`--loop checkpoint`，每次一笔再压缩一次，366 次）中位数 28.4 ms，P95 111.7 ms，最长 159.2 ms；改之前同步压缩的中位数是 205.6 ms。它的火焰图（18 s，13,048 个样本）里两个临时文件的 `F_FULLFSYNC` 占 83.9 %，目录的 `F_FULLFSYNC` 8.5 %，`write` 4.1 %，删除 1.3 %，改名 1.2 %，打开 0.7 %。`iostat -d -w 1 disk0` 在这个循环里是每秒 250–300 MB、1,400–1,800 次传输，空闲时不到 1.2 MB。没有 sudo，所以没有用 `fs_usage`；`getrusage` 的块写计数在 APFS 上一直是 0，不能用。火焰图与样本在 `/Volumes/dopame/offload/m446/flame/`，不进仓库。
+
+### 6.104 PSD 语料的逐文件交付检查（`tools/psd-delivery.py`，里程碑 447）
+
+外部审查（2026-12-06，T04）指出，原来的语料检查只看两个总数，一个文件的进步可以抵消另一个文件的退步，也分不清“没测到”和“测了没过”。`tools/psd-delivery.py` 对 `tools/psd-corpus.sha256` 钉住的 309 个文件逐个记录下表的检查，再与 `native/tests/fixtures/psd-delivery-expected.json` 里按输入 SHA-256 登记的期望结果逐项比较。比较不设任何总数门槛。
+
+| 检查 | 测什么 | 通过条件 |
+|---|---|---|
+| `open` | `document.open` | 打开成功；拒绝时记下 Worker 的拒绝原因 |
+| `preview.open` | 打开后的 `composite.read` 与输入的合并图 | 白底上逐通道最大差 ≤ 3，合并图有透明度时 alpha 也 ≤ 3 |
+| `save.saved` | 原样按输入后缀（PSD 或 PSB）另存，psd-tools 读回 | 能读，版本、模式、位深和尺寸与输入相同 |
+| `preview.saved` | 另存文件的合并图与输入的合并图 | 同 `preview.open` |
+| `tree` | 另存文件的有序图层类型树（psd-tools 的 `kind`、父子关系和顺序） | 与输入相同 |
+| `editable` | 另存文件里文字、形状、智能对象、调整层和填充层的个数 | 每种都与输入相同 |
+| `save.renamed` | 把第一个像素层改名后另存，psd-tools 读回 | 能读，表头相同，并能找到新名字 |
+| `preview.renamed` | 改名另存文件的合并图 | 同 `preview.open` |
+| `rerender.text` | 重新打开，对每个文字层以原参数调用 `text.update`，再合成 | 与输入的合并图差 ≤ 3 |
+| `rerender.fill` | 重新打开，对每个填充层以原参数调用 `fill_layer.update`，再合成 | 与输入的合并图差 ≤ 3 |
+| `rerender.smart_filter` | 重新打开，对每个启用的智能滤镜以原参数调用 `layer.smart.filter.set`，再合成 | 与输入的合并图差 ≤ 3 |
+
+每项结果是 `pass`、`fail` 或 `missing: <原因>`。缺测原因分开记：输入没有合并图、psd-tools 读不了输入、导入被拒、导出失败、输出没有合并图、尺寸不同。三项重算只对含有这类图层的文件记录。“打开时的预览”和“改了源对象之后的重算”分成两项，所以文字沿用文件里的像素时 `preview.open` 可以通过，而 `rerender.text` 仍然暴露排版的差别。每个文件还登记降级数，即导入报告和原样另存的导出报告里 `lost`、`degraded` 的条数。
+
+期望文件里每个 `fail` 都带一条已知失败记录，写明原因、负责的审查任务和登记时的最大差（预览和重算项）：T05 形状与图层分类，T06 剪贴与合成，T07 文字和填充的重算，T08 位深与颜色，T14 CMYK，T22 长尾模式；没有对应任务的记作 `triage`。T02（16 位写入范围）和 T03（对象身份）在里程碑 441 和 442 已经关闭，语料里没有属于它们的失败。比较规则如下。
+
+| 期望 | 本次 | 结论 |
+|---|---|---|
+| `pass` | `pass` | 已验证 |
+| `pass` | `fail` 或 `missing` | 退步，门禁失败 |
+| `fail` | `fail`，最大差不超过登记值 | 已知失败，按任务计数 |
+| `fail` | `fail`，最大差超过登记值 | 退步，门禁失败 |
+| `fail` | `pass` | 门禁失败，要求用 `--record` 改成必过 |
+| `missing: X` | 同一原因 | 按原因计数 |
+| `missing: X` | 其他结果 | 门禁失败，要求重新登记 |
+| 没有登记 | 任何结果 | 门禁失败 |
+| 降级数 | 与登记不同 | 门禁失败，多了是退步，少了要重新登记 |
+
+登记最大差是因为只比较“过”与“不过”会放过已知失败的恶化：本里程碑第一版的填充层改动让 40 多个已知失败的文件最大差从 14 变成 45，状态却都没变。一个已知失败修好以后，门禁先失败，直到期望文件更新，所以每次进步都留在提交记录里。`--record` 把本次结果写成期望，新出现的失败由工具按输入里的图层种类给出原因和任务，提交前要人工核对。读取器版本（psd-tools 1.11.0、Pillow 11.3.0、NumPy 2.0.2、Python 3.9）也写在期望文件里，版本不同时工具直接失败，因为不同版本读出的合并图并不总是相同。
+
+**运行。** 整个语料跑一次约 30 s（Apple M4，Release Worker），所以 `bun run check` 直接跑全部检查，没有另设快速子集或单独的发布命令。门禁的汇总列出文件数、各项结果数、按任务的已知失败数和按原因的缺测数。
+
+**基线（ebe54557）。** 309 个文件共 2315 项检查，通过 1421，失败 816，缺测 78。打开 269 个，拒绝 40 个（32 位 17、CMYK 15、Lab 5、多通道 1、双色调 1、图层矩形无效 1）。`preview.open` 通过 94 个、失败 153 个，`preview.saved` 通过 95 个。已知失败按任务是 T05 415、T06 215、T07 110、T14 15、T22 29、`triage` 32；缺测按原因是没有合并图 57、重算项没有参考预览 12、读取器失败 9。
+
+**与审查数据对照。** 审查的逐文件数据（`datasets/format.jsonl`，419a77f3，Linux，psd-tools 1.27）按输入哈希与本机结果对照。两边都测到另存预览的 247 个文件里，过线与否一致 245 个，最大差完全相同 234 个；类型树一致 266 个，不同 2 个。过线不一致的两个是灰度调整层文件（`invert_grayscale.psd`、`brightnesscontrast_legacy_grayscale.psd`），审查时最大差 23，现在是 0 和 1；另有两个文件因为读取器版本不同只有一边测到。
 
 ## 7. 测量
 

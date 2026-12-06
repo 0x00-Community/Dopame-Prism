@@ -193,7 +193,7 @@ The editor runs only in the Dopame runtime and not in a browser, because the pag
 | 9 | Native build and `editor_tests` |
 | 10 | Every source path named in `docs/` exists |
 | 11 | The page's op table matches the worker, and the precision matrix in docs/precision.md matches the worker's declarations |
-| 12 | PSD composites match their merged images |
+| 12 | Per-file PSD delivery checks: open, save, previews, layer tree and re-render of every corpus file match their recorded results |
 
 `bun run perf` compares 24 benchmark scenarios with a baseline. Their output digests must match, and no scenario may get slower. `e2e/parity.ts` compares GPU and worker composites in the running editor. The working rules in [AGENTS.md](AGENTS.md) keep comments out of the code, never weaken a test to pass a check, and keep moving code and changing behaviour in separate commits.
 

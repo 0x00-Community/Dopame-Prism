@@ -69,12 +69,15 @@ function nativeCounts(output: string): Counts | null {
   return { suite: 'native (editor_tests)', registered: Number(m[2]), run: Number(m[3]), skipped: Number(m[4]), failed: Number(m[5]), notes }
 }
 
-function oracleCounts(output: string): Counts | null {
-  const m = /psd oracle: (\d+) files, (\d+) without a merged image; opened (\d+)/.exec(output)
+function deliveryCounts(output: string): Counts | null {
+  const m = /psd delivery: (\d+) files, [\d.]+ s; checks pass (\d+), fail (\d+), missing (\d+); verified (\d+), regressions (\d+), other changes (\d+)/.exec(output)
   if (!m) return null
   const files = Number(m[1])
-  const failed = /is below its floor/.test(output) ? 1 : 0
-  return { suite: 'PSD corpus (psd-oracle.py files)', registered: files, run: files, skipped: 0, failed, notes: [`${m[2]} files have no merged image to compare, ${m[3]} opened`] }
+  const notes = [
+    `${m[2]} checks pass (${m[5]} verified), ${m[3]} fail, ${m[4]} not measured`,
+    ...[...output.matchAll(/^psd delivery: (known failures by task|missing by reason): (.*)$/gm)].map((x) => `${x[1]}: ${x[2]}`),
+  ]
+  return { suite: 'PSD corpus (psd-delivery.py files)', registered: files, run: files, skipped: 0, failed: Number(m[6]) + Number(m[7]), notes }
 }
 
 const STEPS: readonly Step[] = [
@@ -108,11 +111,11 @@ const STEPS: readonly Step[] = [
   { name: 'docs source paths (tools/check-docs.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-docs.ts')]] },
   { name: 'op table and precision matrix against the worker (tools/check-ops.ts)', native: true, commands: [[BUN, join(ROOT, 'tools', 'check-ops.ts')]] },
   {
-    name: 'PSD composites against their merged images (tools/psd-oracle.py)',
+    name: 'PSD corpus per-file delivery checks (tools/psd-delivery.py)',
     native: true,
     missing: psdOracleMissing,
-    commands: [[PSD_PYTHON, join(ROOT, 'tools', 'psd-oracle.py'), join(NATIVE_BUILD, 'editor-worker'), '--corpus', PSD_CORPUS, '--quiet']],
-    counts: oracleCounts,
+    commands: [[PSD_PYTHON, join(ROOT, 'tools', 'psd-delivery.py'), join(NATIVE_BUILD, 'editor-worker'), '--corpus', PSD_CORPUS]],
+    counts: deliveryCounts,
   },
 ]
 

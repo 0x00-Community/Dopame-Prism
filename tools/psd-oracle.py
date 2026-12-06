@@ -16,7 +16,6 @@ from psd_tools import PSDImage
 
 ROOT = Path(__file__).resolve().parent.parent
 PIN = ROOT / 'tools' / 'psd-corpus.sha256'
-FLOORS = ROOT / 'native' / 'tests' / 'fixtures' / 'psd-floors.json'
 DEFAULT_CORPUS = Path(os.environ.get('PSD_CORPUS', Path.home() / '.cache' / 'dopame' / 'psd-tools-96eb134'))
 MAGIC = 0x31465044
 CHUNK = 8 << 20
@@ -159,14 +158,13 @@ def alarm(signum, frame):
 def main():
     ap = argparse.ArgumentParser(description='Compares the worker composite of every PSD in the corpus pinned by '
                                  'tools/psd-corpus.sha256 with the merged image stored in the file (both on white). '
-                                 'A file passes when every pixel is within 3.')
+                                 'A file passes when every pixel is within 3. The gate runs tools/psd-delivery.py, which checks every file '
+                                 'against its expected result.')
     ap.add_argument('worker')
     ap.add_argument('--corpus', type=Path, default=DEFAULT_CORPUS)
-    ap.add_argument('--floors', type=Path, default=FLOORS)
-    ap.add_argument('--update-floors', action='store_true')
     ap.add_argument('--only', nargs='*')
     ap.add_argument('--json', type=Path)
-    ap.add_argument('--quiet', action='store_true', help='print only the summary and floor failures')
+    ap.add_argument('--quiet', action='store_true', help='print only the summary')
     args = ap.parse_args()
     logging.disable(logging.CRITICAL)
     names, problems = check_pin(args.corpus)
@@ -214,21 +212,6 @@ def main():
           f'within 3 everywhere {passed} of {len(measured)} compared ({near} with at least 99% of pixels within 3)')
     if args.json:
         args.json.write_text(json.dumps(results, indent=1, sort_keys=True))
-    if args.only:
-        return
-    floors = json.loads(args.floors.read_text()) if args.floors.is_file() else {'opened': 0, 'within3': 0}
-    failed = False
-    for key, value in (('opened', opened), ('within3', passed)):
-        if value < floors.get(key, 0):
-            print(f'psd oracle: {key} {value} is below its floor {floors[key]} ({args.floors.name})')
-            failed = True
-        elif value > floors.get(key, 0) and not args.update_floors:
-            print(f'psd oracle: {key} {value} is above its floor {floors[key]}; raise it with --update-floors')
-    if args.update_floors and not failed:
-        raised = {**floors, 'opened': max(opened, floors.get('opened', 0)), 'within3': max(passed, floors.get('within3', 0))}
-        args.floors.write_text(json.dumps(raised, indent=2) + '\n')
-        print(f'psd oracle: floors now opened {raised["opened"]}, within3 {raised["within3"]}')
-    sys.exit(1 if failed else 0)
 
 
 if __name__ == '__main__':

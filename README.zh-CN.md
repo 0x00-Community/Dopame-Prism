@@ -193,7 +193,7 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 | 9 | 原生构建和 `editor_tests` |
 | 10 | `docs/` 里写到的源码路径都存在 |
 | 11 | 页面的 op 表和 Worker 一致，docs/precision.md 的精度矩阵和 Worker 的声明一致 |
-| 12 | PSD 合成图和文件里的合并图一致 |
+| 12 | PSD 语料逐文件的交付检查：每个文件的打开、另存、预览、图层树和重算都与登记的结果一致 |
 
 `bun run perf` 拿 24 个基准场景和基线比较，输出摘要必须一致，也不许任何场景变慢。`e2e/parity.ts` 在运行中的编辑器里比较 GPU 和 Worker 的合成。[AGENTS.md](AGENTS.md) 里的工作规则要求代码里不写注释，不许为了过检查改弱测试，移动代码和改行为分开提交。
 
