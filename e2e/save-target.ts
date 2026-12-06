@@ -356,6 +356,62 @@ async function exportFlow(run: string): Promise<void> {
   await closeDiscarding()
 }
 
+const TOAST_AND_DIALOG = `(() => {
+  const t = document.querySelector('.notice-toast')
+  const ds = document.querySelectorAll('.dialog-backdrop .dialog')
+  const d = ds[ds.length - 1]
+  if (!t || !d) return null
+  const a = t.getBoundingClientRect()
+  const b = d.getBoundingClientRect()
+  const r = (x) => [Math.round(x.left), Math.round(x.top), Math.round(x.right), Math.round(x.bottom)]
+  return { toast: r(a), dialog: r(b), visible: getComputedStyle(t).visibility !== 'hidden', overlap: a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, centred: Math.abs(a.left + a.right - b.left - b.right) <= 4 }
+})()`
+
+interface ToastAndDialog {
+  readonly toast: number[]
+  readonly dialog: number[]
+  readonly visible: boolean
+  readonly overlap: boolean
+  readonly centred: boolean
+}
+
+async function depthFlow(run: string): Promise<void> {
+  const flat = join(run, 'deep.png')
+  writeFileSync(flat, png(64, 48))
+  await open(flat)
+  await ui.menu('Image', 'Mode', '16 Bits/Channel')
+  await until('the document to turn 16-bit', 15_000, () => (dirty() ? true : null))
+
+  let from = acdev.lastSeq()
+  const jpeg = join(run, 'deep.jpg')
+  acdev.choose('save', jpeg)
+  const asked = await copyAsked('Export As JPEG of a 16-bit document', from, () => ui.menu('File', 'Export As JPEG…'))
+  acdev.shot(join(shots, 'jpeg-16bit-before-write.png'))
+  const before = saveLines(from, '[save] write ').length
+  const body = acdev.page<string>(`document.querySelector('[aria-modal="true"]')?.textContent ?? ''`)
+  acdev.press('Enter')
+  await until('deep.jpg to be written', 30_000, () => (existsSync(jpeg) && saveLines(from, '[save] write ').length > 0 ? true : null))
+  await sleep(500)
+  const writes = saveLines(from, '[save] write ')
+  check('Export As JPEG of a 16-bit document lists the 8-bit change before anything is written', /16 bits per channel saved as 8/.test(body) && before === 0, `${asked}; writes before the answer ${before}`)
+  check('the JPEG export wrote nothing before the answer and once after it', before === 0 && writes.length === 1 && writes[0] === `[save] write deep.jpg ${sha(jpeg)}` && dirty(), writes.join(' | '))
+
+  from = acdev.lastSeq()
+  acdev.choose('save', join(run, 'deep-toast.png'))
+  await ui.menu('File', 'Quick Export as PNG…')
+  await until('the export toast', 30_000, () => (acdev.page<boolean>(`!!document.querySelector('.notice-toast')`) ? true : null))
+  acdev.press('i', 'Meta', 'Alt')
+  await until('the Image Size dialog', 10_000, () => (acdev.modal() ? true : null))
+  await sleep(400)
+  const placed = acdev.page<ToastAndDialog | null>(TOAST_AND_DIALOG)
+  acdev.shot(join(shots, 'toast-beside-dialog.png'))
+  check('a toast shown before a dialog opens moves beside the dialog once it is placed, centred on it and off it', placed !== null && placed.visible && !placed.overlap && placed.centred, JSON.stringify(placed))
+  acdev.press('Escape')
+  await until('the Image Size dialog to close', 10_000, () => (acdev.modal() === null ? true : null))
+  await sleep(500)
+  await closeDiscarding()
+}
+
 async function main(): Promise<void> {
   mkdirSync(dir, { recursive: true })
   const run = join(dir, `run-${Date.now()}`)
@@ -448,6 +504,7 @@ async function main(): Promise<void> {
 
   await precheckFlow(run, permission)
   await exportFlow(run)
+  await depthFlow(run)
 
   const added = documentsList().filter((n) => !documentsBefore.includes(n))
   check('nothing new in ~/Documents', added.length === 0, added.length ? `new: ${added.join(', ')}` : 'unchanged')

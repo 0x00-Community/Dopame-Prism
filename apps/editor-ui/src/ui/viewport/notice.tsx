@@ -9,6 +9,7 @@ function besideDialog(toast: HTMLElement): CSSProperties | null {
   const dialogs = document.querySelectorAll<HTMLElement>('.dialog-backdrop .dialog')
   const dialog = dialogs[dialogs.length - 1]
   if (!dialog) return null
+  if (dialog.style.visibility === 'hidden') return { visibility: 'hidden' }
   const box = dialog.getBoundingClientRect()
   const title = dialog.querySelector('.dialog-title')?.getBoundingClientRect()
   const below = box.bottom + GAP
@@ -28,7 +29,24 @@ export function NoticeToast() {
     return () => clearTimeout(timer)
   }, [notice?.id])
   useLayoutEffect(() => {
-    setPlace(ref.current ? besideDialog(ref.current) : null)
+    const toast = ref.current
+    if (!toast) {
+      setPlace(null)
+      return
+    }
+    const fit = () => setPlace(besideDialog(toast))
+    fit()
+    const dialogs = Array.from(document.querySelectorAll<HTMLElement>('.dialog-backdrop .dialog'))
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
+    const moved = typeof MutationObserver === 'undefined' ? null : new MutationObserver(fit)
+    for (const d of dialogs) {
+      resized?.observe(d)
+      moved?.observe(d, { attributes: true, attributeFilter: ['style', 'class'] })
+    }
+    return () => {
+      resized?.disconnect()
+      moved?.disconnect()
+    }
   }, [notice?.id, dialog])
   if (!notice) return null
   return (
