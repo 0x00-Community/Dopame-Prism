@@ -1502,7 +1502,7 @@ oil_paint:      高斯(清洁度) ──▶ R,G,B,L,L² 的 box mean（一次）
 
 导出：PNG、TIFF、PNM 与 Raw 的 16 位只在不缩放、不垫底色、不转 sRGB 时写出，其余情况和 JPEG、WebP、GIF 等 8 位格式一样写 8 位，导出报告的 `degraded` 写明 `16 bits per channel saved as 8 (…)` 和原因，页面的兼容性对话框显示它。
 
-代价：16 位文档内存约为 8 位的两倍（与 Photoshop 相同）。只跑在 8 位上的算子（画笔、滤镜、自由变换、图像大小、转换为配置文件、向下合并等 49 个 op）在它们改了高字节的样本上降为 8 位精度，没改到的样本保持 16 位。蒙版、Alpha 通道、选区和图层样式的效果栅格是 8 位，屏幕显示按 8 位合成。每个 op 的输入、计算、中间与输出精度见 [precision.md](precision.md) §3。
+代价：16 位文档内存约为 8 位的两倍（与 Photoshop 相同）。只跑在 8 位上的算子（画笔、多数滤镜、自由变换、图像大小、转换为配置文件等 44 个 op；高斯与方框模糊、向下合并、渐隐自 M452 起按 16 位或 Float32 计算，§6.112）在它们改了高字节的样本上降为 8 位精度，没改到的样本保持 16 位。蒙版、Alpha 通道、选区和图层样式的效果栅格是 8 位，屏幕显示按 8 位合成。每个 op 的输入、计算、中间与输出精度见 [precision.md](precision.md) §3。
 
 **写入范围（里程碑 441）。** 规则是：一个操作没有写到的样本，16 位值逐位不变。`tests/document/test_deep_write_mask.cpp` 用 512² 的 RGB16 与半透明 RGBA16 图像（每个样本的低字节都与高字节不同）检查单个像素、跨四块瓦片的 2 × 2、高字节相同而低字节不同、半透明颜色、羽化选区的填充与清除、矩形选区里的添加杂色（8 位算子）、只填红通道、通过拷贝与剪切，每种都在撤销、重做、日志恢复后再比一遍，并解码 16 位 PNG 导出。`tools/deep-check.py` 用自己的 PNG 解码和 psd-tools 读导出的 PNG 与 PSD，独立再查一遍（`~/.cache/dopame/psd-venv/bin/python tools/deep-check.py native/build/editor-worker`）。
 
@@ -3393,6 +3393,39 @@ T06 的已知失败里，单个调整图层的文件差在公式，剪贴的文�
 
 **填充图层重排。** 语料里 44 个文件有填充图层，`rerender.fill` 的 54 项已知失败分三类：纯色填充按我们的覆盖率重画矢量蒙版，组合路径的减去、交叉丢失（截图 `t07-rerender-subtract.png`），其余是抗锯齿边差 4–182；渐变填充没有实现“与图层对齐”（渐变铺满画布而不是按矢量蒙版的范围，截图 `t07-rerender-gradient-styles.png`）；杂色渐变不支持。另外修了一处：填充图层的 JSON 把角度、对称、菱形都报成径向（main 的 `fill_layer_args.cpp:13`、`:79`），用报出的规格重画就变成了径向；现在五种都照原样报，属性面板也给出五种。对照实验（`fill_style_ctrl.py`，同一个 Worker 按报出的样式与按径向各重画一次）：gradient-styles.psd 的角度最大差 238 → 219，对称 255 → 157，菱形超过 3 的像素 758 → 677，都还是已知失败，余下的差别来自“与图层对齐”。测试 `fill_layer_gradient_styles_round_trip_through_the_snapshot`。
 
+### 6.112 16 位精度第二批：模糊、四种调整、向下合并、渐隐与锁定透明的填充读两张平面；建链检查；精度写进日志（`filter_deep.cpp`、`adjust.cpp`、`curve.cpp`、`layer_merge_ops.cpp`、`raster_ops.cpp`、`op_context.cpp`、`paint_ops.cpp`、`precision_chain.cpp`、`kernel_history.cpp`、`recovery.cpp`，里程碑 452）
+
+M448 给 16 位文档里仍在高字节上按 8 位计算的算子加了声明与 8-bit 标记，[precision.md](precision.md) §4.1–§4.2 列出待修的 U1–U16。M452 修了其中四项，并把声明从“说明”变成构造期的检查。每项的误差与证据见 precision.md §4.6，整链误差见 §6.5，下面只写实现与代价。
+
+| 项 | 做法 | 位置 |
+|---|---|---|
+| U3 高斯模糊、方框模糊 | 两张平面读成 Float32 预乘值，沿用 8 位路径的盒式近似（半径 < 2 时直接卷积），行内与列内的累加用 Float64，按 128 行分带，写回 `round(v · 65535)` 到两张平面 | `filter_deep.cpp` 的 `apply_separable_deep` |
+| U2 渐变映射、色彩平衡、照片滤镜、替换颜色 | 读两张平面，按 Float32 计算；保留明度的两种在 Float32 上算明度再还原 | `adjust.cpp` 的 `adjust_apply` |
+| U2 曲线 | 带控制点的曲线按控制点生成 4096 项 Float32 表（`curve_reproduces` 确认表与控制点一致时才用）；只有 256 项查找表的曲线照原表插值 | `curve.cpp` 的 `Spline`、`curve_lut` |
+| U6 向下合并 | 16 位文档里对上层够得到的区域（上层加样式的范围）调用 `composite_region_deep`，下层带样式时连同样式一起合成；`flatten` 不变 | `layer_merge_ops.cpp` 的 `merge_down_deep` |
+| U13 渐隐 | 正常模式在预乘的浮点上插值，其他模式走 `composite_region_deep` | `raster_ops.cpp` 的 `fade_raster_deep` |
+| U13 锁定透明像素的填充、渐变、模糊 | `AlphaLock` 加 `deep` 标记，打开时记下两张平面的 Alpha，结束时把 16 位 Alpha 原样放回 | `op_context.cpp` 的 `with_alpha_lock_deep`，`paint_ops.cpp` |
+
+**U3 的代价。** 4096 × 4096 RGB16 图层，半径 10，提交的墙钟时间，新旧 Worker 交替各 3 轮：92.5–97.1 ms → 105.7–116.2 ms（+14 %）。用 `sample` 采样、`tools/sample-folded.ts` 折叠（`/Volumes/dopame/offload/m452/prof/*-gauss.svg`），增加的时间分在三处：列方向的盒式累加改用 double（`box_line<double, 0>`，在非空闲样本里与旧的 float 版本占比相近，但样本更多）；日志对低字节瓦片算 SHA-256（13.7 % 对 9.0 %：低字节平面不再与高字节共用瓦片，要散列的字节翻倍）；两张平面的 memmove（11.7 % 对 7.9 %）。vmmap 的物理占用在几次提交之后是 353.7 MB → 381.6 MB，峰值 353.7 MB → 453.6 MB；采样期间的峰值 RSS 是 360 MiB → 462 MiB。多出的部分主要是低字节平面本身（4096² × 4 字节 = 64 MiB，以前与高字节共用瓦片，不占内存），加上撤销需要的旧低字节瓦片。分带的临时内存在 4096 宽、半径 10 时约 35 MB，比 8 位路径多 5 MB，只随带高与宽度增长，不随图像高度增长。
+
+**建链检查（PC4、PC5）。** `precision_chain.cpp` 把一条路径看成若干段 `ChainStage{name, input, output, loss, source}`，从源头的位深开始逐段比较有效位数（`bits_width`：8 位与 8 位扩展为 8，U16 为 16，F32 为 24，矢量为 64）。某一段读入或写出的位数低于上游传下来的位数就是收窄：带 `loss` 的收窄记进结果，不带的在构造期报 `INTERNAL_ERROR`，错误里写第几段、哪一段。`source` 段（读 8 位参数、矢量或新图层）不读上游像素，不算收窄。`apply_operations` 在事务开始时对 16 位文档的每个 op 按参数选出路径检查一次，逐像素的循环不变。导出由 `route_export` 构造“合成 → 缩放 → 垫底 → 转 sRGB → 编码”的链，PNG、TIFF、PNM、Raw 的 16 位选路与保存报告里的降位理由都从这条链取。设计与没做的部分见 [media-kernel.md](media-kernel.md) PC4、PC5 的状态段。
+
+**精度写进日志。** 提交记录多两个键：`precision` 是这一步的警告，`precision_state` 是这一刻仍在文档状态里生效的警告。撤销、重做与检查点记录也带 `precision_state`。恢复时取最后一条记录的 `precision_state` 作为 `Document::base_precision`，历史面板的第一行显示它。裁剪历史与清空历史把丢掉的步骤合并进同一个字段。两个键都是记录 JSON 里的普通键，M451 的 `R1 <len> <crc> <json>` 分帧与回执不变，旧日志没有这两个键，恢复为空。
+
+**界面验证。** e2e 在编辑器目录以外的工作树（`/Volumes/dopame/offload/m452/e2e`）起 `dopame-prism-m452` 会话（`build/acdev-o42`，`ACDE_SIZE=1280x800`）。脚本用 `/rpc` 建三个 16 位文档：“Sky”是径向渐变 → 高斯模糊 r40 → 色阶 95..140 → S 形曲线；“Map”是 98..132 的灰度渐变 → 渐变映射；“Unfixed”是渐变 → 添加杂色。然后杀掉 Worker，恢复后截图，在 Sky 上做 ⌘J、⌘E 与自动色调，再恢复一次。M452 之前的 Worker 与 M452 的 Worker 各跑一遍，截图在 `/Volumes/dopame/offload/m452/shots/`（`base-*`、`final-*`）：
+
+| 截图 | M452 之前 | M452 |
+|---|---|---|
+| Sky（`*-1-sky`） | 亮斑周围与左下角有一圈圈色带 | 平滑 |
+| Map（`*-1-map`） | 清楚的竖条 | 平滑 |
+| ⌘J、⌘E 之后（`*-3-after-auto-tone`） | 向下合并没有标记，自动色调有 8-bit | 同左；自动色调仍是 8 位，左下角又出现淡淡的环 |
+| 再次恢复后的 Unfixed（`*-r2-1-unfixed`） | 第一行没有标记，状态栏没有提示 | 第一行 8-bit，状态栏“8-bit step” |
+| 再次恢复后的 Sky（`*-r2-1-sky`） | 没有标记 | 第一行 8-bit（来自自动色调） |
+
+M452 之前的向下合并也没有标记，是因为 ⌘J 复制出的两层相同，在高字节上混合的结果与低字节一致，`reconcile_low` 没有发现变化，这不说明旧路径是 16 位的。
+
+**没做的。** 表面、动感、径向、镜头模糊，USM 锐化，自动色调与其他从直方图取参数的调整仍是 8 位（已声明）。选路仍写在算子里（`deep_layer(…)` 分支），声明只用来检查。智能滤镜堆栈整段算一条 8 位路径。重采样往返与编辑后导出两条整链没有测。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -4015,7 +4048,7 @@ PSD 里没有建模的块只在图层没有变化时原样写回（§6.40）。W
 
 打开 PNG 时 `gAMA` 块被忽略。
 
-16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG 与 TIFF 导出是 8 位，导出报告写明。逐项见 [precision.md](precision.md)。
+16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、高斯与方框模糊以外的滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG 与 TIFF 导出是 8 位，导出报告写明。逐项见 [precision.md](precision.md)。
 
 ### 10.6 持久化与平台
 
