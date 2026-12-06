@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { encodePng } from '../tools/lib/png.ts'
 import { Acdev, RECOVER, ROOT, sleep, until } from './lib/acdev.ts'
 import { ACTIVE_TAB_TITLE, ANY_TAB_DIRTY, LAYER_COUNT, TAB_TEXTS } from './lib/dom.ts'
@@ -140,6 +140,14 @@ function check(name: string, ok: boolean, detail: string): void {
 function documentsList(): string[] {
   const docs = join(homedir(), 'Documents')
   return existsSync(docs) ? readdirSync(docs).sort() : []
+}
+
+async function written(from: number, file: string): Promise<void> {
+  const name = basename(file)
+  await until(`${name} to be written and the document to take its name`, 30_000, () => {
+    const line = saveLines(from, `[save] write ${name} `).pop()
+    return line !== undefined && existsSync(file) && line.endsWith(` ${sha(file)}`) && title().startsWith(name) ? true : null
+  })
 }
 
 async function settleWithoutPrecheck(what: string, from: number): Promise<boolean> {
@@ -456,7 +464,7 @@ async function main(): Promise<void> {
   acdev.choose('save', savedAs)
   acdev.press('s', 'Meta', 'Shift')
   line = await saveLine(from)
-  await until('saved-as.psd to be written', 30_000, () => (existsSync(savedAs) ? true : null))
+  await written(from, savedAs)
   const preset = devLog ? (readFileSync(devLog, 'utf8').split('\n').filter((l) => l.includes('saved-as.psd') && l.includes('preset answer')).pop() ?? '') : ''
   const startsIn = /\(starts in (.*)\): using the preset answer/.exec(preset)?.[1] ?? null
   const folderOk = startsIn === null || startsIn === `Some("${run}")`
@@ -492,7 +500,7 @@ async function main(): Promise<void> {
   acdev.choose('save', untitled)
   acdev.press('s', 'Meta')
   line = await saveLine(from)
-  await until('untitled.psd to be written', 30_000, () => (existsSync(untitled) ? true : null))
+  await written(from, untitled)
   check('⌘S on an untitled document asks', /^\[save\] ask Untitled-\d+\.psd$/.test(line), line)
   from = acdev.lastSeq()
   acdev.choose('save', '--cancel')
