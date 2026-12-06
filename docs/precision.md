@@ -290,6 +290,7 @@ flowchart LR
 | CPU 合成器，缩放级别大于 0（缩略图、缩小的读回） | 不适用 | UInt8（高字节） | Float32 | Float32 平面 | UInt8 | 不读 | 推导 −1..+0.5 LSB8 | 预览，不写文档 | `readers.cpp` 的 `level > 0` 分支 |
 | 16 位合成里的调整图层 | 不适用 | Float32 | Float32 | 按种类，见 §3.4 | UInt16 | 不适用 | 同 §3.4 | 同 §3.4 | `composite.cpp:243-259` |
 | 以调整图层为基底的剪贴组（M447） | 不适用 | 与所在路径相同 | Float32 | Float32 平面（组从背景的拷贝开始） | 与所在路径相同 | 与所在路径相同 | 背景透明度不变，结果按基底的不透明度、蒙版与模式混回背景；`adjustments/adjustment_clipping.psd` 最大差 0 | 无损失 | `composite.cpp` 的 `end_group`（`keep_alpha`），`adjustment_layer_as_clipping_base` |
+| 矢量路径的边缘覆盖率（M450：矢量蒙版、抗锯齿的 `path.fill` 与 `selection.from_path`） | 不适用 | Float64 路径 | Float64 有向面积累加 | Float64 前缀和，曲线按 0.025 px 容差展平 | UInt8 覆盖率（舍入） | 不适用 | 与 Float64 精确几何比：多边形 0，圆边最大 6、平均 −2.3 LSB8（展平的内切）；修改前 4 × 4 超采样为 41 与 −8.2 | 无损失 | `selection_area.cpp` 的 `rasterize_area`，`path.cpp` 的 `kFlatness`；`vector_mask_edges_are_the_exact_area_of_the_path` |
 | 图层样式的效果栅格 | UInt8 | UInt8（高字节） | Float32 | UInt8 | UInt8 | 无 | 推导 ±129 | 未声明 | native.md §6.64 “代价”一段 |
 | 页面 GPU 合成（屏幕显示） | `rgba8unorm` 页 | UInt8（高字节） | GPU FP32 | `rgba8unorm` 合成目标，`rgba32float` 前缀缓存 | `rgba8unorm` | 不上传 | 推导 −1..+0.5 LSB8，与 CPU 8 位路径的差 ≤ 1 LSB8（golden） | 未声明，显示另见 L3 | gpu.md §1，`composite.ts:51`、`:436` |
 | 页面 GPU 合成里的调整图层 | 不适用 | 先量化到 UInt8 | GPU FP32 | 无 | `rgba8unorm` | 不适用 | 屏幕预览，不写文档 | 不适用 | `composite.ts:300` |

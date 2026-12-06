@@ -28,12 +28,21 @@ double coord(const Json &v) {
   return d;
 }
 
+constexpr double kFlatness = 0.025;
+constexpr int kMaxCubicSegments = 4096;
+
 int segments(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3) {
   const double len = std::hypot(x1 - x0, y1 - y0) + std::hypot(x2 - x1, y2 - y1) + std::hypot(x3 - x2, y3 - y2);
   return std::clamp(static_cast<int>(std::ceil(len / 4.0)), 1, 64);
 }
 
-void cubic(std::vector<double> &out, const Json &a, const Json &b) {
+int fine_segments(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3) {
+  const double bend = std::max(std::hypot(x0 - 2 * x1 + x2, y0 - 2 * y1 + y2), std::hypot(x1 - 2 * x2 + x3, y1 - 2 * y2 + y3));
+  const double n = std::ceil(std::sqrt(0.75 * bend / kFlatness));
+  return static_cast<int>(std::clamp(n, 1.0, static_cast<double>(kMaxCubicSegments)));
+}
+
+void cubic(std::vector<double> &out, const Json &a, const Json &b, bool fine) {
   const double x0 = a[0].get<double>();
   const double y0 = a[1].get<double>();
   const double x1 = a[4].get<double>();
@@ -43,7 +52,9 @@ void cubic(std::vector<double> &out, const Json &a, const Json &b) {
   const double x3 = b[0].get<double>();
   const double y3 = b[1].get<double>();
   const bool straight = x1 == x0 && y1 == y0 && x2 == x3 && y2 == y3;
-  const int n = straight ? 1 : segments(x0, y0, x1, y1, x2, y2, x3, y3);
+  const int n = straight ? 1
+                 : fine   ? fine_segments(x0, y0, x1, y1, x2, y2, x3, y3)
+                          : segments(x0, y0, x1, y1, x2, y2, x3, y3);
   for (int i = 1; i <= n; ++i) {
     const double t = static_cast<double>(i) / n;
     const double u = 1.0 - t;
@@ -101,16 +112,18 @@ Json parse_subpaths(const Json &value) {
   return out;
 }
 
-std::vector<std::vector<double>> flatten_path(const Json &subpaths) {
+namespace {
+
+std::vector<std::vector<double>> flatten(const Json &subpaths, bool fine) {
   std::vector<std::vector<double>> out;
   for (const Json &sp : subpaths) {
     const Json &anchors = sp["anchors"];
     std::vector<double> pts{anchors[0][0].get<double>(), anchors[0][1].get<double>()};
     for (std::size_t i = 1; i < anchors.size(); ++i) {
-      cubic(pts, anchors[i - 1], anchors[i]);
+      cubic(pts, anchors[i - 1], anchors[i], fine);
     }
     if (sp["closed"].get<bool>() && anchors.size() > 1) {
-      cubic(pts, anchors[anchors.size() - 1], anchors[0]);
+      cubic(pts, anchors[anchors.size() - 1], anchors[0], fine);
       pts.resize(pts.size() - 2);
     }
     out.push_back(std::move(pts));
@@ -118,9 +131,13 @@ std::vector<std::vector<double>> flatten_path(const Json &subpaths) {
   return out;
 }
 
+}
+
+std::vector<std::vector<double>> flatten_path(const Json &subpaths) { return flatten(subpaths, false); }
+
 SelectionPtr path_area(const Json &subpaths, bool antialias, int width, int height, ThreadPool &pool) {
   SelectionPtr area;
-  const std::vector<std::vector<double>> polys = flatten_path(subpaths);
+  const std::vector<std::vector<double>> polys = flatten(subpaths, antialias);
   bool first = true;
   for (std::size_t i = 0; i < polys.size(); ++i) {
     const std::vector<double> &poly = polys[i];
@@ -131,7 +148,8 @@ SelectionPtr path_area(const Json &subpaths, bool antialias, int width, int heig
     SelectionShape shape;
     shape.kind = ShapeKind::Polygon;
     shape.points = poly;
-    const Coverage cov = rasterize_shape(shape, antialias, width, height, pool);
+    const Coverage cov = antialias ? rasterize_area(poly, {}, width, height, pool)
+                                   : rasterize_shape(shape, false, width, height, pool);
     if (first && (op == "subtract" || op == "intersect")) {
       SelectionShape all;
       all.kind = ShapeKind::All;

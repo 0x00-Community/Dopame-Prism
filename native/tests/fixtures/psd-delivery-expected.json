@@ -1859,20 +1859,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 66
-    }
    },
    "degradation": {
     "import": [
@@ -1890,20 +1883,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 14
-    }
    },
    "degradation": {
     "import": [
@@ -1933,7 +1919,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 15
+     "max": 4
     }
    },
    "degradation": {
@@ -1952,20 +1938,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 15
-    }
    },
    "degradation": {
     "import": [
@@ -1983,20 +1962,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 15
-    }
    },
    "degradation": {
     "import": [
@@ -2014,20 +1986,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 14
-    }
    },
    "degradation": {
     "import": [
@@ -2091,20 +2056,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 66
-    }
    },
    "degradation": {
     "import": [
@@ -2122,20 +2080,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 14
-    }
    },
    "degradation": {
     "import": [
@@ -2228,20 +2179,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 15
-    }
    },
    "degradation": {
     "import": [
@@ -2259,20 +2203,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 66
-    }
    },
    "degradation": {
     "import": [
@@ -2302,7 +2239,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 15
+     "max": 4
     }
    },
    "degradation": {
@@ -2321,20 +2258,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 14
-    }
    },
    "degradation": {
     "import": [
@@ -2352,20 +2282,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 82
-    }
    },
    "degradation": {
     "import": [
@@ -2383,20 +2306,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 15
-    }
    },
    "degradation": {
     "import": [
@@ -2414,20 +2330,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 14
-    }
    },
    "degradation": {
     "import": [
@@ -2457,7 +2366,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 15
+     "max": 4
     }
    },
    "degradation": {
@@ -2476,20 +2385,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 14
-    }
    },
    "degradation": {
     "import": [
@@ -2507,20 +2409,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 15
-    }
    },
    "degradation": {
     "import": [
@@ -2538,20 +2433,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 15
-    }
    },
    "degradation": {
     "import": [
@@ -2581,7 +2469,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
+     "max": 4
     }
    },
    "degradation": {
@@ -2600,20 +2488,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 15
-    }
    },
    "degradation": {
     "import": [
@@ -2631,20 +2512,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 15
-    }
    },
    "degradation": {
     "import": [
@@ -2708,20 +2582,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 14
-    }
    },
    "degradation": {
     "import": [
@@ -2739,20 +2606,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 14
-    }
    },
    "degradation": {
     "import": [
@@ -2782,7 +2642,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
+     "max": 4
     }
    },
    "degradation": {
@@ -2801,20 +2661,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 14
-    }
    },
    "degradation": {
     "import": [
@@ -2832,20 +2685,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 15
-    }
    },
    "degradation": {
     "import": [
@@ -2952,7 +2798,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 25
+     "max": 11
     }
    },
    "degradation": {
@@ -2983,7 +2829,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 47
+     "max": 23
     }
    },
    "degradation": {
@@ -3019,7 +2865,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 147
+     "max": 130
     },
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -4268,7 +4114,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 220
+     "max": 231
     },
     "preview.saved": {
      "reason": "shape edges differ from the merged image",
@@ -4833,7 +4679,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 159
+     "max": 145
     }
    },
    "degradation": {
@@ -4864,7 +4710,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 166
+     "max": 157
     }
    },
    "degradation": {
@@ -4935,7 +4781,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 24
+     "max": 9
     }
    },
    "degradation": {
@@ -4966,7 +4812,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 22
+     "max": 11
     }
    },
    "degradation": {
@@ -5033,20 +4879,13 @@
    "checks": {
     "open": "pass",
     "preview.open": "pass",
-    "rerender.fill": "fail",
+    "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 24
-    }
    },
    "degradation": {
     "import": [
@@ -5076,7 +4915,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 27
+     "max": 11
     }
    },
    "degradation": {
@@ -5226,7 +5065,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 230
+     "max": 233
     },
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -5272,7 +5111,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 229
+     "max": 232
     },
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -6396,7 +6235,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 73
+     "max": 67
     }
    },
    "degradation": {
@@ -6861,7 +6700,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 59
+     "max": 47
     }
    },
    "degradation": {
@@ -6961,7 +6800,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 36
+     "max": 13
     }
    },
    "degradation": {
@@ -7370,7 +7209,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 74
+     "max": 33
     }
    },
    "degradation": {
@@ -7904,7 +7743,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 35
+     "max": 4
     }
    },
    "degradation": {
@@ -7935,7 +7774,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 34
+     "max": 18
     }
    },
    "degradation": {
@@ -8725,7 +8564,7 @@
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 22
+     "max": 7
     }
    },
    "degradation": {

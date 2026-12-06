@@ -2,6 +2,9 @@
 #include "service_env.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -312,4 +315,106 @@ TEST(unlinked_masks_stay_when_the_layer_moves) {
   CHECK_EQ(n["vector_mask"]["linked"].get<bool>(), false);
   CHECK_EQ(n["vector_mask"]["subpaths"][0]["anchors"][2][1].get<double>(), 40.0);
   CHECK(white(d.px(60, 50)));
+}
+
+namespace {
+
+double clipped_area(std::vector<std::array<double, 2>> poly, double x0, double y0) {
+  const double edges[4][3] = {{1, 0, x0}, {-1, 0, -(x0 + 1)}, {0, 1, y0}, {0, -1, -(y0 + 1)}};
+  for (const auto &e : edges) {
+    std::vector<std::array<double, 2>> out;
+    for (std::size_t i = 0; i < poly.size(); ++i) {
+      const auto &p = poly[i];
+      const auto &q = poly[(i + 1) % poly.size()];
+      const double dp = e[0] * p[0] + e[1] * p[1] - e[2];
+      const double dq = e[0] * q[0] + e[1] * q[1] - e[2];
+      if (dp >= 0) {
+        out.push_back(p);
+      }
+      if ((dp >= 0) != (dq >= 0)) {
+        const double t = dp / (dp - dq);
+        out.push_back({p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t});
+      }
+    }
+    poly = std::move(out);
+    if (poly.empty()) {
+      return 0.0;
+    }
+  }
+  double area = 0.0;
+  for (std::size_t i = 0; i < poly.size(); ++i) {
+    const auto &p = poly[i];
+    const auto &q = poly[(i + 1) % poly.size()];
+    area += p[0] * q[1] - q[0] * p[1];
+  }
+  return std::fabs(area) / 2.0;
+}
+
+double circle_area_in_pixel(double cx, double cy, double r, int x, int y) {
+  constexpr int kRows = 512;
+  double sum = 0.0;
+  for (int j = 0; j < kRows; ++j) {
+    const double ys = y + (j + 0.5) / kRows;
+    const double dy = ys - cy;
+    if (dy * dy >= r * r) {
+      continue;
+    }
+    const double h = std::sqrt(r * r - dy * dy);
+    sum += std::max(0.0, std::min(cx + h, x + 1.0) - std::max(cx - h, static_cast<double>(x)));
+  }
+  return sum / kRows;
+}
+
+Json circle(double cx, double cy, double r) {
+  const double k = 0.5522847498 * r;
+  auto a = [](double x, double y, double ix, double iy, double ox, double oy) { return Json::array({x, y, ix, iy, ox, oy}); };
+  return Json::array({Json{{"closed", true},
+                           {"anchors", Json::array({a(cx, cy - r, cx - k, cy - r, cx + k, cy - r),
+                                                    a(cx + r, cy, cx + r, cy - k, cx + r, cy + k),
+                                                    a(cx, cy + r, cx + k, cy + r, cx - k, cy + r),
+                                                    a(cx - r, cy, cx - r, cy + k, cx - r, cy - k)})}}});
+}
+
+}
+
+TEST(vector_mask_edges_are_the_exact_area_of_the_path) {
+  Doc d;
+  const std::vector<std::array<double, 2>> tri = {{{7.3, 5.6}}, {{51.8, 17.25}}, {{19.4, 71.9}}};
+  Json anchors = Json::array();
+  for (const auto &p : tri) {
+    anchors.push_back(Json::array({p[0], p[1], p[0], p[1], p[0], p[1]}));
+  }
+  REQUIRE(d.commit({op("vector_mask.add", d.layer,
+                       {{"from", "path"}, {"subpaths", Json::array({Json{{"closed", true}, {"anchors", anchors}}})}})}));
+  Bytes m = d.mask();
+  REQUIRE(m.size() == static_cast<std::size_t>(kW * kH));
+  int worst = 0;
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      const int exact = static_cast<int>(std::lround(clipped_area(tri, x, y) * 255.0));
+      worst = std::max(worst, std::abs(exact - static_cast<int>(m[static_cast<std::size_t>(y) * kW + x])));
+    }
+  }
+  std::printf("  triangle: worst edge alpha error %d against the exact area\n", worst);
+  CHECK(worst <= 1);
+
+  REQUIRE(d.commit({op("path.set", "", {{"path_id", "vm:" + d.layer}, {"subpaths", circle(60.3, 40.6, 25.2)}})}));
+  m = d.mask();
+  worst = 0;
+  double total = 0.0;
+  int edges = 0;
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      const double exact = circle_area_in_pixel(60.3, 40.6, 25.2, x, y) * 255.0;
+      const int got = m[static_cast<std::size_t>(y) * kW + x];
+      worst = std::max(worst, static_cast<int>(std::lround(std::fabs(exact - got))));
+      if (exact > 0.5 && exact < 254.5) {
+        total += got - exact;
+        ++edges;
+      }
+    }
+  }
+  std::printf("  circle r=25.2: worst edge alpha error %d, mean %.2f over %d edge pixels\n", worst, total / edges, edges);
+  CHECK(worst <= 6);
+  CHECK(total / edges > -3.0 && total / edges < 0.5);
 }

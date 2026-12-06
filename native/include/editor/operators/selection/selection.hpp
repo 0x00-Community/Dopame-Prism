@@ -49,6 +49,8 @@ IRect rect_shape_pixels(const SelectionShape &shape, const IRect &canvas);
 std::vector<float> gaussian_weights(double radius);
 
 Coverage rasterize_shape(const SelectionShape &shape, bool antialias, int width, int height, ThreadPool &pool);
+Coverage rasterize_area(const std::vector<double> &points, const std::vector<std::size_t> &rings, int width,
+                        int height, ThreadPool &pool);
 Coverage alpha_coverage(const Raster &raster, ThreadPool &pool);
 Coverage opaque_coverage(const Raster &raster, const Mask &within, ThreadPool &pool);
 

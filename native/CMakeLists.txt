@@ -146,6 +146,7 @@ add_library(editor_ops STATIC
   src/operators/selection/selection_feather.cpp
   src/operators/selection/selection_modify.cpp
   src/operators/selection/selection_refine.cpp
+  src/operators/selection/selection_area.cpp
   src/operators/selection/selection_shape.cpp
   src/operators/style/shape.cpp
   src/operators/style/smart_object.cpp
@@ -431,6 +432,7 @@ add_executable(editor_tests
   tests/service/test_jobs.cpp
   tests/service/test_determinism.cpp
   tests/operators/selection/test_selection.cpp
+  tests/operators/selection/test_selection_area.cpp
   tests/operators/segment/test_quick_select.cpp
   tests/operators/segment/test_grabcut.cpp
   tests/document/test_object_service.cpp
