@@ -45,7 +45,6 @@ const LOW: Readonly<Record<string, string>> = {
 
 const WHEN: Readonly<Record<string, string>> = {
   '': '默认',
-  'locked transparency': '锁定透明像素',
   'arbitrary angle': '任意角度',
   'gradient map': '渐变映射',
   'color balance': '色彩平衡',
@@ -59,7 +58,6 @@ const WHEN: Readonly<Record<string, string>> = {
   'to 8 bits': '转为 8 位',
   'to 16 bits': '转为 16 位',
   '16-bit payload': '16 位载荷',
-  'the lower layer has a style': '下层带样式',
 }
 
 function label(map: Readonly<Record<string, string>>, key: string): string {

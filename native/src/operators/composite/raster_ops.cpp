@@ -165,6 +165,77 @@ void fade_raster(Raster &dst, const Raster &before, const Raster &after, const I
   write_pixels(dst, rect.x, rect.y, o.data(), rect.w, rect.h, stride, pool);
 }
 
+namespace {
+
+void read_both(const Raster &hi, const Raster *low, const IRect &rect, std::uint8_t *h, std::uint8_t *l, std::size_t stride,
+               ThreadPool &pool) {
+  read_pixels(hi, rect, h, stride, pool);
+  if (!low) {
+    std::memcpy(l, h, stride * static_cast<std::size_t>(rect.h));
+    return;
+  }
+  Raster shared = *low;
+  share_missing_low(hi, shared, rect);
+  read_pixels(shared, rect, l, stride, pool);
+}
+
+}
+
+void fade_raster_deep(Raster &dst, Raster &dst_low, const Raster &before, const Raster *before_low, const Raster &after,
+                      const Raster *after_low, const IRect &rect, float opacity, BlendMode mode, ThreadPool &pool) {
+  const IRect region = intersect(rect, dst.canvas());
+  if (region.empty()) {
+    return;
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  const std::size_t bytes = stride * static_cast<std::size_t>(region.h);
+  std::vector<std::uint8_t> oh(bytes);
+  std::vector<std::uint8_t> ol(bytes);
+  if (mode != BlendMode::Normal) {
+    CompositeLayer base{&before, 1.0f, BlendMode::Normal};
+    base.low = before_low;
+    CompositeLayer top{&after, opacity, mode};
+    top.low = after_low;
+    const std::size_t wide = stride * 2;
+    std::vector<std::uint8_t> both(wide * static_cast<std::size_t>(region.h));
+    composite_region_deep({base, top}, region, both.data(), wide, pool);
+    for (std::size_t p = 0; p < bytes / 4; ++p) {
+      std::memcpy(oh.data() + p * 4, both.data() + p * 8, 4);
+      std::memcpy(ol.data() + p * 4, both.data() + p * 8 + 4, 4);
+    }
+  } else {
+    std::vector<std::uint8_t> nh(bytes);
+    std::vector<std::uint8_t> nl(bytes);
+    read_both(before, before_low, region, oh.data(), ol.data(), stride, pool);
+    read_both(after, after_low, region, nh.data(), nl.data(), stride, pool);
+    pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t r) {
+      for (int x = 0; x < region.w; ++x) {
+        const std::size_t at = r * stride + static_cast<std::size_t>(x) * 4;
+        std::uint8_t *ph = oh.data() + at;
+        std::uint8_t *pl = ol.data() + at;
+        const std::uint8_t *qh = nh.data() + at;
+        const std::uint8_t *ql = nl.data() + at;
+        const float ao = unorm16(ph, pl, 3);
+        const float an = unorm16(qh, ql, 3);
+        const float am = ao + (an - ao) * opacity;
+        if (am * 65535.0f + 0.5f < 1.0f) {
+          std::memset(ph, 0, 4);
+          std::memset(pl, 0, 4);
+          continue;
+        }
+        for (int k = 0; k < 3; ++k) {
+          const float co = unorm16(ph, pl, k) * ao;
+          const float v = co + (unorm16(qh, ql, k) * an - co) * opacity;
+          store16(ph, pl, k, std::min(v / am, 1.0f));
+        }
+        store16(ph, pl, 3, am);
+      }
+    });
+  }
+  write_pixels(dst, region.x, region.y, oh.data(), region.w, region.h, stride, pool);
+  write_plane(dst_low, region.x, region.y, ol.data(), region.w, region.h, stride, pool);
+}
+
 void fill_raw(Raster &raster, const Rgba8 &color) {
   bool zero = color[0] == 0 && color[1] == 0 && color[2] == 0 && color[3] == 0;
   TilePtr full;

@@ -830,8 +830,10 @@ void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_paintable(c, idx);
-  if (deep_layer(c, layer) && !layer_locked(c, idx, kLockTransparent)) {
-    add_rect(c, layer.id, fill_over_deep(layer.raster, layer.low, rect, color, c.pool, selection_of(c.state)));
+  if (deep_layer(c, layer)) {
+    add_rect(c, layer.id, with_alpha_lock_deep(c, idx, AlphaLock::Mode::Paint, [&] {
+               return fill_over_deep(layer.raster, layer.low, rect, color, c.pool, selection_of(c.state));
+             }));
     return;
   }
   const IRect filled = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
@@ -1046,8 +1048,10 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_paintable(c, idx);
-  if (deep_layer(c, layer) && !layer_locked(c, idx, kLockTransparent)) {
-    add_rect(c, layer.id, apply_gradient_deep(layer.raster, layer.low, p, c.pool, selection_of(c.state)));
+  if (deep_layer(c, layer)) {
+    add_rect(c, layer.id, with_alpha_lock_deep(c, idx, AlphaLock::Mode::Paint, [&] {
+               return apply_gradient_deep(layer.raster, layer.low, p, c.pool, selection_of(c.state));
+             }));
     return;
   }
   const IRect painted = with_alpha_lock(c, idx, AlphaLock::Mode::Paint,
@@ -1252,8 +1256,10 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     p.as<LensBlurParams>().depth_map = std::move(depth);
   }
   Layer &layer = c.state.layers[idx];
-  if (deep_layer(c, layer) && filter_runs_deep(p) && !layer_locked(c, idx, kLockTransparent)) {
-    add_rect(c, layer.id, apply_filter_deep(layer.raster, layer.low, p, c.pool, selection_of(c.state)));
+  if (deep_layer(c, layer) && filter_runs_deep(p)) {
+    add_rect(c, layer.id, with_alpha_lock_deep(c, idx, AlphaLock::Mode::Restore, [&] {
+               return apply_filter_deep(layer.raster, layer.low, p, c.pool, selection_of(c.state));
+             }));
     return;
   }
   const IRect filtered = with_alpha_lock(c, idx, AlphaLock::Mode::Restore,

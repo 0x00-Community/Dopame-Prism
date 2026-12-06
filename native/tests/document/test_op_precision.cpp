@@ -122,8 +122,12 @@ TEST(op_precision_selects_variants_from_the_arguments) {
   const OpPrecision *fill = find_op_precision("fill.apply");
   REQUIRE(fill != nullptr);
   CHECK(select_precision_path(*fill, Json::object(), 16)->low == LowBytes::Computed);
-  REQUIRE(fallback_precision_path(*fill) != nullptr);
-  CHECK_EQ(std::string(fallback_precision_path(*fill)->when), std::string("locked transparency"));
+  CHECK(fallback_precision_path(*fill) == nullptr);
+  const OpPrecision *filter = find_op_precision("filter.apply");
+  REQUIRE(filter != nullptr);
+  CHECK(select_precision_path(*filter, {{"kind", "gaussian_blur"}, {"radius", 2}}, 16)->low == LowBytes::Computed);
+  REQUIRE(fallback_precision_path(*filter) != nullptr);
+  CHECK_EQ(std::string(fallback_precision_path(*filter)->loss), std::string("computed at 8 bits per channel"));
 }
 
 TEST(op_precision_receipts_warn_when_an_eight_bit_operator_writes_a_sixteen_bit_layer) {

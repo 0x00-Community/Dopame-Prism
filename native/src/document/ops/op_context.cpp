@@ -224,13 +224,17 @@ void require_unlocked(OpContext &c, std::size_t idx) {
   }
 }
 
-AlphaLock::AlphaLock(OpContext &c, std::size_t idx, Mode mode) : c_(c), idx_(idx) {
+AlphaLock::AlphaLock(OpContext &c, std::size_t idx, Mode mode, bool deep) : c_(c), idx_(idx), deep_(deep) {
   Layer &layer = c.state.layers[idx];
   if (!layer_locked(c, idx, kLockTransparent)) {
     return;
   }
   active_ = true;
   original_ = layer.raster;
+  if (deep_) {
+    open_deep(mode);
+    return;
+  }
   if (mode == Mode::Restore) {
     return;
   }
@@ -259,8 +263,102 @@ AlphaLock::AlphaLock(OpContext &c, std::size_t idx, Mode mode) : c_(c), idx_(idx
   });
 }
 
+void AlphaLock::open_deep(Mode mode) {
+  Layer &layer = c_.state.layers[idx_];
+  original_low_ = layer.low;
+  if (mode == Mode::Restore) {
+    return;
+  }
+  Raster &raster = layer.raster;
+  Raster &low = layer.low;
+  const std::size_t count = static_cast<std::size_t>(raster.tiles_x()) * static_cast<std::size_t>(raster.tiles_y());
+  const std::size_t pixels = static_cast<std::size_t>(kTileSize) * kTileSize;
+  c_.pool.parallel_for(count, [&](std::size_t i) {
+    const int tx = static_cast<int>(i % static_cast<std::size_t>(raster.tiles_x()));
+    const int ty = static_cast<int>(i / static_cast<std::size_t>(raster.tiles_x()));
+    const Tile *h = raster.tile(tx, ty);
+    if (!h) {
+      return;
+    }
+    const Tile *l = low.tile(tx, ty);
+    bool opaque = true;
+    for (std::size_t p = 0; p < pixels && opaque; ++p) {
+      opaque = h->px[p * 4 + 3] == 255 && (!l || l->px[p * 4 + 3] == 255);
+    }
+    if (opaque) {
+      return;
+    }
+    TilePtr hi = clone_tile(*h);
+    TilePtr lo = l ? clone_tile(*l) : nullptr;
+    for (std::size_t p = 0; p < pixels; ++p) {
+      hi->px[p * 4 + 3] = 255;
+      if (lo) {
+        lo->px[p * 4 + 3] = 255;
+      }
+    }
+    update_tile_bounds(*hi);
+    raster.set_tile(tx, ty, std::move(hi));
+    if (lo) {
+      update_tile_bounds(*lo);
+      low.set_tile(tx, ty, std::move(lo));
+    }
+  });
+}
+
+void AlphaLock::finish_deep() {
+  Raster &raster = c_.state.layers[idx_].raster;
+  Raster &low = c_.state.layers[idx_].low;
+  const std::size_t count = static_cast<std::size_t>(raster.tiles_x()) * static_cast<std::size_t>(raster.tiles_y());
+  const std::size_t pixels = static_cast<std::size_t>(kTileSize) * kTileSize;
+  c_.pool.parallel_for(count, [&](std::size_t i) {
+    const int tx = static_cast<int>(i % static_cast<std::size_t>(raster.tiles_x()));
+    const int ty = static_cast<int>(i / static_cast<std::size_t>(raster.tiles_x()));
+    const TilePtr &bh = original_.tile_ptr(tx, ty);
+    const TilePtr &bl = original_low_.tile_ptr(tx, ty);
+    const TilePtr &ah = raster.tile_ptr(tx, ty);
+    const TilePtr &al = low.tile_ptr(tx, ty);
+    if (bh == ah && bl == al) {
+      return;
+    }
+    if (!bh && !bl) {
+      raster.set_tile(tx, ty, nullptr);
+      low.set_tile(tx, ty, nullptr);
+      return;
+    }
+    if (!ah && !al) {
+      raster.set_tile(tx, ty, bh);
+      low.set_tile(tx, ty, bl);
+      return;
+    }
+    const TilePtr zero = bh && ah ? nullptr : make_zero_tile();
+    const Tile &before_hi = bh ? *bh : *zero;
+    const Tile &before_low = bl ? *bl : before_hi;
+    const Tile &after_hi = ah ? *ah : *zero;
+    TilePtr hi = clone_tile(after_hi);
+    TilePtr lo = clone_tile(al ? *al : after_hi);
+    for (std::size_t p = 0; p < pixels; ++p) {
+      if (before_hi.px[p * 4 + 3] == 0 && before_low.px[p * 4 + 3] == 0) {
+        std::memcpy(hi->px + p * 4, before_hi.px + p * 4, 4);
+        std::memcpy(lo->px + p * 4, before_low.px + p * 4, 4);
+      } else {
+        hi->px[p * 4 + 3] = before_hi.px[p * 4 + 3];
+        lo->px[p * 4 + 3] = before_low.px[p * 4 + 3];
+      }
+    }
+    const bool hi_empty = update_tile_bounds(*hi);
+    const bool lo_empty = update_tile_bounds(*lo);
+    raster.set_tile(tx, ty, hi_empty ? nullptr : std::move(hi));
+    low.set_tile(tx, ty, hi_empty && lo_empty ? nullptr : std::move(lo));
+  });
+  active_ = false;
+}
+
 void AlphaLock::finish() {
   if (!active_) {
+    return;
+  }
+  if (deep_) {
+    finish_deep();
     return;
   }
   Raster &raster = c_.state.layers[idx_].raster;

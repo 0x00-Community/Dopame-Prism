@@ -99,20 +99,32 @@ void require_unlocked(OpContext &c, std::size_t idx);
 class AlphaLock {
 public:
   enum class Mode { Paint, Restore };
-  AlphaLock(OpContext &c, std::size_t idx, Mode mode);
+  AlphaLock(OpContext &c, std::size_t idx, Mode mode, bool deep = false);
   AlphaLock(const AlphaLock &) = delete;
   AlphaLock &operator=(const AlphaLock &) = delete;
   void finish();
 
 private:
+  void open_deep(Mode mode);
+  void finish_deep();
+
   OpContext &c_;
   std::size_t idx_;
   bool active_ = false;
+  bool deep_ = false;
   Raster original_;
+  Raster original_low_;
 };
 
 template <typename Fn> IRect with_alpha_lock(OpContext &c, std::size_t idx, AlphaLock::Mode mode, Fn &&fn) {
   AlphaLock lock(c, idx, mode);
+  const IRect rect = fn();
+  lock.finish();
+  return rect;
+}
+
+template <typename Fn> IRect with_alpha_lock_deep(OpContext &c, std::size_t idx, AlphaLock::Mode mode, Fn &&fn) {
+  AlphaLock lock(c, idx, mode, true);
   const IRect rect = fn();
   lock.finish();
   return rect;

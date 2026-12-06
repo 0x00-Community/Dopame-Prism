@@ -561,3 +561,122 @@ TEST(precision_merge_down_keeps_pixels_the_upper_layer_does_not_reach) {
   }
   CHECK_EQ(changed, std::size_t{0});
 }
+
+TEST(precision_locked_fill_matches_float64_and_keeps_alpha) {
+  Env env;
+  const int side = 256;
+  const Samples16 source = precision_ref::noise(side, side, 101u, true);
+  Opened o = open_samples(env, side, side, source);
+  REQUIRE(!o.id.empty());
+  const Json hole{{"x", 16}, {"y", 16}, {"w", 40}, {"h", 40}};
+  REQUIRE(commit(env, o, {op("pixels.clear", o.layer, {{"rect", hole}})}));
+  REQUIRE(commit(env, o, {op("layer.locks.set", o.layer, {{"transparent", true}})}));
+  REQUIRE(commit(env, o, {op("fill.apply", o.layer, {{"color", {200, 100, 50, 128}}})}));
+  const Layer &layer = env.kernel.documents().get(o.id)->state.layers[0];
+  const Samples16 got = layer_samples(layer);
+  const double a = 128.0 / 255.0;
+  const double col[3] = {200.0 / 255.0, 100.0 / 255.0, 50.0 / 255.0};
+  Stats s;
+  s.tolerance = 1.0;
+  std::size_t hole_nonzero = 0;
+  for (int y = 0; y < side; ++y) {
+    for (int x = 0; x < side; ++x) {
+      const std::size_t p = (static_cast<std::size_t>(y) * side + static_cast<std::size_t>(x)) * 4;
+      if (x >= 16 && x < 56 && y >= 16 && y < 56) {
+        for (std::size_t c = 0; c < 4; ++c) {
+          hole_nonzero += got[p + c] != 0 ? 1 : 0;
+        }
+        continue;
+      }
+      for (std::size_t c = 0; c < 3; ++c) {
+        s.add(got[p + c], (source[p + c] / 65535.0 * (1.0 - a) + col[c] * a) * 65535.0);
+      }
+      s.add(got[p + 3], source[p + 3]);
+    }
+  }
+  s.print("fill.apply, transparency locked, colour alpha 128", "LSB16");
+  CHECK_EQ(s.over, std::size_t{0});
+  CHECK_EQ(hole_nonzero, std::size_t{0});
+}
+
+TEST(precision_locked_gradient_and_blur_equal_the_unlocked_colours_with_the_old_alpha) {
+  Env env;
+  const int side = 256;
+  const Samples16 source = precision_ref::noise(side, side, 111u, true);
+  Samples16 opaque = source;
+  for (std::size_t p = 3; p < opaque.size(); p += 4) {
+    opaque[p] = 65535;
+  }
+  const Json gradient{{"kind", "linear"}, {"x0", 0}, {"y0", 0}, {"x1", side}, {"y1", side}, {"from", {10, 40, 200, 255}},
+                      {"to", {250, 220, 30, 255}}, {"opacity", 0.6}};
+  struct Case {
+    const char *name;
+    const char *op;
+    Json args;
+    bool opaque_reference;
+  };
+  for (const Case &k : {Case{"gradient.apply", "gradient.apply", gradient, true},
+                        Case{"filter.apply gaussian r4", "filter.apply", Json{{"kind", "gaussian_blur"}, {"radius", 4}}, false}}) {
+    Opened locked = open_samples(env, side, side, source);
+    Opened plain = open_samples(env, side, side, k.opaque_reference ? opaque : source);
+    REQUIRE(!locked.id.empty());
+    REQUIRE(!plain.id.empty());
+    REQUIRE(commit(env, locked, {op("layer.locks.set", locked.layer, {{"transparent", true}})}));
+    REQUIRE(commit(env, locked, {op(k.op, locked.layer, k.args)}));
+    REQUIRE(commit(env, plain, {op(k.op, plain.layer, k.args)}));
+    const Samples16 got = layer_samples(env.kernel.documents().get(locked.id)->state.layers[0]);
+    const Samples16 want = layer_samples(env.kernel.documents().get(plain.id)->state.layers[0]);
+    std::size_t colour = 0;
+    std::size_t alpha = 0;
+    std::size_t low_differs = 0;
+    for (std::size_t p = 0; p < got.size(); p += 4) {
+      for (std::size_t c = 0; c < 3; ++c) {
+        colour += got[p + c] != want[p + c] ? 1 : 0;
+        low_differs += (got[p + c] >> 8) != (got[p + c] & 255) ? 1 : 0;
+      }
+      alpha += got[p + 3] != source[p + 3] ? 1 : 0;
+    }
+    std::printf("    %s, transparency locked: %zu colour samples differ from the unlocked run, %zu alpha samples changed, "
+                "%zu colour samples with lo != hi\n",
+                k.name, colour, alpha, low_differs);
+    CHECK_EQ(colour, std::size_t{0});
+    CHECK_EQ(alpha, std::size_t{0});
+    CHECK(low_differs > got.size() / 2);
+  }
+}
+
+TEST(precision_fade_matches_float64) {
+  Env env;
+  const int side = 192;
+  const Samples16 source = precision_ref::noise(side, side, 121u, true);
+  for (const char *mode : {"normal", "multiply"}) {
+    Opened o = open_samples(env, side, side, source);
+    REQUIRE(!o.id.empty());
+    REQUIRE(commit(env, o, {op("filter.apply", o.layer, {{"kind", "gaussian_blur"}, {"radius", 3}})}));
+    const Samples16 after = layer_samples(env.kernel.documents().get(o.id)->state.layers[0]);
+    const double opacity = std::string(mode) == "normal" ? 0.4 : 0.7;
+    REQUIRE(commit(env, o, {op("history.fade", o.layer, {{"step", 1}, {"opacity", opacity}, {"mode", mode}})}));
+    const Samples16 got = layer_samples(env.kernel.documents().get(o.id)->state.layers[0]);
+    Stats s;
+    s.tolerance = 1.0;
+    for (std::size_t p = 0; p * 4 < got.size(); ++p) {
+      const auto b = precision_ref::pixel(source, p);
+      const auto n = precision_ref::pixel(after, p);
+      std::array<double, 4> want{};
+      if (std::string(mode) == "normal") {
+        const double am = b[3] + (n[3] - b[3]) * opacity;
+        for (std::size_t c = 0; c < 3; ++c) {
+          want[c] = am > 0.0 ? (b[c] * b[3] + (n[c] * n[3] - b[c] * b[3]) * opacity) / am : 0.0;
+        }
+        want[3] = am;
+      } else {
+        want = precision_ref::over(mode, b, n, opacity);
+      }
+      for (std::size_t c = 0; c < 4; ++c) {
+        s.add(got[p * 4 + c], want[c] * 65535.0);
+      }
+    }
+    s.print((std::string("history.fade, ") + mode + " at " + (std::string(mode) == "normal" ? "0.4" : "0.7")).c_str(), "LSB16");
+    CHECK_EQ(s.over, std::size_t{0});
+  }
+}

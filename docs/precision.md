@@ -190,10 +190,10 @@ flowchart LR
 | op | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
 |---|---|---|---|---|---|---|---|---|---|
 | `fill.apply` | UInt16 | UInt16，颜色 UInt8 | Float32 | 无 | UInt16 | 重算 | 0 LSB16（M441，羽化填充按公式逐样本） | 无损失 | `paint_ops.cpp:833`、`raster_ops.cpp:300` |
-| `fill.apply`，锁定透明像素 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:837-840` |
+| `fill.apply`，锁定透明像素（M452） | UInt16 | UInt16，颜色 UInt8 | Float32 | 无 | UInt16 | 重算 | 实测 0.502 LSB16（颜色 Alpha 128，`precision_locked_fill_matches_float64_and_keeps_alpha`），16 位 Alpha 逐位不变 | 无损失 | `paint_ops.cpp` 的 `op_fill_apply`，`op_context.cpp` 的 `AlphaLock::open_deep`、`finish_deep` |
 | `pixels.clear` | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 0 LSB16（M441） | 无损失 | `paint_ops.cpp:1095`、`raster_ops.cpp:364` |
 | `gradient.apply` | UInt16 | UInt16，色标 UInt8 | Float32 | Float32 平面 | UInt16 | 重算 | 未测（色带测试 ≥ 200 级，`deep_gradient_renders_low_bytes`） | 无损失 | `paint_ops.cpp:1049`、`gradient.cpp:173-176`、`:245` |
-| `gradient.apply`，锁定透明像素 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:1053-1055` |
+| `gradient.apply`，锁定透明像素（M452） | UInt16 | UInt16，色标 UInt8 | Float32 | Float32 平面 | UInt16 | 重算 | 颜色与不锁定、Alpha 为 1 的同一渐变逐位相同，16 位 Alpha 逐位不变（`precision_locked_gradient_and_blur_equal_the_unlocked_colours_with_the_old_alpha`） | 无损失 | `paint_ops.cpp` 的 `op_gradient_apply` |
 | `fill.flood`（油漆桶） | UInt16 | UInt8（高字节） | UInt8 容差，Float32 混合 | UInt8 选区 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:843` |
 | `fill.pattern` | UInt16 | UInt8 图案 | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±129 | 未声明 | `paint_ops.cpp:904` |
 | `fill.content_aware` | UInt16 | UInt8（高字节） | Float32 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:489` |
@@ -203,7 +203,7 @@ flowchart LR
 | `adjust.match_color` | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:686` |
 | `image.apply`（应用图像） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `calc_ops.cpp:190` |
 | `image.calculations`（计算） | UInt8 通道或选区 | UInt8（高字节） | Float32 | 无 | UInt8 | 不适用 | 推导 ±(255g + 129) | 未声明 | `calc_ops.cpp:236` |
-| `history.fade`（渐隐） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `layer_ops.cpp:769` |
+| `history.fade`（渐隐，M452） | UInt16 | UInt16（前后两个历史状态） | Float32；正常模式按预乘插值，其余模式走 `composite_region_deep` | 无 | UInt16 | 重算 | 实测 0.509 LSB16（`precision_fade_matches_float64`，正常 0.4、正片叠底 0.7） | 无损失 | `raster_ops.cpp` 的 `fade_raster_deep` |
 | `layer.matting`（修边） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:711` |
 
 `adjust.apply` 在 16 位图层上逐像素读 `(hi · 256 + lo) / 65535`，按种类求目标值，按选区覆盖率混合后 `lround(v · 65535)` 写回（`adjust.cpp:1005-1020`）。调整图层在 16 位合成里走同一个函数（`AdjustMap::apply_deep`，`adjust.cpp:941`），所以下表同时是调整图层在 16 位导出里的精度。屏幕上的调整图层另见 §3.8。
@@ -356,22 +356,22 @@ op 表登记 140 个 op。按 RGB16 文档里写图层像素时的计算精度�
 
 | 类别 | op 数 | 范围 |
 |---|---|---|
-| 16 位或 Float32 计算，UInt16 输出 | 7 | `fill.apply`、`pixels.clear`、`gradient.apply`、`adjust.apply`、`layer.merge`、`layer.stamp`、`image.mode` |
+| 16 位或 Float32 计算，UInt16 输出 | 9 | `fill.apply`、`pixels.clear`、`gradient.apply`、`adjust.apply`、`layer.merge`、`layer.stamp`、`image.mode`、`layer.merge_down`、`history.fade`（M452 加了后两个；`filter.apply` 的高斯与方框模糊也是 16 位，但默认路径仍按 8 位计） |
 | 只搬运两张平面 | 10 | `layer.translate`、`canvas.resize`、`canvas.crop`、`canvas.trim`、`canvas.reveal_all`、`image.rotate`（90° 与翻转）、`layer.duplicate`、`history.snapshot.restore`、`pixels.move`、`layer.via_copy` |
 | 新图层写 8 位参数，没有损失 | 1 | `layer.create` |
-| 高字节上按 8 位计算、重采样或渲染，UInt8 × 257 输出 | 46 | §3.14 里默认路径声明了损失的写像素 op |
+| 高字节上按 8 位计算、重采样或渲染，UInt8 × 257 输出 | 44 | §3.14 里默认路径声明了损失的写像素 op |
 | 只写 8 位蒙版、通道或选区 | 32 | §3.14 里写入一列为“蒙版”的 op |
 | 不写像素 | 44 | §3.14 表后的名单 |
 
-表按每个 op 在 16 位文档里的默认路径计数。`fill.apply` 与 `gradient.apply` 锁定透明像素时、`image.rotate` 任意角度时、`pixels.paste` 收到 16 位载荷时走另一条路径，按 op 名只计一次。M448 以前手工统计的五类是 8、6、49、32、45：修整、显示全部与 `pixels.move` 从 8 位一类移到搬运一类，`layer.via_copy` 从计算一类改记为搬运一类，`layer.create` 从“不写像素”改为写像素（§3.15）。
+表按每个 op 在 16 位文档里的默认路径计数。`image.rotate` 任意角度时、`pixels.paste` 收到 16 位载荷时、`filter.apply` 为高斯或方框模糊时走另一条路径，按 op 名只计一次（M452 以前锁定透明像素的填充与渐变也另走一条）。M448 以前手工统计的五类是 8、6、49、32、45：修整、显示全部与 `pixels.move` 从 8 位一类移到搬运一类，`layer.via_copy` 从计算一类改记为搬运一类，`layer.create` 从“不写像素”改为写像素（§3.15）。
 
 ### 3.14 生成的声明表
 
-本节由 `bun tools/precision-matrix.ts` 从 Worker 的 `capabilities.precision` 生成，不要手改；改声明以后重新生成，`bun run check` 的 op 表一步会比较。“由文档状态决定”的路径不能从参数选出（锁定透明像素、下层带样式），回执在 `reconcile_low` 报告有样本按 8 位写入、默认路径又没有损失时回落到这一行。
+本节由 `bun tools/precision-matrix.ts` 从 Worker 的 `capabilities.precision` 生成，不要手改；改声明以后重新生成，`bun run check` 的 op 表一步会比较。M452 以后没有“由文档状态决定”的路径了（锁定透明像素与下层带样式两种都改走 16 位）。回执在 `reconcile_low` 报告有样本按 8 位写入、选中的路径又没有损失时，回落到该 op 第一条声明了损失的 16 位路径；一条都没有时记为 `undeclared`，这是检查要拦住的情况。
 
 <!-- precision-matrix:begin -->
 
-op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 44 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 111 行，其中 59 行声明了损失，没有未声明的行。
+op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 44 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 109 行，其中 56 行声明了损失，没有未声明的行。
 
 | op | 位深 | 条件 | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差上界 | 声明的损失 | 验证 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -387,7 +387,6 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `path.fill` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `adjust.match_color` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `image.apply` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
-| `history.fade` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `layer.matting` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `fill.pattern` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `mask.apply` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
@@ -436,9 +435,8 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `pixels.move` | 16 | 默认 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 搬运 | 0 | 无损失 | `deep_pixels_move_carries_both_bytes` |
 | `layer.via_copy` | 16 | 默认 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 搬运 | 0 | 无损失 | `deep_layer_via_copy_and_cut_keep_both_bytes` |
 | `fill.apply` | 16 | 默认 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 0 | 无损失 | `deep_fill_changes_only_samples_inside_the_write_mask` |
-| `fill.apply` | 16 | 锁定透明像素（由文档状态决定） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `gradient.apply` | 16 | 默认 | UInt16 | UInt16 | Float32 | Float32 | UInt16 | 重算 | 未测 | 无损失 | `deep_gradient_renders_low_bytes` |
-| `gradient.apply` | 16 | 锁定透明像素（由文档状态决定） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
+| `history.fade` | 16 | 默认 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 实测 0.509 LSB16 | 无损失 | `precision_fade_matches_float64` |
 | `pixels.clear` | 16 | 默认 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 0 | 无损失 | `deep_clear_with_a_feathered_selection_scales_alpha_only_inside_it` |
 | `layer.merge` | 16 | 默认 | UInt16 | UInt16 | Float32 | Float32 | UInt16 | 重算 | 实测 0.508 LSB16 | 无损失 | `precision_merge_matches_float64` |
 | `layer.stamp` | 16 | 默认 | UInt16 | UInt16 | Float32 | Float32 | UInt16 | 重算 | 未测 | 无损失 | 无 |
@@ -500,7 +498,7 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `layer.create` | 列在“不写像素”里 | 写像素：`fill` 参数把 8 位颜色写进新图层，`lo := hi`，没有损失 | 手写表漏了 `fill` 参数 |
 | §3.13 计数 | 8、6、49、32、45 | 7、10、1、46、32、44 | M448 修好的三个 op 换了类，`layer.via_copy` 与 `layer.create` 改了类 |
 | `layer.via_copy` | 16 位计算一类 | 搬运一类，剪切处 Float32 | 拷贝逐位搬运，归入搬运更准确 |
-| `fill.apply`、`gradient.apply` 锁定透明像素 | 单独一行 | 由文档状态决定的路径 | 锁定在图层上，不在参数里，回执靠 `reconcile_low` 的信号回落 |
+| `fill.apply`、`gradient.apply` 锁定透明像素 | 单独一行 | 由文档状态决定的路径 | 锁定在图层上，不在参数里，回执靠 `reconcile_low` 的信号回落；M452 起锁定时也走 16 位，这一行已删 |
 | `layer.merge_down` 下层带样式 | 单独一行 | 由文档状态决定的路径 | 同上；M452 起两种情况都走 16 位合成，只剩一行 |
 | `adjust.apply` 曲线 | 8 位残留：曲线形状量化到 256 项表 | 中间一列为 UInt8，没有声明损失 | 控制点在 Photoshop 里同样是 0–255 的整数，表间插值在 Float32 上，16 位输入不丢级数。M452 起带控制点时中间为 Float32 的 4096 项表，只有查找表时仍为 UInt8 |
 | `adjust.apply` 色调分离 | 输入取最近的 8 位值 | 没有声明损失 | 输出本来只有 2–255 级；M450 改为按 16 位值计算，两表一致 |
@@ -591,6 +589,9 @@ Photoshop 在 16 位文档里禁用滤镜库及其中的艺术效果、画笔描
 | U2 替换颜色 | 已修好 | 349.4 | 0.510 | 同上 |
 | U2 曲线，带控制点（主曲线加红通道） | 已修好：4096 项 Float32 表；只有查找表的曲线仍按 256 项表插值（不算损失，§3.15） | 263.5 | 0.507 | 同上 |
 | U6 向下合并（下层带样式且不透明，上层滤色 0.7；下层半透明，上层正常 0.6 或正片叠底） | 已修好；上层够不到的样本逐位不变，回执不再带 `precision` | 421.4–486.1 | 0.506–0.509 | `precision_merge_down_matches_float64`、`precision_merge_down_keeps_pixels_the_upper_layer_does_not_reach` |
+| U13 渐隐（高斯模糊之后，正常 0.4、正片叠底 0.7） | 已修好 | 325.7–344.1 | 0.506–0.509 | `precision_fade_matches_float64` |
+| U13 锁定透明像素的填充（颜色 Alpha 128） | 已修好；16 位 Alpha 逐位不变，Alpha 为 0 的样本不动 | 229.3 | 0.502 | `precision_locked_fill_matches_float64_and_keeps_alpha` |
+| U13 锁定透明像素的渐变与高斯模糊 | 已修好；颜色与不锁定时逐位相同，16 位 Alpha 逐位不变 | 回执带 8 位警告 | 逐位相同 | `precision_locked_gradient_and_blur_equal_the_unlocked_colours_with_the_old_alpha` |
 
 ## 5. 声明审计
 

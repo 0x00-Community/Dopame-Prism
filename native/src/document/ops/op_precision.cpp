@@ -194,12 +194,6 @@ OpPrecision filter_apply() {
   return d;
 }
 
-OpPrecision locked_variant(OpPrecision d, const char *when) {
-  d.paths.insert(d.paths.end() - 1, path(16, when, nullptr, Bits::High8, Bits::F32, Bits::None, Bits::U8x257,
-                                         LowBytes::FromHigh, kDerived, kEightBit, ""));
-  return d;
-}
-
 OpPrecision image_rotate() {
   OpPrecision d{"image.rotate", Writes::Pixels, {}};
   d.paths = {
@@ -277,7 +271,7 @@ std::vector<OpPrecision> build_table() {
     t.push_back(eight(op, Bits::F32, Bits::U8));
   }
   for (const char *op : {"red_eye.apply", "pixels.background_erase", "path.fill", "adjust.match_color", "image.apply",
-                         "history.fade", "layer.matting", "fill.pattern", "mask.apply"}) {
+                         "layer.matting", "fill.pattern", "mask.apply"}) {
     t.push_back(eight(op, Bits::F32));
   }
   t.push_back(eight("pixels.magic_erase", Bits::U8, Bits::U8));
@@ -321,10 +315,9 @@ std::vector<OpPrecision> build_table() {
   t.push_back(moved("history.snapshot.restore", ""));
   t.push_back(moved("pixels.move", "deep_pixels_move_carries_both_bytes", Bits::F32));
   t.push_back(moved("layer.via_copy", "deep_layer_via_copy_and_cut_keep_both_bytes", Bits::F32));
-  t.push_back(locked_variant(deep("fill.apply", kExact, "deep_fill_changes_only_samples_inside_the_write_mask"),
-                             "locked transparency"));
-  t.push_back(locked_variant(deep("gradient.apply", "", "deep_gradient_renders_low_bytes", Bits::F32),
-                             "locked transparency"));
+  t.push_back(deep("fill.apply", kExact, "deep_fill_changes_only_samples_inside_the_write_mask"));
+  t.push_back(deep("gradient.apply", "", "deep_gradient_renders_low_bytes", Bits::F32));
+  t.push_back(deep("history.fade", "measured 0.509 LSB16", "precision_fade_matches_float64"));
   t.push_back(deep("pixels.clear", kExact, "deep_clear_with_a_feathered_selection_scales_alpha_only_inside_it"));
   t.push_back(deep("layer.merge", "measured 0.508 LSB16", "precision_merge_matches_float64", Bits::F32));
   t.push_back(deep("layer.stamp", "", "", Bits::F32));

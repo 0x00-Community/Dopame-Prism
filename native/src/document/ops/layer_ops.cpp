@@ -766,6 +766,15 @@ void op_history_fade(OpContext &c, const Json &op, const Json &args) {
   const Raster &old_px = before.layers[static_cast<std::size_t>(b)].raster;
   const Raster &new_px = after.layers[static_cast<std::size_t>(a)].raster;
   const IRect rect = unite(unite(old_px.bounds(), new_px.bounds()), layer.raster.bounds());
+  if (deep_layer(c, layer)) {
+    const auto low_of = [](const Layer &l) {
+      return l.low.width() == l.raster.width() && l.low.height() == l.raster.height() ? &l.low : nullptr;
+    };
+    fade_raster_deep(layer.raster, layer.low, old_px, low_of(before.layers[static_cast<std::size_t>(b)]), new_px,
+                     low_of(after.layers[static_cast<std::size_t>(a)]), rect, opacity, mode, c.pool);
+    add_rect(c, layer.id, rect);
+    return;
+  }
   fade_raster(layer.raster, old_px, new_px, rect, opacity, mode, c.pool);
   add_rect(c, layer.id, rect);
 }
