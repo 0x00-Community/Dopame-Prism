@@ -81,7 +81,7 @@ async function boot(): Promise<void> {
   if (flags.newDocument) await actions.newDocument('Untitled-1', flags.newDocument.width, flags.newDocument.height, 'white')
 }
 
-const REPEATS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '[', ']', '{', '}'])
+const REPEATS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '[', ']', '{', '}'])
 
 function inField(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null

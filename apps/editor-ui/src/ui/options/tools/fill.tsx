@@ -1,12 +1,12 @@
 import { useLayoutEffect } from 'react'
-import { GRADIENT_INTERPOLATIONS, GRADIENT_KINDS, gradientSwatch, twoStop, type GradientInterpolation } from '../../../model/gradient.ts'
+import { GRADIENT_INTERPOLATIONS, GRADIENT_KINDS, gradientSwatch, twoStop, type GradientInterpolation, type GradientKind } from '../../../model/gradient.ts'
 import { BLEND_MODES, type BlendMode } from '../../../model/types.ts'
 import { store, useApp } from '../../../state/store.ts'
 import { Check, Dropdown, Field, ImageCanvas, Slider } from '../../widgets/widgets.tsx'
 import { GradientPicker } from '../gradientPicker.tsx'
 import type { ToolOptionsProps } from './common.tsx'
 
-const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, twoStop([0, 0, 0, 255], [255, 255, 255, 255]), k)]))
+const KIND_ICONS: ReadonlyMap<GradientKind, Uint8ClampedArray> = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, twoStop([0, 0, 0, 255], [255, 255, 255, 255]), k)]))
 
 export function BucketOptions({ onLayout }: ToolOptionsProps) {
   useLayoutEffect(onLayout)

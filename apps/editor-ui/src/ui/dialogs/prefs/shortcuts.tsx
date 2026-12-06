@@ -7,7 +7,7 @@ import { Dropdown } from '../../widgets/widgets.tsx'
 import { DialogFrame } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 
-const MODIFIERS = new Set(['Meta', 'Control', 'Alt', 'Shift'])
+const MODIFIERS: ReadonlySet<string> = new Set(['Meta', 'Control', 'Alt', 'Shift'])
 
 export function KeyboardShortcutsDialog() {
   const saved = useApp((s) => s.shortcuts)

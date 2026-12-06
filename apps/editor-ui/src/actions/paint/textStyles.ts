@@ -119,7 +119,7 @@ function uniqueName(base: string, taken: readonly { name: string }[]): string {
   for (let i = 1; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`
 }
 
-const BASE = new Set(['font', 'size', 'color', 'tracking'])
+const BASE: ReadonlySet<string> = new Set(['font', 'size', 'color', 'tracking'])
 
 function characterExtras(spec: TextSpec): Record<string, unknown> {
   const sel = store.state.textEdit?.sel
