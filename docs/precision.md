@@ -212,8 +212,8 @@ flowchart LR
 |---|---|---|---|---|---|
 | 反相、色阶、亮度对比度、曝光 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:605-625` |
 | 曲线 | Float32 | Float32 线性插值 | UInt8 的 256 项表 | 曲线形状量化到 8 位，插值后平滑 | `adjust.cpp:212-224` |
-| 阈值 | 15 位整数（`round(c · 32768)`） | 整数亮度 `300 R + 590 G + 110 B` 与 `1000 · floor(level · 32768 / 255)` 比较（Photoshop 的 16 位规则，native.md §6.109） | 无 | 输入按 Photoshop 的规则取 15 位值，输出只有黑白两级 | `adjust.cpp` 的 `target_of_deep`；`precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values`，`adjustments/threshold_16bits_rgb.psd`、`threshold_16bits_grayscale.psd` |
-| 色调分离 | UInt16（`lround(c · 65535)`） | 整数 `min(v · L div 65536, L − 1) / (L − 1)`（Photoshop 的 16 位规则，native.md §6.109） | 无 | 无 | `adjust.cpp` 的 `posterize_deep`；`precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values`，`adjustments/posterize_16bits_rgb.psd`、`posterize_16bits_grayscale.psd` |
+| 阈值 | 15 位整数（`round(c · 32768)`） | 整数亮度 `300 R + 590 G + 110 B` 与 `1000 · floor(level · 32768 / 255)` 比较（Photoshop 的 16 位规则，native.md §6.110） | 无 | 输入按 Photoshop 的规则取 15 位值，输出只有黑白两级 | `adjust.cpp` 的 `target_of_deep`；`precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values`，`adjustments/threshold_16bits_rgb.psd`、`threshold_16bits_grayscale.psd` |
+| 色调分离 | UInt16（`lround(c · 65535)`） | 整数 `min(v · L div 65536, L − 1) / (L − 1)`（Photoshop 的 16 位规则，native.md §6.110） | 无 | 无 | `adjust.cpp` 的 `posterize_deep`；`precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values`，`adjustments/posterize_16bits_rgb.psd`、`posterize_16bits_grayscale.psd` |
 | 去色、色相饱和度、自然饱和度、黑白、可选颜色、通道混合器 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:637-644`、`:465-530` |
 | 照片滤镜 | Float32 | Float32 | 无 | 保留明度时亮度取 8 位输入（`adjust.cpp:486-493`），输出只有 8 位亮度级 | `adjust.cpp:482-498` |
 | 色彩平衡 | Float32 | Float32 | 无 | 偏移量按 8 位亮度查表，保留明度时亮度取 8 位输入（`adjust.cpp:412-423`） | `adjust.cpp:410-426` |

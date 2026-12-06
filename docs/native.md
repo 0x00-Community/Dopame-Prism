@@ -3201,9 +3201,9 @@ JSON 字符串里的换行写成 `\n`，所以 `R1 ` 只可能出现在记录开
 
 **内存上限。** 一条回执在索引里约 0.75 KiB（33 字符的键、64 位十六进制摘要、方法名与文档 id 各一份字符串，加上哈希表与窗口里的键）：一个满窗口 4096 条约 3.0 MiB（`receipt_index_keeps_a_bounded_window_per_journal`），1002 条约 673 KiB。总量的上限是“日志数 × 3 MiB + 请求日志 3 MiB”，日志数是数据目录里打开与未恢复的文档数；页面的键（`tx-` 加时间与随机数，约 25 字符）比测试的短，实际更小。
 
-### 6.106 PSD 形状图层：文件存储的边缘、图层标志 0x10 与另存的形状像素（`psd_document.cpp`、`shape_ops.cpp`、`vector_mask.cpp`、`psd_read.cpp`、`psd_write.cpp`，里程碑 450）
+### 6.107 PSD 形状图层：文件存储的边缘、图层标志 0x10 与另存的形状像素（`psd_document.cpp`、`shape_ops.cpp`、`vector_mask.cpp`、`psd_read.cpp`、`psd_write.cpp`，里程碑 450）
 
-审查的 T05 指出，27 份 64 × 64 的三层椭圆（`blend-modes/*.psd`）打开后全部超差，最大差 14–83；换成文件里存的图层像素后 26 份达到预览容差。逐层比较边缘 alpha 后，问题分成两部分：Prism 不用文件存的像素、按路径重画边缘，而重画的覆盖率又与 Photoshop 的不同（§6.107）；另存时形状图层丢了图层记录的“像素与外观无关”标志（flags 第 4 位，0x10，只在第 3 位 0x08 置位时有效），psd-tools 和 Photoshop 因此把它读成填充层，102 个文件的图层类型树和可编辑对象数变了。
+审查的 T05 指出，27 份 64 × 64 的三层椭圆（`blend-modes/*.psd`）打开后全部超差，最大差 14–83；换成文件里存的图层像素后 26 份达到预览容差。逐层比较边缘 alpha 后，问题分成两部分：Prism 不用文件存的像素、按路径重画边缘，而重画的覆盖率又与 Photoshop 的不同（§6.108）；另存时形状图层丢了图层记录的“像素与外观无关”标志（flags 第 4 位，0x10，只在第 3 位 0x08 置位时有效），psd-tools 和 Photoshop 因此把它读成填充层，102 个文件的图层类型树和可编辑对象数变了。
 
 **Photoshop 存了什么。** 形状图层的像素数据是 Photoshop 自己画好的一份：填充 × 路径的边缘覆盖率，矩形只覆盖形状。标志 0x10 告诉读取方这份像素可以不看，外观由矢量数据决定。矢量蒙版的密度和羽化不在这份像素里：`layer_mask_data.psd` 的形状带密度 80 % 的矢量蒙版，合并图里填充色铺满整张画布，存的像素却只有形状本身。所以存的像素只在“矢量蒙版启用、密度 1、羽化 0”时等于外观。
 
@@ -3235,9 +3235,9 @@ JSON 字符串里的换行写成 `\n`，所以 `R1 ` 只可能出现在记录开
 
 **结果。** 逐文件检查从通过 1460 变成 1848，没有退步；T05 的已知失败从 415 降到 51（图层类型树与可编辑对象数 220 → 24，形状边缘的预览 195 → 27），T06 从 177 降到 153。27 份椭圆里 26 份的 `preview.open`、`preview.saved`、`preview.renamed` 转为通过（最大差 2–3），`dissolve.psd` 见 §6.104 的 Dissolve 检查。测试：`psd_shape_layer_shows_its_stored_edges_until_the_path_or_fill_changes`（存的像素故意与路径不同：打开后显示存的像素，再另存仍带 0x10 和形状矩形；`path.set`、撤销、`fill_layer.update`、`layer.rasterize` 各验一次）与 `psd_shape_pixels_without_the_irrelevant_flag_are_rendered_from_the_path`，修正前都失败。
 
-### 6.107 矢量路径的精确面积覆盖率（`selection_area.cpp`、`path.cpp`，里程碑 450）
+### 6.108 矢量路径的精确面积覆盖率（`selection_area.cpp`、`path.cpp`，里程碑 450）
 
-§6.106 让打开的形状显示文件存的边缘，但改了路径或填充以后边缘仍由 Prism 自己画。T05 的椭圆按填充参数重画（`fill_layer.update`）后与 Photoshop 的合并图差 14–83，逐像素比较边缘 alpha 后，误差来自两处，与混合模式无关。
+§6.107 让打开的形状显示文件存的边缘，但改了路径或填充以后边缘仍由 Prism 自己画。T05 的椭圆按填充参数重画（`fill_layer.update`）后与 Photoshop 的合并图差 14–83，逐像素比较边缘 alpha 后，误差来自两处，与混合模式无关。
 
 | 来源 | 修改前 | 影响 |
 |---|---|---|
@@ -3271,7 +3271,7 @@ JSON 字符串里的换行写成 `\n`，所以 `R1 ` 只可能出现在记录开
 
 **结果。** 逐文件检查通过 1848 → 1871。22 份 `blend-modes` 椭圆与 `hidden-layer.psb` 的 `rerender.fill` 转为通过，T07 的已知失败 109 → 86。三项已知失败的最大差变大，重新记录：`layer_comps.psd` 与 `.psb` 229 → 232、230 → 233，超差像素 22721 → 22736（共 40000）；`effects/shape-fx2.psd` 220 → 231，超差像素 356 → 357（共 1024）。这三份失败的原因是渐变填充与描边效果（T07），最大差落在边缘像素上，边缘覆盖率变了，最大值就跟着动，超差范围基本不变。测试：`vector_mask_edges_are_the_exact_area_of_the_path`（三角形最大差 ≤ 1，实测 0，修改前 15；圆最大差 ≤ 6、平均在 (−3, 0.5) 内，实测 6 与 −2.29，修改前 41 与 −8.23），以及 `test_selection_area.cpp` 的三项：随机矩形与七边形跨瓦片、顶点落在瓦片边界的三角形、只覆盖瓦片部分行的像素对齐矩形。
 
-### 6.108 16 位文档的 8 位出口：调整图层按 Float32 值计算（`composite.cpp`，里程碑 450）
+### 6.109 16 位文档的 8 位出口：调整图层按 Float32 值计算（`composite.cpp`，里程碑 450）
 
 M449 让 `e2e/parity.ts` 跑通 `deep-16bit` 以后，这个用例的 4 次对拍都是页面与 Worker 差 2（9 个像素超过 1），M433 时全部通过。用例的背景经过两次 16 位色阶，低字节与高字节不同；上面是柔光、Fill 0.5 的颜色减淡和一个平方根曲线的调整图层。
 
@@ -3288,11 +3288,11 @@ M449 让 `e2e/parity.ts` 跑通 `deep-16bit` 以后，这个用例的 4 次对�
 
 页面 GPU 没有改：它仍读高字节、在调整图层前量化。调整前的值落在陡曲线的暗部（平方根曲线 0 → 1 跳 16 级）时，GPU 与 Worker 的差可以超过 1，这是屏幕预览的精度，写在 precision.md §3.8 的 GPU 一行；要消除它，页面需要 16 位的页。
 
-**阈值。** 改完以后语料门禁里 `adjustments/threshold_16bits_grayscale.psd` 的 `preview.open` 从通过变成失败（37 个像素黑白相反）：16 位的阈值用 Float32 亮度与色阶比较，而 Photoshop 的合并图与“先取最近的 8 位值再比较”逐像素一致，protocol.md 对 `adjust.apply` 也是这样写的。`target_of_deep` 的阈值改用四舍五入后的 8 位输入（与色调分离相同），这个文件的打开预览恢复通过，`preview.saved` 与 `preview.renamed`（16 位合并图出自 16 位合成器）也从已知失败变成通过；`adjust.apply` 的阈值在 16 位图层上同样按最近的 8 位值判断。这一步后来在 §6.109 换成了 Photoshop 自己的 15 位规则。
+**阈值。** 改完以后语料门禁里 `adjustments/threshold_16bits_grayscale.psd` 的 `preview.open` 从通过变成失败（37 个像素黑白相反）：16 位的阈值用 Float32 亮度与色阶比较，而 Photoshop 的合并图与“先取最近的 8 位值再比较”逐像素一致，protocol.md 对 `adjust.apply` 也是这样写的。`target_of_deep` 的阈值改用四舍五入后的 8 位输入（与色调分离相同），这个文件的打开预览恢复通过，`preview.saved` 与 `preview.renamed`（16 位合并图出自 16 位合成器）也从已知失败变成通过；`adjust.apply` 的阈值在 16 位图层上同样按最近的 8 位值判断。这一步后来在 §6.110 换成了 Photoshop 自己的 15 位规则。
 
-测试：`precision_eight_bit_exit_rounds_the_sixteen_bit_adjustment_result`（随机 16 位图层上平方根曲线与色阶，8 位出口与 16 位合成器的结果之差不超过 0.5 + 0.5 / 257 LSB8；修正前 13204 与 23927 个样本超出，最大 7.97 与 3.67）与 `precision_sixteen_bit_threshold_takes_the_nearest_eight_bit_input`（16 位阈值与最近 8 位输入的 8 位阈值逐样本相同，修正前 198 个样本不同；§6.109 把它换成了 `precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values`）。语料：通过 1877 → 1879，T06 的已知失败 153 → 151。
+测试：`precision_eight_bit_exit_rounds_the_sixteen_bit_adjustment_result`（随机 16 位图层上平方根曲线与色阶，8 位出口与 16 位合成器的结果之差不超过 0.5 + 0.5 / 257 LSB8；修正前 13204 与 23927 个样本超出，最大 7.97 与 3.67）与 `precision_sixteen_bit_threshold_takes_the_nearest_eight_bit_input`（16 位阈值与最近 8 位输入的 8 位阈值逐样本相同，修正前 198 个样本不同；§6.110 把它换成了 `precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values`）。语料：通过 1877 → 1879，T06 的已知失败 153 → 151。
 
-### 6.109 单个调整图层的 Photoshop 规则、编组剪贴与穿透组作基底（`adjust.cpp`、`psd_document.cpp`、`layer_tree.cpp`、`composite.cpp`、`layer_ops.cpp`；页面 `common.ts`、`composite.ts`、`layerTree.ts`，里程碑 450）
+### 6.110 单个调整图层的 Photoshop 规则、编组剪贴与穿透组作基底（`adjust.cpp`、`psd_document.cpp`、`layer_tree.cpp`、`composite.cpp`、`layer_ops.cpp`；页面 `common.ts`、`composite.ts`、`layerTree.ts`，里程碑 450）
 
 T06 的已知失败里，单个调整图层的文件差在公式，剪贴的文件差在组。公式是从语料反推的：每个调整图层的蒙版占画布的一条，在同一条里把“隐藏全部调整图层后的合成”（调整的输入）与参考合并图逐值配对，再用候选规则逐个代入，找出与 Photoshop 逐值相同的那一条。
 
