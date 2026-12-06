@@ -192,20 +192,16 @@ export function exportImage(format: ExportFormat): Promise<void> {
   }) as Promise<void>
 }
 
-let pendingPrecheck: ((choice: SaveChoice) => void) | null = null
-
 export function answerSavePrecheck(choice: SaveChoice): void {
-  const resolve = pendingPrecheck
-  pendingPrecheck = null
+  const prompt = store.state.savePrecheck
   store.set({ dialog: null, savePrecheck: null })
-  resolve?.(choice)
+  prompt?.resolve(choice)
 }
 
 function askSavePrecheck(file: string, format: LayeredFormat, replaces: SameFile, precheck: Precheck): Promise<SaveChoice> {
-  pendingPrecheck?.('cancel')
+  answerSavePrecheck('cancel')
   return new Promise((resolve) => {
-    pendingPrecheck = resolve
-    store.set({ dialog: 'savePrecheck', savePrecheck: { file, format, replaces, precheck, resolve: answerSavePrecheck }, status: '' })
+    store.set({ dialog: 'savePrecheck', savePrecheck: { file, format, replaces, precheck, resolve }, status: '' })
   })
 }
 
