@@ -776,6 +776,14 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
 
 }
 
+void Persistence::sweep_temporaries() {
+  const std::size_t removed = journal_.sweep();
+  if (removed > 0) {
+    std::fprintf(stderr, "[editor-worker] removed %zu checkpoint temporary file(s) left by an interrupted compaction\n",
+                 removed);
+  }
+}
+
 void Persistence::reserve_ids(DocumentTable &documents) {
   for (const std::string &id : journal_.list()) {
     documents.raise_number(numeric_id(id, 'D'));

@@ -1,12 +1,15 @@
 #pragma once
 
 #include "editor/base/durable.hpp"
+#include "editor/base/status.hpp"
 #include "editor/base/unique_fd.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <sys/types.h>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -34,6 +37,16 @@ void encode_pack_header(std::uint8_t *header, const PackBlob &blob);
 bool has_pack_magic(const std::uint8_t *header);
 PackHeader decode_pack_header(const std::uint8_t *header);
 
+class JournalFailure : public Error {
+public:
+  JournalFailure(const std::string &message, bool settled)
+      : Error(StatusCode::InternalError, message), settled_(settled) {}
+  bool settled() const { return settled_; }
+
+private:
+  bool settled_;
+};
+
 class Journal {
 public:
   explicit Journal(std::string data_dir);
@@ -53,15 +66,21 @@ public:
   void truncate(const std::string &document_id, std::uint64_t wal_bytes, std::uint64_t pack_bytes);
   void compact(const std::string &document_id, const std::string &line, const std::vector<PackBlob> &blobs);
   std::vector<std::string> list() const;
+  std::size_t sweep();
+  bool broken(const std::string &document_id) const { return broken_.count(document_id) != 0; }
+  void refuse_broken(const std::string &document_id) const;
   void set_commit_sync(Durability level) { commit_sync_ = level; }
   Durability commit_sync() const { return commit_sync_; }
 
 private:
   int open_file(const std::string &path);
   void close_file(const std::string &path);
+  bool roll_back(const std::string &document_id, int fd, off_t start);
+  bool sync_dir();
 
   std::string dir_;
   std::map<std::string, UniqueFd> fds_;
+  std::set<std::string> broken_;
   Durability commit_sync_ = Durability::Os;
 };
 

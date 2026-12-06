@@ -3,6 +3,7 @@
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
+#include "editor/base/fault.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/args/args.hpp"
 #include "editor/document/history_memory.hpp"
@@ -54,6 +55,14 @@ bool amends_top(const Document &doc, const Json &tx, const TxHeader &header) {
   return it->is_boolean() && it->get<bool>() && top.label == header.label && top.origin == header.origin;
 }
 
+Json committed_receipt(const std::string &transaction_id, std::uint64_t revision) {
+  return Json{{"transaction_id", transaction_id},
+              {"revision", revision},
+              {"journal_id", journal_id(revision)},
+              {"committed", true},
+              {"partial", true}};
+}
+
 void clear_preview(Document &doc) {
   doc.preview_tx.clear();
   doc.preview_redo.clear();
@@ -83,6 +92,7 @@ CommitJob Kernel::begin_commit(Document &doc, const TxRequest &request, const st
   const Json &tx = *request.body;
   TxHeader header = request.header;
   check_revision(doc, header);
+  persistence_.require_writable(doc);
   CommitJob job;
   job.doc = &doc;
   job.tx = &tx;
@@ -129,6 +139,10 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   const Json record =
       persistence_.step_record(doc, "commit", job.revision, job.header.transaction_id, job.outcome.state, job.affected, job.tx);
   std::vector<PackBlob> blobs = persistence_.collect_blobs(doc.state, job.outcome.state, job.affected, &doc.packed, job.fresh);
+  job.receipt = committed_receipt(job.header.transaction_id, job.revision);
+  job.receipt["amended"] = job.amend;
+  job.journal = journal_id(job.revision);
+  (void)EDITOR_FAULT("commit.applied");
   persistence_.write(doc.id, blobs, record);
 }
 
@@ -177,9 +191,9 @@ CommitReceipt Kernel::finish_commit(CommitJob &job) {
     }
   }
   const std::size_t trimmed = history_.trim(doc, doc.cursor, doc.cursor - 1);
-
+  (void)EDITOR_FAULT("commit.published");
   persistence_.checkpoint_quietly(doc);
-  return CommitReceipt{job.header.transaction_id, job.amend, trimmed, job.revision, journal_id(job.revision)};
+  return CommitReceipt{std::move(job.header.transaction_id), job.amend, trimmed, job.revision, std::move(job.journal)};
 }
 
 StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forward) {
@@ -190,6 +204,7 @@ StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forw
   if (forward ? doc.cursor >= doc.history.size() : doc.cursor == 0) {
     fail(StatusCode::InvalidArgument, forward ? "nothing to redo" : "nothing to undo");
   }
+  persistence_.require_writable(doc);
   HistoryEntry &entry = doc.history[forward ? doc.cursor : doc.cursor - 1];
   DocState target = forward ? entry.after : entry.before;
   Affected affected = diff_states(doc.state, target, entry.pixel_rects, entry.mask_rects, entry.touched);
@@ -197,14 +212,18 @@ StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forw
   std::uint64_t revision = doc.revision + 1;
   const Json record =
       persistence_.step_record(doc, forward ? "redo" : "undo", revision, entry.transaction_id, target, affected, nullptr);
+  std::string transaction_id = entry.transaction_id;
+  std::string journal = journal_id(revision);
+  Json receipt = committed_receipt(transaction_id, revision);
   persistence_.persist(doc, doc.state, target, affected);
   persistence_.append(doc.id, record);
   doc.state = std::move(target);
   doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;
   doc.revision = revision;
   doc.generation_clock = clock;
+  (void)EDITOR_FAULT("commit.published");
   persistence_.checkpoint_quietly(doc);
-  return StepReceipt{entry.transaction_id, revision, journal_id(revision), std::move(affected)};
+  return StepReceipt{std::move(transaction_id), revision, std::move(journal), std::move(affected), std::move(receipt)};
 }
 
 StepReceipt Kernel::undo(Document &doc, std::int64_t expected) {

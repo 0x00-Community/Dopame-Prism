@@ -4,6 +4,7 @@
 #include "editor/base/durable.hpp"
 
 #include "editor/base/endian.hpp"
+#include "editor/base/fault.hpp"
 #include "editor/base/status.hpp"
 #include "editor/base/temp_file.hpp"
 
@@ -54,6 +55,39 @@ bool write_all(int fd, const char *data, std::size_t size) {
   return true;
 }
 
+bool write_torn(int fd, const char *data, std::size_t size, const char *point) {
+  (void)point;
+  const std::size_t first = EDITOR_FAULT_SPLIT(size);
+  if (!write_all(fd, data, first)) {
+    return false;
+  }
+  (void)EDITOR_FAULT(point);
+  return write_all(fd, data + first, size - first);
+}
+
+bool synced(int fd, Durability level, const char *point) {
+  (void)point;
+  if (EDITOR_FAULT(point) == fault::Action::Fail) {
+    errno = EIO;
+    return false;
+  }
+  return sync_file(fd, level);
+}
+
+bool truncate_synced(const std::string &path, off_t size, Durability level) {
+  UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CLOEXEC));
+  if (!fd || ::ftruncate(fd.get(), size) != 0 || !sync_file(fd.get(), level)) {
+    return false;
+  }
+  (void)EDITOR_FAULT("truncate.synced");
+  return true;
+}
+
+bool ends_with(const std::string &name, const char *suffix) {
+  const std::size_t n = std::strlen(suffix);
+  return name.size() > n && name.compare(name.size() - n, n, suffix) == 0;
+}
+
 }
 
 void encode_pack_header(std::uint8_t *header, const PackBlob &blob) {
@@ -90,12 +124,36 @@ int Journal::open_file(const std::string &path) {
     const int saved = errno;
     fail(StatusCode::InternalError, "journal: cannot create " + dir_ + ": " + std::strerror(saved));
   }
+  struct stat st{};
+  const bool fresh = ::stat(path.c_str(), &st) != 0;
   UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600));
   if (!fd) {
     const int saved = errno;
     fail(StatusCode::InternalError, "journal: cannot open " + path + ": " + std::strerror(saved));
   }
+  if (fresh && !sync_dir()) {
+    const int saved = errno;
+    ::unlink(path.c_str());
+    fail(StatusCode::InternalError, "journal: cannot sync " + dir_ + " after creating " + path + ": " + std::strerror(saved));
+  }
   return fds_.emplace(path, std::move(fd)).first->second.get();
+}
+
+bool Journal::sync_dir() {
+  if (!sync_directory(dir_, commit_sync_)) {
+    return false;
+  }
+  (void)EDITOR_FAULT("dir.synced");
+  return true;
+}
+
+bool Journal::roll_back(const std::string &document_id, int fd, off_t start) {
+  const bool done = start >= 0 && EDITOR_FAULT("wal.rollback") != fault::Action::Fail && ::ftruncate(fd, start) == 0 &&
+                    sync_file(fd, commit_sync_);
+  if (!done) {
+    broken_.insert(document_id);
+  }
+  return done;
 }
 
 void Journal::close_file(const std::string &path) {
@@ -107,20 +165,34 @@ void Journal::close_file(const std::string &path) {
 }
 
 void Journal::append(const std::string &document_id, const std::string &line) {
+  refuse_broken(document_id);
   int fd = open_file(path_for(document_id));
   std::string record = line;
   record.push_back('\n');
-  off_t start = ::lseek(fd, 0, SEEK_END);
-  if (!write_all(fd, record.data(), record.size())) {
-    int saved = errno;
-    if (start >= 0) {
-      (void)::ftruncate(fd, start);
+  const off_t start = ::lseek(fd, 0, SEEK_END);
+  const bool written = write_torn(fd, record.data(), record.size(), "wal.mid_write");
+  int saved = errno;
+  if (written) {
+    (void)EDITOR_FAULT("wal.written");
+    if (synced(fd, commit_sync_, "wal.fsync")) {
+      (void)EDITOR_FAULT("wal.synced");
+      return;
     }
-    fail(StatusCode::InternalError, std::string("journal: write failed: ") + std::strerror(saved));
+    saved = errno;
   }
-  if (!sync_file(fd, commit_sync_)) {
-    const int saved = errno;
-    fail(StatusCode::InternalError, std::string("journal: fsync failed: ") + std::strerror(saved));
+  const bool settled = roll_back(document_id, fd, start);
+  throw JournalFailure(std::string("journal: ") + (written ? "fsync" : "write") + " failed: " + std::strerror(saved) +
+                           (settled ? "; the record was rolled back, so the change was not committed"
+                                    : "; rolling the record back failed too, so the change may or may not be on "
+                                      "disk and the document is read-only"),
+                       settled);
+}
+
+void Journal::refuse_broken(const std::string &document_id) const {
+  if (broken(document_id)) {
+    fail(StatusCode::PermissionDenied, "document " + document_id +
+                                           " is read-only: a failed journal write could not be rolled back, so its "
+                                           "last change may or may not be on disk; save a copy and reopen it");
   }
 }
 
@@ -131,7 +203,7 @@ bool write_blobs(int fd, const std::vector<PackBlob> &blobs) {
     std::uint8_t header[kPackHeader];
     encode_pack_header(header, b);
     if (!write_all(fd, reinterpret_cast<const char *>(header), kPackHeader) ||
-        !write_all(fd, reinterpret_cast<const char *>(b.data), b.size)) {
+        !write_torn(fd, reinterpret_cast<const char *>(b.data), b.size, "pack.mid_write")) {
       return false;
     }
   }
@@ -158,6 +230,7 @@ void Journal::compact(const std::string &document_id, const std::string &line, c
     record.push_back('\n');
     return write_all(fd, record.data(), record.size());
   });
+  (void)EDITOR_FAULT("checkpoint.temp");
   close(document_id);
   if (::rename(wal_tmp.path().c_str(), wal.c_str()) != 0) {
     const int saved = errno;
@@ -165,6 +238,7 @@ void Journal::compact(const std::string &document_id, const std::string &line, c
   }
   wal_tmp.commit();
   (void)sync_directory(dir_, Durability::Device);
+  (void)EDITOR_FAULT("checkpoint.renamed");
   if (::rename(pack_tmp.path().c_str(), pack.c_str()) == 0) {
     pack_tmp.commit();
   }
@@ -175,6 +249,7 @@ void Journal::store(const std::string &document_id, const std::vector<PackBlob> 
   if (blobs.empty()) {
     return;
   }
+  refuse_broken(document_id);
   int fd = open_file(pack_path(document_id));
   off_t start = ::lseek(fd, 0, SEEK_END);
   if (!write_blobs(fd, blobs)) {
@@ -182,12 +257,13 @@ void Journal::store(const std::string &document_id, const std::vector<PackBlob> 
     if (start >= 0) {
       (void)::ftruncate(fd, start);
     }
-    fail(StatusCode::InternalError, std::string("journal: tile pack write failed: ") + std::strerror(saved));
+    throw JournalFailure(std::string("journal: tile pack write failed: ") + std::strerror(saved), true);
   }
   if (!sync_file(fd, commit_sync_)) {
     const int saved = errno;
-    fail(StatusCode::InternalError, std::string("journal: tile pack fsync failed: ") + std::strerror(saved));
+    throw JournalFailure(std::string("journal: tile pack fsync failed: ") + std::strerror(saved), true);
   }
+  (void)EDITOR_FAULT("pack.synced");
 }
 
 void Journal::close(const std::string &document_id) {
@@ -206,6 +282,8 @@ void Journal::remove(const std::string &document_id) {
   close(document_id);
   ::unlink(path_for(document_id).c_str());
   ::unlink(pack_path(document_id).c_str());
+  broken_.erase(document_id);
+  (void)sync_dir();
 }
 
 void Journal::rename(const std::string &from, const std::string &to) {
@@ -214,23 +292,52 @@ void Journal::rename(const std::string &from, const std::string &to) {
     const int saved = errno;
     fail(StatusCode::InternalError, "journal: cannot rename " + from + ": " + std::strerror(saved));
   }
+  (void)EDITOR_FAULT("recover.renamed");
   if (::rename(pack_path(from).c_str(), pack_path(to).c_str()) != 0 && errno != ENOENT) {
     const int saved = errno;
     (void)::rename(path_for(to).c_str(), path_for(from).c_str());
     fail(StatusCode::InternalError, "journal: cannot rename the tile pack of " + from + ": " + std::strerror(saved));
   }
+  (void)sync_dir();
 }
 
 void Journal::truncate(const std::string &document_id, std::uint64_t wal_bytes, std::uint64_t pack_bytes) {
   close(document_id);
-  if (::truncate(path_for(document_id).c_str(), static_cast<off_t>(wal_bytes)) != 0) {
+  struct stat st{};
+  if (::stat(path_for(document_id).c_str(), &st) == 0 && static_cast<std::uint64_t>(st.st_size) > wal_bytes &&
+      !truncate_synced(path_for(document_id), static_cast<off_t>(wal_bytes), commit_sync_)) {
     const int saved = errno;
     fail(StatusCode::InternalError, "journal: cannot truncate " + document_id + ": " + std::strerror(saved));
   }
-  struct stat st{};
   if (::stat(pack_path(document_id).c_str(), &st) == 0 && static_cast<std::uint64_t>(st.st_size) > pack_bytes) {
-    (void)::truncate(pack_path(document_id).c_str(), static_cast<off_t>(pack_bytes));
+    (void)truncate_synced(pack_path(document_id), static_cast<off_t>(pack_bytes), commit_sync_);
   }
+}
+
+std::size_t Journal::sweep() {
+  std::vector<std::string> stale;
+  {
+    const UniqueDir dir(::opendir(dir_.c_str()));
+    if (!dir) {
+      return 0;
+    }
+    while (dirent *e = ::readdir(dir.get())) {
+      const std::string name = e->d_name;
+      if (ends_with(name, ".wal.tmp") || ends_with(name, ".pack.tmp")) {
+        stale.push_back(name);
+      }
+    }
+  }
+  std::size_t removed = 0;
+  for (const std::string &name : stale) {
+    if (::unlink((dir_ + "/" + name).c_str()) == 0) {
+      ++removed;
+    }
+  }
+  if (removed > 0) {
+    (void)sync_dir();
+  }
+  return removed;
 }
 
 std::vector<std::string> Journal::list() const {

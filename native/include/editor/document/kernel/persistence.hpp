@@ -57,6 +57,8 @@ public:
   void checkpoint_quietly(Document &doc);
 
   void reserve_ids(DocumentTable &documents);
+  void sweep_temporaries();
+  void require_writable(const Document &doc) const { journal_.refuse_broken(doc.id); }
   std::vector<JournalSummary> journals(const DocumentTable &documents);
   void discard(const DocumentTable &documents, const std::string &journal_id);
   Recovery recover(DocumentTable &documents, const std::string &journal_id);

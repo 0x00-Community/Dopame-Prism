@@ -261,6 +261,9 @@ void Persistence::maybe_checkpoint(Document &doc) {
 }
 
 void Persistence::checkpoint_quietly(Document &doc) {
+  if (journal_.broken(doc.id)) {
+    return;
+  }
   try {
     maybe_checkpoint(doc);
   } catch (const std::exception &e) {

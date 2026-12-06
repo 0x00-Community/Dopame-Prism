@@ -397,6 +397,9 @@ enable_testing()
 add_executable(editor_tests
   tests/support/test_main.cpp
   tests/support/alloc_fault.cpp
+  tests/support/fault_points.cpp
+  tests/document/kernel/test_kill_points.cpp
+  tests/document/kernel/test_journal_durability.cpp
   tests/base/test_handles.cpp
   tests/base/test_scratch.cpp
   tests/base/test_sha256.cpp
@@ -495,6 +498,19 @@ endif()
 if(ZLIB_FOUND)
   target_compile_definitions(editor_tests PRIVATE EDITOR_HAVE_ZLIB=1)
 endif()
+# Fault points (docs/native.md 6.101): these four sources are compiled a second time with EDITOR_FAULT_POINTS into
+# editor_tests only. Their objects define every symbol the archive members define, so the linker never pulls the
+# release members into editor_tests, and editor-worker and editor-bench never contain the hooks.
+add_library(editor_fault_points OBJECT
+  src/assets/store/journal.cpp
+  src/document/kernel/kernel_history.cpp
+  src/worker/methods/edit.cpp
+  src/worker/service.cpp
+)
+target_compile_definitions(editor_fault_points PRIVATE EDITOR_FAULT_POINTS=1)
+target_link_libraries(editor_fault_points PRIVATE editor_service)
+target_sources(editor_tests PRIVATE $<TARGET_OBJECTS:editor_fault_points>)
+target_compile_definitions(editor_tests PRIVATE EDITOR_FAULT_POINTS=1)
 add_test(NAME unit COMMAND editor_tests)
 
 if(EDITOR_FUZZ)

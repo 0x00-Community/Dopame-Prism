@@ -1,10 +1,12 @@
 #include "editor/worker/methods.hpp"
 
+#include "editor/base/fault.hpp"
 #include "editor/document/args/args.hpp"
 #include "editor/document/kernel/transaction.hpp"
 #include "editor/scheduler/interrupt.hpp"
 
 #include <memory>
+#include <new>
 #include <optional>
 
 namespace editor {
@@ -23,6 +25,19 @@ TxRequest transaction_of(const Document &doc, const Json &payload) {
   request.channel = Parsed<int>::from([&tx] { return parse_tx_channel(tx); });
   request.preview = Parsed<bool>::from([&tx] { return get_bool_or(tx, "preview", false); });
   return request;
+}
+
+template <typename Build> Reply committed(Json &receipt, Build &&build) noexcept {
+  try {
+    if (EDITOR_FAULT("reply.build") == fault::Action::Fail) {
+      throw std::bad_alloc();
+    }
+    return Reply{build(), {}};
+  } catch (...) {
+  }
+  Reply minimal;
+  minimal.result = std::move(receipt);
+  return minimal;
 }
 
 Json step_json(const Document &doc, const StepReceipt &step) {
@@ -65,35 +80,36 @@ JobWork edit_commit(Kernel &k, const Json &p, const InFrame &in) {
   return {[&k, job](Interrupt *interrupt) { k.run_commit(*job, interrupt); },
           [&k, job] {
             const CommitReceipt receipt = k.finish_commit(*job);
-            Json result{{"transaction_id", receipt.transaction_id},
-                        {"amended", receipt.amended},
-                        {"history_trimmed", receipt.trimmed},
-                        {"revision", receipt.revision},
-                        {"journal_id", receipt.journal_id},
-                        {"affected", affected_json(job->affected)},
-                        {"snapshot", snapshot_json(*job->doc)}};
-            return Reply{std::move(result), {}};
+            return committed(job->receipt, [&] {
+              return Json{{"transaction_id", receipt.transaction_id},
+                          {"amended", receipt.amended},
+                          {"history_trimmed", receipt.trimmed},
+                          {"revision", receipt.revision},
+                          {"journal_id", receipt.journal_id},
+                          {"affected", affected_json(job->affected)},
+                          {"snapshot", snapshot_json(*job->doc)}};
+            });
           }};
 }
 
 Reply edit_undo(Kernel &k, const Json &p, const InFrame &) {
   Document &doc = document_of(k, p);
-  const StepReceipt step = k.undo(doc, get_int(p, "expected_revision"));
-  return {step_json(doc, step), {}};
+  StepReceipt step = k.undo(doc, get_int(p, "expected_revision"));
+  return committed(step.receipt, [&] { return step_json(doc, step); });
 }
 
 Reply edit_redo(Kernel &k, const Json &p, const InFrame &) {
   Document &doc = document_of(k, p);
-  const StepReceipt step = k.redo(doc, get_int(p, "expected_revision"));
-  return {step_json(doc, step), {}};
+  StepReceipt step = k.redo(doc, get_int(p, "expected_revision"));
+  return committed(step.receipt, [&] { return step_json(doc, step); });
 }
 
 Reply edit_preview_drop(Kernel &k, const Json &p, const InFrame &) {
   Document &doc = document_of(k, p);
   const std::string tx = get_string(p, "transaction_id");
-  const StepReceipt step =
+  StepReceipt step =
       k.drop_preview(doc, tx, Parsed<std::int64_t>::from([&p] { return get_int(p, "expected_revision"); }));
-  return {step_json(doc, step), {}};
+  return committed(step.receipt, [&] { return step_json(doc, step); });
 }
 
 Reply edit_preview_keep(Kernel &k, const Json &p, const InFrame &) {

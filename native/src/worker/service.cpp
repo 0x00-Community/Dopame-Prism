@@ -1,5 +1,6 @@
 #include "editor/worker/service.hpp"
 
+#include "editor/base/fault.hpp"
 #include "editor/base/memory.hpp"
 #include "editor/base/scratch.hpp"
 #include "editor/document/args/args.hpp"
@@ -247,6 +248,9 @@ void fail_with(Outcome &out, StatusCode code, const std::string &message) {
 void absorb(Outcome &out, std::exception_ptr error) {
   try {
     std::rethrow_exception(error);
+  } catch (const JournalFailure &e) {
+    fail_with(out, e.code(), e.what());
+    out.body["details"] = Json{{"reason", "journal"}, {"outcome", e.settled() ? "not_committed" : "unknown"}};
   } catch (const MemoryRefusal &e) {
     fail_with(out, e.code(), e.what());
     out.body["details"] = Json{{"reason", "memory"},
@@ -299,6 +303,17 @@ template <typename Fn> void attempt(Outcome &out, Fn &&fn) {
 const char kFallbackFrame[] =
     "{\"protocol_version\":\"1.0\",\"request_id\":null,\"ok\":false,\"error\":{\"code\":\"INTERNAL_ERROR\","
     "\"message\":\"worker could not build the response\",\"retryable\":false},\"worker_ms\":0}";
+
+Json receipt_fields(const Json &body) {
+  if (!body.is_object() || !body.contains("transaction_id") || !body.contains("revision")) {
+    return Json();
+  }
+  Json out{{"transaction_id", body["transaction_id"]}, {"revision", body["revision"]}, {"committed", true}, {"partial", true}};
+  if (body.contains("journal_id")) {
+    out["journal_id"] = body["journal_id"];
+  }
+  return out;
+}
 
 bool side_effecting_method(const std::string &method) { return (method_flags(method) & kSideEffecting) != 0; }
 
@@ -415,12 +430,17 @@ bool Service::replay(const RequestEnvelope &env, Outcome &out) const {
   return true;
 }
 
-void Service::keep(const RequestEnvelope &env, const Outcome &out) {
+void Service::keep(const RequestEnvelope &env, const Outcome &out) noexcept {
   if (env.key.empty()) {
     return;
   }
-  if (out.ok || (!out.body["retryable"].get<bool>() && out.body["code"] != status_name(StatusCode::Cancelled))) {
-    remember(env.key, Cached{out.ok, out.body, out.binary});
+  try {
+    (void)EDITOR_FAULT("reply.keep");
+    const bool journal = !out.ok && out.body.contains("details") && out.body["details"].value("reason", "") == "journal";
+    if (out.ok || (!journal && !out.body["retryable"].get<bool>() && out.body["code"] != status_name(StatusCode::Cancelled))) {
+      remember(env.key, Cached{out.ok, out.body, out.binary});
+    }
+  } catch (...) {
   }
 }
 
@@ -451,6 +471,20 @@ OutFrame Service::respond(const InFrame &in, ReadStatus status) {
   } catch (...) {
     absorb(out, std::current_exception());
   }
+  return seal_committed(env, out);
+}
+
+OutFrame Service::seal_committed(const RequestEnvelope &env, Outcome &out) {
+  Json receipt = out.ok ? receipt_fields(out.body) : Json();
+  try {
+    return seal(env, out);
+  } catch (...) {
+    if (receipt.is_null()) {
+      throw;
+    }
+  }
+  out.body = std::move(receipt);
+  out.binary = {};
   return seal(env, out);
 }
 
@@ -504,7 +538,7 @@ OutFrame Service::finish(ServiceJob &job) noexcept {
     } catch (...) {
       absorb(out, std::current_exception());
     }
-    return seal(job.env, out);
+    return seal_committed(job.env, out);
   } catch (...) {
   }
   return fallback();
@@ -526,6 +560,7 @@ OutFrame Service::refuse(const InFrame &in, StatusCode code, const std::string &
 }
 
 OutFrame Service::seal(const RequestEnvelope &env, Outcome &out) {
+  (void)EDITOR_FAULT("reply.before");
   if (!out.ok) {
     out.binary = {};
   }

@@ -80,6 +80,7 @@ struct StepReceipt {
   std::uint64_t revision = 0;
   std::string journal_id;
   Affected affected;
+  Json receipt;
 };
 
 struct CommitJob {
@@ -101,6 +102,8 @@ struct CommitJob {
   std::uint64_t clock = 0;
   std::uint64_t revision = 0;
   std::vector<std::string> fresh;
+  Json receipt;
+  std::string journal;
 };
 
 class Kernel {

@@ -55,7 +55,8 @@ private:
   OutFrame respond(const InFrame &in, ReadStatus status);
   Json open(const InFrame &in, ReadStatus status, RequestEnvelope &env);
   bool replay(const RequestEnvelope &env, Outcome &out) const;
-  void keep(const RequestEnvelope &env, const Outcome &out);
+  void keep(const RequestEnvelope &env, const Outcome &out) noexcept;
+  OutFrame seal_committed(const RequestEnvelope &env, Outcome &out);
   OutFrame seal(const RequestEnvelope &env, Outcome &out);
   OutFrame fallback() noexcept;
   void remember(const std::string &key, const Cached &entry);
