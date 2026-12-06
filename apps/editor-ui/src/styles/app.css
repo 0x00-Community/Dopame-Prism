@@ -940,6 +940,11 @@ textarea {
   white-space: nowrap;
 }
 
+.doc-tab-dirty {
+  flex: none;
+  margin-left: calc(var(--s2) - var(--s4));
+}
+
 .doc-tab-close {
   flex: none;
   color: var(--text-dim);

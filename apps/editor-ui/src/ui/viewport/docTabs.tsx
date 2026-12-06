@@ -15,12 +15,16 @@ const MORE = 28
 
 type Doc = AppState['docs'][number]
 
-function title(d: Doc): string {
+function name(d: Doc): string {
   const depth = bitDepth(d.snapshot.color)
   const mode = d.quickMask ? `Quick Mask/${depth}` : d.overlayChannel ? `${d.overlayChannel.name}/${depth}` : d.filterMaskTarget ? `Filter Mask/${depth}` : d.maskTarget ? `Layer Mask/${depth}` : `${modeLabel(d.snapshot.color_mode, depth)}${profileMark(d.snapshot.color?.profile)}`
   const s = store.state
   const proof = s.proofColors ? (s.proofSetup === 'cmyk' ? '/CMYK' : PROOF_SHORT[s.proofSetup]) : ''
-  return `${d.source?.name ?? d.snapshot.name} @ ${Math.round(d.view.zoom * 100)}% (${d.activeLayer?.name ?? '—'}, ${mode}${proof})${d.modified ? ' *' : ''}`
+  return `${d.source?.name ?? d.snapshot.name} @ ${Math.round(d.view.zoom * 100)}% (${d.activeLayer?.name ?? '—'}, ${mode}${proof})`
+}
+
+function title(d: Doc): string {
+  return d.modified ? `${name(d)} *` : name(d)
 }
 
 function switchTo(id: string): void {
@@ -72,7 +76,8 @@ export function DocTabs({ active }: { active: string | undefined }) {
           }}
           onContextMenu={(e) => e.preventDefault()}
         >
-          <span className="doc-tab-title">{title(d)}</span>
+          <span className="doc-tab-title">{name(d)}</span>
+          {d.modified && <span className="doc-tab-dirty">*</span>}
           <span
             role="button"
             aria-label={`Close ${d.snapshot.name}`}
