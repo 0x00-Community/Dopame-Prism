@@ -9,6 +9,7 @@ import { renameDocUi } from '../../state/docUi.ts'
 import type { JournalEntry, Snapshot } from '../../model/types.ts'
 import { notify } from '../../state/notify.ts'
 import { carryDocState } from '../core/docState.ts'
+import { type DocumentBinding, recoveredModified } from '../../session/binding.ts'
 
 interface Recovered extends Snapshot {
   readonly recovery: { readonly restored_revision: number; readonly discarded_bytes: number; readonly tiles: number }
@@ -16,9 +17,9 @@ interface Recovered extends Snapshot {
 
 let running: Promise<void> | null = null
 
-async function recoverOne(journalId: string): Promise<{ session: DocumentSession; revision: number }> {
+async function recoverOne(journalId: string, binding?: DocumentBinding): Promise<{ session: DocumentSession; revision: number }> {
   const reply = await call<Recovered>('document.recover', { journal_id: journalId })
-  const session = await DocumentSession.fromSnapshot(sessionEnv(), reply.result)
+  const session = await DocumentSession.fromSnapshot(sessionEnv(), reply.result, binding)
   session.onRedraw = () => viewport.invalidate()
   return { session, revision: reply.result.recovery.restored_revision }
 }
@@ -31,16 +32,17 @@ export function recoverOpenDocuments(): Promise<void> {
     const lines: string[] = []
     for (const old of docs) {
       try {
-        const { session, revision } = await recoverOne(old.id)
+        const { session, revision } = await recoverOne(old.id, old.binding)
         session.view = { ...old.view }
         session.fitted = true
+        if (recoveredModified(old.modified, old.snapshot.revision, revision)) session.keepModified(true)
         carryDocState(old, session)
         const active = store.state.activeDoc === old.id ? session.id : store.state.activeDoc
         setActiveDocument(active, (s) => ({ docs: s.docs.map((d) => (d === old ? session : d)), docUi: renameDocUi(s.docUi, old.id, session.id) }), { modals: 'keep' })
         old.close(false)
         const interrupted = await session.settleInterrupted(old)
-        lines.push(`“${session.snapshot.name}” at revision ${revision}${interrupted ? ` (“${interrupted.label}” ${interrupted.outcome})` : ''}`)
-        console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision}`)
+        lines.push(`“${session.binding.source?.name ?? session.snapshot.name}” at revision ${revision}${interrupted ? ` (“${interrupted.label}” ${interrupted.outcome})` : ''}`)
+        console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision} file ${session.binding.source?.name ?? '-'} modified ${session.modified}`)
       } catch (error) {
         lines.push(`“${old.snapshot.name}” could not be recovered: ${String(error)}`)
         console.log(`[recovery] ${old.id} failed: ${String(error)}`)

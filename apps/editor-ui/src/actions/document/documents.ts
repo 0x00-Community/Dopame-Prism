@@ -101,7 +101,7 @@ export function editSmartContents(): Promise<void> {
       const base = d.layers[0]?.id
       const ops = [op('pixels.paste', '', { rect: { x: 0, y: 0, w: rect.w, h: rect.h }, name: layer.name }), ...(base ? [op('layer.delete', base, {})] : [])]
       await d.commit('Open Smart Object', ops, { bin })
-      d.binding.smartLink = { parent: parent.id, layer: layer.id }
+      d.binding.smartLink = { parent: parent.binding, layer: layer.id }
     })
   }) as Promise<void>
 }
@@ -111,7 +111,7 @@ export function saveDocument(): Promise<void> {
   if (!child) return Promise.resolve()
   const link = child.binding.smartLink
   if (!link) return savePsd('save')
-  const parent = store.state.docs.find((d) => d.id === link.parent)
+  const parent = store.state.docs.find((d) => d.binding === link.parent)
   if (!parent || !parent.layers.some((n) => n.id === link.layer && n.kind === 'smart')) {
     notify('refusal', 'The smart object this document came from is no longer open.')
     return Promise.resolve()
