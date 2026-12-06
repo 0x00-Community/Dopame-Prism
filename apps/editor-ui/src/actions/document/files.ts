@@ -16,6 +16,8 @@ import { EXTENSION, fileSafe, formatOfName, stem, stripImageExtension } from '..
 import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
 import { layeredFormat, retryAfterFailure, saveTarget, sourceFormat, type LayeredFormat, type SaveTarget } from '../../model/saveTarget.ts'
 import { notify } from '../../state/notify.ts'
+import { copyName, freshSaveState, type Precheck, type SameFile, type SaveChoice } from '../../model/saveFlow.ts'
+import { runSave } from './saveFlow.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
 
 const IMAGE_TYPES = [
@@ -136,6 +138,7 @@ export function openImage(): Promise<void> {
       store.set({ status: `Decoding ${file.name}…` })
       const { session, report, profile } = await DocumentSession.openAsset(displayFactory(), stripImageExtension(file.name), asset, policy, raw ? rawWire(raw) : undefined)
       session.source = { name: picked.file.name, format: sourceFormat(picked.file.name), handle: picked.handle }
+      session.saving = freshSaveState(picked.handle, report)
       adopt(session)
       showSvgNote()
       if (profile?.action === 'ignored') store.set({ status: `Embedded profile ignored: ${profile.reason ?? 'unsupported'}` })
@@ -189,20 +192,66 @@ export function exportImage(format: ExportFormat): Promise<void> {
   }) as Promise<void>
 }
 
+let pendingPrecheck: ((choice: SaveChoice) => void) | null = null
+
+export function answerSavePrecheck(choice: SaveChoice): void {
+  const resolve = pendingPrecheck
+  pendingPrecheck = null
+  store.set({ dialog: null, savePrecheck: null })
+  resolve?.(choice)
+}
+
+function askSavePrecheck(file: string, format: LayeredFormat, replaces: SameFile, precheck: Precheck): Promise<SaveChoice> {
+  pendingPrecheck?.('cancel')
+  return new Promise((resolve) => {
+    pendingPrecheck = resolve
+    store.set({ dialog: 'savePrecheck', savePrecheck: { file, format, replaces, precheck, resolve: answerSavePrecheck }, status: '' })
+  })
+}
+
+async function sameFile(a: FileSystemFileHandle | null, b: FileSystemFileHandle | null): Promise<SameFile> {
+  if (!a || !b) return 'no'
+  if (a === b) return 'yes'
+  const same = await a.isSameEntry(b).catch(() => false)
+  return same ? 'yes' : a.name === b.name ? 'maybe' : 'no'
+}
+
 async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Promise<void> {
   store.set({ status: `Encoding ${handle.name}…` })
   const at = doc.savePoint()
   const format = layeredFormat(handle.name)
-  const asset = await doc.exportAsset(format)
-  try {
-    await saveAsset(handle, asset, progress('Writing', handle.name))
-    doc.source = { name: handle.name, format, handle }
-    doc.markSaved(at)
-    notify('info', `Saved ${handle.name} (${mib(asset.size)})`)
-    showCompat(handle.name, 'save', asset.export_report, format)
-  } finally {
-    releaseAsset(asset)
+  const saving = doc.saving
+  const overwritesOriginal = await sameFile(handle, saving.original)
+  const sameTargetAsLastSave = (await sameFile(handle, saving.savedTo)) === 'yes'
+  const outcome = await runSave(
+    { target: handle, overwritesOriginal, sameTargetAsLastSave, history: saving.history },
+    {
+      encode: () => doc.exportAsset(format),
+      ask: (p) => {
+        console.info(`[save] precheck ${handle.name}: ${p.unverified.length} from opening, ${p.degraded.length} changed, ${p.lost.length} not kept`)
+        return askSavePrecheck(handle.name, format, overwritesOriginal, p)
+      },
+      pickCopy: () => pickSaveHandle(copyName(handle.name), [EXPORT_TYPES[format]], handle),
+      write: async (h, asset) => {
+        console.info(`[save] write ${h.name} ${asset.sha256}`)
+        await saveAsset(h, asset, progress('Writing', h.name))
+      },
+      release: releaseAsset,
+    },
+  )
+  if (outcome.kind === 'cancelled') {
+    console.info(`[save] cancelled ${handle.name}`)
+    store.set({ status: '' })
+    return
   }
+  if (outcome.kind === 'copied') {
+    notify('info', `Saved a copy as ${outcome.handle.name} (${mib(outcome.asset.size)})`)
+    return
+  }
+  doc.source = { name: handle.name, format, handle }
+  doc.saving = { original: saving.original, savedTo: handle, history: outcome.history }
+  doc.markSaved(at)
+  notify('info', `Saved ${handle.name} (${mib(outcome.asset.size)})`)
 }
 
 function reasonOf(error: unknown): string {

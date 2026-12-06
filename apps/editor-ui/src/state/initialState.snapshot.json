@@ -600,6 +600,7 @@
   "profileMismatch": null,
   "rawOptions": null,
   "rasterizePrompt": null,
+  "savePrecheck": null,
   "selectionView": 0,
   "journals": [],
   "typeSettings": {

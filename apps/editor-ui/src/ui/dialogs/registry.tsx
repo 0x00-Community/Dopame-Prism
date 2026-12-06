@@ -14,6 +14,7 @@ import { GradientEditorDialog } from './edit/gradientEditor.tsx'
 import { ApplyImageDialog } from './image/applyImage.tsx'
 import { CalculationsDialog } from './image/calculations.tsx'
 import { SaveChangesDialog } from './file/saveChanges.tsx'
+import { SavePrecheckDialog } from './file/savePrecheck.tsx'
 import { AutoAlignDialog, AutoBlendDialog } from './edit/autoAlign.tsx'
 import { ScaleEffectsDialog } from './layer/scaleEffects.tsx'
 import { GlobalLightDialog } from './layer/globalLight.tsx'
@@ -212,6 +213,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   applyImage: ApplyImageDialog,
   calculations: CalculationsDialog,
   saveChanges: SaveChangesDialog,
+  savePrecheck: SavePrecheckDialog,
   autoAlign: AutoAlignDialog,
   autoBlend: AutoBlendDialog,
   scaleEffects: ScaleEffectsDialog,

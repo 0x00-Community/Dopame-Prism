@@ -12,6 +12,7 @@ import { Disposer } from '../platform/dispose.ts'
 import { pageBytes, type TileReply, tileData } from '../model/tileReply.ts'
 import type { HistoryMemory, HistorySourceRef } from '../model/memory.ts'
 import type { DocSource } from '../model/saveTarget.ts'
+import { freshSaveState, type SaveState } from '../model/saveFlow.ts'
 import type { RawWire } from '../model/rawLayout.ts'
 import { ChannelView, type ColorChannel } from './channels.ts'
 import { SessionProgram } from './displayProgram.ts'
@@ -182,6 +183,8 @@ export class DocumentSession {
   smartLink: { readonly parent: string; readonly layer: string } | null = null
 
   source: (DocSource & { readonly handle: FileSystemFileHandle }) | null = null
+
+  saving: SaveState<FileSystemFileHandle> = freshSaveState()
 
   get modified(): boolean {
     return this.#history.modified

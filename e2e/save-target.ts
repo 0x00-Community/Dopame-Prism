@@ -1,11 +1,15 @@
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { encodePng } from '../tools/lib/png.ts'
 import { Acdev, RECOVER, ROOT, sleep, until } from './lib/acdev.ts'
 import { ACTIVE_TAB_TITLE, ANY_TAB_DIRTY, LAYER_COUNT, TAB_TEXTS } from './lib/dom.ts'
+import { EditorUi } from './lib/ui.ts'
 
 const FIXTURE = join(ROOT, 'native', 'tests', 'fixtures', 'psd-tools-type-layer.psd')
+const LINKED = join(ROOT, 'native', 'tests', 'fixtures', 'psd-tools-placedLayer.psd')
+const PRECHECK = 'Before saving '
 
 function usage(): never {
   console.error('usage: bun e2e/save-target.ts --session <acdev dev pid> --dir <scratch folder> [--dev-log <acdev dev output>]')
@@ -27,6 +31,8 @@ for (let i = 2; i < process.argv.length; i++) {
 if (!session || !dir) usage()
 
 const acdev = new Acdev(session)
+const ui = new EditorUi(acdev)
+const shots = join(dir, 'shots')
 
 const tabs = (): string[] => acdev.page<string[]>(TAB_TEXTS)
 const title = (): string => acdev.page<string>(ACTIVE_TAB_TITLE)
@@ -49,12 +55,34 @@ async function saveLine(from: number): Promise<string> {
 }
 
 async function clean(what: string): Promise<void> {
-  await until(`${what}: the dirty marker to clear`, 60_000, () => (dirty() ? null : true))
-  await sleep(500)
-  if (acdev.modal() === 'PSD Compatibility') {
-    acdev.press('Escape')
-    await until('the PSD Compatibility report to close', 10_000, () => (acdev.modal() === null ? true : null))
+  const precheck = await until(`${what}: the dirty marker to clear or the save precheck`, 60_000, () => (!dirty() ? 'clean' : acdev.modal()?.startsWith(PRECHECK) ? 'asked' : null))
+  if (precheck === 'asked') {
+    acdev.press('Enter')
+    await until(`${what}: the dirty marker to clear`, 60_000, () => (dirty() ? null : true))
   }
+  await sleep(500)
+}
+
+async function dismissOpenReport(): Promise<void> {
+  if (acdev.modal()?.endsWith('Compatibility')) {
+    acdev.press('Escape')
+    await until('the open report to close', 10_000, () => (acdev.modal() === null ? true : null))
+  }
+}
+
+function sha(file: string): string {
+  return createHash('sha256').update(readFileSync(file)).digest('hex')
+}
+
+function saveLines(from: number, prefix: string): string[] {
+  return acdev.consoleLines(from + 1).map((l) => l.text).filter((t) => t.startsWith(prefix))
+}
+
+async function precheckShown(what: string): Promise<string> {
+  return await until(`${what}: the save precheck`, 60_000, () => {
+    const m = acdev.modal()
+    return m?.startsWith(PRECHECK) ? m : null
+  })
 }
 
 async function edit(): Promise<void> {
@@ -69,6 +97,7 @@ async function open(file: string): Promise<void> {
   acdev.press('o', 'Meta')
   await until(`${file} to open`, 60_000, () => (tabs().length === n + 1 ? true : null))
   await sleep(500)
+  await dismissOpenReport()
 }
 
 async function close(): Promise<void> {
@@ -111,6 +140,110 @@ function check(name: string, ok: boolean, detail: string): void {
 function documentsList(): string[] {
   const docs = join(homedir(), 'Documents')
   return existsSync(docs) ? readdirSync(docs).sort() : []
+}
+
+async function settleWithoutPrecheck(what: string, from: number): Promise<boolean> {
+  const state = await until(`${what}: the dirty marker to clear`, 60_000, () => (!dirty() ? 'clean' : acdev.modal()?.startsWith(PRECHECK) ? 'asked' : null))
+  await sleep(800)
+  return state === 'clean' && saveLines(from, '[save] precheck ').length === 0
+}
+
+async function precheckFlow(run: string, permission: boolean): Promise<void> {
+  mkdirSync(shots, { recursive: true })
+  const original = join(run, 'linked.psd')
+  copyFileSync(LINKED, original)
+  await open(original)
+  await edit()
+  const hash0 = sha(original)
+  const stat0 = stamp(original)
+  let from = acdev.lastSeq()
+  if (permission) queueWrite()
+  else acdev.choose('save', original)
+  acdev.press('s', 'Meta')
+  const label = await precheckShown('first ⌘S on linked.psd')
+  acdev.shot(join(shots, 'precheck-before-write.png'))
+  const asked = saveLines(from, '[save] precheck ')
+  acdev.press('Escape')
+  await until('the precheck to close', 10_000, () => (acdev.modal() === null ? true : null))
+  await sleep(800)
+  acdev.shot(join(shots, 'precheck-cancelled-dirty.png'))
+  check(
+    'Cancel in the precheck before overwriting the opened PSD writes nothing and keeps its hash and the dirty marker',
+    asked.length === 1 && /: 2 from opening/.test(asked[0] ?? '') && saveLines(from, '[save] write ').length === 0 && saveLines(from, '[save] cancelled ').length === 1 && sha(original) === hash0 && stamp(original) === stat0 && dirty(),
+    `${label}; ${asked[0] ?? 'no [save] precheck line'}; writes ${saveLines(from, '[save] write ').length}; dirty ${dirty()}`,
+  )
+
+  from = acdev.lastSeq()
+  const copy = join(run, 'linked copy.psd')
+  if (!permission) acdev.choose('save', original)
+  acdev.press('s', 'Meta')
+  await precheckShown('second ⌘S on linked.psd')
+  acdev.choose('save', copy)
+  await ui.clickText('[aria-modal="true"] button', 'Save a Copy…')
+  await until('the copy to be written', 30_000, () => (existsSync(copy) && saveLines(from, '[save] write ').length > 0 ? true : null))
+  await sleep(800)
+  let writes = saveLines(from, '[save] write ')
+  check(
+    'Save a Copy writes the prechecked asset once to the copy and leaves the original and the dirty marker',
+    writes.length === 1 && writes[0] === `[save] write linked copy.psd ${sha(copy)}` && sha(original) === hash0 && dirty(),
+    `${writes.join(' | ')}; original ${sha(original) === hash0 ? 'unchanged' : 'changed'}; dirty ${dirty()}`,
+  )
+
+  from = acdev.lastSeq()
+  if (!permission) acdev.choose('save', original)
+  acdev.press('s', 'Meta')
+  await precheckShown('third ⌘S on linked.psd')
+  acdev.press('Enter')
+  await until('the dirty marker to clear after Replace', 60_000, () => (dirty() ? null : true))
+  await sleep(800)
+  writes = saveLines(from, '[save] write ')
+  check(
+    'Replace writes the prechecked asset exactly once over the opened PSD',
+    writes.length === 1 && writes[0] === `[save] write linked.psd ${sha(original)}` && sha(original) !== hash0,
+    writes.join(' | ') || 'no write',
+  )
+
+  await edit()
+  from = acdev.lastSeq()
+  const hash1 = sha(original)
+  acdev.press('s', 'Meta')
+  const quiet = await settleWithoutPrecheck('repeated ⌘S on linked.psd', from)
+  writes = saveLines(from, '[save] write ')
+  check('a repeated ⌘S with nothing new to report writes once without asking', quiet && writes.length === 1 && sha(original) !== hash1, writes.join(' | ') || 'no write')
+
+  from = acdev.lastSeq()
+  const psb = join(run, 'linked.psb')
+  acdev.choose('save', psb)
+  acdev.press('s', 'Meta', 'Shift')
+  await until('linked.psb to be written', 30_000, () => (existsSync(psb) && saveLines(from, '[save] write ').length > 0 ? true : null))
+  const quietPsb = await settleWithoutPrecheck('Save As linked.psb', from)
+  writes = saveLines(from, '[save] write ')
+  check('Save As to a new PSB with nothing to report writes once without asking', quietPsb && writes.length === 1 && writes[0] === `[save] write linked.psb ${sha(psb)}`, writes.join(' | '))
+  await close()
+
+  await open(psb)
+  await edit()
+  const psb0 = sha(psb)
+  from = acdev.lastSeq()
+  if (permission) queueWrite()
+  else acdev.choose('save', psb)
+  acdev.press('s', 'Meta')
+  await precheckShown('⌘S on the reopened PSB')
+  acdev.press('Escape')
+  await until('the precheck to close', 10_000, () => (acdev.modal() === null ? true : null))
+  await sleep(800)
+  check('Cancel before overwriting a reopened PSB writes nothing', saveLines(from, '[save] write ').length === 0 && sha(psb) === psb0 && dirty(), `writes ${saveLines(from, '[save] write ').length}`)
+
+  from = acdev.lastSeq()
+  acdev.choose('save', psb)
+  acdev.press('s', 'Meta', 'Shift')
+  const again = await precheckShown('Save As over the reopened PSB')
+  acdev.press('Enter')
+  await until('the dirty marker to clear after Save As', 60_000, () => (dirty() ? null : true))
+  await sleep(800)
+  writes = saveLines(from, '[save] write ')
+  check('Save As over the opened PSB asks first, then writes the prechecked asset once', writes.length === 1 && writes[0] === `[save] write linked.psb ${sha(psb)}` && sha(psb) !== psb0, `${again}; ${writes.join(' | ')}`)
+  await close()
 }
 
 async function main(): Promise<void> {
@@ -202,6 +335,8 @@ async function main(): Promise<void> {
   check('Save As always asks, suggesting the saved name', line === '[save] ask untitled.psd', line)
   await sleep(1000)
   await close()
+
+  await precheckFlow(run, permission)
 
   const added = documentsList().filter((n) => !documentsBefore.includes(n))
   check('nothing new in ~/Documents', added.length === 0, added.length ? `new: ${added.join(', ')}` : 'unchanged')

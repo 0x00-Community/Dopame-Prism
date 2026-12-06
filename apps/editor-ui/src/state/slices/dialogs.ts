@@ -152,6 +152,7 @@ const DIALOG_IDS = [
   'layerStyle',
   'smartFilterBlend',
   'rasterizeSmart',
+  'savePrecheck',
 ] as const
 
 export type DialogId = (typeof DIALOG_IDS)[number]
@@ -166,6 +167,15 @@ export interface DialogsState {
   readonly purgeKind: PurgeKind
   readonly channelOptionsFor: string | null
   readonly rasterizePrompt: { readonly layer: string; readonly name: string; readonly link: string | null; readonly before: string } | null
+  readonly savePrecheck: SavePrecheckPrompt | null
+}
+
+export interface SavePrecheckPrompt {
+  readonly file: string
+  readonly format: ExportFormat
+  readonly replaces: import('../../model/saveFlow.ts').SameFile
+  readonly precheck: import('../../model/saveFlow.ts').Precheck
+  readonly resolve: (choice: import('../../model/saveFlow.ts').SaveChoice) => void
 }
 
 export const DIALOGS_DEFAULTS: DialogsState = {
@@ -178,4 +188,5 @@ export const DIALOGS_DEFAULTS: DialogsState = {
   purgeKind: 'all',
   channelOptionsFor: null,
   rasterizePrompt: null,
+  savePrecheck: null,
 }
