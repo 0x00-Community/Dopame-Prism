@@ -176,11 +176,15 @@ struct Bench {
     double wall_ms = 0;
   };
 
-  Result call(const std::string &method, const Json &payload, const std::vector<std::uint8_t> &bin = {}) {
+  Result call(const std::string &method, const Json &payload, const std::vector<std::uint8_t> &bin = {},
+              const std::string &key = "") {
     Json req{{"protocol_version", "1.0"},
              {"request_id", "b" + std::to_string(++counter)},
              {"method", method},
              {"payload", payload}};
+    if (!key.empty()) {
+      req["idempotency_key"] = key;
+    }
     InFrame in;
     in.json = req.dump();
     in.binary = bin;
@@ -3087,7 +3091,7 @@ int commit_latency_bench(Bench &b, int size, int rounds) {
               "100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = %d x %d "
               "RGBA (%.1f MiB PNG, new pixels each time); each commit is undone (not timed) before the next; "
               "started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank "
-              "= the base tile pack shrank during it, plain = none of these\n",
+              "= the base tile pack shrank during it, plain = none of these; every request carries an idempotency_key\n",
               size, size, b.journal.commit_sync() == Durability::Device ? "F_FULLFSYNC" : "fsync", side, side,
               static_cast<double>(base_png.size()) / 1048576.0);
   std::fflush(stdout);
@@ -3100,7 +3104,9 @@ int commit_latency_bench(Bench &b, int size, int rounds) {
     auto commit = [&](Json ops, const std::vector<std::uint8_t> &bin) {
       Json tx = b.tx(rev, std::move(ops));
       tx["document_id"] = doc;
-      Bench::Result r = b.call("edit.commit", {{"document_id", doc}, {"transaction", tx}}, bin);
+      const std::string key = "latency-" + doc + "-" + std::to_string(rev);
+      tx["transaction_id"] = key;
+      Bench::Result r = b.call("edit.commit", {{"document_id", doc}, {"transaction", tx}}, bin, key);
       ++rev;
       return r;
     };
@@ -3132,7 +3138,7 @@ int commit_latency_bench(Bench &b, int size, int rounds) {
       sample.shrank = pack_bytes(b, doc) < before;
       sample.rotated = d.chain.rotations != rotations;
       samples[what].push_back(sample);
-      b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
+      b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}, {}, "latency-undo-" + doc + "-" + std::to_string(rev));
       ++rev;
     };
     for (int round = 0; round < rounds; ++round) {
