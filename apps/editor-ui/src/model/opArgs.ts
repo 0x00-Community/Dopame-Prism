@@ -127,7 +127,7 @@ export interface OpArgs {
   'image.assign_profile': { readonly profile: string }
   'image.convert_profile': { readonly profile: string }
   'layer.via_copy': { readonly cut?: boolean; readonly fill?: Rgba; readonly name?: string }
-  'pixels.paste': { readonly rect: Rect; readonly name?: string; readonly index?: number; readonly mask?: 'selection' | 'selection_inverse' }
+  'pixels.paste': { readonly rect: Rect; readonly name?: string; readonly index?: number; readonly mask?: 'selection' | 'selection_inverse'; readonly depth?: 8 | 16 }
   'layer.fill.set': { readonly fill: number }
   'layer.blend_if.set': { readonly blend_if: BlendIfWire | null }
   'layer.locks.set': Partial<LayerLocks>

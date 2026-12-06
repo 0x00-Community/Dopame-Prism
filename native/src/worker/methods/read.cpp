@@ -182,6 +182,45 @@ Blob read_mask_tiles(const Json &payload, const LayerMask &mask, int width, int 
 
 Document &document_of(Kernel &k, const Json &payload) { return k.documents().find(get_string(payload, "document_id")); }
 
+bool planes_requested(const Json &payload) {
+  if (!has_field(payload, "depth")) {
+    return false;
+  }
+  const std::int64_t depth = get_int(payload, "depth");
+  if (depth != 8 && depth != 16) {
+    fail(StatusCode::InvalidArgument, "depth must be 8 or 16");
+  }
+  if (depth == 16 && (get_int_or(payload, "level", 0) != 0 || get_bool_or(payload, "uniform_ok", false))) {
+    fail(StatusCode::InvalidArgument, "a 16-bit read is level 0 and does not pack uniform tiles");
+  }
+  return depth == 16;
+}
+
+void check_planes_size(const IRect &rect) {
+  const std::size_t bytes = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 8;
+  if (bytes > kMaxBinBytes) {
+    fail(StatusCode::OutOfBudget, "result of " + std::to_string(bytes) + " bytes exceeds max_bin; read a smaller rect");
+  }
+}
+
+Blob layer_planes(const Layer &layer, const IRect &rect, ThreadPool &pool) {
+  const std::size_t n = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h);
+  Blob blob = make_blob(n * 8);
+  const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
+  read_pixels(layer.raster, rect, blob.bytes(), stride, pool);
+  const bool deep = layer.low.width() == layer.raster.width() && layer.low.height() == layer.raster.height();
+  Raster low = deep ? layer.low : layer.raster;
+  for (int ty = 0; ty < low.tiles_y(); ++ty) {
+    for (int tx = 0; tx < low.tiles_x(); ++tx) {
+      if (!low.tile(tx, ty) && layer.raster.tile(tx, ty)) {
+        low.set_tile(tx, ty, layer.raster.tile_ptr(tx, ty));
+      }
+    }
+  }
+  read_pixels(low, rect, blob.bytes() + n * 4, stride, pool);
+  return blob;
+}
+
 }
 
 Reply layer_read(Kernel &k, const Json &payload, const InFrame &) {
@@ -204,6 +243,18 @@ Reply layer_read(Kernel &k, const Json &payload, const InFrame &) {
   const Layer &layer = k.documents().find_layer(doc, layer_id);
   const std::string name = get_string_or(payload, "channel", "pixels");
   const ReadChannel channel = read_channel(name);
+  if (planes_requested(payload)) {
+    if (channel != ReadChannel::Pixels) {
+      fail(StatusCode::InvalidArgument, "a 16-bit read takes the pixels channel only");
+    }
+    const IRect canvas{0, 0, doc.state.width, doc.state.height};
+    const IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
+    check_planes_size(rect);
+    Json result = read_result(rect);
+    result["generation"] = layer.generation;
+    result["depth"] = 16;
+    return {std::move(result), layer_planes(layer, rect, k.pool())};
+  }
   if (channel == ReadChannel::SmartSource) {
     if (!layer.smart) {
       fail(StatusCode::InvalidArgument, "layer " + layer_id + " is not a smart object");
@@ -280,6 +331,18 @@ Reply composite_histogram(Kernel &k, const Json &payload, const InFrame &) {
 
 Reply composite_read(Kernel &k, const Json &payload, const InFrame &) {
   Document &doc = document_of(k, payload);
+  if (planes_requested(payload)) {
+    if (get_bool_or(payload, "to_srgb", false)) {
+      fail(StatusCode::InvalidArgument, "a 16-bit read does not convert to sRGB");
+    }
+    const IRect canvas{0, 0, doc.state.width, doc.state.height};
+    const IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
+    check_planes_size(rect);
+    Json result = read_result(rect);
+    result["level"] = 0;
+    result["depth"] = 16;
+    return {std::move(result), k.readers().composite_planes(doc, rect)};
+  }
   const int level = parse_level(payload);
   const IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;

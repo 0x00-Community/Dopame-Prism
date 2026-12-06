@@ -131,6 +131,22 @@ std::array<std::uint32_t, 1024> Readers::histogram(const Document &doc) {
   return total;
 }
 
+Blob Readers::composite_planes(const Document &doc, const IRect &rect) {
+  const std::size_t n = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h);
+  std::vector<std::uint8_t> split(n * 8);
+  composite_region_deep(composite_program(doc.state), rect, split.data(), static_cast<std::size_t>(rect.w) * 8, pool_);
+  Blob blob = make_blob(n * 8);
+  std::uint8_t *hi = blob.bytes();
+  std::uint8_t *lo = hi + n * 4;
+  pool_.parallel_for(static_cast<std::size_t>(rect.h), [&](std::size_t r) {
+    for (std::size_t i = r * static_cast<std::size_t>(rect.w); i < (r + 1) * static_cast<std::size_t>(rect.w); ++i) {
+      std::memcpy(hi + i * 4, split.data() + i * 8, 4);
+      std::memcpy(lo + i * 4, split.data() + i * 8 + 4, 4);
+    }
+  });
+  return blob;
+}
+
 Blob Readers::composite(const Document &doc, const IRect &rect, int level) {
   const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
   Blob blob = make_blob(stride * static_cast<std::size_t>(rect.h));

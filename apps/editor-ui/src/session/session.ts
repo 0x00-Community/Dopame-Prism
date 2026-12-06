@@ -535,6 +535,12 @@ export class DocumentSession {
     return reply.bin
   }
 
+  async readPlanes(rect: Rect, layerId: string | null): Promise<Uint8Array> {
+    const payload = { document_id: this.id, rect, depth: 16 }
+    const reply = await call<{ rect: Rect }>(layerId ? 'layer.read' : 'composite.read', layerId ? { ...payload, layer_id: layerId } : payload)
+    return reply.bin
+  }
+
   async readEdges(rect: Rect): Promise<Uint8Array> {
     const reply = await call<{ rect: Rect }>('edges.read', { document_id: this.id, rect })
     return reply.bin

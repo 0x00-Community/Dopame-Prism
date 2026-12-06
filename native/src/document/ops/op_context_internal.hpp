@@ -124,6 +124,8 @@ std::size_t insert_index(OpContext &c, const Json &args);
 std::string insert_parent(OpContext &c, const Json &args, std::size_t index);
 void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_t dy);
 void resize_canvas_to(OpContext &c, int width, int height, int dx, int dy, const Rgba8 *fill);
+void reveal_canvas(OpContext &c, const Json &args, const DocState &measure);
+void trim_canvas(OpContext &c, const Json &args, const DocState &measure);
 void fit_canvas_to_artboards(OpContext &c);
 void require_top_level_artboards(const DocState &state);
 

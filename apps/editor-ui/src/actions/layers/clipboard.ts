@@ -1,4 +1,6 @@
 import { intersect } from '../../model/rect.ts'
+import { bitDepth } from '../../model/colorProfile.ts'
+import { maskClipPixels, type ClipPixels } from '../../model/clipPixels.ts'
 import { isGroup, ownsPixels } from '../../model/layerTree.ts'
 import { viaCopyPlan } from '../../model/viaCopy.ts'
 import type { DocumentSession } from '../../session/session.ts'
@@ -9,21 +11,20 @@ import { lockBlocks, guarded, layerIndex, backgroundFill } from '../core/interna
 import { duplicateLayer } from './layers.ts'
 import { notify } from '../../state/notify.ts'
 
-let clipboard: { readonly rect: Rect; readonly rgba: Uint8Array } | null = null
+let clipboard: { readonly rect: Rect; readonly pixels: ClipPixels } | null = null
 
-async function selectedPixels(doc: DocumentSession, merged: boolean): Promise<{ rect: Rect; rgba: Uint8Array } | null> {
+async function selectedPixels(doc: DocumentSession, merged: boolean): Promise<{ rect: Rect; pixels: ClipPixels } | null> {
   const mask = doc.mask
   const layer = doc.activeLayer
   const canvas = { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height }
   const rect = intersect(mask ? mask.rect : merged || !layer ? canvas : layer.bounds, canvas)
   if (rect.w <= 0 || rect.h <= 0) return null
-  const rgba = merged || !layer ? await doc.readComposite(rect, 0) : await doc.readLayer(layer.id, rect)
-  let any = false
-  for (let i = 0; i < rect.w * rect.h; i++) {
-    if (mask) rgba[i * 4 + 3] = Math.round((rgba[i * 4 + 3]! * mask.bytes[i]!) / 255)
-    any ||= rgba[i * 4 + 3]! > 0
-  }
-  return any ? { rect, rgba } : null
+  const source = merged || !layer ? null : layer.id
+  const pixels: ClipPixels =
+    bitDepth(doc.snapshot.color) === 16
+      ? { depth: 16, bytes: await doc.readPlanes(rect, source) }
+      : { depth: 8, bytes: source ? await doc.readLayer(source, rect) : await doc.readComposite(rect, 0) }
+  return maskClipPixels(pixels, mask ? mask.bytes : null, rect.w * rect.h) ? { rect, pixels } : null
 }
 
 export async function copySelection(merged = false): Promise<boolean> {
@@ -72,7 +73,7 @@ export function paste(kind: PasteKind = 'paste'): void {
     return
   }
   const count = doc.layers.filter((n) => !isGroup(n)).length
-  const { rgba } = clipboard
+  const { pixels } = clipboard
   const rect =
     masked && target
       ? {
@@ -86,8 +87,9 @@ export function paste(kind: PasteKind = 'paste'): void {
     name: `Layer ${count}`,
     index: layerIndex(doc, doc.activeLayerId) + 1,
     ...(masked ? { mask: kind === 'into' ? ('selection' as const) : ('selection_inverse' as const) } : {}),
+    ...(pixels.depth === 16 ? { depth: 16 as const } : {}),
   }
-  void guarded(() => doc.commit(PASTE_LABELS[kind], [op('pixels.paste', '', args)], { bin: rgba }))
+  void guarded(() => doc.commit(PASTE_LABELS[kind], [op('pixels.paste', '', args)], { bin: pixels.bytes }))
 }
 
 export function layerViaCopy(cut: boolean): void {

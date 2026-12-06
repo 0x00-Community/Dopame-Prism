@@ -245,14 +245,22 @@ void op_canvas_resize(OpContext &c, const Json &args) {
   resize_canvas_to(c, width, height, dx, dy, has_fill ? &fill : nullptr);
 }
 
-void op_canvas_reveal_all(OpContext &c, const Json &args) {
-  IRect all{0, 0, c.state.width, c.state.height};
-  for (const Layer &l : c.state.layers) {
+void op_canvas_reveal_all(OpContext &c, const Json &args) { reveal_canvas(c, args, c.state); }
+
+void op_canvas_crop(OpContext &c, const Json &args);
+
+void op_canvas_trim(OpContext &c, const Json &args) { trim_canvas(c, args, c.state); }
+
+}
+
+void reveal_canvas(OpContext &c, const Json &args, const DocState &measure) {
+  IRect all{0, 0, measure.width, measure.height};
+  for (const Layer &l : measure.layers) {
     if (!l.fill_layer) {
       all = unite(all, content_bounds(l.raster, l.outside));
     }
   }
-  if (all == IRect{0, 0, c.state.width, c.state.height}) {
+  if (all == IRect{0, 0, measure.width, measure.height}) {
     c.warnings.push_back(c.prefix + "nothing is outside the canvas");
     return;
   }
@@ -262,17 +270,15 @@ void op_canvas_reveal_all(OpContext &c, const Json &args) {
   resize_canvas_to(c, all.w, all.h, -all.x, -all.y, has_fill ? &fill : nullptr);
 }
 
-void op_canvas_crop(OpContext &c, const Json &args);
-
-void op_canvas_trim(OpContext &c, const Json &args) {
+void trim_canvas(OpContext &c, const Json &args, const DocState &measure) {
   const std::string based = get_string_or(args, "based_on", "transparent");
   if (based != "transparent" && based != "top_left" && based != "bottom_right") {
     fail(StatusCode::InvalidArgument, "based_on must be \"transparent\", \"top_left\" or \"bottom_right\"");
   }
-  const int w = c.state.width;
-  const int h = c.state.height;
+  const int w = measure.width;
+  const int h = measure.height;
   std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-  composite_region(composite_layers(c.state), IRect{0, 0, w, h}, px.data(), static_cast<std::size_t>(w) * 4, c.pool);
+  composite_region(composite_layers(measure), IRect{0, 0, w, h}, px.data(), static_cast<std::size_t>(w) * 4, c.pool);
   const std::size_t corner =
       based == "bottom_right" ? (static_cast<std::size_t>(h) * static_cast<std::size_t>(w) - 1) * 4 : 0;
   const std::uint8_t ref[4] = {px[corner], px[corner + 1], px[corner + 2], px[corner + 3]};
@@ -305,6 +311,8 @@ void op_canvas_trim(OpContext &c, const Json &args) {
   }
   op_canvas_crop(c, Json{{"x", left}, {"y", top}, {"w", right - left}, {"h", bottom - top}});
 }
+
+namespace {
 
 void op_canvas_crop(OpContext &c, const Json &args) {
   std::int64_t x = get_int_in(args, "x", -kMaxCropCoord, kMaxCropCoord);
@@ -627,7 +635,8 @@ void transform_selected(OpContext &c, std::size_t idx, const Affine &m, Resample
   if (m.a == 1.0 && m.b == 0.0 && m.c == 0.0 && m.d == 1.0 && m.e == std::floor(m.e) && m.f == std::floor(m.f)) {
     const int dx = static_cast<int>(std::clamp<double>(m.e, -c.state.width, c.state.width));
     const int dy = static_cast<int>(std::clamp<double>(m.f, -c.state.height, c.state.height));
-    add_rect(c, layer.id, move_pixels(layer.raster, *selection, dx, dy, has_fill ? &fill : nullptr, c.pool));
+    add_rect(c, layer.id, move_pixels(layer.raster, *selection, dx, dy, has_fill ? &fill : nullptr, c.pool,
+                                      deep_layer(c, layer) ? &layer.low : nullptr));
     c.state.selection = translate_selection(*selection, dx, dy, c.pool);
     return;
   }

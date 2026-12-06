@@ -84,13 +84,69 @@ void op_text_create(OpContext &c, const Json &args) {
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
 }
 
+void paste_planes(OpContext &c, const Json &args, Layer &layer) {
+  const Json &rect = require_object(args, "rect");
+  const std::int64_t lim = std::int64_t{1} << 30;
+  const std::int64_t x = get_int_in(rect, "x", -lim, lim);
+  const std::int64_t y = get_int_in(rect, "y", -lim, lim);
+  const std::int64_t w = get_int_in(rect, "w", 0, kMaxCanvas * 4);
+  const std::int64_t h = get_int_in(rect, "h", 0, kMaxCanvas * 4);
+  const BinarySlice &slice = request_binary(c, args);
+  const std::size_t plane = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4;
+  if (slice.size != plane * 2) {
+    fail(StatusCode::InvalidArgument, "binary has " + std::to_string(slice.size) +
+                                          " bytes, a 16-bit paste needs the high and the low plane, w * h * 8 = " +
+                                          std::to_string(plane * 2));
+  }
+  layer.raster = Raster(c.state.width, c.state.height);
+  const IRect target = clip_rect64(x, y, w, h, canvas_of(c.state));
+  if (target.empty()) {
+    if (w > 0 && h > 0) {
+      c.warnings.push_back(c.prefix + "pasted pixels lie outside the canvas");
+    }
+    if (c.state.depth == 16) {
+      layer.low = Raster(c.state.width, c.state.height);
+    }
+    return;
+  }
+  const std::size_t stride = static_cast<std::size_t>(w) * 4;
+  const std::size_t skip = static_cast<std::size_t>(target.y - y) * stride + static_cast<std::size_t>(target.x - x) * 4;
+  const std::uint8_t *hi = slice.data + skip;
+  const std::uint8_t *lo = slice.data + plane + skip;
+  if (c.state.depth == 16) {
+    layer.low = Raster(c.state.width, c.state.height);
+    write_pixels(layer.raster, target.x, target.y, hi, target.w, target.h, stride, c.pool);
+    write_plane(layer.low, target.x, target.y, lo, target.w, target.h, stride, c.pool);
+    return;
+  }
+  std::vector<std::uint8_t> rounded(static_cast<std::size_t>(target.w) * static_cast<std::size_t>(target.h) * 4);
+  for (int r = 0; r < target.h; ++r) {
+    for (std::size_t i = 0; i < static_cast<std::size_t>(target.w) * 4; ++i) {
+      const std::size_t at = static_cast<std::size_t>(r) * stride + i;
+      const unsigned v = (static_cast<unsigned>(hi[at]) << 8) | lo[at];
+      rounded[static_cast<std::size_t>(r) * static_cast<std::size_t>(target.w) * 4 + i] =
+          static_cast<std::uint8_t>((v + 128u) / 257u);
+    }
+  }
+  write_pixels(layer.raster, target.x, target.y, rounded.data(), target.w, target.h,
+               static_cast<std::size_t>(target.w) * 4, c.pool);
+}
+
 void op_pixels_paste(OpContext &c, const Json &args) {
   Layer layer;
   layer.id = new_layer_id(c);
   layer.name = get_string_or(args, "name", "Layer");
   std::size_t index = insert_index(c, args);
   layer.parent = parent_for_insert(c.state, index);
-  layer.raster = text_raster(c, args, "pasted");
+  const std::int64_t depth = has_field(args, "depth") ? get_int(args, "depth") : 8;
+  if (depth != 8 && depth != 16) {
+    fail(StatusCode::InvalidArgument, "depth must be 8 or 16");
+  }
+  if (depth == 16) {
+    paste_planes(c, args, layer);
+  } else {
+    layer.raster = text_raster(c, args, "pasted");
+  }
   if (has_field(args, "mask")) {
     MaskSource source = MaskSource::Selection;
     const std::string from = get_string(args, "mask");
@@ -176,7 +232,7 @@ void add_text_ops(OpTable &table) {
           "text"}, one_binary},
       {"text.update", op_text_update, {"binary_index", "rect", "text"}, one_binary},
       {"layer.rasterize", adapt_op<&op_layer_rasterize>(), {}, no_binary},
-      {"pixels.paste", adapt<&op_pixels_paste>(), {"binary_index", "index", "mask", "name", "pasted",
+      {"pixels.paste", adapt<&op_pixels_paste>(), {"binary_index", "depth", "index", "mask", "name", "pasted",
           "rect"}, one_binary},
   });
 }

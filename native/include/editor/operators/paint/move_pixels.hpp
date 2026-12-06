@@ -8,6 +8,7 @@ namespace editor {
 class ThreadPool;
 class Mask;
 
-IRect move_pixels(Raster &raster, const Mask &selection, int dx, int dy, const Rgba8 *fill, ThreadPool &pool);
+IRect move_pixels(Raster &raster, const Mask &selection, int dx, int dy, const Rgba8 *fill, ThreadPool &pool,
+                  Raster *low = nullptr);
 
 }

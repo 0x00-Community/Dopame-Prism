@@ -338,7 +338,8 @@ void op_image_mode(OpContext &c, const Json &, const Json &args) {
 
 bool low_twin_op(const Json &op) {
   const std::string name = op.value("op", "");
-  if (name == "layer.translate" || name == "canvas.resize" || name == "canvas.crop") {
+  if (name == "layer.translate" || name == "canvas.resize" || name == "canvas.crop" || name == "canvas.trim" ||
+      name == "canvas.reveal_all") {
     return true;
   }
   if (name == "image.rotate") {
@@ -360,7 +361,15 @@ LowTwin run_low_twin(OpContext &c, const Json &op, void (*apply)(OpContext &, co
   std::vector<std::string> warnings;
   std::uint64_t ids = c.next_layer_id;
   OpContext s{c.doc, shadow, rects, mask_rects, touched, warnings, c.binaries, ids, c.pool, c.typeset, c.prefix};
-  apply(s, op);
+  const std::string name = op.value("op", "");
+  const Json &args = op.contains("args") && op.at("args").is_object() ? op.at("args") : Json::object();
+  if (name == "canvas.trim") {
+    trim_canvas(s, args, c.state);
+  } else if (name == "canvas.reveal_all") {
+    reveal_canvas(s, args, c.state);
+  } else {
+    apply(s, op);
+  }
   LowTwin out;
   for (Layer &l : shadow.layers) {
     out.emplace(l.id, std::make_pair(std::move(l.raster), std::move(l.outside)));

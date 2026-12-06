@@ -43,6 +43,7 @@ public:
   OverflowPtr outside(const Layer &layer);
   Raster outside_ghost(const Document &doc, const Overflow &outside, const IRect &rect, int level, int dx, int dy);
   Blob composite(const Document &doc, const IRect &rect, int level);
+  Blob composite_planes(const Document &doc, const IRect &rect);
   void composite_to_srgb(const Document &doc, const IRect &rect, Blob &pixels);
   Blob edges(const Document &doc, const IRect &rect);
   std::array<std::uint32_t, 1024> histogram(const Document &doc);

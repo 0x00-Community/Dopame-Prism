@@ -1126,7 +1126,7 @@ void op_pixels_move(OpContext &c, const Json &op, const Json &args) {
   dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width), c.state.width);
   dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height), c.state.height);
   IRect rect = move_pixels(layer.raster, *selection, static_cast<int>(dx), static_cast<int>(dy),
-                           has_fill ? &fill : nullptr, c.pool);
+                           has_fill ? &fill : nullptr, c.pool, deep_layer(c, layer) ? &layer.low : nullptr);
   add_rect(c, layer.id, rect);
   c.state.selection = translate_selection(*selection, static_cast<int>(dx), static_cast<int>(dy), c.pool);
 }

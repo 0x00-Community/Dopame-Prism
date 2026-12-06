@@ -81,7 +81,7 @@ flowchart LR
 | 读取方 | 原生测试读两张平面，`tools/deep-check.py` 读导出的 PNG 与 PSD |
 | 现状 | 里程碑 441 让 `reconcile_low` 逐样本协调（`deep_ops.cpp:49-73`、`:546-586`），填充、清除、通过拷贝走 16 位路径，审查报告 §3.3 的瓦片级缺陷关闭。移动、画布大小、裁剪、旋转 90° 在低字节平面上重放（`deep_ops.cpp:346-356`） |
 | 证据 | `test_deep_write_mask.cpp` 的 5 个测试，M441 的表：7 种编辑修改前改了 196,093–784,372 个区域外样本，修改后 0 |
-| 缺口 | 修整与显示全部按新尺寸整张重建低字节（`deep_ops.cpp:560-563`），所以只搬运像素也会把整个文档降到 8 位有效。`pixels.move` 与页面的拷贝粘贴同样丢低字节（§4 U4、U7）。这些都没有测试覆盖，是读代码推导的 |
+| 缺口 | M448 修好了修整、显示全部、`pixels.move` 与页面内拷贝粘贴（§4 U4、U7 的拷贝粘贴一半），三个新测试逐位比较。剩下的是改变尺寸的重采样（U5）与 8 位算子（U1 已声明） |
 
 ### 2.3 L2 原生高位深算子
 
@@ -182,7 +182,7 @@ flowchart LR
 | `stroke.selection`（编辑 ▸ 描边） | UInt16 | UInt8（高字节） | Float32 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:1058` |
 | `pixels.background_erase` | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:932` |
 | `pixels.magic_erase` | UInt16 | UInt8（高字节） | UInt8 容差比较 | UInt8 选区 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:966` |
-| `pixels.move` | UInt16 | UInt8（高字节） | 整数搬运 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±255（只有截断） | 未声明 | `paint_ops.cpp:1102` |
+| `pixels.move` | UInt16 | UInt16 | Float32（软边混合），硬选区为搬运 | 无 | UInt16 | 搬运与重算 | 实测最大 0.504 LSB16，硬选区逐位相等（`deep_pixels_move_carries_both_bytes`，M448） | 无损失 | `paint_ops.cpp:1102`、`move_pixels.cpp` |
 | `filter.liquify`（液化、操控变形） | UInt16 | UInt8（高字节），Float32 网格 | Float32 重采样 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:878` |
 
 ### 3.4 填充、清除与调整
@@ -237,8 +237,8 @@ flowchart LR
 | `canvas.resize` | UInt16 | UInt16 | 整数搬运 | 无 | UInt16 | 搬运 | 0 | 无损失 | `geometry_ops.cpp:225`、`deep_ops.cpp:348` |
 | `canvas.crop` | UInt16 | UInt16 | 整数搬运 | 无 | UInt16 | 搬运 | 0 | 无损失 | `geometry_ops.cpp:309`、`deep_ops.cpp:348` |
 | `image.rotate`（90°、180°、翻转） | UInt16 | UInt16 | 整数搬运 | 无 | UInt16 | 搬运 | 0 | 无损失 | `geometry_ops.cpp:496`、`deep_ops.cpp:351-354` |
-| `canvas.trim`（修整） | UInt16 | UInt8（高字节） | 整数搬运 | 无 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±255，全部样本 | 未声明 | `geometry_ops.cpp:306`、`deep_ops.cpp:560-563` |
-| `canvas.reveal_all`（显示全部） | UInt16 | UInt8（高字节） | 整数搬运 | 无 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±255，全部样本 | 未声明 | `geometry_ops.cpp:262`、`deep_ops.cpp:560-563` |
+| `canvas.trim`（修整） | UInt16 | UInt16 | 整数搬运，框由 8 位合成图测得 | 无 | UInt16 | 搬运 | 0（`deep_trim_and_reveal_all_keep_both_bytes`，M448） | 无损失 | `geometry_ops.cpp`、`deep_ops.cpp` 的 `run_low_twin` |
+| `canvas.reveal_all`（显示全部） | UInt16 | UInt16 | 整数搬运 | 无 | UInt16 | 搬运 | 0（同上） | 无损失 | `geometry_ops.cpp`、`deep_ops.cpp` 的 `run_low_twin` |
 | `image.rotate`（任意角度） | UInt16 | UInt8（高字节） | Float32 重采样 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129)，全部样本 | 未声明 | `geometry_ops.cpp:410` |
 | `image.resize`（图像大小） | UInt16 | UInt8（高字节） | Float32 重采样 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129)，全部样本 | 未声明 | `geometry_ops.cpp:368` |
 | `canvas.perspective_crop` | UInt16 | UInt8（高字节） | Float32 重采样 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `geometry_ops.cpp:665` |
@@ -248,7 +248,7 @@ flowchart LR
 | `layer.content_aware_scale` | UInt16 | UInt8（高字节） | 整数接缝与 Float32 重采样 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `geometry_ops.cpp:729` |
 | `image.place`（置入） | UInt16 | 文件解码为 UInt8 | 无 | 无 | UInt8 × 257 | 新图层 `lo := hi` | 16 位源推导 ±255 | 未声明 | `geometry_ops.cpp:953`、protocol.md `image.place` 格式一行 |
 
-“整层 `lo := hi`”的原因是这些 op 改变了图层栅格的尺寸，而 `reconcile_low` 遇到尺寸不符的低字节平面就用高字节平面整张替换（`deep_ops.cpp:560-563`）。修整与显示全部和裁剪、画布大小一样只搬运像素，只是没有登记在 `low_twin_op` 里（`deep_ops.cpp:346-356`）。
+“整层 `lo := hi`”的原因是这些 op 改变了图层栅格的尺寸，而 `reconcile_low` 遇到尺寸不符的低字节平面就用高字节平面整张替换。修整与显示全部在 M448 之前也落在这一类；现在它们先在文档上测出一次框，再像裁剪与画布大小一样在低字节平面上重放（`run_low_twin`），所以只搬运像素的几何操作都逐位保留低字节。
 
 ### 3.7 图层与文档
 
@@ -268,7 +268,8 @@ flowchart LR
 | `layer.effects.create_layers` | UInt16 | UInt8 效果 | Float32 | UInt8 | UInt8 × 257 | 新图层 `lo := hi` | 推导 ±129 | 未声明 | `layer_ops.cpp:523` |
 | `layers.auto_align`、`layers.auto_blend`、`layers.photomerge` | UInt16 | UInt8（高字节） | Float32 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `layer_ops.cpp:343`、`:471`、`:453` |
 | `layers.stack`（载入堆栈、合并到 HDR Pro） | UInt16 | 文件解码为 UInt8 | Float32 | UInt8 | UInt8 × 257 | 新图层 `lo := hi` | 16 位源推导 ±255 | 未声明，HDR 对话框写明 8 位 | `layer_ops.cpp:566`、`mergeHdr.tsx:15` |
-| `pixels.paste`（页面内拷贝粘贴、打开智能对象） | UInt16 | 页面读回的 UInt8 | 无 | UInt8 载荷 | UInt8 × 257 | 新图层 `lo := hi` | 16 位源推导 ±255 | 未声明 | `text_ops.cpp:87`、`clipboard.ts:20`、`:90` |
+| `pixels.paste`，页面内拷贝粘贴（`depth: 16`） | UInt16 | 两平面载荷，`layer.read` 或 `composite.read` 以 `depth: 16` 读回 | 无 | UInt16 载荷 | UInt16 | 搬运 | 0（`deep_reads_and_paste_carry_both_planes`，M448） | 无损失 | `text_ops.cpp` 的 `paste_planes`、`clipboard.ts`、`model/clipPixels.ts` |
+| `pixels.paste`，打开智能对象 | UInt16 | 智能对象源 UInt8 | 无 | UInt8 载荷 | UInt8 × 257 | 新图层 `lo := hi` | 源本来是 8 位，相对源 0 | 智能对象源是 8 位（U14） | `actions/document/documents.ts` |
 | `mask.apply`（应用蒙版） | UInt16 | UInt8 蒙版，UInt8（高字节）alpha | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±129 | 未声明 | `mask_ops.cpp:57` |
 | `history.snapshot.restore` | UInt16 | UInt16 快照 | 替换整个状态 | 无 | UInt16 | 搬运 | 未测 | 无损失 | `layer_ops.cpp:724-745` |
 | `image.mode`，8 → 16 位 | UInt16 | UInt8 | 共享指针，`lo = hi` | 无 | UInt16（`hi · 257`） | 搬运 | 0 | 无损失 | `deep_ops.cpp:320-324` |

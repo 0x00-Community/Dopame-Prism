@@ -77,8 +77,8 @@ struct Doc {
   std::string layer;
   std::uint64_t rev = 0;
 
-  Call commit(Json ops, const Json &extra = Json::object()) {
-    Call c = env.commit(id, rev, std::move(ops), extra);
+  Call commit(Json ops, const Json &extra = Json::object(), const Bytes &bin = {}) {
+    Call c = env.commit(id, rev, std::move(ops), extra, bin);
     if (c.ok()) {
       rev = c.result()["revision"];
     }
@@ -455,4 +455,181 @@ TEST(deep_layer_via_copy_and_cut_keep_both_bytes) {
     CHECK_EQ(copy_off, std::size_t{0});
     CHECK_EQ(source_off, std::size_t{0});
   }
+}
+
+namespace {
+
+Samples region_of(const Layer &l, int x0, int y0, int w, int h) {
+  const Samples all = samples_of(l);
+  const int lw = l.raster.width();
+  Samples out(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 0);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      for (int c = 0; c < 4; ++c) {
+        out[(static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4 +
+            static_cast<std::size_t>(c)] =
+            all[(static_cast<std::size_t>(y0 + y) * static_cast<std::size_t>(lw) + static_cast<std::size_t>(x0 + x)) * 4 +
+                static_cast<std::size_t>(c)];
+      }
+    }
+  }
+  return out;
+}
+
+std::size_t differing(const Samples &a, const Samples &b) {
+  if (a.size() != b.size()) {
+    return std::max(a.size(), b.size());
+  }
+  std::size_t n = 0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    n += a[i] != b[i] ? 1 : 0;
+  }
+  return n;
+}
+
+double move_reference(const Samples &before, const Bytes &cover, int x, int y, int c, int dx, int dy) {
+  const auto at = [&](int px, int py) { return static_cast<std::size_t>(py) * kSide + static_cast<std::size_t>(px); };
+  const bool from_inside = x - dx >= 0 && y - dy >= 0 && x - dx < kSide && y - dy < kSide;
+  const double km = cover[at(x, y)] / 255.0;
+  const double ks = from_inside ? cover[at(x - dx, y - dy)] / 255.0 : 0.0;
+  const std::size_t d = at(x, y) * 4;
+  const std::size_t s = from_inside ? at(x - dx, y - dy) * 4 : 0;
+  const double af = from_inside ? before[s + 3] / 65535.0 * ks : 0.0;
+  const double al = before[d + 3] / 65535.0;
+  const double ah = al * (1.0 - km);
+  const double under = c == 3 ? ah : before[d + static_cast<std::size_t>(c)] / 65535.0;
+  if (af == 0.0) {
+    return under * 65535.0;
+  }
+  const double a = af + ah * (1.0 - af);
+  if (c == 3) {
+    return a * 65535.0;
+  }
+  const double v = (before[s + static_cast<std::size_t>(c)] / 65535.0 * af + under * ah * (1.0 - af)) / a;
+  return v * 65535.0;
+}
+
+}
+
+TEST(deep_trim_and_reveal_all_keep_both_bytes) {
+  Env env;
+  Doc d = open_deep(env, false);
+  REQUIRE(!d.id.empty());
+  const Samples original = d.samples();
+  REQUIRE(d.commit({{{"op", "canvas.resize"}, {"args", {{"width", 600}, {"height", 580}, {"anchor", {0.5, 0.5}}}}}}).ok());
+  REQUIRE(d.commit({{{"op", "canvas.trim"}, {"args", {{"based_on", "transparent"}}}}}).ok());
+  CHECK_EQ(env.snapshot(d.id)["width"].get<int>(), kSide);
+  const std::size_t trimmed = differing(original, d.samples());
+  std::printf("    canvas size then trim: %zu of %zu samples differ from the file\n", trimmed, original.size());
+  CHECK_EQ(trimmed, std::size_t{0});
+
+  REQUIRE(d.commit({op("layer.translate", d.layer, {{"dx", 40}, {"dy", -30}})}).ok());
+  REQUIRE(d.commit({{{"op", "canvas.reveal_all"}, {"args", Json::object()}}}).ok());
+  const Json snap = env.snapshot(d.id);
+  REQUIRE(snap["width"].get<int>() == kSide + 40 && snap["height"].get<int>() == kSide + 30);
+  const std::size_t revealed = differing(original, region_of(d.top(), 40, 0, kSide, kSide));
+  std::printf("    translate then reveal all: %zu of %zu samples differ from the file\n", revealed, original.size());
+  CHECK_EQ(revealed, std::size_t{0});
+  REQUIRE(d.step("edit.undo").ok());
+  REQUIRE(d.step("edit.redo").ok());
+  CHECK_EQ(differing(original, region_of(d.top(), 40, 0, kSide, kSide)), std::size_t{0});
+}
+
+TEST(deep_pixels_move_carries_both_bytes) {
+  for (bool feather : {false, true}) {
+    Env env;
+    Doc d = open_deep(env, true);
+    REQUIRE(!d.id.empty());
+    REQUIRE(d.commit({{{"op", "selection.set"},
+                       {"args",
+                        {{"mode", "replace"},
+                         {"shape", {{"kind", feather ? "ellipse" : "rect"}, {"x", 140}, {"y", 150}, {"w", 180}, {"h", 120}}},
+                         {"antialias", feather},
+                         {"feather", feather ? 9 : 0}}}}})
+                .ok());
+    const Bytes cover = d.selection();
+    const Samples before = d.samples();
+    const int dx = 37;
+    const int dy = -21;
+    REQUIRE(d.commit({op("pixels.move", d.layer, {{"dx", dx}, {"dy", dy}})}).ok());
+    const Samples after = d.samples();
+    std::size_t exact_off = 0;
+    std::size_t near_off = 0;
+    double worst = 0.0;
+    for (int y = 0; y < kSide; ++y) {
+      for (int x = 0; x < kSide; ++x) {
+        for (int c = 0; c < 4; ++c) {
+          const std::size_t i = (static_cast<std::size_t>(y) * kSide + static_cast<std::size_t>(x)) * 4 +
+                                static_cast<std::size_t>(c);
+          const double want = move_reference(before, cover, x, y, c, dx, dy);
+          const double err = std::fabs(want - after[i]);
+          worst = std::max(worst, err);
+          near_off += err > 1.0 ? 1 : 0;
+          exact_off += std::lround(want) != static_cast<long>(after[i]) ? 1 : 0;
+        }
+      }
+    }
+    std::printf("    pixels.move, %s selection: worst %.3f LSB16 against float64, %zu samples off by more than 1, %zu not "
+                "equal to the rounded reference\n",
+                feather ? "feathered" : "hard", worst, near_off, exact_off);
+    CHECK_EQ(near_off, std::size_t{0});
+    if (!feather) {
+      CHECK_EQ(exact_off, std::size_t{0});
+    }
+    check_history(d, before, after);
+  }
+}
+
+TEST(deep_reads_and_paste_carry_both_planes) {
+  Env env;
+  Doc d = open_deep(env, true);
+  REQUIRE(!d.id.empty());
+  const Samples source = d.samples();
+  const Json whole = rect(0, 0, kSide, kSide);
+  Call layer = env.call("layer.read", {{"document_id", d.id}, {"layer_id", d.layer}, {"rect", whole}, {"depth", 16}});
+  REQUIRE(layer.ok());
+  const std::size_t plane = static_cast<std::size_t>(kSide) * kSide * 4;
+  REQUIRE(layer.binary.size == plane * 2);
+  const Bytes planes(layer.binary.bytes(), layer.binary.bytes() + layer.binary.size);
+  std::size_t layer_off = 0;
+  for (std::size_t i = 0; i < plane; ++i) {
+    layer_off += static_cast<std::uint16_t>((planes[i] << 8) | planes[plane + i]) != source[i] ? 1 : 0;
+  }
+  CHECK_EQ(layer_off, std::size_t{0});
+  Call merged = env.call("composite.read", {{"document_id", d.id}, {"rect", whole}, {"depth", 16}});
+  REQUIRE(merged.ok() && merged.binary.size == plane * 2);
+  std::size_t merged_off = 0;
+  for (std::size_t i = 0; i < plane; ++i) {
+    const int v = (merged.binary.bytes()[i] << 8) | merged.binary.bytes()[plane + i];
+    merged_off += std::abs(v - static_cast<int>(source[i])) > 0 ? 1 : 0;
+  }
+  CHECK_EQ(merged_off, std::size_t{0});
+  CHECK(!env.call("layer.read", {{"document_id", d.id}, {"layer_id", d.layer}, {"depth", 16}, {"level", 1}}).ok());
+
+  REQUIRE(d.commit({{{"op", "pixels.paste"}, {"args", {{"rect", whole}, {"name", "Pasted"}, {"index", 1}, {"depth", 16}}}}},
+                   Json::object(), planes)
+              .ok());
+  const auto &layers = env.kernel.documents().get(d.id)->state.layers;
+  REQUIRE(layers.size() == 2);
+  const std::size_t pasted = differing(source, samples_of(layers[1]));
+  std::printf("    16-bit copy and paste: %zu of %zu samples differ from the source layer\n", pasted, source.size());
+  CHECK_EQ(pasted, std::size_t{0});
+
+  REQUIRE(d.commit({{{"op", "image.mode"}, {"args", {{"depth", 8}}}}}).ok());
+  REQUIRE(d.commit({{{"op", "pixels.paste"}, {"args", {{"rect", whole}, {"name", "Rounded"}, {"index", 2}, {"depth", 16}}}}},
+                   Json::object(), planes)
+              .ok());
+  const Layer &rounded = env.kernel.documents().get(d.id)->state.layers[2];
+  std::size_t round_off = 0;
+  for (int y = 0; y < kSide; ++y) {
+    for (int x = 0; x < kSide; ++x) {
+      const std::uint8_t *p = rounded.raster.pixel(x, y);
+      for (int c = 0; c < 4; ++c) {
+        const std::size_t i = (static_cast<std::size_t>(y) * kSide + static_cast<std::size_t>(x)) * 4 + static_cast<std::size_t>(c);
+        const unsigned want = (source[i] + 128u) / 257u;
+        round_off += (p ? p[c] : 0u) != want ? 1 : 0;
+      }
+    }
+  }
+  CHECK_EQ(round_off, std::size_t{0});
 }
