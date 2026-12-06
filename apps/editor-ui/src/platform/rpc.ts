@@ -30,6 +30,10 @@ export interface CallOptions {
   readonly deadlineMs?: number
 }
 
+export function workerExited(error: unknown): boolean {
+  return error instanceof RpcError && /worker exited/.test(error.reason)
+}
+
 let workerLost: () => void = () => {}
 let documentOpen: (id: string) => boolean = () => true
 

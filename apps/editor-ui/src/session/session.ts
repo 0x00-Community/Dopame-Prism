@@ -18,7 +18,7 @@ import { ChannelView, type ColorChannel } from './channels.ts'
 import { SessionProgram } from './displayProgram.ts'
 import { SessionHistory } from './history.ts'
 import { SessionPreview } from './preview.ts'
-import { CommitQueue, type JobProgress } from './queue.ts'
+import { CommitQueue, type JobProgress, type SettledLost } from './queue.ts'
 import { ReceiptApplier } from './receipt.ts'
 import { SessionThumbs } from './thumbs.ts'
 import { type ExportOptions, type ExportResult, exportAsset, layersAt, proofLut, sampleArea } from './reads.ts'
@@ -447,6 +447,10 @@ export class DocumentSession {
     return this.#queue.commit(label, operations, options)
   }
 
+  settleInterrupted(old: DocumentSession): Promise<SettledLost | null> {
+    return this.#queue.settleLost(old.#queue)
+  }
+
   idle(): Promise<void> {
     return this.#queue.idle()
   }
@@ -542,8 +546,7 @@ export class DocumentSession {
   }
 
   async readEdges(rect: Rect): Promise<Uint8Array> {
-    const reply = await call<{ rect: Rect }>('edges.read', { document_id: this.id, rect })
-    return reply.bin
+    return (await call<{ rect: Rect }>('edges.read', { document_id: this.id, rect })).bin
   }
 
   proofLut(proof: CmykProof, display: DisplaySpace): Promise<{ lut: ProofLut; buildMs: number; name: string }> {

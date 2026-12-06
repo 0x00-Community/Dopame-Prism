@@ -9,12 +9,13 @@ export interface TransactionInput {
   readonly amend?: string
   readonly preview?: boolean
   readonly channel?: string
+  readonly transactionId?: string
 }
 
 export function buildTransaction(t: TransactionInput) {
   return {
     schema_version: '1.0',
-    transaction_id: newId('tx'),
+    transaction_id: t.transactionId ?? newId('tx'),
     document_id: t.documentId,
     expected_revision: t.revision,
     label: t.label,

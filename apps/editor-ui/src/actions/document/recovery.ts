@@ -38,7 +38,8 @@ export function recoverOpenDocuments(): Promise<void> {
         const active = store.state.activeDoc === old.id ? session.id : store.state.activeDoc
         setActiveDocument(active, (s) => ({ docs: s.docs.map((d) => (d === old ? session : d)), docUi: renameDocUi(s.docUi, old.id, session.id) }), { modals: 'keep' })
         old.close(false)
-        lines.push(`“${session.snapshot.name}” at revision ${revision}`)
+        const interrupted = await session.settleInterrupted(old)
+        lines.push(`“${session.snapshot.name}” at revision ${revision}${interrupted ? `, with the interrupted edit “${interrupted.label}” ${interrupted.outcome}` : ''}`)
         console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision}`)
       } catch (error) {
         lines.push(`“${old.snapshot.name}” could not be recovered: ${String(error)}`)

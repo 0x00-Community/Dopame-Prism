@@ -4,13 +4,14 @@ import { store } from '../../state/store.ts'
 import type { EditOp } from '../../model/ops.ts'
 import type { LayerNode, LockName } from '../../model/types.ts'
 import { notify } from '../../state/notify.ts'
-import { RpcError } from '../../platform/rpc.ts'
+import { RpcError, workerExited } from '../../platform/rpc.ts'
 
 function report(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
   console.log(`[editor] ${message}`)
   if (error instanceof DocumentClosed) return
   if (error instanceof RpcError && error.code === 'CANCELLED') return
+  if (workerExited(error)) return
   notify('refusal', error instanceof RpcError && error.details?.reason === 'memory' ? error.reason : message)
 }
 
