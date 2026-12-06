@@ -551,6 +551,7 @@ std::size_t reconcile_low(const DocState &before, DocState &after, ThreadPool &p
     old.emplace(l.id, &l);
   }
   std::vector<LowJob> jobs;
+  std::size_t rebuilt = 0;
   for (Layer &l : after.layers) {
     auto it = old.find(l.id);
     const Layer *prev = it == old.end() ? nullptr : it->second;
@@ -560,6 +561,7 @@ std::size_t reconcile_low(const DocState &before, DocState &after, ThreadPool &p
                             prev->low.height() == l.low.height();
     if (!comparable) {
       if (!sized) {
+        rebuilt += prev && l.raster.width() > 0 ? 1 : 0;
         l.low = l.raster;
       }
     } else {
@@ -581,10 +583,12 @@ std::size_t reconcile_low(const DocState &before, DocState &after, ThreadPool &p
     const LowJob &j = jobs[i];
     out[i] = reconciled_low(j.was_hi->tile_ptr(j.tx, j.ty), j.was_lo->tile_ptr(j.tx, j.ty), j.hi->tile_ptr(j.tx, j.ty));
   });
+  std::size_t narrowed = rebuilt;
   for (std::size_t i = 0; i < jobs.size(); ++i) {
+    narrowed += out[i] != jobs[i].was_lo->tile_ptr(jobs[i].tx, jobs[i].ty) ? 1 : 0;
     jobs[i].low->set_tile(jobs[i].tx, jobs[i].ty, std::move(out[i]));
   }
-  return jobs.size();
+  return narrowed;
 }
 
 void add_deep_ops(OpTable &table) {

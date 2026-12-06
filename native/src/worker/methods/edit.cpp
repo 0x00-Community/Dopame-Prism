@@ -61,8 +61,20 @@ Json memory_json(const HistoryMemory &m) {
               {"document_bytes", m.document_bytes}, {"physical_bytes", m.physical_bytes}};
 }
 
+Json precision_json(const std::vector<PrecisionNote> &notes) {
+  Json out = Json::array();
+  for (const PrecisionNote &n : notes) {
+    out.push_back(Json{{"op", n.op}, {"when", n.when}, {"loss", n.loss}});
+  }
+  return out;
+}
+
 Json entry_json(const HistoryEntry &e) {
-  return Json{{"transaction_id", e.transaction_id}, {"label", e.label}, {"revision", e.revision}, {"origin", e.origin}};
+  return Json{{"transaction_id", e.transaction_id},
+              {"label", e.label},
+              {"revision", e.revision},
+              {"origin", e.origin},
+              {"precision", precision_json(e.precision)}};
 }
 
 }
@@ -87,6 +99,7 @@ JobWork edit_commit(Kernel &k, const Json &p, const InFrame &in) {
                           {"revision", receipt.revision},
                           {"journal_id", receipt.journal_id},
                           {"affected", affected_json(job->affected)},
+                          {"precision", precision_json(job->outcome.precision)},
                           {"snapshot", snapshot_json(*job->doc)}};
             });
           }};

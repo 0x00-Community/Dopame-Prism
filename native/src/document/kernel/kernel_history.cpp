@@ -136,6 +136,7 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   job.entry.pixel_rects = std::move(job.outcome.rects);
   job.entry.mask_rects = std::move(job.outcome.mask_rects);
   job.entry.touched = std::move(job.outcome.touched);
+  job.entry.precision = job.outcome.precision;
   const Json record =
       persistence_.step_record(doc, "commit", job.revision, job.header.transaction_id, job.outcome.state, job.affected, job.tx);
   std::vector<PackBlob> blobs = persistence_.collect_blobs(doc.state, job.outcome.state, job.affected, &doc.packed, job.fresh);

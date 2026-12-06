@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU and WGSL">
-  <img src="https://img.shields.io/badge/tests-795%20native%20%2B%20570%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 795 native and 570 page tests passing">
+  <img src="https://img.shields.io/badge/tests-810%20native%20%2B%20576%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 810 native and 576 page tests passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft leads in breadth. The table below lists where it is ahead of us today
 | Area | Dopame Prism | PhotoCraft |
 |---|---|---|
 | Code size | About one sixth of PhotoCraft | 901k lines of Rust |
-| Tests | 795 native and 570 page tests | 15,454 tests |
+| Tests | 810 native and 576 page tests | 15,454 tests |
 | Document modes | RGB documents, with CMYK only as soft proofing | CMYK, Lab and 32-bit documents |
 | Automation | No agent interface yet | MCP server and CLI |
 | Extensions | No plugin interface yet | wasm plugins |
@@ -140,7 +140,7 @@ Inside each process the modules form layers that may only depend downwards. The 
 
 The editor does not have CMYK, Lab or 32-bit document modes yet, and it has no knockout and no agent interface.
 
-A 16-bit document stores 16 bits per channel in its layer pixels, and fills, gradients, adjustments and Merge Layers compute at 16 bits or in floating point. Brushes, filters, transforms, Image Size, Convert to Profile and Merge Down still compute at 8 bits on the high byte, masks and alpha channels are 8-bit, the screen shows 8 bits, and TIFF opens and saves at 8 bits. [docs/precision.md](docs/precision.md) lists the precision of every operator, compositing path and file format.
+A 16-bit document stores 16 bits per channel in its layer pixels, and fills, gradients, adjustments and Merge Layers compute at 16 bits or in floating point. Brushes, filters, transforms, Image Size, Convert to Profile and Merge Down still compute at 8 bits on the high byte, masks and alpha channels are 8-bit, and the screen shows 8 bits. Such a step in a 16-bit document carries an 8-bit mark in History and in the status bar, and open and save reports name every narrowing. [docs/precision.md](docs/precision.md) lists the precision of every operator, compositing path and file format; its operator table is generated from the worker's declarations.
 
 ## Quick start
 
@@ -192,7 +192,7 @@ The editor runs only in the Dopame runtime and not in a browser, because the pag
 | 8 | Page and backend unit tests |
 | 9 | Native build and `editor_tests` |
 | 10 | Every source path named in `docs/` exists |
-| 11 | The page's op table matches the worker |
+| 11 | The page's op table matches the worker, and the precision matrix in docs/precision.md matches the worker's declarations |
 | 12 | PSD composites match their merged images |
 
 `bun run perf` compares 24 benchmark scenarios with a baseline. Their output digests must match, and no scenario may get slower. `e2e/parity.ts` compares GPU and worker composites in the running editor. The working rules in [AGENTS.md](AGENTS.md) keep comments out of the code, never weaken a test to pass a check, and keep moving code and changing behaviour in separate commits.

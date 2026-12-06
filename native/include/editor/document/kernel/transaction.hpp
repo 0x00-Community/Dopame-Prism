@@ -31,6 +31,7 @@ struct TxOutcome {
   PixelRects mask_rects;
   TouchedSet touched;
   std::vector<std::string> warnings;
+  std::vector<PrecisionNote> precision;
 };
 
 constexpr int kMaxCanvas = 16384;

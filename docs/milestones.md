@@ -6,6 +6,40 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 448：精度第一批——边界上的声明、两张平面的搬运与 8 位出口的舍入**（2026-12-06；[precision.md](precision.md) §2 各维度的现状、§3 的多行、新增 §3.14 生成表、§3.15 差异、§4.4 状态、§4.5 标记而不禁用，§5.2 两行，§6.6；[protocol.md](protocol.md) `layer.read` / `composite.read` 的 `depth: 16`、`pixels.paste` 的 `depth`、TIFF、导入导出报告、回执与 `history.list` 的 `precision`、`capabilities.precision`；[native.md](native.md) §1.3 的精度声明一段、文件表一行、§6.64 的几行与 float64 参考一段；[page.md](page.md) 精度标记一条；[media-kernel.md](media-kernel.md) §10 PC1、PC2、PC3、PC6 的状态与一段说明；README 两种语言的精度一段、门禁第 11 步与测试数）。precision.md §4.3 的第一批：U1、U4、U8、U9、U10 与 U12 的声明，加 media-kernel.md 的 PC1、PC2、PC3 与 PC6。
+
+| 条目 | 修改前 | 修改后 | 验证 |
+|---|---|---|---|
+| U4 修整、显示全部 | 1,048,576 个样本中 784,384 个低字节变了 | 0 | `deep_trim_and_reveal_all_keep_both_bytes` |
+| U4 `pixels.move` | 硬选区最大 250 LSB16，羽化 356.6 LSB16 | 硬选区逐位相等，羽化最大 0.504 LSB16 | `deep_pixels_move_carries_both_bytes` |
+| U7 页面内拷贝粘贴 | 新图层只有高字节 | 两张平面逐位相等 | `deep_reads_and_paste_carry_both_planes` |
+| U8 8 位出口 | 最大 1.530 LSB8（正常）与 1.749 LSB8（正片叠底），约 20 % 样本偏离正确舍入 | 最大 0.500 LSB8，240,000 个样本中 239,999 个等于舍入值 | `precision_eight_bit_exit_rounds_sixteen_bit_layers` |
+| U9 16 位 TIFF | 打开为 8 位文档，不告知；写出永远 8 位 | 读写 16 位，往返 264,196 个样本 0 个不同 | `precision_tiff_sixteen_bit_round_trips_both_bytes` |
+| U10、U12 声明 | PSD 蒙版与通道、Raw 的 Alpha 通道、PDF 副本的降位不告知 | 打开与保存报告各有一行 | `precision_reports_declare_eight_bit_masks_channels_and_conversions`、`formats/pdf.test.ts` |
+| 打开时的配置文件转换 | 16 位文件转换后保留旧的低字节 | 低字节换成高字节，报告写明 8 位转换 | 同上一行 |
+| PC1 声明 | precision.md 手写，54 行写着“未声明” | 140 个 op 都在 `op_precision.cpp` 里声明，没有未声明的行 | `op_precision_declares_every_registered_op` |
+| PC2 生成 | 无 | precision.md §3.14 由 Worker 生成，第 11 步检查是最新的 | 改一个格子后第 11 步失败 |
+| PC3 回执 | 8 位算子在 16 位文档里静默运行 | 回执与历史项带 `precision`，历史面板与状态栏显示 8-bit | `op_precision_receipts_warn_when_an_eight_bit_operator_writes_a_sixteen_bit_layer` 等 2 个原生测试，`model/precision.test.ts` 的 2 个页面测试 |
+| PC6 参考 | 没有 float64 参考 | 六种混合模式 ≤ 0.51 LSB16，色阶 0.505 LSB16，合并 0.508 LSB16，16 → 8 位 0.498 LSB8 | `test_precision_reference.cpp` 的 8 个测试 |
+
+U4 与 U8 的测试先在没有修改的代码上跑过，都失败；修改以后通过。precision.md 原来说 8 位出口的截断让结果“平均偏暗半个色阶”，实测偏差的均值接近 0：低字节相对高字节的误差在均匀分布的输入上正负抵消，损失在最大误差而不在均值。
+
+回执的标记只在提交时算一次。`reconcile_low` 本来就逐瓦片协调低字节，现在它返回低字节平面因 8 位写入而换了内容的瓦片数，与选中的声明路径一起决定加不加一条 `{op, when, loss}`。第一次实现按“高字节瓦片换了指针”计数，开发会话里对线性渐变做高斯模糊没有改变任何值，历史项却带了 8-bit；改为比较协调后的低字节瓦片指针，并加了测试 `op_precision_warns_only_when_eight_bit_values_replace_low_bytes`。在 16 位文档里禁用滤镜库是 Photoshop 的做法，Prism 对所有族都标记而不禁用，理由与逐族的决定见 precision.md §4.5。
+
+开发会话里的检查（`ACDE_SIZE=1280x800`，`acdev-o40`，Worker 来自本分支）：
+
+| 步骤 | 看到的 | 读回的数据 |
+|---|---|---|
+| 打开 760 × 520 的 16 位 TIFF，四周透明 | 标签写 RGB/16 | 510,560 个样本的低字节与高字节不同 |
+| 图像 ▸ 修整，透明像素 | 画布 640 × 400，状态栏没有 8-bit | 510,560 个不同的样本全部保留 |
+| 全选、拷贝、粘贴 | 新图层 Layer 1 | 两张平面的 SHA-256 与源图层相同 |
+| 高斯模糊、添加杂色 | 两个历史项带 8-bit，状态栏显示 8-bit step；撤销一步后仍显示（模糊那一步也有） | 杂色以后只剩 16,074 个不同的样本 |
+| 打开带蒙版与 Alpha 通道的 16 位 PSD | PSD Compatibility 的 Changed 一栏写明蒙版与通道舍入到 8 位 | 无 |
+
+`bun run perf`：机器在跑别的构建，负载 0.43–2.18 每核，两次运行的输出摘要全部与基线相同，没有重录基线。`doc edit.commit stroke.apply` 等几项超出时间容差；在同样负载下交替运行 main（`cd73da10`）与本分支的 `editor-bench --gate` 各两轮，main 是 39.1 / 30.1 ms，本分支是 45.8 / 24.6 ms，基线 13.2 ms，所以是负载，不是代码。基准的文档都是 8 位，8 位文档不经过新的精度路径。
+
+没有做的：智能对象的源仍是 8 位（U7 的另一半）；缩略图与缩小的读回仍读高字节；导出管线与滤镜堆栈的建链检查（PC4、PC5）；填充、渐变、清除与盖印还没有 float64 参考；历史项的 `precision` 只在内存里，日志恢复后的步骤没有标记。
+
 **里程碑 445：状态归属的四件事与两道门禁**（2026-12-06；[media-kernel.md](media-kernel.md) §5.2 两行，D3、D4 两行，§9.1 一句，§9.4 表与说明，§9.5 改写，§9.6 状态列与第 1 步的说明，§10 ST1–ST4 四行；[state-inventory.md](state-inventory.md) 表头、§1、§2、§3、§5 与新增的 §6；[page.md](page.md) §0.1、§0.2、模块表两行、Puppet Warp 的覆盖范围一段；[native.md](native.md) 软校样缓存一段、第 4 步的一句，新增 §6.102；[AGENTS.md](../AGENTS.md) 门禁一段；README 两种语言的门禁说明和测试数）。media-kernel.md §9 按 ARCH ADR-012 把可变状态分到 Application、Workspace、Document、Tool Session、Render、Test 六个上下文，§10 的 ST1–ST3 是其中能被用户或测试观察到的三处，ST4 是让规则不再回退的门禁。ST1（审计 N1）：Puppet Warp 的覆盖范围与网格放在模块变量里，只按图层 id 区分；复制出的文档图层 id 相同，两个文档都开 Puppet Warp 时后开的那个覆盖先开的那个。ST2（N3）：软校样的色域表是函数内 `static`，两个 `Kernel` 共用，第二个内核的第一次调用也报告命中。ST3（N6）：`DocumentSession` 的历史条数与预算是类的静态字段，测试改了它就影响后面的测试。八个提交：三个修正各一个、四个常量集合改成只读类型（纯类型）、两道门禁、`displayFactory` 改名为 `sessionEnv`（纯改名），以及这次的文档；每个提交前 `bun run check` 通过（门禁提交起 12 步）。
 
 | 部分 | 做法 | 验证 |

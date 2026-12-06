@@ -4,6 +4,7 @@
 #include "editor/document/args/style_args.hpp"
 #include "editor/document/kernel/transaction.hpp"
 #include "editor/document/layer_tree.hpp"
+#include "editor/document/precision.hpp"
 
 #include <algorithm>
 #include <string>
@@ -92,6 +93,34 @@ void apply_one(OpContext &c, const Json &op) {
   spec->apply(c, op, args);
 }
 
+void add_note(std::vector<PrecisionNote> &notes, const std::string &op, const char *when, const char *loss) {
+  for (const PrecisionNote &n : notes) {
+    if (n.op == op && n.loss == loss) {
+      return;
+    }
+  }
+  notes.push_back(PrecisionNote{op, when, loss});
+}
+
+void note_precision(std::vector<PrecisionNote> &notes, const Json &op, bool eight_bit_write) {
+  if (!op.is_object() || !op.contains("op") || !op["op"].is_string()) {
+    return;
+  }
+  const std::string name = op["op"].get<std::string>();
+  const OpPrecision *decl = find_op_precision(name);
+  if (!decl || decl->writes != Writes::Pixels) {
+    return;
+  }
+  const Json &args = op.contains("args") && op["args"].is_object() ? op["args"] : empty_args();
+  const PrecisionPath *p = select_precision_path(*decl, args, 16);
+  if (p && p->loss[0] != '\0' && (eight_bit_write || !low_from_high(p->low))) {
+    add_note(notes, name, p->when, p->loss);
+  } else if (eight_bit_write) {
+    const PrecisionPath *f = fallback_precision_path(*decl);
+    add_note(notes, name, f ? f->when : "undeclared", f ? f->loss : "computed at 8 bits per channel");
+  }
+}
+
 }
 
 bool is_binary_op(const std::string &name) {
@@ -136,7 +165,7 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
       ops::finish_smart_edits(c);
       if (deep && out.state.depth == 16) {
         ops::install_low_twin(out.state, twin);
-        ops::reconcile_low(before, out.state, pool);
+        note_precision(out.precision, op, ops::reconcile_low(before, out.state, pool) > 0);
       }
     } catch (const Error &e) {
       throw Error(e.code(), c.prefix + e.what());

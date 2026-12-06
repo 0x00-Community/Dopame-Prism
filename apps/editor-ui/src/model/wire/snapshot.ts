@@ -95,6 +95,12 @@ export interface ChannelInfo {
   readonly selected_areas?: boolean
 }
 
+export interface PrecisionNote {
+  readonly op: string
+  readonly when: string
+  readonly loss: string
+}
+
 export interface Receipt {
   readonly transaction_id: string
   readonly history_trimmed?: number
@@ -111,6 +117,7 @@ export interface Receipt {
     readonly channel_rects?: readonly ({ channel_id: string } & Rect)[]
     readonly paths?: boolean
   }
+  readonly precision?: readonly PrecisionNote[]
   readonly snapshot: Snapshot
   readonly partial?: true
 }
@@ -128,6 +135,7 @@ export interface HistoryEntry {
   readonly label: string
   readonly revision: number
   readonly origin: string
+  readonly precision?: readonly PrecisionNote[]
 }
 
 export type ExportFormat = 'png' | 'jpeg' | 'gif' | 'tiff' | 'bmp' | 'psd' | 'psb' | 'tga' | 'pbm' | 'pgm' | 'ppm' | 'pam' | 'raw'

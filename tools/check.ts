@@ -106,7 +106,7 @@ const STEPS: readonly Step[] = [
     counts: nativeCounts,
   },
   { name: 'docs source paths (tools/check-docs.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-docs.ts')]] },
-  { name: 'op table against the worker (tools/check-ops.ts)', native: true, commands: [[BUN, join(ROOT, 'tools', 'check-ops.ts')]] },
+  { name: 'op table and precision matrix against the worker (tools/check-ops.ts)', native: true, commands: [[BUN, join(ROOT, 'tools', 'check-ops.ts')]] },
   {
     name: 'PSD composites against their merged images (tools/psd-oracle.py)',
     native: true,

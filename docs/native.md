@@ -248,6 +248,8 @@ op 是事务里的一步编辑，例如 `stroke.apply` 或 `layer.create`。每�
 
 注册表 `registry.cpp` 只把 16 个文件的表按固定顺序连起来。因此 `capabilities.list` 返回的 op 顺序就是登记顺序。
 
+每个 op 另有一条精度声明，写在 `op_precision.cpp` 的表里，按名字与注册表对上（`include/editor/document/precision.hpp`，里程碑 448）。声明列出 op 写什么（图层像素、8 位蒙版与选区、什么都不写）和它在 8 位与 16 位文档里的每条路径：条件、输入、计算、中间、输出的精度，低字节怎样得到，误差上界，告知用户的损失文字，以及验证它的测试名。条件能从参数选出时附一个匹配函数（`adjust.apply` 的 `kind`、`image.rotate` 的 `rotation`、`image.mode` 与 `pixels.paste` 的 `depth`）；取决于文档状态的条件（锁定透明像素、下层带样式）只写进文档。`capabilities.precision` 把整张表交给 `tools/precision-matrix.ts`，它生成 [precision.md](precision.md) §3.14，`tools/check-ops.ts` 检查生成结果是最新的。`apply_operations` 在 16 位文档里每个 op 之后用 `reconcile_low` 的返回值（低字节平面因 8 位写入而换了内容的瓦片数，按瓦片指针比较，加上尺寸变了的旧图层数）和选中的路径决定回执要不要加一条 `precision`，这一步每个 op 做一次，不进逐像素的循环；`run_commit` 把它抄进历史项。
+
 执行一个 op 时，`apply_one` 先查表。名字不在表里时回 `UNSUPPORTED`。名字在表里时，它先用 `args.cpp` 的 `expect_only` 检查操作对象只含 `op`、`target_id`、`args` 三个键，再按 `OpSpec::keys` 检查 `args`。多出的键都回 `INVALID_ARGUMENT`。
 
 大多数实现函数只用 `args`、只用操作对象或只用上下文。这些函数经 `adapt<&f>()` 或 `adapt_op<&f>()` 生成 `OpFn`，不需要手写适配 lambda。调整类 op 和 `filter.apply` 的键表是各 kind 键的并集，放在各自的解析器旁边，分别是 `adjust_args.cpp` 的 `adjust_arg_keys()` 和 `filter_args.cpp` 的 `filter_arg_keys()`。要在已有键表上追加键时用 `with_keys(base, {...})`。凡是收 `channel` 的 op 也收 `channel_id`。
@@ -3814,6 +3816,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/document/kernel/transaction.hpp`、`src/document/kernel/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
 | `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`op_arg_keys`、`is_binary_op()` / `op_takes_binary` / `op_binary_slots`（都从 `OpSpec::binary_slots` 算）、“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）、`apply_operations`；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再按 `OpSpec::keys` 查 `args`，多出的键 → `INVALID_ARGUMENT` |
 | `tests/document/ops/test_op_sweep.cpp` | 测试 | 对注册表里每个 op 喂对抗参数：缺参数、错类型（对象）、-1、±1e9、7 万元素的数组、空串、`true`（经服务端提交，失败时 revision 不变、错误码不能是 `INTERNAL_ERROR`），再直接调 `apply_operations` 喂 NaN / ±∞，并把错误消息里列出的每个枚举值（如 `filter.apply` 的全部 `kind`）配上这些坏值各跑一遍；约 4,150 次调用、9 s，最慢一次不得超过 10 s |
+| `include/editor/document/precision.hpp`、`src/document/ops/op_precision.cpp` | document | 每个 op 的精度声明表（§1.3），`select_precision_path` 按参数选路径，`fallback_precision_path` 给只由文档状态决定的 8 位路径，`op_precision_json` 供 `capabilities.precision` |
 | `src/document/ops/op_context.cpp`、`op_context_internal.hpp` | document | `OpContext`、`OpSpec`（§1.3）与适配模板 `adapt` / `adapt_op`、`no_binary` / `one_binary`、`with_keys`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
 | `src/document/ops/*_ops.cpp` | document | 按功能分的 136 种 op（16 个文件：`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`calc`、`path`、`color`、`smart`、`deep`、`object`），每个文件一个 `add_*_ops(table)`，每个 op 的名字、实现、允许键与二进制槽数写在同一行 `OpSpec` 里（§1.3） |
 | `include/editor/document/kernel/kernel.hpp`、`src/document/kernel/kernel.cpp` | document | 组合根（§1.5）；建 / 开 / 复制 / 关文档、导入接收 |

@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU 与 WGSL">
-  <img src="https://img.shields.io/badge/tests-795%20native%20%2B%20570%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 795 个、页面 570 个全部通过">
+  <img src="https://img.shields.io/badge/tests-810%20native%20%2B%20576%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 810 个、页面 576 个全部通过">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="许可：私有">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 | 方面 | Dopame Prism | PhotoCraft |
 |---|---|---|
 | 代码量 | 约为 PhotoCraft 的六分之一 | 90.1 万行 Rust |
-| 测试 | 原生 795 个，页面 570 个 | 15,454 个 |
+| 测试 | 原生 810 个，页面 576 个 | 15,454 个 |
 | 文档模式 | RGB 文档，CMYK 只有软校样 | CMYK、Lab 和 32 位文档 |
 | 自动化 | 还没有 Agent 接口 | MCP 服务和 CLI |
 | 扩展 | 还没有插件接口 | wasm 插件 |
@@ -140,7 +140,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 
 编辑器还没有 CMYK、Lab 和 32 位文档模式，也没有挖空和 Agent 接口。
 
-16 位文档的图层像素按每通道 16 位保存，填充、渐变、调整和合并图层在 16 位或浮点上计算。画笔、滤镜、变换、图像大小、转换为配置文件和向下合并仍在高字节上按 8 位计算，蒙版与 Alpha 通道是 8 位，屏幕显示 8 位，TIFF 按 8 位打开和保存。[docs/precision.md](docs/precision.md) 列出每个算子、合成路径和文件格式的精度。
+16 位文档的图层像素按每通道 16 位保存，填充、渐变、调整和合并图层在 16 位或浮点上计算。画笔、滤镜、变换、图像大小、转换为配置文件和向下合并仍在高字节上按 8 位计算，蒙版与 Alpha 通道是 8 位，屏幕显示 8 位。16 位文档里这样的一步在历史面板和状态栏带 8-bit 标记，打开与保存报告列出每一处降位。[docs/precision.md](docs/precision.md) 列出每个算子、合成路径和文件格式的精度，其中算子表由 Worker 的声明生成。
 
 ## 构建与运行
 
@@ -192,7 +192,7 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 | 8 | 页面和 Backend 的单元测试 |
 | 9 | 原生构建和 `editor_tests` |
 | 10 | `docs/` 里写到的源码路径都存在 |
-| 11 | 页面的 op 表和 Worker 一致 |
+| 11 | 页面的 op 表和 Worker 一致，docs/precision.md 的精度矩阵和 Worker 的声明一致 |
 | 12 | PSD 合成图和文件里的合并图一致 |
 
 `bun run perf` 拿 24 个基准场景和基线比较，输出摘要必须一致，也不许任何场景变慢。`e2e/parity.ts` 在运行中的编辑器里比较 GPU 和 Worker 的合成。[AGENTS.md](AGENTS.md) 里的工作规则要求代码里不写注释，不许为了过检查改弱测试，移动代码和改行为分开提交。

@@ -3223,6 +3223,21 @@ input:disabled {
   border-color: var(--edge-strong);
 }
 
+/* History panel and status bar: a step computed at 8 bits in a 16-bit document */
+.precision-badge {
+  flex: none;
+  padding: 0 var(--s2);
+  border: 1px solid var(--warning);
+  border-radius: var(--r-sm);
+  color: var(--warning);
+  font-size: var(--font-xs);
+  line-height: 14px;
+}
+
+.history-row .precision-badge {
+  margin-left: auto;
+}
+
 /* Brush Preset picker */
 .brush-picker {
   position: relative;

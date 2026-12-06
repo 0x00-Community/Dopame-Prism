@@ -327,6 +327,7 @@ add_library(editor_document STATIC
   src/document/ops/layer_tree_ops.cpp
   src/document/ops/mask_ops.cpp
   src/document/ops/op_context.cpp
+  src/document/ops/op_precision.cpp
   src/document/ops/paint_ops.cpp
   src/document/ops/path_ops.cpp
   src/document/ops/registry.cpp
@@ -408,6 +409,7 @@ add_executable(editor_tests
   tests/document/test_deep.cpp
   tests/document/test_deep_write_mask.cpp
   tests/document/test_precision_reference.cpp
+  tests/document/test_op_precision.cpp
   tests/operators/paint/test_content_aware.cpp
   tests/operators/paint/test_remove.cpp
   tests/operators/selection/test_matting.cpp

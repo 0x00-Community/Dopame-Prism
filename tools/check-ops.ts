@@ -1,5 +1,8 @@
 import { OP_NAMES, protocolDrift } from '../apps/editor-ui/src/model/ops.ts'
 import { BLEND_INDEX } from '../apps/editor-ui/src/model/types.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { BEGIN, END, type OpPrecisionDecl, renderPrecisionMatrix } from './lib/precisionMatrix.ts'
 import { builtWorker, ROOT, workerCandidates, WorkerClient } from './lib/worker.ts'
 
 const binary = builtWorker()
@@ -35,6 +38,20 @@ try {
     failed = true
   } else {
     console.log(`op table check: ok, ${ops.length} ops and ${Object.keys(BLEND_INDEX).length} blend modes match (${binary.slice(ROOT.length + 1)})`)
+  }
+  const declared = ((await call('capabilities.precision', {})) as { ops?: OpPrecisionDecl[] }).ops ?? []
+  const doc = readFileSync(join(ROOT, 'docs', 'precision.md'), 'utf8')
+  const begin = doc.indexOf(BEGIN)
+  const end = doc.indexOf(END)
+  const current = begin >= 0 && end > begin ? doc.slice(begin, end + END.length) : null
+  if (declared.length !== ops.length) {
+    console.error(`precision matrix check: the worker declares ${declared.length} ops but registers ${ops.length}`)
+    failed = true
+  } else if (current !== renderPrecisionMatrix(declared)) {
+    console.error('precision matrix check: docs/precision.md is not what the op table declares; run bun tools/precision-matrix.ts')
+    failed = true
+  } else {
+    console.log(`precision matrix check: ok, docs/precision.md matches the declarations of ${declared.length} ops`)
   }
 } catch (error) {
   console.error(`op table check: ${String(error)}`)

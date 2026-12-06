@@ -5,6 +5,7 @@
 #include "editor/base/scratch.hpp"
 #include "editor/document/args/args.hpp"
 #include "editor/document/kernel/kernel.hpp"
+#include "editor/document/precision.hpp"
 #include "editor/model/blend_mode.hpp"
 #include "editor/scheduler/interrupt.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -102,6 +103,8 @@ Reply capabilities(Kernel &, const Json &, const InFrame &) {
   return {Json{{"methods", std::move(names)}, {"ops", supported_ops()}, {"blend_modes", blend_mode_names()}}, {}};
 }
 
+Reply precision_report(Kernel &, const Json &, const InFrame &) { return {Json{{"ops", op_precision_json()}}, {}}; }
+
 Reply memory_report(Kernel &, const Json &, const InFrame &) {
   const std::uint64_t physical = physical_memory();
   const std::uint64_t footprint = process_footprint();
@@ -119,6 +122,7 @@ const MethodTable &method_table() {
   static const MethodTable table{
       {"session.handshake", {handshake, kRead}},
       {"capabilities.list", {capabilities, kRead}},
+      {"capabilities.precision", {precision_report, kRead}},
       {"system.memory", {memory_report, kRead}},
       {"job.cancel", {not_direct, kRead}},
       {"job.progress", {not_direct, kRead}},

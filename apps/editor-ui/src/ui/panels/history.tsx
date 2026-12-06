@@ -3,6 +3,7 @@ import { ActionsPage } from './actions.tsx'
 import * as actions from '../../actions/index.ts'
 import { useDoc } from '../../state/store.ts'
 import { historyMemoryLine } from '../../model/memory.ts'
+import { precisionSummary } from '../../model/precision.ts'
 import { Icon, Panel } from '../widgets/widgets.tsx'
 
 export function HistoryPanel() {
@@ -62,6 +63,7 @@ export function HistoryPanel() {
             {source(i + 1)}
             <Icon name={entry.origin === 'agent' ? 'sparkles' : 'history'} size={13} />
             <span>{entry.label || 'Edit'}</span>
+            <PrecisionBadge summary={precisionSummary(entry.precision)} />
           </div>
         ))}
     </div>
@@ -85,4 +87,13 @@ export function HistoryPanel() {
     ...(doc.historyMemory ? ['separator' as const, { label: historyMemoryLine(doc.historyMemory), disabled: true }] : []),
   ]
   return <Panel id="history" tabs={['History', 'Actions']} pages={[withFooter, <ActionsPage key="actions" />]} grow menu={menu} />
+}
+
+function PrecisionBadge({ summary }: { summary: string | null }) {
+  if (!summary) return null
+  return (
+    <span className="precision-badge" title={summary}>
+      8-bit
+    </span>
+  )
 }

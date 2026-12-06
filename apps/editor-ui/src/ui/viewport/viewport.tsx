@@ -25,6 +25,7 @@ import { NoticeToast } from './notice.tsx'
 import { wheelView } from '../hooks/dialogNav.ts'
 import { typePathAt } from './gestures/text.ts'
 import { typePathCursor } from './typeCursor.ts'
+import { precisionSummary } from '../../model/precision.ts'
 
 function openCanvasMenu(d: DocumentSession, canvas: HTMLCanvasElement, e: PointerEvent): void {
   const x = e.clientX
@@ -190,6 +191,7 @@ export function Viewport() {
             </span>
             <span className="sep" />
             <span>{docPoint ? `X ${docPoint.x}  Y ${docPoint.y}` : ''}</span>
+            <PrecisionChip summary={precisionSummary(doc.historyView.entries[doc.historyView.cursor - 1]?.precision)} />
             <span className="grow" />
             <PerfReadout />
           </>
@@ -198,5 +200,17 @@ export function Viewport() {
         )}
       </div>
     </div>
+  )
+}
+
+function PrecisionChip({ summary }: { summary: string | null }) {
+  if (!summary) return null
+  return (
+    <>
+      <span className="sep" />
+      <span className="precision-badge" title={summary}>
+        8-bit step
+      </span>
+    </>
   )
 }

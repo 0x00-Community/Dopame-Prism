@@ -154,6 +154,12 @@ inline std::string channel_key(const std::string &id) { return "#" + id; }
 using PixelRects = std::map<std::string, IRect>;
 using TouchedSet = std::set<std::string>;
 
+struct PrecisionNote {
+  std::string op;
+  std::string when;
+  std::string loss;
+};
+
 struct HistoryEntry {
   std::string transaction_id;
   std::string label;
@@ -164,6 +170,7 @@ struct HistoryEntry {
   PixelRects pixel_rects;
   PixelRects mask_rects;
   TouchedSet touched;
+  std::vector<PrecisionNote> precision;
 };
 
 struct HistorySource {
