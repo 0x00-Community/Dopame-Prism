@@ -240,6 +240,11 @@ bool decode_tga(const std::uint8_t *data, std::size_t size, const RowSink &sink,
   const std::size_t bpp = static_cast<std::size_t>((h.depth + 7) / 8);
   const std::size_t w = static_cast<std::size_t>(h.width);
   const std::size_t n = w * static_cast<std::size_t>(h.height);
+  const std::size_t left = size > h.data_at ? size - h.data_at : 0;
+  if (h.type < 9 ? n > left / bpp : (n + 127) / 128 > left / (bpp + 1)) {
+    error = h.type < 9 ? "Targa image data is truncated" : "Targa RLE data is truncated";
+    return false;
+  }
   std::vector<std::uint8_t> rgba(n * 4);
   auto place = [&](std::size_t i) {
     const std::size_t fr = i / w;

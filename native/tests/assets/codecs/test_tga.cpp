@@ -1,3 +1,4 @@
+#include "alloc_fault.hpp"
 #include "harness.hpp"
 #include "service_env.hpp"
 
@@ -53,10 +54,11 @@ bool decode(const Bytes &file, Bytes &rgba, std::string &error) {
     error = "no dimensions";
     return false;
   }
-  rgba.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 0);
+  rgba.clear();
   return decode_image(
       file.data(), file.size(),
       [&](int y, int rows, const std::uint8_t *px, std::size_t stride) {
+        rgba.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
         for (int r = 0; r < rows; ++r) {
           std::memcpy(rgba.data() + static_cast<std::size_t>(y + r) * w * 4, px + static_cast<std::size_t>(r) * stride,
                       static_cast<std::size_t>(w) * 4);
@@ -288,4 +290,22 @@ TEST(tga_export_reopens_and_gray_documents_stay_gray) {
   Call gray_open = env.call("document.open", {{"asset_id", env.upload(gray_file)}});
   REQUIRE(gray_open.ok());
   CHECK_EQ(gray_open.result()["color_mode"].get<std::string>(), std::string("gray"));
+}
+
+TEST(tga_damaged_headers_fail_before_allocating_the_image) {
+  for (int type : {2, 10}) {
+    Bytes big = header(type, 16384, 16384, 24, 0);
+    big.resize(big.size() + 300, 0);
+    Bytes out;
+    std::string error;
+    std::size_t large = 0;
+    {
+      test_support::AllocCount count(std::size_t{1} << 20);
+      CHECK(!decode(big, out, error));
+      large = count.count();
+    }
+    CHECK(error.find("truncated") != std::string::npos);
+    CHECK_EQ(large, std::size_t{0});
+    CHECK(out.empty());
+  }
 }
