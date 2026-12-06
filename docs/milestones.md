@@ -6,6 +6,54 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 443：导出前的预检与日志的持久性**（2026-12-06；[native.md](native.md) 新增 §6.101，§6.28 的 F5 一条，§6.39 一条，已知限制一句；[protocol.md](protocol.md) §2 的错误码两行、日志失败与只含回执的回复两段；[page.md](page.md) §1.1 一条，§18 导出与文件夹两条，提示条一段；[commands.md](commands.md) Save a Copy 与 Artboards to Files 两行；[media-kernel.md](media-kernel.md) §1.3 一句，§4.4.1 状态表，§4.4.9 状态表，D1、R15、R16、MK13、MK14 五行；[state-inventory.md](state-inventory.md) 三个行号；README 两种语言的测试数；`docs/measurements/2026-12-06_m443-commit-latency.txt`）。2026-12-06 外部审查报告 §3.5 / T01 要求用户的文件在用户看到这次写入的兼容信息之前不被写。M442 只给 Save 和 Save As 做了预检，导出和副本仍先写后报；`exportImage` 按 PSD 格式导出时还会把文档标记为已存。M441 的截图里，Export As JPEG 先写出文件，“Exported export.jpg”的提示条还盖住了兼容对话框。另一半是 media-kernel.md §4.4 的 MK13 与 MK14：日志的四处缺陷（F1、F2、F3、F6）会让回复与日志说法不一致，崩溃窗口表里的杀死点没有测试，每次提交用 `F_FULLFSYNC` 的代价没有量过（F5）。这一批把所有写用户文件的路径放到 `runSave` 上，修了日志的四处缺陷，加了只在测试构建里的杀死点，并测了 F5。七个提交：搬移预检对话框（纯搬移）、导出与副本的预检、提示条的定位、页面处理只含回执的回复、日志修正与杀死点、提交延迟基准，以及这次的文档；每个提交前 `bun run check` 11 步通过。
+
+| 部分 | 做法 | 验证 |
+|---|---|---|
+| 写入种类 | `runSave` 多一个种类：`save` 写文档自己的文件，`copy` 写导出或副本。副本从不改变来源，也不清除 `*` | 单元测试 14 个（假端口数写入次数） |
+| 目标判断 | `targetFacts` 对原文件和上次存储的文件各判断一次（`yes` / `maybe` / `no`）。M442 的 `maybe` 现在要求目标已经存在，导出到别处的同名新文件不再被问 | 单元测试 3 个 |
+| 单个文件的导出 | Export As、Quick Export as PNG、Export As JPEG、Save a Copy（含 PSD 与 PDF）、Save for Web、Export as SVG、Color Lookup Tables、Export Contents、测量记录都走 `writeCopy`：编码一次，有条目或目标是自己的文件时先问 | e2e 与截图，见下表 |
+| 写进文件夹的命令 | Export Layers to Files、Artboards、Layer Comps、Data Sets、Image Assets、Batch、Image Processor 用 `FolderWrites`：目标是或可能是任何打开文档自己的文件时跳过，结果消息列出 | 单元测试 |
+| 提示条 | 对话框还没定位时提示条隐藏，之后观察对话框的样式与尺寸，变了就重新放 | e2e：没有修正时提示条在 x 120–344，对话框居中在 640；修正后居中在对话框下方 |
+| F1 | WAL `fsync` 失败时截回记录再 `fsync`；截回也失败时文档只读，回复的 `outcome` 是 `unknown` | 原生测试 2 个 |
+| F2 | 回执字段在写日志之前算好，发布之后组装或封装回复失败时只回回执；页面读一次快照再整份重读 | 原生测试 1 个，页面测试 2 个 |
+| F3 | 新建、删除、改名后同步目录，截断后 `fsync` | 原生测试 1 个 |
+| F6 | 启动时删除压缩留下的临时文件 | 原生测试 1 个，杀死点 `checkpoint.temp` |
+| 杀死点 | `EDITOR_FAULT` 只编进 `editor_tests`；`fork` 的子进程在指定点 `_exit`，父进程恢复后比较版本、记录数与瓦片摘要，没走到的点算失败 | 原生测试 1 个，21 行 |
+
+写入次数来自 `e2e/save-target.ts`（控制台的 `[save] write` 行与文件的 sha256，25 / 25 通过）与 `actions/document/saveFlow.test.ts`。“之前”是 M442 合入后的代码。
+
+| 情形 | 之前 | M443 |
+|---|---|---|
+| Quick Export as PNG 到打开的 PNG，取消 | 写 1 次，报告在写之后出现 | 先问，写 0 次，`*` 保留 |
+| 同上，Replace | 写 1 次 | 写预检过的那份 1 次，`*` 保留 |
+| Quick Export 到新文件，没有条目 | 写 1 次 | 写 1 次，不问，`*` 保留 |
+| Export As 到打开的 PNG，取消 | 写 1 次 | 写 0 次 |
+| 16 位文档 Export As JPEG 到新文件 | 写 1 次，再出 JPEG Compatibility | 先列出 “16 bits per channel saved as 8”，回答前写 0 次，Save 后写 1 次 |
+| Save a Copy（PSD）到打开的 PSD，取消 | 写 1 次 | 列出打开时就改了的 2 条，写 0 次 |
+| Save a Copy（PSD）到新文件 | 写 1 次 | 写 1 次，原文件不变，`*` 保留 |
+| 写进文件夹，文件是打开文档自己的文件 | 覆盖 | 不写，结果消息列出 |
+
+看过的截图：Quick Export 与 Export As 落在原文件上时的 Replace 询问，Save a Copy 落在原 PSD 上时的询问，16 位 JPEG 的兼容询问（还没有写），Image Size 对话框下方居中的导出提示条。
+
+杀死点的结果（native.md §6.101 有完整的表）：`commit.applied`、`pack.mid_write`、`pack.synced`、`wal.mid_write` 之后恢复出旧版本，带这次请求的记录 0 条，重试后与不杀进程的运行逐字节相同；`wal.written`、`wal.synced`、`commit.published`、`reply.before`、`reply.after` 之后恢复出新版本，记录 1 条，重试得到 `REVISION_CONFLICT`；`checkpoint.temp` 与 `checkpoint.renamed` 之后恢复出新版本，没有临时文件留下；撤销和新建的行同样成立。同键重试回放回执要等 MK2，恢复与丢弃的点要等 MK3，断电模拟要等 MK12，这几行在 media-kernel §4.4.9 标为待做。
+
+F5 用新加的 `editor-bench --commit-latency` 量，每次提交单独计时（Apple M4，10 个线程，负载每核约 1.3）。
+
+| 盘 | 提交 | `fsync` P50 / P95 / P99 | `F_FULLFSYNC` P50 / P95 / P99 |
+|---|---|---|---|
+| 内置 SSD | 画笔，不含压缩（184 个） | 4.7 / 9.1 / 12.0 ms | 26.1 / 32.2 / 38.9 ms |
+| 内置 SSD | 64 MiB 粘贴（24 个） | 106.2 / 120.8 / 173.1 ms | 104.9 / 277.8 / 281.9 ms |
+| 外接盘上的稀疏镜像 | 画笔，不含压缩（184 个） | 13.9 / 33.2 / 46.6 ms | 69.6 / 110.7 / 247.9 ms |
+
+建议每次提交继续用 `fsync`，需要时在空闲、存储与关闭前补一次 `F_FULLFSYNC`。200 次画笔提交里有 16 次同步做了检查点压缩，最长 223 ms（稀疏镜像上 659 ms），决定了全部样本的 P99；这与 M441 看到的 0.4–1.1 s 单次提交是同一件事，留给下一个里程碑。
+
+门禁合计原生测试 794 个（新增 6 个），页面与后端的单元测试 565 个（新增 12 个）。`bun run perf` 在负载每核约 1.05 时跑：24 个用例都通过，输出摘要都与 11-26 的基线相同，基线没有重录。`doc edit.commit` 的中位数比值 2.10、最小值比值 1.11，`journal edit.commit` 1.90 与 1.15，所以又用 `sample`、`tools/sample-folded.ts` 和 inferno 看了提交路径（`editor-bench --loop commit`，12 s，67,692 个忙样本）：画笔 89.5 %，瓦片的 SHA-256 9.9 %，`Journal::append` 0.47 %（其中 `fsync` 0.42 %），`seal_committed` 0.04 %，新加的 `committed_receipt`、截回、`lseek`、目录同步和杀死点没有样本。比值是负载，不是这次的改动（`docs/measurements/2026-12-06_m443-commit-latency.txt`）。
+
+运行时的发现（只记录，不改运行时）：libacde 的 `isSameEntry` 比较的是借出的路径 `lent-file:<令牌>`，宿主每次选择都借一个新令牌（`src/runtime/fs/picked.rs` 的测试里同一路径先后借成 `file` 和 `file-2`），所以同一个文件选两次比较结果为假。这不是页面的问题：宿主手里有 (dev, ino)，应当按路径复用令牌，或者提供身份查询。在那之前编辑器用 M442 的 `maybe`，这一批的导出路径都经过它。依赖它的调用点是 `actions/document/fileWrites.ts` 的 `sameFile`（唯一调用 `isSameEntry` 的地方），以及用它的 `targetFacts`（`writeCopy`、`writePsd`）和 `FolderWrites.file`（`files.ts` 的 Export Layers to Files、`artboards.ts`、`comps.ts`、`dataSets.ts`、`imageAssets.ts`、`batch.ts`、`imageProcessor.ts`）。
+
+与 Photoshop 对照时没有确认的事：Photoshop 导出前不列出兼容问题，覆盖已有文件时只问一次“替换吗”；这里的询问是自己设计的。留下的事：写进文件夹的命令只跳过打开文档自己的文件，不为导出条目询问；同键重试回放回执（MK2）；恢复与丢弃的杀死点（MK3）；断电模拟（MK12）；检查点压缩让单次提交慢到数百毫秒。
+
 **里程碑 441：16 位写入范围与门禁的计数**（2026-12-06；[native.md](native.md) §6.64 改写“每个操作之后”一行、新增 16 位填充 / 清除 / 通过拷贝与只写部分分量两行、持久化一行、导出与写入范围两段，§6.84 的测试上限一段，§6.95 的 Targa 长度检查一句，语料对照一句，§10.5 一句；[protocol.md](protocol.md) `document.export` 的回复一格；[AGENTS.md](../AGENTS.md) 门禁一段；README 两种语言的门禁说明和测试数）。2026-12-06 的外部审查报告（`SPEC/PSDo_系统审查报告_机器可读版.zip`）§3.3 / T02 指出，16 位文档里写一个像素会改掉同一块瓦片里其他样本的低字节；§5.3 / T09 指出默认门禁会在有失败和跳过时仍报告全部通过：Filter Gallery 的两个测试共享状态，同一份代码在 Linux 上有两个原生测试失败，PSD 语料缺失时第 11 步跳过后仍打印“all 11 steps passed”。这一批修这两件事。五个提交：页面测试的共享状态、16 位写入范围（含导出报告与日志压缩的计数）、Targa 的长度检查、门禁的跳过与平台计数，以及这次的文档；每个提交前 `bun run check` 11 步通过。
 
 | 部分 | 做法 | 验证 |

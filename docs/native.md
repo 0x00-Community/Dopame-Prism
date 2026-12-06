@@ -948,6 +948,7 @@ filter.apply 的 args（JSON）
 - **触发**（`maybe_checkpoint`，每次提交 / 撤销 / 重做之后）：包 ≥ 64 MiB 且 > 3 × 活着的瓦片字节；只在包又长了 64 MiB 之后才重新统计活着的瓦片。失败只记日志，不影响这一步（这一步已经写进 WAL）。测试可用 `Persistence::set_compaction` 调低阈值。
 - **结果**（同一基准，`--loop journal-growth`）：1,000 步后包 66 MiB（峰值约 80 MiB），WAL 0.23 MiB / 64 条，恢复 11 ms。
 - **每次提交要不要也用 `F_FULLFSYNC`**（`Journal::set_commit_sync`，`editor-bench --loop commit --seconds 10 --commit-sync os|device`，4096² 文档，每轮 = 一笔提交 + 撤销 = 3 次落盘写：WAL 两行 + 瓦片包一次，两种模式交替各跑两次）：`os`（`fsync`）1070 / 1027 轮，每轮 9.3–9.7 ms；`device`（`F_FULLFSYNC`）549 / 454 轮，每轮 18.2–22.0 ms，即每次落盘多约 3–4 ms、每笔提交多约 7 ms，提交延迟翻倍。WAL 防的是 Worker 或页面崩溃，这时 `fsync` 交给内核的数据不会丢；`F_FULLFSYNC` 只多防断电 / 内核崩溃。所以每次提交仍默认 `Durability::Os`，只有检查点与压缩（低频，且会替换整份日志）用 `Device`。
+- **里程碑 443 重测**（`editor-bench --commit-latency`，每个提交单独计时，见 §6.101）：内置 SSD 上画笔提交的中位数 4.7 → 26.1 ms，P95 9.1 → 32.2 ms；64 MiB 粘贴的 P95 120.8 → 277.8 ms。结论不变，每次提交仍用 `Os`。
 
 ### 6.29 图层样式渲染的性能（`editor-bench --styles`）
 
@@ -1164,6 +1165,7 @@ ShadowFields（enabled、global、color、opacity、mode、angle、distance、si
 - **记录**：`Persistence::step_record` 生成 commit 与 undo / redo 共用的 WAL 记录（ids、revision、时间、瓦片摘要、画布、选区、蒙版、通道、路径、节点），commit 另带 `transaction`；`Json` 的键按字典序保存，所以记录逐字节不变。
 - **amend**（对话框通过多次提交预览）：上一步标签与来源相同时这一步替换它，一次撤销就回到第一次预览之前的状态；revision 仍然前进。被替换的步要在撤销 / 重做时报告两步的变化（矩形取并集）。
 - **恢复与改名**：恢复出的文档先放进文档表，再把 journal 改名为新 id；改名失败时从文档表中去掉。`Journal::rename` 检查瓦片包的改名：包不存在没关系，其他失败把 WAL 改回旧名并报 `INTERNAL_ERROR`，使旧 journal 仍可恢复（以前忽略这个错误时，新 id 的 WAL 引用的瓦片留在旧包里，下一次检查点跳过它们，下一次恢复报告瓦片缺失）。回放、建索引和还原在 `restore_journal` 里完成（逐层还原的各步是 `JournalRestore` 的成员函数，§6.90），WAL 与包的映射在它返回时释放，然后才截断。
+- **失败与持久性**（里程碑 443）：WAL 写入失败时截回、截回失败时文档只读、发布之后的回复失败时只回回执、目录同步与临时文件清理，以及测试构建的杀死点，见 §6.101。
 - **导出**：PSD / PNG 导出通过 `OutputAsset`：构造时打开输出资产，`close()` 提交，没提交就析构时释放并吞掉释放的错误，所以页面看到的总是使导出停止的那个错误。
 
 ### 6.40 PSD 细节（`psd_codec.hpp`、`psd_read.cpp`、`psd_write.cpp`、`psd_document.cpp`）
@@ -2825,6 +2827,66 @@ Photoshop 的 File ▸ Automate ▸ Photomerge 把几张有重叠的照片拼成
 
 **验证。** 原生测试五个：撤销与恢复后保留的块逐字节写回、编辑后像素相同的图层不复用（`test_psd_kept.cpp`）；链接智能对象拒绝改像素、栅格化撤销与恢复后完整写回、Replace Contents 换成相同像素后链接到新内容、移动后存成内嵌并报告（`test_psd_smart.cpp`）。`tools/psd-check.py identity <placedLayer.psd>` 对 `linked-png` 做 12 步，每步存成 PSD 并用 psd-tools 读回，比较类型、文件名、UUID、变换、`SoLE` 摘要和图层像素。
 
+### 6.101 日志的持久性与杀死点（`journal.cpp`、`kernel_history.cpp`、`edit.cpp`、`service.cpp`、`recovery.cpp`，里程碑 443）
+
+2026-12-06 的外部审查报告和 [media-kernel.md](media-kernel.md) §4.4.1 列出了日志写入的四个问题（F1、F2、F3、F6）。它们不会让一次编辑在进程崩溃后生效两次，但会让回复与日志的说法不一致，或者让系统崩溃后的状态退回。里程碑 443 修了这四处（MK14），又加了测试构建专用的杀死点（MK13），把 §4.4.4 崩溃窗口表里能测的行变成了测试。
+
+| 编号 | 根因 | 修正 | 测试 |
+|---|---|---|---|
+| F1 | WAL 的 `fsync` 失败时，`append` 抛 `INTERNAL_ERROR`，写出的那一行留在文件里。内存没有发布，恢复却会重放它，下一次提交还会写出相同的版本号 | 记下追加前的长度。失败时 `ftruncate` 回去再 `fsync`，抛 `JournalFailure`，`settled` 为真。截回也失败时把文档记进 `broken_`，`settled` 为假 | `journal_fsync_failure_rolls_the_record_back_and_is_not_cached` |
+| F1 的后果 | 截回失败时，盘上有没有这一步已经说不清 | 该文档此后的提交、撤销、重做和检查点都以 `PERMISSION_DENIED` 拒绝，读取照常。回复的 `details` 写 `{reason: "journal", outcome: "unknown"}`，截回成功时写 `"not_committed"`。两种都不进幂等缓存 | `journal_rollback_failure_leaves_the_document_read_only_with_an_unknown_outcome` |
+| F2 | 发布之后组装回复（完整快照、`affected`）或封装回复时抛异常，改动已经生效，回复却是错误码；JSON 异常还会作为不可重试的失败进缓存 | 回执字段在写日志之前算好（`committed_receipt`，放进 `CommitJob` 与 `StepReceipt`）。`edit.cpp` 的 `committed()` 是 `noexcept`，组装失败时退回 `{transaction_id, revision, journal_id, committed: true, partial: true}`。`Service::seal_committed` 在封装失败时同样退回这份回执。`keep()` 是 `noexcept`，记缓存失败也不影响回复 | `a_committed_change_never_answers_with_an_error` |
+| F3 | 新建、删除、改名日志文件后不同步目录，截断后不 `fsync`，系统崩溃后新文档可能消失，恢复的改名可能退回 | `open_file` 新建文件后同步目录，同步失败就删掉这个文件并报错。`remove` 与 `rename` 之后同步目录。`truncate` 截断后 `fsync` | `journal_syncs_the_directory_after_create_unlink_and_rename` |
+| F6 | 压缩在临时文件写完、改名之前崩溃，`.wal.tmp` 与 `.pack.tmp` 留在数据目录里 | `Kernel` 构造时 `Persistence::sweep_temporaries` 删除它们并同步目录，删了几个写进 stderr | `journal_removes_checkpoint_temporaries_left_by_a_crash`，杀死点 `checkpoint.temp` |
+
+只含回执的回复没有 `snapshot` 与 `affected`。页面的提交队列遇到它时读一次 `document.snapshot`，然后像画布尺寸变了那样整份重读（page §1.1）。
+
+**杀死点。** `include/editor/base/fault.hpp` 的 `EDITOR_FAULT(point)` 只在定义了 `EDITOR_FAULT_POINTS` 时调用 `editor::fault::hit`，否则展开成常量 `Action::None`。CMake 把带杀死点的四个编译单元（`journal.cpp`、`kernel_history.cpp`、`edit.cpp`、`service.cpp`）另编一份对象库 `editor_fault_points`，只链进 `editor_tests`；静态库里的同名成员因此不会被链进来。`editor-worker` 与 `editor-bench` 里既没有 `fault::hit` 符号，也没有杀死点的名字（`nm`、`strings` 查过）。测试端的 `tests/support/fault_points.cpp` 实现 `hit`：记每个点的到达次数，第 n 次到达时按模式 `_exit(86)`、返回 `Fail` 或抛 `bad_alloc`，可以同时布置几个点。
+
+| 部分 | 做法 |
+|---|---|
+| 杀死 | `fork` 出子进程，在一个临时数据目录上建 Journal、Kernel 与 Service，做出版本 2 的文档后布置杀死点，再提交或撤销 |
+| 撕裂写入 | `pack.mid_write`、`wal.mid_write` 在一半字节之后到达 |
+| 未到达 | 子进程退出码不是 86 时报“杀死点没有走到”，算失败 |
+| 重启 | 父进程在同一目录上建新的一套，先查没有临时文件，再 `document.recover` |
+| 断言 | 恢复出的版本是 2 或 3（按表）；带这个请求的 WAL 记录条数符合表；各图层与合成图的 SHA-256 等于不杀进程的参照运行；版本 2 时重试一次后等于参照，版本 3 时重试得到 `REVISION_CONFLICT` |
+
+| 杀死点 | 操作 | 版本增加 | 带请求的记录 |
+|---|---|---|---|
+| `commit.applied` | 提交 | 0 | 0 |
+| `pack.mid_write` | 提交、新建 | 0 | 0 |
+| `pack.synced` | 提交、新建 | 0 | 0 |
+| `wal.mid_write` | 提交、撤销、新建 | 0 | 0 |
+| `wal.written` | 提交、撤销 | 1 | 1 |
+| `wal.synced` | 提交、撤销 | 1 | 1 |
+| `commit.published` | 提交、撤销 | 1 | 1 |
+| `reply.before` | 提交、撤销 | 1 | 1 |
+| `reply.after` | 提交 | 1 | 1 |
+| `checkpoint.temp` | 压缩 | 1 | 1 |
+| `checkpoint.renamed` | 压缩 | 1 | 0（检查点里没有请求键，要等 MK2） |
+| `wal.written`、`wal.synced` | 新建 | 多一个日志 | 不适用 |
+
+撤销那几行不重试，因为恢复本来就不带撤销历史（§6.28）。重试拿到的是版本冲突而不是回放的回执，这要等 MK2 把请求键写进记录。`recover.renamed` 与 `discard.recorded` 两个点要等 MK3 的恢复记录，断电模拟要等 MK12 的分帧，这几行在 media-kernel §4.4.9 标为待做。
+
+**F5：每次提交用 `F_FULLFSYNC` 的代价**（`editor-bench --commit-latency --iterations 8`）。文档 4096²，画笔提交是 400 个印点的 100 px 笔画，粘贴是 4096 × 4096 的 RGBA（64 MiB，PNG 17.6 MiB），用 `image.place`。每次提交之后撤销（撤销不计时），两种模式按轮交替，每轮 25 笔画、3 次粘贴。计时从 `Service::handle` 收到请求到回复，粘贴里含 PNG 解码。表里是变基到 M441 之后的一次（负载每核约 1.3，别的里程碑在同时编译）；完整输出和变基前的一次在 `docs/measurements/2026-12-06_m443-commit-latency.txt`。
+
+| 盘 | 提交 | 模式 | 样本 | P50 | P95 | P99 |
+|---|---|---|---|---|---|---|
+| 内置 SSD | 画笔，不含压缩 | `fsync` | 184 | 4.7 ms | 9.1 ms | 12.0 ms |
+| 内置 SSD | 画笔，不含压缩 | `F_FULLFSYNC` | 184 | 26.1 ms | 32.2 ms | 38.9 ms |
+| 内置 SSD | 画笔，全部 | `fsync` | 200 | 4.7 ms | 29.0 ms | 180.3 ms |
+| 内置 SSD | 画笔，全部 | `F_FULLFSYNC` | 200 | 26.9 ms | 53.0 ms | 66.6 ms |
+| 内置 SSD | 64 MiB 粘贴 | `fsync` | 24 | 106.2 ms | 120.8 ms | 173.1 ms |
+| 内置 SSD | 64 MiB 粘贴 | `F_FULLFSYNC` | 24 | 104.9 ms | 277.8 ms | 281.9 ms |
+| 外接盘上的稀疏镜像 | 画笔，不含压缩 | `fsync` | 184 | 13.9 ms | 33.2 ms | 46.6 ms |
+| 外接盘上的稀疏镜像 | 画笔，不含压缩 | `F_FULLFSYNC` | 184 | 69.6 ms | 110.7 ms | 247.9 ms |
+| 外接盘上的稀疏镜像 | 64 MiB 粘贴 | `fsync` | 24 | 107.1 ms | 263.1 ms | 273.9 ms |
+| 外接盘上的稀疏镜像 | 64 MiB 粘贴 | `F_FULLFSYNC` | 24 | 168.8 ms | 411.0 ms | 469.8 ms |
+
+变基前的一次与它一致：内置 SSD 上画笔（不含压缩）的中位数 5.1 → 30.9 ms，64 MiB 粘贴 100.3 → 116.3 ms、P95 114.9 → 320.4 ms。“不含压缩”去掉了提交之后瓦片包变小的样本，也就是这次提交同步做了检查点压缩的样本。两种模式各有 16 次（画笔提交的 8 %），都发生在画笔提交上，粘贴提交一次也没有；最长一次在内置 SSD 上 223 ms，在稀疏镜像上 318 ms（`F_FULLFSYNC` 下 659 ms）。它们决定了“全部”几行的 P95 与 P99。基准每轮都粘贴再撤销，包里的死瓦片比平常长得快，所以这个比例比日常使用高。这与 M441 看到的 0.4–1.1 s 单次提交是同一件事，下一个里程碑处理。
+
+**建议。** 每次提交继续用 `fsync`。在内置 SSD 上，`F_FULLFSYNC` 让画笔提交的中位数从 5 ms 变成 26–31 ms，已经超过一帧，连续画画时用户能感觉到；它只多防断电和内核崩溃，而那时最多丢掉最后几步，恢复仍是一个完整的旧版本（media-kernel §4.4.4）。如果以后要缩小这个窗口，更便宜的做法是在空闲时、存储前和关闭文档前各做一次 `F_FULLFSYNC`，不放在每次提交的路径上。这个结论只在 Apple M4 的内置 SSD 和一个外接盘上的稀疏镜像上量过，没有在别的机器上量。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -3453,7 +3515,7 @@ PSD 里没有建模的块只在图层没有变化时原样写回（§6.40）。W
 
 日志恢复保留 revision，但不恢复撤销历史（§6.21）。
 
-每次提交只用 `fsync` 落盘，不用 macOS 的 `F_FULLFSYNC`。`fsync` 防得住 Worker 或页面崩溃，但断电或内核崩溃时磁盘写缓存里的最近几步可能丢失。检查点与压缩用 `F_FULLFSYNC`（§6.28）。
+每次提交只用 `fsync` 落盘，不用 macOS 的 `F_FULLFSYNC`。`fsync` 防得住 Worker 或页面崩溃，但断电或内核崩溃时磁盘写缓存里的最近几步可能丢失。检查点与压缩用 `F_FULLFSYNC`（§6.28）。里程碑 443 量过两种做法每次提交的代价，结论与建议见 §6.101。
 
 资产库只有 POSIX 实现（`pwrite`、`mmap`、`statvfs`），Windows 没有写。
 

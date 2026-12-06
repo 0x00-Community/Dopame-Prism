@@ -1,0 +1,41 @@
+M443 F5: per-commit latency, fsync (os) vs F_FULLFSYNC (device). Apple M4, 10 threads, 2026-12-06.
+Command: native/build/editor-bench --commit-latency --iterations 8
+"without compaction" drops samples after which the tile pack shrank (a synchronous checkpoint compaction ran in that commit).
+
+== Run 2: m443 rebased on 35c8d68a (M441), load average ~13.5 on 10 cores ==
+-- internal SSD (TMPDIR under DARWIN_USER_TEMP_DIR) --
+commit latency: 4096 x 4096 document, stroke = 400 dabs of a 100 px brush, paste = 4096 x 4096 RGBA (64 MiB raw, 17.6 MiB PNG); each commit is undone (not timed) before the next
+stroke os     n=200 p50=4.74 p95=29.00 p99=180.28 max=222.77 ms; without compaction p50=4.71 p95=9.09 p99=12.00; compactions=16 (max 222.8 ms)
+stroke device n=200 p50=26.85 p95=53.00 p99=66.60 max=80.99 ms; without compaction p50=26.05 p95=32.22 p99=38.87; compactions=16 (max 81.0 ms)
+paste  os     n=24 p50=106.24 p95=120.75 p99=173.10 max=173.10 ms; without compaction p50=106.24 p95=120.75 p99=173.10; compactions=0 (max 0.0 ms)
+paste  device n=24 p50=104.93 p95=277.83 p99=281.90 max=281.90 ms; without compaction p50=104.93 p95=277.83 p99=281.90; compactions=0 (max 0.0 ms)
+-- /Volumes/dopame (APFS sparse bundle on an external USB disk) --
+commit latency: 4096 x 4096 document, stroke = 400 dabs of a 100 px brush, paste = 4096 x 4096 RGBA (64 MiB raw, 17.6 MiB PNG); each commit is undone (not timed) before the next
+stroke os     n=200 p50=14.81 p95=229.17 p99=305.84 max=318.33 ms; without compaction p50=13.87 p95=33.21 p99=46.59; compactions=16 (max 318.3 ms)
+stroke device n=200 p50=71.84 p95=196.68 p99=251.94 max=659.05 ms; without compaction p50=69.55 p95=110.71 p99=247.87; compactions=16 (max 268.4 ms)
+paste  os     n=24 p50=107.12 p95=263.07 p99=273.89 max=273.89 ms; without compaction p50=107.12 p95=263.07 p99=273.89; compactions=0 (max 0.0 ms)
+paste  device n=24 p50=168.83 p95=411.02 p99=469.75 max=469.75 ms; without compaction p50=168.83 p95=411.02 p99=469.75; compactions=0 (max 0.0 ms)
+
+== Run 1: m443 before the rebase (base d86caf27), load average ~11 ==
+-- internal SSD --
+commit latency: 4096 x 4096 document, stroke = 400 dabs of a 100 px brush, paste = 4096 x 4096 RGBA (64 MiB raw, 17.6 MiB PNG); each commit is undone (not timed) before the next
+stroke os     n=200 p50=5.20 p95=180.02 p99=226.42 max=243.38 ms; without compaction p50=5.09 p95=10.66 p99=17.66; compactions=16 (max 243.4 ms)
+stroke device n=200 p50=31.08 p95=71.08 p99=101.13 max=213.56 ms; without compaction p50=30.94 p95=40.27 p99=83.55; compactions=16 (max 101.1 ms)
+paste  os     n=24 p50=100.30 p95=114.93 p99=115.09 max=115.09 ms; without compaction p50=100.30 p95=114.93 p99=115.09; compactions=0 (max 0.0 ms)
+paste  device n=24 p50=116.31 p95=320.38 p99=366.27 max=366.27 ms; without compaction p50=116.31 p95=320.38 p99=366.27; compactions=0 (max 0.0 ms)
+TMPDIR=$D ./editor-bench --commit-latency --iterations 8  17.41s user 1.56s system 96% cpu 19.584 total
+-- /Volumes/dopame sparse bundle --
+commit latency: 4096 x 4096 document, stroke = 400 dabs of a 100 px brush, paste = 4096 x 4096 RGBA (64 MiB raw, 17.6 MiB PNG); each commit is undone (not timed) before the next
+stroke os     n=200 p50=25.54 p95=231.35 p99=280.42 max=598.10 ms; without compaction p50=22.95 p95=40.99 p99=51.03; compactions=16 (max 598.1 ms)
+stroke device n=200 p50=68.66 p95=190.92 p99=222.84 max=359.43 ms; without compaction p50=67.57 p95=133.93 p99=214.15; compactions=16 (max 222.8 ms)
+paste  os     n=24 p50=247.26 p95=337.71 p99=342.54 max=342.54 ms; without compaction p50=247.26 p95=337.71 p99=342.54; compactions=0 (max 0.0 ms)
+paste  device n=24 p50=241.77 p95=489.48 p99=1014.92 max=1014.92 ms; without compaction p50=241.77 p95=489.48 p99=1014.92; compactions=0 (max 0.0 ms)
+./editor-bench --commit-latency --iterations 8  22.23s user 2.32s system 54% cpu 44.807 total
+
+== Commit-path profile after the MK14 fixes ==
+native/build/editor-bench --loop commit --seconds 25 (4096², stroke.apply 2000 dabs + undo per round): 2356 rounds.
+sample 12 s + tools/sample-folded.ts + inferno-flamegraph, 67692 busy samples (idle waits removed):
+  stroke rasterisation 89.5 %, SHA-256 of tiles 9.9 %, Journal::append 0.47 % (fsync 0.42 %),
+  Service::seal_committed 0.04 %, committed_receipt / roll_back / lseek / sync_dir / fault:: 0 samples.
+bun run perf at 1.05 load per core: 24/24 PASS, output digests equal to the 11-26 baseline;
+  edit.commit stroke median ratio 2.10 (min ratio 1.11), journal edit.commit median 1.90 (min 1.15): load, not code.

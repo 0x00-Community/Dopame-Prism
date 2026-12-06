@@ -14,11 +14,11 @@
 | `actions/core/history.ts:33` | `toggled` | 撤销键的切换状态，带文档 id | Document | 否 | 是 | 是 | S |
 | `actions/document/documents.ts:13` | `untitled` | “未标题-N”的序号 | Workspace | 否 | 是 | 否 | S |
 | `actions/document/documents.ts:37` | `pendingClose` | 关闭确认对话框的回调 | Workspace | 否 | 是 | 是 | S |
-| `actions/document/files.ts:61` | `svgNote` | SVG 提示的文字 | Workspace | 否 | 是 | 否 | S |
+| `actions/document/files.ts:66` | `svgNote` | SVG 提示的文字 | Workspace | 否 | 是 | 否 | S |
 | `actions/document/proof.ts:9` | `listing` | 正在列出的校样配置 | Application | 否 | 是 | 否 | S |
 | `actions/document/recovery.ts:17` | `running` | 正在进行的恢复 | Workspace | 否 | 是 | 否 | S |
 | `actions/export/copyCss.ts:244` | `gradientSeq` | 生成 CSS 时的渐变序号，跨调用累加 | 单次调用的局部量 | 否 | 是 | 是 | S |
-| `actions/export/imageAssets.ts:155` | `watch` | 图像资源生成器正在监视的文档 | Document | 是 | 是 | 是 | S |
+| `actions/export/imageAssets.ts:161` | `watch` | 图像资源生成器正在监视的文档 | Document | 是 | 是 | 是 | S |
 | `actions/image/adjust.ts:81` | `pickHandler` | 调整对话框的取色回调 | Tool Session | 是 | 是 | 是 | S |
 | `actions/layers/clipboard.ts:12` | `clipboard` | 图层像素剪贴板 | Application | 否 | 是 | 否 | S |
 | `actions/layers/styleClipboard.ts:10` | `clipboard` | 图层样式剪贴板 | Application | 否 | 是 | 否 | S |
@@ -65,7 +65,7 @@
 
 | 位置 | 名称 | 内容 | 目标上下文 | 跨文档 | 跨测试 | 并发 | 规模 |
 |---|---|---|---|---|---|---|---|
-| `actions/automate/dataSets.ts:23` | `defined` | 以会话为键的变量与数据组 | 已符合（Document） | 否 | 否 | 否 | 无 |
+| `actions/automate/dataSets.ts:24` | `defined` | 以会话为键的变量与数据组 | 已符合（Document） | 否 | 否 | 否 | 无 |
 | `actions/core/docState.ts:3` | `attached` | 以会话为键的附着槽 | 已符合（Document） | 否 | 否 | 否 | 无 |
 | `actions/core/view.ts:7` | `panRest` | 以会话为键的平移余量 | 已符合（Document） | 否 | 否 | 否 | 无 |
 | `actions/document/proof.ts:8` | `LUTS` | 以会话为键的校样 LUT | 已符合（Document） | 否 | 否 | 否 | 无 |

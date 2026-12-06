@@ -247,15 +247,24 @@ A failed reply has `ok: false` and an `error` object with `code`, `message` and 
 | `INVALID_ARGUMENT` | no | A field is missing or malformed, or an op or its `args` has an unknown key |
 | `NOT_FOUND` | no | The document, layer, asset, mask or channel does not exist |
 | `REVISION_CONFLICT` | no | `expected_revision` differs from the document's revision |
-| `PERMISSION_DENIED` | no | The transaction's policy lacks `document:write`, or an agent edit is not approved |
+| `PERMISSION_DENIED` | no | The transaction's policy lacks `document:write`, an agent edit is not approved, or the document is read-only after a journal write that could not be rolled back |
 | `OUT_OF_BUDGET` | no | A frame, canvas, asset or memory limit is exceeded |
 | `UNSUPPORTED` | no | The method, op or `protocol_version` is unknown |
 | `INTERRUPTED` | yes | An asset chunk or commit fails its checksum |
 | `DEADLINE_EXCEEDED` | yes | `deadline_ms` passed before the request started |
-| `INTERNAL_ERROR` | no | The worker failed in a way it did not expect |
+| `INTERNAL_ERROR` | no | The worker failed in a way it did not expect, or a journal write failed (`details.reason: "journal"`) |
 | `CANCELLED` | no | `job.cancel` stopped the job before it changed anything |
 
 `OUT_OF_BUDGET` from a memory estimate carries `error.details` with the estimate and the free budget (§2). `CANCELLED` is not retryable, but it is not kept under the idempotency key either, so the same key runs the job again.
+
+**Journal failures (M443).** A side-effecting request whose journal write fails answers `INTERNAL_ERROR` with `error.details = {reason: "journal", outcome}`. The reply is never kept under the idempotency key, so the same key runs again.
+
+| `outcome` | Meaning | What follows |
+|---|---|---|
+| `not_committed` | The write or its `fsync` failed and the record was cut back off the WAL. Nothing changed in memory or on disk | The document stays writable; a retry runs again |
+| `unknown` | The record could not be cut back, so a restart may or may not replay it | The document is read-only: commits, undo, redo and preview drops answer `PERMISSION_DENIED` with a message saying so; reads, exports and `document.close` still work |
+
+**Receipt-only replies (M443).** Once a change is published it is committed, so its reply is never an error. If building or sealing the full reply fails, `edit.commit`, `edit.undo`, `edit.redo` and `edit.preview.drop` answer `ok: true` with only `{transaction_id, revision, journal_id, committed: true, partial: true}`. There is no `snapshot` and no `affected`, so the caller reads `document.snapshot` and reloads. The reply is kept under the idempotency key like any other success, so a retry with the same key replays it.
 
 ### 0.5 Two requests from end to end
 
