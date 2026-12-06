@@ -6,6 +6,40 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 449：默认运行时换成 `build/acdev-o42`，存储流程改按运行时的文件身份判断**（2026-12-06；[page.md](page.md) §18 的预检几条与 save-target 一条；[commands.md](commands.md) 的 Save As、Save a Copy 与 Artboards to Files 三行；[architecture.md](architecture.md) §3 一句；[gpu.md](gpu.md) 的对照命令；`AGENTS.md` 的运行方式与 e2e 共用代码；README 两种语言的快速开始；工作区 `docs/os/o42-file-identity.md` §10.1）。O42 让 `isSameEntry` 按宿主上的 `(dev, ino)` 回答（libacde `705a1941`，包装脚本 `build/acdev-o42`）。本里程碑先在同一个 Worker 上把整套 e2e 在 o40 和 o42 上各跑一遍，结果相同后切换默认运行时，再删掉 M442/M443 按名字猜的“可能是原文件”。
+
+| 脚本 | 会话 | `build/acdev-o40` | `build/acdev-o42` |
+|---|---|---|---|
+| `e2e/runtime-smoke.ts` | `dev:e2e` | 10 步通过 | 10 步通过 |
+| `e2e/determinism.ts` | 同一会话 | 1、3 和默认线程的 PSD 字节相同 | 相同，PSD 摘要与 o40 一致 |
+| `e2e/a11y.ts` | 同一会话 | 14 项通过 | 14 项通过 |
+| `e2e/a11y-glyphs.ts` | 同一会话 | 163 个命名节点，0 个带图标字形 | 161 个，0 个 |
+| `e2e/save-target.ts`（main） | 新的 `dev:e2e` 会话 | 25 / 25 | 25 / 25 |
+| `e2e/puppet-docs.ts` | 新的 `dev:e2e` 会话 | 图层 SHA-256 `5397b5a5…` | 相同 |
+| `e2e/photomerge.ts` | 同一会话 | 两张 1000 × 900 的灯塔照片拼成 1600 × 940 | 相同 |
+| `e2e/filter-golden.sh` | 持久存储，`?perf`，8192² 照片 | 6 项通过，maxDiff 1，3,862,848 像素 | 相同 |
+| `e2e/parity.ts`（改后） | 持久存储 | 52 / 56，deep-16bit 的 4 项 maxDiff 2 | 52 / 56，同样的 4 项 |
+| `e2e/save-target.ts`（M449） | 新的 `dev:e2e` 会话 | 文件身份一项失败，停在 Save As over the reopened PSB | 26 / 26 |
+
+Worker 用 main `ebe54557`（M447 合入前）重新构建（主目录 `public/bin` 里的是 12-03 的旧 Worker，不支持写 PSB）。会话都从编辑器目录以外的工作树起，原因见下。两处失败都不在运行时。
+
+- parity 原来在 deep-16bit 用例上停住。M448 以后打开这个文件会弹 PSD Compatibility 报告（16 位蒙版取整到 8 位），脚本只认 Recover Documents，所以报“FAIL 0 of 11”后停下。现在打开后若有兼容报告就记下内容、按 Esc 关掉（`fbe636e3`）。改后能跑完 56 项，deep-16bit 的 4 项 GPU 与 Worker 差 2（9 个像素超过 1），o40 和 o42 一样，M433 时 56 项都通过，是 12-06 精度改动之后的编辑器问题，留给精度的后续里程碑。
+- photomerge 第一次用的是合成的格子图，Worker 回 “no pair shares enough matching features”，脚本一直等到超时，换成真实照片后通过。
+
+**切换。** `dev`、`dev:e2e`、`e2e/lib/acdev.ts`、`drive.sh`、`filter-golden.sh` 和 `tools/measure-idle-memory.sh` 默认用 `build/acdev-o42`，`dev:o40`、`dev:o36`、`dev:o22` 留作后备（`f3958f11`）。save-target 先检查运行时认不认同一个文件，不认就记为失败，不跳过。
+
+**去掉“可能是”。** “是否文档自己的文件”只剩是与否：同一个句柄或 `isSameEntry` 为真（`82b1df71`）。按名字比较、多读一次目标看它在不在、`FolderWrites` 的 “it may be” 和对话框里两句“如果是那个文件”都删了。名字相同的另一个文件按普通的已存在文件处理，由存储选择器问是否替换，和 Photoshop 的 Save As 一样只问一次。没有 O42 的运行时不保留按名字的兜底：页面分不出“运行时不认身份”和“确实是另一个文件”，兜底会在 O42 上重新把同名的另一个文件说成可能是原文件。代价是在 `dev:o40` 等后备运行时上，选回原文件时预检不列出打开时就改了的条目，导出到原文件也不单独问，page.md §18 写明了。
+
+**e2e 查出的一处。** 第一次跑 M449 的 save-target 时，Quick Export 以 Replace 写过打开的 PNG 之后，Export As 再选这个文件没有问。O42 的身份跟着描述符走：运行时原子替换文件后，写的那个句柄换到新文件上，打开时的句柄仍指向被替换掉的旧文件。现在 `runSave` 的结果带上这次目标的 `TargetFacts`，写在原文件或上次存储的文件上以后，这个角色改由刚写的句柄承担（`model/saveFlow.ts` `retarget`，有单元测试），改后 26 / 26。
+
+**存储竞争。** save-target 的 “Save As always asks” 偶尔失败：选择器借出不存在的文件时先建空文件，脚本等的“文件存在”在写完之前就成立，下一步把晚到的 `[save] write untitled.psd` 当成自己的回答。现在 untitled 的 ⌘S 和重开 PSD 后的 Save As 等到最后一行 `[save] write <名字> <sha>` 的摘要和磁盘上的字节一致、标签换成新名字，再走下一步（`8e2ff84f`），检查本身没有放宽。
+
+**开发监听。** 在编辑器目录里起的 `acdev dev` 会因为别的代理改 `.claude/worktrees/` 下的文件而重载。原因在 acdev 1.x CLI（`npm/src/dev.ts`、`paths.ts`、`build/changes.ts`，上游 main `8d3368be` 也一样）：它监听整个项目目录，只跳过 `SKIPPED` / `IGNORED` 里固定的名字（`node_modules`、`.git`、`.acde`、`build`、`dist` 等），没有忽略的配置项；`acde.config.jsonc` 项目重新构建后，即使产物没变（实测前后逐字节相同）也整页重载（`DevSession.reload` 里 `'none' && !pkg.manifest` 判为 `'full'`）。这是运行时 CLI 的限制，按规矩记为 OS 发现，编辑器一侧不绕。`AGENTS.md` 写明 e2e 会话要从编辑器目录以外的工作树起。
+
+**截图。** 在 o42 上用 M449 的页面拍了下面几张，都看过：打开 `psd-tools-placedLayer.psd` 后选中 linked-psd，属性面板是 “Linked Smart Object, Linked to 1layer.psd (not available)”；Save As 选回打开的 PSD，预检第一句是 “Saving replaces “linked.psd”, the file this document was opened from”，按钮是 Replace；Save As 选另一个已存在的 PSD，没有关于原文件的话，有兼容条目时是 “Saving writes “other.psd”” 和 Save，没有条目时直接写；Quick Export 到打开的 PNG，标题是 “Replace “export.png”?”，正文 “is this document’s own file”。原生存储面板的“已存在，要替换吗”拍不到（`acdev shot` 只拍页面，`acdev choose save` 预设答复时面板不出现，这台机器上 `screencapture` 也只得到黑屏）。
+
+提交前 `bun run check` 每次 12 步通过；变基到 M447（`b1fcf00f`）之后页面 577 个测试、原生 815 个，按变基后的 main 重编 Worker 再跑 save-target，在 o42 上 26 / 26。合入后主目录的 `public/bin/darwin-arm64/editor-worker` 按 main 重编（`public/bin/` 不进 git）。留下的事：parity 的 deep-16bit 差 2；Dopame OS 客户机的运行时还没有 O42，在那里选回原文件时不会提醒；acdev dev 的监听忽略要在 OS 一侧做。
+
 **里程碑 447：PSD 语料的逐文件交付检查，以调整图层为基底的剪贴组**（2026-12-06；[native.md](native.md) 新增 §6.104、§6.105，§6.38 两句，测量一段；[gpu.md](gpu.md) §3 的 `isolated` = 3，§8.1 一段；[precision.md](precision.md) 两行；`AGENTS.md` 门禁一段；README 两种语言的门禁表与测试数）。外部审查（2026-12-06）的 T04 要求语料检查逐文件判定，T06 要求修正 `adjustment_clipping.psd`（另存后与合并图差 95），另外有人怀疑 main 比审查时的 419a77f3 慢。三件事分三部分做。
 
 | 部分 | 做法 | 结果 |
