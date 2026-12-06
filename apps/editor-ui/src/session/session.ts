@@ -11,8 +11,7 @@ import { GHOST, type Thumb, MASK_VIEW, type TileRead } from './sessionUtil.ts'
 import { Disposer } from '../platform/dispose.ts'
 import { pageBytes, type TileReply, tileData } from '../model/tileReply.ts'
 import type { HistoryMemory, HistorySourceRef } from '../model/memory.ts'
-import type { DocSource } from '../model/saveTarget.ts'
-import { freshSaveState, type SaveState } from '../model/saveFlow.ts'
+import { DocumentBinding } from './binding.ts'
 import type { RawWire } from '../model/rawLayout.ts'
 import { ChannelView, type ColorChannel } from './channels.ts'
 import { SessionProgram } from './displayProgram.ts'
@@ -61,6 +60,7 @@ export interface SelectionMask {
 
 export class DocumentSession {
   readonly id: string
+  readonly binding: DocumentBinding
   display: DisplayBackend
   #factory: DisplayFactory
   snapshot: Snapshot
@@ -95,8 +95,9 @@ export class DocumentSession {
   readonly #owned = new Disposer()
   version = 0
 
-  private constructor(env: SessionEnv, snapshot: Snapshot) {
+  private constructor(env: SessionEnv, snapshot: Snapshot, binding = new DocumentBinding()) {
     this.id = snapshot.document_id
+    this.binding = binding
     this.snapshot = snapshot
     this.#factory = env.display
     this.display = this.#createDisplay()
@@ -176,12 +177,6 @@ export class DocumentSession {
   toggleMaskView(id: string | null): void {
     this.#program.toggleMaskView(id)
   }
-
-  smartLink: { readonly parent: string; readonly layer: string } | null = null
-
-  source: (DocSource & { readonly handle: FileSystemFileHandle }) | null = null
-
-  saving: SaveState<FileSystemFileHandle> = freshSaveState()
 
   get modified(): boolean {
     return this.#history.modified
@@ -264,8 +259,8 @@ export class DocumentSession {
     return DocumentSession.#loaded(env, new DocumentSession(env, reply.result))
   }
 
-  static async fromSnapshot(env: SessionEnv, snapshot: Snapshot): Promise<DocumentSession> {
-    return DocumentSession.#loaded(env, new DocumentSession(env, snapshot))
+  static async fromSnapshot(env: SessionEnv, snapshot: Snapshot, binding?: DocumentBinding): Promise<DocumentSession> {
+    return DocumentSession.#loaded(env, new DocumentSession(env, snapshot, binding))
   }
 
   static async openAsset(

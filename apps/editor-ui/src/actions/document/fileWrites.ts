@@ -25,8 +25,8 @@ async function sameFile(a: FileSystemFileHandle, b: FileSystemFileHandle | null)
 }
 
 export async function targetFacts(doc: DocumentSession, target: FileSystemFileHandle): Promise<TargetFacts> {
-  const original = await sameFile(target, doc.saving.original)
-  const saved = await sameFile(target, doc.saving.savedTo)
+  const original = await sameFile(target, doc.binding.saving.original)
+  const saved = await sameFile(target, doc.binding.saving.savedTo)
   return { original, own: original || saved, lastSave: saved }
 }
 
@@ -47,7 +47,7 @@ export interface CopyRequest<A extends EncodedAsset> {
 export async function writeCopy<A extends EncodedAsset>(r: CopyRequest<A>): Promise<{ readonly handle: FileSystemFileHandle; readonly asset: A } | null> {
   const doc = r.doc
   const outcome = await runSave(
-    { target: r.handle, kind: 'copy', history: doc.saving.history },
+    { target: r.handle, kind: 'copy', history: doc.binding.saving.history },
     {
       encode: r.encode,
       identify: (h) => targetFacts(doc, h),
@@ -68,7 +68,7 @@ export async function writeCopy<A extends EncodedAsset>(r: CopyRequest<A>): Prom
     store.set({ status: '' })
     return null
   }
-  doc.saving = { ...retarget(doc.saving, outcome.facts, outcome.handle), history: outcome.history }
+  doc.binding.saving = { ...retarget(doc.binding.saving, outcome.facts, outcome.handle), history: outcome.history }
   return { handle: outcome.handle, asset: outcome.asset }
 }
 
@@ -94,7 +94,7 @@ export function writeBytesCopy(
 }
 
 function ownHandles(): FileSystemFileHandle[] {
-  return store.state.docs.flatMap((d) => [d.saving.original, d.saving.savedTo]).filter((h): h is FileSystemFileHandle => h !== null)
+  return store.state.docs.flatMap((d) => [d.binding.saving.original, d.binding.saving.savedTo]).filter((h): h is FileSystemFileHandle => h !== null)
 }
 
 export class FolderWrites {

@@ -56,7 +56,7 @@ const EXPORT_TYPES = {
 const PDF_TYPE: FileType = { description: 'Photoshop PDF', accept: { 'application/pdf': ['.pdf'] } }
 
 function fileBase(doc: DocumentSession): string {
-  return doc.source ? stem(doc.source.name) : doc.snapshot.name
+  return doc.binding.source ? stem(doc.binding.source.name) : doc.snapshot.name
 }
 
 function showCompat(file: string, action: 'open' | 'save', report: CompatReport | null | undefined, format = formatOfName(file)): void {
@@ -140,8 +140,8 @@ export function openImage(): Promise<void> {
       }
       store.set({ status: `Decoding ${file.name}…` })
       const { session, report, profile } = await DocumentSession.openAsset(sessionEnv(), stripImageExtension(file.name), asset, policy, raw ? rawWire(raw) : undefined)
-      session.source = { name: picked.file.name, format: sourceFormat(picked.file.name), handle: picked.handle }
-      session.saving = freshSaveState(picked.handle, report)
+      session.binding.source = { name: picked.file.name, format: sourceFormat(picked.file.name), handle: picked.handle }
+      session.binding.saving = freshSaveState(picked.handle, report)
       adopt(session)
       showSvgNote()
       if (profile?.action === 'ignored') store.set({ status: `Embedded profile ignored: ${profile.reason ?? 'unsupported'}` })
@@ -208,7 +208,7 @@ async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Pro
   store.set({ status: `Encoding ${handle.name}…` })
   const at = doc.savePoint()
   const format = layeredFormat(handle.name)
-  const saving = doc.saving
+  const saving = doc.binding.saving
   const outcome = await runSave(
     { target: handle, kind: 'save', history: saving.history },
     {
@@ -232,12 +232,12 @@ async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Pro
     return
   }
   if (outcome.kind === 'copied') {
-    doc.saving = { ...retarget(doc.saving, outcome.facts, outcome.handle), history: outcome.history }
+    doc.binding.saving = { ...retarget(doc.binding.saving, outcome.facts, outcome.handle), history: outcome.history }
     notify('info', `Saved a copy as ${outcome.handle.name} (${mib(outcome.asset.size)})`)
     return
   }
-  doc.source = { name: handle.name, format, handle }
-  doc.saving = { ...retarget(saving, outcome.facts, handle), savedTo: handle, history: outcome.history }
+  doc.binding.source = { name: handle.name, format, handle }
+  doc.binding.saving = { ...retarget(saving, outcome.facts, handle), savedTo: handle, history: outcome.history }
   doc.markSaved(at)
   notify('info', `Saved ${handle.name} (${mib(outcome.asset.size)})`)
 }
@@ -251,7 +251,7 @@ export function savePsd(command: 'save' | 'saveAs'): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const source = doc.source
+    const source = doc.binding.source
     const access = command === 'save' && source && source.format !== 'flat' ? await writeAccess(source.handle) : 'readOnly'
     let target: SaveTarget = saveTarget({ command, docName: doc.snapshot.name, smartChild: false, source, access })
     if (target.kind === 'inPlace' && source) {
