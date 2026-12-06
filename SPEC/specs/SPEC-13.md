@@ -1,6 +1,6 @@
 # SPEC-13 — Native Packaging & Lifecycle / 部署生命周期
 
-> 状态：Draft for Implementation · 版本：1.2.1（2026-11-22 平台修订 v1.2.6） · 语言：C++17 + TypeScript · 责任层：S1
+> 状态：Draft for Implementation · 版本：1.3.0（2026-12-06 系统审查承接 v1.3.0，新增 §10；上一版 1.2.1：2026-11-22 平台修订 v1.2.6） · 语言：C++17 + TypeScript · 责任层：S1
 
 ## 1. 目标与边界
 
@@ -61,3 +61,16 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 - 编译目标：Dopame OS 的内核按 x86-64-v3 构建 [S]，原生 Worker 可以以 `-march=x86-64-v3` 为基线；镜像只有 x86_64。第三方包没有签名、仓库和更新渠道（G19）。
 - 契约级别（v1.2.6）[S]：libacde 与 acdes 的管家都按 `MIN_API_LEVEL..=API_LEVEL` 收包，但两者现在都是 1，实际仍只收 `apiLevel` 1（G26 部分修复）。清单写 `apiLevel: 1`，仍随运行时契约版本重新发布。
 
+## 10. 审查承接（v1.3.0）：构建矩阵、CMake 最低版本与 Windows
+
+本节承接审查报告 §10.3、§10.4 与 T17。MUST 编号不变，下列要求细化 MUST 2（各目标平台构建）。
+
+### 10.1 审查观测（419a77f3）
+
+C++23 验证构建只在 Linux x86_64（GCC 14.2）上实测过，macOS arm64、Linux arm64 和 Windows x64 本轮缺测（ARCH-EDIT-001 §12.1）。原生 CMake 声明最低 3.20，实际使用 3.24 引入的 `LINK_LIBRARY` 生成器表达式（ARCH-EDIT-001 §12.4）。Prism 公开的构建说明覆盖 macOS 和 Linux，PhotoCraft 已有 Windows 发布（审查报告 T17）。
+
+### 10.2 要求
+
+1. CMake 最低版本按实际用到的 3.24 记。先在真实构建镜像上验证，再同步修改 `cmake_minimum_required` 与搭建文档。
+2. CI 记录每个构建配置的实际编译命令。C++17 发布构建与 C++23 验证构建按 ARCH-EDIT-001 §12.1 的矩阵逐平台登记，缺测的平台写“缺测”，不写通过；与 C++17 相同的已知失败单列。
+3. Windows（审查报告 T17）在成为发布目标、并且具备 SPEC-12 §10 的默认门禁之后才启动。启动后在干净的 Windows 环境记录从启动到打开 PSD、中文字体、保存、崩溃恢复与导出的全过程，并把进程、文件句柄、内存映射、字体和 GPU 后端的差异限制在平台边界。Windows 宿主没有 WebGPU（[PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)），验收的是 CPU 显示回退路径。

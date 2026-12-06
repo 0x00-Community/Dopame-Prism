@@ -1,8 +1,10 @@
 # Dopame-Prism 规格包
 
-C++17 设计基线 · ARCH-EDIT-001 **v1.2.6** · 整理日期 2026-11-20 · 平台修订 2026-11-21–22（含上游差分，见 [CHANGELOG](CHANGELOG.md)）
+C++17 设计基线 · ARCH-EDIT-001 **v1.3.0** · 整理日期 2026-11-20 · 平台修订 2026-11-21–22 · 系统审查承接 2026-12-06（见 [CHANGELOG](CHANGELOG.md)）
 
 > **v1.1 说明**：Markdown 源文件（`architecture/*.md`、`specs/*.md`）已按平台源码与实测修订，平台事实统一记在 [PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)。**派生文件尚未重新生成**，仍是 v1.0 内容：`Dopame-Prism-Atlas.html`、`Dopame-Prism-Overview.pdf`、`architecture/Dopame-Prism-Architecture.drawio`、`indexes/Dopame-Prism-Relations.xlsx`。具体过时之处见 CHANGELOG「派生文件待同步」。两者冲突时以 Markdown 为准。
+
+> **v1.3.0 说明**：本版承接 2026-12-06 的系统审查报告（审查对象为编辑器 main `419a77f3`，同级对照项目为 PhotoCraft）。报告的机器可读版 `PSDo_系统审查报告_机器可读版.zip` 随规格包保存在本目录，是 v1.3.0 的依据，不随后续版本删除；工作区另有一份解压副本 `archive/2026-12-06_psdo-review/`（从 `README.md` 和 `manifest.json` 开始读，`report_flat.md` 是十章的纯文本）。架构层面的决定是 ARCH-EDIT-001 的 ADR-009–011 与 §11–§13，条款层面的承接是 11 份 SPEC 新增的“§10 审查承接”。报告在 `419a77f3` 上的观测与它的建议分开记载，引用时写作“审查报告 §x.y / Tnn”。派生文件仍未重新生成。
 
 **先打开 [全量架构、组件与功能图](Dopame-Prism-Atlas.html)。** 点击“复用矩阵”中的一个方格，看到功能域、组件归属及其主要规范。点击“功能树”，可从 25 个域展开到每个原始 ID。HTML 的数据、图形和导航都在文件内，可下载到本地离线使用。
 
@@ -13,6 +15,7 @@ C++17 设计基线 · ARCH-EDIT-001 **v1.2.6** · 整理日期 2026-11-20 · 平
 | 修改节点图 | [可编辑架构图](architecture/Dopame-Prism-Architecture.drawio)。在 diagrams.net 桌面程序打开，第一页是可点选的矩阵，另有 25 页按域展开的全量功能树 |
 | 确定一个组件需要遵守的条款 | [20 个组件目录](Dopame-Prism-Atlas.html#components) → 组件 → 主要／协作 SPEC → 验收用例；[规范索引与旧标准衔接](specs/README.md)链接全部规范原文 |
 | 查看架构决策、进程边界、平台与部署假设 | [架构基线 ARCH-EDIT-001](architecture/ARCH-EDIT-001.md) |
+| 查系统审查报告的任务、多媒体内核方向、C++ 基线与第三方库规则 | [CHANGELOG v1.3.0](CHANGELOG.md)、[ARCH-EDIT-001](architecture/ARCH-EDIT-001.md) 的 ADR-009–011 与 §11–§13、各 SPEC 的 §10 |
 | 查 Dopame 平台实际提供什么、限制与实测数据 | [平台能力基线 PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md) |
 | 查某条 SPEC 条款在 Dopame 上能否满足、怎么适配、哪些功能被平台阻塞 | [条款级适配 PLATFORM-ADAPTATION](architecture/PLATFORM-ADAPTATION.md) |
 | 核对 C++、TypeScript 与 wire 协议 | [契约对照与可运行的类型检查示例](kernel-contract/README.md) |
@@ -50,5 +53,6 @@ C++17 设计基线 · ARCH-EDIT-001 **v1.2.6** · 整理日期 2026-11-20 · 平
 | Dopame_OS_CPP20_AgentNative_系统规范全套资料.zip | 28 项 STD 的原约束与验收、252 条历史方法记录。六份旧 SPEC 的承接见规范目录。 | fababecdcca88d64 |
 | Photoshop_AI时代_全功能树_研发分级与Agent架构_资料包.zip | 26 项 Agent 原生能力、研发优先级、候选 Agent 操作与调优领域。 | ac1ff1c0e8dac649 |
 | Photoshop_28_全功能清单.csv | 2,720 个 PS28 ID、原始路径、状态和竞品证据。另与原功能树的 25 / 163 / 415 / 2720 统计核对。 | cc8854c1f6509f0f |
+| PSDo_系统审查报告_机器可读版.zip（2026-12-06） | 22 项审查任务、九项借鉴建议、多媒体内核方向、C++ 语言基线与 12 个第三方库候选，承接为 v1.3.0。观测针对编辑器 `419a77f3`。 | bcce5c5fd591fcba |
 
 历史 ZIP、重复导出、旧语言的示例工程和旧预览图未纳入实施目录。两份独立交付过的 C++17 接口文件与规范包同名文件逐字节一致。
