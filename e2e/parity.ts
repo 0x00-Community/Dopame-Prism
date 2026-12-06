@@ -306,6 +306,15 @@ async function prefixSteps(): Promise<PrefixStep[]> {
   return steps
 }
 
+async function closeOpenReport(name: string): Promise<void> {
+  const report = await until(`the open report of ${name}, if any`, 3_000, () => (acdev.modal()?.endsWith(' Compatibility') ? acdev.modal() : null)).catch(() => null)
+  if (report === null) return
+  const text = acdev.page<string>(`document.querySelector('[aria-modal="true"]')?.innerText ?? ''`).replace(/\s+/g, ' ')
+  console.log(`parity: ${name} opened with the "${report}" report, closed with Escape: ${text.slice(0, 240)}`)
+  acdev.press('Escape')
+  await until(`the open report of ${name} to close`, 10_000, () => (acdev.modal() === null ? true : null))
+}
+
 async function openCase(budget: string, c: CaseFile): Promise<Result> {
   const base = `parity-${c.name}`
   const t0 = Date.now()
@@ -319,6 +328,7 @@ async function openCase(budget: string, c: CaseFile): Promise<Result> {
     return open === null ? null : `the "${open}" dialog opened instead of ${base}`
   }).catch((e: unknown) => String(e))
   if (opened !== true) return { budget, pass: 'open', name: c.name, golden: null, pagesStreamed: 0, evicted: 0, ms: Date.now() - t0, problem: opened, shot: '' }
+  await closeOpenReport(c.name)
   return verify(budget, c, 'open', since, t0)
 }
 
