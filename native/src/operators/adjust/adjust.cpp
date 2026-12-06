@@ -624,8 +624,7 @@ void target_of_deep(const AdjustParams &p, const Consts &k, const float *c, floa
     }
     break;
   case AdjustKind::Threshold: {
-    const float y = (luma601(c[0], c[1], c[2])) * 255000.0f;
-    const float t = y >= static_cast<float>(k.threshold) ? 1.0f : 0.0f;
+    const float t = luma601_milli(q[0], q[1], q[2]) >= k.threshold ? 1.0f : 0.0f;
     out[0] = out[1] = out[2] = t;
     break;
   }

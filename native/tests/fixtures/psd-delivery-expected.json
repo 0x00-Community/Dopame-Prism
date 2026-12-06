@@ -1529,23 +1529,11 @@
     "open": "pass",
     "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [

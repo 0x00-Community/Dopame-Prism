@@ -103,7 +103,7 @@ flowchart LR
 | 验收方法 | 低字节不等于高字节的输入，27 种混合模式乘不透明度与填充，加蒙版、剪贴、组与调整图层，与 float64 参考逐样本比较；颜色转换与 float64 的矩阵加曲线参考比较 |
 | 容差 | 合成 ≤ 2 LSB16，颜色转换 ≤ 2 LSB16，8 位出口与 `round(v · 255 / 65535)` 相等 |
 | 读取方 | 原生测试，参考用双精度 W3C 公式 |
-| 现状 | CPU 合成器在 Float32 平面上累积，16 位路径按 `(hi · 256 + lo) / 65535` 读图层，输出 `lround(v · 65535)`（`composite.cpp:395-397`、`:424-436`），用于 16 位导出、合并与盖印。8 位路径在 M448 以前只读高字节，即截断而不是舍入；现在低字节存在时同样读 `(hi · 256 + lo) / 65535`，最后舍入到 8 位（`composite.cpp:395-400`），用于全部 8 位导出与原尺寸的读回。缩略图与缩放级别大于 0 的读回仍用高字节，属于预览。页面 GPU 合成在 FP32 上混合，但页、合成目标与输出都是 `rgba8unorm`，调整图层先量化到 8 位（`composite.ts:300`）。颜色转换是 8 位进、8 位出（`color_profile.hpp:63-78`） |
+| 现状 | CPU 合成器在 Float32 平面上累积，16 位路径按 `(hi · 256 + lo) / 65535` 读图层，输出 `lround(v · 65535)`（`composite.cpp:395-397`、`:424-436`），用于 16 位导出、合并与盖印。8 位路径在 M448 以前只读高字节，即截断而不是舍入；现在低字节存在时同样读 `(hi · 256 + lo) / 65535`，最后舍入到 8 位（`composite.cpp:395-400`），用于全部 8 位导出与原尺寸的读回；M450 起 16 位文档的调整图层在 8 位路径里也按 Float32 值计算，所以 8 位出口就是 16 位合成结果的舍入。缩略图与缩放级别大于 0 的读回仍用高字节，属于预览。页面 GPU 合成在 FP32 上混合，但页、合成目标与输出都是 `rgba8unorm`，调整图层先量化到 8 位（`composite.ts:300`）。颜色转换是 8 位进、8 位出（`color_profile.hpp:63-78`） |
 | 证据 | `test_precision_reference.cpp`（M448）在低字节处处不同的噪声与边界值上与 float64 的 W3C 公式比较：六种混合模式的 16 位合成最大 0.51 LSB16；8 位出口最大 0.500 LSB8，修改前最大 1.53 LSB8（正常）与 1.75 LSB8（正片叠底），约 20 % 的样本偏离正确舍入 |
 | 缺口 | 颜色转换、蒙版与效果都是 8 位，显示没有抖动（平台只有 XRGB8888 输出，PLATFORM-BASELINE），其余 21 种混合模式还没有 float64 参考 |
 
@@ -212,7 +212,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | 反相、色阶、亮度对比度、曝光 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:605-625` |
 | 曲线 | Float32 | Float32 线性插值 | UInt8 的 256 项表 | 曲线形状量化到 8 位，插值后平滑 | `adjust.cpp:212-224` |
-| 阈值 | Float32 | Float32 亮度 | 无 | 无 | `adjust.cpp:627-631` |
+| 阈值 | UInt8（四舍五入） | 整数亮度（千分位）与色阶比较 | 无 | 输入取最近的 8 位值（M450 以前用 Float32 亮度，与 Photoshop 的合并图差 37 个像素），输出只有黑白两级 | `adjust.cpp` 的 `target_of_deep`；`precision_sixteen_bit_threshold_takes_the_nearest_eight_bit_input`，`adjustments/threshold_16bits_grayscale.psd` |
 | 色调分离 | UInt8（四舍五入） | 查表 | 无 | 输入取最近的 8 位值，输出级数本来就少 | `adjust.cpp:632-636` |
 | 去色、色相饱和度、自然饱和度、黑白、可选颜色、通道混合器 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:637-644`、`:465-530` |
 | 照片滤镜 | Float32 | Float32 | 无 | 保留明度时亮度取 8 位输入（`adjust.cpp:486-493`），输出只有 8 位亮度级 | `adjust.cpp:482-498` |
@@ -286,13 +286,13 @@ flowchart LR
 | 路径 | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
 |---|---|---|---|---|---|---|---|---|---|
 | CPU 合成器，16 位路径（16 位导出、合并、盖印、PSD 合成图） | 不适用 | UInt16 图层，UInt8 蒙版、效果与 Blend If | Float32 | Float32 平面 | UInt16（`lround`） | 读入 | ≤ 1 LSB16，只测了 8 位可表示的输入（`every_blend_mode_matches_the_w3c_reference_at_8_and_16_bits`） | 无损失 | `composite.cpp:395-397`、`:424-436`、`:526` |
-| CPU 合成器，8 位路径（原尺寸读回、全部 8 位导出、Info 面板取色） | 不适用 | UInt16 两平面（M448 以前只读高字节） | Float32 | Float32 平面 | UInt8（舍入） | 读入 | 实测最大 0.500 LSB8，修改前 1.53–1.75 LSB8；偏差的均值接近 0，原文“平均偏暗半个色阶”的推导不成立 | 无损失（8 位出口本身是用户选的格式） | `composite.cpp:395-400`、`precision_eight_bit_exit_rounds_sixteen_bit_layers` |
+| CPU 合成器，8 位路径（原尺寸读回、全部 8 位导出、Info 面板取色） | 不适用 | UInt16 两平面（M448 以前只读高字节） | Float32；16 位文档的调整图层按 Float32 值计算（M450，此前先量化到 8 位再查表） | Float32 平面 | UInt8（舍入） | 读入 | 实测最大 0.500 LSB8，修改前 1.53–1.75 LSB8；偏差的均值接近 0，原文“平均偏暗半个色阶”的推导不成立。带调整图层时与 16 位合成器的舍入结果相比最大 0.498 LSB8，M450 以前平方根曲线 7.97、色阶 3.67 | 无损失（8 位出口本身是用户选的格式） | `composite.cpp` 的 `adjust_span`（`ActiveLayers::wide`）、`precision_eight_bit_exit_rounds_sixteen_bit_layers`、`precision_eight_bit_exit_rounds_the_sixteen_bit_adjustment_result` |
 | CPU 合成器，缩放级别大于 0（缩略图、缩小的读回） | 不适用 | UInt8（高字节） | Float32 | Float32 平面 | UInt8 | 不读 | 推导 −1..+0.5 LSB8 | 预览，不写文档 | `readers.cpp` 的 `level > 0` 分支 |
 | 16 位合成里的调整图层 | 不适用 | Float32 | Float32 | 按种类，见 §3.4 | UInt16 | 不适用 | 同 §3.4 | 同 §3.4 | `composite.cpp:243-259` |
 | 以调整图层为基底的剪贴组（M447） | 不适用 | 与所在路径相同 | Float32 | Float32 平面（组从背景的拷贝开始） | 与所在路径相同 | 与所在路径相同 | 背景透明度不变，结果按基底的不透明度、蒙版与模式混回背景；`adjustments/adjustment_clipping.psd` 最大差 0 | 无损失 | `composite.cpp` 的 `end_group`（`keep_alpha`），`adjustment_layer_as_clipping_base` |
 | 矢量路径的边缘覆盖率（M450：矢量蒙版、抗锯齿的 `path.fill` 与 `selection.from_path`） | 不适用 | Float64 路径 | Float64 有向面积累加 | Float64 前缀和，曲线按 0.025 px 容差展平 | UInt8 覆盖率（舍入） | 不适用 | 与 Float64 精确几何比：多边形 0，圆边最大 6、平均 −2.3 LSB8（展平的内切）；修改前 4 × 4 超采样为 41 与 −8.2 | 无损失 | `selection_area.cpp` 的 `rasterize_area`，`path.cpp` 的 `kFlatness`；`vector_mask_edges_are_the_exact_area_of_the_path` |
 | 图层样式的效果栅格 | UInt8 | UInt8（高字节） | Float32 | UInt8 | UInt8 | 无 | 推导 ±129 | 未声明 | native.md §6.64 “代价”一段 |
-| 页面 GPU 合成（屏幕显示） | `rgba8unorm` 页 | UInt8（高字节） | GPU FP32 | `rgba8unorm` 合成目标，`rgba32float` 前缀缓存 | `rgba8unorm` | 不上传 | 推导 −1..+0.5 LSB8，与 CPU 8 位路径的差 ≤ 1 LSB8（golden） | 未声明，显示另见 L3 | gpu.md §1，`composite.ts:51`、`:436` |
+| 页面 GPU 合成（屏幕显示） | `rgba8unorm` 页 | UInt8（高字节） | GPU FP32 | `rgba8unorm` 合成目标，`rgba32float` 前缀缓存 | `rgba8unorm` | 不上传 | 推导 −1..+0.5 LSB8，与 CPU 8 位路径的差 ≤ 1 LSB8（golden）。16 位文档里 GPU 读高字节、调整图层前量化到 8 位，Worker 读两平面、按 Float32 计算，`deep-16bit` 对拍实测差 ≤ 1；调整前的值落在陡曲线的暗部时差可以更大 | 未声明，显示另见 L3 | gpu.md §1，`composite.ts:51`、`:436` |
 | 页面 GPU 合成里的调整图层 | 不适用 | 先量化到 UInt8 | GPU FP32 | 无 | `rgba8unorm` | 不适用 | 屏幕预览，不写文档 | 不适用 | `composite.ts:300` |
 | 页面 GPU 笔迹、调整与滤镜预览 | `rgba8unorm` | UInt8 | GPU FP32 | 笔迹 FP32 覆盖率，滤镜 `rgba32float` 或 `rgba16float` | `rgba8unorm` | 不适用 | 预览，Worker 结果到达后替换 | 不适用 | gpu.md §6，`render/gpu/filter.ts` |
 | 页面 CPU 显示（没有 GPU 时） | `ImageData` | UInt8 | 无 | 无 | UInt8 | 不适用 | 同 CPU 8 位路径 | 未声明 | `render/cpu/chunkPlane.ts` |

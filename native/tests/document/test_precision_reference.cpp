@@ -2,6 +2,7 @@
 #include "precision_ref.hpp"
 #include "service_env.hpp"
 
+#include "editor/operators/adjust/adjust.hpp"
 #include "editor/operators/composite/composite.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -156,6 +157,77 @@ TEST(precision_eight_bit_exit_rounds_sixteen_bit_layers) {
     CHECK_EQ(s.over, std::size_t{0});
     CHECK(std::fabs(s.bias()) < 0.01);
   }
+}
+
+TEST(precision_eight_bit_exit_rounds_the_sixteen_bit_adjustment_result) {
+  ThreadPool pool(4);
+  const Samples16 bottom = precision_ref::noise(kW, kH, 23u, false);
+  const Planes b = rasters_of(bottom, kW, kH, pool);
+  AdjustParams curves;
+  curves.kind = AdjustKind::Curves;
+  for (int i = 0; i < 256; ++i) {
+    curves.lut[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(std::lround(255.0 * std::sqrt(i / 255.0)));
+  }
+  AdjustParams levels;
+  levels.kind = AdjustKind::Levels;
+  levels.in_black = 20;
+  levels.in_white = 60;
+  for (const AdjustParams *adjust : {&curves, &levels}) {
+    CompositeLayer lb{&b.hi, 1.0f, BlendMode::Normal};
+    lb.low = &b.lo;
+    CompositeLayer la;
+    la.op = CompositeOp::Adjust;
+    la.adjust = adjust;
+    const std::vector<CompositeLayer> layers = {lb, la};
+    std::vector<std::uint8_t> eight(static_cast<std::size_t>(kW) * kH * 4);
+    composite_region(layers, {0, 0, kW, kH}, eight.data(), static_cast<std::size_t>(kW) * 4, pool);
+    std::vector<std::uint8_t> wide(static_cast<std::size_t>(kW) * kH * 8);
+    composite_region_deep(layers, {0, 0, kW, kH}, wide.data(), static_cast<std::size_t>(kW) * 8, pool);
+    Stats s;
+    s.tolerance = 0.5 + 0.5 / 257.0 + 1e-3;
+    for (std::size_t p = 0; p < static_cast<std::size_t>(kW) * kH; ++p) {
+      for (std::size_t c = 0; c < 4; ++c) {
+        s.add(eight[p * 4 + c], ((wide[p * 8 + c] << 8) | wide[p * 8 + 4 + c]) / 257.0);
+      }
+    }
+    const std::string what = std::string("8-bit exit against the 16-bit compositor, ") +
+                             (adjust == &curves ? "square-root Curves" : "Levels 20..60");
+    s.print(what.c_str(), "LSB8");
+    CHECK_EQ(s.over, std::size_t{0});
+  }
+}
+
+TEST(precision_sixteen_bit_threshold_takes_the_nearest_eight_bit_input) {
+  ThreadPool pool(4);
+  const Samples16 bottom = precision_ref::noise(kW, kH, 24u, false);
+  const Planes b = rasters_of(bottom, kW, kH, pool);
+  precision_ref::Bytes nearest(bottom.size());
+  for (std::size_t i = 0; i < bottom.size(); ++i) {
+    nearest[i] = static_cast<std::uint8_t>((bottom[i] + 128u) / 257u);
+  }
+  Raster eight(kW, kH);
+  write_pixels(eight, 0, 0, nearest.data(), kW, kH, static_cast<std::size_t>(kW) * 4, pool);
+  AdjustParams threshold;
+  threshold.kind = AdjustKind::Threshold;
+  CompositeLayer la;
+  la.op = CompositeOp::Adjust;
+  la.adjust = &threshold;
+  CompositeLayer lb{&b.hi, 1.0f, BlendMode::Normal};
+  lb.low = &b.lo;
+  std::vector<std::uint8_t> wide(static_cast<std::size_t>(kW) * kH * 8);
+  composite_region_deep({lb, la}, {0, 0, kW, kH}, wide.data(), static_cast<std::size_t>(kW) * 8, pool);
+  std::vector<std::uint8_t> want(static_cast<std::size_t>(kW) * kH * 4);
+  composite_region({CompositeLayer{&eight, 1.0f, BlendMode::Normal}, la}, {0, 0, kW, kH}, want.data(),
+                   static_cast<std::size_t>(kW) * 4, pool);
+  std::size_t differ = 0;
+  for (std::size_t p = 0; p < static_cast<std::size_t>(kW) * kH; ++p) {
+    for (std::size_t c = 0; c < 3; ++c) {
+      const unsigned v = (static_cast<unsigned>(wide[p * 8 + c]) << 8) | wide[p * 8 + 4 + c];
+      differ += (v + 128u) / 257u != want[p * 4 + c] ? 1 : 0;
+    }
+  }
+  std::printf("  16-bit Threshold against the 8-bit Threshold of the nearest 8-bit input: %zu samples differ\n", differ);
+  CHECK_EQ(differ, std::size_t{0});
 }
 
 TEST(precision_adjust_invert_and_levels_match_float64) {

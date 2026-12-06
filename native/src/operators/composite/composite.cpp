@@ -215,6 +215,7 @@ struct ActiveLayers {
   std::vector<CompositeLayer> layers;
   std::vector<CompositeFn> fns;
   std::vector<std::shared_ptr<const AdjustMap>> maps;
+  bool wide = false;
 };
 
 ActiveLayers active_layers(const std::vector<CompositeLayer> &layers) {
@@ -234,6 +235,7 @@ ActiveLayers active_layers(const std::vector<CompositeLayer> &layers) {
       out.layers.push_back(l);
       out.fns.push_back(select_composite(l.mode));
       out.maps.push_back(nullptr);
+      out.wide = out.wide || l.low != nullptr;
     }
   }
   return out;
@@ -385,7 +387,7 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
         continue;
       }
       adjust_span(acc.data(), plane, sub, tx, ty, *active.maps[li], entry,
-                  mask && mask->uniform == 255 ? nullptr : mask, deep);
+                  mask && mask->uniform == 255 ? nullptr : mask, deep || active.wide);
       continue;
     }
     const Tile *tile = active.layers[li].raster->tile(tx, ty);

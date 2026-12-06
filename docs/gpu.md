@@ -545,6 +545,8 @@ PSD 往返的差异（Worker 内，与 GPU 无关）：`masks` 最大差 64—�
 
 里程碑 447 加了 `clip-to-adjustment` 用例（1024×768：色相 / 饱和度调整图层做剪贴基底，蒙版一段黑、一段灰，不透明度 0.8，上面剪贴一条画出来的曲线和一个正片叠底的渐变层；再一个反相调整图层做基底，明度模式、不透明度 0.6、蒙版遮掉下部，上面剪贴色调分离），检查剪贴层数。结果（2026-12-06，`acdev-o40`，Apple M4）：Worker 往返 0；页面上 16 个用例（另加语料里的 `adjustment_clipping.psd` 与 `transparency/knockout-none-normal.psd`）在默认预算与 16 MiB 下打开 / 切回共 64 次全部 `maxDiff` ≤ 1、`over1 0`，前缀缓存 192 次核对全部 `maxDiff 0`。`deep-16bit` 没有跑：打开时弹出 PSD Compatibility 对话框（16 位蒙版取整到 8 位），`parity.ts` 遇到对话框就停，这在 main 上也一样。
 
+里程碑 449 让 `parity.ts` 记下并关掉打开时的兼容报告（`fbe636e3`），`deep-16bit` 于是跑到了，4 次都是差 2（9 个像素超过 1）。里程碑 450 查明原因在 Worker 的 8 位出口：16 位文档的调整图层之前先量化到 8 位，GPU 读高字节、Worker 读两平面，不到一个色阶的输入差在 x.5 附近量化到相邻两级，平方根曲线再把一级放大成 2（[native.md](native.md) §6.108）。8 位出口改为按 Float32 计算调整图层以后（2026-12-06，`acdev-o42`，Apple M4），`deep-16bit` 在默认预算与 16 MiB 下打开 / 切回 4 次全部 `maxDiff 1`、`over1 0`，前缀缓存 12 次核对全部 `maxDiff 0`。
+
 ## 9. 设备丢失
 
 `GpuEngine` 的 `device.lost` 兑现时（驱动重置、切换显卡、`device.destroy()`），`ui/app/gpuDevice.ts` 的 `installGpu` 注册的回调重建显示：
