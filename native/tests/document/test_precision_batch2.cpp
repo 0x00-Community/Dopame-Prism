@@ -3,6 +3,8 @@
 #include "precision_ref.hpp"
 #include "service_env.hpp"
 
+#include "editor/operators/selection/layer_mask.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -93,15 +95,15 @@ std::vector<double> blur_line(const std::vector<double> &in, const std::string &
   return line_taps(in, gauss_taps(radius));
 }
 
-std::vector<double> blur_reference(const Samples16 &src, int w, int h, const std::string &kind, double radius) {
+std::vector<double> blur_unit(const std::vector<double> &src, int w, int h, const std::string &kind, double radius) {
   std::array<Plane, 4> p;
   for (int c = 0; c < 4; ++c) {
     p[static_cast<std::size_t>(c)].resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
   }
   for (std::size_t i = 0; i < p[0].size(); ++i) {
-    const double a = src[i * 4 + 3] / 65535.0;
+    const double a = src[i * 4 + 3];
     for (std::size_t c = 0; c < 3; ++c) {
-      p[c][i] = src[i * 4 + c] / 65535.0 * a;
+      p[c][i] = src[i * 4 + c] * a;
     }
     p[3][i] = a;
   }
@@ -126,9 +128,21 @@ std::vector<double> blur_reference(const Samples16 &src, int w, int h, const std
   for (std::size_t i = 0; i < p[0].size(); ++i) {
     const double a = p[3][i];
     for (std::size_t c = 0; c < 3; ++c) {
-      out[i * 4 + c] = (a > 0.0 ? std::min(1.0, p[c][i] / a) : 0.0) * 65535.0;
+      out[i * 4 + c] = a > 0.0 ? std::min(1.0, p[c][i] / a) : 0.0;
     }
-    out[i * 4 + 3] = a * 65535.0;
+    out[i * 4 + 3] = a;
+  }
+  return out;
+}
+
+std::vector<double> blur_reference(const Samples16 &src, int w, int h, const std::string &kind, double radius) {
+  std::vector<double> unit(src.size());
+  for (std::size_t i = 0; i < src.size(); ++i) {
+    unit[i] = src[i] / 65535.0;
+  }
+  std::vector<double> out = blur_unit(unit, w, h, kind, radius);
+  for (double &v : out) {
+    v *= 65535.0;
   }
   return out;
 }
@@ -679,4 +693,133 @@ TEST(precision_fade_matches_float64) {
     s.print((std::string("history.fade, ") + mode + " at " + (std::string(mode) == "normal" ? "0.4" : "0.7")).c_str(), "LSB16");
     CHECK_EQ(s.over, std::size_t{0});
   }
+}
+
+namespace {
+
+double levels_unit(double v) {
+  double t = std::clamp((v - 20.0 / 255.0) / (210.0 / 255.0), 0.0, 1.0);
+  t = t > 0.0 ? std::pow(t, 1.0 / 1.3) : 0.0;
+  return 6.0 / 255.0 + (243.0 / 255.0) * t;
+}
+
+}
+
+TEST(precision_chain_levels_blur_curves_three_rounds_stays_in_budget) {
+  Env env;
+  const int w = 4096;
+  const int h = 12;
+  Samples16 source(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const std::size_t p = (static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)) * 4;
+      const double t = static_cast<double>(x) / (w - 1);
+      source[p] = static_cast<std::uint16_t>(std::lround((0.15 + 0.7 * t) * 65535.0));
+      source[p + 1] = static_cast<std::uint16_t>(std::lround((0.25 + 0.5 * t) * 65535.0));
+      source[p + 2] = static_cast<std::uint16_t>(std::lround((0.55 + 0.4 * t) * 65535.0));
+      source[p + 3] = 65535;
+    }
+  }
+  Opened o = open_samples(env, w, h, source);
+  REQUIRE(!o.id.empty());
+  const Json levels{{"kind", "levels"}, {"in_black", 20}, {"in_white", 230}, {"gamma", 1.3}, {"out_black", 6}, {"out_white", 249}};
+  const Json curve{{"kind", "curves"}, {"points", points_json(kMaster)}, {"lut", lut_json(Spline(kMaster))}};
+  const Spline master(kMaster);
+  std::vector<double> want(source.size());
+  for (std::size_t i = 0; i < source.size(); ++i) {
+    want[i] = source[i] / 65535.0;
+  }
+  Json receipts = Json::array();
+  for (int round = 0; round < 3; ++round) {
+    REQUIRE(commit(env, o, {op("adjust.apply", o.layer, levels)}));
+    REQUIRE(commit(env, o, {op("filter.apply", o.layer, {{"kind", "gaussian_blur"}, {"radius", 2.5}})}));
+    REQUIRE(commit(env, o, {op("adjust.apply", o.layer, curve)}));
+    for (std::size_t i = 0; i < want.size(); ++i) {
+      want[i] = i % 4 == 3 ? want[i] : levels_unit(want[i]);
+    }
+    want = blur_unit(want, w, h, "gaussian_blur", 2.5);
+    for (std::size_t i = 0; i < want.size(); ++i) {
+      want[i] = i % 4 == 3 ? want[i] : master.unit(want[i]);
+    }
+  }
+  const Samples16 got = layer_samples(env.kernel.documents().get(o.id)->state.layers[0]);
+  Stats s;
+  s.tolerance = 16.0;
+  std::vector<long> mine;
+  std::vector<long> reference;
+  for (std::size_t i = 0; i < got.size(); ++i) {
+    s.add(got[i], want[i] * 65535.0);
+  }
+  for (int x = 0; x < w; ++x) {
+    const std::size_t at = (static_cast<std::size_t>(h / 2) * w + static_cast<std::size_t>(x)) * 4;
+    mine.push_back(got[at]);
+    reference.push_back(std::lround(want[at] * 65535.0));
+  }
+  s.print("chain: (levels, gaussian r2.5, curves) x 3 on a 16-bit gradient, budget 16", "LSB16");
+  const std::size_t have = precision_ref::distinct(mine);
+  const std::size_t expect = precision_ref::distinct(reference);
+  std::printf("    chain: %zu distinct red levels on the middle row, float64 reference %zu (%.1f %%), budget 90 %%\n", have, expect,
+              100.0 * static_cast<double>(have) / static_cast<double>(expect));
+  CHECK_EQ(s.over, std::size_t{0});
+  CHECK(have * 10 >= expect * 9);
+  CHECK(env.kernel.documents().get(o.id)->history.back().precision.empty());
+}
+
+TEST(precision_chain_sixteen_masked_layers_composite_stays_in_budget) {
+  Env env;
+  const int side = 128;
+  const int count = 16;
+  const char *modes[] = {"normal", "multiply", "screen", "darken", "lighten", "difference"};
+  std::vector<Samples16> layers;
+  for (int i = 0; i < count; ++i) {
+    layers.push_back(precision_ref::noise(side, side, 200u + static_cast<std::uint32_t>(i), i != 0));
+  }
+  Opened o = open_samples(env, side, side, layers[0]);
+  REQUIRE(!o.id.empty());
+  std::vector<std::string> ids{o.layer};
+  for (int i = 1; i < count; ++i) {
+    const Json rect{{"x", 0}, {"y", 0}, {"w", side}, {"h", side}};
+    REQUIRE(commit(env, o, {{{"op", "pixels.paste"}, {"args", {{"rect", rect}, {"name", "L" + std::to_string(i)}, {"index", i}, {"depth", 16}}}}},
+                   precision_ref::planes(layers[static_cast<std::size_t>(i)])));
+    ids.push_back(env.kernel.documents().get(o.id)->state.layers[static_cast<std::size_t>(i)].id);
+  }
+  for (int i = 0; i < count; ++i) {
+    const std::string &id = ids[static_cast<std::size_t>(i)];
+    const double angle = 0.4 * i;
+    const Json gradient{{"kind", "linear"}, {"x0", side / 2 - 60 * std::cos(angle)}, {"y0", side / 2 - 60 * std::sin(angle)},
+                        {"x1", side / 2 + 60 * std::cos(angle)}, {"y1", side / 2 + 60 * std::sin(angle)},
+                        {"from", {40, 40, 40, 255}}, {"to", {255, 255, 255, 255}}, {"opacity", 1}, {"channel", "mask"}};
+    REQUIRE(commit(env, o, {op("layer.blend.set", id, {{"mode", modes[i % 6]}}), op("layer.opacity.set", id, {{"opacity", 0.7}}),
+                            op("mask.add", id, Json::object()), op("gradient.apply", id, gradient)}));
+  }
+  std::vector<std::vector<std::uint8_t>> masks;
+  for (const Layer &l : env.kernel.documents().get(o.id)->state.layers) {
+    REQUIRE(l.mask.has_value());
+    std::vector<std::uint8_t> m(static_cast<std::size_t>(side) * side);
+    read_layer_mask(*l.mask, {0, 0, side, side}, m.data(), static_cast<std::size_t>(side), env.pool);
+    masks.push_back(std::move(m));
+  }
+  Json with = Json::array();
+  for (int i = 0; i + 1 < count; ++i) {
+    with.push_back(ids[static_cast<std::size_t>(i)]);
+  }
+  REQUIRE(commit(env, o, {op("layer.merge", ids.back(), {{"with", with}})}));
+  const Samples16 got = layer_samples(env.kernel.documents().get(o.id)->state.layers[0]);
+  Stats s;
+  s.tolerance = 8.0;
+  for (std::size_t p = 0; p < static_cast<std::size_t>(side) * side; ++p) {
+    std::array<double, 4> acc{0.0, 0.0, 0.0, 0.0};
+    for (int i = 0; i < count; ++i) {
+      const double k = 0.7 * masks[static_cast<std::size_t>(i)][p] / 255.0;
+      acc = precision_ref::over(modes[i % 6], acc, precision_ref::pixel(layers[static_cast<std::size_t>(i)], p), k);
+    }
+    if (acc[3] < 0.5 / 65535.0) {
+      continue;
+    }
+    for (std::size_t c = 0; c < 4; ++c) {
+      s.add(got[p * 4 + c], acc[c] * 65535.0);
+    }
+  }
+  s.print("chain: 16 masked layers, modes rotating, opacity 0.7, budget 8", "LSB16");
+  CHECK_EQ(s.over, std::size_t{0});
 }
