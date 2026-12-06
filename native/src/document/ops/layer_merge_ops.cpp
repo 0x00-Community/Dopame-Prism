@@ -151,6 +151,82 @@ IRect bake_style(Layer &layer, ThreadPool &pool) {
   return rect;
 }
 
+IRect effect_bounds(const Layer &layer) {
+  IRect rect;
+  if (!layer.effects || !layer.style) {
+    return rect;
+  }
+  for (const EffectStage stage : {EffectStage::Below, EffectStage::Overlay, EffectStage::Above}) {
+    for (const EffectDraw &d : effect_draws(*layer.effects, *layer.style, stage)) {
+      rect = unite(rect, d.raster->bounds());
+    }
+  }
+  return rect;
+}
+
+DocState merge_down_pair(const Layer &lower, const Layer &upper, bool styled, int width, int height) {
+  DocState sub;
+  sub.width = width;
+  sub.height = height;
+  sub.depth = 16;
+  Layer base = lower;
+  base.parent.clear();
+  base.visible = true;
+  base.opacity = 1.0;
+  base.blend = BlendMode::Normal;
+  base.blend_if = BlendIf{};
+  base.clipped = false;
+  base.mask.reset();
+  base.vmask.reset();
+  if (!styled) {
+    base.fill = 1.0;
+    base.style.reset();
+    base.effects.reset();
+  }
+  Layer top = upper;
+  top.parent.clear();
+  top.clipped = upper.clipped && !lower.clipped;
+  top.vmask.reset();
+  sub.layers.push_back(std::move(base));
+  sub.layers.push_back(std::move(top));
+  return sub;
+}
+
+IRect merge_down_deep(OpContext &c, std::size_t idx, bool styled) {
+  Layer &upper = c.state.layers[idx];
+  Layer &lower = c.state.layers[idx - 1];
+  IRect region = styled ? unite(lower.raster.bounds(), effect_bounds(lower)) : IRect{};
+  if (upper.visible && upper.opacity > 0.0) {
+    region = unite(region, unite(upper.raster.bounds(), effect_bounds(upper)));
+  }
+  region = intersect(region, canvas_of(c.state));
+  if (!region.empty()) {
+    if (!deep_layer(c, lower)) {
+      lower.low = Raster(lower.raster.width(), lower.raster.height());
+    }
+    const DocState sub = merge_down_pair(lower, upper, styled, c.state.width, c.state.height);
+    const std::size_t wide = static_cast<std::size_t>(region.w) * 8;
+    const std::size_t line = static_cast<std::size_t>(region.w) * 4;
+    std::vector<std::uint8_t> both(wide * static_cast<std::size_t>(region.h));
+    composite_region_deep(composite_program(sub), region, both.data(), wide, c.pool);
+    std::vector<std::uint8_t> hi(line * static_cast<std::size_t>(region.h));
+    std::vector<std::uint8_t> lo(hi.size());
+    for (std::size_t p = 0; p < static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h); ++p) {
+      std::copy_n(both.data() + p * 8, 4, hi.data() + p * 4);
+      std::copy_n(both.data() + p * 8 + 4, 4, lo.data() + p * 4);
+    }
+    write_pixels(lower.raster, region.x, region.y, hi.data(), region.w, region.h, line, c.pool);
+    write_plane(lower.low, region.x, region.y, lo.data(), region.w, region.h, line, c.pool);
+  }
+  if (styled) {
+    lower.fill = 1.0;
+    lower.style.reset();
+    ++lower.style_version;
+    lower.effects.reset();
+  }
+  return region;
+}
+
 void op_layer_merge_down(OpContext &c, const Json &op, const Json &args) {
   const bool keep = get_bool_or(args, "keep", false);
   std::size_t idx = target_index(c, op);
@@ -179,7 +255,9 @@ void op_layer_merge_down(OpContext &c, const Json &op, const Json &args) {
   Layer &lower = c.state.layers[idx - 1];
   c.touched.insert(lower.id);
   IRect rect;
-  if (styled) {
+  if (c.state.depth == 16) {
+    rect = merge_down_deep(c, idx, styled);
+  } else if (styled) {
     rect = bake_style(lower, c.pool);
   }
   lower.text.reset();
@@ -192,6 +270,15 @@ void op_layer_merge_down(OpContext &c, const Json &op, const Json &args) {
   if (lower.shape) {
     lower.shape.reset();
     ++lower.shape_version;
+  }
+  if (c.state.depth == 16) {
+    add_rect(c, lower.id, rect);
+    if (!keep) {
+      std::string id = upper.id;
+      c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
+      forget(c, id);
+    }
+    return;
   }
   const bool atop = upper.clipped && !lower.clipped;
   const IRect base_rect = lower.raster.bounds();

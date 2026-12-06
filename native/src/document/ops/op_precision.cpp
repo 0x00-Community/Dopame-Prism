@@ -237,12 +237,11 @@ OpPrecision pixels_paste() {
 }
 
 OpPrecision merge_down() {
-  OpPrecision d = eight("layer.merge_down", Bits::F32);
-  d.paths.insert(d.paths.end() - 1, path(16, "the lower layer has a style", nullptr, Bits::High8, Bits::F32, Bits::U8,
-                                         Bits::U8x257, LowBytes::Rebuilt, kSourceLoss, kEightBit, ""));
-  return d;
+  return OpPrecision{"layer.merge_down", Writes::Pixels,
+                     {path(16, "", nullptr, Bits::U16, Bits::F32, Bits::F32, Bits::U16, LowBytes::Computed,
+                           "measured 0.509 LSB16", "", "precision_merge_down_matches_float64"),
+                      plain8(Bits::F32)}};
 }
-
 std::vector<OpPrecision> build_table() {
   std::vector<OpPrecision> t;
   for (const char *op :

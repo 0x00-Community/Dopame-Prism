@@ -475,3 +475,89 @@ TEST(precision_gradient_map_keeps_the_ramp_on_a_sixteen_bit_band) {
   std::printf("    gradient map on a 4096-value 16-bit ramp: %zu distinct outputs of 4096 inputs\n", have);
   CHECK(have * 10 >= 4096 * 9);
 }
+
+namespace {
+
+std::string paste_top(Env &env, Opened &o, const Samples16 &top, int x, int y, int w, int h) {
+  const Json rect{{"x", x}, {"y", y}, {"w", w}, {"h", h}};
+  if (!commit(env, o, {{{"op", "pixels.paste"}, {"args", {{"rect", rect}, {"name", "Top"}, {"index", 1}, {"depth", 16}}}}},
+              precision_ref::planes(top))) {
+    return {};
+  }
+  return env.kernel.documents().get(o.id)->state.layers[1].id;
+}
+
+}
+
+TEST(precision_merge_down_matches_float64) {
+  Env env;
+  const int side = 256;
+  struct Case {
+    const char *name;
+    bool styled;
+    bool translucent;
+    const char *mode;
+    double opacity;
+  };
+  for (const Case &k : {Case{"styled opaque lower, screen at 0.7", true, false, "screen", 0.7},
+                        Case{"translucent lower, normal at 0.6", false, true, "normal", 0.6},
+                        Case{"translucent lower, multiply at 1", false, true, "multiply", 1.0}}) {
+    const Samples16 bottom = precision_ref::noise(side, side, 61u, k.translucent);
+    const Samples16 top = precision_ref::noise(side, side, 62u, true);
+    Opened o = open_samples(env, side, side, bottom);
+    REQUIRE(!o.id.empty());
+    const std::string top_id = paste_top(env, o, top, 0, 0, side, side);
+    REQUIRE(!top_id.empty());
+    if (k.styled) {
+      const Json style{{"drop_shadow", {{"angle", 135}, {"distance", 6}, {"size", 6}}}};
+      REQUIRE(commit(env, o, {op("layer.style.set", o.layer, {{"style", style}})}));
+    }
+    REQUIRE(commit(env, o, {op("layer.opacity.set", o.layer, {{"opacity", 0.5}}), op("layer.blend.set", top_id, {{"mode", k.mode}}),
+                            op("layer.opacity.set", top_id, {{"opacity", k.opacity}})}));
+    REQUIRE(commit(env, o, {op("layer.merge_down", top_id, Json::object())}));
+    const auto &layers = env.kernel.documents().get(o.id)->state.layers;
+    REQUIRE(layers.size() == 1);
+    CHECK(!layers[0].style);
+    CHECK(layers[0].opacity == 0.5);
+    const Samples16 got = layer_samples(layers[0]);
+    Stats s;
+    s.tolerance = 1.0;
+    for (std::size_t p = 0; p < static_cast<std::size_t>(side) * side; ++p) {
+      const auto want = precision_ref::over(k.mode, precision_ref::pixel(bottom, p), precision_ref::pixel(top, p), k.opacity);
+      if (want[3] < 0.5 / 65535.0) {
+        continue;
+      }
+      for (std::size_t c = 0; c < 4; ++c) {
+        s.add(got[p * 4 + c], want[c] * 65535.0);
+      }
+    }
+    s.print((std::string("layer.merge_down, ") + k.name).c_str(), "LSB16");
+    CHECK_EQ(s.over, std::size_t{0});
+  }
+}
+
+TEST(precision_merge_down_keeps_pixels_the_upper_layer_does_not_reach) {
+  Env env;
+  const int side = 128;
+  const Samples16 bottom = precision_ref::noise(side, side, 71u, true);
+  const Samples16 top = precision_ref::noise(32, 32, 72u, true);
+  Opened o = open_samples(env, side, side, bottom);
+  REQUIRE(!o.id.empty());
+  const std::string top_id = paste_top(env, o, top, 40, 40, 32, 32);
+  REQUIRE(!top_id.empty());
+  REQUIRE(commit(env, o, {op("layer.merge_down", top_id, Json::object())}));
+  const Samples16 got = layer_samples(env.kernel.documents().get(o.id)->state.layers[0]);
+  std::size_t changed = 0;
+  for (int y = 0; y < side; ++y) {
+    for (int x = 0; x < side; ++x) {
+      if (x >= 40 && x < 72 && y >= 40 && y < 72) {
+        continue;
+      }
+      const std::size_t p = (static_cast<std::size_t>(y) * side + static_cast<std::size_t>(x)) * 4;
+      for (std::size_t c = 0; c < 4; ++c) {
+        changed += got[p + c] != bottom[p + c] ? 1 : 0;
+      }
+    }
+  }
+  CHECK_EQ(changed, std::size_t{0});
+}
