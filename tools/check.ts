@@ -88,6 +88,7 @@ const STEPS: readonly Step[] = [
   { name: 'page and backend layers (tools/check-layers.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-layers.ts')]] },
   { name: 'repo rules (tools/check-rules.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-rules.ts')]] },
   { name: 'native JSON boundary (tools/check-native-json.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-native-json.ts')]] },
+  { name: 'native mutable state (tools/check-native-state.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-native-state.ts')]] },
   { name: 'dead exports (tools/check-exports.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-exports.ts')]] },
   { name: 'design tokens (tools/check-tokens.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-tokens.ts')]] },
   {
