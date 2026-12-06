@@ -1,11 +1,9 @@
 #include "editor/base/blob.hpp"
+#include "editor/base/sha256.hpp"
 #include "editor/color/color_profile.hpp"
 #include "editor/color/proof_lut.hpp"
 #include "editor/document/args/args.hpp"
 #include "editor/document/kernel/readers.hpp"
-
-#include <deque>
-#include <mutex>
 
 namespace editor {
 
@@ -23,14 +21,13 @@ ProofResult Readers::proof_lut(const Document &doc, ProofSettings settings, Proo
   }
   const ProfilePtr &source = doc.state.profile ? doc.state.profile : srgb_profile();
   const ProfilePtr target = display == ProofDisplay::DisplayP3 ? builtin_profile("display-p3") : srgb_profile();
-  const std::string gamut_key = source->hash + "|" + path + "|" + std::to_string(static_cast<int>(settings.intent)) + "|" +
-                                (settings.bpc ? "1" : "0") + "|" + std::to_string(size);
-  static std::mutex cache_mutex;
-  static std::deque<std::pair<std::string, std::vector<std::uint8_t>>> cache;
+  const std::string gamut_key = source->hash + "|" + to_hex(sha256(settings.proof_icc.data(), settings.proof_icc.size())) +
+                                "|" + std::to_string(static_cast<int>(settings.intent)) + "|" + (settings.bpc ? "1" : "0") +
+                                "|" + std::to_string(size);
   std::vector<std::uint8_t> alarm;
   {
-    std::lock_guard<std::mutex> lock(cache_mutex);
-    for (const auto &entry : cache) {
+    std::lock_guard<std::mutex> lock(gamut_mutex_);
+    for (const auto &entry : gamut_cache_) {
       if (entry.first == gamut_key) {
         alarm = entry.second;
       }
@@ -42,10 +39,10 @@ ProofResult Readers::proof_lut(const Document &doc, ProofSettings settings, Proo
     fail(StatusCode::Unsupported, reason);
   }
   if (!out.reused) {
-    std::lock_guard<std::mutex> lock(cache_mutex);
-    cache.emplace_back(gamut_key, alarm);
-    if (cache.size() > kGamutCacheEntries) {
-      cache.pop_front();
+    std::lock_guard<std::mutex> lock(gamut_mutex_);
+    gamut_cache_.emplace_back(gamut_key, alarm);
+    if (gamut_cache_.size() > kGamutCacheEntries) {
+      gamut_cache_.pop_front();
     }
   }
   out.name = icc_description(settings.proof_icc);

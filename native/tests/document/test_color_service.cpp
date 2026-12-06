@@ -2,7 +2,9 @@
 
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
+#include "editor/base/sha256.hpp"
 #include "editor/color/color_profile.hpp"
+#include "editor/color/proof_lut.hpp"
 
 using namespace service_env;
 
@@ -21,6 +23,21 @@ std::vector<std::uint8_t> read_asset(Env &env, const std::string &id) {
     }
   }
   return out;
+}
+
+struct ProofRun {
+  bool cached = false;
+  std::string digest;
+};
+
+ProofRun synthetic_proof(Env &env, const std::string &doc, const std::string &simulate) {
+  Call c = env.call("proof.lut",
+                    {{"document_id", doc}, {"profile", kSyntheticCmykPath}, {"size", 17}, {"simulate", simulate}});
+  CHECK(c.ok());
+  if (!c.ok()) {
+    return {true, c.code()};
+  }
+  return {c.result()["gamut_cached"].get<bool>(), to_hex(sha256(c.binary.bytes(), c.binary.size))};
 }
 
 std::string profile_name(const Json &snap) { return snap["color"]["profile"]["name"].get<std::string>(); }
@@ -194,4 +211,24 @@ TEST(color_profile_survives_recovery) {
     CHECK_EQ(profile_name(rec["result"]), std::string("ProPhoto RGB"));
     journal.close_all();
   }
+}
+
+TEST(color_proof_gamut_cache_belongs_to_its_kernel) {
+  ProofRun first;
+  {
+    Env env;
+    const std::string doc = env.create(8, 8)["document_id"];
+    first = synthetic_proof(env, doc, "none");
+    CHECK(!first.cached);
+    CHECK(synthetic_proof(env, doc, "paper").cached);
+    const std::string other = env.create(4, 4)["document_id"];
+    const ProofRun again = synthetic_proof(env, other, "none");
+    CHECK(again.cached);
+    CHECK_EQ(again.digest, first.digest);
+  }
+  Env env;
+  const std::string doc = env.create(8, 8)["document_id"];
+  const ProofRun second = synthetic_proof(env, doc, "none");
+  CHECK(!second.cached);
+  CHECK_EQ(second.digest, first.digest);
 }

@@ -9,7 +9,10 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace editor {
@@ -52,6 +55,8 @@ public:
 private:
   ThreadPool &pool_;
   ReadCache read_cache_;
+  std::mutex gamut_mutex_;
+  std::deque<std::pair<std::string, std::vector<std::uint8_t>>> gamut_cache_;
 };
 
 }
