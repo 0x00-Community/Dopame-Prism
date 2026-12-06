@@ -1,4 +1,5 @@
 import { copyName, sameFileVerdict, sameName, strongest, type Precheck, type SameFile, type SaveChoice, type TargetFacts, type WriteKind } from '../../model/saveFlow.ts'
+import type { CompatReport } from '../../model/types.ts'
 import { fileIn, pickSaveHandle, writeBytes, type FileType } from '../../platform/fileAccess.ts'
 import { bytesDigest } from '../../session/assets.ts'
 import type { DocumentSession } from '../../session/session.ts'
@@ -93,8 +94,16 @@ export async function bytesBody(bytes: string | Blob | Uint8Array): Promise<Byte
   return { bytes, size: raw.length, sha256: await bytesDigest(raw) }
 }
 
-export function writeBytesCopy(doc: DocumentSession, handle: FileSystemFileHandle, label: string, types: readonly FileType[], make: () => Promise<string | Blob | Uint8Array>): Promise<{ readonly handle: FileSystemFileHandle; readonly asset: BytesBody } | null> {
-  return writeCopy({ doc, handle, label, types, encode: async () => bytesBody(await make()), write: (h, body) => writeBytes(h, body.bytes) })
+export function writeBytesCopy(
+  doc: DocumentSession,
+  handle: FileSystemFileHandle,
+  label: string,
+  types: readonly FileType[],
+  make: () => Promise<string | Blob | Uint8Array>,
+  report?: CompatReport | null,
+): Promise<{ readonly handle: FileSystemFileHandle; readonly asset: BytesBody } | null> {
+  const encode = async (): Promise<BytesBody> => ({ ...(await bytesBody(await make())), ...(report ? { export_report: report } : {}) })
+  return writeCopy({ doc, handle, label, types, encode, write: (h, body) => writeBytes(h, body.bytes) })
 }
 
 function ownHandles(): FileSystemFileHandle[] {

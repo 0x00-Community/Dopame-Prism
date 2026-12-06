@@ -398,7 +398,10 @@ TEST(deep_fill_survives_recovery_and_exports_both_bytes) {
   }
   CHECK_EQ(differ, std::size_t{0});
   CHECK_EQ(exported.result()["export_report"]["preserved"][0], std::string("16 bits per channel"));
-  const Json eight[] = {{{"scale", 0.5}}, {{"matte", {255, 255, 255}}}, {{"format", "jpeg"}}, {{"format", "tiff"}}};
+  Call tiff = env.call("document.export", {{"document_id", d.id}, {"format", "tiff"}});
+  REQUIRE(tiff.ok());
+  CHECK_EQ(tiff.result()["export_report"]["preserved"][0], std::string("16 bits per channel"));
+  const Json eight[] = {{{"scale", 0.5}}, {{"matte", {255, 255, 255}}}, {{"format", "jpeg"}}, {{"format", "tiff"}, {"scale", 0.5}}};
   for (const Json &extra : eight) {
     Json payload{{"document_id", d.id}, {"format", "png"}, {"convert_srgb", false}};
     payload.update(extra);

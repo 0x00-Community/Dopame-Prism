@@ -196,6 +196,8 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
       }
     });
   };
+  const std::string narrowed = std::string("16 bits per channel saved as 8 (the export is ") +
+                               (scaled ? "resized" : matte ? "flattened onto a matte" : "converted to sRGB") + ")";
   AssetInfo info;
   Json report;
   if (layered) {
@@ -215,25 +217,40 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     if (deep) {
       report = Json{{"preserved", Json::array({"16 bits per channel"})}, {"degraded", Json::array()}, {"lost", Json::array()}};
     } else if (doc.state.depth == 16) {
-      const std::string why = scaled ? "resized" : matte ? "flattened onto a matte" : "converted to sRGB";
-      report = Json{{"preserved", Json::array()},
-                    {"degraded", Json::array({"16 bits per channel saved as 8 (the export is " + why + ")"})},
-                    {"lost", Json::array()}};
+      report = Json{{"preserved", Json::array()}, {"degraded", Json::array({narrowed})}, {"lost", Json::array()}};
     }
     if (!ok) {
       fail(StatusCode::InternalError, "png encoding failed");
     }
     info = out.close();
   } else if (format == ExportFormat::Tiff || format == ExportFormat::Bmp) {
-    const std::size_t stride = static_cast<std::size_t>(w) * 4;
+    const bool deep = format == ExportFormat::Tiff && doc.state.depth == 16 && !convert && !scaled && !matte;
+    const std::size_t stride = static_cast<std::size_t>(w) * (deep ? 8 : 4);
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));
     constexpr int kBand = 256;
     for (int y = 0; y < h; y += kBand) {
-      composite_rows(y, std::min(kBand, h - y), rgba.data() + static_cast<std::size_t>(y) * stride, stride);
+      std::uint8_t *band = rgba.data() + static_cast<std::size_t>(y) * stride;
+      const int rows = std::min(kBand, h - y);
+      if (!deep) {
+        composite_rows(y, rows, band, stride);
+        continue;
+      }
+      deep_rows(y, rows, band, stride);
+      pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+        std::uint8_t *p = band + r * stride;
+        for (std::size_t i = 0; i < static_cast<std::size_t>(w) * 4; ++i) {
+          std::swap(p[i * 2], p[i * 2 + 1]);
+        }
+      });
     }
-    const std::vector<std::uint8_t> encoded = format == ExportFormat::Tiff ? encode_tiff_rgba(w, h, rgba.data(), icc, xmp)
-                                                                           : encode_bmp_rgb(w, h, rgba.data());
+    const std::vector<std::uint8_t> encoded = format == ExportFormat::Tiff
+                                                  ? encode_tiff_rgba(w, h, rgba.data(), icc, xmp, deep ? 16 : 8)
+                                                  : encode_bmp_rgb(w, h, rgba.data());
     info = assets_.put(name, format == ExportFormat::Tiff ? "image/tiff" : "image/bmp", encoded.data(), encoded.size());
+    if (format == ExportFormat::Tiff && doc.state.depth == 16) {
+      report = deep ? Json{{"preserved", Json::array({"16 bits per channel"})}, {"degraded", Json::array()}, {"lost", Json::array()}}
+                    : Json{{"preserved", Json::array()}, {"degraded", Json::array({narrowed})}, {"lost", Json::array()}};
+    }
   } else if (format == ExportFormat::Tga) {
     OutputAsset out(assets_, name, "image/x-tga");
     TgaOptions tga;
@@ -365,6 +382,9 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
       preserved.push_back(std::to_string(extras.size()) + " alpha channels");
     }
     Json degraded = Json::array({"transparency flattened over white"});
+    if (deep && !extras.empty()) {
+      degraded.push_back("alpha channels written from 8-bit values (the editor keeps alpha channels at 8 bits)");
+    }
     if (doc.state.depth == 16 && !deep) {
       degraded.push_back("16 bits per channel saved as 8");
     }

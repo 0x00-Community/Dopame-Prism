@@ -1,3 +1,4 @@
+import type { CompatReport } from '../model/types.ts'
 import { concatBytes } from './bytes.ts'
 
 const enc = new TextEncoder()
@@ -59,4 +60,9 @@ export function jpegPdf(jpeg: Uint8Array, width: number, height: number, title: 
   push(`xref\n0 ${count}\n0000000000 65535 f \n${offsets.slice(1).map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`)
   push(`trailer\n<< /Size ${count} /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`)
   return concatBytes(parts)
+}
+
+export function pdfReport(depth: 8 | 16): CompatReport | null {
+  if (depth !== 16) return null
+  return { preserved: [], degraded: ['16 bits per channel saved as 8 (the PDF embeds the image as JPEG)'], lost: [] }
 }

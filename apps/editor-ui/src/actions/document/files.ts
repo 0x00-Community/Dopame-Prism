@@ -1,6 +1,6 @@
 import { CANVAS_MAX_AREA, canvasMaxSide } from '../../platform/canvasLimits.ts'
-import { jpegPdf, tiffIcc } from '../../formats/pdf.ts'
-import type { ProfilePolicy, ProfileProbe } from '../../model/colorProfile.ts'
+import { jpegPdf, pdfReport, tiffIcc } from '../../formats/pdf.ts'
+import { bitDepth, type ProfilePolicy, type ProfileProbe } from '../../model/colorProfile.ts'
 import { askProfilePolicy } from './profiles.ts'
 import { askRawLayout } from './rawFile.ts'
 import { isRawName, rawWire } from '../../model/rawLayout.ts'
@@ -380,7 +380,7 @@ function savePdfCopy(quality: number, size?: { readonly width: number; readonly 
     const handle = await pickSaveHandle(`${doc.snapshot.name}${size ? '' : ' copy'}.pdf`, [PDF_TYPE])
     if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
-    const done = await writeBytesCopy(doc, handle, 'Photoshop PDF', [PDF_TYPE], () => buildPdf(doc, quality, size))
+    const done = await writeBytesCopy(doc, handle, 'Photoshop PDF', [PDF_TYPE], () => buildPdf(doc, quality, size), pdfReport(bitDepth(doc.snapshot.color)))
     if (done) notify('info', `Saved a copy as ${done.handle.name} (${mib(done.asset.size)})`)
   }) as Promise<void>
 }

@@ -24,8 +24,9 @@ struct Entry {
 }
 
 std::vector<std::uint8_t> encode_tiff_rgba(int width, int height, const std::uint8_t *rgba, const std::vector<std::uint8_t> &icc,
-                                           const std::string &xmp) {
-  const std::uint64_t pixel_bytes = static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4u;
+                                           const std::string &xmp, int depth) {
+  const std::uint64_t sample_bytes = depth == 16 ? 2u : 1u;
+  const std::uint64_t pixel_bytes = static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4u * sample_bytes;
   if (width <= 0 || height <= 0 || pixel_bytes + icc.size() + xmp.size() + 1024 > UINT32_MAX) {
     fail(StatusCode::OutOfBudget, "TIFF export is larger than 4 GiB");
   }
@@ -42,7 +43,7 @@ std::vector<std::uint8_t> encode_tiff_rgba(int width, int height, const std::uin
   w.zeros(o.size() % 2);
   const std::uint32_t bits_at = static_cast<std::uint32_t>(o.size());
   for (int i = 0; i < 4; ++i) {
-    w.u16(8);
+    w.u16(static_cast<std::uint16_t>(sample_bytes * 8u));
   }
   const std::uint32_t res_at = static_cast<std::uint32_t>(o.size());
   w.u32(72);

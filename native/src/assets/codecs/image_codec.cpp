@@ -650,7 +650,10 @@ bool estimate_image(const std::uint8_t *data, std::size_t size, ImportEstimate &
   const ImageFormat format = sniff_image(data, size);
   const auto pixels = static_cast<std::uint64_t>(out.width) * static_cast<std::uint64_t>(out.height);
   const bool png = format == ImageFormat::Png && size > 28;
-  const std::uint64_t planes = (png && data[24] == 16) || (format == ImageFormat::Pnm && pnm_deep(data, size)) ? 2 : 1;
+  const std::uint64_t planes = (png && data[24] == 16) || (format == ImageFormat::Pnm && pnm_deep(data, size)) ||
+                                        (format == ImageFormat::Tiff && tiff_sixteen_bit(data, size))
+                                    ? 2
+                                    : 1;
   std::uint64_t workspace = (png && data[28] == 0) || format == ImageFormat::Pnm ? 0 : pixels * 4;
   if (format == ImageFormat::Gif) {
     workspace += pixels * 8;
@@ -695,7 +698,7 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
     return false;
   }
   if (format == ImageFormat::Tiff) {
-    return decode_tiff(data, size, sink, error);
+    return decode_tiff(data, size, sink, error, low);
   }
   if (format == ImageFormat::Tga) {
     return decode_tga(data, size, sink, error);

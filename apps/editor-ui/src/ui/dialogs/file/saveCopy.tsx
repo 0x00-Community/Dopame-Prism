@@ -20,12 +20,12 @@ const FORMATS: readonly { id: CopyFormat; label: string; note: string }[] = [
   { id: 'bmp', label: 'BMP (*.BMP)', note: '24-bit; the image is flattened over white.' },
   { id: 'gif', label: 'GIF (*.GIF)', note: '256 colours with dithering; transparency is kept.' },
   { id: 'jpeg', label: 'JPEG (*.JPG)', note: 'Flattened over white; no transparency.' },
-  { id: 'pdf', label: 'Photoshop PDF (*.PDF)', note: 'One page at the document size (72 ppi = 1 pt per pixel), the flattened image embedded as JPEG.' },
+  { id: 'pdf', label: 'Photoshop PDF (*.PDF)', note: 'One page at the document size (72 ppi = 1 pt per pixel), the flattened image embedded as JPEG at 8 bits per channel.' },
   { id: 'png', label: 'PNG (*.PNG)', note: 'Flattened with transparency.' },
   { id: 'netpbm', label: 'Portable Bit Map (*.PBM;*.PGM;*.PPM;*.PAM)', note: 'Flattened, 16 bits per channel when the document is. Standard picks PBM, PGM or PPM from the image mode and flattens transparency over white (PBM thresholds at 50%); Portable Any Map keeps transparency.' },
   { id: 'raw', label: 'Photoshop Raw (*.RAW)', note: 'Flattened over white; only the channel samples are written, so the width, height, channel count and depth are needed to open it again. Alpha channels follow the color channels.' },
   { id: 'tga', label: 'Targa (*.TGA)', note: 'Flattened, 8 bits per channel. 32 bits/pixel keeps transparency; 16 and 24 flatten it over white (16 keeps it as one bit). Grayscale documents are saved as 8-bit grayscale.' },
-  { id: 'tiff', label: 'TIFF (*.TIF)', note: 'Flattened RGBA, uncompressed, with the colour profile.' },
+  { id: 'tiff', label: 'TIFF (*.TIF)', note: 'Flattened RGBA, uncompressed, with the colour profile; 16 bits per channel when the document is.' },
 ]
 
 const TGA_BITS: readonly { id: TgaBits; label: string }[] = [

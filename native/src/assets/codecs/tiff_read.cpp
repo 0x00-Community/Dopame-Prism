@@ -191,6 +191,16 @@ bool tiff_dimensions(const std::uint8_t *data, std::size_t size, int &width, int
   return width > 0 && height > 0;
 }
 
+bool tiff_sixteen_bit(const std::uint8_t *data, std::size_t size) {
+  ByteReader r(data, size);
+  Ifd ifd;
+  if (!open(data, size, r) || !read_ifd(r, ifd)) {
+    return false;
+  }
+  const std::vector<std::uint32_t> bits = values(r, ifd, 258);
+  return !bits.empty() && bits[0] == 16 && value(r, ifd, 262, 2) != 3;
+}
+
 std::vector<std::uint8_t> tiff_icc(const std::uint8_t *data, std::size_t size) {
   ByteReader r(data, size);
   Ifd ifd;
@@ -227,7 +237,7 @@ std::string tiff_xmp(const std::uint8_t *data, std::size_t size) {
   return std::string(reinterpret_cast<const char *>(data + it->second.at), it->second.count);
 }
 
-bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error) {
+bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error, const RowSink *low_sink) {
   ByteReader r(data, size);
   Ifd ifd;
   if (!open(data, size, r) || !read_ifd(r, ifd)) {
@@ -286,8 +296,10 @@ bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink
   const std::size_t bytes_per_sample = bps == 16 ? 2 : 1;
   const std::size_t row_bytes =
       photometric == 3 && bps == 4 ? (static_cast<std::size_t>(w) + 1) / 2 : static_cast<std::size_t>(w) * spp * bytes_per_sample;
+  const bool deep = low_sink && bps == 16 && photometric != 3;
   std::vector<std::uint8_t> strip;
   std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * 4 * rows_per_strip);
+  std::vector<std::uint8_t> low(deep ? rgba.size() : 0);
   for (std::size_t s = 0; s < offsets.size(); ++s) {
     const std::uint64_t first_row = static_cast<std::uint64_t>(s) * rows_per_strip;
     if (first_row >= static_cast<std::uint64_t>(h)) {
@@ -344,6 +356,45 @@ bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink
       }
       return r.order() == Endian::Big ? row[i * 2] : row[i * 2 + 1];
     };
+    if (deep) {
+      for (int y = 0; y < rows; ++y) {
+        const std::uint8_t *row = strip.data() + static_cast<std::size_t>(y) * row_bytes;
+        std::uint8_t *o = rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4;
+        std::uint8_t *q = low.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4;
+        for (int x = 0; x < w; ++x) {
+          unsigned c[4] = {0, 0, 0, 65535};
+          const std::size_t at = static_cast<std::size_t>(x) * spp;
+          if (photometric == 2) {
+            for (std::uint32_t k = 0; k < spp; ++k) {
+              c[k] = load16(row + (at + k) * 2, r.order());
+            }
+          } else {
+            unsigned g = load16(row + at * 2, r.order());
+            if (photometric == 0) {
+              g = 65535u - g;
+            }
+            c[0] = c[1] = c[2] = g;
+            if (spp == 2) {
+              c[3] = load16(row + (at + 1) * 2, r.order());
+            }
+          }
+          if (!alpha) {
+            c[3] = 65535;
+          } else if (associated && c[3] > 0 && c[3] < 65535) {
+            for (int k = 0; k < 3; ++k) {
+              c[k] = std::min(65535u, (c[k] * 65535u + c[3] / 2u) / c[3]);
+            }
+          }
+          for (int k = 0; k < 4; ++k) {
+            o[static_cast<std::size_t>(x) * 4 + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(c[k] >> 8);
+            q[static_cast<std::size_t>(x) * 4 + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(c[k] & 255u);
+          }
+        }
+      }
+      sink(y0, rows, rgba.data(), static_cast<std::size_t>(w) * 4);
+      (*low_sink)(y0, rows, low.data(), static_cast<std::size_t>(w) * 4);
+      continue;
+    }
     for (int y = 0; y < rows; ++y) {
       const std::uint8_t *row = strip.data() + static_cast<std::size_t>(y) * row_bytes;
       std::uint8_t *o = rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4;

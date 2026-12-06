@@ -54,8 +54,8 @@ flowchart LR
 | L0 | 高位深数据存储 | 文档里每类数据用多少位存 | SPEC-03 §11.1 | 部分：图层颜色与透明度 16 位，蒙版、Alpha 通道、选区、效果栅格 8 位 |
 | L1 | 编辑范围与数据完整性 | 算子没写到的样本是否逐位不变 | SPEC-03 §11.2 | 部分：M441 修好了瓦片级协调，几处只搬运像素的操作仍丢低字节 |
 | L2 | 原生高位深算子 | 算子读、算、写是否都在 16 位或更高 | SPEC-05 §11.1 | 部分：8 个 op 走 16 位或浮点路径，其余在高字节上按 8 位算 |
-| L3 | 高位深合成与颜色处理 | 合成、调整图层、颜色转换的整条链 | SPEC-05 §11.2、SPEC-04 §11 | 部分：CPU 合成器 16 位路径为 Float32，显示、8 位导出与颜色转换为 8 位 |
-| L4 | 高位深文件导入与导出 | 实际读进、写出的位深，往返是否保真 | SPEC-10 §11、SPEC-04 §11 | 部分：PSD、PNG、PNM、Raw 的颜色 16 位往返，TIFF 读写 8 位，蒙版与 Alpha 通道 8 位 |
+| L3 | 高位深合成与颜色处理 | 合成、调整图层、颜色转换的整条链 | SPEC-05 §11.2、SPEC-04 §11 | 部分：CPU 合成器 16 位路径为 Float32，8 位出口读两个字节后舍入（M448），显示与颜色转换为 8 位 |
+| L4 | 高位深文件导入与导出 | 实际读进、写出的位深，往返是否保真 | SPEC-10 §11、SPEC-04 §11 | 部分：PSD、PNG、PNM、Raw、TIFF 的颜色 16 位往返（TIFF 由 M448 补上），蒙版与 Alpha 通道 8 位并在报告里声明 |
 
 下面每个维度用同一张表：含义、验收方法、容差、谁来读、现状和证据、缺口。
 
@@ -103,9 +103,9 @@ flowchart LR
 | 验收方法 | 低字节不等于高字节的输入，27 种混合模式乘不透明度与填充，加蒙版、剪贴、组与调整图层，与 float64 参考逐样本比较；颜色转换与 float64 的矩阵加曲线参考比较 |
 | 容差 | 合成 ≤ 2 LSB16，颜色转换 ≤ 2 LSB16，8 位出口与 `round(v · 255 / 65535)` 相等 |
 | 读取方 | 原生测试，参考用双精度 W3C 公式 |
-| 现状 | CPU 合成器在 Float32 平面上累积，16 位路径按 `(hi · 256 + lo) / 65535` 读图层，输出 `lround(v · 65535)`（`composite.cpp:395-397`、`:424-436`），用于 16 位导出、合并与盖印。8 位路径只读高字节（`composite.cpp:395`，`deep` 为假时不读低字节），即截断而不是舍入，用于显示读回、缩略图和全部 8 位导出。页面 GPU 合成在 FP32 上混合，但页、合成目标与输出都是 `rgba8unorm`，调整图层先量化到 8 位（`composite.ts:300`）。颜色转换是 8 位进、8 位出（`color_profile.hpp:63-78`） |
-| 证据 | `every_blend_mode_matches_the_w3c_reference_at_8_and_16_bits`：16 位误差 ≤ 1 LSB16，但输入的低字节等于高字节（`test_blend.cpp:337-340`），只覆盖 8 位能表示的值 |
-| 缺口 | 低字节不同的输入没有测过，8 位出口截断，颜色转换、蒙版与效果都是 8 位，显示没有抖动（平台只有 XRGB8888 输出，PLATFORM-BASELINE） |
+| 现状 | CPU 合成器在 Float32 平面上累积，16 位路径按 `(hi · 256 + lo) / 65535` 读图层，输出 `lround(v · 65535)`（`composite.cpp:395-397`、`:424-436`），用于 16 位导出、合并与盖印。8 位路径在 M448 以前只读高字节，即截断而不是舍入；现在低字节存在时同样读 `(hi · 256 + lo) / 65535`，最后舍入到 8 位（`composite.cpp:395-400`），用于全部 8 位导出与原尺寸的读回。缩略图与缩放级别大于 0 的读回仍用高字节，属于预览。页面 GPU 合成在 FP32 上混合，但页、合成目标与输出都是 `rgba8unorm`，调整图层先量化到 8 位（`composite.ts:300`）。颜色转换是 8 位进、8 位出（`color_profile.hpp:63-78`） |
+| 证据 | `test_precision_reference.cpp`（M448）在低字节处处不同的噪声与边界值上与 float64 的 W3C 公式比较：六种混合模式的 16 位合成最大 0.51 LSB16；8 位出口最大 0.500 LSB8，修改前最大 1.53 LSB8（正常）与 1.75 LSB8（正片叠底），约 20 % 的样本偏离正确舍入 |
+| 缺口 | 颜色转换、蒙版与效果都是 8 位，显示没有抖动（平台只有 XRGB8888 输出，PLATFORM-BASELINE），其余 21 种混合模式还没有 float64 参考 |
 
 ### 2.5 L4 高位深文件导入与导出
 
@@ -115,9 +115,9 @@ flowchart LR
 | 验收方法 | 按格式、模式、位深、操作建表，独立解码器读 IHDR、PSD 头、通道样本，与申请值和文档值比较 |
 | 容差 | 无损格式逐位相等；降位必须出现在导出或打开报告里 |
 | 读取方 | `tools/deep-check.py`、`tools/format-check.py`、psd-tools、Pillow |
-| 现状 | 见 §3.10 与 §3.11 两张表。PSD、PSB、PNG、PNM、Raw 的颜色与透明度 16 位往返。缩放、垫底色、转 sRGB 的导出写 8 位并在报告里写明（M441）。TIFF 读 16 位只取高字节、打开为 8 位文档且不告知，写出永远是 8 位 |
-| 证据 | `png_16_bit_round_trips_the_low_bytes`、`psd_16_bit_round_trips_the_low_bytes`、`psb_export_round_trips_layers_masks_and_16_bit_pixels_like_psd`、`pnm_16_bit_ppm_and_pam_keep_both_bytes` |
-| 缺口 | TIFF 读写 8 位，16 位 PSD 的蒙版与 Alpha 通道读成 8 位，Raw 的 Alpha 通道写 8 位，PDF 副本不显示降位报告，8 位出口截断 |
+| 现状 | 见 §3.10 与 §3.11 两张表。PSD、PSB、PNG、PNM、Raw 的颜色与透明度 16 位往返。缩放、垫底色、转 sRGB 的导出写 8 位并在报告里写明（M441）。M448 让 TIFF 读写 16 位，16 位 PSD 的蒙版与 Alpha 通道、Raw 的 Alpha 通道、PDF 副本与打开时的配置文件转换都在报告里声明降位 |
+| 证据 | `png_16_bit_round_trips_the_low_bytes`、`psd_16_bit_round_trips_the_low_bytes`、`psb_export_round_trips_layers_masks_and_16_bit_pixels_like_psd`、`pnm_16_bit_ppm_and_pam_keep_both_bytes`、`precision_tiff_sixteen_bit_round_trips_both_bytes`、`precision_reports_declare_eight_bit_masks_channels_and_conversions` |
+| 缺口 | 蒙版与 Alpha 通道的存储仍是 8 位（已声明），缩放、垫底、转 sRGB 的导出仍写 8 位（已声明，D1） |
 
 ### 2.6 32 位与浮点文档
 
@@ -284,7 +284,8 @@ flowchart LR
 | 路径 | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
 |---|---|---|---|---|---|---|---|---|---|
 | CPU 合成器，16 位路径（16 位导出、合并、盖印、PSD 合成图） | 不适用 | UInt16 图层，UInt8 蒙版、效果与 Blend If | Float32 | Float32 平面 | UInt16（`lround`） | 读入 | ≤ 1 LSB16，只测了 8 位可表示的输入（`every_blend_mode_matches_the_w3c_reference_at_8_and_16_bits`） | 无损失 | `composite.cpp:395-397`、`:424-436`、`:526` |
-| CPU 合成器，8 位路径（显示读回、缩略图、全部 8 位导出、Info 面板取色） | 不适用 | UInt8（高字节，截断） | Float32 | Float32 平面 | UInt8（舍入） | 不读 | 推导 −1..+0.5 LSB8：截断让结果平均偏暗半个色阶 | 未声明 | `composite.cpp:395`、`:441-447`、`layer_tree.cpp:314` |
+| CPU 合成器，8 位路径（原尺寸读回、全部 8 位导出、Info 面板取色） | 不适用 | UInt16 两平面（M448 以前只读高字节） | Float32 | Float32 平面 | UInt8（舍入） | 读入 | 实测最大 0.500 LSB8，修改前 1.53–1.75 LSB8；偏差的均值接近 0，原文“平均偏暗半个色阶”的推导不成立 | 无损失（8 位出口本身是用户选的格式） | `composite.cpp:395-400`、`precision_eight_bit_exit_rounds_sixteen_bit_layers` |
+| CPU 合成器，缩放级别大于 0（缩略图、缩小的读回） | 不适用 | UInt8（高字节） | Float32 | Float32 平面 | UInt8 | 不读 | 推导 −1..+0.5 LSB8 | 预览，不写文档 | `readers.cpp` 的 `level > 0` 分支 |
 | 16 位合成里的调整图层 | 不适用 | Float32 | Float32 | 按种类，见 §3.4 | UInt16 | 不适用 | 同 §3.4 | 同 §3.4 | `composite.cpp:243-259` |
 | 图层样式的效果栅格 | UInt8 | UInt8（高字节） | Float32 | UInt8 | UInt8 | 无 | 推导 ±129 | 未声明 | native.md §6.64 “代价”一段 |
 | 页面 GPU 合成（屏幕显示） | `rgba8unorm` 页 | UInt8（高字节） | GPU FP32 | `rgba8unorm` 合成目标，`rgba32float` 前缀缓存 | `rgba8unorm` | 不上传 | 推导 −1..+0.5 LSB8，与 CPU 8 位路径的差 ≤ 1 LSB8（golden） | 未声明，显示另见 L3 | gpu.md §1，`composite.ts:51`、`:436` |
@@ -308,10 +309,12 @@ flowchart LR
 
 | 格式 | 文件位深 | 读进的颜色 | 读进的透明度 | 读进的蒙版与通道 | 误差 | 声明 | 证据 |
 |---|---|---|---|---|---|---|---|
-| PSD、PSB 16 位 | UInt16 | UInt16 两平面 | UInt16 两平面 | UInt8，`round(v · 255 / 65535)` | 颜色 0，蒙版 ±0.5 LSB8 | 报告写“16 bits per channel”保留，蒙版的舍入未声明 | `psd_read.cpp:192-200`、`:497-498`、`:1151`、`psd_document.cpp:833` |
+| PSD、PSB 16 位 | UInt16 | UInt16 两平面 | UInt16 两平面 | UInt8，`round(v · 255 / 65535)` | 颜色 0，蒙版 ±0.5 LSB8 | 已声明：报告写“16 bits per channel”保留，蒙版与通道写“16-bit layer masks and alpha channels rounded to 8 bits per channel”（M448） | `psd_read.cpp:192-200`、`:497-498`、`psd_document.cpp:1235` |
 | PSD 32 位 | FP32 | 拒绝 | 拒绝 | 拒绝 | 不适用 | 已声明（错误消息） | `psd_read.cpp:1034-1035` |
 | PNG 16 位 | UInt16 | UInt16 两平面 | UInt16 两平面 | 不适用 | 0 | 已声明（打开为 RGB/16） | `image_codec.cpp:308`、`kernel.cpp:60-80` |
-| TIFF 16 位 | UInt16 | UInt8，只取高字节 | UInt8，只取高字节 | 不适用 | 截断 −255..0 LSB16 | 未声明，打开为 8 位文档 | `tiff_read.cpp:341-345` |
+| TIFF 16 位（RGB、RGBA、灰度，两种字节序） | UInt16 | UInt16 两平面 | UInt16 两平面，关联 Alpha 在 16 位上反预乘 | 不适用 | 0（`precision_tiff_sixteen_bit_round_trips_both_bytes`） | 已声明（打开为 16 位，M448） | `tiff_read.cpp:299`、`:395`、`image_codec.cpp` |
+| TIFF 16 位调色板 | UInt16 索引 | UInt8 | UInt8 | 不适用 | 色表本身按 8 位读 | 打开为 8 位文档 | `tiff_read.cpp:299` |
+| 带非 sRGB 配置文件的 16 位文件，打开时转为 sRGB | UInt16 | UInt8 × 257，转换在 8 位上算 | UInt16 | 不适用 | 推导 ±(255g + 129) LSB16 | 已声明（“colors converted to sRGB at 8 bits per channel”，M448；以前低字节保持转换前的值） | `kernel.cpp:219` |
 | PNM / PAM，`maxval` > 255 | UInt16 | UInt16 两平面 | UInt16 两平面 | 不适用 | 0（`maxval` = 65535 时） | 已声明（打开为 16 位） | `pnm_codec.cpp:374`、protocol.md Portable Bit Map 一段 |
 | Photoshop Raw 16 位 | UInt16 | UInt16 两平面 | 不适用 | Alpha 通道 UInt8 | 通道 ±0.5 LSB8 | 已声明（“alpha channels kept at 8 bits”） | `kernel.cpp:236`、`:310` |
 | JPEG、GIF、BMP、Targa、WebP | UInt8 | UInt8 | UInt8 | 不适用 | 0 | 无损失 | `image_codec.cpp` |
@@ -319,18 +322,19 @@ flowchart LR
 
 ### 3.11 导出
 
-“8 位出口”指先走 CPU 合成器的 8 位路径（§3.8），所以除了降位还带截断。
+“8 位出口”指先走 CPU 合成器的 8 位路径（§3.8）。M448 以后这条路径读两个字节再舍入，误差只剩量化本身（≤ 0.5 LSB8）。
 
 | 格式 | 申请 | 实际写出的颜色 | 实际写出的透明度 | 蒙版与通道 | 误差 | 声明 | 证据 |
 |---|---|---|---|---|---|---|---|
-| PSD、PSB | 文档位深 | 图层 UInt16 两平面，合成图 Float32 → UInt16 | UInt16 | 蒙版、Alpha 通道 UInt8 × 257 | 图层 0，合成图未测 | 蒙版降位未声明 | `psd_document.cpp:1506-1546`、`:1709`、`psd_layers.cpp:918` |
+| PSD、PSB | 文档位深 | 图层 UInt16 两平面，合成图 Float32 → UInt16 | UInt16 | 蒙版、Alpha 通道 UInt8 × 257 | 图层 0，合成图未测 | 已声明（“layer masks and alpha channels written at 16 bits from 8-bit values”，M448） | `psd_document.cpp:1739`、`psd_layers.cpp:918` |
 | PNG，原尺寸、不垫底、不转 sRGB | 16 位 | UInt16 | UInt16 | 不适用 | 0（`png_16_bit_round_trips_the_low_bytes`） | 报告“16 bits per channel”保留 | `exporters.cpp:209-216` |
-| PNG，缩放、垫底色或转 sRGB | 16 位 | UInt8，8 位出口 | UInt8 | 不适用 | 推导 −1..+0.5 LSB8 加重采样误差 | 已声明（“16 bits per channel saved as 8 (the export is …)”） | `exporters.cpp:217-222` |
+| PNG，缩放、垫底色或转 sRGB | 16 位 | UInt8，8 位出口 | UInt8 | 不适用 | ≤ 0.5 LSB8 加重采样误差 | 已声明（“16 bits per channel saved as 8 (the export is …)”） | `exporters.cpp:199`、`:220` |
 | PNM / PAM | 文档位深 | 同 PNG 的两种情况 | 同 PNG | 不适用 | 同 PNG | 已声明 | `exporters.cpp:263-282` |
-| Photoshop Raw | 文档位深 | 同 PNG 的两种情况，压在白色上 | 不写 | Alpha 通道 UInt8 复制到高低两个字节 | 通道 ±0.5 LSB8 | Alpha 通道降位未声明，报告写“N alpha channels” | `exporters.cpp:290-372`、`:355` |
-| TIFF | 16 位（格式能存） | UInt8，8 位出口 | UInt8 | 不适用 | 推导 −1..+0.5 LSB8 | 已声明，但理由写成“the format holds 8”，与事实不符 | `exporters.cpp:227-236`、`:442-445` |
-| JPEG、BMP、GIF、Targa | 8 位（格式上限） | UInt8，8 位出口 | 按格式 | 不适用 | 推导 −1..+0.5 LSB8 | 已声明 | `exporters.cpp:237-252`、`:379-448` |
-| Photoshop PDF（页面拼装） | 8 位 | JPEG，8 位出口 | 不写 | 不适用 | 推导 −1..+0.5 LSB8 加 JPEG 误差 | 未声明，JPEG 的报告没有显示 | `apps/editor-ui/src/actions/document/files.ts:384-399` |
+| Photoshop Raw | 文档位深 | 同 PNG 的两种情况，压在白色上 | 不写 | Alpha 通道 UInt8 复制到高低两个字节 | 通道 ±0.5 LSB8 | 已声明（“alpha channels written from 8-bit values”，M448） | `exporters.cpp:386` |
+| TIFF，原尺寸、不垫底、不转 sRGB | 16 位 | UInt16，小端 | UInt16 | 不适用 | 0（`precision_tiff_sixteen_bit_round_trips_both_bytes`） | 报告“16 bits per channel”保留（M448） | `exporters.cpp:252`、`raster_formats.cpp` |
+| TIFF，缩放、垫底色或转 sRGB | 16 位 | UInt8，8 位出口 | UInt8 | 不适用 | ≤ 0.5 LSB8 加重采样误差 | 已声明（与 PNG 同一句） | `exporters.cpp:252` |
+| JPEG、BMP、GIF、Targa | 8 位（格式上限） | UInt8，8 位出口 | 按格式 | 不适用 | ≤ 0.5 LSB8 | 已声明 | `exporters.cpp:237-252`、`:379-448` |
+| Photoshop PDF（页面拼装） | 8 位 | JPEG，8 位出口 | 不写 | 不适用 | ≤ 0.5 LSB8 加 JPEG 误差 | 已声明（“16 bits per channel saved as 8 (the PDF embeds the image as JPEG)”，M448） | `formats/pdf.ts` 的 `pdfReport`、`actions/document/files.ts` |
 
 ### 3.12 不写文档像素的 op
 
@@ -416,9 +420,9 @@ op 表登记 140 个 op。按 RGB16 文档里写图层像素时的计算精度�
 | `apps/editor-ui/src/ui/app/menus/image.ts:52` | `16 Bits/Channel` | 菜单项本身准确；勾选后没有任何地方说明哪些工具仍是 8 位 | 首次转为 16 位时提示一次，指向帮助里的精度矩阵 |
 | `apps/editor-ui/src/ui/viewport/docTabs.tsx`、`properties.tsx:287` | `RGB/16` | 准确（文档位深），不需改 | 不改 |
 | 历史面板与状态栏 | 没有精度提示 | 8 位算子静默运行（U1） | 8 位算子的历史项加“8-bit”标记，状态栏显示 Worker 的 `precision` 警告 |
-| `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:28` | TIFF：Flattened RGBA, uncompressed, with the colour profile. | 没有写 16 位文档会降为 8 位 | 加“8 bits per channel” |
+| `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:28` | TIFF：Flattened RGBA, uncompressed, with the colour profile. | M448 以后 TIFF 写 16 位，说明没写 | 已改：加“16 bits per channel when the document is”（M448） |
 | `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:22`、`:24` | PNG、JPEG 的说明 | 没有写缩放、垫底、转 sRGB 时 PNG 降为 8 位 | PNG 说明加“16 bits per channel at the original size without matte or sRGB conversion” |
-| `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:23` | PDF：the flattened image embedded as JPEG | 没写 8 位 | 加“8 bits per channel” |
+| `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:23` | PDF：the flattened image embedded as JPEG | 没写 8 位 | 已改：加“at 8 bits per channel”（M448） |
 | `apps/editor-ui/src/ui/dialogs/automate/mergeHdr.tsx:15` | fused into one 8-bit image | 准确 | 不改 |
 | Export As、Save for Web | 只有 PNG-24 | 16 位文档导出 PNG 为 8 位，对话框不说 | 在格式行旁写“8 bits per channel” |
 

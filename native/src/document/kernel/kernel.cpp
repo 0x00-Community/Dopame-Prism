@@ -103,6 +103,9 @@ Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, Profil
     for (Layer &layer : state.layers) {
       if (!layer.group && !layer.adjust) {
         convert_raster(layer.raster, t, pool);
+        if (layer.low.width() > 0) {
+          layer.low = layer.raster;
+        }
       }
     }
     state.profile = srgb_profile();
@@ -210,7 +213,13 @@ StagedOpen Kernel::open_flat(const OpenOptions &options, const std::uint8_t *dat
   doc->state.bitmap = mode == ImageMode::Bitmap;
   Json report = adopt_profile(doc->state, embedded_icc(data, size), options.policy.get(), pool_);
   import_xmp(doc->state, embedded_xmp(data, size));
-  return StagedOpen{std::move(doc), std::nullopt, std::move(report), kind};
+  std::optional<Json> import;
+  if (doc->state.depth == 16 && report.value("action", "") == "converted") {
+    import = Json{{"preserved", Json::array({"16 bits per channel"})},
+                  {"degraded", Json::array({"colors converted to sRGB at 8 bits per channel"})},
+                  {"lost", Json::array()}};
+  }
+  return StagedOpen{std::move(doc), std::move(import), std::move(report), kind};
 }
 
 std::unique_ptr<Document> Kernel::new_document(const std::string &name, int width, int height) {

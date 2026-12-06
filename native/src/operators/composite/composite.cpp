@@ -391,9 +391,11 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
     if (part.empty()) {
       continue;
     }
-    const Tile *low = nullptr;
-    if (deep && entry.low) {
-      low = entry.low->tile(tx, ty) ? entry.low->tile(tx, ty) : tile;
+    const Tile *low = entry.low ? entry.low->tile(tx, ty) : nullptr;
+    if (deep && entry.low && !low) {
+      low = tile;
+    } else if (!deep && low == tile) {
+      low = nullptr;
     }
     const MaskTile *mask = nullptr;
     if (const Mask *grid = active.layers[li].mask) {

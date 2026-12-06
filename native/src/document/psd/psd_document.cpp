@@ -1231,6 +1231,9 @@ struct PsdImporter {
     if (masks > 0) {
       report.preserved(std::to_string(masks) + " layer masks");
     }
+    if (psd.depth == 16 && (masks > 0 || !state.channels.empty())) {
+      report.degraded("16-bit layer masks and alpha channels rounded to 8 bits per channel (the editor keeps them at 8 bits)");
+    }
     if (vector_masks > 0) {
       report.preserved(std::to_string(vector_masks) + " vector masks");
     }
@@ -1426,6 +1429,7 @@ struct PsdExporter {
       read_layer_mask(*mask, IRect{mrect.x, mrect.y + y, mrect.w, rows}, dst, stride, pool);
     };
     ++masks;
+    painted_masks += mrect.w > 0 && mrect.h > 0 ? 1 : 0;
   }
 
   void push_dividers(std::size_t li) {
@@ -1732,6 +1736,9 @@ struct PsdExporter {
     if (!channels.empty()) {
       report.preserved(std::to_string(channels.size()) + " alpha channels");
     }
+    if (state.depth == 16 && (painted_masks > 0 || !channels.empty())) {
+      report.degraded("layer masks and alpha channels written at 16 bits from 8-bit values (the editor keeps them at 8 bits)");
+    }
     if (state.profile) {
       report.preserved("the color profile " + state.profile->name);
     }
@@ -1774,6 +1781,7 @@ struct PsdExporter {
   std::vector<PsdOutLayer> out;
   std::map<std::size_t, int> dividers;
   int masks = 0;
+  int painted_masks = 0;
   int groups = 0;
   int adjust_layers = 0;
   int fill_layers = 0;

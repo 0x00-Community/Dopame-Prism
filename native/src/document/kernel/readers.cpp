@@ -176,6 +176,7 @@ Blob Readers::composite(const Document &doc, const IRect &rect, int level) {
         rasters.emplace_back(rect.right(), rect.bottom());
         write_pixels(rasters.back(), rect.x, rect.y, rgba.data(), rect.w, rect.h, stride, pool_);
         c.raster = &rasters.back();
+        c.low = nullptr;
       }
       if (c.mask) {
         read_level_mask(*l.mask, doc.state.width, doc.state.height, rect, level, grey.data(),

@@ -1490,14 +1490,18 @@ oil_paint:      高斯(清洁度) ──▶ R,G,B,L,L² 的 box mean（一次）
 | 16 位调整 | `apply_adjustment_deep`（`adjust.cpp`） | 输入取 (hi · 256 + lo) / 65535 的浮点；曲线在 256 项表间线性插值（有通道曲线时先插通道表，得到的浮点再插复合表），逐通道色阶两次浮点公式，色相饱和度的色彩范围 / 着色、黑白色调同 8 位公式，色阶 / 亮度对比度 / 曝光 / 反相 / 去色 / 色相饱和度直接用浮点公式，色调分离、阈值和其余逐像素类型取最近的 8 位输入；结果按选区覆盖率混合后量化到 16 位写回两张平面 |
 | 空瓦片约定 | `write_plane`（`raster_ops.cpp`） | 低字节平面里“空瓦片”表示“与高字节相同”，所以写低字节时不能用会把全 0 瓦片丢掉的 `write_pixels`；恢复时缺失的低字节瓦片按 lo = hi 补 |
 | 持久化 | `document.cpp` / `recovery.cpp`，`persistence.cpp` `maybe_checkpoint` | 日志键 `<id>~lo`、`<id>~loout`，快照与步骤记录带 `bit_depth`；恢复重建两张平面。压缩日志的条件（包文件大于存活数据的 3 倍）里存活数据同时算高、低两张平面的瓦片（按指针去重）；以前只算高字节，16 位文档每次整幅提交都触发一次压缩 |
-| 16 位合成 | `composite.cpp`（`composite_region_deep`）、`layer_tree.cpp composite_program`、`AdjustMap::apply_deep` | 合成器本来就在浮点里累积，所以没有第二个合成器：`CompositeLayer::low` 存在时按 (hi·256+lo)/65535 读图层（低字节瓦片为空时读高字节，等于 lo = hi），调整图层用浮点输入的目标函数，输出量化到 16 位（每像素 8 字节：RGBA 高字节 + RGBA 低字节）。用于 16 位 PNG 导出、PSD 合成图（16 位“垫白”）、合并图层 / 盖印（`flatten` 同时写两张平面）。向下合并（`layer.merge_down`）不走这条路径，它用 `merge_onto` 在高字节上按 8 位混合。屏幕显示、缩略图和 8 位导出走 8 位路径，只读高字节，即截断而不是四舍五入 |
-| PSD | `psd_read.cpp` / `psd_write.cpp` | 16 位样本精确拆成高 / 低字节；导出时 `build_line` 生成大端 16 位行（图层来自两张平面，蒙版 / 合成图 / Alpha 通道来自 8 位源，按 v · 257） |
+| 16 位合成 | `composite.cpp`（`composite_region_deep`）、`layer_tree.cpp composite_program`、`AdjustMap::apply_deep` | 合成器本来就在浮点里累积，所以没有第二个合成器：`CompositeLayer::low` 存在时按 (hi·256+lo)/65535 读图层（低字节瓦片为空时读高字节，等于 lo = hi），调整图层用浮点输入的目标函数，输出量化到 16 位（每像素 8 字节：RGBA 高字节 + RGBA 低字节）。用于 16 位 PNG 导出、PSD 合成图（16 位“垫白”）、合并图层 / 盖印（`flatten` 同时写两张平面）。向下合并（`layer.merge_down`）不走这条路径，它用 `merge_onto` 在高字节上按 8 位混合。8 位导出与原尺寸读回走 8 位路径，同样按 (hi·256+lo)/65535 读两张平面，最后舍入到 8 位（M448 以前只读高字节，即截断，最大误差 1.53–1.75 LSB8，现在 0.500 LSB8）；缩略图与缩小的读回（`level > 0`）仍只读高字节，属于预览 |
+| PSD | `psd_read.cpp` / `psd_write.cpp` | 16 位样本精确拆成高 / 低字节；导出时 `build_line` 生成大端 16 位行（图层来自两张平面，蒙版 / Alpha 通道来自 8 位源，按 v · 257）。打开与保存报告都写明蒙版与 Alpha 通道只有 8 位（M448） |
+| TIFF | `tiff_read.cpp` `decode_tiff` 的 `low_sink`、`raster_formats.cpp` `encode_tiff_rgba` 的 `depth` | 16 位 RGB(A) 与灰度(+alpha) 读出两张平面（大小端都认，关联 alpha 在 16 位上反预乘），打开 16 位文档；调色板图仍为 8 位。导出与 PNG 同一条件下写 16 位小端样本 |
+| 打开时转换配置文件 | `kernel.cpp` `adopt_profile` | 转换在 8 位上算，16 位文档的低字节平面换成高字节（以前保留转换前的低字节，颜色错位），打开报告写 `colors converted to sRGB at 8 bits per channel` |
 
-导出：PNG 的 16 位只在不缩放、不垫底色、不转 sRGB 时写出，其余情况和 JPEG、TIFF、WebP、GIF 等 8 位格式一样写 8 位，导出报告的 `degraded` 写明 `16 bits per channel saved as 8 (…)` 和原因，页面的兼容性对话框显示它。
+导出：PNG、TIFF、PNM 与 Raw 的 16 位只在不缩放、不垫底色、不转 sRGB 时写出，其余情况和 JPEG、WebP、GIF 等 8 位格式一样写 8 位，导出报告的 `degraded` 写明 `16 bits per channel saved as 8 (…)` 和原因，页面的兼容性对话框显示它。
 
 代价：16 位文档内存约为 8 位的两倍（与 Photoshop 相同）。只跑在 8 位上的算子（画笔、滤镜、自由变换、图像大小、转换为配置文件、向下合并等 49 个 op）在它们改了高字节的样本上降为 8 位精度，没改到的样本保持 16 位。蒙版、Alpha 通道、选区和图层样式的效果栅格是 8 位，屏幕显示按 8 位合成。每个 op 的输入、计算、中间与输出精度见 [precision.md](precision.md) §3。
 
 **写入范围（里程碑 441）。** 规则是：一个操作没有写到的样本，16 位值逐位不变。`tests/document/test_deep_write_mask.cpp` 用 512² 的 RGB16 与半透明 RGBA16 图像（每个样本的低字节都与高字节不同）检查单个像素、跨四块瓦片的 2 × 2、高字节相同而低字节不同、半透明颜色、羽化选区的填充与清除、矩形选区里的添加杂色（8 位算子）、只填红通道、通过拷贝与剪切，每种都在撤销、重做、日志恢复后再比一遍，并解码 16 位 PNG 导出。`tools/deep-check.py` 用自己的 PNG 解码和 psd-tools 读导出的 PNG 与 PSD，独立再查一遍（`~/.cache/dopame/psd-venv/bin/python tools/deep-check.py native/build/editor-worker`）。
+
+**float64 参考（里程碑 448）。** `tests/document/test_precision_reference.cpp` 用 `tests/support/precision_ref.hpp` 的种子图（每个样本的低字节都与高字节不同，并含 0、1、255、256、32767、32768、65280、65535 等边界值）和 4096 级的色带，把 Worker 的结果与测试里用双精度写的公式逐样本比较，误差按 LSB16 或 LSB8 给出最大值、均值、偏差与均方根。覆盖 16 位合成的六种混合模式（最大 0.51 LSB16）、8 位出口的舍入（最大 0.500 LSB8）、反相与色阶（0 与 0.505 LSB16，色带保住 3856 级中的全部）、合并图层（0.508 LSB16）、16 → 8 位转换（0.498 LSB8）、TIFF 往返（逐位相等）以及打开与保存报告的降位声明。
 
 ### 6.65 绘画对称与喷枪（页面 `paint/symmetry.ts`、`gestures/paint.ts`；Worker 只改 `paint_ops.cpp` 的校验）
 
@@ -3527,7 +3531,7 @@ PSD 里没有建模的块只在图层没有变化时原样写回（§6.40）。W
 
 打开 PNG 时 `gAMA` 块被忽略。
 
-16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG 导出是 8 位，导出报告写明；16 位 TIFF 打开时只取高字节，没有告知。逐项见 [precision.md](precision.md)。
+16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG 与 TIFF 导出是 8 位，导出报告写明。逐项见 [precision.md](precision.md)。
 
 ### 10.6 持久化与平台
 
