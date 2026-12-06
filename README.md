@@ -144,12 +144,12 @@ A 16-bit document stores 16 bits per channel in its layer pixels, and fills, gra
 
 ## Quick start
 
-You need macOS on Apple Silicon or Linux, Clang 20 or newer or GCC, CMake, Ninja, HarfBuzz, FreeType, fontconfig, zlib and [Bun](https://bun.sh). You also need `acdev`, the developer tool of the Dopame runtime, from the 1.x line of `0x00-Community/acdev` (the last release with `acdev dev`) with the runtime fixes that landed on libacde main.
+You need macOS on Apple Silicon or Linux, Clang 20 or newer or GCC, CMake, Ninja, HarfBuzz, FreeType, fontconfig, zlib and [Bun](https://bun.sh). You also need `acdev`, the developer tool of the Dopame runtime, from the 1.x line of `0x00-Community/acdev` (the last release with `acdev dev`) with the runtime fixes that landed on libacde main, including O42 file identity: Save As and exports learn whether the chosen file is the document's own file from the runtime's `isSameEntry`, so an older runtime does not warn when you pick the opened file again.
 
 ```bash
 tools/build-native.sh   # builds the worker, runs the native tests, copies it to public/bin/<os>-<arch>/
 bun install
-bun run dev             # opens the editor in acdev (expects ../build/acdev-o40; edit package.json for yours)
+bun run dev             # opens the editor in acdev (expects ../build/acdev-o42; edit package.json for yours)
 ```
 
 The editor runs only in the Dopame runtime and not in a browser, because the page uses the runtime's `acde:` system modules for files and pickers. A data directory left by the old app id `dopame-ps` is moved into `dopame-prism` on the first start, as [docs/page.md](docs/page.md) §21 describes.

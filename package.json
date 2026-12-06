@@ -4,10 +4,11 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "dev": "../build/acdev-o40 dev --verbose",
+    "dev": "../build/acdev-o42 dev --verbose",
+    "dev:o40": "../build/acdev-o40 dev --verbose",
     "dev:o36": "../build/acdev-o36 dev --verbose",
     "dev:o22": "../build/acdev-o22 dev --verbose",
-    "dev:e2e": "ACDE_SIZE=1280x800 ACDE_STORAGE= ../build/acdev-o40 dev --verbose",
+    "dev:e2e": "ACDE_SIZE=1280x800 ACDE_STORAGE= ../build/acdev-o42 dev --verbose",
     "typecheck": "tsc --noEmit -p .",
     "build:native": "tools/build-native.sh",
     "check:layers": "bun tools/check-layers.ts",

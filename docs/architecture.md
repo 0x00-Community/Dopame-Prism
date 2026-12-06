@@ -313,7 +313,7 @@ flowchart TB
 
 请求体超过 64 MiB 时，核心回 413 `OUT_OF_BUDGET`，不转发给 Worker。核心按读到的字节数判断，不信 `content-length`，因为没有这个头的请求也可能很大。`/agent/*` 是给 Dopame OS 智能体接口预留的入口，目前回 501。
 
-Bun 适配层按 `locate.ts` 的顺序找 Worker 可执行文件，用第一个存在的。第一个候选 `../web/bin/` 对应 `build/acdev-o22`（`bun run dev:o22`）的包：后端打包在包里的 backend 目录下，`public/` 拷进包里的 web 目录。第二个 `../../../web/bin/` 对应新一些的 acdev（`ca3557c3` 起，1.x 线末端 `d93379c3`、默认的 `build/acdev-o40` 和 `build/acdev-o36` 都是）：后端按源码路径打包到 `backend/apps/editor-backend/server.js`，所以从后端往上三级才是包根。其余三个（`./bin/`、工作目录的 `public/bin/`、`../../../public/bin/`）是更早的布局。
+Bun 适配层按 `locate.ts` 的顺序找 Worker 可执行文件，用第一个存在的。第一个候选 `../web/bin/` 对应 `build/acdev-o22`（`bun run dev:o22`）的包：后端打包在包里的 backend 目录下，`public/` 拷进包里的 web 目录。第二个 `../../../web/bin/` 对应新一些的 acdev（`ca3557c3` 起，1.x 线末端 `d93379c3`、默认的 `build/acdev-o42`、`build/acdev-o40` 和 `build/acdev-o36` 都是）：后端按源码路径打包到 `backend/apps/editor-backend/server.js`，所以从后端往上三级才是包根。其余三个（`./bin/`、工作目录的 `public/bin/`、`../../../public/bin/`）是更早的布局。
 
 `WorkerSupervisor` 用适配层找到的 Worker 可执行文件，在第一次请求时启动它，并用 `session.handshake` 确认协议版本。Worker 退出时，所有在途请求都以 “worker exited” 失败。下一个请求到来时，它再启动一个新的 Worker。如果一分钟内已经启动了三次，它就不再启动，请求直接失败，`/health` 报告的状态是 `crashed`。
 

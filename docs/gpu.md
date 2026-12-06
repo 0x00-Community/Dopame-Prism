@@ -523,8 +523,8 @@ Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时�
 `verifyComposite` 原来只在手按 Ctrl+Alt+G 时跑。`e2e/parity.ts` 把它变成一组固定的用例，在默认预算和 16 MiB 的极小预算下各跑一遍：
 
 ```bash
-../build/acdev-o40 dev --verbose                         # 记下日志里 listening on …/<pid>.sock 的 pid
-ACDEV_CLI=../build/acdev-o40 bun e2e/parity.ts --session <pid> [--budgets default,16] [--only blend-modes,masks] [--out /tmp/parity]
+../build/acdev-o42 dev --verbose                         # 记下日志里 listening on …/<pid>.sock 的 pid
+ACDEV_CLI=../build/acdev-o42 bun e2e/parity.ts --session <pid> [--budgets default,16] [--only blend-modes,masks] [--out /tmp/parity]
 ```
 
 - **用例**（`e2e/parity-cases.ts`）直接拉起 `native/build/editor-worker`（不经过页面），用 op 建 10 个文档，导出为 PSD（`blend-if` 是里程碑 364 加的，见本节末尾）：`blend-modes`（1024×1040，26 种非 normal 混合模式各一条带渐变 alpha 的横条，一半不透明度 0.7）、`special-eight-fill`（特殊八种，Fill 0.45）、`clipping`（椭圆底层上 4 个剪贴层，normal / multiply / screen / overlay）、`groups-nested-12`（12 层嵌套组，pass-through 与隔离组交替，部分组不透明度 0.9）、`masks`（羽化椭圆蒙版、渐变蒙版 + multiply、density / feather、停用的蒙版、带 density / feather 的组蒙版、带 density / feather 的矢量蒙版、像素蒙版与矢量蒙版都带羽化的图层）、`adjustment-layers`（11 种调整图层，不同不透明度与混合模式，部分蒙版遮掉一列；最后一个是画出来的曲线：复合与红色通道各一张没有控制点的 256 项表，斜率 ≤ 1，见下）、`layer-styles`（投影、描边、外发光、内阴影、内发光、斜面、光泽、颜色叠加、渐变叠加、组合 + Fill 0.4）、`layer-style-depth`（里程碑 375：等高线 Cone / Ring - Double / Half Round / Sawtooth 1 + 杂色的投影、外发光、内阴影、内发光，光泽与斜面光泽等高线，斜面等高线，菱形 / 角度渐变描边，角度 / 反射 / 菱形 / 径向渐变叠加）、`deep-16bit`（16 位，柔光、Fill 0.5 的颜色减淡 + 蒙版、曲线调整图层，低字节与高字节不同）、`large-2048`（2048²，6 个带噪声的照片层）。不透明度和 Fill 取 k / 255，PSD 往返不改变它们。每个文档导出后在 Worker 里重新打开，检查该用例的特征（混合模式、Fill、剪贴、组深度、蒙版数、density < 1 且 feather > 0 的像素蒙版 / 矢量蒙版数、调整图层数、画出来的曲线数、样式数、位深）还在，并报告原文档与重新打开后的合成之差（Worker 内的 PSD 往返）；这个差 > 1 也算失败（里程碑 356 起），节点的 `mask`、`vector_mask`、`adjustment` 等字段有变化时逐条打印。

@@ -6,7 +6,7 @@ set -eu
 LOG=$1
 IMAGE=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
-CLI=${ACDEV_CLI:-$HERE/../../build/acdev-o40}
+CLI=${ACDEV_CLI:-$HERE/../../build/acdev-o42}
 D="$HERE/drive.sh"
 WEB=${ACDEV_WEB:-$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HERE/../acde.config.jsonc" | head -1)}
 

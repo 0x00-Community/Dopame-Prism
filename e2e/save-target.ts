@@ -150,6 +150,21 @@ async function written(from: number, file: string): Promise<void> {
   })
 }
 
+const SAME_ENTRY = `(async () => {
+  const [opened] = await showOpenFilePicker()
+  const picked = await showSaveFilePicker({ suggestedName: opened.name })
+  return [await opened.isSameEntry(picked), await picked.isSameEntry(opened)]
+})()`
+
+function fileIdentity(run: string): void {
+  const file = join(run, 'identity.psd')
+  writeFileSync(file, 'identity')
+  acdev.choose('open', file)
+  acdev.choose('save', file)
+  const same = acdev.page<[boolean, boolean]>(SAME_ENTRY)
+  check('a file opened and then picked again in Save As is the same entry (the runtime has O42 file identity)', same[0] && same[1], `isSameEntry ${JSON.stringify(same)}`)
+}
+
 async function settleWithoutPrecheck(what: string, from: number): Promise<boolean> {
   const state = await until(`${what}: the dirty marker to clear`, 60_000, () => (!dirty() ? 'clean' : acdev.modal()?.startsWith(PRECHECK) ? 'asked' : null))
   await sleep(800)
@@ -430,6 +445,7 @@ async function main(): Promise<void> {
   writeFileSync(pngFile, png(64, 48))
   const documentsBefore = documentsList()
   await clearRecover()
+  fileIdentity(run)
 
   await open(psd)
   const layers0 = layerCount()

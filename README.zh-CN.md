@@ -144,12 +144,12 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 
 ## 构建与运行
 
-需要 Apple Silicon 上的 macOS 或 Linux，Clang 20 以上或 GCC，CMake、Ninja、HarfBuzz、FreeType、fontconfig、zlib 和 [Bun](https://bun.sh)。还需要 Dopame 运行时的开发工具 `acdev`，用 `0x00-Community/acdev` 的 1.x 线（最后一个带 `acdev dev` 的版本）加上已合进 libacde main 的运行时修正构建。
+需要 Apple Silicon 上的 macOS 或 Linux，Clang 20 以上或 GCC，CMake、Ninja、HarfBuzz、FreeType、fontconfig、zlib 和 [Bun](https://bun.sh)。还需要 Dopame 运行时的开发工具 `acdev`，用 `0x00-Community/acdev` 的 1.x 线（最后一个带 `acdev dev` 的版本）加上已合进 libacde main 的运行时修正构建，其中要有 O42 的文件身份：Save As 和导出靠运行时的 `isSameEntry` 判断选中的是不是文档自己的文件，旧运行时上再次选中打开的文件时不会提醒。
 
 ```bash
 tools/build-native.sh   # 构建 Worker，跑原生测试，复制到 public/bin/<os>-<arch>/
 bun install
-bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o40，位置不同就改 package.json）
+bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o42，位置不同就改 package.json）
 ```
 
 编辑器只能跑在 Dopame 运行时里，浏览器不行，因为页面要用运行时的 `acde:` 系统模块访问文件和选择器。旧应用 id `dopame-ps` 留下的数据目录会在第一次启动时移进 `dopame-prism`，做法见 [docs/page.md](docs/page.md) §21。
