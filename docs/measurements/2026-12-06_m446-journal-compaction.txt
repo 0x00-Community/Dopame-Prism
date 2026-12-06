@@ -1,0 +1,426 @@
+M446: journal commit latency, background checkpoint compaction, idle device flush, LUT threshold control. Apple M4 (4P + 6E), 10 threads, macOS 26.5, 2026-12-06.
+Commit latency command: native/build/editor-bench --commit-latency --iterations 6 (rounds 1-3) or 8 (baseline), TMPDIR on the internal SSD (DARWIN_USER_TEMP_DIR) and on /Volumes/dopame (APFS sparse bundle on an external USB disk).
+Each round = 25 strokes, 10 fills, 4 hue/saturation adjustments of the whole 4096^2 photo layer and (8-bit only) 3 pastes of a new 4096^2 PNG; each commit is undone untimed before the next.
+'before' = editor-bench built from this bench code on the M443 persistence (synchronous checkpoint inside checkpoint_quietly). 'compaction' there = the base pack shrank during the commit.
+'after' = M446 (rotation on the main thread, install on a background thread, per-pack incremental compaction, idle F_FULLFSYNC).
+Started = the commit began a compaction; overlapped = a background compaction was running when it began; plain = neither.
+Other agents were compiling on the same machine; the load average is printed per section.
+
+######## Round 3 (final binary) ab-before-3
+== ab-before-3 Sun Dec  6 17:22:56 CST 2026 binary /Volumes/dopame/offload/m446/runs/editor-bench-before args 
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:22  up 145 days, 15:26, 1 user, load averages: 12.48 7.87 8.16
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; 'compaction' = the tile pack shrank during the commit
+stroke8    n=150 p50=   5.19 p95=   9.30 p99=  76.04 max=  88.13 ms | plain n=145 p50=   5.15 p95=   9.09 p99=   9.31 max=   9.35 | compaction n= 5 p50=  72.80 max=  88.13
+fill8      n= 60 p50=   2.05 p95=   3.57 p99=   4.06 max=   8.95 ms | plain n= 60 p50=   2.05 p95=   3.57 p99=   4.06 max=   8.95 | compaction n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 116.33 p95= 250.98 p99= 267.15 max= 267.15 ms | plain n= 12 p50=  49.90 p95=  64.26 p99=  66.42 max=  66.42 | compaction n=12 p50= 128.70 max= 267.15
+paste8     n= 18 p50=  97.42 p95= 137.40 p99= 157.41 max= 157.41 ms | plain n= 18 p50=  97.42 p95= 137.40 p99= 157.41 max= 157.41 | compaction n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=   4.87 p95=   8.90 p99= 513.19 max= 571.54 ms | plain n=145 p50=   4.87 p95=   7.68 p99=   9.02 max=   9.31 | compaction n= 5 p50= 500.50 max= 571.54
+fill16     n= 60 p50=   4.19 p95=   5.54 p99=   6.65 max=   6.94 ms | plain n= 60 p50=   4.19 p95=   5.54 p99=   6.65 max=   6.94 | compaction n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 224.98 p95= 400.27 p99= 474.99 max= 474.99 ms | plain n= 12 p50=  85.51 p95= 103.59 p99= 103.86 max= 103.86 | compaction n=12 p50= 366.10 max= 474.99
+       17.43 real        52.88 user         2.92 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:23  up 145 days, 15:27, 1 user, load averages: 13.06 8.25 8.29
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; 'compaction' = the tile pack shrank during the commit
+stroke8    n=150 p50=  24.68 p95=  76.51 p99= 716.75 max= 731.59 ms | plain n=145 p50=  24.45 p95=  57.61 p99=  78.33 max= 133.25 | compaction n= 5 p50= 587.44 max= 731.59
+fill8      n= 60 p50=   8.89 p95=  34.97 p99=  55.98 max=  57.62 ms | plain n= 60 p50=   8.89 p95=  34.97 p99=  55.98 max=  57.62 | compaction n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 555.02 p95= 875.43 p99= 908.13 max= 908.13 ms | plain n= 12 p50= 209.54 p95= 285.49 p99= 287.49 max= 287.49 | compaction n=12 p50= 723.25 max= 908.13
+paste8     n= 18 p50= 253.91 p95= 444.48 p99= 458.84 max= 458.84 ms | plain n= 18 p50= 253.91 p95= 444.48 p99= 458.84 max= 458.84 | compaction n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=  23.01 p95=  64.73 p99= 555.59 max= 646.21 ms | plain n=145 p50=  22.73 p95=  49.01 p99=  68.90 max=  82.44 | compaction n= 5 p50= 526.68 max= 646.21
+fill16     n= 60 p50=   9.87 p95=  28.98 p99=  30.03 max=  30.48 ms | plain n= 60 p50=   9.87 p95=  28.98 p99=  30.03 max=  30.48 | compaction n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50=1114.62 p95=1300.33 p99=1315.34 max=1315.34 ms | plain n= 12 p50= 334.19 p95= 420.94 p99= 478.30 max= 478.30 | compaction n=12 p50=1204.83 max=1315.34
+       56.27 real        49.67 user         3.19 sys
+-- end load: 17:24  up 145 days, 15:28, 1 user, load averages: 7.06 7.37 7.96
+
+######## Round 3 (final binary) ab-final-3
+== ab-final-3 Sun Dec  6 17:24:09 CST 2026 binary /Volumes/dopame/offload/m446/editor-bench-final args 
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:24  up 145 days, 15:28, 1 user, load averages: 7.06 7.37 7.96
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=   5.05 p95=  19.37 p99=  51.95 max=  54.85 ms | plain n=127 p50=   4.85 p95=   6.95 p99=  23.58 max=  25.90 | started n= 5 p50=   6.16 max=   6.73 | overlapped n=18 p50=  12.82 max=  54.85 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   1.98 p95=   2.43 p99=   2.70 max=   2.95 ms | plain n= 60 p50=   1.98 p95=   2.43 p99=   2.70 max=   2.95 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50=  60.63 p95= 113.56 p99= 123.30 max= 123.30 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50=  46.09 max=  61.46 | overlapped n=12 p50= 101.88 max= 123.30 | pack shrank n= 6 p50= 101.88 max= 123.30
+paste8     n= 18 p50=  93.85 p95= 118.95 p99= 130.47 max= 130.47 ms | plain n= 18 p50=  93.85 p95= 118.95 p99= 130.47 max= 130.47 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 4.81 ms each
+stroke16   n=150 p50=   5.07 p95=  43.21 p99= 363.48 max= 442.73 ms | plain n=117 p50=   4.94 p95=   6.53 p99=   8.05 max=   8.68 | started n= 6 p50=   6.29 max=   9.53 | overlapped n=28 p50=  15.10 max= 442.73 | pack shrank n= 2 p50=  58.82 max=  58.82
+fill16     n= 60 p50=   3.68 p95=   4.92 p99=   5.76 max=   5.77 ms | plain n= 58 p50=   3.67 p95=   4.82 p99=   5.76 max=   5.77 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 2 p50=   4.93 max=   4.93 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50=  80.14 p95= 313.69 p99= 449.17 max= 449.17 ms | plain n=  5 p50=  73.99 p95=  77.71 p99=  77.71 max=  77.71 | started n=12 p50=  79.04 max=  99.32 | overlapped n= 7 p50= 227.10 max= 449.17 | pack shrank n= 1 p50= 180.48 max= 180.48
+idle device flush (16-bit): 471 requests, 1 F_FULLFSYNC calls, 5.52 ms each
+       20.13 real        50.98 user         3.21 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:24  up 145 days, 15:28, 1 user, load averages: 6.90 7.32 7.93
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=  22.41 p95= 160.59 p99= 269.66 max= 308.76 ms | plain n=111 p50=  13.96 p95=  38.69 p99=  54.03 max=  54.48 | started n= 5 p50=  37.86 max=  47.48 | overlapped n=34 p50=  52.69 max= 308.76 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   8.05 p95=  30.03 p99=  32.44 max=  39.89 ms | plain n= 60 p50=   8.05 p95=  30.03 p99=  32.44 max=  39.89 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 380.20 p95= 468.03 p99= 509.84 max= 509.84 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50= 178.23 max= 274.13 | overlapped n=18 p50= 394.89 max= 509.84 | pack shrank n= 6 p50= 213.50 max= 446.11
+paste8     n= 18 p50= 205.39 p95= 281.24 p99= 350.28 max= 350.28 ms | plain n= 18 p50= 205.39 p95= 281.24 p99= 350.28 max= 350.28 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 399.01 ms each
+stroke16   n=150 p50=  23.93 p95= 107.42 p99= 179.05 max= 179.81 ms | plain n=110 p50=  17.82 p95=  44.75 p99=  49.75 max=  71.12 | started n= 5 p50=  35.53 max=  44.50 | overlapped n=39 p50=  49.98 max= 179.81 | pack shrank n= 2 p50=  33.69 max=  33.69
+fill16     n= 60 p50=  12.90 p95=  27.37 p99=  31.12 max=  34.31 ms | plain n= 60 p50=  12.90 p95=  27.37 p99=  31.12 max=  34.31 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 440.97 p95= 843.47 p99=1088.61 max=1088.61 ms | plain n=  1 p50= 326.39 p95= 326.39 p99= 326.39 max= 326.39 | started n=12 p50= 323.84 max= 440.97 | overlapped n=17 p50= 692.47 max=1088.61 | pack shrank n= 1 p50= 692.47 max= 692.47
+idle device flush (16-bit): 471 requests, 2 F_FULLFSYNC calls, 41.07 ms each
+       53.64 real        49.19 user         3.01 sys
+-- end load: 17:25  up 145 days, 15:29, 1 user, load averages: 4.61 6.61 7.62
+
+######## Round 1 ab-before-1 (normal = the M446 design; throttle = the same with IOPOL_THROTTLE on the install thread, not kept)
+== ab-before-1 Sun Dec  6 17:09:59 CST 2026 binary /Volumes/dopame/offload/m446/runs/editor-bench-before args 
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:09  up 145 days, 15:14, 1 user, load averages: 10.04 10.71 9.52
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; 'compaction' = the tile pack shrank during the commit
+stroke8    n=150 p50=   4.60 p95=   6.44 p99=  89.58 max= 123.38 ms | plain n=145 p50=   4.59 p95=   5.83 p99=   6.56 max=   6.67 | compaction n= 5 p50=  72.15 max= 123.38
+fill8      n= 60 p50=   1.81 p95=   2.23 p99=   2.69 max=   4.56 ms | plain n= 60 p50=   1.81 p95=   2.23 p99=   2.69 max=   4.56 | compaction n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 116.75 p95= 648.74 p99= 726.75 max= 726.75 ms | plain n= 12 p50=  43.95 p95=  46.63 p99=  48.48 max=  48.48 | compaction n=12 p50= 121.09 max= 726.75
+paste8     n= 18 p50=  85.47 p95=  94.57 p99= 126.47 max= 126.47 ms | plain n= 18 p50=  85.47 p95=  94.57 p99= 126.47 max= 126.47 | compaction n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=   4.89 p95=  11.60 p99= 596.60 max= 877.19 ms | plain n=145 p50=   4.87 p95=   8.57 p99=  12.24 max=  13.12 | compaction n= 5 p50= 570.72 max= 877.19
+fill16     n= 60 p50=   3.94 p95=   4.86 p99=   5.36 max=   7.22 ms | plain n= 60 p50=   3.94 p95=   4.86 p99=   5.36 max=   7.22 | compaction n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 342.12 p95= 407.56 p99= 434.18 max= 434.18 ms | plain n= 12 p50=  84.69 p95=  95.81 p99=  95.88 max=  95.88 | compaction n=12 p50= 377.67 max= 434.18
+       19.18 real        49.44 user         3.35 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:10  up 145 days, 15:14, 1 user, load averages: 8.25 10.28 9.39
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; 'compaction' = the tile pack shrank during the commit
+stroke8    n=150 p50=  20.81 p95=  47.17 p99= 608.00 max= 638.48 ms | plain n=145 p50=  19.17 p95=  40.35 p99=  54.46 max=  79.13 | compaction n= 5 p50= 586.95 max= 638.48
+fill8      n= 60 p50=   8.40 p95=  25.83 p99=  40.05 max=  43.88 ms | plain n= 60 p50=   8.40 p95=  25.83 p99=  40.05 max=  43.88 | compaction n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 581.72 p95= 777.93 p99= 821.02 max= 821.02 ms | plain n= 12 p50= 143.69 p95= 250.50 p99= 253.09 max= 253.09 | compaction n=12 p50= 665.76 max= 821.02
+paste8     n= 18 p50= 275.57 p95= 390.30 p99= 481.11 max= 481.11 ms | plain n= 18 p50= 275.57 p95= 390.30 p99= 481.11 max= 481.11 | compaction n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=  22.80 p95=  60.48 p99= 519.15 max= 548.74 ms | plain n=145 p50=  22.38 p95=  52.66 p99=  63.60 max= 229.86 | compaction n= 5 p50= 472.57 max= 548.74
+fill16     n= 60 p50=   6.42 p95=  24.68 p99=  25.86 max=  27.76 ms | plain n= 60 p50=   6.42 p95=  24.68 p99=  25.86 max=  27.76 | compaction n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50=1027.68 p95=1262.82 p99=1422.48 max=1422.48 ms | plain n= 12 p50= 338.64 p95= 408.60 p99= 486.96 max= 486.96 | compaction n=12 p50=1219.57 max=1422.48
+       52.94 real        49.12 user         3.56 sys
+-- end load: 17:11  up 145 days, 15:15, 1 user, load averages: 5.69 9.21 9.04
+
+######## Round 1 ab-normal-1 (normal = the M446 design; throttle = the same with IOPOL_THROTTLE on the install thread, not kept)
+== ab-normal-1 Sun Dec  6 17:11:11 CST 2026 binary /Volumes/dopame/offload/m446/editor-bench-idle args --compaction-io normal
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:11  up 145 days, 15:15, 1 user, load averages: 5.69 9.21 9.04
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=   9.21 p95=  22.64 p99= 448.48 max= 520.83 ms | plain n=126 p50=   9.10 p95=  14.66 p99=  22.64 max=  25.84 | started n= 5 p50=  10.70 max=  64.14 | overlapped n=19 p50=  11.33 max= 520.83 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   4.15 p95=  12.67 p99=  26.43 max=  34.06 ms | plain n= 60 p50=   4.15 p95=  12.67 p99=  26.43 max=  34.06 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50=  87.82 p95= 708.52 p99= 731.05 max= 731.05 ms | plain n=  1 p50=  54.01 p95=  54.01 p99=  54.01 max=  54.01 | started n=12 p50=  72.34 max=  93.11 | overlapped n=11 p50= 613.64 max= 731.05 | pack shrank n= 5 p50= 677.34 max= 731.05
+paste8     n= 18 p50= 212.36 p95= 239.56 p99= 251.24 max= 251.24 ms | plain n= 18 p50= 212.36 p95= 239.56 p99= 251.24 max= 251.24 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 6.84 ms each
+stroke16   n=150 p50=   9.39 p95=  32.60 p99= 349.33 max= 613.72 ms | plain n=121 p50=   9.16 p95=  11.70 p99=  14.81 max=  35.61 | started n= 5 p50=  11.44 max=  15.29 | overlapped n=24 p50=  20.13 max= 613.72 | pack shrank n= 2 p50=  26.67 max=  26.67
+fill16     n= 60 p50=   8.19 p95=  10.30 p99=  10.84 max=  38.63 ms | plain n= 60 p50=   8.19 p95=  10.30 p99=  10.84 max=  38.63 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 166.29 p95= 316.35 p99= 329.66 max= 329.66 ms | plain n=  6 p50= 147.65 p95= 166.29 p99= 166.29 max= 166.29 | started n=11 p50= 138.36 max= 180.94 | overlapped n= 7 p50= 284.01 max= 329.66 | pack shrank n= 1 p50= 316.35 max= 316.35
+idle device flush (16-bit): 471 requests, 1 F_FULLFSYNC calls, 5.08 ms each
+       34.81 real        57.17 user         4.93 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:11  up 145 days, 15:15, 1 user, load averages: 12.19 10.36 9.46
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=  27.89 p95= 161.46 p99= 228.13 max= 231.93 ms | plain n=113 p50=  19.48 p95=  57.84 p99=  87.85 max= 150.22 | started n= 5 p50=  26.03 max=  36.67 | overlapped n=32 p50=  68.18 max= 231.93 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=  12.08 p95=  28.82 p99=  36.33 max=  53.47 ms | plain n= 60 p50=  12.08 p95=  28.82 p99=  36.33 max=  53.47 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 346.09 p95= 489.68 p99= 497.83 max= 497.83 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50= 206.41 max= 317.14 | overlapped n=17 p50= 396.19 max= 497.83 | pack shrank n= 6 p50= 213.28 max= 352.98
+paste8     n= 18 p50= 365.65 p95= 497.79 p99= 618.00 max= 618.00 ms | plain n= 18 p50= 365.65 p95= 497.79 p99= 618.00 max= 618.00 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 254.39 ms each
+stroke16   n=150 p50=  24.08 p95=  89.07 p99= 207.13 max= 249.16 ms | plain n=111 p50=  20.24 p95=  50.11 p99=  77.07 max=  89.07 | started n= 5 p50=  34.98 max=  37.74 | overlapped n=38 p50=  51.26 max= 249.16 | pack shrank n= 2 p50=  61.41 max=  61.41
+fill16     n= 60 p50=  12.17 p95=  31.70 p99=  33.88 max=  51.17 ms | plain n= 60 p50=  12.17 p95=  31.70 p99=  33.88 max=  51.17 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 640.56 p95= 792.44 p99=1063.00 max=1063.00 ms | plain n=  1 p50= 354.68 p95= 354.68 p99= 354.68 max= 354.68 | started n=12 p50= 316.99 max= 640.56 | overlapped n=17 p50= 702.53 max=1063.00 | pack shrank n= 1 p50= 792.44 max= 792.44
+idle device flush (16-bit): 471 requests, 2 F_FULLFSYNC calls, 41.39 ms each
+       62.79 real        57.40 user         4.53 sys
+-- end load: 17:12  up 145 days, 15:16, 1 user, load averages: 13.78 11.85 10.13
+
+######## Round 1 ab-throttle-1 (normal = the M446 design; throttle = the same with IOPOL_THROTTLE on the install thread, not kept)
+== ab-throttle-1 Sun Dec  6 17:12:49 CST 2026 binary /Volumes/dopame/offload/m446/editor-bench-idle args --compaction-io throttle
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:12  up 145 days, 15:16, 1 user, load averages: 13.78 11.85 10.13
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=   4.70 p95=  13.11 p99= 577.01 max= 603.69 ms | plain n=132 p50=   4.64 p95=  10.19 p99=  13.79 max=  14.09 | started n= 5 p50=   5.27 max=  10.06 | overlapped n=13 p50=  13.05 max= 603.69 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   1.78 p95=   6.50 p99=   6.73 max=   7.06 ms | plain n= 60 p50=   1.78 p95=   6.50 p99=   6.73 max=   7.06 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 281.14 p95= 805.91 p99= 830.98 max= 830.98 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50=  47.41 max=  73.78 | overlapped n=12 p50= 690.14 max= 830.98 | pack shrank n= 6 p50= 742.84 max= 830.98
+paste8     n= 18 p50=  85.34 p95=  93.66 p99=  94.17 max=  94.17 ms | plain n= 18 p50=  85.34 p95=  93.66 p99=  94.17 max=  94.17 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 6.02 ms each
+stroke16   n=150 p50=   4.71 p95=   7.87 p99=  64.89 max= 200.98 ms | plain n= 64 p50=   4.65 p95=   5.57 p99=   6.58 max=   7.11 | started n= 2 p50=   6.33 max=   6.33 | overlapped n=84 p50=   4.74 max= 200.98 | pack shrank n= 2 p50=  64.89 max=  64.89
+fill16     n= 60 p50=   3.66 p95=   4.40 p99=   4.62 max= 149.14 ms | plain n= 30 p50=   3.62 p95=   4.40 p99=   4.62 max=   4.62 | started n= 0 p50=   0.00 max=   0.00 | overlapped n=30 p50=   3.77 max= 149.14 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50=  85.94 p95= 199.08 p99= 392.46 max= 392.46 ms | plain n=  2 p50=  78.40 p95=  78.40 p99=  78.40 max=  78.40 | started n= 6 p50=  83.31 max= 392.46 | overlapped n=17 p50=  93.38 max= 392.46 | pack shrank n= 1 p50= 199.08 max= 199.08
+idle device flush (16-bit): 471 requests, 1 F_FULLFSYNC calls, 33.80 ms each
+       25.80 real        49.34 user         3.45 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:13  up 145 days, 15:17, 1 user, load averages: 11.14 11.38 10.01
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=  25.14 p95= 165.12 p99= 204.63 max= 221.89 ms | plain n=109 p50=  18.76 p95=  59.75 p99= 108.41 max= 176.35 | started n= 5 p50=  23.51 max=  42.63 | overlapped n=36 p50=  55.21 max= 221.89 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   5.60 p95=  27.75 p99=  33.01 max=  34.91 ms | plain n= 60 p50=   5.60 p95=  27.75 p99=  33.01 max=  34.91 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 331.65 p95= 473.14 p99= 499.59 max= 499.59 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50= 211.32 max= 279.63 | overlapped n=18 p50= 415.10 max= 499.59 | pack shrank n= 5 p50= 185.31 max= 211.32
+paste8     n= 18 p50= 209.39 p95= 272.46 p99= 312.41 max= 312.41 ms | plain n= 18 p50= 209.39 p95= 272.46 p99= 312.41 max= 312.41 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 142.37 ms each
+stroke16   n=150 p50=  22.84 p95= 104.64 p99= 226.47 max= 284.51 ms | plain n=109 p50=  15.73 p95=  53.80 p99=  91.16 max= 111.43 | started n= 7 p50=  30.70 max=  61.15 | overlapped n=37 p50=  49.50 max= 284.51 | pack shrank n= 2 p50=  45.25 max=  45.25
+fill16     n= 60 p50=  10.23 p95=  42.04 p99=  81.22 max= 134.66 ms | plain n= 49 p50=   9.61 p95=  27.64 p99=  33.20 max=  33.20 | started n= 0 p50=   0.00 max=   0.00 | overlapped n=11 p50=  40.22 max= 134.66 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 391.19 p95= 712.92 p99= 779.13 max= 779.13 ms | plain n=  5 p50= 354.14 p95= 468.58 p99= 468.58 max= 468.58 | started n=10 p50= 338.23 max= 482.13 | overlapped n=13 p50= 668.78 max= 779.13 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush (16-bit): 471 requests, 1 F_FULLFSYNC calls, 156.75 ms each
+       53.03 real        48.86 user         3.14 sys
+-- end load: 17:14  up 145 days, 15:18, 1 user, load averages: 6.35 10.01 9.58
+
+######## Round 2 ab-before-2 (normal = the M446 design; throttle = the same with IOPOL_THROTTLE on the install thread, not kept)
+== ab-before-2 Sun Dec  6 17:14:08 CST 2026 binary /Volumes/dopame/offload/m446/runs/editor-bench-before args 
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:14  up 145 days, 15:18, 1 user, load averages: 6.35 10.01 9.58
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; 'compaction' = the tile pack shrank during the commit
+stroke8    n=150 p50=   4.75 p95=   7.11 p99=  72.47 max= 160.64 ms | plain n=145 p50=   4.73 p95=   6.31 p99=   8.10 max=   8.70 | compaction n= 5 p50=  69.19 max= 160.64
+fill8      n= 60 p50=   1.90 p95=   2.75 p99=   3.49 max=   4.01 ms | plain n= 60 p50=   1.90 p95=   2.75 p99=   3.49 max=   4.01 | compaction n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 116.64 p95= 149.96 p99= 162.56 max= 162.56 ms | plain n= 12 p50=  46.38 p95=  60.29 p99=  62.54 max=  62.54 | compaction n=12 p50= 128.23 max= 162.56
+paste8     n= 18 p50=  87.96 p95= 134.49 p99= 173.18 max= 173.18 ms | plain n= 18 p50=  87.96 p95= 134.49 p99= 173.18 max= 173.18 | compaction n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=   5.05 p95=  10.07 p99= 516.52 max= 565.83 ms | plain n=145 p50=   5.04 p95=   9.58 p99=  10.26 max=  10.46 | compaction n= 5 p50= 503.87 max= 565.83
+fill16     n= 60 p50=   4.51 p95=   7.98 p99=   8.95 max=   9.98 ms | plain n= 60 p50=   4.51 p95=   7.98 p99=   8.95 max=   9.98 | compaction n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 230.83 p95= 374.71 p99= 375.09 max= 375.09 ms | plain n= 12 p50=  87.07 p95= 115.30 p99= 195.44 max= 195.44 | compaction n=12 p50= 326.62 max= 375.09
+       16.84 real        51.05 user         3.08 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:14  up 145 days, 15:18, 1 user, load averages: 7.01 9.93 9.56
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; 'compaction' = the tile pack shrank during the commit
+stroke8    n=150 p50=  25.44 p95=  73.55 p99= 541.61 max= 680.56 ms | plain n=145 p50=  25.04 p95=  55.06 p99=  84.14 max=  92.13 | compaction n= 5 p50= 535.29 max= 680.56
+fill8      n= 60 p50=   7.80 p95=  25.97 p99=  36.10 max=  39.48 ms | plain n= 60 p50=   7.80 p95=  25.97 p99=  36.10 max=  39.48 | compaction n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 614.82 p95= 935.50 p99= 988.75 max= 988.75 ms | plain n= 12 p50= 215.18 p95= 277.02 p99= 289.22 max= 289.22 | compaction n=12 p50= 770.25 max= 988.75
+paste8     n= 18 p50= 271.46 p95= 325.12 p99= 352.21 max= 352.21 ms | plain n= 18 p50= 271.46 p95= 325.12 p99= 352.21 max= 352.21 | compaction n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=  24.01 p95=  65.50 p99= 506.75 max= 544.33 ms | plain n=145 p50=  23.77 p95=  45.64 p99=  79.66 max=  79.81 | compaction n= 5 p50= 503.08 max= 544.33
+fill16     n= 60 p50=  11.20 p95=  28.70 p99=  43.57 max=  45.30 ms | plain n= 60 p50=  11.20 p95=  28.70 p99=  43.57 max=  45.30 | compaction n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50=1016.60 p95=1264.30 p99=1265.27 max=1265.27 ms | plain n= 12 p50= 448.20 p95= 570.45 p99= 598.26 max= 598.26 | compaction n=12 p50=1136.58 max=1265.27
+       55.65 real        49.15 user         3.22 sys
+-- end load: 17:15  up 145 days, 15:19, 1 user, load averages: 5.96 9.10 9.27
+
+######## Round 2 ab-normal-2 (normal = the M446 design; throttle = the same with IOPOL_THROTTLE on the install thread, not kept)
+== ab-normal-2 Sun Dec  6 17:15:20 CST 2026 binary /Volumes/dopame/offload/m446/editor-bench-idle args --compaction-io normal
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:15  up 145 days, 15:19, 1 user, load averages: 5.96 9.10 9.27
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=   5.00 p95=  12.97 p99=  62.50 max=  63.32 ms | plain n=125 p50=   4.88 p95=   6.73 p99=   8.03 max=   8.36 | started n= 5 p50=   5.91 max=   7.22 | overlapped n=20 p50=  12.65 max=  63.32 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   1.96 p95=   2.08 p99=   2.10 max=   2.14 ms | plain n= 60 p50=   1.96 p95=   2.08 p99=   2.10 max=   2.14 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50=  50.80 p95= 192.41 p99= 706.44 max= 706.44 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50=  45.84 max=  50.80 | overlapped n=12 p50= 114.22 max= 706.44 | pack shrank n= 6 p50= 111.08 max= 706.44
+paste8     n= 18 p50=  93.08 p95=  98.29 p99= 102.36 max= 102.36 ms | plain n= 18 p50=  93.08 p95=  98.29 p99= 102.36 max= 102.36 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 2.96 ms each
+stroke16   n=150 p50=   5.46 p95=  58.26 p99= 494.46 max= 513.31 ms | plain n=119 p50=   5.17 p95=   7.57 p99=  13.78 max=  14.94 | started n= 5 p50=   6.21 max=   7.12 | overlapped n=26 p50=  20.75 max= 513.31 | pack shrank n= 2 p50= 494.46 max= 494.46
+fill16     n= 60 p50=   4.43 p95=   7.44 p99=  11.15 max=  20.44 ms | plain n= 60 p50=   4.43 p95=   7.44 p99=  11.15 max=  20.44 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50=  95.39 p95= 351.12 p99= 447.02 max= 447.02 ms | plain n=  5 p50=  88.77 p95= 143.39 p99= 143.39 max= 143.39 | started n=12 p50=  92.50 max=  98.32 | overlapped n= 7 p50= 337.17 max= 447.02 | pack shrank n= 1 p50= 337.17 max= 337.17
+idle device flush (16-bit): 471 requests, 1 F_FULLFSYNC calls, 5.27 ms each
+       21.80 real        51.22 user         3.41 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:15  up 145 days, 15:19, 1 user, load averages: 5.84 8.88 9.19
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=  25.47 p95= 144.99 p99= 192.98 max= 200.48 ms | plain n=113 p50=  22.32 p95=  53.82 p99=  64.82 max= 102.44 | started n= 5 p50=  10.73 max=  31.12 | overlapped n=32 p50=  87.72 max= 200.48 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   8.80 p95=  22.33 p99=  28.74 max=  31.15 ms | plain n= 60 p50=   8.80 p95=  22.33 p99=  28.74 max=  31.15 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 384.68 p95= 489.74 p99= 535.19 max= 535.19 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50= 165.08 max= 287.34 | overlapped n=18 p50= 389.36 max= 535.19 | pack shrank n= 5 p50= 172.12 max= 287.34
+paste8     n= 18 p50= 186.89 p95= 352.92 p99= 552.71 max= 552.71 ms | plain n= 18 p50= 186.89 p95= 352.92 p99= 552.71 max= 552.71 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 281.30 ms each
+stroke16   n=150 p50=  23.44 p95= 104.98 p99= 149.11 max= 165.25 ms | plain n=113 p50=  21.39 p95=  45.61 p99=  56.70 max=  64.68 | started n= 5 p50=  39.98 max=  69.43 | overlapped n=37 p50=  54.10 max= 165.25 | pack shrank n= 3 p50=  47.05 max=  47.44
+fill16     n= 60 p50=  10.69 p95=  28.15 p99=  40.05 max=  44.25 ms | plain n= 60 p50=  10.69 p95=  28.15 p99=  40.05 max=  44.25 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 651.88 p95= 755.03 p99=1133.37 max=1133.37 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50= 323.16 max= 423.54 | overlapped n=18 p50= 684.52 max=1133.37 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush (16-bit): 471 requests, 2 F_FULLFSYNC calls, 75.14 ms each
+       54.88 real        48.92 user         3.14 sys
+-- end load: 17:16  up 145 days, 15:20, 1 user, load averages: 3.72 7.81 8.77
+
+######## Round 2 ab-throttle-2 (normal = the M446 design; throttle = the same with IOPOL_THROTTLE on the install thread, not kept)
+== ab-throttle-2 Sun Dec  6 17:16:37 CST 2026 binary /Volumes/dopame/offload/m446/editor-bench-idle args --compaction-io throttle
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:16  up 145 days, 15:20, 1 user, load averages: 3.72 7.81 8.77
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=   4.79 p95=  12.94 p99=  50.98 max=  54.13 ms | plain n=126 p50=   4.70 p95=   6.56 p99=   7.43 max=   7.44 | started n= 5 p50=   5.55 max=  11.34 | overlapped n=19 p50=  12.85 max=  54.13 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   1.86 p95=   2.28 p99=   2.34 max=   2.36 ms | plain n= 60 p50=   1.86 p95=   2.28 p99=   2.34 max=   2.36 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50=  98.98 p95= 116.53 p99= 116.57 max= 116.57 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50=  43.83 max=  57.95 | overlapped n=12 p50= 110.05 max= 116.57 | pack shrank n= 6 p50= 115.32 max= 116.57
+paste8     n= 18 p50=  86.37 p95=  90.59 p99=  97.49 max=  97.49 ms | plain n= 18 p50=  86.37 p95=  90.59 p99=  97.49 max=  97.49 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 4.99 ms each
+stroke16   n=150 p50=   4.67 p95=  13.10 p99= 239.53 max= 387.20 ms | plain n= 58 p50=   4.65 p95=   5.22 p99=   5.50 max=   6.51 | started n= 2 p50=  23.68 max=  23.68 | overlapped n=91 p50=   4.68 max= 387.20 | pack shrank n= 2 p50= 239.53 max= 239.53
+fill16     n= 60 p50=   3.72 p95=   4.52 p99=   6.26 max=   6.90 ms | plain n= 30 p50=   3.74 p95=   4.39 p99=   4.44 max=   4.44 | started n= 0 p50=   0.00 max=   0.00 | overlapped n=30 p50=   3.72 max=   6.90 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50=  78.99 p95= 196.05 p99= 244.67 max= 244.67 ms | plain n=  2 p50=  75.14 p95=  75.14 p99=  75.14 max=  75.14 | started n= 4 p50=  78.99 max=  81.37 | overlapped n=18 p50=  80.23 max= 244.67 | pack shrank n= 1 p50= 196.05 max= 196.05
+idle device flush (16-bit): 471 requests, 1 F_FULLFSYNC calls, 33.82 ms each
+       16.70 real        48.73 user         2.82 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:16  up 145 days, 15:20, 1 user, load averages: 4.49 7.77 8.74
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=  22.77 p95= 165.37 p99= 248.57 max= 257.92 ms | plain n=112 p50=  17.54 p95=  42.61 p99=  50.25 max=  50.71 | started n= 5 p50=  27.71 max=  48.34 | overlapped n=33 p50=  49.26 max= 257.92 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=  10.41 p95=  24.76 p99=  32.51 max=  36.87 ms | plain n= 60 p50=  10.41 p95=  24.76 p99=  32.51 max=  36.87 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 340.14 p95= 443.77 p99= 543.36 max= 543.36 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50= 172.09 max= 272.98 | overlapped n=18 p50= 410.70 max= 543.36 | pack shrank n= 5 p50= 158.68 max= 262.92
+paste8     n= 18 p50= 184.36 p95= 297.25 p99= 344.26 max= 344.26 ms | plain n= 18 p50= 184.36 p95= 297.25 p99= 344.26 max= 344.26 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+idle device flush: 506 requests, 1 F_FULLFSYNC calls, 396.68 ms each
+stroke16   n=150 p50=  23.54 p95=  91.78 p99= 233.43 max= 270.04 ms | plain n=105 p50=  19.12 p95=  41.18 p99=  52.95 max= 270.04 | started n= 5 p50=  40.17 max=  91.78 | overlapped n=45 p50=  48.49 max= 233.43 | pack shrank n= 2 p50=  51.59 max=  51.59
+fill16     n= 60 p50=  13.06 p95=  29.80 p99=  32.04 max=  45.24 ms | plain n= 60 p50=  13.06 p95=  29.80 p99=  32.04 max=  45.24 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 520.90 p95= 773.49 p99= 782.54 max= 782.54 ms | plain n=  1 p50= 352.31 p95= 352.31 p99= 352.31 max= 352.31 | started n=12 p50= 334.80 max= 520.90 | overlapped n=17 p50= 663.88 max= 782.54 | pack shrank n= 1 p50= 456.79 max= 456.79
+idle device flush (16-bit): 471 requests, 1 F_FULLFSYNC calls, 43.06 ms each
+       53.38 real        48.85 user         3.00 sys
+-- end load: 17:17  up 145 days, 15:21, 1 user, load averages: 3.54 7.03 8.41
+
+######## Per-commit background F_FULLFSYNC (rejected) vs none, same design otherwise
+== incr-noflush Sun Dec  6 17:03:55 CST 2026 binary /Volumes/dopame/offload/m446/editor-bench-incr args --device-flush off
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:03  up 145 days, 15:07, 1 user, load averages: 20.19 11.03 9.16
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=   4.58 p95=  12.92 p99=  58.94 max=  59.58 ms | plain n=128 p50=   4.53 p95=   5.39 p99=   5.73 max=   5.74 | started n= 5 p50=   5.28 max=   5.39 | overlapped n=17 p50=  12.86 max=  59.58 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   1.83 p95=   2.06 p99=   2.10 max=   2.11 ms | plain n= 60 p50=   1.83 p95=   2.06 p99=   2.10 max=   2.11 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50=  67.04 p95= 125.34 p99= 187.80 max= 187.80 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50=  43.29 max=  67.04 | overlapped n=12 p50= 104.34 max= 187.80 | pack shrank n= 6 p50= 103.10 max= 187.80
+paste8     n= 18 p50=  86.52 p95=  90.05 p99=  95.23 max=  95.23 ms | plain n= 18 p50=  86.52 p95=  90.05 p99=  95.23 max=  95.23 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=   4.88 p95= 232.56 p99= 376.76 max= 464.18 ms | plain n=116 p50=   4.70 p95=   6.79 p99=   8.24 max=   8.64 | started n= 5 p50=   5.86 max=   6.21 | overlapped n=29 p50=  18.11 max= 464.18 | pack shrank n= 2 p50=  75.95 max=  75.95
+fill16     n= 60 p50=   3.70 p95=   5.12 p99=   5.47 max=   5.69 ms | plain n= 60 p50=   3.70 p95=   5.12 p99=   5.47 max=   5.69 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50=  79.71 p95= 348.00 p99= 381.76 max= 381.76 ms | plain n=  5 p50=  75.88 p95=  77.23 p99=  77.23 max=  77.23 | started n=12 p50=  79.12 max=  88.93 | overlapped n= 7 p50= 316.50 max= 381.76 | pack shrank n= 1 p50= 196.61 max= 196.61
+       20.09 real        49.51 user         3.10 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:04  up 145 days, 15:08, 1 user, load averages: 15.56 10.57 9.04
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=  24.04 p95= 153.13 p99= 266.54 max= 269.39 ms | plain n=114 p50=  20.95 p95=  49.17 p99=  64.08 max=  79.42 | started n= 5 p50=  27.23 max=  49.06 | overlapped n=31 p50=  53.68 max= 269.39 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   8.13 p95=  21.76 p99=  22.40 max=  23.27 ms | plain n= 60 p50=   8.13 p95=  21.76 p99=  22.40 max=  23.27 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 342.01 p95= 471.61 p99= 489.83 max= 489.83 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50= 151.88 max= 342.01 | overlapped n=18 p50= 384.44 max= 489.83 | pack shrank n= 4 p50= 247.50 max= 342.01
+paste8     n= 18 p50= 211.82 p95= 354.38 p99= 468.53 max= 468.53 ms | plain n= 17 p50= 200.81 p95= 325.13 p99= 468.53 max= 468.53 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 1 p50= 354.38 max= 354.38 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=  26.75 p95=  94.70 p99= 156.92 max= 223.55 ms | plain n=111 p50=  18.82 p95=  47.55 p99=  53.53 max=  54.38 | started n= 6 p50=  43.48 max=  47.43 | overlapped n=36 p50=  46.97 max= 223.55 | pack shrank n= 1 p50=  40.18 max=  40.18
+fill16     n= 60 p50=  13.20 p95=  35.79 p99=  63.72 max=  96.68 ms | plain n= 53 p50=  12.65 p95=  26.50 p99=  29.47 max=  43.21 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 7 p50=  33.25 max=  96.68 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 495.13 p95= 753.05 p99= 784.27 max= 784.27 ms | plain n=  4 p50= 439.43 p95= 457.84 p99= 457.84 max= 457.84 | started n=10 p50= 366.26 max= 563.00 | overlapped n=13 p50= 700.13 max= 784.27 | pack shrank n= 2 p50= 700.13 max= 700.13
+       51.41 real        51.96 user         3.56 sys
+-- end load: 17:05  up 145 days, 15:09, 1 user, load averages: 11.21 10.05 8.93
+
+== incr-flush Sun Dec  6 17:05:07 CST 2026 binary /Volumes/dopame/offload/m446/editor-bench-incr args --device-flush on
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 17:05  up 145 days, 15:09, 1 user, load averages: 11.21 10.05 8.93
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=  10.78 p95=  33.32 p99=  54.27 max=  69.89 ms | plain n=126 p50=  10.62 p95=  22.01 p99=  35.00 max=  69.89 | started n= 5 p50=  12.34 max=  14.44 | overlapped n=19 p50=  16.59 max=  54.27 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=   5.42 p95=  10.07 p99=  10.29 max=  21.32 ms | plain n= 60 p50=   5.42 p95=  10.07 p99=  10.29 max=  21.32 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50=  85.49 p95= 113.22 p99= 114.40 max= 114.40 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50=  92.39 max= 114.40 | overlapped n=12 p50=  79.30 max=  97.49 | pack shrank n= 5 p50=  70.16 max=  85.49
+paste8     n= 18 p50= 144.59 p95= 152.46 p99= 158.05 max= 158.05 ms | plain n= 18 p50= 144.59 p95= 152.46 p99= 158.05 max= 158.05 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=  12.54 p95= 167.93 p99= 400.26 max= 425.05 ms | plain n=114 p50=  10.12 p95=  29.89 p99=  36.15 max=  40.96 | started n= 6 p50=  48.01 max=  49.14 | overlapped n=31 p50=  28.94 max= 425.05 | pack shrank n= 2 p50=  32.27 max=  32.27
+fill16     n= 60 p50=   7.81 p95=  13.90 p99=  24.41 max=  24.47 ms | plain n= 58 p50=   7.79 p95=  12.47 p99=  24.41 max=  24.47 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 2 p50=  13.90 max=  13.90 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 463.28 p95= 893.02 p99= 907.53 max= 907.53 ms | plain n=  5 p50= 122.47 p95= 133.34 p99= 133.34 max= 133.34 | started n=12 p50= 459.33 max= 505.68 | overlapped n= 7 p50= 832.81 max= 907.53 | pack shrank n= 1 p50= 907.53 max= 907.53
+       36.70 real        61.56 user         4.30 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 17:05  up 145 days, 15:09, 1 user, load averages: 12.84 10.83 9.28
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=150 p50=  40.70 p95= 137.59 p99= 169.63 max= 170.74 ms | plain n=116 p50=  39.01 p95=  74.77 p99= 160.04 max= 170.74 | started n= 5 p50=  49.27 max=  61.34 | overlapped n=29 p50=  64.16 max= 169.63 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 60 p50=  21.26 p95=  27.47 p99=  29.11 max=  29.45 ms | plain n= 60 p50=  21.26 p95=  27.47 p99=  29.11 max=  29.45 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 24 p50= 340.76 p95= 470.64 p99= 499.90 max= 499.90 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n=12 p50= 146.21 max= 268.37 | overlapped n=12 p50= 450.58 max= 499.90 | pack shrank n= 6 p50= 454.84 max= 455.65
+paste8     n= 18 p50= 159.81 p95= 229.15 p99= 303.62 max= 303.62 ms | plain n= 18 p50= 159.81 p95= 229.15 p99= 303.62 max= 303.62 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=150 p50=  40.75 p95= 120.16 p99= 272.03 max= 273.51 ms | plain n=118 p50=  37.71 p95=  60.63 p99= 155.70 max= 195.23 | started n= 5 p50=  49.20 max=  62.06 | overlapped n=28 p50=  66.72 max= 273.51 | pack shrank n= 2 p50=  65.50 max=  65.50
+fill16     n= 60 p50=  22.50 p95=  32.03 p99=  45.09 max=  54.55 ms | plain n= 57 p50=  22.17 p95=  26.86 p99=  32.03 max=  34.76 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 3 p50=  45.09 max=  54.55 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 24 p50= 421.00 p95= 760.46 p99= 796.17 max= 796.17 ms | plain n=  5 p50= 235.41 p95= 388.39 p99= 388.39 max= 388.39 | started n= 9 p50= 336.16 max= 485.24 | overlapped n=13 p50= 648.51 max= 796.17 | pack shrank n= 2 p50= 796.17 max= 796.17
+       56.74 real        50.09 user         3.34 sys
+-- end load: 17:06  up 145 days, 15:10, 1 user, load averages: 7.84 9.81 9.00
+
+######## Chunked write (fsync every 8 MiB before the final F_FULLFSYNC, not kept), internal SSD only, alternating
+chunk 8:  stroke16 p50 4.84 p95 22.04 p99 662.42 max 728.93 | adjust16 p95 380.85 p99 576.10
+chunk 0:  stroke16 p50 4.94 p95 224.58 p99 389.63 max 667.20 | adjust16 p95 325.95 p99 665.46
+chunk 8:  stroke16 p50 4.81 p95 24.04 p99 673.34 max 775.85 | adjust16 p95 360.68 p99 362.31
+chunk 0:  stroke16 p50 4.86 p95 51.40 p99 349.33 max 359.59 | adjust16 p95 327.64 p99 439.37
+
+######## Baseline before any change (iterations 8)
+== before-os Sun Dec  6 16:30:15 CST 2026 binary /Volumes/dopame/offload/m446/runs/editor-bench-before args 
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 16:30  up 145 days, 14:34, 1 user, load averages: 11.70 5.64 6.34
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; 'compaction' = the tile pack shrank during the commit
+stroke8    n=200 p50=   9.75 p95=  20.49 p99=  93.17 max= 112.60 ms | plain n=193 p50=   9.62 p95=  17.31 p99=  23.21 max=  28.13 | compaction n= 7 p50=  84.87 max= 112.60
+fill8      n= 80 p50=   4.57 p95=  11.22 p99=  24.19 max=  26.94 ms | plain n= 80 p50=   4.57 p95=  11.22 p99=  24.19 max=  26.94 | compaction n= 0 p50=   0.00 max=   0.00
+adjust8    n= 32 p50= 143.52 p95= 194.73 p99= 211.30 max= 211.30 ms | plain n= 16 p50=  82.51 p95=  94.47 p99=  96.98 max=  96.98 | compaction n=16 p50= 152.61 max= 211.30
+paste8     n= 24 p50= 171.37 p95= 195.75 p99= 205.76 max= 205.76 ms | plain n= 24 p50= 171.37 p95= 195.75 p99= 205.76 max= 205.76 | compaction n= 0 p50=   0.00 max=   0.00
+stroke16   n=200 p50=   9.58 p95=  23.54 p99= 479.53 max= 706.33 ms | plain n=193 p50=   9.47 p95=  18.48 p99=  27.55 max=  42.96 | compaction n= 7 p50= 470.53 max= 706.33
+fill16     n= 80 p50=   7.55 p95=  13.32 p99=  18.13 max=  37.96 ms | plain n= 80 p50=   7.55 p95=  13.32 p99=  18.13 max=  37.96 | compaction n= 0 p50=   0.00 max=   0.00
+adjust16   n= 32 p50= 391.43 p95=1101.91 p99=1157.15 max=1157.15 ms | plain n= 16 p50= 150.90 p95= 208.01 p99= 225.68 max= 225.68 | compaction n=16 p50= 478.01 max=1157.15
+       39.53 real        78.28 user         6.68 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 16:30  up 145 days, 14:34, 1 user, load averages: 19.99 8.61 7.40
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; 'compaction' = the tile pack shrank during the commit
+stroke8    n=200 p50=  24.61 p95=  69.06 p99= 695.66 max= 732.48 ms | plain n=193 p50=  23.54 p95=  53.23 p99=  69.86 max=  90.35 | compaction n= 7 p50= 624.40 max= 732.48
+fill8      n= 80 p50=  10.28 p95=  31.91 p99=  34.66 max=  47.93 ms | plain n= 80 p50=  10.28 p95=  31.91 p99=  34.66 max=  47.93 | compaction n= 0 p50=   0.00 max=   0.00
+adjust8    n= 32 p50= 591.89 p95= 912.21 p99=1504.42 max=1504.42 ms | plain n= 16 p50= 212.30 p95= 333.44 p99= 384.02 max= 384.02 | compaction n=16 p50= 836.35 max=1504.42
+paste8     n= 24 p50= 360.76 p95= 596.54 p99=1008.56 max=1008.56 ms | plain n= 24 p50= 360.76 p95= 596.54 p99=1008.56 max=1008.56 | compaction n= 0 p50=   0.00 max=   0.00
+stroke16   n=200 p50=  23.56 p95=  60.35 p99= 488.81 max= 641.79 ms | plain n=193 p50=  22.92 p95=  47.78 p99=  63.22 max=  68.91 | compaction n= 7 p50= 477.33 max= 641.79
+fill16     n= 80 p50=  10.27 p95=  31.00 p99=  42.58 max=  45.85 ms | plain n= 80 p50=  10.27 p95=  31.00 p99=  42.58 max=  45.85 | compaction n= 0 p50=   0.00 max=   0.00
+adjust16   n= 32 p50=1034.41 p95=1297.94 p99=1407.29 max=1407.29 ms | plain n= 16 p50= 475.65 p95= 574.77 p99= 726.93 max= 726.93 | compaction n=16 p50=1146.19 max=1407.29
+       82.39 real        71.31 user         4.74 sys
+-- end load: 16:32  up 145 days, 14:36, 1 user, load averages: 11.34 9.13 7.75
+
+######## Earlier I/O-policy runs on the first background version (full compaction only, iterations 4)
+== iopol-normal Sun Dec  6 16:41:51 CST 2026 binary /Volumes/dopame/offload/m446/runs/editor-bench-iopol args 
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 16:41  up 145 days, 14:45, 1 user, load averages: 4.95 8.82 8.44
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=100 p50=   4.56 p95=  12.89 p99=  47.43 max=  50.52 ms | plain n= 85 p50=   4.50 p95=   5.56 p99=   7.41 max=  17.69 | started n= 3 p50=   5.68 max=   6.09 | overlapped n=12 p50=  12.86 max=  50.52 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 40 p50=   1.87 p95=   2.33 p99=   2.54 max=   2.54 ms | plain n= 40 p50=   1.87 p95=   2.33 p99=   2.54 max=   2.54 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 16 p50=  98.87 p95= 109.57 p99= 114.66 max= 114.66 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n= 8 p50=  43.06 max=  56.17 | overlapped n= 8 p50= 106.61 max= 114.66 | pack shrank n= 4 p50= 109.57 max= 114.66
+paste8     n= 12 p50=  87.09 p95=  89.39 p99=  94.50 max=  94.50 ms | plain n= 12 p50=  87.09 p95=  89.39 p99=  94.50 max=  94.50 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=100 p50=   4.65 p95=  12.93 p99= 133.88 max= 147.90 ms | plain n= 81 p50=   4.61 p95=   5.08 p99=   5.44 max=   6.68 | started n= 3 p50=   9.36 max=   9.75 | overlapped n=18 p50=  11.70 max= 147.90 | pack shrank n= 3 p50=  44.70 max=  59.22
+fill16     n= 40 p50=   3.70 p95=   4.24 p99=   4.37 max=   4.37 ms | plain n= 40 p50=   3.70 p95=   4.24 p99=   4.37 max=   4.37 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 16 p50=  83.47 p95= 190.57 p99= 204.17 max= 204.17 ms | plain n=  3 p50=  76.76 p95=  99.75 p99=  99.75 max=  99.75 | started n= 8 p50=  80.61 max=  83.80 | overlapped n= 5 p50= 186.65 max= 204.17 | pack shrank n= 1 p50= 186.65 max= 186.65
+        9.26 real        33.12 user         2.03 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 16:42  up 145 days, 14:46, 1 user, load averages: 5.36 8.84 8.45
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=100 p50=  24.93 p95= 113.76 p99= 170.41 max= 243.30 ms | plain n= 79 p50=  22.36 p95=  43.24 p99=  59.66 max=  62.10 | started n= 3 p50=  12.60 max=  24.93 | overlapped n=18 p50=  70.86 max= 243.30 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 40 p50=   9.94 p95=  25.17 p99=  39.56 max=  39.56 ms | plain n= 40 p50=   9.94 p95=  25.17 p99=  39.56 max=  39.56 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 16 p50= 328.34 p95= 446.17 p99= 474.22 max= 474.22 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n= 8 p50= 195.05 max= 265.95 | overlapped n=12 p50= 375.41 max= 474.22 | pack shrank n= 3 p50= 375.41 max= 436.23
+paste8     n= 12 p50= 243.92 p95= 317.48 p99= 324.05 max= 324.05 ms | plain n= 12 p50= 243.92 p95= 317.48 p99= 324.05 max= 324.05 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=100 p50=  27.57 p95= 101.87 p99= 138.69 max= 221.66 ms | plain n= 78 p50=  23.75 p95=  40.87 p99=  63.08 max=  78.44 | started n= 3 p50=  49.48 max=  54.36 | overlapped n=22 p50=  60.36 max= 221.66 | pack shrank n= 3 p50=  44.35 max=  47.21
+fill16     n= 40 p50=  13.93 p95=  40.55 p99=  67.22 max=  67.22 ms | plain n= 40 p50=  13.93 p95=  40.55 p99=  67.22 max=  67.22 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 16 p50= 599.89 p95= 767.10 p99= 796.39 max= 796.39 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n= 8 p50= 384.98 max= 579.38 | overlapped n=12 p50= 634.50 max= 796.39 | pack shrank n= 1 p50= 325.08 max= 325.08
+       34.56 real        33.25 user         2.03 sys
+-- end load: 16:42  up 145 days, 14:46, 1 user, load averages: 4.28 8.21 8.23
+
+== iopol-utility Sun Dec  6 16:42:35 CST 2026 binary /Volumes/dopame/offload/m446/runs/editor-bench-iopol args 
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 16:42  up 145 days, 14:46, 1 user, load averages: 4.28 8.21 8.23
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=100 p50=   4.79 p95=  12.68 p99=  47.29 max=  47.80 ms | plain n= 86 p50=   4.74 p95=   7.64 p99=   9.86 max=   9.94 | started n= 3 p50=   5.65 max=   5.75 | overlapped n=11 p50=  12.68 max=  47.80 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 40 p50=   1.93 p95=   3.75 p99=   3.96 max=   3.96 ms | plain n= 40 p50=   1.93 p95=   3.75 p99=   3.96 max=   3.96 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 16 p50=  98.00 p95= 119.74 p99= 120.32 max= 120.32 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n= 8 p50=  44.76 max=  61.34 | overlapped n= 9 p50= 113.53 max= 120.32 | pack shrank n= 4 p50= 118.05 max= 119.74
+paste8     n= 12 p50=  87.77 p95=  95.91 p99=  96.95 max=  96.95 ms | plain n= 12 p50=  87.77 p95=  95.91 p99=  96.95 max=  96.95 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=100 p50=   5.03 p95=  16.09 p99= 152.94 max= 220.32 ms | plain n= 76 p50=   4.94 p95=   9.38 p99=   9.98 max=  10.37 | started n= 2 p50=   6.14 max=   6.14 | overlapped n=22 p50=  12.62 max= 220.32 | pack shrank n= 3 p50= 117.61 max= 220.32
+fill16     n= 40 p50=   4.27 p95=   7.82 p99=   8.48 max=   8.48 ms | plain n= 40 p50=   4.27 p95=   7.82 p99=   8.48 max=   8.48 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 16 p50=  88.65 p95= 277.39 p99= 397.11 max= 397.11 ms | plain n=  3 p50=  83.77 p95=  94.10 p99=  94.10 max=  94.10 | started n= 8 p50=  83.87 max= 397.11 | overlapped n= 6 p50= 200.96 max= 397.11 | pack shrank n= 1 p50= 200.96 max= 200.96
+       10.40 real        33.62 user         1.93 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 16:42  up 145 days, 14:46, 1 user, load averages: 5.35 8.30 8.26
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=100 p50=  26.92 p95= 150.24 p99= 272.64 max= 440.37 ms | plain n= 76 p50=  22.25 p95=  45.70 p99=  72.21 max= 440.37 | started n= 3 p50=  46.88 max=  58.19 | overlapped n=21 p50=  62.63 max= 272.64 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 40 p50=   7.43 p95=  23.03 p99=  32.63 max=  32.63 ms | plain n= 40 p50=   7.43 p95=  23.03 p99=  32.63 max=  32.63 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 16 p50= 325.85 p95= 495.55 p99= 558.67 max= 558.67 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n= 8 p50= 210.23 max= 325.85 | overlapped n=12 p50= 393.75 max= 558.67 | pack shrank n= 3 p50= 314.67 max= 325.85
+paste8     n= 12 p50= 236.12 p95= 335.46 p99= 369.05 max= 369.05 ms | plain n= 12 p50= 236.12 p95= 335.46 p99= 369.05 max= 369.05 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=100 p50=  26.66 p95= 119.30 p99= 145.45 max= 150.80 ms | plain n= 71 p50=  22.29 p95=  46.64 p99=  57.66 max=  60.53 | started n= 2 p50=  55.69 max=  55.69 | overlapped n=29 p50=  47.20 max= 150.80 | pack shrank n= 3 p50=  40.68 max=  44.14
+fill16     n= 40 p50=  13.49 p95=  40.00 p99=  42.42 max=  42.42 ms | plain n= 40 p50=  13.49 p95=  40.00 p99=  42.42 max=  42.42 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 16 p50= 440.58 p95= 780.81 p99= 900.08 max= 900.08 ms | plain n=  2 p50= 348.12 p95= 348.12 p99= 348.12 max= 348.12 | started n= 8 p50= 362.90 max= 528.86 | overlapped n=10 p50= 652.63 max= 900.08 | pack shrank n= 0 p50=   0.00 max=   0.00
+       36.13 real        33.48 user         2.28 sys
+-- end load: 16:43  up 145 days, 14:47, 1 user, load averages: 3.95 7.57 7.99
+
+== iopol-throttle Sun Dec  6 16:43:22 CST 2026 binary /Volumes/dopame/offload/m446/runs/editor-bench-iopol args 
+-- internal SSD ($DARWIN_USER_TEMP_DIR/m446) load: 16:43  up 145 days, 14:47, 1 user, load averages: 3.95 7.57 7.99
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=100 p50=   4.98 p95=   9.25 p99=  46.68 max=  58.30 ms | plain n= 88 p50=   4.93 p95=   5.97 p99=   6.16 max=   6.32 | started n= 3 p50=   5.73 max=   6.26 | overlapped n= 9 p50=  13.03 max=  58.30 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 40 p50=   1.98 p95=   2.27 p99=   2.99 max=   2.99 ms | plain n= 40 p50=   1.98 p95=   2.27 p99=   2.99 max=   2.99 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 16 p50= 102.11 p95= 128.17 p99= 190.85 max= 190.85 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n= 8 p50=  45.38 max= 190.85 | overlapped n= 8 p50= 110.37 max= 128.17 | pack shrank n= 4 p50= 110.37 max= 128.17
+paste8     n= 12 p50=  89.31 p95=  95.51 p99=  97.33 max=  97.33 ms | plain n= 12 p50=  89.31 p95=  95.51 p99=  97.33 max=  97.33 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=100 p50=   5.95 p95=   8.20 p99=  15.17 max=  44.12 ms | plain n= 45 p50=   5.56 p95=   6.94 p99=   7.82 max=   7.82 | started n= 1 p50=   7.74 max=   7.74 | overlapped n=54 p50=   6.18 max=  44.12 | pack shrank n= 1 p50=  44.12 max=  44.12
+fill16     n= 40 p50=   5.14 p95=   6.24 p99=   6.53 max=   6.53 ms | plain n= 20 p50=   4.91 p95=   5.71 p99=   6.01 max=   6.01 | started n= 0 p50=   0.00 max=   0.00 | overlapped n=20 p50=   5.27 max=   6.53 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 16 p50= 100.32 p95= 177.84 p99= 178.14 max= 178.14 ms | plain n=  1 p50=  85.38 p95=  85.38 p99=  85.38 max=  85.38 | started n= 4 p50=  97.50 max= 104.35 | overlapped n=11 p50= 113.54 max= 178.14 | pack shrank n= 1 p50= 178.14 max= 178.14
+        8.77 real        34.21 user         2.21 sys
+-- external /Volumes/dopame (/Volumes/dopame/offload/m446/tmp-ext) load: 16:43  up 145 days, 14:47, 1 user, load averages: 4.11 7.54 7.98
+commit latency: 4096 x 4096 document (photo layer + paint layer), fsync sync per commit; stroke = 400 dabs of a 100 px brush, fill = 3000 x 2000 rect, adjust = hue/saturation of the whole photo layer, paste = 4096 x 4096 RGBA (17.6 MiB PNG, new pixels each time); each commit is undone (not timed) before the next; started = the commit began a compaction, overlapped = a compaction was running when it began, pack shrank = the base tile pack shrank during it, plain = none of these
+stroke8    n=100 p50=  24.77 p95=  99.94 p99= 262.27 max= 305.18 ms | plain n= 75 p50=  21.01 p95=  67.68 p99=  99.94 max= 176.08 | started n= 3 p50=  32.73 max=  76.75 | overlapped n=22 p50=  47.68 max= 305.18 | pack shrank n= 0 p50=   0.00 max=   0.00
+fill8      n= 40 p50=   8.20 p95=  25.44 p99=  38.20 max=  38.20 ms | plain n= 40 p50=   8.20 p95=  25.44 p99=  38.20 max=  38.20 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust8    n= 16 p50= 373.34 p95= 485.39 p99= 501.54 max= 501.54 ms | plain n=  0 p50=   0.00 p95=   0.00 p99=   0.00 max=   0.00 | started n= 8 p50= 203.74 max= 273.53 | overlapped n=12 p50= 449.92 max= 501.54 | pack shrank n= 4 p50= 461.68 max= 501.54
+paste8     n= 12 p50= 227.66 p95= 318.37 p99= 322.17 max= 322.17 ms | plain n= 12 p50= 227.66 p95= 318.37 p99= 322.17 max= 322.17 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+stroke16   n=100 p50=  24.17 p95= 120.90 p99= 159.65 max= 171.71 ms | plain n= 65 p50=  13.13 p95=  39.90 p99=  42.31 max=  43.12 | started n= 3 p50=  22.77 max=  28.39 | overlapped n=34 p50=  62.07 max= 171.71 | pack shrank n= 3 p50=  52.57 max=  71.75
+fill16     n= 40 p50=  14.79 p95=  37.05 p99=  46.67 max=  46.67 ms | plain n= 40 p50=  14.79 p95=  37.05 p99=  46.67 max=  46.67 | started n= 0 p50=   0.00 max=   0.00 | overlapped n= 0 p50=   0.00 max=   0.00 | pack shrank n= 0 p50=   0.00 max=   0.00
+adjust16   n= 16 p50= 403.63 p95= 744.25 p99= 797.74 max= 797.74 ms | plain n=  3 p50= 387.55 p95= 403.63 p99= 403.63 max= 403.63 | started n= 7 p50= 333.68 max= 417.70 | overlapped n= 9 p50= 683.39 max= 797.74 | pack shrank n= 2 p50= 678.09 max= 678.09
+       35.22 real        34.02 user         2.39 sys
+-- end load: 16:44  up 145 days, 14:48, 1 user, load averages: 3.95 7.12 7.81
+
+######## Checkpoint loop (native/build/editor-bench --loop checkpoint --size 4096 --iterations 60 --seconds 20/30)
+before (synchronous):
+checkpoint 4096 x 4096, 60 strokes: pack 64.3 MiB, wal 0.06 MiB; n=117 p50=205.6 p95=270.4 max=309.8 ms; 0 block writes per checkpoint
+after:
+checkpoint 4096 x 4096, 60 strokes: base pack 22.3 MiB; n=399; rotation on the calling thread p50=1.11 p95=2.14 max=8.24 ms; background install p50=65.6 p95=126.8 max=188.2 ms; heap held by the running compaction p50=117 KiB max=172 KiB
+checkpoint 4096 x 4096, 60 strokes: base pack 12.0 MiB; n=366; rotation on the calling thread p50=1.03 p95=1.80 max=4.37 ms; background install p50=28.4 p95=111.7 max=159.2 ms; heap held by the running compaction p50=117 KiB max=235 KiB
+
+Flame graph of the background install (sample 18 s, tools/flame-native.sh, stacks under Journal::install, 13048 samples):
+  F_FULLFSYNC of the two temp files 83.9 %, F_FULLFSYNC of the directory 8.5 %, write 4.1 %, unlink 1.3 %, rename 1.2 %, open 0.7 %
+Before (synchronous checkpoint on the main thread): F_FULLFSYNC files 82.6 %, write 11.2 %, directory F_FULLFSYNC 3.6 %, rename 1.0 %, open 0.3 %, JSON and hashing < 0.5 %
+Main thread during overlapped commits (sample 60 s of --commit-latency, 177640 samples): write() into the segment pack in Journal::store 5532 + 499 samples while the install thread sat in fcntl(F_FULLFSYNC) 5367 samples
+
+iostat -d -w 1 disk0 (no sudo; fs_usage needs root). Idle:
+              disk0 
+    KB/t  tps  MB/s 
+   33.60   36  1.19 
+   22.15   13  0.28 
+    0.00    0  0.00 
+   12.00    1  0.01 
+During the checkpoint loop (first rows = the 60 setup strokes):
+              disk0 
+    KB/t  tps  MB/s 
+   33.61   36  1.19 
+  186.25 4506 819.54 
+  198.97 4425 859.92 
+  187.94 4472 820.84 
+  185.10 2363 427.22 
+  175.11 1742 297.82 
+  193.44 1497 282.69 
+  180.36 1703 299.89 
+  186.78 1482 270.39 
+  182.51 1419 252.91 
+  168.18 1771 290.82 
+  187.31 1563 285.91 
+
+######## LUT threshold control (Part 2): probe = compare_lut of native/tests/color/test_proof.cpp, sRGB document and display, 52^3 samples
+old code = 419a77f3 (.claude/worktrees/m446-old), new code = libeditor_color.a built from this branch (base 444c24d6; native/src/color, include/editor/color and third_party/lcms2 are identical in 419a77f3, 444c24d6 and main cd73da10)
+columns: code|profile|icc sha256 prefix|intent|grid|max|mean|components > 1|flagged|flag mismatch|LUT bytes sha256 prefix|direct transform sha256 prefix
+old|Generic CMYK Profile|0c8a584b288a|relative+bpc|17|15|0.3278|12107|96815|4976|8b79ad42afaaa6e0|5dd101a371a7b39e
+old|Generic CMYK Profile|0c8a584b288a|relative+bpc|33|8|0.1081|1198|96815|3381|fd91a2207df2ba57|5dd101a371a7b39e
+old|Generic CMYK Profile|0c8a584b288a|relative+bpc|65|5|0.0341|116|96815|1838|98899fafaacd5a85|5dd101a371a7b39e
+old|Generic CMYK Profile|0c8a584b288a|perceptual|33|9|0.1099|1370|96815|3381|94eaa86c6ef76901|dc779806b857681b
+old|FOGRA39L Coated|b62f5c72561c|relative+bpc|17|18|0.3230|13728|80711|4301|a5f971f16857f185|dea0a1e58b9ce18d
+old|FOGRA39L Coated|b62f5c72561c|relative+bpc|33|9|0.1088|1503|80711|3303|b5ccc0ac849554b5|dea0a1e58b9ce18d
+old|FOGRA39L Coated|b62f5c72561c|relative+bpc|65|3|0.0340|70|80711|1495|7d914b7d9ce76b87|dea0a1e58b9ce18d
+old|FOGRA39L Coated|b62f5c72561c|perceptual|33|9|0.1089|1457|80711|3303|7fe195b5fb4f1505|a482d394ffde8404
+new|Generic CMYK Profile|0c8a584b288a|relative+bpc|17|15|0.3278|12107|96815|4976|8b79ad42afaaa6e0|5dd101a371a7b39e
+new|Generic CMYK Profile|0c8a584b288a|relative+bpc|33|8|0.1081|1198|96815|3381|fd91a2207df2ba57|5dd101a371a7b39e
+new|Generic CMYK Profile|0c8a584b288a|relative+bpc|65|5|0.0341|116|96815|1838|98899fafaacd5a85|5dd101a371a7b39e
+new|Generic CMYK Profile|0c8a584b288a|perceptual|33|9|0.1099|1370|96815|3381|94eaa86c6ef76901|dc779806b857681b
+new|FOGRA39L Coated|b62f5c72561c|relative+bpc|17|18|0.3230|13728|80711|4301|a5f971f16857f185|dea0a1e58b9ce18d
+new|FOGRA39L Coated|b62f5c72561c|relative+bpc|33|9|0.1088|1503|80711|3303|b5ccc0ac849554b5|dea0a1e58b9ce18d
+new|FOGRA39L Coated|b62f5c72561c|relative+bpc|65|3|0.0340|70|80711|1495|7d914b7d9ce76b87|dea0a1e58b9ce18d
+new|FOGRA39L Coated|b62f5c72561c|perceptual|33|9|0.1089|1457|80711|3303|7fe195b5fb4f1505|a482d394ffde8404
+old editor_tests (419a77f3) on this Mac loaded /System/Library/ColorSync/Profiles/Generic CMYK Profile.icc:
+[proof] Generic CMYK Profile relative+bpc 17: samples 140608 max 15 mean 0.328 over1 12107 flagged 96815 flag-mismatch 4976
+[proof] Generic CMYK Profile relative+bpc 33: samples 140608 max 8 mean 0.108 over1 1198 flagged 96815 flag-mismatch 3381
+[proof] Generic CMYK Profile relative+bpc 65: samples 140608 max 5 mean 0.034 over1 116 flagged 96815 flag-mismatch 1838
+[proof] Generic CMYK Profile perceptual 33: samples 140608 max 9 mean 0.110 over1 1370 flagged 96815 flag-mismatch 3381

@@ -6,6 +6,38 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 446：日志压缩移出提交的路径，与 LUT 上限的对照实验**（2026-12-06；[native.md](native.md) 新增 §6.103，§2.4 段文件一段，§6.28 两条，§6.39 一句，§6.84 对照实验一条，§6.101 一句，§10.6 两段；[media-kernel.md](media-kernel.md) §4.4.1 状态表，§4.4.2 一句，§4.4.4 三行，§4.4.9 四行与状态一行，§10 的 MK15；[protocol.md](protocol.md) §7 的压缩一段；README 两种语言的测试数；`docs/measurements/2026-12-06_m446-journal-compaction.txt`）。M443 的基准里，同步的检查点压缩决定了画笔提交的 P99，M441 看到过 0.4–1.1 s 的单次提交，用户把它列为 P1。另一件 P1 是 M441 把 CMYK 软校样 17³ 的测试上限从 16 放到 18，同时把测试的配置文件从系统的 Generic CMYK 换成了钉住的 FOGRA39L，需要分清 18 来自配置文件还是代码。这一批把压缩拆成主线程上约 1 ms 的轮换和后台线程上的安装，按包增量压缩，空闲时补一次 `F_FULLFSYNC`，又做了 2 × 2 的对照实验。三个提交：后台压缩与杀死点、提交延迟基准的四种负载，以及这次的文档；每个提交前 `bun run check` 通过。
+
+| 部分 | 做法 | 验证 |
+|---|---|---|
+| 轮换 | 主线程建新段 `<stem>.seg`，往当前 WAL 追加链接记录并 `fsync`，之后的提交写进新段 | 杀死点 `checkpoint.rotated` |
+| 后台安装 | 后台线程按 M443 的顺序写临时文件、`F_FULLFSYNC`、先改名 WAL 再改名包、每次改名后同步目录，最后删除旧段 | 杀死点 `checkpoint.temp` 到 `checkpoint.retired` |
+| 增量 | 至少一半是活瓦片的包保留，其余包里的活瓦片复制进新的基础包或 `<stem>-live.segpack`；检查点记录列出保留与将删除的包 | 两次变异都让杀死点测试失败 |
+| 状态归属 | 链、运行中的压缩和设备刷新都在 `Document::chain` 里，没有新的静态量 | `tools/check-native-state.ts` 通过 |
+| 空闲刷新 | 文档 1 s 没有新提交时后台 `F_FULLFSYNC` 一次（M443 的 F5） | `journal_flushes_the_device_once_the_document_is_idle` |
+| 恢复 | 沿链回放，索引基础包、链上的段包和检查点列出的包，截断链上最后一个文件；启动时删除没有日志引用的段 | 恢复测试 2 个新增 |
+| 基准 | `--commit-latency` 改为照片层加画笔层，测 8 位与 16 位的画笔、填充、整层调整和粘贴，按与压缩的关系分类；新增 `--loop checkpoint` 与 `--device-flush on|off` | 两块盘，三轮交替 |
+
+杀死点从 21 行增加到 40 行，全部通过（native.md §6.103 有完整的表）。新行覆盖一次压缩、第二次整份压缩、第二次增量压缩在 `checkpoint.rotated`、`checkpoint.temp`、`checkpoint.renamed`、`checkpoint.installed`、`checkpoint.retiring`、`checkpoint.retired` 各点被杀，以及后台线程停在四个点时主线程又提交一次。每一行恢复出的版本、带请求的记录数和瓦片摘要都与不杀进程的运行一致，没有临时文件留下。
+
+提交延迟（`editor-bench --commit-latency --iterations 6`，“之前”与“之后”交替运行，负载每核约 0.7–1.3，第三轮）：
+
+| 盘 | 提交 | 样本 | 之前 P50 / P95 / P99 / 最大 | 之后 P50 / P95 / P99 / 最大 |
+|---|---|---|---|---|
+| 内置 SSD | 8 位画笔 | 150 | 5.2 / 9.3 / 76.0 / 88.1 ms | 5.1 / 19.4 / 52.0 / 54.9 ms |
+| 内置 SSD | 16 位画笔 | 150 | 4.9 / 8.9 / 513.2 / 571.5 ms | 5.1 / 43.2 / 363.5 / 442.7 ms |
+| 内置 SSD | 16 位整层调整 | 24 | 225.0 / 400.3 / 475.0 / 475.0 ms | 80.1 / 313.7 / 449.2 / 449.2 ms |
+| 外接盘 | 8 位画笔 | 150 | 24.7 / 76.5 / 716.8 / 731.6 ms | 22.4 / 160.6 / 269.7 / 308.8 ms |
+| 外接盘 | 16 位画笔 | 150 | 23.0 / 64.7 / 555.6 / 646.2 ms | 23.9 / 107.4 / 179.1 / 179.8 ms |
+| 外接盘 | 16 位整层调整 | 24 | 1114.6 / 1300.3 / 1315.3 / 1315.3 ms | 441.0 / 843.5 / 1088.6 / 1088.6 ms |
+
+触发压缩的提交不再等压缩：内置 SSD 上 16 位画笔从中位数 500 ms 变成 6 ms，外接盘上 8 位画笔从 587 ms 变成 38 ms。剩下的长尾来自与后台安装重叠的提交：`sample` 显示主线程在 `write` 段包，安装线程同时在 `F_FULLFSYNC`，是同一块盘上的 I/O 争用。外接盘上画笔的 P95 因此变差，P99 与最大值变好。安装线程降低 I/O 优先级（`IOPOL_THROTTLE`、`IOPOL_UTILITY`）、分块 `fsync` 和每次提交之后的后台 `F_FULLFSYNC` 都量过，没有采用，理由在 native.md §6.103。火焰图与样本在 `/Volumes/dopame/offload/m446/flame/`：改之前同步压缩的 `F_FULLFSYNC` 占 82.6 %，后台安装占 83.9 %，计算都不到 1 %。
+
+LUT 的对照实验：旧代码 419a77f3 与新代码各自的 `libeditor_color.a` 链进同一个探针，对 Generic CMYK 和 FOGRA39L 各跑 17³、33³、65³。同一个配置文件上新旧代码的最大差、平均差和 LUT 字节的 SHA-256 完全相同：Generic CMYK 15 / 8 / 5，FOGRA39L 18 / 9 / 3。旧代码的测试在这台 Mac 上读的是 Generic CMYK。所以 18 是 FOGRA39L 在 17³ 上的性质，上限放宽没有掩盖退化，算法不用改（native.md §6.84）。
+
+门禁合计原生测试 813 个（新增 3 个），页面与后端的单元测试 576 个。`bun run perf` 在负载每核约 0.3 时跑：24 个用例都通过，基线没有重录。`doc edit.commit` 的中位数比值 2.55、最小值比值 0.80，与 M443 看到的 2.10 是同一件事；把空闲刷新关掉和打开各跑两次门禁，这个用例的中位数是 40.1 / 29.3 ms 对 29.3 / 34.2 ms，`journal edit.commit` 是 2.92 / 2.57 ms 对 3.26 / 2.94 ms，没有可见的差别。
+
+留下的事：与后台压缩重叠的提交在内置 SSD 上偶尔仍要等 0.4 s；按用户停顿触发压缩要估计空闲时间，没有做；回执窗口随检查点一起生效要等 MK2。
 **里程碑 448：精度第一批——边界上的声明、两张平面的搬运与 8 位出口的舍入**（2026-12-06；[precision.md](precision.md) §2 各维度的现状、§3 的多行、新增 §3.14 生成表、§3.15 差异、§4.4 状态、§4.5 标记而不禁用，§5.2 两行，§6.6；[protocol.md](protocol.md) `layer.read` / `composite.read` 的 `depth: 16`、`pixels.paste` 的 `depth`、TIFF、导入导出报告、回执与 `history.list` 的 `precision`、`capabilities.precision`；[native.md](native.md) §1.3 的精度声明一段、文件表一行、§6.64 的几行与 float64 参考一段；[page.md](page.md) 精度标记一条；[media-kernel.md](media-kernel.md) §10 PC1、PC2、PC3、PC6 的状态与一段说明；README 两种语言的精度一段、门禁第 11 步与测试数）。precision.md §4.3 的第一批：U1、U4、U8、U9、U10 与 U12 的声明，加 media-kernel.md 的 PC1、PC2、PC3 与 PC6。
 
 | 条目 | 修改前 | 修改后 | 验证 |

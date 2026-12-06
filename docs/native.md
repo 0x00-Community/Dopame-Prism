@@ -428,6 +428,8 @@ HistoryEntry { transaction_id, label, origin, revision,
 
 蒙版变化的 commit / undo / redo 多一个 `"masks"` 数组：对 `to` 里每个蒙版与 `from` 不同（有无、缺省值、启用、瓦片指针）的图层，一项 `{"layer_id", "enabled", "default", "generation", "tiles": [{"tx", "ty", "sha256"}]}`（`tiles` 是与前一状态指针不同的蒙版瓦片，前一状态没有蒙版或尺寸不同就列出全部存储的瓦片；`sha256: null` 表示这块回到了缺省值），蒙版被删掉的图层是 `{"layer_id", "mask": null}`。摘要与选区一样缓存在 `MaskTile` 上。
 
+第一次压缩之后，一个文档的日志是一条链：基础文件 `<document_id>.wal` 与 `<document_id>.pack`，加上若干段文件 `<stem>.seg`（WAL 段）与 `<stem>.segpack`（段的瓦片包），`<stem>` 是 `<document_id>-<revision>-<序号>`。每个文件的最后一条记录可以是 `kind: "segment"` 的链接记录 `{"revision", "segment": {"next": "<stem>"}}`，回放读到它就转到下一段。检查点记录多一个 `"segment": {"next", "packs"}`，`packs` 列出检查点还要用到的段瓦片包。写入顺序与崩溃窗口见 §6.103。
+
 瓦片记录：`{"layer_id", "tx", "ty", "sha256"}`（瓦片索引，`tile_size: 256`）；变成全透明的瓦片 `sha256: null`。尺寸变化的 commit / undo / redo 记录多一个 `"canvas": {"width", "height"}`（新尺寸），这时每个图层按“新建”处理：网格整体换掉，列出新网格里**全部非空**瓦片（空瓦片不列，恢复时从新尺寸的空网格开始即可）。256 对齐的画布扩展里搬过去的瓦片还是原来的 `Tile`，摘要缓存命中，不重算。“写过的瓦片” = 前后状态里指针不同的瓦片，所以同一块被多层共享时只算一次哈希；哈希在线程池上并行。摘要缓存在 `Tile` 上（`digest` / `digest_valid`）：共享中的瓦片不可变，任何写入都要先经过 `Raster::writable()`，那里把缓存作废；所以 undo/redo 恢复的是早已哈希过的瓦片，不再重算（undo 从 ~0.9 ms 降到 ~0.16 ms）。写失败会截回原长度并返回 `INTERNAL_ERROR`，**此时状态不安装**（先落盘、后生效）。`document_id` 每个 Worker 会话从 `D1` 重新编号，所以同名文件可能含多个会话的记录（每段以 `create`/`open_png` 开头）；v1 不做恢复。
 
 ### 2.5 幂等缓存
@@ -947,11 +949,12 @@ filter.apply 的 args（JSON）
 
 - **问题**（`editor-bench --loop journal-growth-off --size 2048 --iterations 1000`，每次一笔 60 个印点的随机笔画）：瓦片包只增不减，1,000 步后 822 MiB（活着的瓦片不到 32 MiB），WAL 3.4 MiB / 1,002 条，恢复要 1,353 ms。撤销历史本来就不恢复，所以包里只需要当前状态的瓦片。
 - **检查点**（`Persistence::checkpoint`）：一条 `kind: "checkpoint"` 记录，和文档的第一条记录同样形状（`snapshot` + 全部 `tiles` / `masks`（含通道）/ `selection`），加 `schema_version`、`revision` 和 `manifest`（瓦片数、字节数、按顺序拼接的瓦片摘要的 SHA-256）。回放遇到带 `snapshot` 的记录本来就会重置，所以恢复代码不用改。
-- **压缩**（`Journal::compact`）：新 WAL（只有检查点一行）和新瓦片包（只有活着的瓦片）先写到 `.tmp` 并落盘，然后**先换 WAL、再换包**，每次 rename 后落盘目录。这里的“落盘”是 `Durability::Device`：macOS 上 `fcntl(F_FULLFSYNC)`（`fsync` 只把数据交给磁盘，磁盘自己的写缓存断电会丢），失败（如文件系统不支持）就退回 `fsync`；其他系统就是 `fsync`。中途崩溃时是“新 WAL + 旧包”：旧包包含新检查点引用的全部瓦片，仍能完整恢复（`recovery_checkpoint_crash_between_renames_keeps_a_complete_journal`）。压缩后 `Document::packed` 换成活着的瓦片；之后撤销回到更早的状态时，变化的瓦片照常补写进包。
+- **压缩**（M443 之前是 `Journal::compact`，在提交的路径上同步完成；里程碑 446 起换成段链与后台安装，见 §6.103，本条记的是改之前的做法）：新 WAL（只有检查点一行）和新瓦片包（只有活着的瓦片）先写到 `.tmp` 并落盘，然后**先换 WAL、再换包**，每次 rename 后落盘目录。这里的“落盘”是 `Durability::Device`：macOS 上 `fcntl(F_FULLFSYNC)`（`fsync` 只把数据交给磁盘，磁盘自己的写缓存断电会丢），失败（如文件系统不支持）就退回 `fsync`；其他系统就是 `fsync`。中途崩溃时是“新 WAL + 旧包”：旧包包含新检查点引用的全部瓦片，仍能完整恢复（`recovery_checkpoint_crash_between_renames_keeps_a_complete_journal`）。压缩后 `Document::packed` 换成活着的瓦片；之后撤销回到更早的状态时，变化的瓦片照常补写进包。
 - **触发**（`maybe_checkpoint`，每次提交 / 撤销 / 重做之后）：包 ≥ 64 MiB 且 > 3 × 活着的瓦片字节；只在包又长了 64 MiB 之后才重新统计活着的瓦片。失败只记日志，不影响这一步（这一步已经写进 WAL）。测试可用 `Persistence::set_compaction` 调低阈值。
 - **结果**（同一基准，`--loop journal-growth`）：1,000 步后包 66 MiB（峰值约 80 MiB），WAL 0.23 MiB / 64 条，恢复 11 ms。
 - **每次提交要不要也用 `F_FULLFSYNC`**（`Journal::set_commit_sync`，`editor-bench --loop commit --seconds 10 --commit-sync os|device`，4096² 文档，每轮 = 一笔提交 + 撤销 = 3 次落盘写：WAL 两行 + 瓦片包一次，两种模式交替各跑两次）：`os`（`fsync`）1070 / 1027 轮，每轮 9.3–9.7 ms；`device`（`F_FULLFSYNC`）549 / 454 轮，每轮 18.2–22.0 ms，即每次落盘多约 3–4 ms、每笔提交多约 7 ms，提交延迟翻倍。WAL 防的是 Worker 或页面崩溃，这时 `fsync` 交给内核的数据不会丢；`F_FULLFSYNC` 只多防断电 / 内核崩溃。所以每次提交仍默认 `Durability::Os`，只有检查点与压缩（低频，且会替换整份日志）用 `Device`。
 - **里程碑 443 重测**（`editor-bench --commit-latency`，每个提交单独计时，见 §6.101）：内置 SSD 上画笔提交的中位数 4.7 → 26.1 ms，P95 9.1 → 32.2 ms；64 MiB 粘贴的 P95 120.8 → 277.8 ms。结论不变，每次提交仍用 `Os`。
+- **里程碑 446**：压缩移出提交的路径，只重写活字节不到一半的包，并在文档空闲 1 s 后补一次 `F_FULLFSYNC`（§6.103）。触发条件不变。
 
 ### 6.29 图层样式渲染的性能（`editor-bench --styles`）
 
@@ -1163,7 +1166,7 @@ ShadowFields（enabled、global、color、opacity、mode、angle、distance、si
 
 ### 6.39 持久化顺序与历史（`journal.cpp`、`persistence.cpp`、`kernel_history.cpp`、`recovery.cpp`）
 
-- **检查点的写入顺序**：新 WAL 与新瓦片包都先写成临时文件并 `fsync`，再**先**改名 WAL：中途崩溃留下的是“新 WAL + 旧包”，旧包含有新 WAL 引用的每块瓦片，所以恢复看到的是旧的或新的 journal，不会混合。临时文件由 `TempFile` 持有：任何一步失败都会删除没有提交的临时文件；包的改名失败时删除新包，保留旧包（仍完整）。
+- **检查点的写入顺序**（里程碑 446 起由后台线程执行，段链与保留的包见 §6.103）：新 WAL 与新瓦片包都先写成临时文件并 `fsync`，再**先**改名 WAL：中途崩溃留下的是“新 WAL + 旧包”，旧包含有新 WAL 引用的每块瓦片，所以恢复看到的是旧的或新的 journal，不会混合。临时文件由 `TempFile` 持有：任何一步失败都会删除没有提交的临时文件；包的改名失败时删除新包，保留旧包（仍完整）。
 - **检查点的内容**：一条记录装下整个当前状态（和文档的第一条记录一样）加清单，瓦片包只含活着的瓦片。**触发**：一步之后，包超过 `compact_min_` 且大于活瓦片的 `compact_ratio_` 倍；活瓦片大小只在包又长了 `compact_min_` 之后重算（`compact_checked`）。检查点只是优化：失败时这一步已经写进 journal。
 - **记录**：`Persistence::step_record` 生成 commit 与 undo / redo 共用的 WAL 记录（ids、revision、时间、瓦片摘要、画布、选区、蒙版、通道、路径、节点），commit 另带 `transaction`；`Json` 的键按字典序保存，所以记录逐字节不变。
 - **amend**（对话框通过多次提交预览）：上一步标签与来源相同时这一步替换它，一次撤销就回到第一次预览之前的状态；revision 仍然前进。被替换的步要在撤销 / 重做时报告两步的变化（矩形取并集）。
@@ -2189,6 +2192,24 @@ GPU：印章着色器累积 m 到描边缓冲 → composite.strokeAt / bake 读 
 - **链**：`build_proof_lut` 每次调用建一个 lcms 上下文（闹钟码是上下文级的，所以不同请求互不影响），打开文档、校样、显示三个配置文件，用 `cmsCreateExtendedTransform` 建 4 个配置文件的链（意图与 BPC 见 protocol §3.3.1），再建一条带 `cmsFLAGS_GAMUTCHECK` 的同样的链，在 `size³` 个格点（输入 `round(i · 65535 / (size − 1))`，r 变化最快）上各跑一遍。色域标志 = 色域链返回闹钟码 `(0x0101, 0xFEFE, 0x0303)` 而普通链没有返回它。
 - **耗时**（Apple M4，负载 8–24，Generic CMYK）：建普通链 0.6 ms，建色域链 222 ms（lcms 的色域检查要在建链时采样一个往返 ΔE 的 CLUT，这是主要开销），跑 33³ 两条链各约 20 ms；`proof.lut` 17³ 约 330 ms、33³ 约 360 ms、65³ 约 640 ms（加上扫描配置文件目录约 18 ms）。色域标志只取决于链的前两段，所以 `proof.lut` 按（文档配置文件哈希、校样配置文件内容的 SHA-256、意图、BPC、边长）把每个格点的闹钟位缓存起来（最近 8 组，加锁），只换模拟纸色 / 黑墨或显示空间时不再建色域链（回复里 `gamut_cached: true`）。缓存是 `Readers` 的成员（`native/include/editor/document/kernel/readers.hpp`），每个 `Kernel` 一份：同一个 Kernel 里的文档共用它，因为键只由值决定；另一个 Kernel（另一个 Worker 或另一个测试）第一次调用总是 `gamut_cached: false`。M445 之前它是函数内 `static`，回执字段取决于进程里之前做过什么（审计 N3，media-kernel.md §9）；键里用的是配置文件路径，同一路径换了文件也会命中旧值。
 - **精度**（`test_proof.cpp`，sRGB 文档与显示，相对比色 + BPC，52³ 个 8 位样本与不优化的 lcms2 直接变换比，8 位显示码值）：Generic CMYK 17³ 最大 15、平均 0.328；33³ 最大 8、平均 0.108（差 > 1 的分量 1198 / 421824）；65³ 最大 5、平均 0.034；感知意图 33³ 最大 9、平均 0.110。大误差都在色域边界附近（裁剪的折点落在格点之间）。色域标志与逐样本检查不一致的比例 33³ 2.4 %、65³ 1.3 %（都在边界上）。合成近似配置 33³ 最大 4、平均 0.098。页面默认 33³。测试里的上限对仓库里钉住的配置文件检查（`proof_lut_against_direct_lcms_transform_pinned_cmyk`，`tests/fixtures/colord-FOGRA39L_coated.icc`，来自 Debian colord-data 1.4.7，CC0）：17³ 最大 ≤ 18、33³ ≤ 10、65³ ≤ 6，平均 < 0.5 / 0.15 / 0.15，感知意图 33³ ≤ 10；实测 18 / 9 / 3，平均 0.323 / 0.109 / 0.034，感知 9。17³ 的上限从 16 放到 18，因为这个配置文件在 17³ 上本来就是 18，这是格点太粗，不是实现变了；33³ 和 65³ 的上限没变。系统配置文件（macOS 的 Generic CMYK，Linux 上 Ghostscript 与 colord 的配置文件）每个都跑同样的度量，用 `RECORD` 打印并计数，超出上面的上限时标出来，但不作为通过条件，只要求最大差 < 1000（链建得起来、结果不是垃圾）；里程碑 441 之前这个测试直接用系统配置文件和同一组上限，Debian 13 上 Ghostscript 的 `default_cmyk.icc` 在 33³ 最大 16，所以同一份代码在 Linux 上失败而在 macOS 上通过。macOS 的 ColorSync 内置配置文件对照（`icc_macos_system_profiles_match_builtins`）只在 macOS 上登记，并要求三个文件都比到。
+- **17³ 上限的对照实验**（里程碑 446）：上限从 16 放到 18 的同时，测试从 macOS 的 Generic CMYK 换成了钉住的 FOGRA39L，所以 18 可能来自配置文件，也可能来自代码的退化。为此把旧代码（419a77f3，测试还在读系统配置文件的版本）与新代码（main cd73da10）各自的 `libeditor_color.a` 链进同一个探针（`compare_lut` 原样拷贝，sRGB 文档与显示，52³ 个样本），对两个配置文件各跑一遍。旧代码的 `editor_tests` 在这台 Mac 上读的是 `/System/Library/ColorSync/Profiles/Generic CMYK Profile.icc`，打印的数与下表的旧代码行相同。
+
+| 代码 | 配置文件 | 格点 | 最大差 | 平均差 | LUT 字节的 SHA-256 前缀 |
+|---|---|---|---|---|---|
+| 旧（419a77f3） | Generic CMYK | 17³ | 15 | 0.3278 | `8b79ad42afaaa6e0` |
+| 旧（419a77f3） | Generic CMYK | 33³ | 8 | 0.1081 | `fd91a2207df2ba57` |
+| 旧（419a77f3） | Generic CMYK | 65³ | 5 | 0.0341 | `98899fafaacd5a85` |
+| 旧（419a77f3） | FOGRA39L | 17³ | 18 | 0.3230 | `a5f971f16857f185` |
+| 旧（419a77f3） | FOGRA39L | 33³ | 9 | 0.1088 | `b5ccc0ac849554b5` |
+| 旧（419a77f3） | FOGRA39L | 65³ | 3 | 0.0340 | `7d914b7d9ce76b87` |
+| 新（cd73da10） | Generic CMYK | 17³ | 15 | 0.3278 | `8b79ad42afaaa6e0` |
+| 新（cd73da10） | Generic CMYK | 33³ | 8 | 0.1081 | `fd91a2207df2ba57` |
+| 新（cd73da10） | Generic CMYK | 65³ | 5 | 0.0341 | `98899fafaacd5a85` |
+| 新（cd73da10） | FOGRA39L | 17³ | 18 | 0.3230 | `a5f971f16857f185` |
+| 新（cd73da10） | FOGRA39L | 33³ | 9 | 0.1088 | `b5ccc0ac849554b5` |
+| 新（cd73da10） | FOGRA39L | 65³ | 3 | 0.0340 | `7d914b7d9ce76b87` |
+
+新旧代码在同一个配置文件上的 LUT 逐字节相同，直接变换的结果也相同，感知意图 33³ 两边同样是 Generic CMYK 9、FOGRA39L 9。`native/src/color`、`native/include/editor/color` 与 `native/third_party` 的 lcms2 在两个版本之间没有改动。所以 17³ 的 18 是 FOGRA39L 在这个格点上的性质，旧代码换上这个配置文件也是 18，上限放宽没有掩盖退化，算法不用改。完整输出（含差 > 1 的分量数、色域标志与直接变换的摘要）在 `docs/measurements/2026-12-06_m446-journal-compaction.txt` 末尾。
 - **对照 ColorSync**（`tools/proof-check.ts`，1200 × 600 的色相扫描 + 照片，`sips` 把原图转到 Generic CMYK 再转回 sRGB，ColorSync 用它的默认意图）：与 33³ LUT 的结果整幅平均差 1.09、最大 15、> 3 的分量 8.1 %；未校样的原图与 ColorSync 往返的平均差 15.6，所以两个 CMM 的校样结果基本一致，差别在色域外颜色的映射方式。
 - **合成近似配置**（`synthetic_cmyk_profile`，“Dopame Synthetic CMYK”）：没有系统 CMYK 配置文件时（Linux 容器、Dopame OS）的后备，也是测试不依赖系统文件的基础。v2 输出类、PCS Lab：AToB0 是 11⁴ 的 CLUT，模型为每种墨在线性 sRGB 上的透射率 `(1 − 0.9 · ink)·(1 − 0.88 · k)`，再乘一个“不纯墨”混合矩阵（对角 0.8–0.82），纸白 (0.95, 0.94, 0.88)（`wtpt`，模拟纸色用）；BToA0 是 33³ 的解析逆（混合矩阵求逆、100 % GCR、截到可达范围），所以饱和原色在色域外。它不是任何真实印刷条件，界面上标为 “built-in approximation”。
 - **安全**：`proof.lut` 只接受 `proof.profiles` 扫出来的路径（或内置名字），不会按任意路径读文件；单个文件上限 64 MiB。
@@ -2873,6 +2894,8 @@ Photoshop 的 File ▸ Automate ▸ Photomerge 把几张有重叠的照片拼成
 | `checkpoint.renamed` | 压缩 | 1 | 0（检查点里没有请求键，要等 MK2） |
 | `wal.written`、`wal.synced` | 新建 | 多一个日志 | 不适用 |
 
+里程碑 446 给后台压缩加了 19 行，见 §6.103。
+
 撤销那几行不重试，因为恢复本来就不带撤销历史（§6.28）。重试拿到的是版本冲突而不是回放的回执，这要等 MK2 把请求键写进记录。`recover.renamed` 与 `discard.recorded` 两个点要等 MK3 的恢复记录，断电模拟要等 MK12 的分帧，这几行在 media-kernel §4.4.9 标为待做。
 
 **F5：每次提交用 `F_FULLFSYNC` 的代价**（`editor-bench --commit-latency --iterations 8`）。文档 4096²，画笔提交是 400 个印点的 100 px 笔画，粘贴是 4096 × 4096 的 RGBA（64 MiB，PNG 17.6 MiB），用 `image.place`。每次提交之后撤销（撤销不计时），两种模式按轮交替，每轮 25 笔画、3 次粘贴。计时从 `Service::handle` 收到请求到回复，粘贴里含 PNG 解码。表里是变基到 M441 之后的一次（负载每核约 1.3，别的里程碑在同时编译）；完整输出和变基前的一次在 `docs/measurements/2026-12-06_m443-commit-latency.txt`。
@@ -2910,6 +2933,87 @@ ARCH ADR-012 要求可变状态属于一个具名的上下文（[media-kernel.md
 这 16 个变量列在 `NATIVE_STATE` 里，每项写类别和个数；另有 41 个 `thread_local ScratchBuffer` 按类别整体放行。表只减不增：新出现的变量、改了名的变量和对不上任何变量的条目都让检查失败。扫描器每次运行先跑 8 组内置样例，其中有带默认实参 `= {}` 的函数声明、传给 `parallel_for` 的 lambda 里的 `thread_local`、模板实参里带 `const` 的 `ScratchBuffer`，结果变了就报扫描器坏了。
 
 两处有意的宽松：声明里出现 `const`（模板实参里的除外）就算不可变，所以指针可变、内容不变的 `const char *names[]` 不报；`extern` 声明不报，因为它的定义在别处会被报。反例：把 `readers_proof.cpp` 换回修之前的版本，检查报 `cache_mutex` 与 `cache` 两项；在 `scratch.cpp` 加一个 `int` 全局变量、把 `memory.cpp` 的 `cache` 改名，检查报三项（新变量、改名后的变量、失效的条目）。
+
+### 6.103 后台压缩、增量压缩与空闲时的 `F_FULLFSYNC`（`journal.cpp`、`persistence.cpp`、`recovery.cpp`，里程碑 446）
+
+M443 的基准里，200 次画笔提交有 16 次同步做了检查点压缩，决定了全部样本的 P99（§6.101），M441 也看到过 0.4–1.1 s 的单次提交。原因是 `checkpoint_quietly` 在提交发布之后、回复之前调用压缩：把全部活瓦片写进新包，两个临时文件各做一次 `F_FULLFSYNC`，再改名并同步目录。火焰图（`sample` 加 `tools/sample-folded.ts` 与 inferno，`editor-bench --loop checkpoint`，64 MiB 活瓦片）里，文件的 `F_FULLFSYNC` 占 82.6 %，`write` 11.2 %，目录的 `F_FULLFSYNC` 3.6 %，改名 1.0 %，JSON 与哈希不到 0.5 %。所以要缩短的不是计算，而是提交等待的那段 I/O。里程碑 446 把这段 I/O 移出提交的路径，并且只重写死瓦片多的包。
+
+**做法。** 主线程只做轮换，后台线程做安装，安装的顺序与 M443 的压缩相同。
+
+| 步 | 线程 | 动作 |
+|---|---|---|
+| 轮换 | 主线程 | 建新段 `<stem>.seg` 并同步目录，往当前 WAL 追加链接记录并 `fsync`，之后的提交写进新段 |
+| 快照 | 主线程 | 复制 `DocState`（瓦片写时复制，只多一层引用），算出检查点记录、要复制的瓦片和要删除的段 |
+| 写临时文件 | 后台线程 | 需要时写瓦片包的 `.tmp`，再写只有检查点一行的 `<document_id>.wal.tmp`，两个文件各 `F_FULLFSYNC` |
+| 改名 | 后台线程 | 先改名 WAL 并以 `F_FULLFSYNC` 同步目录，再改名包并同步目录，任何一步失败都报错，不删除旧文件 |
+| 删除 | 后台线程 | 删除旧的段 WAL 和不再保留的段包，再同步一次目录 |
+| 收尾 | 主线程 | 下一次提交发现安装已完成时，更新“摘要在哪个包里”的表和保留的包列表 |
+
+轮换在内置 SSD 上的中位数 1.0 ms，P95 1.8 ms，最长 4.4 ms（`--loop checkpoint`，366 次）。运行中的压缩持有的额外堆内存中位数 117 KiB，因为快照与文档共享瓦片。安装在后台运行时，主线程不会开始第二次压缩；显式的 `checkpoint`（如 `history.purge`）先等它完成，再同步做一次。关闭文档先等安装完成，再删除整条链。
+
+**增量。** 每个包按活字节占比决定去留：至少一半是活瓦片的包保留，其余的包里的活瓦片复制出来，然后删除这些包。基础包不保留时，复制的瓦片写成新的基础包，这就是原来的整份压缩；基础包保留时，复制的瓦片写进 `<stem>-live.segpack`，基础包一个字节也不重写。检查点记录的 `packs` 列出保留的包和被删除的包，所以在 WAL 改名之后、删除之前崩溃，恢复仍能在被删除的包里找到瓦片。最后一轮基准在内置 SSD 上的 35 次压缩里，9 次重写了基础包；M443 的做法每次都重写。
+
+**崩溃窗口。** 杀死点表（`test_kill_points.cpp`）从 21 行增加到 40 行。“一次压缩”从版本 2 开始；“第二次整份压缩”与“第二次增量压缩”先做一次整份压缩，后者再用三次整层填充让段包只剩四分之一的活字节，而基础包还有一半以上，这样第二次压缩一定写出 `-live` 包。测试检查这个包在增量的行里存在、在整份的行里不存在。“压缩中途的提交”用新的 `FaultMode::Hold` 让后台线程停在杀死点，主线程再提交一次，然后子进程退出。
+
+| 杀死点 | 位置 | 操作 | 版本增加 | 带请求的记录 |
+|---|---|---|---|---|
+| `checkpoint.rotated` | 链接记录 `fsync` 之后，后台线程开始之前 | 一次压缩、第二次整份压缩、第二次增量压缩 | 1 | 1 |
+| `checkpoint.temp` | 临时文件写完，改名之前 | 第二次整份压缩、第二次增量压缩 | 1 | 1 |
+| `checkpoint.renamed` | WAL 改名之后，包改名之前 | 第二次整份压缩、第二次增量压缩 | 1 | 0 |
+| `checkpoint.installed` | 两次改名之后，删除之前 | 一次压缩、第二次整份压缩、第二次增量压缩 | 1 | 0 |
+| `checkpoint.retiring` | 删了一个旧段 WAL，还有包没删 | 第二次整份压缩、第二次增量压缩 | 1 | 0 |
+| `checkpoint.retired` | 删除与目录同步之后 | 一次压缩、第二次整份压缩、第二次增量压缩 | 1 | 0 |
+| `checkpoint.temp`、`checkpoint.renamed`、`checkpoint.installed`、`checkpoint.retired` | 后台线程停在该点，主线程提交 | 压缩中途的提交 | 1 | 1 |
+
+40 行都通过。两次变异确认测试能抓到错误：检查点的 `packs` 不列出被删除的包时，增量压缩的 `checkpoint.renamed` 行恢复失败；增量压缩不复制瓦片时，同一组行既找不到 `-live` 包，恢复也失败。另有两个新测试：增量压缩保留基础包的 inode，撤销后不需要复制时什么也不写（`recovery_partial_compaction_keeps_the_base_pack`）；启动时删除没有任何日志引用的段文件（`journal_removes_segments_that_no_journal_refers_to`）。
+
+**空闲时的 `F_FULLFSYNC`（M443 的 F5）。** 每个文档有一个 `DeviceFlush`：每次提交、撤销、重做之后记一次请求，后台线程等到 1 s 内没有新请求，再对当前 WAL 做一次 `F_FULLFSYNC`。`DeviceFlush` 析构时（文档对象随 Kernel 销毁）不等这 1 s，立即做完；关闭文档时不做，因为日志随即删除。先试过每次提交之后都在后台做一次，内置 SSD 上普通画笔提交的中位数从 4.5 ms 变成 10.6 ms，外接盘上从 21 ms 变成 39 ms，因为提交的 `fsync` 要等正在进行的设备刷新，所以没有采用。空闲版本在连续提交的基准里每个文档只刷新一次：内置 SSD 上每次 3–34 ms，外接盘上 41–399 ms，提交延迟没有可见的变化。测试 `journal_flushes_the_device_once_the_document_is_idle` 检查 5 次连续提交之后，刷新次数少于请求次数，并且最后一次请求也刷到了。
+
+**测量**（`editor-bench --commit-latency --iterations 6`，4096² 文档有一个照片层和一个画笔层；每轮 25 次画笔、10 次 3000 × 2000 填充、4 次整个照片层的色相 / 饱和度、8 位时 3 次 4096² 粘贴，每次提交之后不计时地撤销）。“之前”是同一份基准代码配 M443 的持久化，两个二进制在同一时段交替运行，负载每核约 0.7–1.3。下表是第三轮，第一、二轮与更早的一次 `--iterations 8` 在 `docs/measurements/2026-12-06_m446-journal-compaction.txt`。
+
+| 盘 | 提交 | 样本 | 之前 P50 | 之前 P95 | 之前 P99 | 之前最大 | 之后 P50 | 之后 P95 | 之后 P99 | 之后最大 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 内置 SSD | 8 位画笔 | 150 | 5.2 ms | 9.3 ms | 76.0 ms | 88.1 ms | 5.1 ms | 19.4 ms | 52.0 ms | 54.9 ms |
+| 内置 SSD | 8 位填充 | 60 | 2.1 ms | 3.6 ms | 4.1 ms | 9.0 ms | 2.0 ms | 2.4 ms | 2.7 ms | 3.0 ms |
+| 内置 SSD | 8 位整层调整 | 24 | 116.3 ms | 251.0 ms | 267.2 ms | 267.2 ms | 60.6 ms | 113.6 ms | 123.3 ms | 123.3 ms |
+| 内置 SSD | 8 位粘贴 | 18 | 97.4 ms | 137.4 ms | 157.4 ms | 157.4 ms | 93.9 ms | 119.0 ms | 130.5 ms | 130.5 ms |
+| 内置 SSD | 16 位画笔 | 150 | 4.9 ms | 8.9 ms | 513.2 ms | 571.5 ms | 5.1 ms | 43.2 ms | 363.5 ms | 442.7 ms |
+| 内置 SSD | 16 位填充 | 60 | 4.2 ms | 5.5 ms | 6.7 ms | 6.9 ms | 3.7 ms | 4.9 ms | 5.8 ms | 5.8 ms |
+| 内置 SSD | 16 位整层调整 | 24 | 225.0 ms | 400.3 ms | 475.0 ms | 475.0 ms | 80.1 ms | 313.7 ms | 449.2 ms | 449.2 ms |
+| 外接盘 | 8 位画笔 | 150 | 24.7 ms | 76.5 ms | 716.8 ms | 731.6 ms | 22.4 ms | 160.6 ms | 269.7 ms | 308.8 ms |
+| 外接盘 | 8 位填充 | 60 | 8.9 ms | 35.0 ms | 56.0 ms | 57.6 ms | 8.1 ms | 30.0 ms | 32.4 ms | 39.9 ms |
+| 外接盘 | 8 位整层调整 | 24 | 555.0 ms | 875.4 ms | 908.1 ms | 908.1 ms | 380.2 ms | 468.0 ms | 509.8 ms | 509.8 ms |
+| 外接盘 | 8 位粘贴 | 18 | 253.9 ms | 444.5 ms | 458.8 ms | 458.8 ms | 205.4 ms | 281.2 ms | 350.3 ms | 350.3 ms |
+| 外接盘 | 16 位画笔 | 150 | 23.0 ms | 64.7 ms | 555.6 ms | 646.2 ms | 23.9 ms | 107.4 ms | 179.1 ms | 179.8 ms |
+| 外接盘 | 16 位填充 | 60 | 9.9 ms | 29.0 ms | 30.0 ms | 30.5 ms | 12.9 ms | 27.4 ms | 31.1 ms | 34.3 ms |
+| 外接盘 | 16 位整层调整 | 24 | 1114.6 ms | 1300.3 ms | 1315.3 ms | 1315.3 ms | 441.0 ms | 843.5 ms | 1088.6 ms | 1088.6 ms |
+
+外接盘是外接 USB 盘上的 APFS 稀疏镜像。下表把同一轮的样本按与压缩的关系分开。“之前”一列是这次提交里做了压缩的样本；“开始”是这次提交触发了压缩，“重叠”是提交开始时后台的压缩还在运行。
+
+| 盘 | 提交 | 之前做压缩的 | 之前中位数 | 之前最大 | 之后开始的 | 之后中位数 | 之后最大 | 之后重叠的 | 重叠中位数 | 重叠最大 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 内置 SSD | 8 位画笔 | 5 | 72.8 ms | 88.1 ms | 5 | 6.2 ms | 6.7 ms | 18 | 12.8 ms | 54.9 ms |
+| 内置 SSD | 8 位整层调整 | 12 | 128.7 ms | 267.2 ms | 12 | 46.1 ms | 61.5 ms | 12 | 101.9 ms | 123.3 ms |
+| 内置 SSD | 16 位画笔 | 5 | 500.5 ms | 571.5 ms | 6 | 6.3 ms | 9.5 ms | 28 | 15.1 ms | 442.7 ms |
+| 内置 SSD | 16 位整层调整 | 12 | 366.1 ms | 475.0 ms | 12 | 79.0 ms | 99.3 ms | 7 | 227.1 ms | 449.2 ms |
+| 外接盘 | 8 位画笔 | 5 | 587.4 ms | 731.6 ms | 5 | 37.9 ms | 47.5 ms | 34 | 52.7 ms | 308.8 ms |
+| 外接盘 | 8 位整层调整 | 12 | 723.3 ms | 908.1 ms | 12 | 178.2 ms | 274.1 ms | 18 | 394.9 ms | 509.8 ms |
+| 外接盘 | 16 位画笔 | 5 | 526.7 ms | 646.2 ms | 5 | 35.5 ms | 44.5 ms | 39 | 50.0 ms | 179.8 ms |
+| 外接盘 | 16 位整层调整 | 12 | 1204.8 ms | 1315.3 ms | 12 | 323.8 ms | 441.0 ms | 17 | 692.5 ms | 1088.6 ms |
+
+触发压缩的提交不再等压缩：内置 SSD 上 16 位画笔从中位数 500 ms 变成 6 ms，外接盘上 8 位画笔从 587 ms 变成 38 ms。剩下的长尾都在“重叠”一列里。用 `sample` 看重叠时的主线程（60 s，177,640 个样本）：主线程在 `Journal::store` 往段包 `write` 的样本有 6,031 个，同一时段安装线程在 `fcntl(F_FULLFSYNC)` 的样本有 5,367 个，所以这段等待是同一块盘上的 I/O 争用，不是锁，也不是计算。基准每轮都做 4 次整层调整再撤销，每次留下 64 或 128 MiB 的死瓦片，压缩比日常编辑频繁得多，重叠的提交也就多。外接盘上画笔的 P95 因此变差（76.5 → 160.6 ms），P99 与最大值都变好；内置 SSD 上 16 位画笔的 P99 从 513 ms 变成 363 ms。
+
+**比较过、没有采用的做法。**
+
+| 做法 | 结果 | 结论 |
+|---|---|---|
+| 安装线程用 `IOPOL_THROTTLE` | 内置 SSD 上 16 位画笔的 P99 两轮是 64.9 与 239.5 ms（正常优先级 349.3 与 494.5 ms），但重叠的提交从 24–28 个变成 84–91 个，每次压缩持续得更久；外接盘没有改善 | 不采用：收益只在一块盘上且不稳定，降级的 I/O 在持续的前台写入下可能一直得不到机会 |
+| 安装线程用 `IOPOL_UTILITY` | 早期一轮里 16 位画笔最长 220 ms，比正常优先级的 148 ms 差 | 不采用 |
+| 每写 8 MiB 做一次 `fsync`，最后再 `F_FULLFSYNC` | 内置 SSD 上 16 位画笔 P99 两轮 662 与 673 ms，正常写法 390 与 349 ms | 不采用：争用发生在设备刷新上，分块不缩短它 |
+| 每次提交之后在后台 `F_FULLFSYNC` | 内置 SSD 上普通画笔中位数 4.5 → 10.6 ms | 不采用，改为空闲 1 s 后一次 |
+| 只按大小或比例触发、不看空闲 | 现在的做法 | 保留 M443 的触发条件；空闲触发要估计用户的停顿，留作以后 |
+
+后台安装本身（`--loop checkpoint`，每次一笔再压缩一次，366 次）中位数 28.4 ms，P95 111.7 ms，最长 159.2 ms；改之前同步压缩的中位数是 205.6 ms。它的火焰图（18 s，13,048 个样本）里两个临时文件的 `F_FULLFSYNC` 占 83.9 %，目录的 `F_FULLFSYNC` 8.5 %，`write` 4.1 %，删除 1.3 %，改名 1.2 %，打开 0.7 %。`iostat -d -w 1 disk0` 在这个循环里是每秒 250–300 MB、1,400–1,800 次传输，空闲时不到 1.2 MB。没有 sudo，所以没有用 `fs_usage`；`getrusage` 的块写计数在 APFS 上一直是 0，不能用。火焰图与样本在 `/Volumes/dopame/offload/m446/flame/`，不进仓库。
 
 ## 7. 测量
 
@@ -3539,7 +3643,9 @@ PSD 里没有建模的块只在图层没有变化时原样写回（§6.40）。W
 
 日志恢复保留 revision，但不恢复撤销历史（§6.21）。
 
-每次提交只用 `fsync` 落盘，不用 macOS 的 `F_FULLFSYNC`。`fsync` 防得住 Worker 或页面崩溃，但断电或内核崩溃时磁盘写缓存里的最近几步可能丢失。检查点与压缩用 `F_FULLFSYNC`（§6.28）。里程碑 443 量过两种做法每次提交的代价，结论与建议见 §6.101。
+每次提交只用 `fsync` 落盘，不用 macOS 的 `F_FULLFSYNC`。`fsync` 防得住 Worker 或页面崩溃，但断电或内核崩溃时磁盘写缓存里的最近几步可能丢失。里程碑 446 起，文档 1 s 没有新的提交、撤销或重做时，后台线程对它的 WAL 做一次 `F_FULLFSYNC`，所以这个窗口只在连续编辑时存在（§6.103）。检查点与压缩用 `F_FULLFSYNC`（§6.28）。里程碑 443 量过两种做法每次提交的代价，结论与建议见 §6.101。
+
+后台压缩与提交在同一块盘上争用 I/O：内置 SSD 上，与压缩重叠的画笔提交偶尔要等 0.4 s，外接盘上最长 0.3 s（§6.103）。
 
 资产库只有 POSIX 实现（`pwrite`、`mmap`、`statvfs`），Windows 没有写。
 
