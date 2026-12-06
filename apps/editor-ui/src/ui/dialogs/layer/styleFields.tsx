@@ -30,7 +30,7 @@ export function Mode({ value, onChange }: { value: BlendMode; onChange: (m: Blen
   )
 }
 
-const GRADIENT_STYLE_OPTIONS: ReadonlyArray<{ id: GradientStyleName; label: string }> = [
+export const GRADIENT_STYLE_OPTIONS: ReadonlyArray<{ id: GradientStyleName; label: string }> = [
   { id: 'linear', label: 'Linear' },
   { id: 'radial', label: 'Radial' },
   { id: 'angle', label: 'Angle' },

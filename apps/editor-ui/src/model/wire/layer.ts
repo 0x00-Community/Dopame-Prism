@@ -1,4 +1,4 @@
-import type { Rgb3, LayerStyleSpec, GradientStops } from './style.ts'
+import type { Rgb3, LayerStyleSpec, GradientStops, GradientStyleName } from './style.ts'
 import type { AdjustKind } from './filter.ts'
 import type { TextSpec } from './text.ts'
 import type { Rect, Subpath } from './snapshot.ts'
@@ -248,7 +248,7 @@ export type FillLayerWire =
   | { readonly kind: 'pattern'; readonly w: number; readonly h: number; readonly scale?: number; readonly binary_index?: number }
   | {
       readonly kind: 'gradient'
-      readonly style: 'linear' | 'radial'
+      readonly style: GradientStyleName
       readonly angle: number
       readonly scale: number
       readonly reverse: boolean

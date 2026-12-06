@@ -10,7 +10,11 @@ namespace {
 constexpr NameEntry<FillLayerKind> kFillKinds[] = {
     {"solid", FillLayerKind::Solid}, {"gradient", FillLayerKind::Gradient}, {"pattern", FillLayerKind::Pattern}};
 
-constexpr NameEntry<GradientStyle> kFillStyles[] = {{"linear", GradientStyle::Linear}, {"radial", GradientStyle::Radial}};
+constexpr NameEntry<GradientStyle> kFillStyles[] = {{"linear", GradientStyle::Linear},
+                                                    {"radial", GradientStyle::Radial},
+                                                    {"angle", GradientStyle::Angle},
+                                                    {"reflected", GradientStyle::Reflected},
+                                                    {"diamond", GradientStyle::Diamond}};
 
 std::array<std::uint8_t, 3> rgb_of(const Json &spec, const char *key, std::array<std::uint8_t, 3> fallback) {
   if (!has_field(spec, key)) {
@@ -76,7 +80,7 @@ Json fill_layer_json(const FillLayerSpec &spec) {
   const GradientOverlay &g = spec.gradient;
   Json out{{"kind", "gradient"},       {"from", rgb_json(g.from)},
            {"to", rgb_json(g.to)},     {"from_opacity", g.from_alpha},
-           {"to_opacity", g.to_alpha}, {"style", g.style == GradientStyle::Linear ? "linear" : "radial"},
+           {"to_opacity", g.to_alpha}, {"style", name_of(kFillStyles, g.style)},
            {"angle", g.angle},         {"scale", g.scale},
            {"reverse", g.reverse}};
   write_stop_fields(out, g.stops, g.alpha_stops);

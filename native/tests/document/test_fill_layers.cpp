@@ -95,3 +95,24 @@ TEST(fill_layers_solid_gradient_mask_and_rasterize) {
   CHECK_EQ(d.commit({op("fill_layer.create", "", {{"fill", {{"kind", "pattern"}}}})}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(fill_layer_gradient_styles_round_trip_through_the_snapshot) {
+  Env env;
+  Json snap = env.create(64, 48);
+  Doc d{env, snap["document_id"]};
+  std::vector<std::array<int, 4>> seen;
+  for (const char *style : {"linear", "radial", "angle", "reflected", "diamond"}) {
+    REQUIRE(d.commit({op("fill_layer.create", "", {{"fill", {{"kind", "gradient"}, {"style", style}, {"angle", 30}}}})}).ok());
+    const Json n = d.nodes().back();
+    CHECK_EQ(n["fill_layer"]["style"].get<std::string>(), std::string(style));
+    const std::array<int, 4> before = d.at(10, 9);
+    // Re-applying the reported fill must render the same gradient, not fall back to another style.
+    REQUIRE(d.commit({op("fill_layer.update", n["id"], {{"fill", n["fill_layer"]}})}).ok());
+    CHECK(d.at(10, 9) == before);
+    CHECK_EQ(d.nodes().back()["fill_layer"]["style"].get<std::string>(), std::string(style));
+    seen.push_back(before);
+  }
+  for (std::size_t i = 1; i < seen.size(); ++i) {
+    CHECK(seen[i] != seen[i - 1]);
+  }
+}

@@ -5,10 +5,11 @@ import { bitDepth } from '../../model/colorProfile.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../../model/adjustments.ts'
 import { AdjustControls } from '../widgets/adjustControls.tsx'
-import type { Adjustment, FillLayerWire, LayerNode, Rect } from '../../model/types.ts'
+import type { Adjustment, FillLayerWire, GradientStyleName, LayerNode, Rect } from '../../model/types.ts'
 import { patternThumb } from '../../model/patterns.ts'
 import { Check, ColorField, Dropdown, Field, Icon, ImageCanvas, NumberField, Panel, Section, Slider } from '../widgets/widgets.tsx'
 import { GradientField, GradientMethod } from '../widgets/gradientField.tsx'
+import { GRADIENT_STYLE_OPTIONS } from '../dialogs/layer/styleFields.tsx'
 import { CharacterPage, ParagraphPage } from './type.tsx'
 import { ShapeStyleControls, useShapeTarget } from '../widgets/shapeStyle.tsx'
 import { contentBounds, effectiveLocks, ownsPixels } from '../../model/layerTree.ts'
@@ -95,12 +96,9 @@ function FillProperties({ layer }: { layer: LayerNode }) {
         <span>Method</span>
         <GradientMethod value={fill.interpolation} onChange={(interpolation) => set({ ...fill, interpolation })} />
         <span>Style</span>
-        <Dropdown<'linear' | 'radial'>
+        <Dropdown<GradientStyleName>
           value={fill.style}
-          options={[
-            { id: 'linear', label: 'Linear' },
-            { id: 'radial', label: 'Radial' },
-          ]}
+          options={GRADIENT_STYLE_OPTIONS}
           width={110}
           onChange={(style) => set({ ...fill, style })}
         />
