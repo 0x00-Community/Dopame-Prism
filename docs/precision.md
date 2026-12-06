@@ -1,0 +1,461 @@
+# 精度能力矩阵：16 位文档里每一步的实际精度
+
+这份文档回答一个问题：一份 RGB16 文档从打开到导出，每一步实际用多少位在存、在算、在写。能打开、保存 16 位文件，不等于每个算子都按 16 位计算。Photoshop 的 16 位文档在存储、算子、中间结果、合成与导出上都保持高精度，Prism 只在其中一部分做到了。本文按算子逐行列出存储、输入、计算、中间和输出精度，以及相对 float64 参考的数值误差和损失是否告知了用户，让“16 位”这个功能名不能掩盖工程缺口。
+
+内容以 main `35c8d68a`（里程碑 441 之后）为准，全部来自读代码，没有新做测量。凡写“实测”的数字都注明了出处，其余误差是按代码推导的上界，标为“推导”。对应的规格条款是 [SPEC-12](../SPEC/specs/SPEC-12.md) §11（精度契约与能力声明），以及 SPEC-03、04、05、10 的 §11。媒体内核里精度怎样成为类型描述的一部分，见 [media-kernel.md](media-kernel.md) §7.6 与 ARCH-EDIT-001 的 ADR-013。
+
+## 怎样读这份文档
+
+| 节 | 内容 | 什么时候读 |
+|---|---|---|
+| §1 五个概念 | 位深、计算精度、数值误差、色彩准确性、往返保真性的定义 | 第一次读，或写验收条件时 |
+| §2 五个能力维度 | L0–L4 各管什么、怎样验收、现状与缺口 | 判断某项能力能不能对外说 |
+| §3 精度能力矩阵 | 每个算子、合成路径、颜色转换、导入与导出格式一行 | 改某个算子或格式之前 |
+| §4 缺口清单 | 先列未声明的损失，再列已声明但损失大的 | 排期 |
+| §5 声明审计 | README、文档与界面里的位深说法及修改 | 改对外文字时 |
+| §6 验收方法 | float64 参考、16 位单位的容差、色带测试、独立解码、整链预算、选路 | 写测试时 |
+
+## 1. 五个概念
+
+这五个概念回答五个不同的问题，单位也不同，所以本文和规格条款里从不混用。一份文件可以是 16 位（位深）而每个样本只有 8 位有效（计算精度），一个算子可以算得很准（数值误差小）而显示出来偏色（色彩准确性），一次往返可以逐位不变（往返保真性）而中间编辑都在 8 位上做。
+
+| 概念 | 英文 | 回答的问题 | 单位 | 本文记在哪里 |
+|---|---|---|---|---|
+| 数据位深 | Bit Depth | 一个文件或缓冲区每个样本能表示多少个值 | 位 / 样本，如 UInt8、UInt16、FP32 | 矩阵的“存储”列 |
+| 计算精度 | Computational Precision | 算子实际在什么类型上做算术 | 类型，如 UInt8、Float32、Float64、GPU FP32 | 矩阵的“输入”“计算”“中间”“输出”列 |
+| 数值误差 | Numerical Error | 结果与同一输入上的参考实现差多少 | LSB16（1/65535），或 LSB8（1/255） | 矩阵的“误差”列 |
+| 色彩准确性 | Color Accuracy | 颜色空间转换与最终显示是否忠实 | ΔE，或显示码值差 | 矩阵的颜色与显示几行，§2 的 L3 |
+| 往返保真性 | Round-trip Fidelity | 导入、编辑、导出之后保住了多少信息 | 逐位相等的样本比例，或最大差 | 矩阵的导入、导出行，§2 的 L4 |
+
+本文的单位：LSB16 是 16 位的一个码值，即 1/65535；LSB8 是 8 位的一个码值，等于 257 LSB16。高字节 `hi` 与低字节 `lo` 组成 16 位值 `v = hi · 256 + lo`。
+
+## 2. 五个能力维度
+
+L0–L4 是五个相互独立的维度，不是一条阶梯。一个维度通过，不说明别的维度通过，也不以别的维度为前提：16 位 PNG 打开再导出逐位不变（L4 的一部分），与高斯模糊在 8 位上计算（L2 未通过）同时成立。所以对外只能按维度、按矩阵的行说能力，不能说“已达到某一级”。
+
+```mermaid
+flowchart LR
+  IN[导入] --> ST[存储]
+  ST --> OP[算子]
+  OP --> ST
+  ST --> CP[合成与颜色]
+  CP --> OUT[导出]
+  CP --> DSP[显示]
+  L4a([L4]) -.- IN
+  L0([L0]) -.- ST
+  L1([L1]) -.- OP
+  L2([L2]) -.- OP
+  L3([L3]) -.- CP
+  L4b([L4]) -.- OUT
+```
+
+| 维度 | 名称 | 管什么 | 规格条款 | 现状（`35c8d68a`） |
+|---|---|---|---|---|
+| L0 | 高位深数据存储 | 文档里每类数据用多少位存 | SPEC-03 §11.1 | 部分：图层颜色与透明度 16 位，蒙版、Alpha 通道、选区、效果栅格 8 位 |
+| L1 | 编辑范围与数据完整性 | 算子没写到的样本是否逐位不变 | SPEC-03 §11.2 | 部分：M441 修好了瓦片级协调，几处只搬运像素的操作仍丢低字节 |
+| L2 | 原生高位深算子 | 算子读、算、写是否都在 16 位或更高 | SPEC-05 §11.1 | 部分：8 个 op 走 16 位或浮点路径，其余在高字节上按 8 位算 |
+| L3 | 高位深合成与颜色处理 | 合成、调整图层、颜色转换的整条链 | SPEC-05 §11.2、SPEC-04 §11 | 部分：CPU 合成器 16 位路径为 Float32，显示、8 位导出与颜色转换为 8 位 |
+| L4 | 高位深文件导入与导出 | 实际读进、写出的位深，往返是否保真 | SPEC-10 §11、SPEC-04 §11 | 部分：PSD、PNG、PNM、Raw 的颜色 16 位往返，TIFF 读写 8 位，蒙版与 Alpha 通道 8 位 |
+
+下面每个维度用同一张表：含义、验收方法、容差、谁来读、现状和证据、缺口。
+
+### 2.1 L0 高位深数据存储
+
+| 项目 | 内容 |
+|---|---|
+| 含义 | 16 位文档里 Photoshop 按 16 位保存的每类数据，Prism 也按 16 位保存，或者在打开与保存时告知用户 |
+| 验收方法 | 用低字节处处不等于高字节的 16 位文件打开，不编辑，经日志恢复后导出，独立解码比对每类数据 |
+| 容差 | 逐位相等 |
+| 读取方 | `tools/deep-check.py`（自写 PNG 解码与 psd-tools） |
+| 现状 | 图层颜色与透明度：两张 RGBA8 平面合成 16 位（`document.hpp:65-66`），日志、撤销、恢复都带低字节（`recovery.cpp:550-573`）。蒙版、Alpha 通道、快速蒙版与选区只有 8 位（`mask.hpp:18`）。图层样式的效果栅格、智能对象的源、图案都是 8 位 |
+| 证据 | `recovery_keeps_the_low_bytes_of_16_bit_documents`、`deep_fill_survives_recovery_and_exports_both_bytes` |
+| 缺口 | 蒙版与通道 8 位，而且打开 16 位 PSD 时蒙版的舍入没有告知（§4 U10） |
+
+### 2.2 L1 编辑范围与数据完整性
+
+| 项目 | 内容 |
+|---|---|
+| 含义 | 一个操作没有写到的样本，16 位值逐位不变；只搬运像素、不改像素值的操作，搬过去的样本也逐位不变 |
+| 验收方法 | 每个写像素的 op 在 512² 的 RGB16 与半透明 RGBA16 上运行，种子图每个样本的低字节都与高字节不同，比较写入掩码外的每个样本 |
+| 容差 | 掩码外逐位相等，几何搬运逐位相等 |
+| 读取方 | 原生测试读两张平面，`tools/deep-check.py` 读导出的 PNG 与 PSD |
+| 现状 | 里程碑 441 让 `reconcile_low` 逐样本协调（`deep_ops.cpp:49-73`、`:546-586`），填充、清除、通过拷贝走 16 位路径，审查报告 §3.3 的瓦片级缺陷关闭。移动、画布大小、裁剪、旋转 90° 在低字节平面上重放（`deep_ops.cpp:346-356`） |
+| 证据 | `test_deep_write_mask.cpp` 的 5 个测试，M441 的表：7 种编辑修改前改了 196,093–784,372 个区域外样本，修改后 0 |
+| 缺口 | 修整与显示全部按新尺寸整张重建低字节（`deep_ops.cpp:560-563`），所以只搬运像素也会把整个文档降到 8 位有效。`pixels.move` 与页面的拷贝粘贴同样丢低字节（§4 U4、U7）。这些都没有测试覆盖，是读代码推导的 |
+
+### 2.3 L2 原生高位深算子
+
+| 项目 | 内容 |
+|---|---|
+| 含义 | 算子从两张平面读 16 位输入，在 16 位整数、Float32 或更高精度上计算，每个改动过的样本写回 16 位 |
+| 验收方法 | 同一个 UInt16 输入上，与 float64 参考实现逐样本比较；另做色带测试（§6.3） |
+| 容差 | 逐点算子 ≤ 2 LSB16，邻域与重采样算子 ≤ 4 LSB16 |
+| 读取方 | 原生测试，参考实现写在测试里 |
+| 现状 | 走 16 位或浮点路径的 op 共 8 个：`fill.apply`、`pixels.clear`、`gradient.apply`、`adjust.apply`、`layer.via_copy`、`layer.merge`、`layer.stamp`、`image.mode`（灰度与深度转换）。另有 6 个 op 只搬运两张平面、不计算。其余写像素的 op 只读高字节、按 8 位计算，高字节变了的样本 `lo := hi` |
+| 证据 | 现有测试对 8 位结果比较（`adjust_channel_kinds_deep_follow_the_8bit_result`、`depth_property_adjustments_agree_between_8_and_16_bits`，差 ≤ 1 LSB8），色带测试只有色阶与渐变（`deep_levels_round_trip_keeps_the_ramp`、`deep_gradient_renders_low_bytes`）。没有一个算子对 float64 参考按 LSB16 检查 |
+| 缺口 | 画笔、全部滤镜、变换与重采样、合并到下一层、颜色转换等都是 8 位；调整里渐变映射、色彩平衡、照片滤镜、替换颜色仍有 8 位输入（§3.4）。这些损失没有告知用户 |
+
+### 2.4 L3 高位深合成与颜色处理
+
+| 项目 | 内容 |
+|---|---|
+| 含义 | 图层合成、调整图层、蒙版、颜色转换的整条链在 16 位或浮点上进行，8 位出口按四舍五入量化 |
+| 验收方法 | 低字节不等于高字节的输入，27 种混合模式乘不透明度与填充，加蒙版、剪贴、组与调整图层，与 float64 参考逐样本比较；颜色转换与 float64 的矩阵加曲线参考比较 |
+| 容差 | 合成 ≤ 2 LSB16，颜色转换 ≤ 2 LSB16，8 位出口与 `round(v · 255 / 65535)` 相等 |
+| 读取方 | 原生测试，参考用双精度 W3C 公式 |
+| 现状 | CPU 合成器在 Float32 平面上累积，16 位路径按 `(hi · 256 + lo) / 65535` 读图层，输出 `lround(v · 65535)`（`composite.cpp:395-397`、`:424-436`），用于 16 位导出、合并与盖印。8 位路径只读高字节（`composite.cpp:395`，`deep` 为假时不读低字节），即截断而不是舍入，用于显示读回、缩略图和全部 8 位导出。页面 GPU 合成在 FP32 上混合，但页、合成目标与输出都是 `rgba8unorm`，调整图层先量化到 8 位（`composite.ts:300`）。颜色转换是 8 位进、8 位出（`color_profile.hpp:63-78`） |
+| 证据 | `every_blend_mode_matches_the_w3c_reference_at_8_and_16_bits`：16 位误差 ≤ 1 LSB16，但输入的低字节等于高字节（`test_blend.cpp:337-340`），只覆盖 8 位能表示的值 |
+| 缺口 | 低字节不同的输入没有测过，8 位出口截断，颜色转换、蒙版与效果都是 8 位，显示没有抖动（平台只有 XRGB8888 输出，PLATFORM-BASELINE） |
+
+### 2.5 L4 高位深文件导入与导出
+
+| 项目 | 内容 |
+|---|---|
+| 含义 | 每种格式实际读进、写出的位深与申请值一致，降位在发生前告知；能存 16 位的格式往返逐位不变 |
+| 验收方法 | 按格式、模式、位深、操作建表，独立解码器读 IHDR、PSD 头、通道样本，与申请值和文档值比较 |
+| 容差 | 无损格式逐位相等；降位必须出现在导出或打开报告里 |
+| 读取方 | `tools/deep-check.py`、`tools/format-check.py`、psd-tools、Pillow |
+| 现状 | 见 §3.10 与 §3.11 两张表。PSD、PSB、PNG、PNM、Raw 的颜色与透明度 16 位往返。缩放、垫底色、转 sRGB 的导出写 8 位并在报告里写明（M441）。TIFF 读 16 位只取高字节、打开为 8 位文档且不告知，写出永远是 8 位 |
+| 证据 | `png_16_bit_round_trips_the_low_bytes`、`psd_16_bit_round_trips_the_low_bytes`、`psb_export_round_trips_layers_masks_and_16_bit_pixels_like_psd`、`pnm_16_bit_ppm_and_pam_keep_both_bytes` |
+| 缺口 | TIFF 读写 8 位，16 位 PSD 的蒙版与 Alpha 通道读成 8 位，Raw 的 Alpha 通道写 8 位，PDF 副本不显示降位报告，8 位出口截断 |
+
+### 2.6 32 位与浮点文档
+
+没有 32 位或浮点文档模式。Image ▸ Mode ▸ 32 Bits/Channel 是始终禁用的菜单项（`menus/image.ts:57`），Worker 拒绝 8 与 16 以外的深度（`deep_ops.cpp:314-315`），PSD 读取器拒绝 32 位文件（`psd_read.cpp:1034-1035`），TIFF 读取器只认 8 与 16 位（`tiff_read.cpp:267-268`），没有 OpenEXR 或 Radiance 编解码器。合并到 HDR Pro 是曝光融合，输出一张 8 位图像（`mergeHdr.tsx:15`），不是 32 位 HDR。浮点只出现在中间结果里：页面 GPU 的前缀缓存是 `rgba32float`，滤镜预览的中间纹理是 `rgba32float` 或 `rgba16float`，Worker 的合成、16 位填充、渐变与调整在 Float32 上算。
+
+## 3. 精度能力矩阵
+
+### 3.1 列与取值
+
+这一版矩阵是手工写的基线。精度契约（ADR-013）要求矩阵只有一个事实来源，即 op 表里的精度声明，文档由它生成（[media-kernel.md](media-kernel.md) §10 的 PC1、PC2）。生成器就位之前，本表是对照基线：生成结果与本表不一致的每一处，要么是本表读错了代码，要么是声明写错了，两种都在那一批里改正，之后本表由生成结果取代，门禁只检查生成结果是否最新。
+
+矩阵每行是一个 op（`native/src/document/ops/registry.cpp` 登记的 op 表），或一条合成路径、一种颜色转换、一种导入或导出格式。不写文档像素的 op（命名、可见性、参考线、路径、链接等）在 §3.9 只列名字。
+
+| 列 | 含义 | 取值 |
+|---|---|---|
+| 存储 | RGB16 文档里这行写入的数据怎样存 | UInt16 是两张平面，UInt8 是 8 位蒙版或通道 |
+| 输入 | 算子读到的像素精度 | UInt16，或 UInt8（高字节），即 `floor(v / 256)` |
+| 计算 | 实际算术的类型 | UInt8、16 位整数、Float32、Float64、GPU FP32 |
+| 中间 | 中间缓冲或查找表的精度 | 同上，或“无” |
+| 输出 | 写回文档的精度 | UInt16，或 UInt8 × 257（高字节变了的样本写 `hi · 257`） |
+| 低字节 | 低字节平面怎样处理 | 重算、保留、`lo := hi`（逐样本）、整层 `lo := hi`、搬运 |
+| 误差 | 相对同一 UInt16 输入上 float64 参考的误差 | 实测值附测试名，代码推出的上界标“推导”，没有测的标“未测” |
+| 声明 | 损失是否在发生前或导出时告知用户 | 无损失、已声明（报告或界面）、未声明 |
+| 证据 | 代码位置 | 文件名与行号，路径见 §3.2 |
+
+“存储”到“低字节”六列是精度声明，说的是代码打算怎样算；“误差”一列是验证，说的是结果实际差多少。两者分开记，因为声明为 Float32 并不证明误差在界内：曲线声明 Float32，中间却经过 8 位的表（§3.4）；混合模式声明 Float32，测试却只覆盖了 8 位可表示的输入（§3.8）。“声明”一列另指损失是否告知了用户或写进导出报告。
+
+8 位算子在 16 位文档里的误差上界可以直接推出。输入取高字节，相对真实值差 `(lo − hi) / 65535`，最多 ±255 LSB16；输出量化到 8 位再乘 257，最多 ±128.5 LSB16。所以增益为 g 的算子误差不超过 255 · g + 128.5 LSB16，单位增益约 ±1.5 LSB8；色阶把输入拉伸 16 倍时，误差被放大成可见的色带。写入范围内高字节没有变的样本保留原来的 16 位值，与参考差不超过同一上界。下表把这个上界写作“推导 ±(255g + 129)”。
+
+### 3.2 文件位置
+
+| 文件 | 目录 |
+|---|---|
+| `registry.cpp`、`deep_ops.cpp`、`paint_ops.cpp`、`layer_ops.cpp`、`layer_merge_ops.cpp`、`geometry_ops.cpp`、`color_ops.cpp`、`calc_ops.cpp`、`selection_ops.cpp`、`text_ops.cpp`、`shape_ops.cpp`、`smart_ops.cpp`、`mask_ops.cpp`、`path_ops.cpp`、`channel_ops.cpp`、`object_ops.cpp` | `native/src/document/ops/` |
+| `raster_ops.cpp`、`composite.cpp` | `native/src/operators/composite/` |
+| `adjust.cpp` | `native/src/operators/adjust/` |
+| `gradient.cpp` | `native/src/operators/paint/` |
+| `exporters.cpp`、`kernel.cpp`、`recovery.cpp` | `native/src/document/kernel/` |
+| `psd_read.cpp`、`psd_write.cpp` | `native/src/assets/psd/` |
+| `psd_document.cpp`、`psd_layers.cpp` | `native/src/document/psd/` |
+| `tiff_read.cpp`、`image_codec.cpp`、`pnm_codec.cpp` | `native/src/assets/codecs/` |
+| `layer_tree.cpp` | `native/src/document/` |
+| `document.hpp` | `native/include/editor/document/` |
+| `mask.hpp` | `native/include/editor/model/` |
+| `color_profile.hpp` | `native/include/editor/color/` |
+| `composite.ts`（WGSL） | `apps/editor-ui/src/render/gpu/shaders/` |
+| `clipboard.ts` | `apps/editor-ui/src/actions/layers/` |
+| `menus/image.ts` | `apps/editor-ui/src/ui/app/` |
+| `mergeHdr.tsx` | `apps/editor-ui/src/ui/dialogs/automate/` |
+
+### 3.3 绘画
+
+画笔类 op 的笔尖、纹理与图案都是 8 位覆盖率或 8 位 RGBA（页面载荷），颜色参数是 8 位 RGB。
+
+| op | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
+|---|---|---|---|---|---|---|---|---|---|
+| `stroke.apply`（画笔、铅笔、橡皮、仿制、修复、历史记录画笔、减淡、加深、海绵、涂抹） | UInt16 | UInt8（高字节） | Float32 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:294` |
+| `stroke.pattern` | UInt16 | UInt8（高字节） | Float32 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:483` |
+| `stroke.remove`（移除工具） | UInt16 | UInt8（高字节） | Float32 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:566` |
+| `patch.apply` | UInt16 | UInt8（高字节） | Float32 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:646` |
+| `red_eye.apply` | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:787` |
+| `stroke.selection`（编辑 ▸ 描边） | UInt16 | UInt8（高字节） | Float32 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:1058` |
+| `pixels.background_erase` | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:932` |
+| `pixels.magic_erase` | UInt16 | UInt8（高字节） | UInt8 容差比较 | UInt8 选区 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:966` |
+| `pixels.move` | UInt16 | UInt8（高字节） | 整数搬运 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±255（只有截断） | 未声明 | `paint_ops.cpp:1102` |
+| `filter.liquify`（液化、操控变形） | UInt16 | UInt8（高字节），Float32 网格 | Float32 重采样 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:878` |
+
+### 3.4 填充、清除与调整
+
+| op | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
+|---|---|---|---|---|---|---|---|---|---|
+| `fill.apply` | UInt16 | UInt16，颜色 UInt8 | Float32 | 无 | UInt16 | 重算 | 0 LSB16（M441，羽化填充按公式逐样本） | 无损失 | `paint_ops.cpp:833`、`raster_ops.cpp:300` |
+| `fill.apply`，锁定透明像素 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:837-840` |
+| `pixels.clear` | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 0 LSB16（M441） | 无损失 | `paint_ops.cpp:1095`、`raster_ops.cpp:364` |
+| `gradient.apply` | UInt16 | UInt16，色标 UInt8 | Float32 | Float32 平面 | UInt16 | 重算 | 未测（色带测试 ≥ 200 级，`deep_gradient_renders_low_bytes`） | 无损失 | `paint_ops.cpp:1049`、`gradient.cpp:173-176`、`:245` |
+| `gradient.apply`，锁定透明像素 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:1053-1055` |
+| `fill.flood`（油漆桶） | UInt16 | UInt8（高字节） | UInt8 容差，Float32 混合 | UInt8 选区 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:843` |
+| `fill.pattern` | UInt16 | UInt8 图案 | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±129 | 未声明 | `paint_ops.cpp:904` |
+| `fill.content_aware` | UInt16 | UInt8（高字节） | Float32 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:489` |
+| `path.fill` | UInt16 | UInt8 颜色 | Float32 覆盖率 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `path_ops.cpp:171` |
+| `adjust.apply`（见下表） | UInt16 | UInt16 | Float32 | 按种类 | UInt16 | 重算 | 未对 float64 测，与 8 位结果差 ≤ 1 LSB8 | 按种类 | `paint_ops.cpp:1167`、`adjust.cpp:971` |
+| `adjust.auto`（自动色调、对比度、颜色） | UInt16 | UInt8（高字节） | UInt8 查找表 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:1143` |
+| `adjust.match_color` | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:686` |
+| `image.apply`（应用图像） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `calc_ops.cpp:190` |
+| `image.calculations`（计算） | UInt8 通道或选区 | UInt8（高字节） | Float32 | 无 | UInt8 | 不适用 | 推导 ±(255g + 129) | 未声明 | `calc_ops.cpp:236` |
+| `history.fade`（渐隐） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `layer_ops.cpp:769` |
+| `layer.matting`（修边） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:711` |
+
+`adjust.apply` 在 16 位图层上逐像素读 `(hi · 256 + lo) / 65535`，按种类求目标值，按选区覆盖率混合后 `lround(v · 65535)` 写回（`adjust.cpp:1005-1020`）。调整图层在 16 位合成里走同一个函数（`AdjustMap::apply_deep`，`adjust.cpp:941`），所以下表同时是调整图层在 16 位导出里的精度。屏幕上的调整图层另见 §3.8。
+
+| 种类 | 输入 | 计算 | 中间 | 8 位残留 | 证据 |
+|---|---|---|---|---|---|
+| 反相、色阶、亮度对比度、曝光 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:605-625` |
+| 曲线 | Float32 | Float32 线性插值 | UInt8 的 256 项表 | 曲线形状量化到 8 位，插值后平滑 | `adjust.cpp:212-224` |
+| 阈值 | Float32 | Float32 亮度 | 无 | 无 | `adjust.cpp:627-631` |
+| 色调分离 | UInt8（四舍五入） | 查表 | 无 | 输入取最近的 8 位值，输出级数本来就少 | `adjust.cpp:632-636` |
+| 去色、色相饱和度、自然饱和度、黑白、可选颜色、通道混合器 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:637-644`、`:465-530` |
+| 照片滤镜 | Float32 | Float32 | 无 | 保留明度时亮度取 8 位输入（`adjust.cpp:486-493`），输出只有 8 位亮度级 | `adjust.cpp:482-498` |
+| 色彩平衡 | Float32 | Float32 | 无 | 偏移量按 8 位亮度查表，保留明度时亮度取 8 位输入（`adjust.cpp:412-423`） | `adjust.cpp:410-426` |
+| 替换颜色 | Float32 | Float32 | 无 | 选色距离按 8 位输入算（`adjust.cpp:507-510`），选区边缘有 8 位台阶 | `adjust.cpp:506-518` |
+| 渐变映射 | UInt8 亮度 | 查 4096 项表 | Float32 表 | 亮度由 8 位输入算（`adjust.cpp:532`），16 位渐变上只有 256 级输出 | `adjust.cpp:531-541` |
+
+### 3.5 滤镜
+
+`filter.apply` 是一个 op，承载约 100 种滤镜（protocol.md 滤镜表）。所有种类都在 `apply_filter(layer.raster, …)` 上运行，只读写高字节平面，没有一种读低字节。智能滤镜重算时走同一个函数。
+
+| op | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
+|---|---|---|---|---|---|---|---|---|---|
+| `filter.apply`（全部种类，含高斯、方框、表面、镜头、动感、径向模糊，锐化，杂色，风格化） | UInt16 | UInt8（高字节） | Float32 或整数，按种类 | UInt8 瓦片，部分种类 Float32 行缓冲 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129)，M441 实测矩形里添加杂色：区域外 0 | 未声明 | `paint_ops.cpp:1229`、`:1256` |
+| `layer.smart.filter.set`、`layer.smart.filter.delete` | UInt16 | UInt8（智能对象源） | 同 `filter.apply` | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `smart_ops.cpp:130`、`:225` |
+
+### 3.6 变换、重采样与画布
+
+| op | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
+|---|---|---|---|---|---|---|---|---|---|
+| `layer.translate` | UInt16 | UInt16 | 整数搬运，两张平面各一次 | 无 | UInt16 | 搬运 | 0（逐位） | 无损失 | `layer_ops.cpp:173`、`deep_ops.cpp:348` |
+| `canvas.resize` | UInt16 | UInt16 | 整数搬运 | 无 | UInt16 | 搬运 | 0 | 无损失 | `geometry_ops.cpp:225`、`deep_ops.cpp:348` |
+| `canvas.crop` | UInt16 | UInt16 | 整数搬运 | 无 | UInt16 | 搬运 | 0 | 无损失 | `geometry_ops.cpp:309`、`deep_ops.cpp:348` |
+| `image.rotate`（90°、180°、翻转） | UInt16 | UInt16 | 整数搬运 | 无 | UInt16 | 搬运 | 0 | 无损失 | `geometry_ops.cpp:496`、`deep_ops.cpp:351-354` |
+| `canvas.trim`（修整） | UInt16 | UInt8（高字节） | 整数搬运 | 无 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±255，全部样本 | 未声明 | `geometry_ops.cpp:306`、`deep_ops.cpp:560-563` |
+| `canvas.reveal_all`（显示全部） | UInt16 | UInt8（高字节） | 整数搬运 | 无 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±255，全部样本 | 未声明 | `geometry_ops.cpp:262`、`deep_ops.cpp:560-563` |
+| `image.rotate`（任意角度） | UInt16 | UInt8（高字节） | Float32 重采样 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129)，全部样本 | 未声明 | `geometry_ops.cpp:410` |
+| `image.resize`（图像大小） | UInt16 | UInt8（高字节） | Float32 重采样 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129)，全部样本 | 未声明 | `geometry_ops.cpp:368` |
+| `canvas.perspective_crop` | UInt16 | UInt8（高字节） | Float32 重采样 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `geometry_ops.cpp:665` |
+| `layer.transform`（自由变换） | UInt16 | UInt8（高字节） | Float32 重采样 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `geometry_ops.cpp:922` |
+| `layer.warp` | UInt16 | UInt8（高字节） | Float32 重采样 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `geometry_ops.cpp:829` |
+| `layer.perspective_warp` | UInt16 | UInt8（高字节） | Float32 重采样 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `geometry_ops.cpp:892` |
+| `layer.content_aware_scale` | UInt16 | UInt8（高字节） | 整数接缝与 Float32 重采样 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `geometry_ops.cpp:729` |
+| `image.place`（置入） | UInt16 | 文件解码为 UInt8 | 无 | 无 | UInt8 × 257 | 新图层 `lo := hi` | 16 位源推导 ±255 | 未声明 | `geometry_ops.cpp:953`、protocol.md `image.place` 格式一行 |
+
+“整层 `lo := hi`”的原因是这些 op 改变了图层栅格的尺寸，而 `reconcile_low` 遇到尺寸不符的低字节平面就用高字节平面整张替换（`deep_ops.cpp:560-563`）。修整与显示全部和裁剪、画布大小一样只搬运像素，只是没有登记在 `low_twin_op` 里（`deep_ops.cpp:346-356`）。
+
+### 3.7 图层与文档
+
+| op | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
+|---|---|---|---|---|---|---|---|---|---|
+| `layer.duplicate` | UInt16 | UInt16 | 复制瓦片指针 | 无 | UInt16 | 搬运 | 0 | 无损失 | `layer_ops.cpp:103-122` |
+| `layer.via_copy`（通过拷贝、通过剪切） | UInt16 | UInt16 | 按选区复制，剪切处 Float32 | 无 | UInt16 | 搬运与重算 | 0（`deep_layer_via_copy_and_cut_keep_both_bytes`） | 无损失 | `layer_ops.cpp:146-162`、`raster_ops.cpp:423` |
+| `layer.merge`（合并图层） | UInt16 | UInt16 图层，UInt8 蒙版与效果 | Float32 | Float32 平面 | UInt16 | 重算 | 未测（色带：16 位 ≥ 180 级，`deep_merge_keeps_low_bytes`） | 无损失 | `layer_merge_ops.cpp:26-73`、`:294-295` |
+| `layer.stamp`（盖印） | UInt16 | UInt16 图层，UInt8 蒙版与效果 | Float32 | Float32 平面 | UInt16 | 重算 | 未测 | 无损失 | `layer_merge_ops.cpp:359-361` |
+| `layer.merge_down`（向下合并） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `layer_merge_ops.cpp:225` |
+| `layer.merge_down`，下层带样式 | UInt16 | UInt8（高字节） | Float32 | UInt8 效果 | UInt8 × 257 | 下层整层 `lo := hi` | 推导 ±255，下层全部样本 | 未声明 | `layer_merge_ops.cpp:146`、`:183` |
+| `layer.rasterize`（文字、形状、填充图层、智能对象） | UInt16 | 矢量或 UInt8 源 | Float32 覆盖率 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±129 | 未声明 | `text_ops.cpp:142` |
+| `text.create`、`text.update` | UInt16 | 矢量，变形文字为 UInt8 栅格 | Float32 覆盖率 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±129 | 未声明 | `text_ops.cpp:74`、`:120` |
+| `shape.create`、`shape.update` | UInt16 | 矢量 | Float32 覆盖率 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±129 | 未声明 | `shape_ops.cpp:17`、`:36` |
+| `fill_layer.create`、`fill_layer.update`（纯色、渐变、图案） | UInt16 | UInt8 参数 | Float32 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±129，渐变填充层有 8 位色带 | 未声明 | `shape_ops.cpp:72`、`:95` |
+| `layer.smart.convert`、`layer.smart.replace` | UInt16 | UInt8 源 | 无 | UInt8 | UInt8 × 257 | 重渲染后整层 `lo := hi` | 推导 ±255 | 未声明 | `smart_ops.cpp:59`、`:114` |
+| `layer.effects.create_layers` | UInt16 | UInt8 效果 | Float32 | UInt8 | UInt8 × 257 | 新图层 `lo := hi` | 推导 ±129 | 未声明 | `layer_ops.cpp:523` |
+| `layers.auto_align`、`layers.auto_blend`、`layers.photomerge` | UInt16 | UInt8（高字节） | Float32 | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `layer_ops.cpp:343`、`:471`、`:453` |
+| `layers.stack`（载入堆栈、合并到 HDR Pro） | UInt16 | 文件解码为 UInt8 | Float32 | UInt8 | UInt8 × 257 | 新图层 `lo := hi` | 16 位源推导 ±255 | 未声明，HDR 对话框写明 8 位 | `layer_ops.cpp:566`、`mergeHdr.tsx:15` |
+| `pixels.paste`（页面内拷贝粘贴、打开智能对象） | UInt16 | 页面读回的 UInt8 | 无 | UInt8 载荷 | UInt8 × 257 | 新图层 `lo := hi` | 16 位源推导 ±255 | 未声明 | `text_ops.cpp:87`、`clipboard.ts:20`、`:90` |
+| `mask.apply`（应用蒙版） | UInt16 | UInt8 蒙版，UInt8（高字节）alpha | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±129 | 未声明 | `mask_ops.cpp:57` |
+| `history.snapshot.restore` | UInt16 | UInt16 快照 | 替换整个状态 | 无 | UInt16 | 搬运 | 未测 | 无损失 | `layer_ops.cpp:724-745` |
+| `image.mode`，8 → 16 位 | UInt16 | UInt8 | 共享指针，`lo = hi` | 无 | UInt16（`hi · 257`） | 搬运 | 0 | 无损失 | `deep_ops.cpp:320-324` |
+| `image.mode`，16 → 8 位 | UInt8 | UInt16 | 整数 `(v + 128) / 257` | 无 | UInt8 | 丢弃 | ±0.5 LSB8（四舍五入） | 用户选择的降位 | `deep_ops.cpp:94-101`、`:325-337` |
+| `image.mode`，RGB → 灰度 | UInt16 | UInt16 | Float32 通道混合 | 无 | UInt16 | 重算 | 未测 | 无损失 | `deep_ops.cpp:125-148` |
+| `image.mode`，索引、双色调、位图 | 不适用 | 不适用 | 拒绝，须先转 8 位 | 无 | 不适用 | 不适用 | 不适用 | 已声明（错误消息） | `deep_ops.cpp:279`、`:309-312` |
+| `selection.refine` 输出到新图层 | 不适用 | 不适用 | 拒绝 | 无 | 不适用 | 不适用 | 不适用 | 已声明（错误消息） | `selection_ops.cpp:453-455` |
+| 只写一个通道时的收尾（`keep_components`）、灰度文档的收尾（`keep_gray`） | UInt16 | UInt16 | 还原或 Float32 | 无 | UInt16 | 还原 | 0（M441 只填红通道） | 无损失 | `deep_ops.cpp:411`、`:471` |
+
+### 3.8 合成与显示
+
+| 路径 | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
+|---|---|---|---|---|---|---|---|---|---|
+| CPU 合成器，16 位路径（16 位导出、合并、盖印、PSD 合成图） | 不适用 | UInt16 图层，UInt8 蒙版、效果与 Blend If | Float32 | Float32 平面 | UInt16（`lround`） | 读入 | ≤ 1 LSB16，只测了 8 位可表示的输入（`every_blend_mode_matches_the_w3c_reference_at_8_and_16_bits`） | 无损失 | `composite.cpp:395-397`、`:424-436`、`:526` |
+| CPU 合成器，8 位路径（显示读回、缩略图、全部 8 位导出、Info 面板取色） | 不适用 | UInt8（高字节，截断） | Float32 | Float32 平面 | UInt8（舍入） | 不读 | 推导 −1..+0.5 LSB8：截断让结果平均偏暗半个色阶 | 未声明 | `composite.cpp:395`、`:441-447`、`layer_tree.cpp:314` |
+| 16 位合成里的调整图层 | 不适用 | Float32 | Float32 | 按种类，见 §3.4 | UInt16 | 不适用 | 同 §3.4 | 同 §3.4 | `composite.cpp:243-259` |
+| 图层样式的效果栅格 | UInt8 | UInt8（高字节） | Float32 | UInt8 | UInt8 | 无 | 推导 ±129 | 未声明 | native.md §6.64 “代价”一段 |
+| 页面 GPU 合成（屏幕显示） | `rgba8unorm` 页 | UInt8（高字节） | GPU FP32 | `rgba8unorm` 合成目标，`rgba32float` 前缀缓存 | `rgba8unorm` | 不上传 | 推导 −1..+0.5 LSB8，与 CPU 8 位路径的差 ≤ 1 LSB8（golden） | 未声明，显示另见 L3 | gpu.md §1，`composite.ts:51`、`:436` |
+| 页面 GPU 合成里的调整图层 | 不适用 | 先量化到 UInt8 | GPU FP32 | 无 | `rgba8unorm` | 不适用 | 屏幕预览，不写文档 | 不适用 | `composite.ts:300` |
+| 页面 GPU 笔迹、调整与滤镜预览 | `rgba8unorm` | UInt8 | GPU FP32 | 笔迹 FP32 覆盖率，滤镜 `rgba32float` 或 `rgba16float` | `rgba8unorm` | 不适用 | 预览，Worker 结果到达后替换 | 不适用 | gpu.md §6，`render/gpu/filter.ts` |
+| 页面 CPU 显示（没有 GPU 时） | `ImageData` | UInt8 | 无 | 无 | UInt8 | 不适用 | 同 CPU 8 位路径 | 未声明 | `render/cpu/chunkPlane.ts` |
+| 显示输出 | 交换链首选格式 | UInt8 | 无 | 无 | 平台合成器 XRGB8888 | 不适用 | 无抖动 | PLATFORM-BASELINE 记载 | `render/gpu/device.ts`，SPEC-04 §9 |
+
+表里的路径分两类，精度契约只约束第二类。预览路径允许低精度：屏幕显示的 GPU 合成与 CPU 显示、画笔与涂抹的即时反馈、变换与渐变的拖动预览、调整与滤镜对话框的 GPU 预览，它们只影响屏幕，Worker 的结果到达后替换。提交与导出路径必须满足矩阵登记的精度：Worker 执行的每个 op、16 位合成器、颜色转换、全部导出与另存。页面把像素交给 Worker 写进文档的路径（`pixels.paste`、变形文字的栅格、图案）属于提交路径，所以它们的 8 位载荷记作损失（§3.7）。
+
+### 3.9 颜色转换
+
+| 路径 | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
+|---|---|---|---|---|---|---|---|---|---|
+| `image.convert_profile`（转换为配置文件） | UInt16 | UInt8（高字节），256 项线性化表 | Float32 矩阵 | Float32 | UInt8（阈值表编码）× 257 | 逐样本 `lo := hi`，几乎全部样本 | 推导 ±(255g + 129) | 未声明 | `color_ops.cpp:48-98`、`color_profile.hpp:63-78` |
+| `image.assign_profile` | 不写像素 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | `color_ops.cpp:46` |
+| 导出时转为 sRGB | 不适用 | 8 位合成 | Float32 矩阵 | Float32 | UInt8 | 不适用 | 推导 −1..+1 LSB8 | 已声明（“converted to sRGB”） | `exporters.cpp:155`、`:178-181` |
+| CMYK 软校样 | 不适用 | 8 位合成 | Little CMS 16 位进出采样格点，查 33³ 表 | UInt16 格点 | 8 位显示码值 | 不适用 | 实测 33³ 最大 9、平均 0.109 显示码值（`test_proof.cpp`） | 色彩准确性，单独记录 | native.md §6.84 |
+
+### 3.10 导入
+
+| 格式 | 文件位深 | 读进的颜色 | 读进的透明度 | 读进的蒙版与通道 | 误差 | 声明 | 证据 |
+|---|---|---|---|---|---|---|---|
+| PSD、PSB 16 位 | UInt16 | UInt16 两平面 | UInt16 两平面 | UInt8，`round(v · 255 / 65535)` | 颜色 0，蒙版 ±0.5 LSB8 | 报告写“16 bits per channel”保留，蒙版的舍入未声明 | `psd_read.cpp:192-200`、`:497-498`、`:1151`、`psd_document.cpp:833` |
+| PSD 32 位 | FP32 | 拒绝 | 拒绝 | 拒绝 | 不适用 | 已声明（错误消息） | `psd_read.cpp:1034-1035` |
+| PNG 16 位 | UInt16 | UInt16 两平面 | UInt16 两平面 | 不适用 | 0 | 已声明（打开为 RGB/16） | `image_codec.cpp:308`、`kernel.cpp:60-80` |
+| TIFF 16 位 | UInt16 | UInt8，只取高字节 | UInt8，只取高字节 | 不适用 | 截断 −255..0 LSB16 | 未声明，打开为 8 位文档 | `tiff_read.cpp:341-345` |
+| PNM / PAM，`maxval` > 255 | UInt16 | UInt16 两平面 | UInt16 两平面 | 不适用 | 0（`maxval` = 65535 时） | 已声明（打开为 16 位） | `pnm_codec.cpp:374`、protocol.md Portable Bit Map 一段 |
+| Photoshop Raw 16 位 | UInt16 | UInt16 两平面 | 不适用 | Alpha 通道 UInt8 | 通道 ±0.5 LSB8 | 已声明（“alpha channels kept at 8 bits”） | `kernel.cpp:236`、`:310` |
+| JPEG、GIF、BMP、Targa、WebP | UInt8 | UInt8 | UInt8 | 不适用 | 0 | 无损失 | `image_codec.cpp` |
+| 置入或载入堆栈的 16 位 PNG | UInt16 | UInt8，只取高字节 | UInt8 | 不适用 | 截断 −255..0 LSB16 | 未声明 | protocol.md `image.place` 格式一行 |
+
+### 3.11 导出
+
+“8 位出口”指先走 CPU 合成器的 8 位路径（§3.8），所以除了降位还带截断。
+
+| 格式 | 申请 | 实际写出的颜色 | 实际写出的透明度 | 蒙版与通道 | 误差 | 声明 | 证据 |
+|---|---|---|---|---|---|---|---|
+| PSD、PSB | 文档位深 | 图层 UInt16 两平面，合成图 Float32 → UInt16 | UInt16 | 蒙版、Alpha 通道 UInt8 × 257 | 图层 0，合成图未测 | 蒙版降位未声明 | `psd_document.cpp:1506-1546`、`:1709`、`psd_layers.cpp:918` |
+| PNG，原尺寸、不垫底、不转 sRGB | 16 位 | UInt16 | UInt16 | 不适用 | 0（`png_16_bit_round_trips_the_low_bytes`） | 报告“16 bits per channel”保留 | `exporters.cpp:209-216` |
+| PNG，缩放、垫底色或转 sRGB | 16 位 | UInt8，8 位出口 | UInt8 | 不适用 | 推导 −1..+0.5 LSB8 加重采样误差 | 已声明（“16 bits per channel saved as 8 (the export is …)”） | `exporters.cpp:217-222` |
+| PNM / PAM | 文档位深 | 同 PNG 的两种情况 | 同 PNG | 不适用 | 同 PNG | 已声明 | `exporters.cpp:263-282` |
+| Photoshop Raw | 文档位深 | 同 PNG 的两种情况，压在白色上 | 不写 | Alpha 通道 UInt8 复制到高低两个字节 | 通道 ±0.5 LSB8 | Alpha 通道降位未声明，报告写“N alpha channels” | `exporters.cpp:290-372`、`:355` |
+| TIFF | 16 位（格式能存） | UInt8，8 位出口 | UInt8 | 不适用 | 推导 −1..+0.5 LSB8 | 已声明，但理由写成“the format holds 8”，与事实不符 | `exporters.cpp:227-236`、`:442-445` |
+| JPEG、BMP、GIF、Targa | 8 位（格式上限） | UInt8，8 位出口 | 按格式 | 不适用 | 推导 −1..+0.5 LSB8 | 已声明 | `exporters.cpp:237-252`、`:379-448` |
+| Photoshop PDF（页面拼装） | 8 位 | JPEG，8 位出口 | 不写 | 不适用 | 推导 −1..+0.5 LSB8 加 JPEG 误差 | 未声明，JPEG 的报告没有显示 | `apps/editor-ui/src/actions/document/files.ts:384-399` |
+
+### 3.12 不写文档像素的 op
+
+以下 op 只改结构、元数据、路径、矢量蒙版或选区，不读写像素平面，精度与位深无关：`layer.create`、`layer.delete`、`layer.rename`、`layer.color.set`、`layer.link`、`layer.unlink`、`layer.reorder`、`layer.move`、`layer.group`、`layer.ungroup`、`artboard.create`、`artboard.set`、`layer.opacity.set`、`layer.fill.set`、`layer.blend.set`、`layer.blend_if.set`、`layer.clip.set`、`layer.locks.set`、`layer.visibility.set`、`layer.style.set`、`layer.effects.visible`、`adjustment.create`、`adjustment.update`、`document.comps.set`、`document.guides.set`、`document.info.set`、`document.global_light.set`、`annotations.set`、`image.assign_profile`、`path.set`、`path.rename`、`path.delete`、`path.from_selection`、`vector_mask.add`、`vector_mask.delete`、`vector_mask.enable`、`vector_mask.link`、`vector_mask.properties`、`mask.enable`、`mask.link`、`mask.properties`、`mask.delete`、`channel.delete`、`channel.rename`、`channel.options`。
+
+下列 op 读像素或写 8 位的蒙版、通道与选区，存储列都是 UInt8（L0 的缺口），读像素时输入都是 UInt8（高字节）：`selection.set`、`selection.wand`、`selection.grow`、`selection.quick`、`selection.color_range`、`selection.focus_area`、`selection.object`、`selection.subject`、`selection.refine`、`selection.from_alpha`、`selection.from_mask`、`selection.from_bitmap`、`selection.from_path`、`selection.feather`、`selection.modify`、`selection.translate`、`selection.transform`、`selection.invert`、`selection.clear`、`selection.reselect`、`selection.load`、`mask.add`、`vector_mask.rasterize`、`layer.smart.mask.add`、`layer.smart.mask.delete`、`layer.smart.mask.set`、`channel.save`、`channel.create`、`channel.duplicate`、`quickmask.enter`、`quickmask.exit`。颜色范围、魔棒与快速选择的容差因此按 8 位比较，16 位渐变上选区边界有 8 位台阶。
+
+### 3.13 计数
+
+op 表登记 140 个 op。按 RGB16 文档里写图层像素时的计算精度分：
+
+| 类别 | op 数 | 范围 |
+|---|---|---|
+| 16 位或 Float32 计算，UInt16 输出 | 8 | `fill.apply`、`pixels.clear`、`gradient.apply`、`adjust.apply`、`layer.via_copy`、`layer.merge`、`layer.stamp`、`image.mode` |
+| 只搬运两张平面，不计算 | 6 | `layer.translate`、`canvas.resize`、`canvas.crop`、`image.rotate`（90° 与翻转）、`layer.duplicate`、`history.snapshot.restore` |
+| 高字节上按 8 位计算或搬运，UInt8 × 257 输出 | 49 | §3.3–§3.7 与 §3.9 中“输出”列为 UInt8 × 257 的 op，其中修整与显示全部只搬运像素却整层降为 8 位 |
+| 只写 8 位蒙版、通道或选区 | 32 | `image.calculations` 与 §3.12 第二段 |
+| 不写像素 | 45 | §3.12 第一段 |
+
+`fill.apply` 与 `gradient.apply` 锁定透明像素时、`image.rotate` 任意角度时落到 8 位一类，表中按 op 名只计一次。分类由读代码得到，op 名单与 op 表逐个核对过，没有遗漏或重复。
+
+## 4. 缺口清单
+
+排序规则：先修未声明的损失，再修已声明但损失大的。未声明的一组里，按用户在 16 位文档里最先看到的损害排：渐变上的调整与模糊在前，画笔与其余滤镜在后。规模：S 是一两天，M 是一周以内，L 超过一周。
+
+### 4.1 未声明的损失
+
+| 编号 | 缺口 | 维度 | 影响 | 做法 | 规模 |
+|---|---|---|---|---|---|
+| U1 | 8 位算子在 16 位文档里静默降精度 | L2 | 49 个 op，用户以为在 16 位上编辑 | 先声明：Worker 按 §3 的矩阵在事务回执里给出 `precision` 警告，页面在历史与状态栏显示“在 8 位上计算”。修好一个算子就删一行 | S |
+| U2 | 调整的 8 位残留：渐变映射、色彩平衡、照片滤镜、替换颜色 | L2、L3 | 渐变映射在 16 位渐变上只有 256 级，色彩平衡与照片滤镜保留明度时同样 | 亮度与选色距离改用 Float32 输入，曲线表改为 Float32 或 4096 项 | S |
+| U3 | 模糊类滤镜（高斯、方框、表面、镜头、动感、径向）在 8 位上算 | L2 | 天空、肤色等渐变上的模糊结果只剩 8 位，后续调整出色带 | Float32 平面读入两张平面，先做可分离的高斯与方框模糊，再做其余模糊 | M |
+| U4 | 修整、显示全部、`pixels.move` 只搬运像素却丢低字节 | L1 | 修整一次整个文档变成 8 位有效 | 修整与显示全部算出框以后按裁剪与画布大小在两张平面上执行，移动登记为低字节重放 | S |
+| U5 | 图像大小、任意角度旋转、透视裁剪、自由变换、变形在 8 位上重采样 | L2 | 图像大小一次整个文档变成 8 位有效 | 重采样核在 Float32 上读两张平面、写 16 位 | M |
+| U6 | 向下合并在 8 位上混合，下层带样式时整层丢低字节 | L2 | ⌘E 一次被合并区域降为 8 位 | 改走合并图层已有的 16 位 `flatten` | S |
+| U7 | 页面内拷贝粘贴与打开智能对象只传高字节 | L1、L4 | 拷贝粘贴后新图层是 8 位 | 拷贝在 Worker 内完成（复用 `copy_masked_deep`），或载荷带低字节平面 | M |
+| U8 | 8 位出口截断而不舍入 | L3、L4 | 全部 8 位导出、缩略图、显示平均偏暗半个色阶 | 8 位合成在低字节存在时读 `(hi · 256 + lo) / 65535` 再舍入 | S |
+| U9 | TIFF 16 位读成 8 位文档且不告知 | L4 | 打开 16 位 TIFF 的用户以为仍是 16 位 | 先在打开报告里声明，再把低字节交给第二个行回调（读取器已经读到两个字节） | S |
+| U10 | 蒙版、Alpha 通道、快速蒙版与选区只有 8 位，16 位 PSD 的蒙版读成 8 位、写回 × 257，不告知 | L0、L4 | 16 位 PSD 往返后蒙版的低字节丢失 | 先在打开与保存报告里声明；16 位蒙版存储另立项 | 声明 S，存储 L |
+| U11 | 转换为配置文件在 8 位上算 | L3 | 一次转换整个文档变成 8 位有效 | `ColorTransform` 加 Float32 进出的路径，16 位文档读两张平面 | M |
+| U12 | Raw 导出的 Alpha 通道、PDF 副本的降位没有告知 | L4 | 报告与实际不符 | Raw 报告加“alpha channels saved as 8 bits”，PDF 显示 JPEG 的报告 | S |
+| U13 | 渐隐、锁定透明像素时的填充与渐变在 8 位上算 | L2 | 局部操作降为 8 位 | 各自接到现有的 16 位函数 | S |
+| U14 | 文字、形状、填充图层、智能对象、置入与载入堆栈在 8 位上渲染或解码 | L0、L2 | 渐变填充层、置入的 16 位文件只有 8 位 | 渲染输出 16 位，解码保留低字节，智能对象源随文档位深 | M |
+| U15 | 画笔类（`stroke.apply` 一族）在 8 位上算 | L2 | 柔边画笔在 16 位文档里的渐隐只有 8 位 | 笔迹合成读两张平面，覆盖率本来就是 Float32 | L |
+| U16 | 其余滤镜（锐化、杂色、风格化、扭曲、渲染等） | L2 | 按种类不同 | 按族迁移，先做与模糊共用核的种类 | L |
+| U17 | 图层样式的效果栅格是 8 位 | L0、L3 | 渐变叠加、投影在 16 位导出里有 8 位台阶 | 效果栅格加低字节平面 | L |
+
+### 4.2 已声明但损失大的
+
+| 编号 | 缺口 | 维度 | 做法 | 规模 |
+|---|---|---|---|---|
+| D1 | PNG、PNM、Raw 在缩放、垫底色、转 sRGB 时写 8 位 | L4 | 复用 U5 的 16 位重采样与 U11 的浮点转换，垫底在 16 位上做 | M |
+| D2 | TIFF 只写 8 位，报告理由写成“格式只能存 8 位” | L4 | 写 16 位 TIFF，修正报告文字 | M |
+| D3 | 屏幕显示 8 位、没有抖动 | L3 | 显示端加有序抖动，10 位输出要等平台补上缺口 | 抖动 S，输出受平台阻塞 |
+| D4 | 页面 GPU 的调整与滤镜预览按 8 位算，提交是 16 位 | L3 | 预览与提交的差只记在文档里，评审是否需要告知 | S |
+
+### 4.3 建议的顺序
+
+第一批是 U1、U4、U8、U9、U12 与 U10 的声明，都是 S，加上 media-kernel.md §10 的 PC1、PC2 与 PC6。做完以后矩阵由代码生成，不再有“未声明”的行，只剩已声明的 8 位算子。第二批是 U2、U6、U13（S）和 U3（M），把调整与模糊这两类在 16 位渐变上最常用的操作变成 16 位。第三批是 U5、U11、U7（M）与 D1、D2，第四批是 U14、U10 的存储、U15–U17（L）。
+
+## 5. 声明审计
+
+搜索范围：README.md、README.zh-CN.md、docs/*.md（milestones.md 是历史记录，不改）、页面的菜单、对话框与面板字符串。没有找到“完整 16 位支持”一类的说法，找到的是几处名不副实或会被读成完整能力的地方。
+
+### 5.1 README 与文档（本次直接修改）
+
+| 位置 | 原文 | 问题 | 修改 |
+|---|---|---|---|
+| README.md 功能表“Automate”一行 | Merge to HDR Pro | 功能名暗示 32 位 HDR，实际是曝光融合，输出 8 位 | 改为“Merge to HDR Pro as exposure fusion into an 8-bit image” |
+| README.zh-CN.md 同一行 | 合并到 HDR Pro | 同上 | 改为“合并到 HDR Pro（曝光融合，输出 8 位图像）” |
+| README.md 功能表“Files”一行与缺项一句 | 只写格式，没有位深 | 读者会以为 16 位文档全程 16 位 | 缺项一句加“16-bit documents keep 16 bits in storage, fills, gradients, adjustments and merges, while brushes, filters and transforms compute at 8 bits (docs/precision.md)” |
+| README.zh-CN.md 同一句 | 同上 | 同上 | 同上的中文 |
+| native.md §6.64“16 位合成”一行 | 用于“合并 / 盖印（`flatten` 同时写两张平面）” | 向下合并不走这条路径 | 写明向下合并在 8 位上混合 |
+| native.md §6.64“与像素值无关的几何”一行 | 修整、显示全部“走上一条规则” | 实际是按尺寸不符整层 `lo := hi` | 改写，并指向本文 §3.6 |
+| native.md §6.64“代价”一段与 §10 一句 | 列了画笔、滤镜、自由变换 | 漏了图像大小、颜色转换、蒙版与通道、8 位出口截断 | 补全并指向本文 |
+| protocol.md `image.place` 格式一行 | 16-bit PNG keeps the high byte | 准确，保留 | 不改 |
+
+### 5.2 界面字符串（留给后续里程碑，本次不改代码）
+
+| 位置 | 现在的字符串 | 问题 | 建议 |
+|---|---|---|---|
+| `apps/editor-ui/src/ui/panels/info.tsx:51` | `8-bit` | 16 位文档里也显示 8-bit，取色值确实只读高字节 | 按文档显示 “16-bit (8-bit readout)”，或改为读 16 位值 |
+| `apps/editor-ui/src/ui/app/menus/image.ts:52` | `16 Bits/Channel` | 菜单项本身准确；勾选后没有任何地方说明哪些工具仍是 8 位 | 首次转为 16 位时提示一次，指向帮助里的精度矩阵 |
+| `apps/editor-ui/src/ui/viewport/docTabs.tsx`、`properties.tsx:287` | `RGB/16` | 准确（文档位深），不需改 | 不改 |
+| 历史面板与状态栏 | 没有精度提示 | 8 位算子静默运行（U1） | 8 位算子的历史项加“8-bit”标记，状态栏显示 Worker 的 `precision` 警告 |
+| `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:28` | TIFF：Flattened RGBA, uncompressed, with the colour profile. | 没有写 16 位文档会降为 8 位 | 加“8 bits per channel” |
+| `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:22`、`:24` | PNG、JPEG 的说明 | 没有写缩放、垫底、转 sRGB 时 PNG 降为 8 位 | PNG 说明加“16 bits per channel at the original size without matte or sRGB conversion” |
+| `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:23` | PDF：the flattened image embedded as JPEG | 没写 8 位 | 加“8 bits per channel” |
+| `apps/editor-ui/src/ui/dialogs/automate/mergeHdr.tsx:15` | fused into one 8-bit image | 准确 | 不改 |
+| Export As、Save for Web | 只有 PNG-24 | 16 位文档导出 PNG 为 8 位，对话框不说 | 在格式行旁写“8 bits per channel” |
+
+## 6. 验收方法
+
+### 6.1 参考实现
+
+每个声称 16 位的行，在测试里用 float64 写一个参考实现：输入是同一份 UInt16 样本除以 65535，输出乘 65535 后四舍五入。参考实现只写公式，不调用被测代码。对 8 位结果的比较（现有的 `*_agree_between_8_and_16_bits`）只说明 16 位路径与 8 位路径一致，不能用来证明 16 位精度。
+
+### 6.2 输入样本
+
+种子图的每个样本都满足 `lo ≠ hi`，并覆盖 0、1、254、255、256、32767、32768、65279、65280、65534、65535 这些边界值。现有的混合模式测试把高字节平面同时当低字节平面用（`test_blend.cpp:337-340`），只覆盖 256 个 8 位可表示的值，要补上低字节不同的输入。
+
+### 6.3 色带测试
+
+4096 像素宽的横向渐变，16 位值从 0x2000 到 0x2FFF，每像素加 1，即 4096 个不同的 16 位值只占 16 个高字节。被测算子之后再做一次色阶把这段拉满（输入黑 0x2000、白 0x2FFF），数输出里不同值的个数，与对 float64 参考做同样处理的结果比较。16 位路径应保住参考级数的 90 % 以上，8 位路径最多 17 级。这个测试用来发现输入只读高字节的算子，即使它的公式在 8 位可表示的值上完全正确。
+
+### 6.4 独立解码与报告
+
+导出与往返的验收由独立的解码器读文件：PNG 用 `tools/deep-check.py` 自带的解码，PSD 用 psd-tools，TIFF 与 PNM 用 Pillow。逐项读取文件头的位深、ICC 与通道样本，与导出报告的 `preserved`、`degraded` 两栏和用户申请的值逐项比较；报告说保留 16 位而文件是 8 位，或文件降位而报告为空，都算失败。
+
+### 6.5 链路的端到端误差
+
+相邻两步的声明相容，不保证整条链的累积误差在界内。多层合成、连续滤镜、反复重采样各自需要整链的验收，预算按整链给出，用 float64 参考链对照：
+
+| 链 | 构造 | 预算（RGB16，相对 float64 参考链） |
+|---|---|---|
+| N 层合成 | 16 层，混合模式轮换，不透明度 0.7，各带 8 位蒙版 | 最大 ≤ 8 LSB16 |
+| k 个连续滤镜 | 高斯模糊、USM 锐化、曲线、色阶各一次，重复 3 轮 | 最大 ≤ 16 LSB16，色带测试保住 ≥ 90 % 级数 |
+| m 次重采样往返 | 缩小到 50 % 再放大回原尺寸，5 次 | 均方根 ≤ 64 LSB16，与参考链比，不与原图比 |
+| 编辑后导出 | 上述三条链之后导出 16 位 PNG 与 PSD，独立解码 | 与 Worker 内的结果逐位相等 |
+
+预算是提案值，第一次实测后按结果和 Photoshop 的同链对照修订。8 位文档用同样的链，预算按 LSB8 给出。
+
+### 6.6 矩阵与代码同步
+
+本文的矩阵目前是手写的。[media-kernel.md](media-kernel.md) §7.6 与 §10 的 PC 条目提议把这些列写进 op 表，由 op 表生成本文的矩阵，`bun run check` 检查生成结果是最新的、每个 op 都有声明，并在构造导出管线与滤镜堆栈时检查相邻声明。那之前，新增或修改写像素的 op 时同一提交更新本文对应的行。
+
+### 6.7 精度契约选路，而不是处处最高精度
+
+契约的用途是让系统选对计算路径，不是在每一步都用最高精度而付出性能。8 位文档的填充、调整与合成继续走 8 位查找表与 8 位瓦片，这是正确的选择：输入与输出都是 8 位，8 位查表的误差 ≤ 0.5 LSB8，已经在 8 位文档的预算以内，而 Float32 路径在 4096² 上要慢一倍以上（M441 的整幅填充 14.3 → 26.7 ms）。同一个 `adjust.apply` 在 16 位文档里选 Float32 路径，因为 8 位查表的误差（±1.5 LSB8，即约 ±390 LSB16）超出了 16 位的预算。选路发生在构造执行计划时，按输入与输出的精度描述和误差预算决定一次，逐像素的循环里没有额外判断。

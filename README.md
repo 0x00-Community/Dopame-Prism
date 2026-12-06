@@ -134,11 +134,13 @@ Inside each process the modules form layers that may only depend downwards. The 
 | Shapes and paths | Rectangle, rounded rectangle, ellipse, triangle, polygon, line, custom shape, Pen, Curvature Pen |
 | Type | HarfBuzz and FreeType shaping in the worker, per-character styles, CJK line breaking, vertical type, type on a path and inside a shape |
 | Files | PSD and PSB read and write, PNG, JPEG, PDF export, ⌘S back to the source file |
-| Automate | Photomerge with feature matching, six layouts, graph-cut seams and multi-band blending; Merge to HDR Pro, Load Files into Stack, Batch, Contact Sheet II |
+| Automate | Photomerge with feature matching, six layouts, graph-cut seams and multi-band blending; Merge to HDR Pro as exposure fusion into an 8-bit image, Load Files into Stack, Batch, Contact Sheet II |
 | Colour | CMYK soft proofing through a 33³ Little CMS LUT, Gamut Warning |
 | Display | WebGPU viewport streamed in 256² pages, a viewport prefix cache, a CPU display for machines without a GPU |
 
 The editor does not have CMYK, Lab or 32-bit document modes yet, and it has no knockout and no agent interface.
+
+A 16-bit document stores 16 bits per channel in its layer pixels, and fills, gradients, adjustments and Merge Layers compute at 16 bits or in floating point. Brushes, filters, transforms, Image Size, Convert to Profile and Merge Down still compute at 8 bits on the high byte, masks and alpha channels are 8-bit, the screen shows 8 bits, and TIFF opens and saves at 8 bits. [docs/precision.md](docs/precision.md) lists the precision of every operator, compositing path and file format.
 
 ## Quick start
 
