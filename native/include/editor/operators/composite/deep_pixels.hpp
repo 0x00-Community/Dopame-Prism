@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/base/tile_grid.hpp"
 #include "editor/base/tile_store.hpp"
 #include "editor/operators/composite/blend.hpp"
 
@@ -23,6 +24,20 @@ inline void writable_pair(Raster &raster, Raster &low, int tx, int ty, Tile *&h,
   }
   h = &raster.writable(tx, ty);
   l = &low.writable(tx, ty);
+}
+
+inline void share_missing_low(const Raster &raster, Raster &low, const IRect &rect) {
+  if (rect.empty()) {
+    return;
+  }
+  const TileRange tiles = tile_range(rect);
+  for (int ty = tiles.ty0; ty <= tiles.ty1; ++ty) {
+    for (int tx = tiles.tx0; tx <= tiles.tx1; ++tx) {
+      if (!low.tile(tx, ty) && raster.tile(tx, ty)) {
+        low.set_tile(tx, ty, raster.tile_ptr(tx, ty));
+      }
+    }
+  }
 }
 
 inline void finish_pair(Raster &raster, Raster &low, int tx, int ty) {

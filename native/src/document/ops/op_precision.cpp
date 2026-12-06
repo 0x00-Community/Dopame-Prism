@@ -107,6 +107,11 @@ bool posterize(const Json &args) { return kind_of(args) == "posterize"; }
 bool threshold(const Json &args) { return kind_of(args) == "threshold"; }
 bool curves(const Json &args) { return kind_of(args) == "curves"; }
 
+bool deep_blur(const Json &args) {
+  const std::string kind = kind_of(args);
+  return kind == "gaussian_blur" || kind == "box_blur";
+}
+
 bool arbitrary_angle(const Json &args) {
   const auto it = args.find("rotation");
   return it != args.end() && it->is_string() && it->get<std::string>() == "arbitrary";
@@ -143,6 +148,14 @@ OpPrecision adjust_apply() {
            "", "precision_adjust_invert_and_levels_match_float64"),
       plain8(Bits::U8, Bits::U8),
   };
+  return d;
+}
+
+OpPrecision filter_apply() {
+  OpPrecision d = eight("filter.apply", Bits::F32, Bits::U8, "deep_eight_bit_operators_keep_low_bytes_outside_their_write_mask");
+  d.paths.insert(d.paths.begin(), path(16, "gaussian or box blur", deep_blur, Bits::U16, Bits::F32, Bits::F32, Bits::U16,
+                                       LowBytes::Computed, "measured 0.512 LSB16", "",
+                                       "precision_gaussian_and_box_blur_match_float64"));
   return d;
 }
 
@@ -236,7 +249,7 @@ std::vector<OpPrecision> build_table() {
   t.push_back(eight("pixels.magic_erase", Bits::U8, Bits::U8));
   t.push_back(eight("fill.flood", Bits::F32, Bits::U8));
   t.push_back(eight("adjust.auto", Bits::U8, Bits::U8));
-  t.push_back(eight("filter.apply", Bits::F32, Bits::U8, "deep_eight_bit_operators_keep_low_bytes_outside_their_write_mask"));
+  t.push_back(filter_apply());
   t.push_back(eight("image.convert_profile", Bits::F32, Bits::F32));
   t.push_back(merge_down());
   for (const char *op : {"layer.transform", "layer.warp", "layer.perspective_warp", "layer.content_aware_scale"}) {

@@ -222,11 +222,12 @@ flowchart LR
 
 ### 3.5 滤镜
 
-`filter.apply` 是一个 op，承载约 100 种滤镜（protocol.md 滤镜表）。所有种类都在 `apply_filter(layer.raster, …)` 上运行，只读写高字节平面，没有一种读低字节。智能滤镜重算时走同一个函数。
+`filter.apply` 是一个 op，承载约 100 种滤镜（protocol.md 滤镜表）。M452 起高斯模糊与方框模糊在 16 位图层上走 `apply_filter_deep`：两张平面读成 Float32 预乘值，水平与垂直的方框（或小半径时的直接高斯核）用 Float64 累加、Float32 存中间行，按 128 行的条带处理，结果 `round(v · 65535)` 写回两张平面（`filter_deep.cpp`）。其余种类仍在 `apply_filter(layer.raster, …)` 上运行，只读写高字节平面。智能滤镜重算时走 8 位的函数。
 
 | op | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差 | 声明 | 证据 |
 |---|---|---|---|---|---|---|---|---|---|
-| `filter.apply`（全部种类，含高斯、方框、表面、镜头、动感、径向模糊，锐化，杂色，风格化） | UInt16 | UInt8（高字节） | Float32 或整数，按种类 | UInt8 瓦片，部分种类 Float32 行缓冲 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129)，M441 实测矩形里添加杂色：区域外 0 | 未声明 | `paint_ops.cpp:1229`、`:1256` |
+| `filter.apply` 高斯模糊、方框模糊（M452） | UInt16 | UInt16 | Float32，累加 Float64 | Float32 条带 | UInt16 | 重算 | 实测 0.512 LSB16（`precision_gaussian_and_box_blur_match_float64`，不透明与半透明、直接核与三次方框） | 无损失 | `paint_ops.cpp` 的 `op_filter_apply`、`filter_deep.cpp` |
+| `filter.apply`（其余种类，含表面、镜头、动感、径向模糊，锐化，杂色，风格化） | UInt16 | UInt8（高字节） | Float32 或整数，按种类 | UInt8 瓦片，部分种类 Float32 行缓冲 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129)，M441 实测矩形里添加杂色：区域外 0 | 已声明（回执） | `paint_ops.cpp:1229`、`:1256` |
 | `layer.smart.filter.set`、`layer.smart.filter.delete` | UInt16 | UInt8（智能对象源） | 同 `filter.apply` | UInt8 | UInt8 × 257 | 整层 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `smart_ops.cpp:130`、`:225` |
 
 ### 3.6 变换、重采样与画布
@@ -370,7 +371,7 @@ op 表登记 140 个 op。按 RGB16 文档里写图层像素时的计算精度�
 
 <!-- precision-matrix:begin -->
 
-op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 44 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 110 行，其中 65 行声明了损失，没有未声明的行。
+op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 44 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 111 行，其中 65 行声明了损失，没有未声明的行。
 
 | op | 位深 | 条件 | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差上界 | 声明的损失 | 验证 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -393,6 +394,7 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `pixels.magic_erase` | 16 | 默认 | UInt16 | UInt8（高字节） | UInt8 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `fill.flood` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `adjust.auto` | 16 | 默认 | UInt16 | UInt8（高字节） | UInt8 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
+| `filter.apply` | 16 | gaussian or box blur | UInt16 | UInt16 | Float32 | Float32 | UInt16 | 重算 | 实测 0.512 LSB16 | 无损失 | `precision_gaussian_and_box_blur_match_float64` |
 | `filter.apply` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | `deep_eight_bit_operators_keep_low_bytes_outside_their_write_mask` |
 | `image.convert_profile` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | Float32 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `layer.merge_down` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
@@ -565,7 +567,7 @@ Photoshop 在 16 位文档里禁用滤镜库及其中的艺术效果、画笔描
 | 族 | Photoshop 在 16 位文档里 | Prism 在 16 位文档里 | 回执标记 |
 |---|---|---|---|
 | 滤镜库里的族 | 禁用 | 可用，按 8 位计算 | 有 |
-| 模糊、锐化、杂色与其余滤镜 | 可用 | 可用，按 8 位计算（U3、U16） | 有 |
+| 模糊、锐化、杂色与其余滤镜 | 可用 | 高斯与方框模糊 16 位（M452）；其余可用，按 8 位计算（U3、U16） | 8 位计算的种类有 |
 | 画笔、修复、涂抹与油漆桶 | 可用 | 可用，按 8 位计算（U15） | 有 |
 | 变换、图像大小、任意角度旋转 | 可用 | 可用，按 8 位重采样（U5） | 有 |
 | 填充、渐变、清除、调整命令 | 可用 | 16 位；四种调整有 8 位残留（U2） | 只有残留的四种 |
@@ -574,6 +576,14 @@ Photoshop 在 16 位文档里禁用滤镜库及其中的艺术效果、画笔描
 | 移动、裁剪、画布大小、拷贝粘贴 | 可用 | 两张平面逐位搬运 | 没有 |
 
 标记只在提交时算一次，不进逐像素的循环：`apply_operations` 在每个 op 之后已经调用 `reconcile_low`，它返回低字节平面因此换了内容的瓦片数（瓦片指针变了才算，8 位算子没改任何值时不算）与尺寸变了的图层数；这个数大于 0、或者选中的路径本身声明了与低字节无关的损失（新图层、调整残留）时，回执加一条 `{op, when, loss}`。
+
+### 4.6 第二批的状态（M452）
+
+误差是对 float64 参考的最大绝对误差，单位 LSB16，参考值不取整。“之后”来自原生测试；“之前”是同样的种子图（300 × 200，`lo ≠ hi`）与同样的 float64 参考，经 `layer.read` 的 16 位读取在 M452 之前的 Worker（main `e771f325`）上测的。
+
+| 编号 | 状态 | 之前 | 之后 | 证据 |
+|---|---|---|---|---|
+| U3 | 高斯模糊与方框模糊已修好；表面、动感、径向、镜头模糊仍是 8 位（已声明） | 253.0–256.0 | 0.505–0.512 | `precision_gaussian_and_box_blur_match_float64`、`precision_blur_then_levels_keeps_the_ramp_on_a_sixteen_bit_band` |
 
 ## 5. 声明审计
 

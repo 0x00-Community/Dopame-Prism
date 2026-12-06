@@ -105,6 +105,7 @@ add_library(editor_ops STATIC
   src/operators/style/fill_layer.cpp
   src/operators/filter/filter.cpp
   src/operators/filter/filter_blur.cpp
+  src/operators/filter/filter_deep.cpp
   src/operators/filter/filter_tone.cpp
   src/operators/filter/filter_art.cpp
   src/operators/filter/filter_pixelate.cpp
@@ -417,6 +418,7 @@ add_executable(editor_tests
   tests/document/test_deep_write_mask.cpp
   tests/document/test_precision_reference.cpp
   tests/document/test_op_precision.cpp
+  tests/document/test_precision_batch2.cpp
   tests/operators/paint/test_content_aware.cpp
   tests/operators/paint/test_remove.cpp
   tests/operators/selection/test_matting.cpp

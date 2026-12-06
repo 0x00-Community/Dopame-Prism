@@ -47,5 +47,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);
 std::vector<float> blur_weights(double radius);
 IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection = nullptr);
+bool filter_runs_deep(const FilterParams &params);
+IRect apply_filter_deep(Raster &raster, Raster &low, const FilterParams &params, ThreadPool &pool,
+                        const Mask *selection = nullptr);
 
 }

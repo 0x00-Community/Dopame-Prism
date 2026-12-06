@@ -1252,6 +1252,10 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     p.as<LensBlurParams>().depth_map = std::move(depth);
   }
   Layer &layer = c.state.layers[idx];
+  if (deep_layer(c, layer) && filter_runs_deep(p) && !layer_locked(c, idx, kLockTransparent)) {
+    add_rect(c, layer.id, apply_filter_deep(layer.raster, layer.low, p, c.pool, selection_of(c.state)));
+    return;
+  }
   const IRect filtered = with_alpha_lock(c, idx, AlphaLock::Mode::Restore,
                                          [&] { return apply_filter(layer.raster, p, c.pool, selection_of(c.state)); });
   add_rect(c, layer.id, filtered);

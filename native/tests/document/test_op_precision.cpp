@@ -177,7 +177,7 @@ TEST(op_precision_warns_only_when_eight_bit_values_replace_low_bytes) {
     return out;
   };
   const std::vector<const void *> before = low_tiles();
-  const Json blurred = d.commit({op("filter.apply", d.layer, {{"kind", "gaussian_blur"}, {"radius", 1}})});
+  const Json blurred = d.commit({op("filter.apply", d.layer, {{"kind", "blur"}})});
   REQUIRE(blurred.is_array());
   CHECK_EQ(blurred.empty(), low_tiles() == before);
   const Json noisy = d.commit({op("filter.apply", d.layer,
