@@ -209,7 +209,7 @@ flowchart TB
 
 提交队列保证同一个文档的提交、撤销和重做严格按调用顺序执行，每个事务在轮到它时才取当前的 revision，所以排队中的提交总是基于前一个回执之后的版本。回执由 `ReceiptApplier` 应用：它先按回执里受影响的矩形把像素全部读回，再在同一个同步块里换上快照和像素，画面因此不会出现应用了一半的帧。
 
-`session/` 里还有几个不属于 `DocumentSession` 的模块。`assets.ts` 把文件按 8 MiB 分块上传给 Worker，也把导出的结果分块取回。`tempDoc.ts` 是没有界面的临时文档，批处理和合成类命令用它。`displayFactory.ts` 保存启动时注入的显示工厂。部件的字段和回执的应用顺序见 [page.md](page.md) §1。
+`session/` 里还有几个不属于 `DocumentSession` 的模块。`assets.ts` 把文件按 8 MiB 分块上传给 Worker，也把导出的结果分块取回。`tempDoc.ts` 是没有界面的临时文档，批处理和合成类命令用它。`displayFactory.ts` 保存启动时注入的显示工厂和历史配置（`historyConfig.ts`），两者合成会话环境 `SessionEnv` 传给新会话。部件的字段和回执的应用顺序见 [page.md](page.md) §1。
 
 ### 2.4 显示（`render/`）
 

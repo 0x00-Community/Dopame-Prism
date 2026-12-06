@@ -249,7 +249,7 @@ export { setEffectsVisible, setGlobalLight, styleClipboardFull } from './layers/
 export { beginContentAwareFill, cancelContentAwareFill, commitContentAwareFill, paintSample, previewContentAwareFill, sampleMask } from './filters/contentAwareFill.ts'
 export { takeSampleDirty, updateContentAwareFill } from './filters/contentAwareFill.ts'
 export { deleteMeasurements, exportMeasurements, measurementColumns, recordMeasurements } from './select/measure.ts'
-export { askPurge, configureHistory, purge } from './document/purge.ts'
+export { askPurge, automaticHistoryBudget, configureHistory, installHistory, purge } from './document/purge.ts'
 export { clipboardFull } from './layers/clipboard.ts'
 export { autoAlignLayers, autoBlendLayers, stackStatistics } from './automate/stacks.ts'
 export { createArtboard, newArtboard, setArtboard, moveArtboard, addArtboardBeside, artboardFromGroup, artboardFromLayers, artboardCount } from './layers/artboards.ts'

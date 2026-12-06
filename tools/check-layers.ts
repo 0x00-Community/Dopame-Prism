@@ -77,11 +77,9 @@ const UI_VALUE_IMPORTS = new Set<string>([
   'ui/app/app.tsx -> render/cpu/display.ts',
   'ui/app/app.tsx -> render/gpu/device.ts',
   'ui/app/app.tsx -> session/protocol.ts',
-  'ui/app/app.tsx -> session/session.ts',
   'ui/app/gpuDevice.ts -> render/gpu/budget.ts',
   'ui/app/gpuDevice.ts -> render/gpu/device.ts',
   'ui/app/gpuDevice.ts -> render/gpu/engine.ts',
-  'ui/dialogs/prefs/preferences.tsx -> session/session.ts',
   'ui/viewport/gestures/select.ts -> session/magnetic.ts',
 ])
 

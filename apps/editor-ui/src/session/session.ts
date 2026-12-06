@@ -23,6 +23,7 @@ import { ReceiptApplier } from './receipt.ts'
 import { SessionThumbs } from './thumbs.ts'
 import { type ExportOptions, type ExportResult, exportAsset, layersAt, proofLut, sampleArea } from './reads.ts'
 import { verifyComposite, verifyPreview } from './verify.ts'
+import type { SessionEnv } from './displayFactory.ts'
 
 export class DocumentClosed extends Error {
   constructor(id: string) {
@@ -59,10 +60,6 @@ export interface SelectionMask {
 }
 
 export class DocumentSession {
-  static historyLimit = 50
-  static historyBudget = 0
-  static automaticHistoryBudget = 0
-
   readonly id: string
   display: DisplayBackend
   #factory: DisplayFactory
@@ -98,10 +95,10 @@ export class DocumentSession {
   readonly #owned = new Disposer()
   version = 0
 
-  private constructor(factory: DisplayFactory, snapshot: Snapshot) {
+  private constructor(env: SessionEnv, snapshot: Snapshot) {
     this.id = snapshot.document_id
     this.snapshot = snapshot
-    this.#factory = factory
+    this.#factory = env.display
     this.display = this.#createDisplay()
     this.#attachLoader()
     this.activeLayerId = snapshot.nodes[snapshot.nodes.length - 1]?.id ?? ''
@@ -243,16 +240,15 @@ export class DocumentSession {
     return { x: 0, y: 0, w: this.snapshot.width, h: this.snapshot.height }
   }
 
-  static async create(factory: DisplayFactory, name: string, width: number, height: number, background: 'white' | 'transparent', profile = 'srgb'): Promise<DocumentSession> {
+  static async create(env: SessionEnv, name: string, width: number, height: number, background: 'white' | 'transparent', profile = 'srgb'): Promise<DocumentSession> {
     const reply = await call<Snapshot>('document.create', { name, width, height, background, profile }, { idempotencyKey: newId('create') })
-    return DocumentSession.#loaded(new DocumentSession(factory, reply.result))
+    return DocumentSession.#loaded(env, new DocumentSession(env, reply.result))
   }
 
-  static async #loaded(session: DocumentSession): Promise<DocumentSession> {
+  static async #loaded(env: SessionEnv, session: DocumentSession): Promise<DocumentSession> {
     try {
       await session.#receipt.loadAll()
-      const configured = await call<{ automatic_budget_bytes: number }>('history.configure', { limit: DocumentSession.historyLimit, budget_bytes: DocumentSession.historyBudget })
-      DocumentSession.automaticHistoryBudget = configured.result.automatic_budget_bytes
+      await env.history.apply()
       await session.setHistorySource({ step: 0 })
       session.markSaved()
       return session
@@ -262,18 +258,18 @@ export class DocumentSession {
     }
   }
 
-  static async duplicate(factory: DisplayFactory, source: DocumentSession, name: string): Promise<DocumentSession> {
+  static async duplicate(env: SessionEnv, source: DocumentSession, name: string): Promise<DocumentSession> {
     await source.idle()
     const reply = await call<Snapshot>('document.duplicate', { document_id: source.id, name }, { idempotencyKey: newId('duplicate') })
-    return DocumentSession.#loaded(new DocumentSession(factory, reply.result))
+    return DocumentSession.#loaded(env, new DocumentSession(env, reply.result))
   }
 
-  static async fromSnapshot(factory: DisplayFactory, snapshot: Snapshot): Promise<DocumentSession> {
-    return DocumentSession.#loaded(new DocumentSession(factory, snapshot))
+  static async fromSnapshot(env: SessionEnv, snapshot: Snapshot): Promise<DocumentSession> {
+    return DocumentSession.#loaded(env, new DocumentSession(env, snapshot))
   }
 
   static async openAsset(
-    factory: DisplayFactory,
+    env: SessionEnv,
     name: string,
     asset: AssetRef,
     policy: ProfilePolicy = 'keep',
@@ -281,7 +277,7 @@ export class DocumentSession {
   ): Promise<{ session: DocumentSession; report: CompatReport | null; profile: ProfileReport | null }> {
     const payload = { name, asset_id: asset.asset_id, profile_policy: policy, ...(raw ? { raw } : {}) }
     const reply = await call<Snapshot & { import_report?: CompatReport; profile_report?: ProfileReport }>('document.open', payload, { idempotencyKey: newId('open') })
-    const session = await DocumentSession.#loaded(new DocumentSession(factory, reply.result))
+    const session = await DocumentSession.#loaded(env, new DocumentSession(env, reply.result))
     return { session, report: reply.result.import_report ?? null, profile: reply.result.profile_report ?? null }
   }
 

@@ -8,7 +8,6 @@ import { Check, Dropdown, NumberField } from '../../widgets/widgets.tsx'
 import { DialogFrame, Radios } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 import { formatBytes } from '../../../model/memory.ts'
-import { DocumentSession } from '../../../session/session.ts'
 import { applyGpuBudget, gpuBudgetFor } from '../../app/gpuDevice.ts'
 
 type Page = 'interface' | 'tools' | 'performance' | 'cursors' | 'transparency'
@@ -52,7 +51,7 @@ export function PreferencesDialog() {
     applyAppearance(saved)
     store.set({ dialog: null })
   }
-  const autoBudget = DocumentSession.automaticHistoryBudget
+  const autoBudget = actions.automaticHistoryBudget()
   const ok = () => {
     savePrefs(draft)
     applyAppearance(draft)

@@ -127,14 +127,14 @@ flowchart TB
 | 规则 | 例外表 |
 |---|---|
 | `ui/` 只经 `actions/index.ts` 引入命令 | `BARREL_BYPASS`，M397 起为空 |
-| `ui/` 只从 `render/` 和 `session/` 引入类型 | `UI_VALUE_IMPORTS`，现有九项 |
+| `ui/` 只从 `render/` 和 `session/` 引入类型 | `UI_VALUE_IMPORTS`，现有七项 |
 | 非测试文件不能引用 `*.test.ts` | 无 |
 
-`UI_VALUE_IMPORTS` 里的九项分在四个文件。`ui/app/app.tsx` 和 `ui/app/gpuDevice.ts` 是组合根，要新建 `GpuEngine`、`DocGpu` 和 `CpuDisplay`，也要在启动时核对协议。`ui/dialogs/prefs/preferences.tsx` 读会话的自动历史预算 `DocumentSession.automaticHistoryBudget`。`ui/viewport/gestures/select.ts` 调用磁性套索的边缘跟踪。
+`UI_VALUE_IMPORTS` 里的七项分在三个文件。`ui/app/app.tsx` 和 `ui/app/gpuDevice.ts` 是组合根，要新建 `GpuEngine`、`DocGpu` 和 `CpuDisplay`，也要在启动时核对协议。`ui/viewport/gestures/select.ts` 调用磁性套索的边缘跟踪。M445 去掉了 `app.tsx` 与 `preferences.tsx` 对 `session/session.ts` 的两项：历史配置不再是 `DocumentSession` 的静态字段，界面经 `actions.installHistory` 与 `actions.automaticHistoryBudget` 取用它（§0.2）。
 
-### 0.2 注入点：显示后端与视口端口
+### 0.2 注入点：显示后端、历史配置与视口端口
 
-下层不能引用上层，但会话要用显示引擎，命令也要知道视口的尺寸并请求重画。这两处都由下层定义接口和注入函数，由界面在启动或挂载时注入实现。所以下层只依赖接口，测试也能换上假的实现（§25.5）。
+下层不能引用上层，但会话要用显示引擎和历史配置，命令也要知道视口的尺寸并请求重画。这几处都由下层定义接口和注入函数，由界面在启动或挂载时注入实现。所以下层只依赖接口，测试也能换上假的实现（§25.5）。
 
 ```mermaid
 flowchart TB
@@ -170,14 +170,16 @@ flowchart TB
 | 角色 | 显示后端 | 视口端口 |
 |---|---|---|
 | 接口 | `DisplayBackend`（`model/display.ts`） | `ViewportPort`（`platform/viewport.ts`） |
-| 注入函数 | `setDisplayFactory`（`session/displayFactory.ts`） | `setViewport` |
+| 注入函数 | `setDisplayFactory`、`setHistoryConfig`（`session/displayFactory.ts`） | `setViewport` |
 | 界面怎样拿到注入函数 | 经 `actions/index.ts` 转出 | 直接引用 `platform/` |
 | 注入方 | `ui/app/gpuDevice.ts` 注入 GPU 工厂 | `ui/viewport/renderLoop.ts` |
 | 另一个注入方 | `ui/app/app.tsx` 在没有 WebGPU 时注入 CPU 工厂 | 无 |
 | 实现 | `DocGpu` 与 `CpuDisplay` | 渲染循环的端口对象 |
 | 谁取用 | 新建、打开、复制文档的命令取工厂，传给 `DocumentSession` | 命令与界面经 `viewport` 转发对象 |
 
-会话自己不调用 `displayFactory()`。工厂由命令在新建会话时传入（`DocumentSession.create`、`openAsset`、`duplicate`、`fromSnapshot`），会话再用它建显示后端。换后端时调用 `replaceDisplay`（§1.7）。视口端口的细节见 §25.2。
+会话自己不调用 `displayFactory()`。这个函数返回会话环境 `SessionEnv`：显示工厂（Render）和历史配置 `HistoryConfig`（`session/historyConfig.ts`，Application）。命令在新建会话时把它传入（`DocumentSession.create`、`openAsset`、`duplicate`、`fromSnapshot`），会话用其中的工厂建显示后端，载入后用其中的历史配置向 Worker 发 `history.configure`，并记下 Worker 算出的自动预算。换后端时调用 `replaceDisplay`（§1.7），传的是 `displayFactory().display`。视口端口的细节见 §25.2。
+
+历史配置在启动时由 `ui/app/app.tsx` 按偏好建一份（`actions.installHistory`，`actions/document/purge.ts`），偏好对话框改上限或预算时调用 `configureHistory`，读自动预算用 `automaticHistoryBudget`。M445 之前这三个值是 `DocumentSession` 的可变静态字段，测试之间会互相影响（审计 N6）；现在测试各建一份 `HistoryConfig` 和 `SessionEnv`（`session/historyConfig.test.ts`）。注入点模块里的两个 `let`（`display` 与 `history`）仍是模块状态，列在 `MODULE_STATE` 里，ST6 改成入口创建的 Application 对象以后删掉。函数名 `displayFactory` 没有随返回值改名，是为了不动 M443 正在改的 `actions/document/files.ts` 与 `actions/automate/batch.ts`。
 
 ### 0.3 命令（`actions/`）
 
@@ -360,7 +362,8 @@ flowchart LR
 | `session/transaction.ts` | 拼出事务的请求体，生成事务 id | 会话与临时文档 |
 | `session/tempDoc.ts` | 没有视图的临时文档，用完即关（§7） | 批处理与合成类命令 |
 | `session/assets.ts` | 上传与下载资产 | 打开、置入、导出 |
-| `session/displayFactory.ts` | 显示工厂的注入点（§0.2） | 启动流程与命令 |
+| `session/displayFactory.ts` | 显示工厂与历史配置的注入点，`SessionEnv`（§0.2） | 启动流程与命令 |
+| `session/historyConfig.ts` | 历史步数上限、内存预算与 Worker 回报的自动预算（§0.2） | 启动流程、偏好对话框、会话载入 |
 | `session/protocol.ts` | 启动时对照 Worker 的 `capabilities.list` | `ui/app/app.tsx` |
 | `session/magnetic.ts` | 磁性套索的边缘图与路径跟踪 | `ui/viewport/gestures/select.ts` |
 

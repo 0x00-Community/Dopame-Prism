@@ -45,7 +45,7 @@ async function recoverGpu(lost: GpuEngine): Promise<void> {
     }
     next.memory.total = lost.memory.total
     installGpu(next)
-    const factory = actions.displayFactory()
+    const factory = actions.displayFactory().display
     const failed: string[] = []
     await Promise.all(store.state.docs.map((doc) => doc.replaceDisplay(factory).catch((e: unknown) => void failed.push(`${doc.snapshot.name}: ${String(e)}`))))
     const ms = Math.round(performance.now() - t0)

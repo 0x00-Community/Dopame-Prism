@@ -1,6 +1,7 @@
 import type { PurgeKind } from '../../state/types.ts'
 import { call } from '../../platform/rpc.ts'
-import { DocumentSession } from '../../session/session.ts'
+import { HistoryConfig, type HistorySettings } from '../../session/historyConfig.ts'
+import { historyConfig, setHistoryConfig } from '../../session/displayFactory.ts'
 import { store } from '../../state/store.ts'
 import { purgeClipboard } from '../layers/clipboard.ts'
 import { guarded } from '../core/internal.ts'
@@ -32,11 +33,20 @@ export function purge(kind: PurgeKind): void {
   })
 }
 
+function historySettings(limit: number, budgetMiB: number): HistorySettings {
+  return { limit, budgetBytes: budgetMiB * 2 ** 20 }
+}
+
+export function installHistory(limit: number, budgetMiB: number): void {
+  setHistoryConfig(new HistoryConfig(historySettings(limit, budgetMiB)))
+}
+
+export function automaticHistoryBudget(): number {
+  return historyConfig().automaticBudget
+}
+
 export async function configureHistory(limit: number, budgetMiB: number): Promise<void> {
-  DocumentSession.historyLimit = limit
-  DocumentSession.historyBudget = budgetMiB * 2 ** 20
-  const reply = await call<{ automatic_budget_bytes: number }>('history.configure', { limit, budget_bytes: DocumentSession.historyBudget })
-  DocumentSession.automaticHistoryBudget = reply.result.automatic_budget_bytes
+  await historyConfig().apply(historySettings(limit, budgetMiB))
   for (const doc of store.state.docs) await doc.refreshHistory()
 }
 

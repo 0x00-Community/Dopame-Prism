@@ -1,4 +1,3 @@
-import { DocumentSession } from '../../session/session.ts'
 import { restoreWorkspace } from '../../state/presets/workspaces.ts'
 import { loadUserShapes } from '../../state/presets/customShapes.ts'
 import { useEffect, useSyncExternalStore, type ComponentType } from 'react'
@@ -41,8 +40,7 @@ async function boot(): Promise<void> {
   applyAppearance(store.state.prefs)
   restoreWorkspace()
   restoreToolMemory()
-  DocumentSession.historyLimit = store.state.prefs.historyStates
-  DocumentSession.historyBudget = store.state.prefs.historyMemoryMiB * 2 ** 20
+  actions.installHistory(store.state.prefs.historyStates, store.state.prefs.historyMemoryMiB)
   const flags = debugFlags()
   const engine = flags.cpu ? 'CPU display requested (?cpu)' : await GpuEngine.create(flags.gpu).catch((error: unknown) => String(error))
   if (typeof engine === 'string') {
