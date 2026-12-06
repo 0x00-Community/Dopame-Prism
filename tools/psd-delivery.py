@@ -16,12 +16,15 @@ import numpy as np
 import PIL
 import psd_tools
 from psd_tools import PSDImage
-from psd_tools.constants import Tag
+from psd_tools.constants import BlendMode, Tag
 
 ROOT = Path(__file__).resolve().parent.parent
 EXPECTED = ROOT / 'native' / 'tests' / 'fixtures' / 'psd-delivery-expected.json'
 TOLERANCE = 3
 TIMEOUT = 300
+DISSOLVE_BLOCK = 8
+DISSOLVE_BLOCK_Z = 4.0
+DISSOLVE_GLOBAL_Z = 3.5
 TASKS = {
     'T05': 'shape edges and layer classification',
     'T06': 'clipping, adjustment and group transparency compositing',
@@ -90,6 +93,42 @@ def delta(reference, ours):
     if with_alpha:
         diff = np.maximum(diff, np.abs(ours[..., 3].astype(np.int32) - arr[..., 3].astype(np.int32)))
     return {'max': int(diff.max()), 'over': int((diff > TOLERANCE).sum()), 'pixels': int(diff.size), 'alpha': with_alpha}
+
+
+def has_dissolve(source):
+    return source is not None and any(layer.blend_mode == BlendMode.DISSOLVE and layer.is_visible()
+                                      for layer in source.descendants())
+
+
+def dissolve_density(reference, ours):
+    arr, _ = reference
+    if arr.shape != ours.shape:
+        return None
+    a = oracle.on_white(ours).astype(np.float64)
+    b = oracle.on_white(arr).astype(np.float64)
+    n = DISSOLVE_BLOCK
+    h, w = a.shape[0] // n * n, a.shape[1] // n * n
+    blocks = [x[:h, :w].reshape(h // n, n, w // n, n, -1) for x in (a, b)]
+    se = np.sqrt((blocks[0].var(axis=(1, 3)) + blocks[1].var(axis=(1, 3))) / (n * n))
+    block_z = np.abs(blocks[0].mean(axis=(1, 3)) - blocks[1].mean(axis=(1, 3))) / np.maximum(se, 1.0)
+    count = a.shape[0] * a.shape[1]
+    spread = np.sqrt((a.var(axis=(0, 1)) + b.var(axis=(0, 1))) / count)
+    global_z = np.abs(a.mean(axis=(0, 1)) - b.mean(axis=(0, 1))) / np.maximum(spread, 1e-9)
+    return {'block_z': round(float(block_z.max()), 2), 'global_z': round(float(global_z.max()), 2)}
+
+
+def dissolve_record(session, data, name, reference, ours):
+    out = dissolve_density(reference, ours) or {'missing': 'size differs'}
+    asset = session.worker.upload(data, name)
+    try:
+        again = session.call('document.open', {'asset_id': asset})[0]
+    finally:
+        session.call('asset.release', {'asset_id': asset})
+    try:
+        out['repeat'] = bool(np.array_equal(ours, session.worker.composite(again['document_id'], again['width'], again['height'])))
+    finally:
+        session.call('document.close', {'document_id': again['document_id']})
+    return out
 
 
 def verdict(measure):
@@ -220,7 +259,10 @@ def measure(session, path, data):
     try:
         w, h = opened['width'], opened['height']
         if reference is not None:
-            record['preview_open'] = delta(reference, session.worker.composite(doc, w, h))
+            ours = session.worker.composite(doc, w, h)
+            record['preview_open'] = delta(reference, ours)
+            if has_dissolve(source):
+                record['dissolve'] = dissolve_record(session, data, path.name, reference, ours)
         if source is None:
             record['saved'] = record['renamed'] = {'status': 'missing', 'reason': record['reference']}
             return record
@@ -250,6 +292,11 @@ def checks(record):
         return out
     out['open'] = 'pass'
     out['preview.open'] = verdict(record.get('preview_open')) or 'missing: ' + record['reference']
+    d = record.get('dissolve')
+    if d is not None:
+        out['dissolve.repeat'] = 'pass' if d['repeat'] else 'fail'
+        out['dissolve.density'] = ('missing: ' + d['missing'] if 'missing' in d else
+                                   'pass' if d['block_z'] <= DISSOLVE_BLOCK_Z and d['global_z'] <= DISSOLVE_GLOBAL_Z else 'fail')
     for kind, r in record.get('rerender', {}).items():
         out['rerender.' + kind] = verdict(r)
     for key in ('saved', 'renamed'):
@@ -413,6 +460,8 @@ def classify(record, check, source):
         return 'layer kinds change on save', 'T05'
     if check.startswith('rerender.'):
         return f'{check.split(".", 1)[1]} re-render differs from the stored pixels', 'T07'
+    if check.startswith('dissolve.'):
+        return 'Dissolve is not repeatable or its local density differs from the merged image', 'T05'
     if 'knockout' in present:
         return 'shallow and deep knockout are not composited', 'T06'
     if 'clipping' in present or any(k in present for k in ADJUSTMENTS) or 'group' in present:

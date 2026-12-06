@@ -2010,6 +2010,8 @@
    "checks": {
     "open": "pass",
     "preview.open": "fail",
+    "dissolve.repeat": "pass",
+    "dissolve.density": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
@@ -2020,22 +2022,22 @@
    },
    "known": {
     "preview.open": {
-     "reason": "shape edges differ from the merged image",
+     "reason": "Dissolve noise is not Photoshop's; judged by dissolve.density and dissolve.repeat",
      "task": "T05",
      "max": 255
     },
     "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
+     "reason": "Dissolve noise is not Photoshop's; judged by dissolve.density and dissolve.repeat",
+     "task": "T05",
      "max": 255
     },
     "preview.saved": {
-     "reason": "shape edges differ from the merged image",
+     "reason": "Dissolve noise is not Photoshop's; judged by dissolve.density and dissolve.repeat",
      "task": "T05",
      "max": 255
     },
     "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
+     "reason": "Dissolve noise is not Photoshop's; judged by dissolve.density and dissolve.repeat",
      "task": "T05",
      "max": 255
     }
@@ -2104,6 +2106,8 @@
    "checks": {
     "open": "pass",
     "preview.open": "fail",
+    "dissolve.repeat": "pass",
+    "dissolve.density": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
@@ -2536,6 +2540,8 @@
    "checks": {
     "open": "pass",
     "preview.open": "fail",
+    "dissolve.repeat": "pass",
+    "dissolve.density": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
