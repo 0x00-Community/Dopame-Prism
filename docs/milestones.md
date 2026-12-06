@@ -6,7 +6,7 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
-**里程碑 453：Worker 重启后保留文档的文件绑定**（2026-12-06；[page.md](page.md) §18 新增文件绑定一段，来源与存储状态两条改名；README 两种语言的测试数）。M451 的截图里，杀掉 Worker、文档恢复以后，标签从 “pattern-5000.png” 变成 “pattern-5000”。查下来丢的不只是标题：恢复流程为恢复出的快照新建 `DocumentSession`，打开的文件句柄、上次写的目标、打开时的兼容条目、智能对象内容所指的父文档都留在旧会话上，新会话的历史又把自己标为已存。这一部分先合入，审查的 T07 随后单独记。
+**里程碑 453：Worker 重启后保留文档的文件绑定；未编辑的文字图层原样保存（T07）**（2026-12-06；[page.md](page.md) §18 新增文件绑定一段，来源与存储状态两条改名；[native.md](native.md) §6.111，§6.79 与 §6.98 的 `Txt2` 写出两处；[protocol.md](protocol.md) 的路径文字、导出报告与填充图层 `style`；README 两种语言的测试数）。M451 的截图里，杀掉 Worker、文档恢复以后，标签从 “pattern-5000.png” 变成 “pattern-5000”。查下来丢的不只是标题：恢复流程为恢复出的快照新建 `DocumentSession`，打开的文件句柄、上次写的目标、打开时的兼容条目、智能对象内容所指的父文档都留在旧会话上，新会话的历史又把自己标为已存。这一部分先合入，审查的 T07 随后单独记。
 
 | 恢复以后 | 修之前（main `e771f325`） | 修之后 |
 |---|---|---|
@@ -18,6 +18,23 @@
 做法是把这三样合进一个 `DocumentBinding`（`session/binding.ts`），会话持有它，恢复时把同一个对象交给新会话；脏标记按 `recoveredModified` 带过去（旧会话已改，或恢复出的版本与页面知道的不同）。三个提交：把三个字段搬进 `DocumentBinding`（纯搬移）、恢复时交接绑定、`e2e/recover-binding.ts`；每个提交前 `bun run check` 12 步通过（原生 846 个测试，页面与后端 586 个，新增 3 个），`bun run perf` 24 个场景通过（只改了页面）。
 
 e2e 在编辑器目录以外的工作树（`/Volumes/dopame/offload/m453/wt`）起 `dopame-prism-m453` 会话（`build/acdev-o42`，`ACDE_SIZE=1280x800`、`ACDE_STORAGE=`，Worker 是这一批的构建，SHA-1 `fff4350d…`），脚本 `kill -9` Worker 以后再按一次 ⌘J，让页面从回复里发现 Worker 已退出。修之后 6 项全过；同一脚本在 main 上标题与恢复两项失败，⌘S 等不到预检。截图在 `/Volumes/dopame/offload/m453/shots/`（`p2-before-*`、`p2-after-*`）。杀掉 Worker 以后按下的那次 ⌘J 没有生效，也没有提示，恢复出的是它之前的版本：页面只记录 Worker 退出时正在执行的提交（M451），在 Worker 已退出之后才发出的提交不重试，这一批没有改。
+
+**T07：未编辑的文字图层与 Txt2 原样保存，平均滤镜保留覆盖率，渐变填充的三种样式不再变成径向**（[native.md](native.md) §6.111；[protocol.md](protocol.md) §5.17 的 `style`）。审查的两条发现查下来是同一个原因：M439 为了把路径文字写进文档级的 Txt2，只要有路径文字又有改动，就按我们的规格重写所有文字图层的 TySh 并重新生成 Txt2；没有路径文字时改一个字整份 Txt2 就不写。重写会丢掉我们模型里没有的引擎数据（text.psd 未编辑的图层 186 个值丢 62 个，masks.psd `text replaced` 的字号 22 变成 44），Prism 自己读回看不出来，Photoshop 按文件重新排字就不同。
+
+| 项 | 原因（main `ee66f308`） | 修正 | 证据 |
+|---|---|---|---|
+| 加路径文字重写未编辑图层 | `psd_document.cpp:486–499` 的 `plan_text`，`:511`、`:521` 丢原 TySh | TySh 一律照原样写，按原 `TextIndex` 分对象位置 | 4 个文件未编辑的 TySh 全部逐字节相同（修正前全部重写） |
+| 改字后 Txt2 丢失 | `psd_document.cpp:644–650` | Txt2 按对象拼接，只替换编辑过的对象，新对象接在末尾；旧式具名键的 Txt2 重新生成并留出位置 | 加路径文字时 Txt2 只有插入；改字只换约 600–800 字节 |
+| 平均滤镜重算与缓存差 66 | `filter_other.cpp:168` 整块设成平均 alpha | 保留每个像素的 alpha，颜色取 alpha 加权平均 | ag-psd-smart-filter.psd 重算差 66 → 26，形状外与缓存一致 |
+| 渐变填充角度 / 对称 / 菱形报成径向 | `fill_layer_args.cpp:13`、`:79` | 五种样式照原样报，属性面板给出五种 | 用报出的规格重画像素不变（新测试） |
+
+正常打开与强制重排不同的那一条，差别来自排字与字体，不来自资源：35 个文字图层在系统字体（CoreText，246 个字族，枚举 68.6 ms）和缺字体（3 个字族）下断行全部相同、没有缺字形；有字体时框文字偏 3–4 px、Proxima Nova 本机没装、LCD 抗锯齿按平滑画，缺字体时换成 Noto Sans 差得更多。这些仍是 `rerender.text` 的 12 项已知失败，没有改排字。智能滤镜的原缓存、替换内容后重算、改蒙版与参数四项分开检查，生成的高斯模糊全部为 0 或另存再打开不变，表在 §6.111。
+
+截图（`/Volumes/dopame/offload/m453/shots/`）：`t07-add-path-masks.png` 与 `t07-add-path-text.png` 四格依次是文件的合并图、修正前另存再打开并重排、修正后同样处理、两者之差，第四格全黑，说明这个问题在 Prism 里看不到，只在文件的引擎数据里；`t07-fonts-present-masks.png` 与 `t07-fonts-missing-masks.png` 是合并图、重排、差；`t07-smart-average.png`、`t07-rerender-subtract.png`、`t07-rerender-gradient-styles.png` 是平均滤镜与填充图层的重排。
+
+语料门禁（`tools/psd-delivery.py`）前后都是通过 1925、失败 318、未测 78，没有变差也没有新通过的项，所以没有 `--record`；T07 的 81 项已知失败按原因是预览与合并图不同 15、填充图层重排 54、文字重排 12。Txt2 与 TySh 的修正改的是文件里 Photoshop 读的数据，语料门禁比的是 Prism 读回的像素，看不到；平均滤镜的夹具 `ag-psd-smart-filter.psd` 不在语料里；渐变样式修正后最大差变小（对称 255 → 157），但“与图层对齐”还没做，仍超过容差。
+
+四个提交（Txt2 拼接与 TySh 原样、平均滤镜、渐变填充样式、文档），每个提交前 `bun run check` 12 步通过（原生 861 个测试，其中 M452 新增 9 个、本批 T07 新增 6 个，页面与后端 586 个），`bun run perf` 24 个场景通过（负载每核 0.37）。第一次跑 perf 时 M452 的测试同时在跑（每核 0.9–1.0），13 个场景报变慢，其中大多是这一批没碰的滤镜与笔画，负载降下来后重跑通过。
 
 **里程碑 450：形状边缘、精确面积覆盖率、16 位文档的 8 位出口、单个调整图层的 Photoshop 规则与编组剪贴（T05、T06）**（2026-12-06；[native.md](native.md) §6.104 的溶解一段、§6.107–§6.110；[precision.md](precision.md) §3.4 的阈值与色调分离、§3.8 的 CPU 8 位路径、GPU、矢量路径覆盖率与穿透组基底几行、生成表；[protocol.md](protocol.md) 的 `image.mode`、`layer.clip.set`、剪贴蒙版与阈值、色调分离、曝光三行；[gpu.md](gpu.md) §8.1 的 `deep-16bit` 一段）。审查的 T05 与 T06 按语料逐文件做，每个文件从已知失败变成通过都由 `--record` 记下，没有文件变差。
 

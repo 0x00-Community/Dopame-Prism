@@ -1934,12 +1934,12 @@ PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文
 - **写**：
   - 导入的 `TySh` 仍是受像素守卫的保留块；`LayerKept` 新增 `text`（导入时的文字 JSON），只有 generation、矢量蒙版与文字都没变时原样写出（栅格化文字不改 generation，靠这一条不再把 `TySh` 写给已栅格化的图层）。条件不满足时不报告丢弃，改由 `text_to_psd` 生成。
   - 生成的 `TySh`：变换是平移到锚点（缩放 1）；框文字 `ShapeType 1`、`BoxBounds [0 0 w h]`，点文字 `ShapeType 0`、`PointBase [0 0]`；EngineData 有 `Editor`、`ParagraphRun`（每段一个 run，带对齐）、`StyleRun`（每个有效 run 写全部字段：字体序号、字号、仿粗斜体、行距 / 自动行距、字距、基线偏移、下划线、删除线、填充颜色）、`GridInfo`、`AntiAlias`、`Rendered`，`ResourceDict` 与 `DocumentResources` 有 `FontSet`（最后加 `AdobeInvisFont`）、Normal 样式表与段落表、上下标比例；`KinsokuSet` / `MojiKumiSet` 写空数组。字体的 PostScript 名取解析到的字体文件（`FT_Get_Postscript_Name`），用的是合成粗斜体或找不到时由家族名拼出（去空格，加 `-Bold` / `-Italic` / `-BoldItalic`）。自动行距判定：行距等于 1.2 × 最大字号。`bounds` / `boundingBox` 用图层像素范围相对锚点（框文字的 `bounds` 是框）。
-  - 有生成的 `TySh` 时不写原文件的 `Txt2`，报告 `Photoshop's document text data (Txt2) not written because type layers changed`；全部文字层都原样写出时 `Txt2` 照旧整块写回。导出报告 `N type layers with their text and character runs`，不再报 `saved as pixels`。
+  - 有生成的 `TySh` 时，新式（数字键）的 `Txt2` 只替换改过图层的那个文字对象，其余字节照旧（里程碑 453，§6.111）；读不出对象的旧式 `Txt2` 在没有路径文字时不写，报告 `Photoshop's document text data (Txt2) not written because type layers changed`；全部文字层都原样写出时 `Txt2` 照旧整块写回。导出报告 `N type layers with their text and character runs`，不再报 `saved as pixels`。
 - **测试**（`test_psd_text.cpp`；夹具 `psd-tools-type-layer.psd`、`psd-tools-text.psd` 取自 psd-tools 语料 96eb134，MIT 许可，见 `native/tests/fixtures/psd-tools-LICENSE.txt`）：
   - EngineData：每种值的解析、按 Photoshop 排版逐字节写回、未结束字符串报错；两个 Photoshop 文件的 EngineData 解析—写—解析相同。
   - `type-layer.psd`：打开成框文字（Arial 30、红、字距 15、居中、浑厚、行距 1.75 × 30、基线偏移 −0.59346 的 run），像素与 PSD 逐字节相同；原样保存时 `TySh`、`Txt2` 逐字节相同。`text.psd`：三段点文字、锚点 (83.812, 119.723)。
   - 编辑器里做的点文字（4 个 run：颜色、字号、仿粗体、下划线、另一字体、基线偏移、删除线、仿斜体、字距）与带 warp 的两端对齐框文字：保存、重新打开后有效 run 相同，锚点、框、对齐、行距、抗锯齿、warp 相同；再保存，`TySh` 逐字节相同。
-  - 打开后改文字：写新的 `TySh`、不写 `Txt2`，读回是新 run；打开后直接栅格化：不写 `TySh`。把夹具的变换改成缩放 2：字号、行距、框、锚点、基线偏移按 2 倍；加上斜切：按像素导入并说明原因。
+  - 打开后改文字：写新的 `TySh`，`Txt2` 里只换这一层的对象（M453 之前不写 `Txt2`），读回是新 run；打开后直接栅格化：不写 `TySh`。把夹具的变换改成缩放 2：字号、行距、框、锚点、基线偏移按 2 倍；加上斜切：按像素导入并说明原因。
   - `test_psd.cpp` 的服务层往返：文字图层不再报 `saved as pixels`，重新打开仍是文字。
 
   变异测试：关掉导入，5 个测试失败；去掉文字守卫，栅格化那个失败；不生成 `TySh`，3 个失败；忽略框，2 个；不拆 run，4 个；忽略缩放、接受旋转，各 1 个；字符串不转义，2 个；照旧写 `Txt2`，1 个。
@@ -1949,7 +1949,7 @@ PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文
   - 没有在 Photoshop 里打开过生成的 `TySh`（`KinsokuSet` / `MojiKumiSet` 为空、不写 `Txt2`，Photoshop 是否接受没有核对）。
   - 旋转 / 斜切 / 横纵缩放不同的文字、路径文字、多段落不同样式、描边没有建模；视觉字偶距存成 Metrics（§6.94）；竖排框文字按竖排点文字重排（里程碑 381 起按框排，§6.87）。
   - 写出时 `TextIndex` 一律为 0，变换只有平移；`boundingBox` 用像素范围，不是字形墨迹。
-  - 有文字层改过时整份 `Txt2` 都不写，没有只更新改过的那一项。
+  - 有文字层改过时整份 `Txt2` 都不写，没有只更新改过的那一项（里程碑 453 起新式 `Txt2` 按对象拼接，只剩旧式具名键的 `Txt2` 仍不写，§6.111）。
 
 ### 6.80 Linux 构建与可移植性（`native/CMakeLists.txt`、`ops/op_context.cpp`、`text/font_source.cpp`，里程碑 366）
 
@@ -2741,7 +2741,7 @@ Photoshop 的文字工具点在路径上时，文字沿路径排列（Type on a 
 | `Txt2` `/0/8/0[j]/0/2/6` | 范围 `[起, 止]`，单位是段序号加贝塞尔参数，−1 为默认 | `start` 与 `end`（换成弧长） |
 | `Txt2` `/0/8/0[j]/0/2/11/0` | 反向（ag-psd 称 `reversed`） | `flip` |
 
-闭合路径的默认范围从最后一个锚点开始，这与 Photoshop 自己存的样例一致。读不出来的框给出说明并按文本框打开；竖排的区域文字也按文本框打开并说明。写出时，只要文档里有路径或区域文字、且有任何文字图层改过，就生成新的 `Txt2`（字体表、字符与段落样式表、框、文字对象），所有文字图层按顺序重写 `TySh` 和 `TextIndex`；`flip` 写成反向的路径，`start` 与 `end` 换回段序号加参数（没有 `end` 时止点写 −1），导出报告写明这个 `Txt2` 没有在 Photoshop 里核对过。文档没有改过时 `Txt2` 和 `TySh` 原样写出，逐字节不变。
+闭合路径的默认范围从最后一个锚点开始，这与 Photoshop 自己存的样例一致。读不出来的框给出说明并按文本框打开；竖排的区域文字也按文本框打开并说明。写出时，只要文档里有路径或区域文字、且有任何文字图层改过，就为新建和改过的图层生成文字对象与框（字体、字符与段落样式、框）：新式 `Txt2` 把它们拼进原文件，读不出对象的旧式 `Txt2` 重新生成并按原 `TextIndex` 留位；没改过的图层 `TySh` 照原样写（里程碑 453，§6.111；之前所有文字图层按顺序重写 `TySh` 和 `TextIndex`）；`flip` 写成反向的路径，`start` 与 `end` 换回段序号加参数（没有 `end` 时止点写 −1），导出报告写明这个 `Txt2` 没有在 Photoshop 里核对过。文档没有改过时 `Txt2` 和 `TySh` 原样写出，逐字节不变。
 
 | 测量（Apple M4，`editor_tests` 里的计时，与门禁同时运行） | 结果 |
 |---|---|
@@ -3328,6 +3328,70 @@ T06 的已知失败里，单个调整图层的文件差在公式，剪贴的文�
 **没有修的。** 色阶在接近黑色的一段与 `t^(1/g)` 不同（`levels_rgb.psd` 5，`levels_grayscale.psd` 11）。新版亮度/对比度是非线性的，这里仍是旧版的线性公式（177）。灰度文件的曝光用文件配置文件的灰色曲线（Dot Gain 20%，`kTRC` 的有效 gamma 约 1.73），代入 gamma 1.735–1.74 时四个图层都只差 1，但文档里不保存灰度配置文件的曲线，所以 `exposure_grayscale.psd` 仍差 26。穿透组的填充不透明度：`passthrough_fill_adjustment.psd`（69）与“填充小于 100 % 的穿透组隔离合成”逐像素相差不超过 1，`passthrough_fill_blendmode.psd`（19）却落在交叉淡化与隔离两种结果之间（组里是浅色模式，两边亮度只差 1.5），一个模型不能同时解释两者，没有改。
 
 测试：`adjust_posterize_golden` 与 `adjust_invert_desaturate_threshold_golden` 的金值换成语料的边界值；`precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values`（62 个 16 位分级边界，修正前 82 个输出不符）；`precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values`（语料里 8 个落在边界两侧的 16 位样本，16 位与 8 位出口都检查）；`adjust_more_exposure_matches_photoshop_in_gamma_two_point_two`（语料四组参数、六个灰阶）；`psd_grayscale_levels_take_the_gray_record_for_every_channel`；`clipping_masks_composite` 末尾的编组剪贴（原来断言 `UNSUPPORTED`）与 `pass_through_group_as_clipping_base_keeps_its_blending`；页面 `layerTree.test.ts` 两条。语料：通过 1879 → 1925，没有回退；T06 的已知失败 151 → 109，T07 85 → 81（4 个文件的填充重绘跟着通过）。
+
+### 6.111 未编辑的文字图层原样保存：Txt2 按对象拼接，TySh 不再重写（`psd_document.cpp`、`psd_text_frames.cpp`、`psd_engine_data.cpp`、`psd_text.cpp`，里程碑 453）
+
+审查 T07 的两条发现都指向另存时怎样处理文字数据。M439 加入路径文字时，Photoshop 要求路径文字的框和路径写在文档级的 Txt2 里，而 Txt2 是一整块引擎数据，按对象下标被各图层的 TySh `TextIndex` 引用。M439 的做法是只要文档里有路径文字又有改过的文字图层，就把所有文字图层的 TySh 按我们的规格重新生成，再生成一份新的 Txt2（main `ee66f308` 的 `plan_text`，`psd_document.cpp:486–499`，丢掉 TySh 在 `:511`、`:521`，丢掉 Txt2 在 `:644`）。没有路径文字时，任何一个文字图层改过就不写 Txt2（`:646–650`）。所以加一个路径文字图层，别的文字图层即使没碰也会被重写；改一个字，整份 Txt2 就没了。
+
+重写不是无害的。引擎数据的写出器按键排序、重排数字格式，并且只写我们模型里有的键：用 psd-tools 把 TySh 里的引擎数据展平成键路径逐个比较，text.psd 未编辑的图层有 186 个值，重写以后少了 62 个（断字、`Zone`、`WordSpacing` 等段落属性），`Leading` 从 0.01 变成 15.6，`AntiAlias` 从 3 变成 4；masks.psd 的 `text replaced` 字号从 22 变成 44（变换里的缩放被并进了字号），layer_effects.psd 的 11 个文字图层各丢 15 个值、改 4 个值。Prism 自己重新打开时看不出来（它读回的规格与重写前相同，两边重排出的像素逐字节一样，截图 `t07-add-path-masks.png` 第四格全黑），但 Photoshop 按文件里的引擎数据重新排字，看到的是另一段文字。
+
+修正按 M447 / M450 的原则：没编辑的照原样写，只重新生成编辑过的部分。
+
+| 情况 | 修正前 | 修正后 |
+|---|---|---|
+| 未编辑的文字图层 | 有路径文字且有改动时 TySh 按规格重写 | TySh 一律照原样写（`kept_tysh`，`psd_document.cpp:509`） |
+| 新式 Txt2（数字键） | 改动时整份重写或不写 | 按对象拼接：编辑过的对象替换原位，新对象接在末尾，其余字节不动（`merge_txt2`，`psd_text_frames.cpp:513`） |
+| 旧式 Txt2（具名键，如 text.psd） | 同上 | 读不出对象数时重新生成，但按原 TySh 的 `TextIndex` 留出位置，没用到的位置填空白对象，未编辑图层的 TySh 仍照原样（`dense_text_objects`，`psd_document.cpp:465`） |
+| 新建或编辑过的图层 | 生成 TySh 与对象 | 生成 TySh，`TextIndex` 指向自己的对象位置（`text_slot`，`psd_document.cpp:576`） |
+
+拼接靠两件事。一是 `engine_body_array`（`psd_engine_data.cpp:319`）用现有的引擎数据解析器找出某条键路径下数组每个元素的字节范围；Txt2 里对象在 `/1 /1`，框在 `/0 /8 /0`，字体在 `/0 /1 /0`，三处都找到才算可拼接（`txt2_object_count`，`psd_text_frames.cpp:500`）。二是 `tysh_text_index`（`psd_text.cpp:626`）从原 TySh 读出它引用的对象下标，`plan_text`（`psd_document.cpp:533`）据此给每个文字图层分位置：原样保存的图层占自己原来的位置，编辑过的图层沿用原位置，新图层取下一个空位，下标超过 4096 或数据不一致时退回整份重新生成。拼接时从后往前替换，任何一处对不上就返回原字节，不写半份。
+
+验证（`/Volumes/dopame/offload/m453/scripts/t07_resources.py`，四个文件 × 三种编辑，每次另存后按图层逐块比较记录）：
+
+| 文件 | 编辑 | 未编辑图层的 TySh | Txt2 |
+|---|---|---|---|
+| masks.psd | 加路径文字 | 3 个全部逐字节相同（修正前全部重写） | 16864 → 17492 字节，只有插入 |
+| layer_effects.psd | 加路径文字 | 11 个全部相同（修正前 9000 → 6240 等） | 19911 → 20540，只有插入 |
+| layers/type-layer.psd | 加路径文字 | 1 个相同 | 10719 → 11347，只有插入 |
+| text.psd | 加路径文字 | 1 个相同（修正前 10784 → 7268） | 具名键，重新生成 30498 → 1737 |
+| 四个文件 | 改一个字、改字体 | 全部相同 | 替换被编辑的那个对象，约 600–800 字节；修正前不写 Txt2 |
+
+图层记录里余下的差别都不是文字数据：值为 0 的 `lclr` / `lspf` 不写，附加块的顺序不同（`luni` 在前）。12 个输出 psd-tools 都能读；重新打开后未编辑图层的规格不变，加上的路径保留。展平引擎数据比较，三个文件的未编辑图层修正后 0 个值不同。
+
+**正常打开与强制重排。** 第二条发现说同一组文字正常打开与强制重排结果不同。正常打开显示文件存的像素，强制重排用我们的排字；两者的差别来自字体与排字，不来自资源。按两种字体环境各记一遍（`t07_fonts.py`，35 个文字图层，语料里所有含文字的文件）：
+
+| 字体环境 | 来源 | 字族数 | 枚举耗时 |
+|---|---|---|---|
+| 系统字体 | CoreText | 246 | 68.6 ms |
+| 缺字体 | `EDITOR_FONT_DIR` 指向 `native/tests/fixtures/fonts` | 3 | 2.1 ms |
+
+| 文件 | 图层 | 字符 / 字体段 | 原字体 | 断行两种环境 | 重排与合并图最大差 / 超过 3 的像素（有字体） | 同（缺字体） |
+|---|---|---|---|---|---|---|
+| text.psd | 1 | 29 / 1 | ArialMT | 相同 | 86 / 674 | 255 / 938 |
+| artboard.psd | 1 | 14 / 1 | Futura-Medium | 相同 | 186 / 6616 | 255 / 77778 |
+| layers/type-layer.psd | 1（框） | 1 / 1 | ArialMT | 相同 | 255 / 305 | 255 / 321 |
+| clip-adjustment.psd | 1 | 1 / 1 | ArialMT | 相同 | 72 / 32 | 255 / 35 |
+| blend-and-clipping.psd | 4 | 37 / 4 | ArialMT | 相同 | 238 / 2766 | 255 / 5085 |
+| layer_effects.psd | 11 | 109 / 11 | Arial-Black | 相同 | 239 / 110993 | 239 / 150462 |
+| masks.psd | 4（3 个框） | 36 / 6 | ProximaNova-Regular | 相同 | 255 / 7114 | 255 / 8995 |
+| masks2.psd | 1 | 31 / 2 | AdobeInvisFont | 相同 | 255 / 22639 | 255 / 22009 |
+| transparency/fill-opacity.psd | 1 | 1 / 1 | ArialMT | 相同 | 0 / 0 | 0 / 0 |
+
+35 个图层两种环境下断行全部相同，没有缺字形，语料里没有路径文字（`pen-text` 是 32 位文件，Worker 不打开）。有字体时的差别：框文字向右 3 px、向下 4 px（type-layer 的 `A`），Proxima Nova 本机没有装（masks 的小型大写字母 `sign in` 用替代字体），LCD 抗锯齿按平滑画。缺字体时差别变大，是因为换成了 Noto Sans（截图 `t07-fonts-missing-masks.png`：`text replaced` 字更大、下移约 16 px）。这些是 `rerender.text` 的 12 项已知失败，本里程碑没有改排字。
+
+**智能滤镜。** 分开检查了原缓存、替换内容后重算、改蒙版与参数（`t07_smart.py`）：
+
+| 检查 | 生成的高斯模糊 | ag-psd-smart-filter.psd（平均） |
+|---|---|---|
+| 原样另存再打开 | SoLd / PlLd / FEid 逐字节保留，合成差 0 | 块保留，合成差 0 |
+| 强制重算与存的缓存 | 0 | 修正前 66，修正后 26 |
+| 替换内容后重算，另存再打开 | 变 221，再打开差 0，换回差 0 | 变 10，再打开差 0，换回差 0 |
+| 改参数（半径 3 → 6）再改回 | 变 75，再打开保留参数，差 0；改回差 0 | 不适用 |
+| 滤镜蒙版 | 隐藏全部差 177，再打开保留，停用等于无蒙版，关滤镜等于隐藏全部的结果 | 文件里的蒙版关掉差 0，再打开仍是关 |
+
+平均的 66 是 `apply_average`（`filter_other.cpp:137`）的错：它把整块区域的 alpha 都设成平均 alpha，形状外面的透明处被涂上一层淡色。Photoshop 保留每个像素的覆盖率，只把颜色换成按 alpha 加权的平均色；修正后形状外与缓存一致（最多差 10，都在淡边上），余下的 26 是平均色本身差 0 到 10 级（我们 138,119,126，Photoshop 138,129,133）在抗锯齿边上的放大，原因没有找到。测试 `psd_average_smart_filter_recompute_matches_the_photoshop_cache`。
+
+**填充图层重排。** 语料里 44 个文件有填充图层，`rerender.fill` 的 54 项已知失败分三类：纯色填充按我们的覆盖率重画矢量蒙版，组合路径的减去、交叉丢失（截图 `t07-rerender-subtract.png`），其余是抗锯齿边差 4–182；渐变填充没有实现“与图层对齐”（渐变铺满画布而不是按矢量蒙版的范围，截图 `t07-rerender-gradient-styles.png`）；杂色渐变不支持。另外修了一处：填充图层的 JSON 把角度、对称、菱形都报成径向（main 的 `fill_layer_args.cpp:13`、`:79`），用报出的规格重画就变成了径向；现在五种都照原样报，属性面板也给出五种。对照实验（`fill_style_ctrl.py`，同一个 Worker 按报出的样式与按径向各重画一次）：gradient-styles.psd 的角度最大差 238 → 219，对称 255 → 157，菱形超过 3 的像素 758 → 677，都还是已知失败，余下的差别来自“与图层对齐”。测试 `fill_layer_gradient_styles_round_trip_through_the_snapshot`。
 
 ## 7. 测量
 
@@ -4232,7 +4296,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/document/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
 | `include/editor/document/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
 | `src/document/psd/psd_text_internal.hpp` | document | EngineData 的读写 `parse_engine_data` / `write_engine_data`（实现在 `psd_engine_data.cpp`），收发 `Descriptor`；`RunStyle` 与 run 的 JSON 互转；只给 `psd_text.cpp`（导入）、`psd_text_write.cpp`（导出）与测试（§6.91、§6.94） |
-| `src/document/psd/psd_text_frames.cpp` | document | `Txt2` 的框（§6.98）：读出路径与范围、框换成路径、路径换成框，生成整个 `Txt2` |
+| `src/document/psd/psd_text_frames.cpp` | document | `Txt2` 的框（§6.98）：读出路径与范围、框换成路径、路径换成框，生成整个 `Txt2`，按对象拼接新式 `Txt2`（§6.111） |
 | `src/document/psd/psd_filters_internal.hpp`、`psd_filters.cpp` | document | `filterFX` ↔ 智能滤镜：我们的滤镜与 Photoshop 类、`filterID`、参数键的对应表，滤镜库的效果表，`psd_kept` 的保留与写回，私有键 `dopameArgs`（§6.96） |
 | `include/editor/document/psd/psd_document.hpp`、`src/document/psd/psd_document.cpp` | document | PSD ↔ `DocState`、报告；流式读入的像素行直接写进图层瓦片，条带解码失败抛 `PsdDecodeError`（§6.82） |
 | `include/editor/document/kernel/transaction.hpp`、`src/document/kernel/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
