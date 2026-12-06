@@ -173,6 +173,7 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
       throw Error(StatusCode::InvalidArgument, c.prefix + e.what());
     }
   }
+  ops::settle_shapes_in_pixels(c, doc.state);
   if (channel >= 0 && !out.state.gray) {
     ops::keep_components(doc.state, out.state, out.rects, channel, pool);
   }

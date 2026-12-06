@@ -441,7 +441,9 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
     rec.layer.blend_key = r.fourcc();
     rec.layer.opacity = r.u8();
     rec.layer.clipping = r.u8() != 0;
-    rec.layer.visible = (r.u8() & 0x02) == 0;
+    const std::uint8_t flags = r.u8();
+    rec.layer.visible = (flags & 0x02) == 0;
+    rec.layer.irrelevant = (flags & 0x18) == 0x18;
     r.u8();
     const std::uint32_t extra = r.u32();
     const std::size_t extra_end = r.pos() + extra;

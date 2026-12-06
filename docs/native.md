@@ -3192,6 +3192,40 @@ JSON 字符串里的换行写成 `\n`，所以 `R1 ` 只可能出现在记录开
 
 **内存上限。** 一条回执在索引里约 0.75 KiB（33 字符的键、64 位十六进制摘要、方法名与文档 id 各一份字符串，加上哈希表与窗口里的键）：一个满窗口 4096 条约 3.0 MiB（`receipt_index_keeps_a_bounded_window_per_journal`），1002 条约 673 KiB。总量的上限是“日志数 × 3 MiB + 请求日志 3 MiB”，日志数是数据目录里打开与未恢复的文档数；页面的键（`tx-` 加时间与随机数，约 25 字符）比测试的短，实际更小。
 
+### 6.106 PSD 形状图层：文件存储的边缘、图层标志 0x10 与另存的形状像素（`psd_document.cpp`、`shape_ops.cpp`、`vector_mask.cpp`、`psd_read.cpp`、`psd_write.cpp`，里程碑 450）
+
+审查的 T05 指出，27 份 64 × 64 的三层椭圆（`blend-modes/*.psd`）打开后全部超差，最大差 14–83；换成文件里存的图层像素后 26 份达到预览容差。逐层比较边缘 alpha 后，问题分成两部分：Prism 不用文件存的像素、按路径重画边缘，而重画的覆盖率又与 Photoshop 的不同（§6.107）；另存时形状图层丢了图层记录的“像素与外观无关”标志（flags 第 4 位，0x10，只在第 3 位 0x08 置位时有效），psd-tools 和 Photoshop 因此把它读成填充层，102 个文件的图层类型树和可编辑对象数变了。
+
+**Photoshop 存了什么。** 形状图层的像素数据是 Photoshop 自己画好的一份：填充 × 路径的边缘覆盖率，矩形只覆盖形状。标志 0x10 告诉读取方这份像素可以不看，外观由矢量数据决定。矢量蒙版的密度和羽化不在这份像素里：`layer_mask_data.psd` 的形状带密度 80 % 的矢量蒙版，合并图里填充色铺满整张画布，存的像素却只有形状本身。所以存的像素只在“矢量蒙版启用、密度 1、羽化 0”时等于外观。
+
+**打开。** 读取器把 flags 的 0x18 位读进 `PsdLayer::irrelevant`。满足下表条件的图层保留文件里的像素，矢量蒙版记上 `in_pixels`；`effective_mask` 跳过 `in_pixels` 的矢量蒙版，合成时不再乘一次覆盖率（M447 的第一版就是因为乘了两次，边缘变淡，§6.105）。`display_mask` 照旧给出覆盖率，`enabled` 为假，页面的 GPU 合成因此与 Worker 一致。
+
+| 条件 | 原因 |
+|---|---|
+| 图层记录 flags 有 0x10 | 存的像素是对矢量内容的渲染 |
+| 8 位文件 | 16 位的重画要重建低字节，不在本次范围；16 位形状仍按路径重画 |
+| 矢量蒙版启用、密度 1、羽化 0 | 否则外观不等于存的像素 |
+| 画布内有存储像素 | 没有像素就只能重画 |
+| 填充层（`SoCo`、`GdFl`）或没有填充模型的像素层 | 后者是 `vscg` 填充或描边的形状，像 `stroke.psd`，存的像素里有描边，路径外的描边原来被矢量蒙版裁掉 |
+
+打开报告另起一行 “N shape layers with the edges stored in the file until their path or fill is edited”。`in_pixels` 写进日志的节点 JSON，崩溃恢复后仍然成立；op 的参数里出现这个字段会被忽略，页面不能用它把重画关掉。
+
+**编辑后重画。** `settle_shapes_in_pixels`（`registry.cpp` 在每个事务的全部 op 之后调用）逐个比较事务前后的形状。下列任何一项变了，就按填充参数整层重画（与 `fill_layer.update` 同一路径），去掉 `in_pixels`，并报告整张画布的像素与蒙版矩形；没有填充模型的像素层只去掉标志，之后矢量蒙版作用在原像素上，与 M450 之前打开时一样。
+
+| 变化 | 例子 |
+|---|---|
+| 路径、反相、密度、羽化 | `path.set`、`vector_mask.properties`、`layer.translate`（链接的矢量蒙版随图层移动）、画布旋转与缩放 |
+| 矢量蒙版启用状态或被删除、栅格化 | `vector_mask.enable`、`path.delete`、`vector_mask.rasterize` |
+| 填充 | `fill_layer.update`（op 自己已重画，这里只去掉标志） |
+| 填充模型被去掉 | `layer.rasterize`：先用事务前的填充参数重画，再转成带矢量蒙版的像素层 |
+| 图层像素被其他 op 改了 | 报告了这一层像素矩形的任何 op |
+
+撤销回到事务前的状态，存的边缘随之回来。复制图层连同像素和标志一起复制。
+
+**另存。** 8 位文档里，带矢量蒙版的填充层和 `in_pixels` 的图层写 0x10。`in_pixels` 的图层原样写存的像素；其余填充层写“填充 × 矢量蒙版当前的覆盖率”，矩形收到覆盖率不为 0 的范围（`mask_tile_bounds` 的并，不是整块瓦片），与 Photoshop 存的形式一致，不认矢量数据的读取方也看到形状而不是铺满画布的颜色。这份像素在下次打开时又满足上表的条件，所以 Prism 自己另存再打开，形状的合成逐字节相同。没有填充模型、也没有 `in_pixels` 的像素层（普通像素层加矢量蒙版）不写 0x10。
+
+**结果。** 逐文件检查从通过 1460 变成 1848，没有退步；T05 的已知失败从 415 降到 51（图层类型树与可编辑对象数 220 → 24，形状边缘的预览 195 → 27），T06 从 177 降到 153。27 份椭圆里 26 份的 `preview.open`、`preview.saved`、`preview.renamed` 转为通过（最大差 2–3），`dissolve.psd` 见 §6.104 的 Dissolve 检查。测试：`psd_shape_layer_shows_its_stored_edges_until_the_path_or_fill_changes`（存的像素故意与路径不同：打开后显示存的像素，再另存仍带 0x10 和形状矩形；`path.set`、撤销、`fill_layer.update`、`layer.rasterize` 各验一次）与 `psd_shape_pixels_without_the_irrelevant_flag_are_rendered_from_the_path`，修正前都失败。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：

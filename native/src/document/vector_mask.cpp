@@ -127,8 +127,12 @@ bool same_vector_mask(const VectorMask *a, const VectorMask *b) {
   if (!a || !b) {
     return a == b;
   }
-  return a->subpaths == b->subpaths && a->invert == b->invert && a->enabled == b->enabled && a->linked == b->linked &&
-         a->density == b->density && a->feather == b->feather;
+  return same_vector_geometry(*a, *b) && a->enabled == b->enabled && a->linked == b->linked &&
+         a->in_pixels == b->in_pixels;
+}
+
+bool same_vector_geometry(const VectorMask &a, const VectorMask &b) {
+  return a.subpaths == b.subpaths && a.invert == b.invert && a.density == b.density && a.feather == b.feather;
 }
 
 void refresh_vector_mask(Layer &layer, int width, int height, ThreadPool &pool) {
@@ -156,7 +160,7 @@ void refresh_vector_mask(Layer &layer, int width, int height, ThreadPool &pool) 
 std::optional<LayerMask> effective_mask(const Layer &layer) {
   const bool pixel_on = layer.mask && layer.mask->enabled;
   const VectorMask *v = layer.vmask ? &*layer.vmask : nullptr;
-  const bool vector_on = v && v->enabled && v->coverage;
+  const bool vector_on = v && v->enabled && v->coverage && !v->in_pixels;
   if (pixel_on && vector_on && v->combined) {
     return LayerMask(v->combined, v->combined_value, true, v->generation);
   }
@@ -187,9 +191,13 @@ std::uint64_t display_mask_generation(const Layer &layer) {
 }
 
 Json vector_mask_json(const VectorMask &m) {
-  return Json{{"enabled", m.enabled}, {"invert", m.invert},         {"density", m.density},
-                        {"feather", m.feather}, {"generation", m.generation}, {"subpaths", m.subpaths},
-                        {"linked", m.linked}};
+  Json out{{"enabled", m.enabled}, {"invert", m.invert},         {"density", m.density},
+           {"feather", m.feather}, {"generation", m.generation}, {"subpaths", m.subpaths},
+           {"linked", m.linked}};
+  if (m.in_pixels) {
+    out["in_pixels"] = true;
+  }
+  return out;
 }
 
 VectorMask parse_vector_mask(const Json &value) {

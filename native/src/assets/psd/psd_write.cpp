@@ -597,7 +597,7 @@ void write_layer_records(Writer &out, const std::vector<Prepared> &prepared, con
     out.fourcc(pad_key(layer.blend_key));
     out.u8(layer.opacity);
     out.u8(layer.clipping ? 1 : 0);
-    out.u8(static_cast<std::uint8_t>(0x08 | (layer.visible ? 0 : 0x02)));
+    out.u8(static_cast<std::uint8_t>(0x08 | (layer.visible ? 0 : 0x02) | (layer.irrelevant ? 0x10 : 0)));
     out.u8(0);
     out.u32(static_cast<std::uint32_t>(p.extra.size()));
     out.bytes(p.extra.data(), p.extra.size());

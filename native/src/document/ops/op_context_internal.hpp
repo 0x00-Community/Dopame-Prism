@@ -183,6 +183,7 @@ void keep_bitmap(DocState &state, const PixelRects &rects, ThreadPool &pool);
 void keep_components(const DocState &before, DocState &state, const PixelRects &rects, int channel, ThreadPool &pool);
 
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape);
+void settle_shapes_in_pixels(OpContext &c, const DocState &before);
 void set_smart(OpContext &c, std::size_t idx, const Projective &matrix, const Projective *mask_move = nullptr);
 void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObject> next);
 void add_smart_filter(OpContext &c, std::size_t idx, const Json &args, FilterParams params);

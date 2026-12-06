@@ -64,6 +64,7 @@ struct PsdLayer {
   std::vector<std::uint8_t> rgba;
   std::vector<std::uint8_t> rgba_low;
   bool visible = true;
+  bool irrelevant = false;
   std::uint8_t opacity = 255;
   std::uint8_t fill = 255;
   std::uint32_t protect = 0;
@@ -156,6 +157,7 @@ struct PsdOutLayer {
   std::string name;
   IRect rect;
   bool visible = true;
+  bool irrelevant = false;
   std::uint8_t opacity = 255;
   std::uint8_t fill = 255;
   std::uint32_t protect = 0;

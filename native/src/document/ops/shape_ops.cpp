@@ -3,10 +3,14 @@
 #include "editor/document/args/fill_layer_args.hpp"
 #include "editor/document/args/shape_args.hpp"
 #include "editor/document/layer_tree.hpp"
+#include "editor/document/vector_mask.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/operators/style/fill_layer.hpp"
 #include "editor/operators/style/shape.hpp"
+
+#include <algorithm>
+#include <map>
 
 namespace editor {
 
@@ -108,6 +112,47 @@ void op_fill_layer_update(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, canvas_of(c.state));
 }
 
+}
+
+void settle_shapes_in_pixels(OpContext &c, const DocState &before) {
+  const auto baked = [](const Layer &l) { return l.vmask && l.vmask->in_pixels; };
+  if (std::none_of(before.layers.begin(), before.layers.end(), baked)) {
+    return;
+  }
+  std::map<std::string, const Layer *> was_of;
+  for (const Layer &l : before.layers) {
+    if (baked(l)) {
+      was_of[l.id] = &l;
+    }
+  }
+  const IRect canvas = canvas_of(c.state);
+  for (Layer &layer : c.state.layers) {
+    const auto it = was_of.find(layer.id);
+    if (it == was_of.end()) {
+      continue;
+    }
+    const Layer &was = *it->second;
+    const bool refilled = layer.fill_layer && layer.fill_layer_version != was.fill_layer_version;
+    const auto touched = c.rects.find(layer.id);
+    const bool same_fill = static_cast<bool>(layer.fill_layer) == static_cast<bool>(was.fill_layer) && !refilled;
+    const bool kept = baked(layer) && same_fill && layer.vmask->enabled == was.vmask->enabled &&
+                      same_vector_geometry(*layer.vmask, *was.vmask) &&
+                      (touched == c.rects.end() || touched->second.empty());
+    if (kept) {
+      continue;
+    }
+    const FillLayerSpec *spec = layer.fill_layer ? &*layer.fill_layer : was.fill_layer ? &*was.fill_layer : nullptr;
+    if (spec && !refilled) {
+      layer.raster = render_fill_layer(*spec, c.state.width, c.state.height, c.pool);
+      layer.outside.reset();
+      add_rect(c, layer.id, canvas);
+    }
+    if (layer.vmask) {
+      layer.vmask->in_pixels = false;
+      IRect &slot = c.mask_rects[layer.id];
+      slot = unite(slot, canvas);
+    }
+  }
 }
 
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape) {

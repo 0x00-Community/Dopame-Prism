@@ -3,7 +3,9 @@
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/document/psd/psd_layers.hpp"
 
+#include <array>
 #include <cstdio>
+#include <cstring>
 
 using namespace service_env;
 
@@ -349,4 +351,145 @@ TEST(psd_curves_mixing_drawn_and_point_curves_keep_their_pixels) {
   CHECK(!adj.contains("points_red"));
   CHECK_EQ(adj["lut_red"].dump(), Json(std::vector<int>(red.begin(), red.end())).dump());
   CHECK(env.read_composite(back.result()["document_id"]) == composite);
+}
+
+namespace {
+
+Json circle_path(double cx, double cy, double r) {
+  const double k = 0.5522847498 * r;
+  auto a = [](double x, double y, double ix, double iy, double ox, double oy) { return Json::array({x, y, ix, iy, ox, oy}); };
+  return Json::array({Json{{"closed", true},
+                           {"anchors", Json::array({a(cx, cy - r, cx - k, cy - r, cx + k, cy - r),
+                                                    a(cx + r, cy, cx + r, cy - k, cx + r, cy + k),
+                                                    a(cx, cy + r, cx + k, cy + r, cx - k, cy + r),
+                                                    a(cx - r, cy, cx - r, cy + k, cx - r, cy - k)})}}});
+}
+
+struct StoredShape {
+  Bytes file;
+  int alpha_at_corner = 0;
+};
+
+void shape_file_with_stored_pixels(Env &env, bool irrelevant, StoredShape &s) {
+  Json snap = env.create(64, 64);
+  const std::string doc = snap["document_id"];
+  Call made = env.commit(doc, 0,
+                         {{{"op", "fill_layer.create"},
+                           {"args",
+                            {{"name", "Shape"},
+                             {"fill", {{"kind", "solid"}, {"color", {255, 0, 0}}}},
+                             {"vector_mask", {{"subpaths", circle_path(32, 32, 16)}}}}}}});
+  REQUIRE(made.ok());
+  Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(out.ok());
+  const PsdDocument exported = parse(download(env, out.result()));
+  const PsdLayer *shape = layer_named(exported, "Shape");
+  REQUIRE(shape != nullptr);
+  CHECK(shape->irrelevant);
+  CHECK(shape->rect == (IRect{16, 16, 32, 32}));
+  Call reopened = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+  REQUIRE(reopened.ok());
+  CHECK(by_name(reopened.result()["nodes"], "Shape")["vector_mask"].value("in_pixels", false));
+  CHECK(env.read_composite(reopened.result()["document_id"]) == env.read_composite(doc));
+
+  std::vector<PsdOutLayer> layers(2);
+  layers[0].name = "Background";
+  layers[0].rect = IRect{0, 0, 64, 64};
+  layers[0].rgba = [](int, int rows, std::uint8_t *dst, std::size_t stride) {
+    std::memset(dst, 255, stride * static_cast<std::size_t>(rows));
+  };
+  layers[1].name = "Shape";
+  layers[1].rect = IRect{16, 16, 32, 32};
+  layers[1].irrelevant = irrelevant;
+  for (const PsdBlock &b : shape->kept) {
+    if (b.key == "SoCo" || b.key == "vmsk") {
+      layers[1].blocks.push_back(b);
+    }
+  }
+  CHECK_EQ(layers[1].blocks.size(), std::size_t{2});
+  layers[1].rgba = [](int, int rows, std::uint8_t *dst, std::size_t stride) {
+    for (int r = 0; r < rows; ++r) {
+      for (int x = 0; x < 32; ++x) {
+        std::uint8_t *p = dst + static_cast<std::size_t>(r) * stride + static_cast<std::size_t>(x) * 4;
+        p[0] = 255;
+        p[1] = 0;
+        p[2] = 0;
+        p[3] = 100;
+      }
+    }
+  };
+  s.alpha_at_corner = 100;
+  write_psd(64, 64, layers, [](int, int rows, std::uint8_t *dst, std::size_t stride) {
+    std::memset(dst, 255, stride * static_cast<std::size_t>(rows));
+  }, [&](const std::uint8_t *data, std::size_t size) { s.file.insert(s.file.end(), data, data + size); }, env.pool);
+}
+
+std::array<int, 4> pixel(Env &env, const std::string &doc, int x, int y) {
+  const Bytes all = env.read_composite(doc);
+  const std::size_t at = (static_cast<std::size_t>(y) * 64 + static_cast<std::size_t>(x)) * 4;
+  return {all[at], all[at + 1], all[at + 2], all[at + 3]};
+}
+
+}
+
+TEST(psd_shape_layer_shows_its_stored_edges_until_the_path_or_fill_changes) {
+  Env env;
+  StoredShape stored;
+  shape_file_with_stored_pixels(env, true, stored);
+  Call opened = env.call("document.open", {{"asset_id", env.upload(stored.file)}});
+  REQUIRE(opened.ok());
+  const std::string doc = opened.result()["document_id"];
+  std::uint64_t rev = opened.result()["revision"];
+  const Json shape = by_name(opened.result()["nodes"], "Shape");
+  REQUIRE(shape.contains("vector_mask"));
+  CHECK_EQ(shape["kind"].get<std::string>(), std::string("fill"));
+  CHECK(shape["vector_mask"].value("in_pixels", false));
+  const std::string id = shape["id"];
+  const std::array<int, 4> corner = pixel(env, doc, 17, 17);
+  CHECK_EQ(corner[1], 255 - (255 * stored.alpha_at_corner + 127) / 255);
+  CHECK_EQ(pixel(env, doc, 32, 32)[1], corner[1]);
+  CHECK_EQ(pixel(env, doc, 8, 8)[1], 255);
+
+  Call again = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(again.ok());
+  const PsdDocument saved = parse(download(env, again.result()));
+  const PsdLayer *kept = layer_named(saved, "Shape");
+  REQUIRE(kept != nullptr);
+  CHECK(kept->irrelevant);
+  CHECK(kept->rect == (IRect{16, 16, 32, 32}));
+
+  REQUIRE(env.commit(doc, rev, {{{"op", "path.set"}, {"args", {{"path_id", "vm:" + id}, {"subpaths", circle_path(33, 32, 16)}}}}})
+              .ok());
+  ++rev;
+  CHECK(!by_name(env.snapshot(doc)["nodes"], "Shape")["vector_mask"].value("in_pixels", false));
+  CHECK_EQ(pixel(env, doc, 17, 17)[1], 255);
+  CHECK_EQ(pixel(env, doc, 33, 32)[1], 0);
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+  ++rev;
+  CHECK_EQ(pixel(env, doc, 17, 17)[1], corner[1]);
+  CHECK(by_name(env.snapshot(doc)["nodes"], "Shape")["vector_mask"].value("in_pixels", false));
+
+  REQUIRE(env.commit(doc, rev, {{{"op", "fill_layer.update"}, {"target_id", id}, {"args", {{"fill", shape["fill_layer"]}}}}})
+              .ok());
+  ++rev;
+  CHECK(!by_name(env.snapshot(doc)["nodes"], "Shape")["vector_mask"].value("in_pixels", false));
+  CHECK_EQ(pixel(env, doc, 17, 17)[1], 255);
+  CHECK_EQ(pixel(env, doc, 32, 32)[1], 0);
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+  ++rev;
+  REQUIRE(env.commit(doc, rev, {{{"op", "layer.rasterize"}, {"target_id", id}, {"args", Json::object()}}}).ok());
+  CHECK_EQ(pixel(env, doc, 17, 17)[1], 255);
+  CHECK_EQ(pixel(env, doc, 32, 32)[1], 0);
+}
+
+TEST(psd_shape_pixels_without_the_irrelevant_flag_are_rendered_from_the_path) {
+  Env env;
+  StoredShape stored;
+  shape_file_with_stored_pixels(env, false, stored);
+  Call opened = env.call("document.open", {{"asset_id", env.upload(stored.file)}});
+  REQUIRE(opened.ok());
+  const std::string doc = opened.result()["document_id"];
+  CHECK(!by_name(opened.result()["nodes"], "Shape")["vector_mask"].value("in_pixels", false));
+  CHECK_EQ(pixel(env, doc, 17, 17)[1], 255);
+  CHECK_EQ(pixel(env, doc, 32, 32)[1], 0);
 }

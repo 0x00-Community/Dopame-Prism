@@ -643,6 +643,7 @@ struct JournalRestore {
     }
     if (node.contains("vector_mask") && node.at("vector_mask").is_object()) {
       layer.vmask = parse_vector_mask(node.at("vector_mask"));
+      layer.vmask->in_pixels = node.at("vector_mask").value("in_pixels", false);
     }
   }
 

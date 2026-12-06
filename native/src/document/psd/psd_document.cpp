@@ -1106,12 +1106,25 @@ struct PsdImporter {
     }
   }
 
+  bool shape_in_pixels(const PsdLayer &l, const Layer &layer) const {
+    return l.irrelevant && psd.depth == 8 && layer.vmask && layer.vmask->enabled && layer.vmask->density == 1.0 &&
+           layer.vmask->feather == 0.0 && !intersect(l.pixels, IRect{0, 0, w, h}).empty();
+  }
+
   void import_fill(const PsdLayer &l, Layer &layer, const std::string &name) {
     const PsdFillImport fill = fill_from_psd(l.kept);
     if (fill.found && fill.ok) {
       layer.fill_layer = fill.spec;
-      Raster rendered = render_fill_layer(fill.spec, w, h, pool);
       const IRect stored = intersect(l.pixels, IRect{0, 0, w, h});
+      if (shape_in_pixels(l, layer)) {
+        layer.vmask->in_pixels = true;
+        layer.outside.reset();
+        layer.low_outside.reset();
+        ++fills;
+        ++shapes_in_pixels;
+        return;
+      }
+      Raster rendered = render_fill_layer(fill.spec, w, h, pool);
       if (!stored.empty() && !layer.vmask) {
         const std::size_t stride = static_cast<std::size_t>(stored.w) * 4;
         std::vector<std::uint8_t> kept(stride * static_cast<std::size_t>(stored.h));
@@ -1176,6 +1189,10 @@ struct PsdImporter {
     import_smart(l, layer, name);
     import_fill(l, layer, name);
     import_style(l, layer, name);
+    if (!layer.fill_layer && !layer.text && !layer.smart && shape_in_pixels(l, layer)) {
+      layer.vmask->in_pixels = true;
+      ++shapes_in_pixels;
+    }
     layer.clipped = l.clipping;
     std::set<std::string> modelled = modelled_masks(layer, {});
     if (layer.fill_layer) {
@@ -1235,6 +1252,10 @@ struct PsdImporter {
     }
     if (fills > 0) {
       report.preserved(std::to_string(fills) + " fill layers, showing the pixels stored in the file until they are edited");
+    }
+    if (shapes_in_pixels > 0) {
+      report.preserved(std::to_string(shapes_in_pixels) +
+                       " shape layers with the edges stored in the file until their path or fill is edited");
     }
     if (styled > 0) {
       report.preserved(std::to_string(styled) + " layer styles");
@@ -1309,6 +1330,7 @@ struct PsdImporter {
   int pixel_layers = 0;
   int adjustments = 0;
   int fills = 0;
+  int shapes_in_pixels = 0;
   int styled = 0;
   int masks = 0;
   int groups = 0;
@@ -1551,6 +1573,55 @@ struct PsdExporter {
     }
   }
 
+  void put_shape_pixels(PsdOutLayer &o, const Layer &layer) {
+    if (!layer.vmask || state.depth != 8) {
+      return;
+    }
+    const VectorMask &v = *layer.vmask;
+    if (v.in_pixels) {
+      o.irrelevant = true;
+      return;
+    }
+    if (!layer.fill_layer) {
+      return;
+    }
+    if (!v.enabled) {
+      o.irrelevant = true;
+      return;
+    }
+    if (!v.coverage) {
+      return;
+    }
+    o.irrelevant = true;
+    IRect covered;
+    for (int ty = 0; ty < v.coverage->tiles_y(); ++ty) {
+      for (int tx = 0; tx < v.coverage->tiles_x(); ++tx) {
+        if (const MaskTile *t = v.coverage->tile(tx, ty)) {
+          covered = unite(covered, mask_tile_bounds(*t, tx, ty));
+        }
+      }
+    }
+    o.rect = intersect(o.rect, v.coverage_value == 0 ? covered : canvas);
+    ThreadPool &pool = this->pool;
+    const Raster *raster = &layer.raster;
+    const LayerMask cover(v.coverage, v.coverage_value, true, 0);
+    const IRect rect = o.rect;
+    o.rgba = [raster, cover, rect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+      const IRect part{rect.x, rect.y + y, rect.w, rows};
+      read_pixels(*raster, part, dst, stride, pool);
+      std::vector<std::uint8_t> m(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rows));
+      read_layer_mask(cover, part, m.data(), static_cast<std::size_t>(rect.w), pool);
+      for (int r = 0; r < rows; ++r) {
+        std::uint8_t *p = dst + static_cast<std::size_t>(r) * stride;
+        const std::uint8_t *c = m.data() + static_cast<std::size_t>(r) * static_cast<std::size_t>(rect.w);
+        for (int x = 0; x < rect.w; ++x) {
+          std::uint8_t &a = p[static_cast<std::size_t>(x) * 4 + 3];
+          a = static_cast<std::uint8_t>((static_cast<unsigned>(a) * c[x] + 127u) / 255u);
+        }
+      }
+    };
+  }
+
   void put_gray(PsdOutLayer &o, const Layer &layer, const IRect &rect) {
     if (state.gray) {
       const bool deep = state.depth == 16 && layer.low.width() == layer.raster.width();
@@ -1652,7 +1723,8 @@ struct PsdExporter {
     put_style(o, layer, style_kept);
     const IRect rect = o.rect;
     put_pixels(o, layer, rect);
-    put_gray(o, layer, rect);
+    put_shape_pixels(o, layer);
+    put_gray(o, layer, o.rect);
     attach_mask(o, layer);
     put_text(o, layer, rect);
     if (layer.shape) {

@@ -22,6 +22,7 @@ struct VectorMask {
   double density = 1.0;
   double feather = 0.0;
   std::uint64_t generation = 0;
+  bool in_pixels = false;
 
   MaskPtr coverage;
   std::uint8_t coverage_value = 0;
@@ -40,6 +41,7 @@ struct VectorMask {
 };
 
 bool same_vector_mask(const VectorMask *a, const VectorMask *b);
+bool same_vector_geometry(const VectorMask &a, const VectorMask &b);
 
 IRect vector_mask_reach(const Json &subpaths, double feather);
 

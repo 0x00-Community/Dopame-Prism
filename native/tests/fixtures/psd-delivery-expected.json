@@ -1684,8 +1684,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -1704,14 +1704,6 @@
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
      "max": 193
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -1831,20 +1823,10 @@
     "rerender.fill": "missing: no reference preview",
     "save.saved": "pass",
     "preview.saved": "missing: no embedded preview",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "missing: no embedded preview"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -1876,42 +1858,19 @@
    "file": "blend-modes/color-burn.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 66
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 66
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 66
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 66
     }
    },
@@ -1930,42 +1889,19 @@
    "file": "blend-modes/color-dodge.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -1984,43 +1920,20 @@
    "file": "blend-modes/color.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -2038,43 +1951,20 @@
    "file": "blend-modes/darken.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -2092,43 +1982,20 @@
    "file": "blend-modes/darker-color.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -2146,42 +2013,19 @@
    "file": "blend-modes/difference.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -2204,8 +2048,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -2224,14 +2068,6 @@
      "reason": "shape edges differ from the merged image",
      "task": "T05",
      "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "shape edges differ from the merged image",
@@ -2254,42 +2090,19 @@
    "file": "blend-modes/divide.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 66
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 66
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 66
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 66
     }
    },
@@ -2308,42 +2121,19 @@
    "file": "blend-modes/exclusion.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -2366,8 +2156,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -2386,14 +2176,6 @@
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
      "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -2445,43 +2227,20 @@
    "file": "blend-modes/hard-light.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -2499,42 +2258,19 @@
    "file": "blend-modes/hard-mix.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 66
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 66
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 66
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 66
     }
    },
@@ -2553,43 +2289,20 @@
    "file": "blend-modes/hue.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -2607,42 +2320,19 @@
    "file": "blend-modes/lighten.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -2661,43 +2351,20 @@
    "file": "blend-modes/lighter-color.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 82
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 82
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 83
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 83
     }
    },
    "degradation": {
@@ -2715,43 +2382,20 @@
    "file": "blend-modes/linear-burn.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -2769,42 +2413,19 @@
    "file": "blend-modes/linear-dodge.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -2823,43 +2444,20 @@
    "file": "blend-modes/linear-light.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -2877,42 +2475,19 @@
    "file": "blend-modes/luminosity.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -2931,43 +2506,20 @@
    "file": "blend-modes/multiply.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -2985,43 +2537,20 @@
    "file": "blend-modes/normal.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -3039,42 +2568,19 @@
    "file": "blend-modes/overlay.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -3093,43 +2599,20 @@
    "file": "blend-modes/pass-through.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 14
     }
    },
    "degradation": {
@@ -3147,43 +2630,20 @@
    "file": "blend-modes/pin-light.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -3205,8 +2665,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -3225,14 +2685,6 @@
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
      "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -3255,42 +2707,19 @@
    "file": "blend-modes/saturation.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -3309,42 +2738,19 @@
    "file": "blend-modes/screen.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -3363,42 +2769,19 @@
    "file": "blend-modes/soft-light.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -3417,42 +2800,19 @@
    "file": "blend-modes/subtract.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 14
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 14
     }
    },
@@ -3471,43 +2831,20 @@
    "file": "blend-modes/vivid-light.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 15
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 15
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 14
     }
    },
    "degradation": {
@@ -3602,42 +2939,19 @@
    "file": "clipping-mask.psb",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 25
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 25
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 25
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 25
     }
    },
@@ -3656,42 +2970,19 @@
    "file": "clipping-mask.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 47
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 47
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 47
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 47
     }
    },
@@ -3714,8 +3005,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -3723,7 +3014,7 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 147
+     "max": 87
     },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
@@ -3733,20 +3024,12 @@
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 147
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
+     "max": 87
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 147
+     "max": 87
     }
    },
    "degradation": {
@@ -3768,20 +3051,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -3802,8 +3075,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -3822,14 +3095,6 @@
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
      "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -3856,20 +3121,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -4427,38 +3682,13 @@
    "file": "descriptors/stroke-color-descriptors-gray.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 111
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 111
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 111
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -4538,38 +3768,13 @@
    "file": "descriptors/stroke-color-descriptors-rgb.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 115
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 115
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 115
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -4752,38 +3957,13 @@
    "file": "effects/double-stroke-effects.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -5050,20 +4230,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -5084,8 +4254,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -5093,7 +4263,7 @@
     "preview.open": {
      "reason": "shape edges differ from the merged image",
      "task": "T05",
-     "max": 220
+     "max": 125
     },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
@@ -5103,20 +4273,12 @@
     "preview.saved": {
      "reason": "shape edges differ from the merged image",
      "task": "T05",
-     "max": 220
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
+     "max": 125
     },
     "preview.renamed": {
      "reason": "shape edges differ from the merged image",
      "task": "T05",
-     "max": 220
+     "max": 125
     }
    },
    "degradation": {
@@ -5137,8 +4299,8 @@
     "preview.open": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -5152,14 +4314,6 @@
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
      "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -5186,8 +4340,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -5206,14 +4360,6 @@
      "reason": "shape edges differ from the merged image",
      "task": "T05",
      "max": 153
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "shape edges differ from the merged image",
@@ -5240,8 +4386,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -5260,14 +4406,6 @@
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
      "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -5340,20 +4478,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -5374,20 +4502,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -5488,42 +4606,19 @@
    "file": "gradient-sizes.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 149
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 149
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 149
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 149
     }
    },
@@ -5542,49 +4637,26 @@
    "file": "gradient-styles.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 255
     }
    },
    "degradation": {
     "import": [
      0,
-     5
+     0
     ],
     "export": [
      0,
@@ -5748,42 +4820,19 @@
    "file": "gray1.psb",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 159
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 159
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 159
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 159
     }
    },
@@ -5802,42 +4851,19 @@
    "file": "gray1.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 166
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 166
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 166
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 166
     }
    },
@@ -5896,42 +4922,19 @@
    "file": "group.psb",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 24
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 24
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 24
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 24
     }
    },
@@ -5950,42 +4953,19 @@
    "file": "group.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 22
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 22
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 22
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 22
     }
    },
@@ -6008,20 +4988,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -6042,20 +5012,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -6072,42 +5032,19 @@
    "file": "hidden-layer.psb",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 24
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 24
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 24
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 24
     }
    },
@@ -6126,42 +5063,19 @@
    "file": "hidden-layer.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 27
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 27
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 27
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 27
     }
    },
@@ -6298,8 +5212,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -6318,14 +5232,6 @@
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
      "max": 230
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
@@ -6352,8 +5258,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -6361,7 +5267,7 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 229
+     "max": 226
     },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
@@ -6371,20 +5277,12 @@
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 229
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
+     "max": 226
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 229
+     "max": 226
     }
    },
    "degradation": {
@@ -6452,8 +5350,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -6472,14 +5370,6 @@
      "reason": "shape edges differ from the merged image",
      "task": "T05",
      "max": 62
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "shape edges differ from the merged image",
@@ -6506,8 +5396,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -6526,14 +5416,6 @@
      "reason": "shape edges differ from the merged image",
      "task": "T05",
      "max": 62
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "shape edges differ from the merged image",
@@ -6710,20 +5592,10 @@
     "rerender.fill": "missing: no reference preview",
     "save.saved": "pass",
     "preview.saved": "missing: no embedded preview",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "missing: no embedded preview"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -7364,38 +6236,13 @@
    "file": "layers/shape-layer.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 134
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 134
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 134
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -7536,42 +6383,19 @@
    "file": "mask-density-layermask.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 73
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 73
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 73
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 73
     }
    },
@@ -7640,20 +6464,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -7735,20 +6549,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -7769,20 +6573,10 @@
     "rerender.fill": "pass",
     "save.saved": "pass",
     "preview.saved": "pass",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "pass"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -7827,8 +6621,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -7836,7 +6630,7 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 69
+     "max": 22
     },
     "rerender.text": {
      "reason": "text re-render differs from the stored pixels",
@@ -7851,20 +6645,12 @@
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 69
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
+     "max": 22
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 69
+     "max": 22
     }
    },
    "degradation": {
@@ -7887,8 +6673,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -7896,7 +6682,7 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 69
+     "max": 65
     },
     "rerender.text": {
      "reason": "text re-render differs from the stored pixels",
@@ -7911,20 +6697,12 @@
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 69
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
+     "max": 65
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 69
+     "max": 65
     }
    },
    "degradation": {
@@ -7946,20 +6724,10 @@
     "rerender.fill": "missing: no reference preview",
     "save.saved": "pass",
     "preview.saved": "missing: no embedded preview",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "missing: no embedded preview"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -7981,8 +6749,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -8006,14 +6774,6 @@
      "reason": "shape edges differ from the merged image",
      "task": "T05",
      "max": 40
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "shape edges differ from the merged image",
@@ -8041,8 +6801,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -8067,14 +6827,6 @@
      "task": "T05",
      "max": 40
     },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
     "preview.renamed": {
      "reason": "shape edges differ from the merged image",
      "task": "T05",
@@ -8096,42 +6848,19 @@
    "file": "masks3.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 59
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 59
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 59
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 59
     }
    },
@@ -8219,42 +6948,19 @@
    "file": "note.psb",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 36
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 36
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 36
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 36
     }
    },
@@ -8277,20 +6983,10 @@
     "rerender.fill": "missing: no reference preview",
     "save.saved": "pass",
     "preview.saved": "missing: no embedded preview",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "missing: no embedded preview"
-   },
-   "known": {
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    }
    },
    "degradation": {
     "import": [
@@ -8661,42 +7357,19 @@
    "file": "path-operations/combine-group.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 74
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 74
     }
    },
@@ -8715,38 +7388,13 @@
    "file": "path-operations/combine.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 75
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 75
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 75
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -8763,38 +7411,13 @@
    "file": "path-operations/exclude-first.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -8811,42 +7434,19 @@
    "file": "path-operations/exclude-group.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 255
     }
    },
@@ -8865,38 +7465,13 @@
    "file": "path-operations/exclude.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 104
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 104
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 104
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -8913,38 +7488,13 @@
    "file": "path-operations/intersect-all.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -8961,38 +7511,13 @@
    "file": "path-operations/intersect-first.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -9009,42 +7534,19 @@
    "file": "path-operations/intersect-group.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 255
     }
    },
@@ -9063,38 +7565,13 @@
    "file": "path-operations/subtract-all.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 69
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 69
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 69
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -9111,38 +7588,13 @@
    "file": "path-operations/subtract-first.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 74
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -9159,42 +7611,19 @@
    "file": "path-operations/subtract-group.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 255
     }
    },
@@ -9213,38 +7642,13 @@
    "file": "path-operations/subtract-second.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 75
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 75
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 75
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -9265,8 +7669,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -9285,14 +7689,6 @@
      "reason": "shape edges differ from the merged image",
      "task": "T05",
      "max": 105
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
     },
     "preview.renamed": {
      "reason": "shape edges differ from the merged image",
@@ -9495,42 +7891,19 @@
    "file": "smart-object-slice.psb",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 35
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 35
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 35
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 35
     }
    },
@@ -9549,42 +7922,19 @@
    "file": "smart-object-slice.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 34
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 34
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 34
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
      "max": 34
     }
    },
@@ -9603,38 +7953,13 @@
    "file": "stroke-center-no-fill.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -9651,38 +7976,13 @@
    "file": "stroke-center.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -9699,38 +7999,13 @@
    "file": "stroke-outer-no-fill.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -9747,38 +8022,13 @@
    "file": "stroke-outer.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 255
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -9795,38 +8045,13 @@
    "file": "stroke.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 192
-    },
-    "preview.saved": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 192
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "shape edges differ from the merged image",
-     "task": "T05",
-     "max": 192
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -10273,8 +8498,8 @@
     "rerender.fill": "fail",
     "save.saved": "pass",
     "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
     "preview.renamed": "fail"
    },
@@ -10282,7 +8507,7 @@
     "preview.open": {
      "reason": "shallow and deep knockout are not composited",
      "task": "T06",
-     "max": 255
+     "max": 100
     },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
@@ -10292,20 +8517,12 @@
     "preview.saved": {
      "reason": "shallow and deep knockout are not composited",
      "task": "T06",
-     "max": 255
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
+     "max": 100
     },
     "preview.renamed": {
      "reason": "shallow and deep knockout are not composited",
      "task": "T06",
-     "max": 255
+     "max": 100
     }
    },
    "degradation": {
@@ -10495,42 +8712,19 @@
    "file": "transparency/transparency-group.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
-    "tree": "fail",
-    "editable": "fail",
+    "preview.saved": "pass",
+    "tree": "pass",
+    "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 22
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 22
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 22
-    },
-    "tree": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "editable": {
-     "reason": "shape layers change kind on save",
-     "task": "T05"
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
      "max": 22
     }
    },
