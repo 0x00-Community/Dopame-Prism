@@ -623,4 +623,21 @@ PsdTextImport text_from_psd(const PsdLayer &l, TextEngine &typeset, const PsdTex
   return out;
 }
 
+std::int64_t tysh_text_index(const std::vector<std::uint8_t> &tysh) {
+  TySh ty;
+  std::string why;
+  try {
+    if (!read_tysh(tysh, ty, why)) {
+      return -1;
+    }
+  } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
+    return -1;
+  }
+  const double index = desc_number(ty.text, "TextIndex", -1.0);
+  return index >= 0.0 && index < 1e9 && index == std::floor(index) ? static_cast<std::int64_t>(index) : -1;
+}
+
 }

@@ -316,6 +316,72 @@ bool parse_engine_body(const std::uint8_t *data, std::size_t size, Descriptor &o
   }
 }
 
+bool engine_body_array(const std::uint8_t *data, std::size_t size, const std::vector<std::string> &path,
+                       std::vector<EngineSpan> &items, std::size_t &close) {
+  items.clear();
+  try {
+    EngineParser p{data, size};
+    bool top = true;
+    for (std::size_t level = 0; level < path.size(); ++level) {
+      bool found = false;
+      while (true) {
+        p.ws();
+        if (top ? p.i >= p.n : (p.i + 1 < p.n && p.p[p.i] == '>' && p.p[p.i + 1] == '>')) {
+          break;
+        }
+        if (p.i >= p.n || p.p[p.i] != '/') {
+          p.bad("key expected");
+        }
+        ++p.i;
+        if (p.word() == path[level]) {
+          found = true;
+          break;
+        }
+        p.value(1);
+      }
+      if (!found) {
+        return false;
+      }
+      p.ws();
+      if (level + 1 < path.size()) {
+        if (!(p.i + 1 < p.n && p.p[p.i] == '<' && p.p[p.i + 1] == '<')) {
+          return false;
+        }
+        p.i += 2;
+        top = false;
+      }
+    }
+    if (p.i >= p.n || p.p[p.i] != '[') {
+      return false;
+    }
+    ++p.i;
+    while (true) {
+      p.ws();
+      if (p.i >= p.n) {
+        p.bad("unterminated array");
+      }
+      if (p.p[p.i] == ']') {
+        close = p.i;
+        return true;
+      }
+      const std::size_t begin = p.i;
+      p.value(1);
+      items.push_back({begin, p.i});
+    }
+  } catch (const std::exception &e) {
+    if (!parse_failure(e)) {
+      throw;
+    }
+    return false;
+  }
+}
+
+std::string write_engine_body_value(const Descriptor &value) {
+  std::string out;
+  put_body_value(out, value);
+  return out;
+}
+
 std::vector<std::uint8_t> write_engine_body(const Descriptor &value) {
   std::string out;
   put_body_dict(out, value);

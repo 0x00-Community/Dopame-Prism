@@ -446,9 +446,10 @@ TEST(psd_type_layer_edited_after_opening_writes_new_type_data_and_rasterized_wri
   REQUIRE(up.ok());
   Json saved;
   const Bytes out = exported(env, doc, &saved);
-  CHECK(mentions(saved["degraded"], "Txt2"));
+  CHECK(!mentions(saved["degraded"], "Txt2"));
   const PsdDocument back = parsed(out);
-  CHECK(block(back.globals, "Txt2") == nullptr);
+  REQUIRE(block(back.globals, "Txt2") != nullptr);
+  CHECK(block(back.globals, "Txt2")->data != block(original.globals, "Txt2")->data);
   const PsdLayer *bl = nullptr;
   for (const PsdLayer &l : back.layers) {
     bl = l.name == "A" || l.name == "AB" ? &l : bl;

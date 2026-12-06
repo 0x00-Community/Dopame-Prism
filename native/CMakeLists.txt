@@ -466,6 +466,7 @@ add_executable(editor_tests
   tests/document/psd/test_psd_smart_filters.cpp
   tests/document/psd/test_psd_text.cpp
   tests/document/psd/test_psd_text_path.cpp
+  tests/document/psd/test_psd_text_keep.cpp
   tests/document/psd/test_psd_stream.cpp
   tests/document/kernel/test_recovery.cpp
   tests/document/kernel/test_wal_framing.cpp

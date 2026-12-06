@@ -460,6 +460,24 @@ std::string key_list(const std::set<std::string> &keys) {
 
 bool smart_key(const std::string &key) { return key == "SoLd" || key == "SoLE" || key == "PlLd"; }
 
+constexpr std::int64_t kMaxTextIndex = 4096;
+
+std::vector<PsdTextObject> dense_text_objects(const std::vector<std::pair<std::int64_t, PsdTextObject>> &slots) {
+  std::int64_t count = 0;
+  for (const auto &e : slots) {
+    count = std::max(count, e.first + 1);
+  }
+  PsdTextObject blank;
+  blank.text = "\r";
+  blank.paragraphs = {1};
+  blank.styles.emplace_back(Descriptor{{"FontSize", 12.0}}, 1);
+  std::vector<PsdTextObject> out(static_cast<std::size_t>(count), blank);
+  for (const auto &e : slots) {
+    out[static_cast<std::size_t>(e.first)] = e.second;
+  }
+  return out;
+}
+
 struct KeptWriter {
   Report &report;
   int written = 0;
@@ -472,7 +490,12 @@ struct KeptWriter {
   bool effects_written = false;
   bool text_generated = false;
   bool text_rewrite = false;
-  std::vector<PsdTextObject> text_objects{};
+  bool text_merge = false;
+  std::vector<std::pair<std::int64_t, PsdTextObject>> merged_objects{};
+  std::set<std::int64_t> text_indices_taken{};
+  std::map<std::string, std::int64_t> text_index_of{};
+  std::map<std::string, std::int64_t> kept_text_index{};
+  std::int64_t text_next_index = 0;
 
   static bool pixels_kept(const Layer &layer) {
     if (!layer.psd_kept || layer.psd_kept->layer_id != layer.id) {
@@ -483,19 +506,79 @@ struct KeptWriter {
            (layer.text ? *layer.text : Json()) == k.text && vector_mask_state(layer) == k.vector_mask;
   }
 
-  void plan_text(const std::vector<Layer> &layers) {
+  static const KeptBlock *kept_tysh(const Layer &layer) {
+    if (!layer.psd_kept || layer.psd_kept->layer_id != layer.id) {
+      return nullptr;
+    }
+    for (const KeptBlock &b : layer.psd_kept->blocks) {
+      if (b.key == "TySh") {
+        return &b;
+      }
+    }
+    return nullptr;
+  }
+
+  static const KeptBlock *kept_txt2(const DocState &state) {
+    if (!state.psd_kept) {
+      return nullptr;
+    }
+    for (const KeptBlock &g : state.psd_kept->globals) {
+      if (g.key == "Txt2") {
+        return &g;
+      }
+    }
+    return nullptr;
+  }
+
+  void plan_text(const DocState &state) {
     bool path = false;
     bool changed = false;
-    for (const Layer &layer : layers) {
+    for (const Layer &layer : state.layers) {
       if (layer.text) {
         path = path || layer.text->contains("path");
         changed = changed || !pixels_kept(layer);
       }
     }
-    text_rewrite = path && changed;
+    const KeptBlock *txt2 = kept_txt2(state);
+    const std::int64_t objects = txt2 ? txt2_object_count(*txt2->data) : -1;
+    text_merge = changed && objects >= 0;
+    text_rewrite = !text_merge && path && changed;
     if (text_rewrite) {
-      report.degraded("type layers rewritten so the document text data (Txt2) can hold type on a path or in a shape");
+      report.degraded("document text data (Txt2) rebuilt so it can hold type on a path or in a shape; "
+                      "type layers that were not edited keep their Photoshop type data");
     }
+    if (!text_merge && !text_rewrite) {
+      return;
+    }
+    text_next_index = text_merge ? objects : 0;
+    for (const Layer &layer : state.layers) {
+      const KeptBlock *tysh = layer.text ? kept_tysh(layer) : nullptr;
+      const std::int64_t index = tysh ? tysh_text_index(*tysh->data) : -1;
+      if (index < 0 || (text_merge && index >= objects) || index >= kMaxTextIndex) {
+        continue;
+      }
+      if (pixels_kept(layer)) {
+        text_indices_taken.insert(index);
+        kept_text_index[layer.id] = index;
+      } else {
+        text_index_of[layer.id] = index;
+      }
+      if (text_rewrite) {
+        text_next_index = std::max(text_next_index, index + 1);
+      }
+    }
+  }
+
+  bool text_object_free(std::int64_t index) const {
+    return std::none_of(merged_objects.begin(), merged_objects.end(), [&](const auto &e) { return e.first == index; });
+  }
+
+  std::int64_t text_slot(const Layer &layer) {
+    auto it = text_index_of.find(layer.id);
+    if (it != text_index_of.end() && text_indices_taken.insert(it->second).second) {
+      return it->second;
+    }
+    return text_next_index++;
   }
 
   bool attach(PsdOutLayer &o, const Layer &layer) {
@@ -508,9 +591,6 @@ struct KeptWriter {
     std::set<std::string> dropped;
     bool style_kept = false;
     for (const KeptBlock &b : k.blocks) {
-      if (text_rewrite && layer.text && b.key == "TySh") {
-        continue;
-      }
       const bool ok = b.guard == KeptGuard::Free || (b.guard == KeptGuard::Pixels && pixels) ||
                       (b.guard == KeptGuard::Style && style);
       if (!ok) {
@@ -553,8 +633,8 @@ struct KeptWriter {
     if (!globals) {
       return;
     }
-    if (text_rewrite && !text_objects.empty()) {
-      globals->push_back({"Txt2", build_txt2(text_objects)});
+    if (text_rewrite && !merged_objects.empty()) {
+      globals->push_back({"Txt2", build_txt2(dense_text_objects(merged_objects))});
     }
     for (const auto &entry : smart_files) {
       const std::vector<std::uint8_t> bytes = psd_linked_entry(*entry.second);
@@ -642,6 +722,11 @@ struct KeptWriter {
         continue;
       }
       if (g.key == "Txt2" && text_rewrite) {
+        continue;
+      }
+      if (globals && g.key == "Txt2" && text_merge) {
+        globals->push_back({g.key, merged_objects.empty() ? *g.data : merge_txt2(*g.data, merged_objects)});
+        ++written;
         continue;
       }
       if (globals && g.key == "Txt2" && text_generated) {
@@ -1655,13 +1740,19 @@ struct PsdExporter {
   void put_text(PsdOutLayer &o, const Layer &layer, const IRect &rect) {
     if (layer.text) {
       const bool original = std::any_of(o.kept.begin(), o.kept.end(), [](const PsdBlock &b) { return b.key == "TySh"; });
-      if (!original && kept.text_rewrite) {
-        PsdTextOut made = text_to_psd_object(*layer.text, rect, engine, static_cast<std::int64_t>(kept.text_objects.size()));
+      if (!original && (kept.text_merge || kept.text_rewrite)) {
+        const std::int64_t slot = kept.text_slot(layer);
+        PsdTextOut made = text_to_psd_object(*layer.text, rect, engine, slot);
         o.blocks.push_back(std::move(made.block));
-        kept.text_objects.push_back(std::move(made.object));
+        kept.merged_objects.emplace_back(slot, std::move(made.object));
         kept.text_generated = true;
         for (const std::string &note : text_export_notes(*layer.text)) {
           report.degraded("type layer " + quoted(layer.name) + ": " + note);
+        }
+      } else if (original && kept.text_rewrite) {
+        auto it = kept.kept_text_index.find(layer.id);
+        if (it != kept.kept_text_index.end() && kept.text_object_free(it->second)) {
+          kept.merged_objects.emplace_back(it->second, text_to_psd_object(*layer.text, rect, engine, it->second).object);
         }
       } else if (!original) {
         o.blocks.push_back(text_to_psd(*layer.text, rect, engine));
@@ -1895,7 +1986,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   PsdExporter ex(state, visible, sink, pool, engine);
   ex.report_conversions();
   ex.count_dividers();
-  ex.kept.plan_text(state.layers);
+  ex.kept.plan_text(state);
   ex.export_layers();
   const std::vector<PsdOutChannel> channels = ex.alpha_channels();
   std::vector<PsdResource> resources = ex.document_resources();

@@ -416,6 +416,44 @@ PsdTextFrame text_path_frame(const Json &path, double x, double y) {
   return f;
 }
 
+namespace {
+
+Descriptor txt2_font(const std::string &name, std::int64_t type) {
+  return Descriptor{
+      {"0", Descriptor{{"0", Descriptor{{"0", name}, {"2", type}}}, {"99", Descriptor{{"_name", "CoolTypeFont"}}}}}};
+}
+
+template <typename FontIndex>
+Descriptor txt2_object(const PsdTextObject &o, std::int64_t frame, FontIndex font_index) {
+  Descriptor paragraphs = Descriptor::array();
+  for (std::int64_t len : o.paragraphs) {
+    const Descriptor sheet{{"0", ""}, {"5", Descriptor{{"0", o.justification}}}, {"6", std::int64_t{0}}};
+    paragraphs.push_back(Descriptor{{"0", Descriptor{{"0", sheet}}}, {"1", len}});
+  }
+  Descriptor styles = Descriptor::array();
+  for (const auto &s : o.styles) {
+    std::int64_t font = 0;
+    auto f = s.first.find("Font");
+    if (f != s.first.end() && f->is_number_integer()) {
+      const std::int64_t k = f->get<std::int64_t>();
+      if (k >= 0 && static_cast<std::size_t>(k) < o.fonts.size()) {
+        font = font_index(o.fonts[static_cast<std::size_t>(k)]);
+      }
+    }
+    const Descriptor sheet{{"0", ""}, {"5", std::int64_t{0}}, {"6", txt2_style(s.first, font)}};
+    styles.push_back(Descriptor{{"0", Descriptor{{"0", sheet}}}, {"1", s.second}});
+  }
+  const Descriptor model{{"0", o.text}, {"5", Descriptor{{"0", paragraphs}}}, {"6", Descriptor{{"0", styles}}}};
+  const Descriptor view{{"0", Descriptor::array({Descriptor{{"0", frame}}})}};
+  return Descriptor{{"0", model}, {"1", view}};
+}
+
+const std::vector<std::string> kTxt2Objects{"1", "1"};
+const std::vector<std::string> kTxt2Frames{"0", "8", "0"};
+const std::vector<std::string> kTxt2Fonts{"0", "1", "0"};
+
+}
+
 std::vector<std::uint8_t> build_txt2(const std::vector<PsdTextObject> &objects) {
   std::vector<std::string> names;
   auto font_index = [&](const std::string &name) {
@@ -429,36 +467,14 @@ std::vector<std::uint8_t> build_txt2(const std::vector<PsdTextObject> &objects) 
   Descriptor frames = Descriptor::array();
   Descriptor list = Descriptor::array();
   for (std::size_t i = 0; i < objects.size(); ++i) {
-    const PsdTextObject &o = objects[i];
-    frames.push_back(frame_descriptor(o.frame));
-    Descriptor paragraphs = Descriptor::array();
-    for (std::int64_t len : o.paragraphs) {
-      const Descriptor sheet{{"0", ""}, {"5", Descriptor{{"0", o.justification}}}, {"6", std::int64_t{0}}};
-      paragraphs.push_back(Descriptor{{"0", Descriptor{{"0", sheet}}}, {"1", len}});
-    }
-    Descriptor styles = Descriptor::array();
-    for (const auto &s : o.styles) {
-      std::int64_t font = 0;
-      auto f = s.first.find("Font");
-      if (f != s.first.end() && f->is_number_integer()) {
-        const std::int64_t k = f->get<std::int64_t>();
-        if (k >= 0 && static_cast<std::size_t>(k) < o.fonts.size()) {
-          font = font_index(o.fonts[static_cast<std::size_t>(k)]);
-        }
-      }
-      const Descriptor sheet{{"0", ""}, {"5", std::int64_t{0}}, {"6", txt2_style(s.first, font)}};
-      styles.push_back(Descriptor{{"0", Descriptor{{"0", sheet}}}, {"1", s.second}});
-    }
-    const Descriptor model{{"0", o.text}, {"5", Descriptor{{"0", paragraphs}}}, {"6", Descriptor{{"0", styles}}}};
-    const Descriptor view{{"0", Descriptor::array({Descriptor{{"0", static_cast<std::int64_t>(i)}}})}};
-    list.push_back(Descriptor{{"0", model}, {"1", view}});
+    frames.push_back(frame_descriptor(objects[i].frame));
+    list.push_back(txt2_object(objects[i], static_cast<std::int64_t>(i), font_index));
   }
   Descriptor fonts = Descriptor::array();
   names.push_back("AdobeInvisFont");
   for (std::size_t k = 0; k < names.size(); ++k) {
     const std::int64_t type = k + 1 == names.size() ? 0 : 1;
-    fonts.push_back(Descriptor{
-        {"0", Descriptor{{"0", Descriptor{{"0", names[k]}, {"2", type}}}, {"99", Descriptor{{"_name", "CoolTypeFont"}}}}}});
+    fonts.push_back(txt2_font(names[k], type));
   }
   const Descriptor black = paint(reals({1.0, 0.0, 0.0, 0.0}));
   const Descriptor char_sheet{{"0", Descriptor{{"0", "Normal RGB"}, {"6", Descriptor{{"0", std::int64_t{0}}, {"1", 12.0}, {"53", black}}}}}};
@@ -479,6 +495,99 @@ std::vector<std::uint8_t> build_txt2(const std::vector<PsdTextObject> &objects) 
                                           {"8", true}}},
                          {"1", list}};
   return write_engine_body(root);
+}
+
+std::int64_t txt2_object_count(const std::vector<std::uint8_t> &txt2) {
+  std::vector<EngineSpan> objects;
+  std::vector<EngineSpan> frames;
+  std::vector<EngineSpan> fonts;
+  std::size_t close = 0;
+  if (txt2.empty() || !engine_body_array(txt2.data(), txt2.size(), kTxt2Objects, objects, close) ||
+      !engine_body_array(txt2.data(), txt2.size(), kTxt2Frames, frames, close) ||
+      !engine_body_array(txt2.data(), txt2.size(), kTxt2Fonts, fonts, close)) {
+    return -1;
+  }
+  return static_cast<std::int64_t>(objects.size());
+}
+
+std::vector<std::uint8_t> merge_txt2(const std::vector<std::uint8_t> &original,
+                                     const std::vector<std::pair<std::int64_t, PsdTextObject>> &objects) {
+  std::vector<EngineSpan> items;
+  std::vector<EngineSpan> frame_items;
+  std::vector<EngineSpan> font_items;
+  std::size_t objects_close = 0;
+  std::size_t frames_close = 0;
+  std::size_t fonts_close = 0;
+  Descriptor root;
+  std::string why;
+  if (!engine_body_array(original.data(), original.size(), kTxt2Objects, items, objects_close) ||
+      !engine_body_array(original.data(), original.size(), kTxt2Frames, frame_items, frames_close) ||
+      !engine_body_array(original.data(), original.size(), kTxt2Fonts, font_items, fonts_close) ||
+      !parse_engine_body(original.data(), original.size(), root, why)) {
+    return original;
+  }
+  std::vector<std::string> names;
+  if (const Descriptor *list = walk(&root, {"0", "1", "0"})) {
+    for (std::size_t k = 0; k < list->size(); ++k) {
+      const Descriptor *name = walk(item(list, k), {"0", "0", "0"});
+      names.push_back(name && name->is_string() ? name->get<std::string>() : std::string());
+    }
+  }
+  if (names.size() != font_items.size()) {
+    return original;
+  }
+  std::string new_fonts;
+  auto font_index = [&](const std::string &name) {
+    auto it = std::find(names.begin(), names.end(), name);
+    if (it != names.end()) {
+      return static_cast<std::int64_t>(it - names.begin());
+    }
+    names.push_back(name);
+    new_fonts += " " + write_engine_body_value(txt2_font(name, 1));
+    return static_cast<std::int64_t>(names.size() - 1);
+  };
+  struct Edit {
+    std::size_t begin;
+    std::size_t end;
+    std::string text;
+  };
+  std::vector<Edit> edits;
+  std::string new_frames;
+  std::string appended;
+  std::int64_t next_frame = static_cast<std::int64_t>(frame_items.size());
+  std::vector<std::pair<std::int64_t, PsdTextObject>> sorted = objects;
+  std::sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+  std::int64_t next_object = static_cast<std::int64_t>(items.size());
+  for (const auto &entry : sorted) {
+    const std::int64_t frame = next_frame++;
+    new_frames += " " + write_engine_body_value(frame_descriptor(entry.second.frame));
+    const std::string text = write_engine_body_value(txt2_object(entry.second, frame, font_index));
+    if (entry.first >= 0 && entry.first < static_cast<std::int64_t>(items.size())) {
+      const EngineSpan &span = items[static_cast<std::size_t>(entry.first)];
+      edits.push_back({span.begin, span.end, text});
+    } else if (entry.first == next_object) {
+      appended += " " + text;
+      ++next_object;
+    } else {
+      return original;
+    }
+  }
+  if (!appended.empty()) {
+    edits.push_back({objects_close, objects_close, appended + " "});
+  }
+  if (!new_frames.empty()) {
+    edits.push_back({frames_close, frames_close, new_frames + " "});
+  }
+  if (!new_fonts.empty()) {
+    edits.push_back({fonts_close, fonts_close, new_fonts + " "});
+  }
+  std::sort(edits.begin(), edits.end(), [](const Edit &a, const Edit &b) { return a.begin > b.begin; });
+  std::vector<std::uint8_t> out = original;
+  for (const Edit &e : edits) {
+    out.erase(out.begin() + static_cast<std::ptrdiff_t>(e.begin), out.begin() + static_cast<std::ptrdiff_t>(e.end));
+    out.insert(out.begin() + static_cast<std::ptrdiff_t>(e.begin), e.text.begin(), e.text.end());
+  }
+  return out;
 }
 
 }
