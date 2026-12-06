@@ -1,6 +1,6 @@
 # Dopame Prism editor
 
-The Photoshop-class image editor specified in `SPEC/` (ARCH-EDIT-001 v1.2.2, SPEC-01–13, PLATFORM-BASELINE). Third-party (3P) Dopame app: page + App Backend + C++17 native worker (ARCH §2.1 mode A). Platform facts come only from PLATFORM-BASELINE; if this repo needs a platform change, the change is made in `../os/` (see `../docs/os/README.md`), never worked around silently.
+The Photoshop-class image editor specified in `SPEC/` (ARCH-EDIT-001 v1.3.1, SPEC-01–13, PLATFORM-BASELINE). Third-party (3P) Dopame app: page + App Backend + C++17 native worker (ARCH §2.1 mode A). Platform facts come only from PLATFORM-BASELINE; if this repo needs a platform change, the change is made in `../os/` (see `../docs/os/README.md`), never worked around silently.
 
 ## Layout (ARCH §6.2)
 
@@ -38,6 +38,7 @@ A file may import from its own directory tree and from any lower layer, never up
 - C++17 only (no C++20), `-Wall -Wextra -Werror`, no exceptions crossing the worker's frame loop (errors become protocol error codes), no `std::` types across any future plugin C ABI (SPEC-11). `.clang-format` at the root (LLVM base, 120 columns).
 - Every WGSL operator has a C++ CPU reference with a golden test (SPEC-05 M3, ARCH §9). Per-frame feedback (brush, drag previews) never crosses a process boundary (ADR-004).
 - Pixels never travel in JSON (SPEC-03 M1). Every write goes through a transaction with `expected_revision` (SPEC-02).
+- Mutable state lives in a named context (ARCH ADR-012: Application, Workspace, Document, Tool Session, Render, Test; layer caches keyed by document id + layer id + revision). Module scope, namespace scope and function-local `static` hold immutable data only; the exceptions are listed in docs/state-inventory.md and only shrink. A layer id is never a cross-document key on its own (Image > Duplicate copies layer ids). docs/media-kernel.md §9 maps each context to existing objects.
 - Measurements state the runtime binary (`build/bin/acdev-*` name), Backend JS runtime (Bun/Node) and machine; targets and measurements are kept apart (SPEC-12 M5).
 - Commits: English, Conventional Commits, lines ≤ 72, body says why and what was verified / not verified.
 
