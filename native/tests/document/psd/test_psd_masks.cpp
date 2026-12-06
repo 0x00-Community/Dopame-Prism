@@ -2,6 +2,7 @@
 
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/document/psd/psd_layers.hpp"
+#include "editor/operators/adjust/curve.hpp"
 
 #include <array>
 #include <cstdio>

@@ -15,9 +15,7 @@ namespace editor {
 
 using namespace filter_internal;
 
-namespace {
-
-constexpr double kBoxSigma = 2.0;
+namespace filter_internal {
 
 std::vector<Box> box_plan(double sigma) {
   const int d = static_cast<int>(std::floor(sigma * 3.0 * std::sqrt(2.0 * 3.14159265358979323846) / 4.0 + 0.5));
@@ -26,6 +24,10 @@ std::vector<Box> box_plan(double sigma) {
   }
   return {{d / 2, d / 2 - 1}, {d / 2 - 1, d / 2}, {d / 2, d / 2}};
 }
+
+}
+
+namespace {
 
 void box_row(const float *in, float *out, int n, const Box &b) {
   box_line<BoxClamp, BoxScale, float, 4>(in, 4, out, 4, n, b.left, b.right, nullptr);

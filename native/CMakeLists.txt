@@ -93,6 +93,7 @@ add_library(editor_ops STATIC
   src/operators/paint/brush_replace.cpp
   src/operators/paint/retouch.cpp
   src/operators/adjust/match_color.cpp
+  src/operators/adjust/curve.cpp
   src/operators/paint/brush_smudge.cpp
   src/operators/composite/composite.cpp
   src/operators/paint/content_aware.cpp

@@ -1,6 +1,7 @@
 #include "service_env.hpp"
 
 #include "editor/document/psd/psd_layers.hpp"
+#include "editor/operators/adjust/curve.hpp"
 #include "../../../src/assets/psd/psd_descriptor_internal.hpp"
 
 #include <algorithm>

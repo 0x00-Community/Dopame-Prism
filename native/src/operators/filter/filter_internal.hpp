@@ -22,6 +22,10 @@ struct Box {
   int right = 0;
 };
 
+inline constexpr double kBoxSigma = 2.0;
+
+std::vector<Box> box_plan(double sigma);
+
 IRect apply_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_motion(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_local(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
