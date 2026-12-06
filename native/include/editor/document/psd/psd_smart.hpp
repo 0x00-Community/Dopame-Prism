@@ -37,6 +37,7 @@ std::string psd_smart_id(const std::string &key, const std::vector<std::uint8_t>
 struct PsdSmartImport {
   bool found = false;
   SmartPtr smart;
+  std::shared_ptr<const SmartFile> link;
   std::string why;
   std::vector<std::string> notes;
 };

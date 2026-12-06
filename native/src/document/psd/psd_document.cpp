@@ -466,6 +466,7 @@ struct KeptWriter {
   std::set<std::string> keys;
   std::set<std::string> smart_ids;
   std::map<std::string, std::shared_ptr<const SmartFile>> smart_files;
+  std::set<std::string> retired_ids{};
   std::set<std::string> placed_ids{};
   std::vector<std::vector<std::uint8_t>> effects{};
   bool effects_written = false;
@@ -513,7 +514,11 @@ struct KeptWriter {
       const bool ok = b.guard == KeptGuard::Free || (b.guard == KeptGuard::Pixels && pixels) ||
                       (b.guard == KeptGuard::Style && style);
       if (!ok) {
-        if (!(layer.smart && smart_key(b.key)) && !(layer.text && b.key == "TySh")) {
+        const bool rasterized = smart_key(b.key) && !layer.smart && layer.smart_version != k.smart_version;
+        if (smart_key(b.key)) {
+          retired_ids.insert(psd_smart_id(b.key, *b.data));
+        }
+        if (!(layer.smart && smart_key(b.key)) && !rasterized && !(layer.text && b.key == "TySh")) {
           dropped.insert(b.key);
         }
         continue;
@@ -596,12 +601,25 @@ struct KeptWriter {
     }
     const bool type = keys.count("TySh") != 0 || keys.count("tySh") != 0;
     const bool smart = keys.count("SoLd") != 0 || keys.count("PlLd") != 0 || keys.count("SoLE") != 0;
+    const auto retired = [&](const PsdLinkedFile &f) { return retired_ids.count(f.id) != 0 && smart_ids.count(f.id) == 0; };
     for (const KeptBlock &g : k.globals) {
-      if (globals && psd_linked_key(g.key) && smart_files.empty()) {
-        if (smart) {
-          globals->push_back({g.key, *g.data});
-          ++written;
+      if (globals && ((psd_linked_key(g.key) && smart_files.empty()) || g.key == "lnkE")) {
+        const std::vector<PsdLinkedFile> files = psd_linked_files(*g.data);
+        if (!smart || (!files.empty() && std::all_of(files.begin(), files.end(), retired))) {
+          continue;
         }
+        if (std::none_of(files.begin(), files.end(), retired)) {
+          globals->push_back({g.key, *g.data});
+        } else {
+          std::vector<std::uint8_t> block;
+          for (const PsdLinkedFile &f : files) {
+            if (!retired(f)) {
+              append_linked_entry(block, g.data->data() + f.entry, f.entry_size);
+            }
+          }
+          globals->push_back({g.key, std::move(block)});
+        }
+        ++written;
         continue;
       }
       if (globals && psd_linked_key(g.key)) {
@@ -631,7 +649,7 @@ struct KeptWriter {
                         "Photoshop rebuilds it from the layers");
         continue;
       }
-      if (!globals || (g.key == "Txt2" && !type) || (g.key == "lnkE" && !smart)) {
+      if (!globals || (g.key == "Txt2" && !type)) {
         continue;
       }
       globals->push_back({g.key, *g.data});
@@ -1071,6 +1089,17 @@ struct PsdImporter {
       for (const std::string &note : smart.notes) {
         report.degraded("smart object " + name + ": " + note);
       }
+    } else if (smart.link && !layer.outside) {
+      auto cached = std::make_shared<SmartObject>();
+      cached->source = layer.raster;
+      cached->file = smart.link;
+      layer.smart = std::move(cached);
+      ++layer.smart_version;
+      ++linked_objects;
+      report.degraded("smart object " + name + " links to " +
+                      quoted(smart.link->name.empty() ? smart.link->id : smart.link->name) +
+                      ", which is not in the file; its cached pixels are kept with the link and can be transformed, "
+                      "but its contents cannot be edited or updated");
     } else if (smart.found) {
       report.degraded("smart object " + name + " imported as pixels (" + smart.why + ")");
     }
@@ -1217,6 +1246,9 @@ struct PsdImporter {
     if (smart_objects > 0) {
       report.preserved(std::to_string(smart_objects) + " smart objects with their embedded contents and transforms");
     }
+    if (linked_objects > 0) {
+      report.preserved(std::to_string(linked_objects) + " linked smart objects with their links and cached pixels");
+    }
     if (smart_filters > 0) {
       report.preserved(std::to_string(smart_filters) + " smart filters with their blending options" +
                        (filter_masks > 0 ? " and " + std::to_string(filter_masks) + " filter masks" : std::string()));
@@ -1256,6 +1288,7 @@ struct PsdImporter {
   std::vector<std::string> open;
   int vector_masks = 0;
   int smart_objects = 0;
+  int linked_objects = 0;
   int smart_filters = 0;
   int filter_masks = 0;
   int type_layers = 0;
@@ -1550,6 +1583,17 @@ struct PsdExporter {
   void put_smart(PsdOutLayer &o, const Layer &layer) {
     if (layer.smart) {
       const bool original = std::any_of(o.kept.begin(), o.kept.end(), [](const PsdBlock &b) { return smart_key(b.key); });
+      const SmartFile *link = layer.smart->file && !layer.smart->file->data ? layer.smart->file.get() : nullptr;
+      if (link && original) {
+        ++linked_layers;
+        return;
+      }
+      if (link) {
+        report.degraded("smart object " + quoted(layer.name) + ": the link to " +
+                        quoted(link->name.empty() ? link->id : link->name) +
+                        " not written because the layer changed since it was opened; saved as an embedded smart "
+                        "object of its cached pixels");
+      }
       if (!original) {
         std::shared_ptr<const SmartFile> file = smart_file_for(*layer.smart, layer.name, pool);
         PsdSmartExport made = smart_to_psd(*layer.smart, *file, layer.id, canvas.w, canvas.h, pool);
@@ -1706,6 +1750,9 @@ struct PsdExporter {
     if (smart_layers > 0) {
       report.preserved(std::to_string(smart_layers) + " smart objects with their embedded contents and transforms");
     }
+    if (linked_layers > 0) {
+      report.preserved(std::to_string(linked_layers) + " linked smart objects with their links");
+    }
     if (state.paths.size() > 0) {
       report.preserved(std::to_string(std::min<std::size_t>(state.paths.size(), 998)) + " paths");
     }
@@ -1733,6 +1780,7 @@ struct PsdExporter {
   int styled_layers = 0;
   int vector_masks = 0;
   int smart_layers = 0;
+  int linked_layers = 0;
   int type_layers = 0;
   KeptWriter kept{report, 0, {}, {}, {}};
 };

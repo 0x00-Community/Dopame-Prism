@@ -8,6 +8,8 @@
 #   psd-check.py <editor-worker> text-path [<file.psd>...] type on a path and in a shape saved by the worker, its Txt2 frames read by psd-tools
 #   psd-check.py <editor-worker> artboards [<file.psd>...] artboards made (or opened) and saved by the worker, read by psd-tools
 #   psd-check.py <editor-worker> smart-filters [<file.psd>...] smart filters, their blending and filter masks saved by the worker, read by psd-tools
+#   psd-check.py <editor-worker> identity <placedLayer.psd>  a linked smart object's type, file, UUID, transform, SoLE block and pixels
+#                                                           after save, other edits, rasterize, undo, redo, recovery and Replace Contents
 import hashlib
 import json
 import math
@@ -30,10 +32,16 @@ BLEND = {'NORMAL': 'normal', 'MULTIPLY': 'multiply', 'SCREEN': 'screen', 'OVERLA
 
 
 class Worker:
-    def __init__(self, path):
-        self.proc = subprocess.Popen([path, '--data-dir', tempfile.mkdtemp(prefix='psd-check-')], stdin=subprocess.PIPE,
+    def __init__(self, path, data_dir=None):
+        self.path = path
+        self.data_dir = data_dir or tempfile.mkdtemp(prefix='psd-check-')
+        self.proc = subprocess.Popen([path, '--data-dir', self.data_dir], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.seq = 0
+
+    def stop(self):
+        self.proc.stdin.close()
+        self.proc.wait()
 
     def call(self, method, payload, binary=b''):
         self.seq += 1
@@ -792,6 +800,149 @@ def check_smart_filters(w, files):
         print('  ' + p)
     return problems
 
+def raw_blocks(blob, key):
+    out = []
+    at = blob.find(b'8BIM' + key)
+    while at >= 0:
+        size = struct.unpack('>I', blob[at + 8:at + 12])[0]
+        out.append(blob[at + 12:at + 12 + size])
+        at = blob.find(b'8BIM' + key, at + 12 + size)
+    return out
+
+
+def linked_ids(psd):
+    ids = set()
+    for tag in (Tag.LINKED_LAYER1, Tag.LINKED_LAYER2, Tag.LINKED_LAYER3, Tag.LINKED_LAYER_EXTERNAL):
+        for item in (psd.tagged_blocks.get_data(tag) or []) if psd.tagged_blocks else []:
+            ids.add(str(item.uuid).rstrip('\x00'))
+    return ids
+
+
+def object_identity(blob, psd, name):
+    layer = next((l for l in psd.descendants() if l.name == name), None)
+    if layer is None:
+        return None
+    out = {'kind': layer.kind, 'uuid': None, 'file': None, 'transform': None, 'block': None}
+    if layer.kind == 'smartobject':
+        so = layer.smart_object
+        out['uuid'] = str(so.unique_id).rstrip('\x00')
+        out['file'] = so.filename
+        out['link'] = so.kind
+        data = layer._record.tagged_blocks.get_data(Tag.SMART_OBJECT_LAYER_DATA2) or \
+            layer._record.tagged_blocks.get_data(Tag.SMART_OBJECT_LAYER_DATA1)
+        desc = data.data if data is not None else {}
+        out['transform'] = [float(v) for v in desc[b'Trnf']] if b'Trnf' in desc else None
+        needle = out['uuid'].encode('utf-16-be')
+        for key in (b'SoLE', b'SoLd'):
+            for raw in raw_blocks(blob, key):
+                if needle in raw:
+                    out['block'] = key.decode() + ':' + hashlib.sha256(raw).hexdigest()[:16]
+    pixels = np.array(layer.topil().convert('RGBA')) if layer.bbox[2] > layer.bbox[0] else np.zeros((0, 0, 4), np.uint8)
+    out['pixels'] = f'{layer.bbox} ' + hashlib.sha256(pixels.tobytes()).hexdigest()[:16]
+    return out
+
+
+def check_identity(w, files):
+    path = files[0] if files else None
+    if not path:
+        print('identity: give placedLayer.psd')
+        return ['no file']
+    target = 'linked-png'
+    problems = []
+    data = open(path, 'rb').read()
+    original = object_identity(data, PSDImage.open(path), target)
+    state = {'w': w}
+
+    def opened(result):
+        state['doc'] = result['document_id']
+        state['rev'] = result.get('revision', 0)
+        state['ids'] = {n['name']: n['id'] for n in result['nodes']}
+        return result
+
+    source = w.upload(data, path.split('/')[-1])
+    opened(w.call('document.open', {'asset_id': source})[0])
+    w.call('asset.release', {'asset_id': source})
+
+    def export():
+        exported, _ = state['w'].call('document.export', {'document_id': state['doc'], 'format': 'psd'})
+        blob = state['w'].download(exported['asset_id'], exported['size'])
+        state['w'].call('asset.release', {'asset_id': exported['asset_id']})
+        out = tempfile.NamedTemporaryFile(suffix='.psd', delete=False)
+        out.write(blob)
+        out.close()
+        psd = PSDImage.open(out.name)
+        return object_identity(blob, psd, target), linked_ids(psd), exported.get('export_report', {})
+
+    def commit(layer, op, args, binary=b''):
+        tx = {'schema_version': '1.0', 'transaction_id': f'id{state["rev"]}', 'document_id': state['doc'],
+              'expected_revision': state['rev'], 'origin': 'human', 'label': 'psd-check',
+              'operations': [{'op': op, 'target_id': state['ids'][layer], 'args': args}],
+              'policy': {'principal': 'user', 'scopes': ['document:write'], 'approved': True}}
+        result, _ = state['w'].call('edit.commit', {'document_id': state['doc'], 'transaction': tx}, binary)
+        state['rev'] = result['revision']
+
+    def step(method):
+        result, _ = state['w'].call(method, {'document_id': state['doc'], 'expected_revision': state['rev']})
+        state['rev'] = result['revision']
+
+    def restart():
+        state['w'].stop()
+        state['w'] = Worker(state['w'].path, state['w'].data_dir)
+        journals = state['w'].call('journal.list', {})[0]['journals']
+        opened(state['w'].call('document.recover', {'journal_id': journals[0]['journal_id']})[0])
+
+    def expect(label, want, fields=('kind', 'uuid', 'file', 'transform', 'block', 'pixels')):
+        got, ids, report = export()
+        found = [f'{f} {got.get(f)!r} vs {want.get(f)!r}' for f in fields if got.get(f) != want.get(f)]
+        linked = sorted(ids)
+        print(('OK   ' if not found else 'FAIL ') + f'{label}: {got["kind"]}, {got.get("block")}, file {got.get("file")!r}, '
+              f'links {len(linked)}')
+        problems.extend(f'{label}: {f}' for f in found)
+        return got, ids, report
+
+    print(f'     original: {original}')
+    expect('direct save', original)
+    commit('Background', 'fill.apply', {'color': [10, 200, 30, 255], 'rect': {'x': 0, 'y': 0, 'w': 32, 'h': 32}})
+    expect('after filling another layer', original)
+    try:
+        commit(target, 'fill.apply', {'color': [250, 0, 0, 255], 'rect': {'x': 0, 'y': 0, 'w': 256, 'h': 256}})
+        problems.append('fill on the linked smart object was not refused')
+        print('FAIL fill on the linked smart object was applied')
+    except RuntimeError as e:
+        print(f'OK   fill on the linked smart object refused: {str(e)[:90]}')
+    expect('after the refused fill', original)
+    commit(target, 'layer.rasterize', {})
+    rasterized = dict(original, kind='pixel', uuid=None, file=None, transform=None, block=None)
+    expect('after Rasterize', rasterized)
+    commit(target, 'fill.apply', {'color': [250, 0, 0, 255], 'rect': {'x': 0, 'y': 0, 'w': 256, 'h': 256}})
+    step('edit.undo')
+    expect('after fill + undo on the rasterized layer', rasterized)
+    step('edit.undo')
+    expect('after undoing Rasterize', original)
+    step('edit.redo')
+    expect('after redoing Rasterize', rasterized)
+    step('edit.undo')
+    restart()
+    expect('after worker restart and recovery (Rasterize undone)', original)
+    canvas = np.zeros((256, 256, 4), np.uint8)
+    result, raw = state['w'].call('layer.read', {'document_id': state['doc'], 'layer_id': state['ids'][target],
+                                                 'rect': {'x': 0, 'y': 0, 'w': 256, 'h': 256}})
+    r = result['rect']
+    canvas[r['y']:r['y'] + r['h'], r['x']:r['x'] + r['w']] = np.frombuffer(raw, np.uint8).reshape(r['h'], r['w'], 4)
+    commit(target, 'layer.smart.replace', {'w': 256, 'h': 256, 'binary_index': 0}, canvas.tobytes())
+    replaced, ids, _ = expect('after Replace Contents with identical pixels', original, ('kind', 'pixels'))
+    if replaced['uuid'] == original['uuid'] or replaced['block'] == original['block'] or original['uuid'] in ids:
+        problems.append(f'Replace Contents: old link still written ({replaced}, links {sorted(ids)})')
+        print('FAIL Replace Contents kept the old link')
+    else:
+        print(f'OK   Replace Contents points to the new contents {replaced["uuid"]} ({replaced["block"]}); old link gone')
+    restart()
+    again, _, _ = expect('after Replace Contents and recovery', replaced)
+    state['w'].call('document.close', {'document_id': state['doc']})
+    for p in problems:
+        print('  ' + p)
+    return problems
+
 
 def main():
     worker_path, mode, files = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -810,6 +961,9 @@ def main():
         problems = check_text_path(w, files)
         w.proc.stdin.close()
         w.proc.wait()
+        sys.exit(1 if problems else 0)
+    if mode == 'identity':
+        problems = check_identity(w, files)
         sys.exit(1 if problems else 0)
     if mode == 'smart-filters':
         problems = check_smart_filters(w, files)

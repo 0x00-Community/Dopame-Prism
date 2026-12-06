@@ -228,28 +228,176 @@ TEST(psd_smart_object_from_photoshop_opens_as_a_smart_object_and_saves_unchanged
   CHECK(block(back.globals, "lnk2")->data == block(original.globals, "lnk2")->data);
 }
 
-TEST(psd_smart_object_with_an_identity_mesh_warp_opens_and_linked_files_stay_pixels) {
+TEST(psd_smart_object_with_an_identity_mesh_warp_opens_and_linked_files_keep_their_links) {
   Env env;
   const Bytes file = fixture("psd-tools-placedLayer.psd");
   REQUIRE(!file.empty());
   Call opened = env.call("document.open", {{"asset_id", upload(env, file)}});
   REQUIRE(opened.ok());
   const Json &report = opened.result()["import_report"];
-  CHECK(mentions(report["degraded"], "smart object 'linked-png' imported as pixels (it is linked to an external file)"));
-  CHECK(mentions(report["degraded"], "smart object 'linked-psd' imported as pixels (it is linked to an external file)"));
+  CHECK(mentions(report["degraded"], "smart object 'linked-png' links to 'linked-layer.png', which is not in the file"));
+  CHECK(mentions(report["degraded"], "smart object 'linked-psd' links to '1layer.psd', which is not in the file"));
   CHECK(report["degraded"].size() == 2);
+  CHECK(mentions(report["preserved"], "2 linked smart objects with their links and cached pixels"));
   const Json *embedded = node_named(opened.result()["nodes"], "embedded-png");
   REQUIRE(embedded != nullptr);
   REQUIRE(embedded->contains("smart"));
   CHECK((*embedded)["smart"]["w"] == 64);
   CHECK(near_matrix((*embedded)["smart"]["matrix"], {1, 0, 96, 0, 1, 96, 0, 0, 1}));
-  CHECK(!node_named(opened.result()["nodes"], "linked-png")->contains("smart"));
+  CHECK(!(*embedded)["smart"]["file"].contains("linked"));
+  const Json *linked = node_named(opened.result()["nodes"], "linked-png");
+  REQUIRE(linked != nullptr && linked->contains("smart"));
+  CHECK((*linked)["kind"] == "smart");
+  CHECK((*linked)["smart"]["file"]["linked"] == true);
+  CHECK((*linked)["smart"]["file"]["name"] == "linked-layer.png");
+  CHECK((*linked)["smart"]["file"]["id"] == "5a96c402-ab9c-1177-97ef-96ca454b82b7");
+  CHECK((*linked)["smart"]["file"]["size"] == 0);
   const PsdDocument original = parsed(file);
-  const PsdDocument back = parsed(exported(env, opened.result()["document_id"]));
+  Json saved;
+  const PsdDocument back = parsed(exported(env, opened.result()["document_id"], &saved));
+  CHECK(saved["degraded"].empty());
+  CHECK(mentions(saved["preserved"], "2 linked smart objects with their links"));
   REQUIRE(block(back.globals, "lnk2") != nullptr);
   REQUIRE(block(back.globals, "lnkE") != nullptr);
   CHECK(block(back.globals, "lnk2")->data == block(original.globals, "lnk2")->data);
   CHECK(block(back.globals, "lnkE")->data == block(original.globals, "lnkE")->data);
+  REQUIRE(back.layers.size() == original.layers.size());
+  for (std::size_t i = 0; i < original.layers.size(); ++i) {
+    for (const char *key : {"SoLE", "SoLd", "PlLd"}) {
+      const PsdBlock *was = block(original.layers[i].kept, key);
+      const PsdBlock *now = block(back.layers[i].kept, key);
+      CHECK((was == nullptr) == (now == nullptr));
+      CHECK(!was || !now || was->data == now->data);
+    }
+  }
+}
+
+namespace {
+
+struct LinkedDoc {
+  Env env;
+  PsdDocument original;
+  std::string doc;
+  std::string id;
+  std::uint64_t rev = 0;
+  Bytes pixels;
+
+  LinkedDoc() {
+    const Bytes file = fixture("psd-tools-placedLayer.psd");
+    original = parsed(file);
+    Call opened = env.call("document.open", {{"asset_id", upload(env, file)}});
+    doc = opened.result()["document_id"];
+    rev = opened.result()["revision"];
+    id = node_named(opened.result()["nodes"], "linked-png")->at("id");
+    pixels = env.read_layer(doc, id);
+  }
+
+  bool commit(const std::string &op, const Json &args = Json::object(), const Bytes &bin = {}) {
+    return env.commit(doc, rev++, {{{"op", op}, {"target_id", id}, {"args", args}}}, Json::object(), bin).ok();
+  }
+
+  bool step(const char *method) { return env.call(method, {{"document_id", doc}, {"expected_revision", rev++}}).ok(); }
+
+  const Bytes &sole() const { return block(original.layers[1].kept, "SoLE")->data; }
+};
+
+std::vector<std::string> link_ids(const PsdDocument &psd, const std::string &key) {
+  std::vector<std::string> ids;
+  if (const PsdBlock *b = block(psd.globals, key)) {
+    for (const PsdLinkedFile &f : psd_linked_files(b->data)) {
+      ids.push_back(f.id);
+    }
+  }
+  return ids;
+}
+
+bool has(const std::vector<std::string> &ids, const std::string &id) {
+  return std::find(ids.begin(), ids.end(), id) != ids.end();
+}
+
+}
+
+TEST(psd_linked_smart_object_refuses_pixel_edits_and_comes_back_whole_after_rasterize_undo_and_recovery) {
+  LinkedDoc d;
+  const std::string uuid = "5a96c402-ab9c-1177-97ef-96ca454b82b7";
+  Call fill = d.env.commit(d.doc, d.rev,
+                           {{{"op", "fill.apply"},
+                             {"target_id", d.id},
+                             {"args", {{"color", {250, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 256}, {"h", 256}}}}}}});
+  CHECK(!fill.ok());
+  CHECK(fill.response["error"]["message"].get<std::string>().find("rasterize the smart object first") != std::string::npos);
+  CHECK(d.env.read_layer(d.doc, d.id) == d.pixels);
+
+  REQUIRE(d.commit("layer.rasterize"));
+  CHECK(!d.env.snapshot(d.doc)["nodes"][1].contains("smart"));
+  Json saved;
+  PsdDocument back = parsed(exported(d.env, d.doc, &saved));
+  CHECK(block(back.layers[1].kept, "SoLE") == nullptr);
+  CHECK(saved["degraded"].empty());
+  CHECK(!has(link_ids(back, "lnkE"), uuid));
+  CHECK(has(link_ids(back, "lnkE"), "5a96c403-ab9c-1177-97ef-96ca454b82b7"));
+  CHECK(d.env.read_layer(d.doc, d.id) == d.pixels);
+  REQUIRE(d.commit("fill.apply", {{"color", {250, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 256}, {"h", 256}}}}));
+  REQUIRE(d.step("edit.undo"));
+  REQUIRE(d.step("edit.undo"));
+  const Json snapshot = d.env.snapshot(d.doc);
+  CHECK(snapshot["nodes"][1]["smart"]["file"]["id"] == uuid);
+  back = parsed(exported(d.env, d.doc, &saved));
+  CHECK(saved["degraded"].empty());
+  REQUIRE(block(back.layers[1].kept, "SoLE") != nullptr);
+  CHECK(block(back.layers[1].kept, "SoLE")->data == d.sole());
+  CHECK(block(back.globals, "lnkE")->data == block(d.original.globals, "lnkE")->data);
+  CHECK(d.env.read_layer(d.doc, d.id) == d.pixels);
+  REQUIRE(d.step("edit.redo"));
+  CHECK(block(parsed(exported(d.env, d.doc)).layers[1].kept, "SoLE") == nullptr);
+  REQUIRE(d.step("edit.undo"));
+
+  Restarted second(d.env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", d.doc}});
+  REQUIRE(rec.ok());
+  const Json *node = node_named(rec.result()["nodes"], "linked-png");
+  REQUIRE(node != nullptr && node->contains("smart"));
+  CHECK((*node)["smart"]["file"]["linked"] == true);
+  CHECK((*node)["smart"]["file"]["name"] == "linked-layer.png");
+  const PsdDocument again = parsed(exported(second, rec.result()["document_id"].get<std::string>(), &saved));
+  CHECK(saved["degraded"].empty());
+  REQUIRE(block(again.layers[1].kept, "SoLE") != nullptr);
+  CHECK(block(again.layers[1].kept, "SoLE")->data == d.sole());
+  CHECK(block(again.globals, "lnkE")->data == block(d.original.globals, "lnkE")->data);
+}
+
+TEST(psd_linked_smart_object_replaced_by_the_same_pixels_links_to_the_new_contents) {
+  LinkedDoc d;
+  const std::string uuid = "5a96c402-ab9c-1177-97ef-96ca454b82b7";
+  REQUIRE(d.commit("layer.smart.replace", {{"w", 256}, {"h", 256}, {"binary_index", 0}}, d.pixels));
+  CHECK(d.env.read_layer(d.doc, d.id) == d.pixels);
+  Json saved;
+  const PsdDocument back = parsed(exported(d.env, d.doc, &saved));
+  CHECK(block(back.layers[1].kept, "SoLE") == nullptr);
+  REQUIRE(block(back.layers[1].kept, "SoLd") != nullptr);
+  const std::string fresh = psd_smart_id("SoLd", block(back.layers[1].kept, "SoLd")->data);
+  CHECK(!fresh.empty() && fresh != uuid);
+  CHECK(has(link_ids(back, "lnk2"), fresh));
+  CHECK(!has(link_ids(back, "lnk2"), uuid));
+  CHECK(!has(link_ids(back, "lnkE"), uuid));
+  CHECK(has(link_ids(back, "lnkE"), "5a96c403-ab9c-1177-97ef-96ca454b82b7"));
+  REQUIRE(block(back.layers[2].kept, "SoLE") != nullptr);
+  CHECK(block(back.layers[2].kept, "SoLE")->data == block(d.original.layers[2].kept, "SoLE")->data);
+}
+
+TEST(psd_linked_smart_object_moved_is_saved_embedded_and_says_the_link_is_not_written) {
+  LinkedDoc d;
+  REQUIRE(d.commit("layer.translate", {{"dx", 5}, {"dy", 3}}));
+  Json saved;
+  const PsdDocument back = parsed(exported(d.env, d.doc, &saved));
+  CHECK(block(back.layers[1].kept, "SoLE") == nullptr);
+  CHECK(block(back.layers[1].kept, "SoLd") != nullptr);
+  CHECK(mentions(saved["degraded"], "smart object 'linked-png': the link to 'linked-layer.png' not written"));
+  REQUIRE(d.step("edit.undo"));
+  const PsdDocument undone = parsed(exported(d.env, d.doc, &saved));
+  CHECK(saved["degraded"].empty());
+  REQUIRE(block(undone.layers[1].kept, "SoLE") != nullptr);
+  CHECK(block(undone.layers[1].kept, "SoLE")->data == d.sole());
 }
 
 TEST(psd_smart_object_keeps_a_perspective_transform_and_its_contents_through_save_reopen_and_recovery) {

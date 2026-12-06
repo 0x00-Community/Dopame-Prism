@@ -689,6 +689,9 @@ Json layer_json(const DocState &state, std::size_t i) {
                                   {"type", f->type},
                                   {"sha256", to_hex(f->digest)},
                                   {"size", f->data ? f->data->size() : 0}};
+      if (!f->data) {
+        out["smart"]["file"]["linked"] = true;
+      }
     }
   }
   if (layer.style) {

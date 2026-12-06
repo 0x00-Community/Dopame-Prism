@@ -598,7 +598,13 @@ struct JournalRestore {
       if (sm.contains("file") && sm.at("file").is_object()) {
         const Json &f = sm.at("file");
         const std::string sha = f.value("sha256", std::string());
-        if (KeptBytes bytes = load_kept(sha, f.value("size", std::size_t{0})); bytes && to_hex(sha256(bytes->data(), bytes->size())) == sha) {
+        if (f.value("linked", false)) {
+          auto file = std::make_shared<SmartFile>();
+          file->id = f.value("id", std::string());
+          file->name = f.value("name", std::string());
+          file->type = f.value("type", std::string());
+          smart->file = std::move(file);
+        } else if (KeptBytes bytes = load_kept(sha, f.value("size", std::size_t{0})); bytes && to_hex(sha256(bytes->data(), bytes->size())) == sha) {
           auto file = std::make_shared<SmartFile>();
           file->id = f.value("id", std::string());
           file->name = f.value("name", std::string());

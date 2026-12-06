@@ -391,6 +391,26 @@ std::string psd_placed_id(const std::vector<std::uint8_t> &sold) {
   return strip_nul(d["placed"].get<std::string>());
 }
 
+namespace {
+
+std::shared_ptr<const SmartFile> external_link(const std::string &id, const std::vector<PsdLinkedFile> &files) {
+  if (id.empty()) {
+    return nullptr;
+  }
+  auto link = std::make_shared<SmartFile>();
+  link->id = id;
+  for (const PsdLinkedFile &f : files) {
+    if (f.id == id) {
+      link->name = strip_nul(f.name);
+      link->type = f.type;
+      break;
+    }
+  }
+  return link;
+}
+
+}
+
 PsdSmartImport smart_from_psd(const PsdLayer &l, const PsdSmartContext &context, PsdSmartCache &cache,
                               ThreadPool &pool, TextEngine &typeset) {
   const std::vector<PsdLinkedFile> &files = context.files;
@@ -404,6 +424,7 @@ PsdSmartImport smart_from_psd(const PsdLayer &l, const PsdSmartContext &context,
   }
   if (!sold && sole) {
     out.why = "it is linked to an external file";
+    out.link = external_link(psd_smart_id("SoLE", sole->data), files);
     return out;
   }
   Descriptor desc;
@@ -445,6 +466,7 @@ PsdSmartImport smart_from_psd(const PsdLayer &l, const PsdSmartContext &context,
   }
   if (file->kind != "liFD" || file->data_size == 0) {
     out.why = "it is linked to an external file";
+    out.link = external_link(id, files);
     return out;
   }
   if (!quad) {
