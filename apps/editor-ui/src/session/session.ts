@@ -23,7 +23,7 @@ import { ReceiptApplier } from './receipt.ts'
 import { SessionThumbs } from './thumbs.ts'
 import { type ExportOptions, type ExportResult, exportAsset, layersAt, proofLut, sampleArea } from './reads.ts'
 import { verifyComposite, verifyPreview } from './verify.ts'
-import type { SessionEnv } from './displayFactory.ts'
+import type { SessionEnv } from './sessionEnv.ts'
 
 export class DocumentClosed extends Error {
   constructor(id: string) {

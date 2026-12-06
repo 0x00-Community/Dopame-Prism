@@ -146,7 +146,7 @@ flowchart TB
     barrel["index.ts"]
     cmds["各命令"]
   end
-  factory["session/displayFactory.ts<br/>DisplayFactory"]
+  factory["session/sessionEnv.ts<br/>SessionEnv"]
   sess["session/session.ts<br/>DocumentSession"]
   subgraph renderL["render/"]
     gpu["gpu/engine.ts<br/>DocGpu"]
@@ -158,7 +158,7 @@ flowchart TB
   boot -- new --> cpu
   boot -- setDisplayFactory --> barrel
   barrel -- 转出 --> factory
-  cmds -- displayFactory --> factory
+  cmds -- sessionEnv --> factory
   cmds -- 传入工厂 --> sess
   sess -. 调用 .-> iface
   gpu -. 实现 .-> iface
@@ -170,16 +170,16 @@ flowchart TB
 | 角色 | 显示后端 | 视口端口 |
 |---|---|---|
 | 接口 | `DisplayBackend`（`model/display.ts`） | `ViewportPort`（`platform/viewport.ts`） |
-| 注入函数 | `setDisplayFactory`、`setHistoryConfig`（`session/displayFactory.ts`） | `setViewport` |
+| 注入函数 | `setDisplayFactory`、`setHistoryConfig`（`session/sessionEnv.ts`） | `setViewport` |
 | 界面怎样拿到注入函数 | 经 `actions/index.ts` 转出 | 直接引用 `platform/` |
 | 注入方 | `ui/app/gpuDevice.ts` 注入 GPU 工厂 | `ui/viewport/renderLoop.ts` |
 | 另一个注入方 | `ui/app/app.tsx` 在没有 WebGPU 时注入 CPU 工厂 | 无 |
 | 实现 | `DocGpu` 与 `CpuDisplay` | 渲染循环的端口对象 |
 | 谁取用 | 新建、打开、复制文档的命令取工厂，传给 `DocumentSession` | 命令与界面经 `viewport` 转发对象 |
 
-会话自己不调用 `displayFactory()`。这个函数返回会话环境 `SessionEnv`：显示工厂（Render）和历史配置 `HistoryConfig`（`session/historyConfig.ts`，Application）。命令在新建会话时把它传入（`DocumentSession.create`、`openAsset`、`duplicate`、`fromSnapshot`），会话用其中的工厂建显示后端，载入后用其中的历史配置向 Worker 发 `history.configure`，并记下 Worker 算出的自动预算。换后端时调用 `replaceDisplay`（§1.7），传的是 `displayFactory().display`。视口端口的细节见 §25.2。
+会话自己不调用 `sessionEnv()`。这个函数返回会话环境 `SessionEnv`：显示工厂（Render）和历史配置 `HistoryConfig`（`session/historyConfig.ts`，Application）。命令在新建会话时把它传入（`DocumentSession.create`、`openAsset`、`duplicate`、`fromSnapshot`），会话用其中的工厂建显示后端，载入后用其中的历史配置向 Worker 发 `history.configure`，并记下 Worker 算出的自动预算。换后端时调用 `replaceDisplay`（§1.7），传的是 `sessionEnv().display`。视口端口的细节见 §25.2。
 
-历史配置在启动时由 `ui/app/app.tsx` 按偏好建一份（`actions.installHistory`，`actions/document/purge.ts`），偏好对话框改上限或预算时调用 `configureHistory`，读自动预算用 `automaticHistoryBudget`。M445 之前这三个值是 `DocumentSession` 的可变静态字段，测试之间会互相影响（审计 N6）；现在测试各建一份 `HistoryConfig` 和 `SessionEnv`（`session/historyConfig.test.ts`）。注入点模块里的两个 `let`（`display` 与 `history`）仍是模块状态，列在 `MODULE_STATE` 里，ST6 改成入口创建的 Application 对象以后删掉。函数名 `displayFactory` 没有随返回值改名，是为了不动 M443 正在改的 `actions/document/files.ts` 与 `actions/automate/batch.ts`。
+历史配置在启动时由 `ui/app/app.tsx` 按偏好建一份（`actions.installHistory`，`actions/document/purge.ts`），偏好对话框改上限或预算时调用 `configureHistory`，读自动预算用 `automaticHistoryBudget`。M445 之前这三个值是 `DocumentSession` 的可变静态字段，测试之间会互相影响（审计 N6）；现在测试各建一份 `HistoryConfig` 和 `SessionEnv`（`session/historyConfig.test.ts`）。注入点模块里的两个 `let`（`display` 与 `history`）仍是模块状态，列在 `MODULE_STATE` 里，ST6 改成入口创建的 Application 对象以后删掉。
 
 ### 0.3 命令（`actions/`）
 
@@ -362,7 +362,7 @@ flowchart LR
 | `session/transaction.ts` | 拼出事务的请求体，生成事务 id | 会话与临时文档 |
 | `session/tempDoc.ts` | 没有视图的临时文档，用完即关（§7） | 批处理与合成类命令 |
 | `session/assets.ts` | 上传与下载资产 | 打开、置入、导出 |
-| `session/displayFactory.ts` | 显示工厂与历史配置的注入点，`SessionEnv`（§0.2） | 启动流程与命令 |
+| `session/sessionEnv.ts` | 显示工厂与历史配置的注入点，`SessionEnv`（§0.2） | 启动流程与命令 |
 | `session/historyConfig.ts` | 历史步数上限、内存预算与 Worker 回报的自动预算（§0.2） | 启动流程、偏好对话框、会话载入 |
 | `session/protocol.ts` | 启动时对照 Worker 的 `capabilities.list` | `ui/app/app.tsx` |
 | `session/magnetic.ts` | 磁性套索的边缘图与路径跟踪 | `ui/viewport/gestures/select.ts` |
@@ -673,7 +673,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 
 | 资源 | 所有者 | 释放 |
 |---|---|---|
-| `GpuEngine`（设备、各程序的管线） | 启动流程（`ui/app/app.tsx` `boot`，唯一的组合根）：创建引擎，用 `setDisplayFactory`（`session/displayFactory.ts`）注入 `DisplayFactory`，把调试参数（`platform/flags.ts` 的 `GpuDebugFlags`：`?probe`、`?prefix=0`、`?prefixverify`、`?pagedelay`，§22）在创建时交给引擎，并在拿到 Worker 握手里的内存大小后设页预算总额（`ui/app/gpuDevice.ts` `applyGpuBudget`：偏好 `gpuMemory` 或 `?budget`，gpu.md §2.1）；store 只存适配器名字符串 `gpuAdapter`。`session/`、`state/`、`actions/` 只依赖 `model/display.ts` 的 `DisplayBackend` 接口，不 import `render/`（`tools/check-layers.ts` 检查） | 页面生命周期 |
+| `GpuEngine`（设备、各程序的管线） | 启动流程（`ui/app/app.tsx` `boot`，唯一的组合根）：创建引擎，用 `setDisplayFactory`（`session/sessionEnv.ts`）注入 `DisplayFactory`，把调试参数（`platform/flags.ts` 的 `GpuDebugFlags`：`?probe`、`?prefix=0`、`?prefixverify`、`?pagedelay`，§22）在创建时交给引擎，并在拿到 Worker 握手里的内存大小后设页预算总额（`ui/app/gpuDevice.ts` `applyGpuBudget`：偏好 `gpuMemory` 或 `?budget`，gpu.md §2.1）；store 只存适配器名字符串 `gpuAdapter`。`session/`、`state/`、`actions/` 只依赖 `model/display.ts` 的 `DisplayBackend` 接口，不 import `render/`（`tools/check-layers.ts` 检查） | 页面生命周期 |
 | 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`render/gpu/engine.ts`）和它持有的部件（gpu.md §1.1）；LUT 由 `AdjustLut`、meta 缓冲由 `CompositeProgram`、视图 uniform 由 `DisplayPass` 管；笔迹的缓冲由 `StrokePipeline`（`render/gpu/stroke.ts`）管，笔迹页、页表和 `accum` 由 `StrokePipeline` 持有的 `StrokeBuffer`（`render/gpu/strokeBuffer.ts`）管 | `destroy()` 幂等，全部释放（各部件的 `destroy()`，笔迹部分最后经 `StrokeBuffer.dispose()`；同时经 `Residency.dispose()` 调 `PageStreamer.dispose()`，之后不再发起页面加载，已排队的仍会兑现）。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`render/gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
 | CPU 显示的瓦片缓存、块画布与重试定时器 | `CpuDisplay`（`render/cpu/display.ts`）；块画布由它持有的 `ChunkPlane`（`render/cpu/chunkPlane.ts`）管，重试定时器由 `StrokePreview`（`render/cpu/strokes.ts`）管 | `destroy()`，依次调 `StrokePreview.destroy()` 和 `ChunkPlane.destroy()`；重试定时器同一时间只有一个，销毁时取消 |
 | 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 和 `replaceDisplay` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
@@ -1230,7 +1230,7 @@ M406 按 [TypeScript 审计](audit/2026-12-02_ts-audit.md) 第 7 节第 18、21�
 
 ### 25.2 视口端口（`platform/viewport.ts`）
 
-命令要知道视口的宽、高、设备像素比，并在改了显示内容后请求重画。以前这是 `actions/core/internal.ts` 里的一个可变对象 `viewport`，由 `ui/viewport/renderLoop.ts` 直接改字段，测试里无法替换。现在 `platform/viewport.ts` 定义接口和注入函数，和 `session/displayFactory.ts` 是同一个模式：
+命令要知道视口的宽、高、设备像素比，并在改了显示内容后请求重画。以前这是 `actions/core/internal.ts` 里的一个可变对象 `viewport`，由 `ui/viewport/renderLoop.ts` 直接改字段，测试里无法替换。现在 `platform/viewport.ts` 定义接口和注入函数，和 `session/sessionEnv.ts` 是同一个模式：
 
 | 导出 | 作用 |
 |---|---|

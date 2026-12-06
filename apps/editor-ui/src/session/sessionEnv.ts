@@ -22,7 +22,7 @@ export function historyConfig(): HistoryConfig {
   return history
 }
 
-export function displayFactory(): SessionEnv {
+export function sessionEnv(): SessionEnv {
   if (!display) throw new Error('The display is not ready yet.')
   return { display, history: historyConfig() }
 }

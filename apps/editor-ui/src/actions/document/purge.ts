@@ -1,7 +1,7 @@
 import type { PurgeKind } from '../../state/types.ts'
 import { call } from '../../platform/rpc.ts'
 import { HistoryConfig, type HistorySettings } from '../../session/historyConfig.ts'
-import { historyConfig, setHistoryConfig } from '../../session/displayFactory.ts'
+import { historyConfig, setHistoryConfig } from '../../session/sessionEnv.ts'
 import { store } from '../../state/store.ts'
 import { purgeClipboard } from '../layers/clipboard.ts'
 import { guarded } from '../core/internal.ts'

@@ -1,7 +1,7 @@
 import { viewport } from '../../platform/viewport.ts'
 import { fit } from '../core/view.ts'
 import { setActiveDocument } from '../core/activeDocument.ts'
-import { displayFactory } from '../../session/displayFactory.ts'
+import { sessionEnv } from '../../session/sessionEnv.ts'
 import { call, onDocumentCheck, onWorkerLost } from '../../platform/rpc.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
@@ -18,7 +18,7 @@ let running: Promise<void> | null = null
 
 async function recoverOne(journalId: string): Promise<{ session: DocumentSession; revision: number }> {
   const reply = await call<Recovered>('document.recover', { journal_id: journalId })
-  const session = await DocumentSession.fromSnapshot(displayFactory(), reply.result)
+  const session = await DocumentSession.fromSnapshot(sessionEnv(), reply.result)
   session.onRedraw = () => viewport.invalidate()
   return { session, revision: reply.result.recovery.restored_revision }
 }

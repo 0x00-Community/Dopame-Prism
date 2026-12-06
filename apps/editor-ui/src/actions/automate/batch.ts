@@ -1,7 +1,7 @@
 import { releaseAsset, saveAsset, uploadFile } from '../../session/assets.ts'
 import { FolderWrites } from '../document/fileWrites.ts'
 import { discardDocument } from '../document/documents.ts'
-import { displayFactory } from '../../session/displayFactory.ts'
+import { sessionEnv } from '../../session/sessionEnv.ts'
 import { guarded } from '../core/internal.ts'
 import { buildPdf } from '../document/files.ts'
 import { buildSvg } from '../export/svgExport.ts'
@@ -31,7 +31,7 @@ async function openFile(file: File): Promise<DocumentSession> {
   try {
     const prefs = store.state.prefs
     const policy = prefs.rgbPolicy === 'convert' ? 'convert' : prefs.rgbPolicy === 'off' ? 'discard' : 'keep'
-    const { session } = await DocumentSession.openAsset(displayFactory(), safeStem(file.name), asset, policy)
+    const { session } = await DocumentSession.openAsset(sessionEnv(), safeStem(file.name), asset, policy)
     adopt(session)
     return session
   } finally {

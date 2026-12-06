@@ -2,7 +2,7 @@ import { releaseAsset, type AssetRef } from '../../session/assets.ts'
 import { op } from '../../model/ops.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
-import { displayFactory } from '../../session/displayFactory.ts'
+import { sessionEnv } from '../../session/sessionEnv.ts'
 import { guarded } from '../core/internal.ts'
 import { TempDoc } from '../../session/tempDoc.ts'
 import { adopt } from '../core/view.ts'
@@ -48,7 +48,7 @@ export async function buildStack(sources: readonly StackSource[], name: string, 
     }
     const width = Math.max(...images.map((m) => m.width))
     const height = Math.max(...images.map((m) => m.height))
-    const doc = await DocumentSession.create(displayFactory(), name, width, height, 'transparent')
+    const doc = await DocumentSession.create(sessionEnv(), name, width, height, 'transparent')
     adopt(doc)
     const blank = doc.layers[0]?.id
     for (const [i, m] of images.entries()) {

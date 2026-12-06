@@ -1,4 +1,4 @@
-import { displayFactory } from '../../session/displayFactory.ts'
+import { sessionEnv } from '../../session/sessionEnv.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import { guarded } from '../core/internal.ts'
@@ -18,7 +18,7 @@ export function newDocument(name: string, width: number, height: number, backgro
     store.set({ status: `Creating ${width} × ${height}…`, dialog: null })
     const title = name || `Untitled-${untitled + 1}`
     untitled = untitledCount(untitled, title)
-    adopt(await DocumentSession.create(displayFactory(), title, width, height, background, profile))
+    adopt(await DocumentSession.create(sessionEnv(), title, width, height, background, profile))
   }) as Promise<void>
 }
 
@@ -26,7 +26,7 @@ export function duplicateDocument(): Promise<void> {
   const doc = store.doc
   if (!doc || refuseInWorkspace('duplicate a document')) return Promise.resolve()
   return guarded(async () => {
-    adopt(await DocumentSession.duplicate(displayFactory(), doc, `${doc.snapshot.name} copy`))
+    adopt(await DocumentSession.duplicate(sessionEnv(), doc, `${doc.snapshot.name} copy`))
   }) as Promise<void>
 }
 
@@ -96,7 +96,7 @@ export function editSmartContents(): Promise<void> {
   }
   return guarded(async () => {
     const { rect, bin } = await parent.readSmartSource(layer.id)
-    const child = await DocumentSession.create(displayFactory(), `${layer.name}.psb`, rect.w, rect.h, 'transparent')
+    const child = await DocumentSession.create(sessionEnv(), `${layer.name}.psb`, rect.w, rect.h, 'transparent')
     await adoptWhenReady(child, async (d) => {
       const base = d.layers[0]?.id
       const ops = [op('pixels.paste', '', { rect: { x: 0, y: 0, w: rect.w, h: rect.h }, name: layer.name }), ...(base ? [op('layer.delete', base, {})] : [])]

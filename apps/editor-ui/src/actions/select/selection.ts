@@ -9,7 +9,7 @@ import { guardLayer } from '../core/guard.ts'
 import { notify } from '../../state/notify.ts'
 import type { SelectMask, SelectMaskStroke } from '../../state/types.ts'
 import { DocumentSession } from '../../session/session.ts'
-import { displayFactory } from '../../session/displayFactory.ts'
+import { sessionEnv } from '../../session/sessionEnv.ts'
 import { adopt } from '../core/view.ts'
 import { perf } from '../../platform/perf.ts'
 
@@ -355,7 +355,7 @@ export function finishRefine(settings: RefineSettings, output: RefineOutput): Pr
 }
 
 async function refineToDocument(doc: NonNullable<typeof store.doc>, layerId: string, name: string, args: OpArgs['selection.refine']): Promise<void> {
-  const copy = await DocumentSession.duplicate(displayFactory(), doc, `${doc.snapshot.name} copy`)
+  const copy = await DocumentSession.duplicate(sessionEnv(), doc, `${doc.snapshot.name} copy`)
   const before = new Set(copy.layers.map((l) => l.id))
   await copy.commit('Select and Mask', [op('selection.refine', layerId, { ...args, name })])
   const made = copy.layers.find((l) => !before.has(l.id))

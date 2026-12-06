@@ -2,7 +2,7 @@ import { op } from '../../model/ops.ts'
 import { call } from '../../platform/rpc.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
-import { displayFactory } from '../../session/displayFactory.ts'
+import { sessionEnv } from '../../session/sessionEnv.ts'
 import { guarded } from '../core/internal.ts'
 import { adoptWhenReady } from '../core/view.ts'
 import { notify } from '../../state/notify.ts'
@@ -39,7 +39,7 @@ export function cropAndStraighten(): Promise<void> {
     for (const [i, p] of photos.entries()) {
       const width = Math.max(1, Math.round(p.width))
       const height = Math.max(1, Math.round(p.height))
-      const copy = await DocumentSession.duplicate(displayFactory(), doc, `${doc.snapshot.name} copy${photos.length > 1 ? ` ${i + 1}` : ''}`)
+      const copy = await DocumentSession.duplicate(sessionEnv(), doc, `${doc.snapshot.name} copy${photos.length > 1 ? ` ${i + 1}` : ''}`)
       await adoptWhenReady(copy, (d) => d.commit('Crop and Straighten', [op('canvas.perspective_crop', '', { matrix: straightenMatrix(p, width, height), width, height })]))
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)

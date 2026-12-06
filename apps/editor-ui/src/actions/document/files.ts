@@ -11,7 +11,7 @@ import { op } from '../../model/ops.ts'
 import type { CompatReport, ExportFormat, LayerNode } from '../../model/types.ts'
 import { guarded } from '../core/internal.ts'
 import { adopt } from '../core/view.ts'
-import { displayFactory } from '../../session/displayFactory.ts'
+import { sessionEnv } from '../../session/sessionEnv.ts'
 import { EXTENSION, fileSafe, formatLabel, formatOfName, stem, stripImageExtension } from '../../formats/fileNames.ts'
 import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, type FileType } from '../../platform/fileAccess.ts'
 import { layeredFormat, retryAfterFailure, saveTarget, sourceFormat, type LayeredFormat, type SaveTarget } from '../../model/saveTarget.ts'
@@ -139,7 +139,7 @@ export function openImage(): Promise<void> {
         policy = chosen
       }
       store.set({ status: `Decoding ${file.name}…` })
-      const { session, report, profile } = await DocumentSession.openAsset(displayFactory(), stripImageExtension(file.name), asset, policy, raw ? rawWire(raw) : undefined)
+      const { session, report, profile } = await DocumentSession.openAsset(sessionEnv(), stripImageExtension(file.name), asset, policy, raw ? rawWire(raw) : undefined)
       session.source = { name: picked.file.name, format: sourceFormat(picked.file.name), handle: picked.handle }
       session.saving = freshSaveState(picked.handle, report)
       adopt(session)

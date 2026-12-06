@@ -3,7 +3,7 @@ import { releaseAsset, type AssetRef } from '../../session/assets.ts'
 import { op } from '../../model/ops.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
-import { displayFactory } from '../../session/displayFactory.ts'
+import { sessionEnv } from '../../session/sessionEnv.ts'
 import { fitSize } from './imageProcessor.ts'
 import { guarded } from '../core/internal.ts'
 import { TempDoc } from '../../session/tempDoc.ts'
@@ -66,7 +66,7 @@ export function contactSheet(o: ContactSheetOptions): Promise<void> {
     const t0 = performance.now()
     for (let page = 0; page < pages; page++) {
       const name = pages === 1 ? 'ContactSheet' : `ContactSheet-${page + 1}`
-      const doc = await DocumentSession.create(displayFactory(), name, o.width, o.height, 'white')
+      const doc = await DocumentSession.create(sessionEnv(), name, o.width, o.height, 'white')
       adopt(doc)
       const batch = files.slice(page * perPage, (page + 1) * perPage)
       for (const [i, file] of batch.entries()) {
