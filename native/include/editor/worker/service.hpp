@@ -44,6 +44,8 @@ public:
   OutFrame refuse(const InFrame &in, StatusCode code, const std::string &message) noexcept;
   void set_cancel(std::function<Json(const Json &payload)> cancel) { cancel_ = std::move(cancel); }
   void set_progress(std::function<Json()> progress) { progress_ = std::move(progress); }
+  void set_inflight(std::function<bool(const std::string &)> inflight) { inflight_ = std::move(inflight); }
+  Json request_status(const std::string &key) const;
   std::size_t cached_keys() const { return cache_.size(); }
 
 private:
@@ -51,6 +53,9 @@ private:
     bool ok = false;
     Json body;
     Blob binary;
+    std::string digest;
+    std::string method;
+    std::string document;
   };
   OutFrame respond(const InFrame &in, ReadStatus status);
   Json open(const InFrame &in, ReadStatus status, RequestEnvelope &env);
@@ -68,6 +73,7 @@ private:
   std::string spare_fallback_;
   std::function<Json(const Json &)> cancel_;
   std::function<Json()> progress_;
+  std::function<bool(const std::string &)> inflight_;
 };
 
 class Dispatcher {
@@ -94,6 +100,7 @@ private:
   void start(InFrame &&in, ReadStatus status);
   Json cancel(const Json &payload);
   Json progress() const;
+  bool inflight(const std::string &key) const;
   void job_loop();
   void stop_thread() noexcept;
 

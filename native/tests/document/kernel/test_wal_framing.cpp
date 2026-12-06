@@ -63,6 +63,18 @@ Call recover(const std::string &dir, const std::string &id, bool truncate = fals
   return s.call("document.recover", payload);
 }
 
+bool cut_then_recover_record(const std::string &path, const std::string &whole, std::uint64_t start) {
+  const std::string now = test_support::file_text(path);
+  if (now.size() <= start || now.compare(0, start, whole, 0, start) != 0) {
+    return false;
+  }
+  const WalFrame tail = read_wal_frame(now.data(), now.size(), start);
+  if (tail.kind != WalFrameKind::Framed || tail.next != now.size()) {
+    return false;
+  }
+  return Json::parse(now.substr(tail.json, tail.size), nullptr, false).value("kind", "") == "recover";
+}
+
 std::string strip_frames(const std::string &path) {
   std::string out;
   for (const std::string &line : test_support::wal_lines(path)) {
@@ -91,7 +103,7 @@ TEST(wal_cut_anywhere_in_the_last_record_recovers_the_one_before) {
     JournalStack s(temp.path());
     Call rec = s.call("document.recover", {{"journal_id", m.doc}});
     const bool good = rec.ok() && rec.result()["revision"] == m.revisions[m.revisions.size() - 2] &&
-                      size_of(s.journal.path_for(rec.result()["document_id"])) == start;
+                      cut_then_recover_record(s.journal.path_for(rec.result()["document_id"]), whole, start);
     if (!good) {
       testing::report(__FILE__, __LINE__, "cut at " + std::to_string(cut) + " answered " + rec.response.dump().substr(0, 300));
       return;
@@ -149,7 +161,7 @@ TEST(wal_damage_in_the_middle_keeps_the_file_and_reports_where) {
   REQUIRE(kept.ok());
   CHECK_EQ(kept.result()["revision"].get<std::uint64_t>(), m.revisions[2]);
   JournalStack s(temp.path());
-  CHECK_EQ(size_of(s.journal.path_for(kept.result()["document_id"])), start);
+  CHECK(cut_then_recover_record(s.journal.path_for(kept.result()["document_id"]), bad, start));
 }
 
 TEST(wal_simulated_power_loss_torn_sector_and_tail) {

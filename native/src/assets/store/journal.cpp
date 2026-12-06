@@ -213,6 +213,53 @@ void Journal::append(const std::string &document_id, const std::string &segment,
                        settled);
 }
 
+void Journal::append_request(const std::string &line, bool sync, const char *point) {
+  (void)point;
+  int fd = open_file(requests_path());
+  const std::string record = frame_wal_record(line);
+  const off_t start = ::lseek(fd, 0, SEEK_END);
+  if (!write_all(fd, record.data(), record.size()) || (sync && !sync_file(fd, commit_sync_))) {
+    const int saved = errno;
+    if (start >= 0) {
+      (void)::ftruncate(fd, start);
+    }
+    throw JournalFailure(std::string("journal: request log write failed: ") + std::strerror(saved), true);
+  }
+  if (point) {
+    (void)EDITOR_FAULT(point);
+  }
+}
+
+void Journal::rewrite_requests(const std::vector<std::string> &lines) {
+  close_file(requests_path());
+  const std::string path = requests_path();
+  TempFile tmp(path + ".tmp");
+  {
+    UniqueFd fd(::open(tmp.path().c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+    bool ok = static_cast<bool>(fd);
+    for (const std::string &line : lines) {
+      const std::string record = frame_wal_record(line);
+      ok = ok && write_all(fd.get(), record.data(), record.size());
+    }
+    if (!ok || !sync_file(fd.get(), commit_sync_)) {
+      const int saved = errno;
+      fail(StatusCode::InternalError, "journal: cannot rewrite the request log: " + std::string(std::strerror(saved)));
+    }
+  }
+  if (::rename(tmp.path().c_str(), path.c_str()) != 0) {
+    const int saved = errno;
+    fail(StatusCode::InternalError, "journal: cannot replace the request log: " + std::string(std::strerror(saved)));
+  }
+  tmp.commit();
+  (void)sync_dir();
+}
+
+void Journal::rename_pack(const std::string &from, const std::string &to) {
+  if (::rename(pack_path(from).c_str(), pack_path(to).c_str()) == 0) {
+    (void)sync_dir();
+  }
+}
+
 void Journal::refuse_broken(const std::string &document_id) const {
   if (broken(document_id)) {
     fail(StatusCode::PermissionDenied, "document " + document_id +
@@ -401,7 +448,8 @@ std::size_t Journal::sweep() {
     }
     while (dirent *e = ::readdir(dir.get())) {
       const std::string name = e->d_name;
-      if (ends_with(name, ".wal.tmp") || ends_with(name, ".pack.tmp") || ends_with(name, ".segpack.tmp")) {
+      if (ends_with(name, ".wal.tmp") || ends_with(name, ".pack.tmp") || ends_with(name, ".segpack.tmp") ||
+          name == "requests.log.tmp") {
         stale.push_back(name);
       }
     }

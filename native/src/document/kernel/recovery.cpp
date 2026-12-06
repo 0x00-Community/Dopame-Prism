@@ -2,6 +2,7 @@
 
 #include "editor/assets/store/journal.hpp"
 #include "editor/assets/store/wal_frame.hpp"
+#include "kernel_internal.hpp"
 #include "editor/base/mapped_file.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/base/tile_grid.hpp"
@@ -20,6 +21,7 @@
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
+#include <deque>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -28,6 +30,9 @@
 #include <sys/stat.h>
 
 namespace editor {
+
+using namespace kernel_internal;
+
 
 namespace {
 
@@ -71,6 +76,9 @@ struct Replay {
   bool corrupt = false;
   std::string next;
   std::vector<std::string> packs;
+  std::deque<ReceiptRecord> receipts;
+  std::string recover_from;
+  std::string recover_to;
 };
 
 struct PackEntry {
@@ -140,6 +148,33 @@ bool read_link(const Json &rec, std::string &next, std::vector<std::string> &pac
     }
   }
   return true;
+}
+
+void replay_receipts(Replay &r, const Json &rec) {
+  if (rec.contains("receipts") && rec["receipts"].is_array()) {
+    r.receipts.clear();
+    for (const Json &j : rec["receipts"]) {
+      ReceiptRecord one;
+      if (receipt_from_json(j, one)) {
+        r.receipts.push_back(std::move(one));
+      }
+    }
+  }
+  if (rec.contains("request")) {
+    ReceiptRecord one;
+    if (receipt_from_json(rec["request"], one)) {
+      one.revision = r.revision;
+      one.time_ms = r.time_ms;
+      one.transaction_id = rec.contains("transaction_id") && rec["transaction_id"].is_string()
+                               ? rec["transaction_id"].get<std::string>()
+                               : "";
+      one.from = rec.contains("from") && rec["from"].is_string() ? rec["from"].get<std::string>() : "";
+      r.receipts.push_back(std::move(one));
+    }
+  }
+  while (r.receipts.size() > kReceiptWindow) {
+    r.receipts.pop_front();
+  }
 }
 
 void replay_into(Replay &r, const std::uint8_t *data, std::size_t size) {
@@ -317,7 +352,14 @@ void replay_into(Replay &r, const std::uint8_t *data, std::size_t size) {
       r.masks = std::move(kept_masks);
       r.revision = rec.at("revision").get<std::uint64_t>();
       r.time_ms = rec.value("time_ms", std::int64_t{0});
-      if (rec.value("kind", "") != "segment") {
+      replay_receipts(r, rec);
+      const std::string kind = rec.value("kind", "");
+      if (kind == "recover") {
+        r.recover_from = rec.value("from", "");
+        r.recover_to = rec.value("to", "");
+      } else if (kind != "segment") {
+        r.recover_from.clear();
+        r.recover_to.clear();
         ++r.records;
       }
     } catch (const Json::exception &) {
@@ -961,6 +1003,102 @@ void Persistence::sweep_temporaries() {
   }
 }
 
+std::string Persistence::roll_forward(const std::string &id, const std::string &from, const std::string &to) {
+  if (from.empty() || to.empty() || from == to || !valid_segment_name(to) || !valid_segment_name(from)) {
+    return id;
+  }
+  if (from == id && !file_exists(journal_.path_for(to))) {
+    journal_.rename(from, to);
+    std::fprintf(stderr, "[editor-worker] finished the recovery of journal %s as %s\n", from.c_str(), to.c_str());
+    return to;
+  }
+  if (to == id && file_exists(journal_.pack_path(from)) && !file_exists(journal_.pack_path(to))) {
+    journal_.rename_pack(from, to);
+    std::fprintf(stderr, "[editor-worker] finished renaming the tile pack of %s to %s\n", from.c_str(), to.c_str());
+  }
+  return id;
+}
+
+void Persistence::load_receipts() {
+  for (const std::string &id : journal_.list()) {
+    try {
+      const Chain c = read_chain(journal_, id);
+      const std::string now = roll_forward(id, c.r.recover_from, c.r.recover_to);
+      for (const ReceiptRecord &r : c.r.receipts) {
+        receipts_.add(now, r);
+      }
+      if (!c.r.recover_from.empty() && c.r.recover_to == now) {
+        receipts_.rename(c.r.recover_from, now);
+      }
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "[editor-worker] receipts of journal %s not indexed: %s\n", id.c_str(), e.what());
+    }
+  }
+  if (!file_exists(journal_.requests_path())) {
+    return;
+  }
+  std::vector<std::string> lines;
+  {
+    MappedFile log(journal_.requests_path());
+    const char *text = reinterpret_cast<const char *>(log.data());
+    std::size_t pos = 0;
+    while (pos < log.size()) {
+      const WalFrame f = read_wal_frame(text, log.size(), pos);
+      if (f.kind != WalFrameKind::Framed) {
+        break;
+      }
+      lines.emplace_back(text + f.json, f.size);
+      pos = f.next;
+    }
+  }
+  const std::size_t keep_from = lines.size() > kReceiptWindow ? lines.size() - kReceiptWindow : 0;
+  for (std::size_t i = keep_from; i < lines.size(); ++i) {
+    ReceiptRecord r;
+    if (!receipt_from_json(Json::parse(lines[i], nullptr, false), r)) {
+      continue;
+    }
+    if (r.outcome == ReceiptOutcome::Discarded && !r.from.empty() && file_exists(journal_.path_for(r.from))) {
+      try {
+        journal_.remove(r.from, chain_files(journal_, read_chain(journal_, r.from)));
+        receipts_.drop(r.from);
+        std::fprintf(stderr, "[editor-worker] finished discarding journal %s\n", r.from.c_str());
+      } catch (const std::exception &e) {
+        std::fprintf(stderr, "[editor-worker] journal %s not discarded: %s\n", r.from.c_str(), e.what());
+      }
+    }
+    receipts_.log(std::move(r));
+  }
+  if (lines.size() > 2 * kReceiptWindow) {
+    try {
+      journal_.rewrite_requests(std::vector<std::string>(lines.begin() + static_cast<std::ptrdiff_t>(keep_from), lines.end()));
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "[editor-worker] request log not compacted: %s\n", e.what());
+    }
+  }
+}
+
+void Persistence::log_request(const ReceiptRecord &record, bool sync, const char *point) {
+  journal_.append_request(dump_line(receipt_json(record)), sync, point);
+}
+
+void Persistence::reject(const RequestStamp &request, const std::string &code) noexcept {
+  if (request.empty()) {
+    return;
+  }
+  try {
+    ReceiptRecord r;
+    r.key = request.key;
+    r.method = request.method;
+    r.digest = request.digest;
+    r.outcome = ReceiptOutcome::Rejected;
+    r.error = code;
+    r.time_ms = now_ms();
+    log_request(r, false, nullptr);
+    receipts_.log(std::move(r));
+  } catch (...) {
+  }
+}
+
 void Persistence::reserve_ids(DocumentTable &documents) {
   for (const std::string &id : journal_.list()) {
     documents.raise_number(numeric_id(id, 'D'));
@@ -989,17 +1127,33 @@ std::vector<JournalSummary> Persistence::journals(const DocumentTable &documents
   return out;
 }
 
-void Persistence::discard(const DocumentTable &documents, const std::string &id) {
+void Persistence::discard(const DocumentTable &documents, const std::string &id, const RequestStamp &request) {
   if (documents.contains(id)) {
     fail(StatusCode::InvalidArgument, "journal " + id + " belongs to an open document");
   }
   if (!file_exists(journal_.path_for(id))) {
     fail(StatusCode::NotFound, "journal " + id + " not found");
   }
-  journal_.remove(id, chain_files(journal_, read_chain(journal_, id)));
+  const std::vector<std::string> files = chain_files(journal_, read_chain(journal_, id));
+  ReceiptRecord r;
+  if (!request.empty()) {
+    r.key = request.key;
+    r.method = request.method;
+    r.digest = request.digest;
+    r.outcome = ReceiptOutcome::Discarded;
+    r.from = id;
+    r.time_ms = now_ms();
+    log_request(r, true, "discard.recorded");
+  }
+  journal_.remove(id, files);
+  receipts_.drop(id);
+  if (!request.empty()) {
+    receipts_.log(std::move(r));
+  }
 }
 
-Recovery Persistence::recover(DocumentTable &documents, const std::string &old_id, bool truncate_corrupt) {
+Recovery Persistence::recover(DocumentTable &documents, const std::string &old_id, bool truncate_corrupt,
+                              const RequestStamp &request) {
   if (documents.contains(old_id)) {
     fail(StatusCode::InvalidArgument, "journal " + old_id + " belongs to an open document");
   }
@@ -1024,7 +1178,26 @@ Recovery Persistence::recover(DocumentTable &documents, const std::string &old_i
     documents.raise_layer_counter(numeric_id(l.id, 'L'));
   }
   const std::string new_id = doc->id;
+  Json record{{"kind", "recover"},  {"document_id", old_id}, {"from", old_id},
+              {"to", new_id},       {"revision", rs.revision}, {"journal_id", journal_id(rs.revision)},
+              {"time_ms", now_ms()}};
+  if (!request.empty()) {
+    record["request"] = request_json(request);
+  }
+  journal_.append(old_id, rs.last, dump_line(record));
+  journal_.close(old_id, rs.last);
   journal_.rename(old_id, new_id);
+  receipts_.rename(old_id, new_id);
+  if (!request.empty()) {
+    ReceiptRecord r;
+    r.key = request.key;
+    r.method = request.method;
+    r.digest = request.digest;
+    r.revision = rs.revision;
+    r.from = old_id;
+    r.time_ms = now_ms();
+    receipts_.add(new_id, std::move(r));
+  }
   Document &ref = documents.install(std::move(doc));
   return Recovery{&ref, old_id, rs.revision, rs.records, rs.discarded, rs.restored};
 }

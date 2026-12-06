@@ -283,6 +283,7 @@ void Persistence::rotate(Document &doc, bool background) {
   std::vector<std::string> listed = job->packs;
   listed.insert(listed.end(), retire.begin(), retire.end());
   record["segment"] = Json{{"next", next}, {"packs", listed}};
+  record["receipts"] = receipts_.window_json(doc.id);
   const Json link{{"kind", "segment"},
                   {"document_id", doc.id},
                   {"journal_id", journal_id(doc.revision)},
@@ -466,7 +467,25 @@ void Persistence::checkpoint_quietly(Document &doc) {
   }
 }
 
-void Persistence::journal_document(Document &doc, const std::string &kind) {
+void Persistence::note(const Document &doc, const RequestStamp &request, std::uint64_t revision,
+                       const std::string &transaction_id) noexcept {
+  if (request.empty()) {
+    return;
+  }
+  try {
+    ReceiptRecord r;
+    r.key = request.key;
+    r.method = request.method;
+    r.digest = request.digest;
+    r.revision = revision;
+    r.transaction_id = transaction_id;
+    r.time_ms = now_ms();
+    receipts_.add(doc.id, std::move(r));
+  } catch (...) {
+  }
+}
+
+void Persistence::journal_document(Document &doc, const std::string &kind, const RequestStamp &request) {
   Affected all;
   for (const Layer &l : doc.state.layers) {
     all.created.push_back(l.id);
@@ -484,13 +503,16 @@ void Persistence::journal_document(Document &doc, const std::string &kind) {
     record["masks"] = std::move(masks);
   }
   record["profile"] = profile_record(doc.state);
+  if (!request.empty()) {
+    record["request"] = request_json(request);
+  }
   persist(doc, DocState{}, doc.state, all);
   journal_.append(doc.id, doc.chain.segment, dump_line(record));
 }
 
 Json Persistence::step_record(const Document &doc, const char *kind, std::uint64_t revision,
                          const std::string &transaction_id, const DocState &target, const Affected &affected,
-                         const Json *transaction) {
+                         const Json *transaction, const RequestStamp &request) {
   Json record{{"kind", kind},
               {"document_id", doc.id},
               {"journal_id", journal_id(revision)},
@@ -500,6 +522,9 @@ Json Persistence::step_record(const Document &doc, const char *kind, std::uint64
               {"tiles", hash_tiles(changed_tiles(doc.state, target, affected))}};
   if (transaction) {
     record["transaction"] = *transaction;
+  }
+  if (!request.empty()) {
+    record["request"] = request_json(request);
   }
   add_canvas(record, doc.state, target);
   if (profile_changed(doc.state, target)) {
@@ -582,5 +607,6 @@ void Persistence::remove(Document &doc) {
     segments.push_back(doc.chain.segment);
   }
   journal_.remove(doc.id, segments);
+  receipts_.drop(doc.id);
 }
 }

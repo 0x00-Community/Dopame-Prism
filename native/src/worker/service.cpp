@@ -3,6 +3,7 @@
 #include "editor/base/fault.hpp"
 #include "editor/base/memory.hpp"
 #include "editor/base/scratch.hpp"
+#include "editor/base/sha256.hpp"
 #include "editor/document/args/args.hpp"
 #include "editor/document/kernel/kernel.hpp"
 #include "editor/document/precision.hpp"
@@ -44,7 +45,7 @@ Json error_body(StatusCode code, const std::string &message) {
 constexpr std::size_t kSlackBeforeRelief = std::size_t{32} << 20;
 constexpr double kHeavyRequestMs = 50.0;
 
-enum MethodFlag : unsigned { kPlain = 0, kHeavy = 1, kSideEffecting = 2, kRead = 4, kJob = 8 };
+enum MethodFlag : unsigned { kPlain = 0, kHeavy = 1, kSideEffecting = 2, kRead = 4, kJob = 8, kDurable = 16 };
 
 using MethodFn = Reply (*)(Kernel &kernel, const Json &payload, const InFrame &in);
 
@@ -126,10 +127,11 @@ const MethodTable &method_table() {
       {"system.memory", {memory_report, kRead}},
       {"job.cancel", {not_direct, kRead}},
       {"job.progress", {not_direct, kRead}},
-      {"document.create", {methods::document_create, kSideEffecting}},
-      {"document.duplicate", {methods::document_duplicate, kSideEffecting}},
-      {"document.open_png", {not_direct, kHeavy | kSideEffecting | kJob, methods::document_open_png}},
-      {"document.open", {not_direct, kHeavy | kSideEffecting | kJob, methods::document_open}},
+      {"request.status", {not_direct, kRead}},
+      {"document.create", {methods::document_create, kSideEffecting | kDurable}},
+      {"document.duplicate", {methods::document_duplicate, kSideEffecting | kDurable}},
+      {"document.open_png", {not_direct, kHeavy | kSideEffecting | kDurable | kJob, methods::document_open_png}},
+      {"document.open", {not_direct, kHeavy | kSideEffecting | kDurable | kJob, methods::document_open}},
       {"document.export", {not_direct, kHeavy | kSideEffecting | kJob, methods::document_export}},
       {"asset.begin", {methods::asset_begin, kSideEffecting}},
       {"asset.chunk", {methods::asset_chunk, kPlain}},
@@ -141,8 +143,8 @@ const MethodTable &method_table() {
       {"document.snapshot", {methods::document_snapshot, kRead}},
       {"document.close", {methods::document_close, kHeavy}},
       {"journal.list", {methods::journal_list, kPlain}},
-      {"journal.discard", {methods::journal_discard, kSideEffecting}},
-      {"document.recover", {methods::document_recover, kHeavy | kSideEffecting}},
+      {"journal.discard", {methods::journal_discard, kSideEffecting | kDurable}},
+      {"document.recover", {methods::document_recover, kHeavy | kSideEffecting | kDurable}},
       {"document.export_png", {not_direct, kHeavy | kJob, methods::document_export_png}},
       {"layer.read", {methods::layer_read, kRead}},
       {"composite.read", {methods::composite_read, kRead}},
@@ -159,10 +161,10 @@ const MethodTable &method_table() {
       {"path.trace", {methods::path_trace, kRead}},
       {"channel.read", {methods::channel_read, kRead}},
       {"edit.validate", {methods::edit_validate, kPlain}},
-      {"edit.commit", {not_direct, kSideEffecting | kJob, methods::edit_commit}},
-      {"edit.undo", {methods::edit_undo, kSideEffecting}},
-      {"edit.redo", {methods::edit_redo, kSideEffecting}},
-      {"edit.preview.drop", {methods::edit_preview_drop, kSideEffecting}},
+      {"edit.commit", {not_direct, kSideEffecting | kDurable | kJob, methods::edit_commit}},
+      {"edit.undo", {methods::edit_undo, kSideEffecting | kDurable}},
+      {"edit.redo", {methods::edit_redo, kSideEffecting | kDurable}},
+      {"edit.preview.drop", {methods::edit_preview_drop, kSideEffecting | kDurable}},
       {"edit.preview.keep", {methods::edit_preview_keep, kSideEffecting}},
       {"history.list", {methods::history_list, kRead}},
       {"history.configure", {methods::history_configure, kSideEffecting}},
@@ -177,6 +179,73 @@ unsigned method_flags(const std::string &method) {
   return it == method_table().end() ? kPlain : it->second.flags;
 }
 
+
+constexpr std::size_t kDigestChunk = std::size_t{1} << 20;
+
+std::string binary_digest(ThreadPool &pool, const std::vector<std::uint8_t> &binary) {
+  if (binary.empty()) {
+    return "";
+  }
+  const std::size_t chunks = (binary.size() + kDigestChunk - 1) / kDigestChunk;
+  std::vector<Sha256Digest> parts(chunks);
+  pool.parallel_for(chunks, [&](std::size_t i) {
+    const std::size_t at = i * kDigestChunk;
+    parts[i] = sha256(binary.data() + at, std::min(kDigestChunk, binary.size() - at));
+  });
+  Sha256 h;
+  const std::string size = std::to_string(binary.size());
+  h.update(size.data(), size.size());
+  for (const Sha256Digest &d : parts) {
+    h.update(d.data(), d.size());
+  }
+  return to_hex(h.finish());
+}
+
+std::string asset_digest(Kernel &kernel, const Json &id) {
+  if (!id.is_string()) {
+    return id.dump();
+  }
+  try {
+    const std::string &sha = kernel.assets().info(id.get<std::string>()).sha256;
+    if (!sha.empty()) {
+      return "sha256:" + sha;
+    }
+  } catch (const std::exception &) {
+  }
+  return "lease:" + id.get<std::string>();
+}
+
+std::string payload_digest(Kernel &kernel, const std::string &method, const Json &payload,
+                           const std::vector<std::uint8_t> &binary) {
+  Sha256 h;
+  auto put = [&h](const std::string &text) {
+    h.update(text.data(), text.size());
+    h.update("\n", 1);
+  };
+  put(method);
+  if (payload.is_object()) {
+    for (auto it = payload.begin(); it != payload.end(); ++it) {
+      if (it.key() == "document_id") {
+        continue;
+      }
+      put(it.key());
+      if (it.key() == "transaction" && it->is_object()) {
+        for (auto t = it->begin(); t != it->end(); ++t) {
+          if (t.key() != "document_id") {
+            put(t.key());
+            put(t->dump(-1, ' ', false, Json::error_handler_t::replace));
+          }
+        }
+      } else if (it.key() == "asset_id") {
+        put(asset_digest(kernel, *it));
+      } else {
+        put(it->dump(-1, ' ', false, Json::error_handler_t::replace));
+      }
+    }
+  }
+  put(binary_digest(kernel.pool(), binary));
+  return to_hex(h.finish());
+}
 
 double elapsed_ms(std::chrono::steady_clock::time_point since) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
@@ -221,6 +290,11 @@ struct RequestEnvelope {
   bool has_trace = false;
   std::string method;
   std::string key;
+  std::string digest;
+  std::string document;
+  bool durable = false;
+
+  RequestStamp stamp() const { return durable && !key.empty() ? RequestStamp{key, method, digest} : RequestStamp{}; }
 };
 
 struct Outcome {
@@ -310,6 +384,21 @@ template <typename Fn> void attempt(Outcome &out, Fn &&fn) {
 const char kFallbackFrame[] =
     "{\"protocol_version\":\"1.0\",\"request_id\":null,\"ok\":false,\"error\":{\"code\":\"INTERNAL_ERROR\","
     "\"message\":\"worker could not build the response\",\"retryable\":false},\"worker_ms\":0}";
+
+Json restored_receipt(const ReceiptRecord &r) {
+  Json out{{"restored", true}, {"committed", true}, {"partial", true}, {"method", r.method}};
+  if (r.outcome == ReceiptOutcome::Discarded) {
+    out["discarded"] = r.from;
+    return out;
+  }
+  out["document_id"] = r.document;
+  out["revision"] = r.revision;
+  out["journal_id"] = "j-" + std::to_string(r.revision);
+  if (!r.transaction_id.empty()) {
+    out["transaction_id"] = r.transaction_id;
+  }
+  return out;
+}
 
 Json receipt_fields(const Json &body) {
   if (!body.is_object() || !body.contains("transaction_id") || !body.contains("revision")) {
@@ -418,6 +507,15 @@ Json Service::open(const InFrame &in, ReadStatus status, RequestEnvelope &env) {
   }
   if (side_effecting_method(env.method) && has_field(request, "idempotency_key")) {
     env.key = get_string(request, "idempotency_key");
+    if (env.key.empty()) {
+      fail(StatusCode::InvalidArgument, "idempotency_key must not be empty");
+    }
+    env.durable = (method_flags(env.method) & kDurable) != 0;
+    const Json &payload = payload_of(request);
+    env.digest = payload_digest(kernel_, env.method, payload, in.binary);
+    if (payload.contains("document_id") && payload["document_id"].is_string()) {
+      env.document = payload["document_id"].get<std::string>();
+    }
   }
   return request;
 }
@@ -426,14 +524,50 @@ bool Service::replay(const RequestEnvelope &env, Outcome &out) const {
   if (env.key.empty()) {
     return false;
   }
+  auto conflict = [&](const std::string &first) {
+    fail_with(out, StatusCode::IdempotencyConflict,
+              "idempotency_key " + env.key + " was already used for a different " + first +
+                  " request; nothing was applied. Use a new key for a new request");
+    out.body["details"] = Json{{"reason", "idempotency"}, {"method", first}};
+    return true;
+  };
+  const ReceiptIndex &index = kernel_.persistence().receipts();
+  auto elsewhere = [&](const std::string &first) {
+    return !first.empty() && !env.document.empty() && index.alias(first) != index.alias(env.document);
+  };
   auto hit = cache_.find(env.key);
-  if (hit == cache_.end()) {
+  if (hit != cache_.end()) {
+    if (hit->second.digest != env.digest || elsewhere(hit->second.document)) {
+      return conflict(hit->second.method);
+    }
+    out.ok = hit->second.ok;
+    out.body = hit->second.body;
+    out.binary = hit->second.binary;
+    out.replayed = true;
+    return true;
+  }
+  if (!env.durable) {
     return false;
   }
-  out.ok = hit->second.ok;
-  out.body = hit->second.body;
-  out.binary = hit->second.binary;
+  const ReceiptRecord *r = index.find(env.key);
+  if (!r) {
+    return false;
+  }
+  if (r->digest != env.digest || r->method != env.method || elsewhere(r->document)) {
+    return conflict(r->method);
+  }
+  if (r->method == "document.recover") {
+    return false;
+  }
   out.replayed = true;
+  if (r->outcome == ReceiptOutcome::Rejected) {
+    fail_with(out, StatusCode::InvalidArgument, "the first request with this idempotency_key was rejected");
+    out.body["code"] = r->error;
+    out.body["details"] = Json{{"restored", true}};
+    return true;
+  }
+  out.ok = true;
+  out.body = restored_receipt(*r);
   return true;
 }
 
@@ -444,8 +578,13 @@ void Service::keep(const RequestEnvelope &env, const Outcome &out) noexcept {
   try {
     (void)EDITOR_FAULT("reply.keep");
     const bool journal = !out.ok && out.body.contains("details") && out.body["details"].value("reason", "") == "journal";
-    if (out.ok || (!journal && !out.body["retryable"].get<bool>() && out.body["code"] != status_name(StatusCode::Cancelled))) {
-      remember(env.key, Cached{out.ok, out.body, out.binary});
+    const bool conflict = !out.ok && out.body["code"] == status_name(StatusCode::IdempotencyConflict);
+    if (out.ok || (!journal && !conflict && !out.body["retryable"].get<bool>() &&
+                   out.body["code"] != status_name(StatusCode::Cancelled))) {
+      remember(env.key, Cached{out.ok, out.body, out.binary, env.digest, env.method, env.document});
+      if (!out.ok && env.durable && out.body["code"] != status_name(StatusCode::NotFound)) {
+        kernel_.persistence().reject(env.stamp(), out.body["code"].get<std::string>());
+      }
     }
   } catch (...) {
   }
@@ -459,12 +598,16 @@ OutFrame Service::respond(const InFrame &in, ReadStatus status) {
     if (!replay(env, out)) {
       const MethodSpec &spec = lookup(env.method);
       const Json &payload = payload_of(request);
+      Kernel::RequestScope scope(kernel_, env.stamp());
       attempt(out, [&] {
         if (env.method == "job.cancel") {
           return Reply{cancel_ ? cancel_(payload) : Json{{"cancelled", false}}, {}};
         }
         if (env.method == "job.progress") {
           return Reply{progress_ ? progress_() : Json{{"running", false}}, {}};
+        }
+        if (env.method == "request.status") {
+          return Reply{request_status(get_string(payload, "idempotency_key")), {}};
         }
         if (spec.job) {
           JobWork work = spec.job(kernel_, payload, in);
@@ -479,6 +622,49 @@ OutFrame Service::respond(const InFrame &in, ReadStatus status) {
     absorb(out, std::current_exception());
   }
   return seal_committed(env, out);
+}
+
+Json Service::request_status(const std::string &key) const {
+  if (key.empty()) {
+    fail(StatusCode::InvalidArgument, "idempotency_key must not be empty");
+  }
+  if (inflight_ && inflight_(key)) {
+    return Json{{"status", "in_progress"}};
+  }
+  auto hit = cache_.find(key);
+  if (hit != cache_.end()) {
+    Json out{{"status", hit->second.ok ? "committed" : "rejected"}, {"method", hit->second.method}};
+    const Json &body = hit->second.body;
+    if (hit->second.ok) {
+      for (const char *field : {"document_id", "revision", "transaction_id"}) {
+        if (body.is_object() && body.contains(field)) {
+          out[field] = body[field];
+        }
+      }
+    } else {
+      out["error"] = Json{{"code", body.value("code", "")}};
+    }
+    return out;
+  }
+  const ReceiptRecord *r = kernel_.persistence().receipts().find(key);
+  if (!r) {
+    return Json{{"status", "unknown"}};
+  }
+  Json out{{"status", r->outcome == ReceiptOutcome::Rejected ? "rejected" : "committed"},
+           {"method", r->method},
+           {"restored", true}};
+  if (r->outcome == ReceiptOutcome::Rejected) {
+    out["error"] = Json{{"code", r->error}};
+  } else if (r->outcome == ReceiptOutcome::Discarded) {
+    out["discarded"] = r->from;
+  } else {
+    out["document_id"] = r->document;
+    out["revision"] = r->revision;
+    if (!r->transaction_id.empty()) {
+      out["transaction_id"] = r->transaction_id;
+    }
+  }
+  return out;
 }
 
 OutFrame Service::seal_committed(const RequestEnvelope &env, Outcome &out) {
@@ -508,7 +694,8 @@ std::unique_ptr<ServiceJob> Service::begin(InFrame &&in, ReadStatus status, OutF
         if (!spec.job) {
           fail(StatusCode::InternalError, job->env.method + " is not a job");
         }
-          attempt(out, [&] {
+        Kernel::RequestScope scope(kernel_, job->env.stamp());
+        attempt(out, [&] {
           JobWork work = spec.job(kernel_, payload, job->frame);
           job->run = std::move(work.run);
           job->finish = std::move(work.finish);
@@ -614,6 +801,7 @@ Dispatcher::Dispatcher(Service &service, ThreadPool *read_pool, Emit emit, Wake 
   try {
     service_.set_cancel([this](const Json &payload) { return cancel(payload); });
     service_.set_progress([this] { return progress(); });
+    service_.set_inflight([this](const std::string &key) { return inflight(key); });
   } catch (...) {
     service_.set_cancel(nullptr);
     stop_thread();
@@ -624,6 +812,7 @@ Dispatcher::Dispatcher(Service &service, ThreadPool *read_pool, Emit emit, Wake 
 Dispatcher::~Dispatcher() {
   service_.set_cancel(nullptr);
   service_.set_progress(nullptr);
+  service_.set_inflight(nullptr);
   stop_thread();
 }
 
@@ -737,6 +926,19 @@ void Dispatcher::drain() {
     }
     poll();
   }
+}
+
+bool Dispatcher::inflight(const std::string &key) const {
+  if (active_ && active_->env.key == key) {
+    return true;
+  }
+  for (const Waiting &w : waiting_) {
+    const Json request = Json::parse(w.frame.json, nullptr, false);
+    if (request.is_object() && request.value("idempotency_key", Json()) == key) {
+      return true;
+    }
+  }
+  return false;
 }
 
 Json Dispatcher::progress() const {

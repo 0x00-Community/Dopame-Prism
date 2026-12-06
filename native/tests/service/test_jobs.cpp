@@ -22,9 +22,12 @@ struct Jobs {
                         [this](OutFrame &&out) { replies.push_back(Json::parse(out.json)); }, nullptr};
   int counter = 0;
 
-  std::string submit(const std::string &method, const Json &payload) {
+  std::string submit(const std::string &method, const Json &payload, const std::string &key = "") {
     const std::string id = "q" + std::to_string(++counter);
     Json req{{"protocol_version", "1.0"}, {"request_id", id}, {"method", method}, {"payload", payload}};
+    if (!key.empty()) {
+      req["idempotency_key"] = key;
+    }
     InFrame in;
     in.json = req.dump();
     in.received = std::chrono::steady_clock::now();
@@ -32,7 +35,8 @@ struct Jobs {
     return id;
   }
 
-  std::string commit(const std::string &doc, std::uint64_t rev, const std::string &tx_id, const Json &ops) {
+  std::string commit(const std::string &doc, std::uint64_t rev, const std::string &tx_id, const Json &ops,
+                     const std::string &key = "") {
     Json tx{{"schema_version", "1.0"},
             {"transaction_id", tx_id},
             {"document_id", doc},
@@ -41,7 +45,7 @@ struct Jobs {
             {"label", tx_id},
             {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
             {"operations", ops}};
-    return submit("edit.commit", {{"document_id", doc}, {"transaction", tx}});
+    return submit("edit.commit", {{"document_id", doc}, {"transaction", tx}}, key);
   }
 
   const Json *reply(const std::string &id) const {
@@ -300,4 +304,33 @@ TEST(thread_pool_redirect_sends_work_to_the_other_pool_or_runs_it_serially) {
     pool.parallel_for(64, [&](std::size_t) { ++count; });
   }
   CHECK_EQ(count.load(), 64);
+}
+
+TEST(jobs_report_a_running_commit_in_progress_and_answer_its_duplicate_once) {
+  Jobs j;
+  std::string layer;
+  const std::string doc = noisy_document(j, 1024, 768, layer);
+  const std::string first = j.commit(doc, 1, "tx-long", radial(layer), "tx-long");
+  CHECK(j.dispatcher.running());
+  const std::string asked = j.submit("request.status", {{"idempotency_key", "tx-long"}});
+  const std::string duplicate = j.commit(doc, 1, "tx-long", radial(layer), "tx-long");
+  const std::string waiting = j.submit("request.status", {{"idempotency_key", "tx-long"}});
+  const std::string other = j.submit("request.status", {{"idempotency_key", "tx-other"}});
+  REQUIRE(j.reply(asked) && j.reply(waiting) && j.reply(other));
+  CHECK_EQ((*j.reply(asked))["result"]["status"].get<std::string>(), std::string("in_progress"));
+  CHECK_EQ((*j.reply(waiting))["result"]["status"].get<std::string>(), std::string("in_progress"));
+  CHECK_EQ((*j.reply(other))["result"]["status"].get<std::string>(), std::string("unknown"));
+  CHECK(j.reply(first) == nullptr);
+  j.dispatcher.drain();
+  REQUIRE(j.reply(first) && j.reply(duplicate));
+  CHECK_EQ((*j.reply(first))["result"]["revision"].get<int>(), 2);
+  CHECK((*j.reply(duplicate))["replayed"].get<bool>());
+  CHECK_EQ((*j.reply(duplicate))["result"]["revision"].get<int>(), 2);
+  CHECK_EQ(j.env.snapshot(doc)["revision"].get<int>(), 2);
+  const std::string after = j.submit("request.status", {{"idempotency_key", "tx-long"}});
+  REQUIRE(j.reply(after) != nullptr);
+  const Json status = (*j.reply(after))["result"];
+  CHECK_EQ(status["status"].get<std::string>(), std::string("committed"));
+  CHECK_EQ(status["revision"].get<int>(), 2);
+  CHECK_EQ(status["method"].get<std::string>(), std::string("edit.commit"));
 }

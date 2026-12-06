@@ -82,6 +82,10 @@ public:
   std::string segment_path(const std::string &segment) const;
   std::string segment_pack_path(const std::string &segment) const;
   std::string wal_file(const std::string &document_id, const std::string &segment) const;
+  std::string requests_path() const { return dir_ + "/requests.log"; }
+  void append_request(const std::string &line, bool sync, const char *point);
+  void rewrite_requests(const std::vector<std::string> &lines);
+  void rename_pack(const std::string &from, const std::string &to);
   std::string pack_file(const std::string &document_id, const std::string &segment) const;
   void append(const std::string &document_id, const std::string &line) { append(document_id, "", line); }
   void append(const std::string &document_id, const std::string &segment, const std::string &line);

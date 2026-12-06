@@ -123,15 +123,22 @@ Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, Profil
 Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
     : pool_(pool), assets_(assets), history_(memory_), persistence_(pool, journal), readers_(pool), exporters_(pool, assets, typeset_) {
   persistence_.sweep_temporaries();
+  persistence_.load_receipts();
   persistence_.reserve_ids(documents_);
 }
 
 Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::string &kind) {
-  persistence_.journal_document(*doc, kind);
-  return documents_.install(std::move(doc));
+  persistence_.journal_document(*doc, kind, request_);
+  Document &installed = documents_.install(std::move(doc));
+  persistence_.note(installed, request_, installed.revision, "");
+  return installed;
 }
 
-const Document &Kernel::adopt(StagedOpen &staged) { return documents_.install(std::move(staged.doc)); }
+const Document &Kernel::adopt(StagedOpen &staged) {
+  const Document &installed = documents_.install(std::move(staged.doc));
+  persistence_.note(installed, staged.request, installed.revision, "");
+  return installed;
+}
 
 const Document &Kernel::create_document(const NewDocument &spec) {
   auto doc = std::make_unique<Document>();

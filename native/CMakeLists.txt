@@ -313,6 +313,7 @@ add_library(editor_document STATIC
   src/document/kernel/exporters.cpp
   src/document/kernel/persistence.cpp
   src/document/kernel/recovery.cpp
+  src/document/kernel/receipts.cpp
   src/document/args/shape_args.cpp
   src/document/args/style_args.cpp
   src/document/args/text_args.cpp
@@ -463,6 +464,7 @@ add_executable(editor_tests
   tests/document/psd/test_psd_stream.cpp
   tests/document/kernel/test_recovery.cpp
   tests/document/kernel/test_wal_framing.cpp
+  tests/document/kernel/test_receipts.cpp
   tests/document/test_adjust_layers.cpp
   tests/document/test_styles.cpp
   tests/document/test_shapes.cpp

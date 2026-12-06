@@ -61,7 +61,9 @@ struct PendingOpen {
 
 JobWork open_job(Kernel &k, const Json &p, const InFrame &in, bool png) {
   auto pending = std::make_shared<PendingOpen>();
+  pending->staged.request = k.request();
   return {[&k, &p, &in, pending, png](Interrupt *interrupt) {
+            const RequestStamp request = pending->staged.request;
             {
               InterruptScope scope(interrupt);
               if (png) {
@@ -73,7 +75,8 @@ JobWork open_job(Kernel &k, const Json &p, const InFrame &in, bool png) {
               pending->result = open_result(pending->staged);
               Interrupt::check();
             }
-            k.persistence().journal_document(*pending->staged.doc, pending->staged.kind);
+            pending->staged.request = request;
+            k.persistence().journal_document(*pending->staged.doc, pending->staged.kind, request);
           },
           [&k, pending] {
             k.adopt(pending->staged);

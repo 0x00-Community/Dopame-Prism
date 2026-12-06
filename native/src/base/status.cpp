@@ -26,6 +26,8 @@ const char *status_name(StatusCode code) {
     return "INTERNAL_ERROR";
   case StatusCode::Cancelled:
     return "CANCELLED";
+  case StatusCode::IdempotencyConflict:
+    return "IDEMPOTENCY_CONFLICT";
   }
   return "INTERNAL_ERROR";
 }

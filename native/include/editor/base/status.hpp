@@ -18,7 +18,8 @@ enum class StatusCode : std::uint8_t {
   Interrupted,
   DeadlineExceeded,
   InternalError,
-  Cancelled
+  Cancelled,
+  IdempotencyConflict
 };
 
 const char *status_name(StatusCode code);

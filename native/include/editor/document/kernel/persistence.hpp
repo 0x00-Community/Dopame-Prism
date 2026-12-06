@@ -4,6 +4,7 @@
 #include "editor/base/json_types.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/kernel/document_table.hpp"
+#include "editor/document/kernel/receipts.hpp"
 #include "editor/document/kernel/transaction.hpp"
 
 #include <chrono>
@@ -85,9 +86,17 @@ public:
     compact_ratio_ = ratio;
     keep_ = keep;
   }
-  void journal_document(Document &doc, const std::string &kind);
+  void journal_document(Document &doc, const std::string &kind, const RequestStamp &request);
   Json step_record(const Document &doc, const char *kind, std::uint64_t revision, const std::string &transaction_id,
-                   const DocState &target, const Affected &affected, const Json *transaction);
+                   const DocState &target, const Affected &affected, const Json *transaction,
+                   const RequestStamp &request);
+  void note(const Document &doc, const RequestStamp &request, std::uint64_t revision,
+            const std::string &transaction_id) noexcept;
+  void load_receipts();
+  void reject(const RequestStamp &request, const std::string &code) noexcept;
+  ReceiptIndex &receipts() { return receipts_; }
+  std::string journal_path(const std::string &id) const { return journal_.path_for(id); }
+  const ReceiptIndex &receipts() const { return receipts_; }
   void persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected);
   void remember(Document &doc, std::vector<std::string> &fresh);
   std::vector<PackBlob> collect_blobs(const DocState &from, const DocState &to, const Affected &affected,
@@ -109,8 +118,10 @@ public:
   void sweep_temporaries();
   void require_writable(const Document &doc) const { journal_.refuse_broken(doc.id); }
   std::vector<JournalSummary> journals(const DocumentTable &documents);
-  void discard(const DocumentTable &documents, const std::string &journal_id);
-  Recovery recover(DocumentTable &documents, const std::string &journal_id, bool truncate_corrupt = false);
+  void discard(const DocumentTable &documents, const std::string &journal_id,
+               const RequestStamp &request = RequestStamp{});
+  Recovery recover(DocumentTable &documents, const std::string &journal_id, bool truncate_corrupt = false,
+                   const RequestStamp &request = RequestStamp{});
 
 private:
   Json hash_tiles(const std::vector<TileChange> &changes);
@@ -120,6 +131,8 @@ private:
   void rotate(Document &doc, bool background);
   void finish(Document &doc, JournalCompaction &job);
   std::uint64_t pack_bytes(const Document &doc) const;
+  std::string roll_forward(const std::string &id, const std::string &from, const std::string &to);
+  void log_request(const ReceiptRecord &record, bool sync, const char *point);
 
   ThreadPool &pool_;
   Journal &journal_;
@@ -128,6 +141,7 @@ private:
   double keep_ = 0.5;
   bool device_flush_ = true;
   std::chrono::milliseconds flush_idle_{1000};
+  ReceiptIndex receipts_;
 };
 
 }

@@ -49,6 +49,7 @@ struct StagedOpen {
   std::optional<Json> import_report;
   Json profile_report;
   std::string kind;
+  RequestStamp request{};
 };
 
 struct AssetProfile {
@@ -104,6 +105,7 @@ struct CommitJob {
   std::vector<std::string> fresh;
   Json receipt;
   std::string journal;
+  RequestStamp request;
 };
 
 class Kernel {
@@ -141,6 +143,21 @@ public:
     memory_.footprint = footprint;
   }
   std::uint64_t process_budget() const;
+  const RequestStamp &request() const { return request_; }
+
+  class RequestScope {
+  public:
+    RequestScope(Kernel &kernel, RequestStamp stamp) : kernel_(kernel), saved_(std::move(kernel.request_)) {
+      kernel_.request_ = std::move(stamp);
+    }
+    ~RequestScope() { kernel_.request_ = std::move(saved_); }
+    RequestScope(const RequestScope &) = delete;
+    RequestScope &operator=(const RequestScope &) = delete;
+
+  private:
+    Kernel &kernel_;
+    RequestStamp saved_;
+  };
 
 private:
   Document &install_document(std::unique_ptr<Document> doc, const std::string &kind);
@@ -163,6 +180,7 @@ private:
   TextEngine typeset_;
   Readers readers_;
   Exporters exporters_;
+  RequestStamp request_;
 };
 
 }

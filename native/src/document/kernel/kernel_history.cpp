@@ -111,6 +111,7 @@ CommitJob Kernel::begin_commit(Document &doc, const TxRequest &request, const st
     job.preview_tx = header.transaction_id;
   }
   job.header = std::move(header);
+  job.request = request_;
   return job;
 }
 
@@ -138,7 +139,7 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   job.entry.touched = std::move(job.outcome.touched);
   job.entry.precision = job.outcome.precision;
   const Json record =
-      persistence_.step_record(doc, "commit", job.revision, job.header.transaction_id, job.outcome.state, job.affected, job.tx);
+      persistence_.step_record(doc, "commit", job.revision, job.header.transaction_id, job.outcome.state, job.affected, job.tx, job.request);
   std::vector<PackBlob> blobs = persistence_.collect_blobs(doc.state, job.outcome.state, job.affected, &doc.packed, job.fresh);
   job.receipt = committed_receipt(job.header.transaction_id, job.revision);
   job.receipt["amended"] = job.amend;
@@ -190,6 +191,7 @@ CommitReceipt Kernel::finish_commit(CommitJob &job) {
     }
   }
   const std::size_t trimmed = history_.trim(doc, doc.cursor, doc.cursor - 1);
+  persistence_.note(doc, job.request, job.revision, job.header.transaction_id);
   (void)EDITOR_FAULT("commit.published");
   persistence_.checkpoint_quietly(doc);
   return CommitReceipt{std::move(job.header.transaction_id), job.amend, trimmed, job.revision, std::move(job.journal)};
@@ -210,7 +212,7 @@ StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forw
   std::uint64_t clock = assign_generations(target, affected, doc.generation_clock);
   std::uint64_t revision = doc.revision + 1;
   const Json record =
-      persistence_.step_record(doc, forward ? "redo" : "undo", revision, entry.transaction_id, target, affected, nullptr);
+      persistence_.step_record(doc, forward ? "redo" : "undo", revision, entry.transaction_id, target, affected, nullptr, request_);
   std::string transaction_id = entry.transaction_id;
   std::string journal = journal_id(revision);
   Json receipt = committed_receipt(transaction_id, revision);
@@ -220,6 +222,7 @@ StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forw
   doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;
   doc.revision = revision;
   doc.generation_clock = clock;
+  persistence_.note(doc, request_, revision, transaction_id);
   (void)EDITOR_FAULT("commit.published");
   persistence_.checkpoint_quietly(doc);
   return StepReceipt{std::move(transaction_id), revision, std::move(journal), std::move(affected), std::move(receipt)};

@@ -217,9 +217,13 @@ TEST(service_idempotent_replay) {
       env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 99}}, {}, {{"idempotency_key", "r-x"}});
   Call conflict2 =
       env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 3}}, {}, {{"idempotency_key", "r-x"}});
+  Call conflict3 =
+      env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 99}}, {}, {{"idempotency_key", "r-x"}});
   CHECK_EQ(conflict1.code(), std::string("REVISION_CONFLICT"));
-  CHECK_EQ(conflict2.code(), std::string("REVISION_CONFLICT"));
-  CHECK(conflict2.response.value("replayed", false));
+  CHECK_EQ(conflict2.code(), std::string("IDEMPOTENCY_CONFLICT"));
+  CHECK(!conflict2.response.value("replayed", false));
+  CHECK_EQ(conflict3.code(), std::string("REVISION_CONFLICT"));
+  CHECK(conflict3.response.value("replayed", false));
   for (int i = 0; i < 300; ++i) {
     env.call("document.snapshot", {{"document_id", doc}}, {}, {{"idempotency_key", "ignored"}});
     env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 1000 + i}}, {},
@@ -227,10 +231,13 @@ TEST(service_idempotent_replay) {
   }
   CHECK(env.service.cached_keys() <= kIdempotencyCapacity);
   Call evicted =
-      env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 3}}, {}, {{"idempotency_key", "u-1"}});
-  CHECK(evicted.ok());
-  CHECK(!evicted.response.value("replayed", false));
-  CHECK_EQ(evicted.result()["revision"].get<int>(), 4);
+      env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 2}}, {}, {{"idempotency_key", "u-1"}});
+  REQUIRE(evicted.ok());
+  CHECK(evicted.response.value("replayed", false));
+  CHECK(evicted.result().value("restored", false));
+  CHECK_EQ(evicted.result()["revision"].get<int>(), 3);
+  CHECK_EQ(env.snapshot(doc)["revision"].get<int>(), 3);
+  CHECK_EQ(env.call("history.list", {{"document_id", doc}}).result()["cursor"].get<int>(), 1);
 }
 
 TEST(service_undo_redo_bit_identical) {

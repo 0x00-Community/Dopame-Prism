@@ -26,10 +26,11 @@ struct Row {
   const char *point;
   Op op;
   int delta;
-  int records;
 };
 
 constexpr const char *kTarget = "tx-kill";
+constexpr const char *kUndoKey = "undo-kill";
+constexpr const char *kCreateKey = "create-kill";
 
 struct Base {
   std::string doc;
@@ -97,7 +98,7 @@ void bury(Stack &s, Base &b) {
 
 Call target(Stack &s, const Base &b, Op op, const std::string &doc) {
   if (op == Op::Undo) {
-    return s.call("edit.undo", {{"document_id", doc}, {"expected_revision", b.revision}}, "undo-kill");
+    return s.call("edit.undo", {{"document_id", doc}, {"expected_revision", b.revision}}, kUndoKey);
   }
   return s.commit(doc, b.revision, fill(b.layer, 120, 30), kTarget);
 }
@@ -118,19 +119,29 @@ std::string tile_hash(Stack &s, const std::string &doc) {
   return all.substr(all.find('|'));
 }
 
-int records_with(const std::vector<std::string> &chain, Op op) {
+int records_with(const std::vector<std::string> &chain, const std::string &key) {
   int n = 0;
   for (const std::string &wal : chain) {
     for (const Json &r : test_support::wal_json(wal)) {
       if (!r.is_object()) {
         continue;
       }
-      const bool undo = op == Op::Undo && r.value("kind", "") == "undo";
-      const bool commit = op != Op::Undo && r.value("kind", "") == "commit" && r.value("transaction_id", "") == kTarget;
-      n += undo || commit ? 1 : 0;
+      if (r.contains("request") && r["request"].value("idempotency_key", "") == key) {
+        ++n;
+      }
+      if (r.contains("receipts")) {
+        for (const Json &w : r["receipts"]) {
+          n += w.value("idempotency_key", "") == key ? 1 : 0;
+        }
+      }
     }
   }
   return n;
+}
+
+bool restored(const Call &c, std::uint64_t revision) {
+  return c.ok() && c.response.value("replayed", false) && c.result().value("restored", false) &&
+         c.result().value("revision", std::uint64_t{0}) == revision;
 }
 
 std::vector<std::string> temporaries(const std::string &dir) {
@@ -176,7 +187,7 @@ int run_child(const std::string &dir, const Row &row) {
       Stack s(dir);
       if (row.op == Op::Create) {
         arm_fault(row.point, 1, FaultMode::Exit);
-        (void)s.call("document.create", create_payload(), "create-kill");
+        (void)s.call("document.create", create_payload(), kCreateKey);
       } else {
         Base b = prepare(s);
         if (compacts(row.op)) {
@@ -240,18 +251,28 @@ void check_row(const Row &row) {
   Json journals = s.call("journal.list", Json::object()).result()["journals"];
   if (row.op == Op::Create) {
     CHECK_EQ(journals.size(), static_cast<std::size_t>(row.delta));
+    Call retry = s.call("document.create", create_payload(), kCreateKey);
     if (row.delta == 1) {
+      CHECK_EQ(records_with(test_support::wal_chain(s.journal, journals[0]["journal_id"]), kCreateKey), 1);
+      if (!restored(retry, 0) || retry.result()["document_id"] != journals[0]["journal_id"]) {
+        testing::report(__FILE__, __LINE__, what + ": the retry answered " + retry.response.dump());
+      }
+      CHECK_EQ(s.call("journal.list", Json::object()).result()["journals"].size(), static_cast<std::size_t>(1));
+      CHECK(s.kernel.documents().get(journals[0]["journal_id"]) == nullptr);
       Call rec = s.call("document.recover", {{"journal_id", journals[0]["journal_id"]}});
       CHECK(rec.ok() && rec.result()["revision"] == 0);
+    } else if (!retry.ok() || retry.response.value("replayed", false)) {
+      testing::report(__FILE__, __LINE__, what + ": the retry answered " + retry.response.dump());
     }
     return;
   }
   REQUIRE(journals.size() == 1);
   const Reference ref = reference(row.op);
   const std::string old_id = journals[0]["journal_id"];
-  const int records = records_with(test_support::wal_chain(s.journal, old_id), row.op);
-  if (records != row.records) {
-    testing::report(__FILE__, __LINE__, what + ": " + std::to_string(records) + " records carry the request, expected " + std::to_string(row.records));
+  const std::string key = row.op == Op::Undo ? kUndoKey : kTarget;
+  const int records = records_with(test_support::wal_chain(s.journal, old_id), key);
+  if (records != row.delta) {
+    testing::report(__FILE__, __LINE__, what + ": " + std::to_string(records) + " records carry the request, expected " + std::to_string(row.delta));
   }
   Call rec = s.call("document.recover", {{"journal_id", old_id}});
   REQUIRE(rec.ok());
@@ -263,15 +284,26 @@ void check_row(const Row &row) {
   if (tile_hash(s, doc) != (row.delta == 1 ? ref.after : ref.before)) {
     testing::report(__FILE__, __LINE__, what + ": recovered tiles differ from the un-killed run");
   }
-  if (row.op == Op::Undo) {
-    return;
-  }
   Base b;
   b.revision = base;
   b.layer = s.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][1]["id"];
   Call retry = target(s, b, row.op, doc);
-  if (row.delta == 1 ? retry.code() != "REVISION_CONFLICT" : !retry.ok()) {
+  if (row.op == Op::Undo && row.delta == 0) {
+    if (retry.code() != "INVALID_ARGUMENT") {
+      testing::report(__FILE__, __LINE__, what + ": the retry answered " + retry.response.dump());
+    }
+    CHECK_EQ(s.call("document.snapshot", {{"document_id", doc}}).result()["revision"].get<std::uint64_t>(), base);
+    return;
+  }
+  const bool answered = row.delta == 1 ? restored(retry, base + 1)
+                                       : retry.ok() && !retry.response.value("replayed", false) &&
+                                             retry.result().value("revision", std::uint64_t{0}) == base + 1;
+  if (!answered) {
     testing::report(__FILE__, __LINE__, what + ": the retry answered " + retry.response.dump());
+  }
+  Call again = target(s, b, row.op, doc);
+  if (!again.ok() || !again.response.value("replayed", false) || again.result().value("revision", std::uint64_t{0}) != base + 1) {
+    testing::report(__FILE__, __LINE__, what + ": the second retry answered " + again.response.dump());
   }
   CHECK_EQ(s.call("document.snapshot", {{"document_id", doc}}).result()["revision"].get<std::uint64_t>(), base + 1);
   if (tile_hash(s, doc) != ref.after) {
@@ -280,27 +312,26 @@ void check_row(const Row &row) {
 }
 
 constexpr Row kRows[] = {
-    {"commit.applied", Op::Commit, 0, 0},     {"pack.mid_write", Op::Commit, 0, 0},
-    {"pack.synced", Op::Commit, 0, 0},        {"wal.mid_write", Op::Commit, 0, 0},
-    {"wal.written", Op::Commit, 1, 1},        {"wal.synced", Op::Commit, 1, 1},
-    {"commit.published", Op::Commit, 1, 1},   {"reply.before", Op::Commit, 1, 1},
-    {"reply.after", Op::Commit, 1, 1},        {"checkpoint.temp", Op::Checkpoint, 1, 1},
-    {"checkpoint.renamed", Op::Checkpoint, 1, 0}, {"checkpoint.rotated", Op::Checkpoint, 1, 1},
-    {"checkpoint.installed", Op::Checkpoint, 1, 0}, {"checkpoint.retired", Op::Checkpoint, 1, 0},
-    {"checkpoint.rotated", Op::Recheckpoint, 1, 1}, {"checkpoint.temp", Op::Recheckpoint, 1, 1},
-    {"checkpoint.renamed", Op::Recheckpoint, 1, 0}, {"checkpoint.installed", Op::Recheckpoint, 1, 0},
-    {"checkpoint.retiring", Op::Recheckpoint, 1, 0}, {"checkpoint.retired", Op::Recheckpoint, 1, 0},
-    {"checkpoint.rotated", Op::Repartial, 1, 1},  {"checkpoint.temp", Op::Repartial, 1, 1},
-    {"checkpoint.renamed", Op::Repartial, 1, 0},  {"checkpoint.installed", Op::Repartial, 1, 0},
-    {"checkpoint.retiring", Op::Repartial, 1, 0}, {"checkpoint.retired", Op::Repartial, 1, 0},
-    {"checkpoint.temp", Op::During, 1, 1},     {"checkpoint.renamed", Op::During, 1, 1},
-    {"checkpoint.installed", Op::During, 1, 1}, {"checkpoint.retired", Op::During, 1, 1},
-    {"wal.mid_write", Op::Undo, 0, 0},
-    {"wal.written", Op::Undo, 1, 1},          {"wal.synced", Op::Undo, 1, 1},
-    {"commit.published", Op::Undo, 1, 1},     {"reply.before", Op::Undo, 1, 1},
-    {"pack.mid_write", Op::Create, 0, 0},     {"pack.synced", Op::Create, 0, 0},
-    {"wal.mid_write", Op::Create, 0, 0},      {"wal.written", Op::Create, 1, 0},
-    {"wal.synced", Op::Create, 1, 0},
+    {"commit.applied", Op::Commit, 0},         {"pack.mid_write", Op::Commit, 0},
+    {"pack.synced", Op::Commit, 0},            {"wal.mid_write", Op::Commit, 0},
+    {"wal.written", Op::Commit, 1},            {"wal.synced", Op::Commit, 1},
+    {"commit.published", Op::Commit, 1},       {"reply.before", Op::Commit, 1},
+    {"reply.after", Op::Commit, 1},            {"checkpoint.temp", Op::Checkpoint, 1},
+    {"checkpoint.renamed", Op::Checkpoint, 1}, {"checkpoint.rotated", Op::Checkpoint, 1},
+    {"checkpoint.installed", Op::Checkpoint, 1}, {"checkpoint.retired", Op::Checkpoint, 1},
+    {"checkpoint.rotated", Op::Recheckpoint, 1}, {"checkpoint.temp", Op::Recheckpoint, 1},
+    {"checkpoint.renamed", Op::Recheckpoint, 1}, {"checkpoint.installed", Op::Recheckpoint, 1},
+    {"checkpoint.retiring", Op::Recheckpoint, 1}, {"checkpoint.retired", Op::Recheckpoint, 1},
+    {"checkpoint.rotated", Op::Repartial, 1},  {"checkpoint.temp", Op::Repartial, 1},
+    {"checkpoint.renamed", Op::Repartial, 1},  {"checkpoint.installed", Op::Repartial, 1},
+    {"checkpoint.retiring", Op::Repartial, 1}, {"checkpoint.retired", Op::Repartial, 1},
+    {"checkpoint.temp", Op::During, 1},        {"checkpoint.renamed", Op::During, 1},
+    {"checkpoint.installed", Op::During, 1},   {"checkpoint.retired", Op::During, 1},
+    {"wal.mid_write", Op::Undo, 0},            {"wal.written", Op::Undo, 1},
+    {"wal.synced", Op::Undo, 1},               {"commit.published", Op::Undo, 1},
+    {"reply.before", Op::Undo, 1},             {"pack.mid_write", Op::Create, 0},
+    {"pack.synced", Op::Create, 0},            {"wal.mid_write", Op::Create, 0},
+    {"wal.written", Op::Create, 1},            {"wal.synced", Op::Create, 1},
 };
 
 }
@@ -308,5 +339,116 @@ constexpr Row kRows[] = {
 TEST(kill_points_leave_each_commit_applied_exactly_once_or_not_at_all) {
   for (const Row &row : kRows) {
     check_row(row);
+  }
+}
+
+namespace {
+
+enum class JournalOp { Recover, Discard };
+
+struct JournalRow {
+  const char *point;
+  JournalOp op;
+  int delta;
+};
+
+constexpr const char *kRecoverKey = "recover-kill";
+constexpr const char *kDiscardKey = "discard-kill";
+
+std::size_t wal_files(const std::string &dir) {
+  std::size_t n = 0;
+  std::error_code ec;
+  for (const auto &e : std::filesystem::directory_iterator(dir + "/journal", ec)) {
+    const std::string name = e.path().filename().string();
+    n += name.size() > 4 && name.compare(name.size() - 4, 4, ".wal") == 0 && name.find('-') == std::string::npos ? 1 : 0;
+  }
+  return n;
+}
+
+Call journal_target(Stack &s, JournalOp op, const std::string &id) {
+  if (op == JournalOp::Recover) {
+    return s.call("document.recover", {{"journal_id", id}}, kRecoverKey);
+  }
+  return s.call("journal.discard", {{"journal_id", id}}, kDiscardKey);
+}
+
+void check_journal_row(const JournalRow &row) {
+  const std::string what = std::string(row.point) + (row.op == JournalOp::Recover ? " (recover)" : " (discard)");
+  test_support::TempDir temp("editor-kill");
+  const std::string dir = temp.path();
+  Base b;
+  std::string reference;
+  {
+    Stack s(dir);
+    b = prepare(s);
+    reference = tile_hash(s, b.doc);
+  }
+  std::fflush(nullptr);
+  const pid_t pid = ::fork();
+  if (pid == 0) {
+    int code = 3;
+    try {
+      Stack s(dir);
+      arm_fault(row.point, 1, FaultMode::Exit);
+      (void)journal_target(s, row.op, b.doc);
+      (void)EDITOR_FAULT("reply.after");
+      code = 0;
+    } catch (...) {
+      code = 4;
+    }
+    _exit(code);
+  }
+  int status = 0;
+  if (pid < 0 || ::waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != test_support::kKilledExit) {
+    testing::report(__FILE__, __LINE__, what + ": the kill point was not reached");
+    return;
+  }
+  Stack s(dir);
+  CHECK(temporaries(dir).empty());
+  Json journals = s.call("journal.list", Json::object()).result()["journals"];
+  if (row.op == JournalOp::Discard) {
+    CHECK_EQ(journals.size(), static_cast<std::size_t>(1 - row.delta));
+    Call retry = journal_target(s, row.op, b.doc);
+    const bool answered = retry.ok() && retry.response.value("replayed", false) == (row.delta == 1);
+    if (!answered) {
+      testing::report(__FILE__, __LINE__, what + ": the retry answered " + retry.response.dump());
+    }
+    CHECK_EQ(wal_files(dir), static_cast<std::size_t>(0));
+    Call again = journal_target(s, row.op, b.doc);
+    CHECK(again.ok() && again.response.value("replayed", false));
+    return;
+  }
+  REQUIRE(journals.size() == 1);
+  const std::string id = journals[0]["journal_id"];
+  CHECK_EQ(id != b.doc, row.delta == 1);
+  CHECK_EQ(records_with(test_support::wal_chain(s.journal, id), kRecoverKey), row.delta);
+  Call retry = journal_target(s, row.op, b.doc);
+  if (!retry.ok() || retry.result()["revision"] != b.revision) {
+    testing::report(__FILE__, __LINE__, what + ": the retry answered " + retry.response.dump().substr(0, 400));
+    return;
+  }
+  const std::string doc = retry.result()["document_id"];
+  CHECK_EQ(retry.result()["recovery"].contains("renamed_to"), row.delta == 1);
+  CHECK(tile_hash(s, doc) == reference);
+  CHECK_EQ(wal_files(dir), static_cast<std::size_t>(1));
+  int open = 0;
+  s.kernel.documents().for_each([&](Document &) { ++open; });
+  CHECK_EQ(open, 1);
+  Call again = journal_target(s, row.op, b.doc);
+  CHECK(again.ok() && again.response.value("replayed", false) && again.result()["document_id"] == doc);
+}
+
+constexpr JournalRow kJournalRows[] = {
+    {"wal.mid_write", JournalOp::Recover, 0},   {"wal.written", JournalOp::Recover, 1},
+    {"wal.synced", JournalOp::Recover, 1},      {"recover.renamed", JournalOp::Recover, 1},
+    {"reply.before", JournalOp::Recover, 1},    {"discard.recorded", JournalOp::Discard, 1},
+    {"reply.before", JournalOp::Discard, 1},
+};
+
+}
+
+TEST(kill_points_leave_each_recovery_and_discard_done_exactly_once_or_not_at_all) {
+  for (const JournalRow &row : kJournalRows) {
+    check_journal_row(row);
   }
 }
