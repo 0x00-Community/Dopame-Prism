@@ -1,4 +1,4 @@
-import { afterWrite, answer, firstStep, precheck, type Precheck, type SameFile, type SaveChoice, type SaveHistory } from '../../model/saveFlow.ts'
+import { afterCopy, afterWrite, answer, firstStep, precheck, type Precheck, type SameFile, type SaveChoice, type SaveHistory, type TargetFacts, type WriteKind } from '../../model/saveFlow.ts'
 import type { CompatReport } from '../../model/types.ts'
 
 export interface EncodedAsset {
@@ -9,41 +9,54 @@ export interface EncodedAsset {
 
 export interface SaveFlowInput<H> {
   readonly target: H
-  readonly overwritesOriginal: SameFile
-  readonly sameTargetAsLastSave: boolean
+  readonly kind: WriteKind
   readonly history: SaveHistory
+}
+
+export interface SaveQuestion<H> {
+  readonly target: H
+  readonly kind: WriteKind
+  readonly replaces: SameFile
+  readonly precheck: Precheck
 }
 
 export interface SaveFlowPorts<H, A extends EncodedAsset> {
   readonly encode: () => Promise<A>
-  readonly ask: (precheck: Precheck) => Promise<SaveChoice>
-  readonly pickCopy: () => Promise<H | null>
+  readonly identify: (target: H) => Promise<TargetFacts>
+  readonly ask: (question: SaveQuestion<H>) => Promise<SaveChoice>
+  readonly pickCopy: (from: H) => Promise<H | null>
   readonly write: (handle: H, asset: A) => Promise<void>
   readonly release: (asset: A) => void
 }
 
 export type SaveOutcome<H, A> =
   | { readonly kind: 'saved'; readonly handle: H; readonly asset: A; readonly history: SaveHistory; readonly asked: boolean }
-  | { readonly kind: 'copied'; readonly handle: H; readonly asset: A }
+  | { readonly kind: 'copied'; readonly handle: H; readonly asset: A; readonly history: SaveHistory; readonly asked: boolean }
   | { readonly kind: 'cancelled'; readonly asset: A }
 
 export async function runSave<H, A extends EncodedAsset>(input: SaveFlowInput<H>, ports: SaveFlowPorts<H, A>): Promise<SaveOutcome<H, A>> {
   const asset = await ports.encode()
   try {
-    const checked = precheck({ report: asset.export_report, overwritesOriginal: input.overwritesOriginal, sameTargetAsLastSave: input.sameTargetAsLastSave, history: input.history })
-    const first = firstStep(checked)
-    const step = first.kind === 'ask' ? answer(await ports.ask(first.precheck)) : first
-    if (step.kind === 'write') {
-      await ports.write(input.target, asset)
-      return { kind: 'saved', handle: input.target, asset, history: afterWrite(input.history, asset.export_report, input.overwritesOriginal), asked: first.kind === 'ask' }
+    let target = input.target
+    let kind = input.kind
+    let asked = false
+    for (;;) {
+      const facts = await ports.identify(target)
+      const checked = precheck({ report: asset.export_report, overwritesOriginal: facts.original, sameTargetAsLastSave: facts.lastSave, history: input.history })
+      const first = firstStep(checked, kind, facts.own, asked)
+      const step = first.kind === 'ask' ? answer(await ports.ask({ target, kind, replaces: facts.own, precheck: first.precheck })) : first
+      asked = asked || first.kind === 'ask'
+      if (step.kind === 'write') {
+        await ports.write(target, asset)
+        if (kind === 'save') return { kind: 'saved', handle: target, asset, history: afterWrite(input.history, asset.export_report, facts.original), asked }
+        return { kind: 'copied', handle: target, asset, history: afterCopy(input.history, facts.original), asked }
+      }
+      if (step.kind !== 'pickCopy') return { kind: 'cancelled', asset }
+      const next = await ports.pickCopy(target)
+      if (!next) return { kind: 'cancelled', asset }
+      target = next
+      kind = 'copy'
     }
-    if (step.kind === 'pickCopy') {
-      const copy = await ports.pickCopy()
-      if (!copy) return { kind: 'cancelled', asset }
-      await ports.write(copy, asset)
-      return { kind: 'copied', handle: copy, asset }
-    }
-    return { kind: 'cancelled', asset }
   } finally {
     ports.release(asset)
   }

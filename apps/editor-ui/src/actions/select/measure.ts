@@ -2,6 +2,7 @@ import type { Measurement, MeasureScale } from '../../state/types.ts'
 import { store } from '../../state/store.ts'
 import { guarded } from '../core/internal.ts'
 import { pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
+import { writeBytesCopy } from '../document/fileWrites.ts'
 import { notify } from '../../state/notify.ts'
 
 const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d
@@ -84,6 +85,8 @@ export function deleteMeasurements(indices: readonly number[]): void {
   store.set((st) => ({ measurements: st.measurements.filter((_, i) => !indices.includes(i)) }))
 }
 
+const CSV_TYPE = { description: 'CSV', accept: { 'text/csv': ['.csv'] } }
+
 const COLUMNS: readonly (keyof Measurement)[] = ['label', 'time', 'document', 'source', 'scale', 'count', 'area', 'perimeter', 'length', 'angle', 'width', 'height', 'gray']
 
 export function measurementColumns(): readonly (keyof Measurement)[] {
@@ -99,9 +102,11 @@ export function exportMeasurements(): void {
   }
   const text = [COLUMNS.join(','), ...rows.map((r) => COLUMNS.map((c) => esc(r[c])).join(','))].join('\n')
   void guarded(async () => {
-    const handle = await pickSaveHandle('Measurement Log.csv', [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }])
+    const handle = await pickSaveHandle('Measurement Log.csv', [CSV_TYPE])
     if (!handle) return
-    await writeBytes(handle, text)
-    notify('info', `Exported ${rows.length} measurements to ${handle.name}`)
+    const doc = store.doc
+    if (!doc) await writeBytes(handle, text)
+    const done = doc ? await writeBytesCopy(doc, handle, 'CSV', [CSV_TYPE], async () => text) : { handle }
+    if (done) notify('info', `Exported ${rows.length} measurements to ${done.handle.name}`)
   })
 }

@@ -928,7 +928,9 @@ PS 里开着带预览的调整 / 滤镜对话框（色阶、曲线、高斯模�
 - 没有条目时不问，直接写一次，例如新建的文档，或同一目标上次已接受了全部条目。
 - “是否原文件”是三态（`SameFile`）：同一个句柄或 `isSameEntry` 为真是 `yes`；名字相同而 `isSameEntry` 为假是 `maybe`，对话框说“如果是那个文件，存储会替换它”；其余是 `no`。需要 `maybe` 是因为运行时的 `isSameEntry` 比较借出的令牌（libacde-next 的 js/dom/src/dom/picker.ts），打开时借到的句柄与 Save As 选回同一路径得到的句柄比较结果为假。
 - 每份文档的存储状态记在 `DocumentSession.saving`（`SaveState`：原文件句柄、上次写的句柄、打开时的条目、原文件是否完好、已接受的条目），`openImage` 用打开报告初始化它。
-- Export As 和 Save a Copy… 对话框（任何格式，包括 PSD）不预检。它们写的是副本，文档的来源不变，但在选择器里选回原文件时也会不问就覆盖，这一条留到以后。
+- 导出与副本（M443）走同一个 `runSave`，种类是 `copy`：Export As、Quick Export as PNG、Export As JPEG、Save a Copy…（任何格式，包括 PSD 与 PDF）、Save for Web、Export as SVG、Color Lookup Tables、Export Contents 与测量记录都先编码一次，这次导出有 `degraded` / `lost` 条目时先问；目标是或可能是文档自己的文件（打开的原文件或上次存储的文件）时不论有没有条目都问，按钮是 Replace、Cancel、Choose Another Name…。副本从不改变来源，也从不清除 `*`；写在原文件上时只把原文件记为已被覆盖。另选的文件名还会再判断一次，选回原文件时再问。规则与写入次数见 `actions/document/fileWrites.ts` 与单元测试 `actions/document/saveFlow.test.ts`。
+- 写进文件夹的命令（Export Layers to Files、Artboards to Files、Layer Comps to Files、Data Sets as Files、Image Assets、Batch、Image Processor）用 `FolderWrites`：目标文件已经存在且是或可能是任何打开文档自己的文件时不写，结果消息列出没有替换的文件名；这些命令是成批运行的，所以不逐个询问，也不为导出条目询问。
+- 名字相同而 `isSameEntry` 为假时，目标文件还不存在（`getFile` 是 `NotFoundError`）就判为 `no`，存在才是 `maybe`，所以导出到别的文件夹里的新文件不会因为同名而被问。
 
 **运行时（`acdev-o22`；libacde-next 的 js/dom/src/dom/picker.ts、src/host/picker.rs、src/runtime/fs/ranged.rs 与 access/lent.rs）带来的限制**，编辑器侧只能如上绕开：
 

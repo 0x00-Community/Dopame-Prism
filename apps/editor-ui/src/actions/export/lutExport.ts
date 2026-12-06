@@ -4,7 +4,8 @@ import { store } from '../../state/store.ts'
 import type { Rect } from '../../model/types.ts'
 import { guarded } from '../core/internal.ts'
 import { TempDoc } from '../../session/tempDoc.ts'
-import { pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
+import { pickSaveHandle } from '../../platform/fileAccess.ts'
+import { writeBytesCopy } from '../document/fileWrites.ts'
 import { notify } from '../../state/notify.ts'
 
 export function latticeImage(n: number): Uint8Array {
@@ -38,6 +39,8 @@ export function cubeText(title: string, n: number, rgba: Uint8Array): string {
   return lines.join('\n') + '\n'
 }
 
+const CUBE_TYPE = { description: 'Cube LUT', accept: { 'text/plain': ['.cube'] } }
+
 export function exportColorLookup(): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
@@ -51,7 +54,7 @@ export function exportColorLookup(): Promise<void> {
       notify('refusal', 'Color Lookup Tables: the canvas must be at least 289 × 17 pixels.')
       return
     }
-    const handle = await pickSaveHandle(`${doc.snapshot.name}.cube`, [{ description: 'Cube LUT', accept: { 'text/plain': ['.cube'] } }])
+    const handle = await pickSaveHandle(`${doc.snapshot.name}.cube`, [CUBE_TYPE])
     if (!handle) return
     const t0 = performance.now()
     const rgba = await TempDoc.use(TempDoc.duplicate(doc), async (temp) => {
@@ -62,8 +65,7 @@ export function exportColorLookup(): Promise<void> {
       const reply = await call<{ rect: Rect }>('composite.read', { document_id: temp.id, rect, level: 0 })
       return reply.bin ?? new Uint8Array()
     })
-    const text = cubeText(doc.snapshot.name, n, rgba)
-    await writeBytes(handle, text)
-    notify('info', `Exported ${handle.name}: ${n}³ grid from the adjustment layers in ${Math.round(performance.now() - t0)} ms`)
+    const done = await writeBytesCopy(doc, handle, 'Cube LUT', [CUBE_TYPE], async () => cubeText(doc.snapshot.name, n, rgba))
+    if (done) notify('info', `Exported ${done.handle.name}: ${n}³ grid from the adjustment layers in ${Math.round(performance.now() - t0)} ms`)
   }) as Promise<void>
 }

@@ -1,10 +1,11 @@
-import { releaseAsset, writeAsset } from '../../session/assets.ts'
+import { releaseAsset, saveAsset } from '../../session/assets.ts'
+import { FolderWrites } from '../document/fileWrites.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import type { ExportFormat, LayerNode } from '../../model/types.ts'
 import { guarded } from '../core/internal.ts'
 import { layersSvg, prepareSvgText, svgBounds } from './copyCss.ts'
-import { fileIn, pickFolder, writeBytes } from '../../platform/fileAccess.ts'
+import { pickFolder, writeBytes } from '../../platform/fileAccess.ts'
 import { notify } from '../../state/notify.ts'
 
 export interface AssetSpec {
@@ -90,27 +91,32 @@ function variantSpec(base: AssetSpec, v: AssetVariant): AssetSpec {
   }
 }
 
-async function writeOne(doc: DocumentSession, root: FileSystemDirectoryHandle, node: LayerNode, spec: AssetSpec): Promise<boolean> {
+async function writeOne(doc: DocumentSession, root: FileSystemDirectoryHandle, node: LayerNode, spec: AssetSpec, out: FolderWrites): Promise<boolean> {
   const target = await folderFor(root, spec.file)
   if (spec.format === 'svg') {
     await prepareSvgText([node])
     const svg = layersSvg([node], doc.snapshot.width, doc.snapshot.height, svgBounds(node))
     if (!svg) return false
-    await writeBytes(await fileIn(target.dir, target.name), svg)
+    const file = await out.file(target.dir, target.name)
+    if (!file) return false
+    await writeBytes(file, svg)
     return true
   }
   const size = spec.width || spec.height ? { ...(spec.width ? { width: spec.width } : {}), ...(spec.height ? { height: spec.height } : {}) } : spec.scale ? { scale: spec.scale } : {}
   const asset = await doc.exportAsset(spec.format, spec.quality, { layer: node.id, trim: true, convert_srgb: true, embed_profile: false, ...size })
   if (asset.empty) return false
   try {
-    await writeAsset(target.dir, target.name, asset)
+    const file = await out.file(target.dir, target.name)
+    if (!file) return false
+    await saveAsset(file, asset)
     return true
   } finally {
     releaseAsset(asset)
   }
 }
 
-async function writeAll(doc: DocumentSession, dir: FileSystemDirectoryHandle): Promise<{ written: number; skipped: number; layers: number }> {
+async function writeAll(doc: DocumentSession, dir: FileSystemDirectoryHandle): Promise<{ written: number; skipped: number; layers: number; note: string }> {
+  const out = new FolderWrites()
   const found = assetLayers(doc.layers)
   const variants: AssetVariant[] = [{ folder: '', scale: 1 }, ...parseDefaults(doc.layers)]
   let written = 0
@@ -118,12 +124,12 @@ async function writeAll(doc: DocumentSession, dir: FileSystemDirectoryHandle): P
   for (const { node, specs } of found) {
     for (const base of specs) {
       for (const v of variants) {
-        if (await writeOne(doc, dir, node, variantSpec(base, v))) written += 1
+        if (await writeOne(doc, dir, node, variantSpec(base, v), out)) written += 1
         else skipped += 1
       }
     }
   }
-  return { written, skipped, layers: found.length }
+  return { written, skipped, layers: found.length, note: out.note() }
 }
 
 export function generateImageAssets(): Promise<void> {
@@ -139,7 +145,7 @@ export function generateImageAssets(): Promise<void> {
     const t0 = performance.now()
     const r = await writeAll(doc, dir)
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    store.set({ status: `Image Assets: ${r.written} file${r.written === 1 ? '' : 's'} from ${r.layers} layer${r.layers === 1 ? '' : 's'} to ${dir.name} in ${seconds} s${r.skipped ? `, ${r.skipped} empty skipped` : ''}` })
+    store.set({ status: `Image Assets: ${r.written} file${r.written === 1 ? '' : 's'} from ${r.layers} layer${r.layers === 1 ? '' : 's'} to ${dir.name} in ${seconds} s${r.skipped ? `, ${r.skipped} empty skipped` : ''}${r.note}` })
   }) as Promise<void>
 }
 
@@ -194,7 +200,7 @@ export function toggleGenerateAssets(): Promise<void> {
         const r = await writeAll(w.doc, w.dir)
         w.revision = rev
         w.runs += 1
-        notify('info', `Image Assets: updated ${r.written} file${r.written === 1 ? '' : 's'} in ${w.dir.name} (revision ${rev})`)
+        notify('info', `Image Assets: updated ${r.written} file${r.written === 1 ? '' : 's'} in ${w.dir.name} (revision ${rev})${r.note}`)
       } catch (error) {
         store.set({ status: `Image Assets: ${(error as Error).message}` })
       } finally {

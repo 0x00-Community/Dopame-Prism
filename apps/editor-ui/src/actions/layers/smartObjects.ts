@@ -2,7 +2,8 @@ import { invert3, apply3, type Homography } from '../../model/geometry/projectiv
 import { op } from '../../model/ops.ts'
 import { store } from '../../state/store.ts'
 import { guarded } from '../core/internal.ts'
-import { pickFile, pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
+import { pickFile, pickSaveHandle } from '../../platform/fileAccess.ts'
+import { writeBytesCopy } from '../document/fileWrites.ts'
 import { notify } from '../../state/notify.ts'
 
 const IMAGE_TYPES = [{ description: 'Images', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'] } }]
@@ -77,12 +78,13 @@ export function exportSmartContents(): Promise<void> {
     const handle = await pickSaveHandle(`${s.layer.name}.png`, IMAGE_TYPES)
     if (!handle) return
     const { rect, bin } = await s.doc.readSmartSource(s.layer.id)
-    const canvas = document.createElement('canvas')
-    canvas.width = rect.w
-    canvas.height = rect.h
-    canvas.getContext('2d')!.putImageData(new ImageData(Uint8ClampedArray.from(bin), rect.w, rect.h), 0, 0)
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'))
-    await writeBytes(handle, blob)
-    notify('info', `Exported ${handle.name} (${rect.w} × ${rect.h})`)
+    const done = await writeBytesCopy(s.doc, handle, 'PNG', IMAGE_TYPES, async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = rect.w
+      canvas.height = rect.h
+      canvas.getContext('2d')!.putImageData(new ImageData(Uint8ClampedArray.from(bin), rect.w, rect.h), 0, 0)
+      return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'))
+    })
+    if (done) notify('info', `Exported ${done.handle.name} (${rect.w} × ${rect.h})`)
   }) as Promise<void>
 }

@@ -1,10 +1,11 @@
-import { releaseAsset, uploadFile, writeAsset } from '../../session/assets.ts'
+import { releaseAsset, saveAsset, uploadFile } from '../../session/assets.ts'
+import { FolderWrites } from '../document/fileWrites.ts'
 import { discardDocument } from '../document/documents.ts'
 import { displayFactory } from '../../session/displayFactory.ts'
 import { guarded } from '../core/internal.ts'
 import { buildPdf } from '../document/files.ts'
 import { buildSvg } from '../export/svgExport.ts'
-import { fileIn, pickFolder, pickImages, writeBytes } from '../../platform/fileAccess.ts'
+import { pickFolder, pickImages, writeBytes } from '../../platform/fileAccess.ts'
 import { adopt } from '../core/view.ts'
 import { setActiveDocument } from '../core/activeDocument.ts'
 import { anyModalEdit, refuseInWorkspace } from '../core/modal.ts'
@@ -65,6 +66,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
     const dir = o.destination === 'folder' ? await pickFolder() : null
     if (o.destination === 'folder' && !dir) return
     const unique = uniqueNamer()
+    const out = new FolderWrites()
     const failures: string[] = []
     let done = 0
     let saved = 0
@@ -84,15 +86,16 @@ export function runBatch(o: BatchOptions): Promise<void> {
           if (error) throw new Error(error)
           await doc.idle()
           if (dir) {
-            const file = `${unique(safeStem(doc.snapshot.name))}.${EXTENSION[o.format]}`
-            if (o.format === 'svg' || o.format === 'pdf') {
-              const data = o.format === 'svg' ? (await buildSvg(doc)).svg : await buildPdf(doc, o.quality)
-              await writeBytes(await fileIn(dir, file), data)
+            const file = await out.file(dir, `${unique(safeStem(doc.snapshot.name))}.${EXTENSION[o.format]}`)
+            const format = o.format
+            if (file && (format === 'svg' || format === 'pdf')) {
+              const data = format === 'svg' ? (await buildSvg(doc)).svg : await buildPdf(doc, o.quality)
+              await writeBytes(file, data)
               saved += 1
-            } else {
-              const asset = await doc.exportAsset(o.format, o.quality, o.format === 'psd' ? {} : { convert_srgb: false, embed_profile: true })
+            } else if (file && format !== 'svg' && format !== 'pdf') {
+              const asset = await doc.exportAsset(format, o.quality, format === 'psd' ? {} : { convert_srgb: false, embed_profile: true })
               try {
-                await writeAsset(dir, file, asset)
+                await saveAsset(file, asset)
                 saved += 1
               } finally {
                 releaseAsset(asset)
@@ -112,6 +115,6 @@ export function runBatch(o: BatchOptions): Promise<void> {
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
     const head = `Batch "${macro.name}" processed ${done} of ${items.length} image${items.length === 1 ? '' : 's'}${dir ? `, saved ${saved} to ${dir.name}` : ''} in ${seconds} s`
-    notify('info', failures.length ? `${head}; ${failures.length} error${failures.length === 1 ? '' : 's'}: ${failures.join(' · ')}` : `${head}.`)
+    notify('info', `${failures.length ? `${head}; ${failures.length} error${failures.length === 1 ? '' : 's'}: ${failures.join(' · ')}` : head}${out.note()}${failures.length || out.kept.length ? '' : '.'}`)
   }) as Promise<void>
 }

@@ -1,6 +1,6 @@
 import { perf } from '../platform/perf.ts'
 import { call, newId, RpcError } from '../platform/rpc.ts'
-import { fileIn, writeFile } from '../platform/fileAccess.ts'
+import { writeFile } from '../platform/fileAccess.ts'
 import { concatBytes } from '../formats/bytes.ts'
 
 export interface AssetRef {
@@ -40,6 +40,11 @@ function hex(bytes: Uint8Array): string {
 async function sha256(bytes: Uint8Array): Promise<Uint8Array | null> {
   const s = subtle()
   return s ? new Uint8Array(await s.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)) : null
+}
+
+export async function bytesDigest(bytes: Uint8Array): Promise<string> {
+  const digest = await sha256(bytes)
+  return digest ? hex(digest) : ''
 }
 
 export async function uploadFile(file: Blob & { readonly name?: string }, onProgress?: Progress): Promise<AssetRef> {
@@ -141,8 +146,4 @@ export async function readAsset(ref: AssetRef): Promise<Uint8Array> {
 
 export function saveAsset(handle: FileSystemFileHandle, ref: AssetRef, onProgress?: Progress): Promise<void> {
   return writeFile(handle, (stream) => downloadAsset(ref, (bytes) => stream.write(bytes as Uint8Array<ArrayBuffer>), onProgress))
-}
-
-export async function writeAsset(dir: FileSystemDirectoryHandle, name: string, ref: AssetRef): Promise<void> {
-  await saveAsset(await fileIn(dir, name), ref)
 }

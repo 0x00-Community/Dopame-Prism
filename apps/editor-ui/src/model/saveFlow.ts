@@ -8,6 +8,21 @@ export interface SaveHistory {
 
 export type SameFile = 'yes' | 'maybe' | 'no'
 
+export type WriteKind = 'save' | 'copy'
+
+export interface TargetFacts {
+  readonly original: SameFile
+  readonly own: SameFile
+  readonly lastSave: boolean
+}
+
+export interface EntryEvidence {
+  readonly sameHandle: boolean
+  readonly sameEntry: boolean
+  readonly sameName: boolean
+  readonly targetExists: boolean | null
+}
+
 export interface PrecheckInput {
   readonly report: CompatReport | null | undefined
   readonly overwritesOriginal: SameFile
@@ -63,8 +78,26 @@ export function needsAnswer(p: Precheck): boolean {
   return p.unverified.length + p.degraded.length + p.lost.length > 0
 }
 
-export function firstStep(p: Precheck): SaveStep {
-  return needsAnswer(p) ? { kind: 'ask', precheck: p } : { kind: 'write', to: 'target' }
+export function firstStep(p: Precheck, kind: WriteKind = 'save', own: SameFile = 'no', answered = false): SaveStep {
+  if (kind === 'copy' && own !== 'no') return { kind: 'ask', precheck: p }
+  return needsAnswer(p) && !answered ? { kind: 'ask', precheck: p } : { kind: 'write', to: 'target' }
+}
+
+export function sameFileVerdict(e: EntryEvidence): SameFile {
+  if (e.sameHandle || e.sameEntry) return 'yes'
+  return e.sameName && e.targetExists !== false ? 'maybe' : 'no'
+}
+
+export function sameName(a: string, b: string): boolean {
+  return a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase()
+}
+
+export function strongest(...verdicts: readonly SameFile[]): SameFile {
+  return verdicts.includes('yes') ? 'yes' : verdicts.includes('maybe') ? 'maybe' : 'no'
+}
+
+export function afterCopy(history: SaveHistory, original: SameFile): SaveHistory {
+  return original === 'yes' && history.originalIntact ? { ...history, originalIntact: false } : history
 }
 
 export function answer(choice: SaveChoice): SaveStep {

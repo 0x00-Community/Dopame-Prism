@@ -9,6 +9,7 @@ import { TempDoc } from '../../session/tempDoc.ts'
 import { pickFolder } from '../../platform/fileAccess.ts'
 import { EXTENSION, fileSafe } from '../../formats/fileNames.ts'
 import { notify } from '../../state/notify.ts'
+import { FolderWrites } from '../document/fileWrites.ts'
 
 export interface Variables {
   readonly text: readonly string[]
@@ -113,15 +114,20 @@ export function exportDataSets(doc: DocumentSession, vars: Variables, sets: Data
     if (!dir) return
     const t0 = performance.now()
     const col = nameColumn ? sets.headers.indexOf(nameColumn) : -1
+    const out = new FolderWrites()
+    let written = 0
     for (const [i, row] of sets.rows.entries()) {
       store.set({ status: `Data Sets as Files: ${i + 1} of ${sets.rows.length}` })
       await TempDoc.use(TempDoc.duplicate(doc), async (temp) => {
         for (const step of await planDataSet(temp.snapshot.nodes, vars, sets, i)) await temp.commit('Apply Data Set', step.ops, step.bin)
         const label = col >= 0 && row[col]?.trim() ? row[col]!.trim() : `${doc.snapshot.name}_${String(i + 1).padStart(2, '0')}`
-        await temp.exportTo(dir, `${fileSafe(label, '_')}.${EXTENSION[format]}`, format, format === 'psd' ? {} : { quality: 90, convert_srgb: true, embed_profile: false })
+        const file = await out.file(dir, `${fileSafe(label, '_')}.${EXTENSION[format]}`)
+        if (!file) return
+        await temp.exportTo(file, format, format === 'psd' ? {} : { quality: 90, convert_srgb: true, embed_profile: false })
+        written += 1
       })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    notify('info', `Exported ${sets.rows.length} data set${sets.rows.length === 1 ? '' : 's'} to ${dir.name} in ${seconds} s`)
+    notify('info', `Exported ${written} data set${written === 1 ? '' : 's'} to ${dir.name} in ${seconds} s${out.note()}`)
   }) as Promise<void>
 }

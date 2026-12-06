@@ -1,4 +1,4 @@
-import { releaseAsset, uploadFile, writeAsset, type AssetRef } from './assets.ts'
+import { releaseAsset, saveAsset, uploadFile, type AssetRef } from './assets.ts'
 import type { DocumentSession } from './session.ts'
 import { buildTransaction } from './transaction.ts'
 import type { ProfilePolicy } from '../model/colorProfile.ts'
@@ -53,10 +53,10 @@ export class TempDoc {
     return (await call<AssetRef>('document.export', { document_id: this.id, format, ...options }, { idempotencyKey: newId('export') })).result
   }
 
-  async exportTo(dir: FileSystemDirectoryHandle, name: string, format: string, options: Record<string, unknown>): Promise<void> {
+  async exportTo(file: FileSystemFileHandle, format: string, options: Record<string, unknown>): Promise<void> {
     const asset = await this.export(format, options)
     try {
-      await writeAsset(dir, name, asset)
+      await saveAsset(file, asset)
     } finally {
       releaseAsset(asset)
     }

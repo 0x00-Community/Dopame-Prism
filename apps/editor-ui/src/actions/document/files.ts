@@ -4,7 +4,7 @@ import type { ProfilePolicy, ProfileProbe } from '../../model/colorProfile.ts'
 import { askProfilePolicy } from './profiles.ts'
 import { askRawLayout } from './rawFile.ts'
 import { isRawName, rawWire } from '../../model/rawLayout.ts'
-import { readAsset, releaseAsset, saveAsset, uploadFile, writeAsset } from '../../session/assets.ts'
+import { readAsset, releaseAsset, saveAsset, uploadFile, type AssetRef } from '../../session/assets.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import { op } from '../../model/ops.ts'
@@ -12,12 +12,12 @@ import type { CompatReport, ExportFormat, LayerNode } from '../../model/types.ts
 import { guarded } from '../core/internal.ts'
 import { adopt } from '../core/view.ts'
 import { displayFactory } from '../../session/displayFactory.ts'
-import { EXTENSION, fileSafe, formatOfName, stem, stripImageExtension } from '../../formats/fileNames.ts'
-import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
+import { EXTENSION, fileSafe, formatLabel, formatOfName, stem, stripImageExtension } from '../../formats/fileNames.ts'
+import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, type FileType } from '../../platform/fileAccess.ts'
 import { layeredFormat, retryAfterFailure, saveTarget, sourceFormat, type LayeredFormat, type SaveTarget } from '../../model/saveTarget.ts'
 import { notify } from '../../state/notify.ts'
 import { copyName, freshSaveState } from '../../model/saveFlow.ts'
-import { askSavePrecheck, sameFile } from './fileWrites.ts'
+import { askSavePrecheck, FolderWrites, logPrecheck, targetFacts, writeBytesCopy, writeCopy } from './fileWrites.ts'
 import { runSave } from './saveFlow.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
 
@@ -53,6 +53,8 @@ const EXPORT_TYPES = {
   pam: { description: 'Portable Any Map', accept: { 'image/x-portable-arbitrarymap': ['.pam'] } },
   raw: { description: 'Photoshop Raw', accept: { 'application/octet-stream': ['.raw'] } },
 }
+const PDF_TYPE: FileType = { description: 'Photoshop PDF', accept: { 'application/pdf': ['.pdf'] } }
+
 function fileBase(doc: DocumentSession): string {
   return doc.source ? stem(doc.source.name) : doc.snapshot.name
 }
@@ -174,22 +176,31 @@ export function placeImage(): Promise<void> {
   }) as Promise<void>
 }
 
-export function exportImage(format: ExportFormat): Promise<void> {
+export type FlatFormat = Exclude<ExportFormat, 'psd' | 'psb'>
+
+type ExportAsset = AssetRef & { readonly export_report?: CompatReport }
+
+function copyAsset(doc: DocumentSession, handle: FileSystemFileHandle, format: ExportFormat, encode: () => Promise<ExportAsset>) {
+  store.set({ status: `Encoding ${handle.name}…` })
+  return writeCopy({
+    doc,
+    handle,
+    label: formatLabel(format),
+    types: [EXPORT_TYPES[format]],
+    encode,
+    write: (h, asset) => saveAsset(h, asset, progress('Writing', h.name)),
+    release: releaseAsset,
+  })
+}
+
+export function exportImage(format: FlatFormat): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
     const handle = await pickSaveHandle(`${fileBase(doc)}.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
     if (!handle) return
-    store.set({ status: `Encoding ${handle.name}…` })
-    const asset = await doc.exportAsset(format)
-    try {
-      await saveAsset(handle, asset, progress('Writing', handle.name))
-      if (format === 'psd') doc.markSaved()
-      notify('info', `${format === 'psd' ? 'Saved' : 'Exported'} ${handle.name} (${mib(asset.size)})`)
-      showCompat(handle.name, 'save', asset.export_report, format)
-    } finally {
-      releaseAsset(asset)
-    }
+    const done = await copyAsset(doc, handle, format, () => doc.exportAsset(format))
+    if (done) notify('info', `Exported ${done.handle.name} (${mib(done.asset.size)})`)
   }) as Promise<void>
 }
 
@@ -198,17 +209,16 @@ async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Pro
   const at = doc.savePoint()
   const format = layeredFormat(handle.name)
   const saving = doc.saving
-  const overwritesOriginal = await sameFile(handle, saving.original)
-  const sameTargetAsLastSave = (await sameFile(handle, saving.savedTo)) === 'yes'
   const outcome = await runSave(
-    { target: handle, overwritesOriginal, sameTargetAsLastSave, history: saving.history },
+    { target: handle, kind: 'save', history: saving.history },
     {
       encode: () => doc.exportAsset(format),
-      ask: (p) => {
-        console.info(`[save] precheck ${handle.name}: ${p.unverified.length} from opening, ${p.degraded.length} changed, ${p.lost.length} not kept`)
-        return askSavePrecheck(handle.name, format, overwritesOriginal, p)
+      identify: (h) => targetFacts(doc, h),
+      ask: (q) => {
+        logPrecheck(q.target.name, q.precheck)
+        return askSavePrecheck(q.target.name, formatLabel(format), q.kind, q.replaces, q.precheck)
       },
-      pickCopy: () => pickSaveHandle(copyName(handle.name), [EXPORT_TYPES[format]], handle),
+      pickCopy: (from) => pickSaveHandle(copyName(from.name), [EXPORT_TYPES[format]], from),
       write: async (h, asset) => {
         console.info(`[save] write ${h.name} ${asset.sha256}`)
         await saveAsset(h, asset, progress('Writing', h.name))
@@ -222,6 +232,7 @@ async function writePsd(doc: DocumentSession, handle: FileSystemFileHandle): Pro
     return
   }
   if (outcome.kind === 'copied') {
+    doc.saving = { ...doc.saving, history: outcome.history }
     notify('info', `Saved a copy as ${outcome.handle.name} (${mib(outcome.asset.size)})`)
     return
   }
@@ -277,20 +288,16 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
     if (!doc) return
     const handle = await pickSaveHandle(`${fileBase(doc)}.${EXTENSION[o.format]}`, [EXPORT_TYPES[o.format]])
     if (!handle) return
-    store.set({ status: `Encoding ${handle.name}…` })
-    const asset = await doc.exportAsset(o.format, o.quality, {
-      width: o.width,
-      height: o.height,
-      convert_srgb: o.convertSrgb,
-      embed_profile: o.embedProfile,
-      ...((o.format === 'png' || o.format === 'gif') && !o.transparency ? { matte: [255, 255, 255] as const } : {}),
-    })
-    try {
-      await saveAsset(handle, asset, progress('Writing', handle.name))
-      notify('info', `Exported ${handle.name} (${o.width} × ${o.height}, ${mib(asset.size)})`)
-    } finally {
-      releaseAsset(asset)
-    }
+    const done = await copyAsset(doc, handle, o.format, () =>
+      doc.exportAsset(o.format, o.quality, {
+        width: o.width,
+        height: o.height,
+        convert_srgb: o.convertSrgb,
+        embed_profile: o.embedProfile,
+        ...((o.format === 'png' || o.format === 'gif') && !o.transparency ? { matte: [255, 255, 255] as const } : {}),
+      }),
+    )
+    if (done) notify('info', `Exported ${done.handle.name} (${o.width} × ${o.height}, ${mib(done.asset.size)})`)
   }) as Promise<void>
 }
 
@@ -303,15 +310,10 @@ export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedPro
     if (!doc) return
     const handle = await pickSaveHandle(`${fileBase(doc)} copy.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
     if (!handle) return
-    store.set({ status: `Encoding ${handle.name}…` })
-    const asset = await doc.exportAsset(format, quality, format === 'psd' || format === 'psb' ? {} : { convert_srgb: false, embed_profile: embedProfile, ...extra })
-    try {
-      await saveAsset(handle, asset, progress('Writing', handle.name))
-      notify('info', `Saved a copy as ${handle.name} (${mib(asset.size)})`)
-      showCompat(handle.name, 'save', asset.export_report, format)
-    } finally {
-      releaseAsset(asset)
-    }
+    const done = await copyAsset(doc, handle, format, () =>
+      doc.exportAsset(format, quality, format === 'psd' || format === 'psb' ? {} : { convert_srgb: false, embed_profile: embedProfile, ...extra }),
+    )
+    if (done) notify('info', `Saved a copy as ${done.handle.name} (${mib(done.asset.size)})`)
   }) as Promise<void>
 }
 
@@ -337,6 +339,7 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
     const dir = await pickFolder()
     if (!dir) return
     const layers = exportableLayers(doc.snapshot.nodes, o.visibleOnly)
+    const out = new FolderWrites()
     let written = 0
     let skipped = 0
     for (const [i, layer] of layers.entries()) {
@@ -347,14 +350,16 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
         continue
       }
       try {
-        const name = `${fileSafe(o.prefix, 'Layer')}_${String(i).padStart(4, '0')}_${fileSafe(layer.name, 'Layer')}.${EXTENSION[o.format]}`
-        await writeAsset(dir, name, asset)
-        written += 1
+        const file = await out.file(dir, `${fileSafe(o.prefix, 'Layer')}_${String(i).padStart(4, '0')}_${fileSafe(layer.name, 'Layer')}.${EXTENSION[o.format]}`)
+        if (file) {
+          await saveAsset(file, asset)
+          written += 1
+        }
       } finally {
         releaseAsset(asset)
       }
     }
-    notify('info', `Exported ${written} layer${written === 1 ? '' : 's'} to ${dir.name}${skipped ? ` (${skipped} empty skipped)` : ''}`)
+    notify('info', `Exported ${written} layer${written === 1 ? '' : 's'} to ${dir.name}${skipped ? ` (${skipped} empty skipped)` : ''}${out.note()}`)
   }) as Promise<void>
 }
 
@@ -372,12 +377,11 @@ function savePdfCopy(quality: number, size?: { readonly width: number; readonly 
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const handle = await pickSaveHandle(`${doc.snapshot.name}${size ? '' : ' copy'}.pdf`, [{ description: 'Photoshop PDF', accept: { 'application/pdf': ['.pdf'] } }])
+    const handle = await pickSaveHandle(`${doc.snapshot.name}${size ? '' : ' copy'}.pdf`, [PDF_TYPE])
     if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
-    const pdf = await buildPdf(doc, quality, size)
-    await writeBytes(handle, pdf as Uint8Array<ArrayBuffer>)
-    notify('info', `Saved a copy as ${handle.name} (${mib(pdf.length)})`)
+    const done = await writeBytesCopy(doc, handle, 'Photoshop PDF', [PDF_TYPE], () => buildPdf(doc, quality, size))
+    if (done) notify('info', `Saved a copy as ${done.handle.name} (${mib(done.asset.size)})`)
   }) as Promise<void>
 }
 
@@ -397,9 +401,11 @@ export async function exportBytes(
 
 export function saveBytes(name: string, format: ExportFormat, bytes: Uint8Array): Promise<void> {
   return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
     const handle = await pickSaveHandle(`${name}.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
     if (!handle) return
-    await writeBytes(handle, bytes as Uint8Array<ArrayBuffer>)
-    notify('info', `Saved ${handle.name} (${(bytes.length / 1024).toFixed(1)} KB)`)
+    const done = await writeBytesCopy(doc, handle, formatLabel(format), [EXPORT_TYPES[format]], async () => bytes)
+    if (done) notify('info', `Saved ${done.handle.name} (${(bytes.length / 1024).toFixed(1)} KB)`)
   }) as Promise<void>
 }

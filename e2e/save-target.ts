@@ -246,6 +246,116 @@ async function precheckFlow(run: string, permission: boolean): Promise<void> {
   await close()
 }
 
+async function copyAsked(what: string, from: number, run: () => Promise<void>): Promise<string> {
+  await run()
+  const label = await precheckShown(what)
+  return `${label}: ${acdev.page<string>(`document.querySelector('[aria-modal="true"] .dialog-title')?.textContent ?? ''`)}; ${saveLines(from, '[save] precheck ').join(' | ')}`
+}
+
+async function closeDiscarding(): Promise<void> {
+  const n = tabs().length
+  acdev.press('w', 'Meta')
+  await until('the Save changes prompt', 15_000, () => (acdev.modal() === 'Save changes' ? true : null))
+  await ui.clickText('[aria-modal="true"] button', 'Don’t Save')
+  await until('the document to close', 15_000, () => (tabs().length === n - 1 ? true : null))
+}
+
+async function closeModal(): Promise<void> {
+  acdev.press('Escape')
+  await until('the precheck to close', 10_000, () => (acdev.modal() === null ? true : null))
+  await sleep(800)
+}
+
+async function exportFlow(run: string): Promise<void> {
+  const flat = join(run, 'export.png')
+  writeFileSync(flat, png(64, 48))
+  await open(flat)
+  await edit()
+  const flat0 = sha(flat)
+  const quickExport = async () => ui.menu('File', 'Quick Export as PNG…')
+
+  let from = acdev.lastSeq()
+  acdev.choose('save', flat)
+  let asked = await copyAsked('Quick Export onto the opened PNG', from, quickExport)
+  acdev.shot(join(shots, 'export-onto-original.png'))
+  await closeModal()
+  check(
+    'Quick Export onto the opened PNG asks before replacing it; Cancel writes nothing and keeps the dirty marker',
+    saveLines(from, '[save] write ').length === 0 && saveLines(from, '[save] cancelled ').length === 1 && sha(flat) === flat0 && dirty(),
+    `${asked}; writes ${saveLines(from, '[save] write ').length}; dirty ${dirty()}`,
+  )
+
+  from = acdev.lastSeq()
+  acdev.choose('save', flat)
+  asked = await copyAsked('Quick Export onto the opened PNG, Replace', from, quickExport)
+  acdev.press('Enter')
+  await until('the replacing export to be written', 30_000, () => (saveLines(from, '[save] write ').length > 0 ? true : null))
+  await sleep(800)
+  let writes = saveLines(from, '[save] write ')
+  check('Replace writes the export once over the opened PNG and the document stays unsaved', writes.length === 1 && writes[0] === `[save] write export.png ${sha(flat)}` && dirty(), `${writes.join(' | ')}; dirty ${dirty()}`)
+
+  from = acdev.lastSeq()
+  const out = join(run, 'export-out.png')
+  acdev.choose('save', out)
+  await quickExport()
+  await until('export-out.png to be written', 30_000, () => (existsSync(out) && saveLines(from, '[save] write ').length > 0 ? true : null))
+  await sleep(800)
+  writes = saveLines(from, '[save] write ')
+  check(
+    'Quick Export to a new file with nothing lost writes once without asking and keeps the dirty marker',
+    writes.length === 1 && saveLines(from, '[save] precheck ').length === 0 && writes[0] === `[save] write export-out.png ${sha(out)}` && dirty(),
+    `${writes.join(' | ')}; prechecks ${saveLines(from, '[save] precheck ').length}; dirty ${dirty()}`,
+  )
+
+  from = acdev.lastSeq()
+  const flat1 = sha(flat)
+  acdev.choose('save', flat)
+  asked = await copyAsked('Export As onto the opened PNG', from, async () => {
+    acdev.press('w', 'Meta', 'Alt', 'Shift')
+    await until('the Export As dialog', 10_000, () => (acdev.modal() === 'Export As' ? true : null))
+    await ui.clickText('[aria-modal="true"] button', 'Export')
+  })
+  acdev.shot(join(shots, 'export-as-onto-original.png'))
+  await closeModal()
+  check('Export As onto the opened PNG asks; Cancel writes nothing', saveLines(from, '[save] write ').length === 0 && sha(flat) === flat1 && dirty(), `${asked}; writes ${saveLines(from, '[save] write ').length}`)
+  await closeDiscarding()
+
+  const layered = join(run, 'linked-copy-target.psd')
+  copyFileSync(LINKED, layered)
+  await open(layered)
+  await edit()
+  const layered0 = sha(layered)
+  const saveCopy = async () => {
+    acdev.press('s', 'Meta', 'Alt')
+    await until('the Save a Copy dialog', 10_000, () => (acdev.modal()?.startsWith('Save a Copy') ? true : null))
+    acdev.press('Enter')
+  }
+  from = acdev.lastSeq()
+  acdev.choose('save', layered)
+  asked = await copyAsked('Save a Copy (PSD) onto the opened PSD', from, saveCopy)
+  acdev.shot(join(shots, 'save-copy-onto-original.png'))
+  await closeModal()
+  check(
+    'Save a Copy as PSD onto the opened PSD lists what opening changed and asks; Cancel writes nothing',
+    /: 2 from opening/.test(saveLines(from, '[save] precheck ')[0] ?? '') && saveLines(from, '[save] write ').length === 0 && sha(layered) === layered0 && dirty(),
+    `${asked}; writes ${saveLines(from, '[save] write ').length}`,
+  )
+
+  from = acdev.lastSeq()
+  const copy = join(run, 'linked-copy-target copy.psd')
+  acdev.choose('save', copy)
+  await saveCopy()
+  await until('the PSD copy to be written', 30_000, () => (existsSync(copy) && saveLines(from, '[save] write ').length > 0 ? true : null))
+  await sleep(800)
+  writes = saveLines(from, '[save] write ')
+  check(
+    'Save a Copy as PSD to a new file writes once, leaves the original and keeps the dirty marker',
+    writes.length === 1 && writes[0] === `[save] write linked-copy-target copy.psd ${sha(copy)}` && sha(layered) === layered0 && dirty(),
+    `${writes.join(' | ')}; prechecks ${saveLines(from, '[save] precheck ').length}; dirty ${dirty()}`,
+  )
+  await closeDiscarding()
+}
+
 async function main(): Promise<void> {
   mkdirSync(dir, { recursive: true })
   const run = join(dir, `run-${Date.now()}`)
@@ -337,6 +447,7 @@ async function main(): Promise<void> {
   await close()
 
   await precheckFlow(run, permission)
+  await exportFlow(run)
 
   const added = documentsList().filter((n) => !documentsBefore.includes(n))
   check('nothing new in ~/Documents', added.length === 0, added.length ? `new: ${added.join(', ')}` : 'unchanged')

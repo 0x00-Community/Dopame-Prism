@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { afterWrite, answer, copyName, firstStep, freshSaveState, needsAnswer, openedHistory, precheck } from './saveFlow.ts'
+import { afterCopy, afterWrite, answer, copyName, firstStep, freshSaveState, needsAnswer, openedHistory, precheck, sameFileVerdict, sameName, strongest } from './saveFlow.ts'
 
 const opened = { preserved: ['2 linked smart objects with their links and cached pixels'], degraded: ["smart object 'logo' links to 'logo.png', which is not in the file"], lost: [] }
 const report = { preserved: [], degraded: ["layer 'Title': Photoshop data not written because the layer changed since it was opened (TySh)"], lost: ['1 alpha channel'] }
@@ -66,5 +66,41 @@ describe('save precheck', () => {
     assert.equal(copyName('Untitled'), 'Untitled copy')
     const state = freshSaveState('handle', opened)
     assert.deepEqual(state, { original: 'handle', savedTo: null, history: { opened: opened.degraded, originalIntact: true, accepted: [] } })
+  })
+
+  test('a copy onto the document\'s own file asks even with nothing to list; an answered copy elsewhere writes', () => {
+    const none = { unverified: [], degraded: [], lost: [] }
+    assert.deepEqual(firstStep(none, 'copy', 'yes'), { kind: 'ask', precheck: none })
+    assert.deepEqual(firstStep(none, 'copy', 'maybe'), { kind: 'ask', precheck: none })
+    assert.deepEqual(firstStep(none, 'copy', 'no'), { kind: 'write', to: 'target' })
+    assert.deepEqual(firstStep(none, 'save', 'yes'), { kind: 'write', to: 'target' })
+    const listed = { unverified: [], degraded: ['16 bits per channel saved as 8'], lost: [] }
+    assert.deepEqual(firstStep(listed, 'copy', 'no'), { kind: 'ask', precheck: listed })
+    assert.deepEqual(firstStep(listed, 'copy', 'no', true), { kind: 'write', to: 'target' })
+    assert.deepEqual(firstStep(listed, 'copy', 'yes', true), { kind: 'ask', precheck: listed })
+  })
+
+  test('a copy over the opened file marks it overwritten; a same-name file does not', () => {
+    const h = openedHistory(opened)
+    assert.equal(afterCopy(h, 'yes').originalIntact, false)
+    assert.deepEqual(afterCopy(h, 'yes').accepted, [])
+    assert.equal(afterCopy(h, 'maybe'), h)
+    assert.equal(afterCopy(h, 'no'), h)
+  })
+
+  test('the same-file verdict trusts the entry, then the name unless the target does not exist yet', () => {
+    const base = { sameHandle: false, sameEntry: false, sameName: true, targetExists: null }
+    assert.equal(sameFileVerdict({ ...base, sameHandle: true, sameName: false }), 'yes')
+    assert.equal(sameFileVerdict({ ...base, sameEntry: true }), 'yes')
+    assert.equal(sameFileVerdict(base), 'maybe')
+    assert.equal(sameFileVerdict({ ...base, targetExists: true }), 'maybe')
+    assert.equal(sameFileVerdict({ ...base, targetExists: false }), 'no')
+    assert.equal(sameFileVerdict({ ...base, sameName: false, targetExists: true }), 'no')
+    assert.equal(sameName('Poster.PSD', 'poster.psd'), true)
+    assert.equal(sameName('caf\u00e9.png', 'cafe\u0301.png'), true)
+    assert.equal(sameName('poster.psd', 'poster.psb'), false)
+    assert.equal(strongest('no', 'maybe'), 'maybe')
+    assert.equal(strongest('maybe', 'yes', 'no'), 'yes')
+    assert.equal(strongest(), 'no')
   })
 })

@@ -4,7 +4,8 @@ import { store } from '../../state/store.ts'
 import type { LayerNode } from '../../model/types.ts'
 import { layerId, prepareSvgText, vectorElement } from './copyCss.ts'
 import { guarded } from '../core/internal.ts'
-import { pickSaveHandle, writeBytes } from '../../platform/fileAccess.ts'
+import { pickSaveHandle } from '../../platform/fileAccess.ts'
+import { writeBytesCopy } from '../document/fileWrites.ts'
 import { notify } from '../../state/notify.ts'
 
 function plain(n: LayerNode): boolean {
@@ -79,16 +80,19 @@ export async function buildSvg(doc: DocumentSession, size?: { readonly width: nu
   return { svg, vectors, images, groups, skipped, unblended }
 }
 
+const SVG_TYPE = { description: 'SVG image', accept: { 'image/svg+xml': ['.svg'] } }
+
 export function exportSvg(size?: { readonly width: number; readonly height: number }): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const handle = await pickSaveHandle(`${doc.snapshot.name}.svg`, [{ description: 'SVG image', accept: { 'image/svg+xml': ['.svg'] } }])
+    const handle = await pickSaveHandle(`${doc.snapshot.name}.svg`, [SVG_TYPE])
     if (!handle) return
     const t0 = performance.now()
     const { svg, vectors, images, groups, skipped, unblended } = await buildSvg(doc, size)
-    await writeBytes(handle, svg)
+    const done = await writeBytesCopy(doc, handle, 'SVG', [SVG_TYPE], async () => svg)
+    if (!done) return
     const ms = Math.round(performance.now() - t0)
-    notify('info', `Exported ${handle.name}: ${vectors} vector layer${vectors === 1 ? '' : 's'}, ${images} image${images === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}${skipped ? `, ${skipped} adjustment layer${skipped === 1 ? '' : 's'} not exported` : ''}${unblended ? `, ${unblended} blend mode${unblended === 1 ? '' : 's'} without an SVG equivalent drawn as Normal` : ''} (${Math.round(svg.length / 1024)} KB, ${ms} ms)`)
+    notify('info', `Exported ${done.handle.name}: ${vectors} vector layer${vectors === 1 ? '' : 's'}, ${images} image${images === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}${skipped ? `, ${skipped} adjustment layer${skipped === 1 ? '' : 's'} not exported` : ''}${unblended ? `, ${unblended} blend mode${unblended === 1 ? '' : 's'} without an SVG equivalent drawn as Normal` : ''} (${Math.round(svg.length / 1024)} KB, ${ms} ms)`)
   }) as Promise<void>
 }

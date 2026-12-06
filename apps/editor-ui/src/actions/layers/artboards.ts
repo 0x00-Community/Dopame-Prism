@@ -4,7 +4,8 @@ import type { ArtboardBackground, Rect } from '../../model/types.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import { notify } from '../../state/notify.ts'
-import { releaseAsset, writeAsset } from '../../session/assets.ts'
+import { releaseAsset, saveAsset } from '../../session/assets.ts'
+import { FolderWrites } from '../document/fileWrites.ts'
 import { fileSafe } from '../../formats/fileNames.ts'
 import { pickFolder } from '../../platform/fileAccess.ts'
 import { guarded } from '../core/internal.ts'
@@ -122,18 +123,22 @@ export function exportArtboardsToFiles(prefix?: string): Promise<void> {
     }
     const dir = await pickFolder()
     if (!dir) return
+    const out = new FolderWrites()
     let written = 0
     for (const [i, board] of boards.entries()) {
       store.set({ status: `Exporting artboard ${i + 1} of ${boards.length}: ${board.name}` })
       const asset = await doc.exportAsset('png', 100, { layer: board.id, convert_srgb: false, embed_profile: true })
       if (asset.empty) continue
       try {
-        await writeAsset(dir, `${prefix ? `${fileSafe(prefix, 'Artboard')}_` : ''}${fileSafe(board.name, 'Artboard')}.png`, asset)
-        written += 1
+        const file = await out.file(dir, `${prefix ? `${fileSafe(prefix, 'Artboard')}_` : ''}${fileSafe(board.name, 'Artboard')}.png`)
+        if (file) {
+          await saveAsset(file, asset)
+          written += 1
+        }
       } finally {
         releaseAsset(asset)
       }
     }
-    notify('info', `Exported ${written} artboard${written === 1 ? '' : 's'} to ${dir.name}`)
+    notify('info', `Exported ${written} artboard${written === 1 ? '' : 's'} to ${dir.name}${out.note()}`)
   }) as Promise<void>
 }

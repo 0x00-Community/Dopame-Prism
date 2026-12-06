@@ -172,7 +172,8 @@ export interface DialogsState {
 
 export interface SavePrecheckPrompt {
   readonly file: string
-  readonly format: ExportFormat
+  readonly label: string
+  readonly kind: import('../../model/saveFlow.ts').WriteKind
   readonly replaces: import('../../model/saveFlow.ts').SameFile
   readonly precheck: import('../../model/saveFlow.ts').Precheck
   readonly resolve: (choice: import('../../model/saveFlow.ts').SaveChoice) => void
