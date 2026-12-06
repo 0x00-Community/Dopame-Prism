@@ -10,6 +10,7 @@
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -187,6 +188,53 @@ TEST(psd_smart_filter_from_photoshop_opens_with_its_mask_and_saves_unchanged) {
   REQUIRE(block(original.globals, "FEid") != nullptr);
   REQUIRE(block(back.globals, "FEid") != nullptr);
   CHECK(block(back.globals, "FEid")->data == block(original.globals, "FEid")->data);
+}
+
+TEST(psd_average_smart_filter_recompute_matches_the_photoshop_cache) {
+  Env env;
+  Call opened = env.call("document.open", {{"asset_id", upload(env, fixture("ag-psd-smart-filter.psd"))}});
+  REQUIRE(opened.ok());
+  const std::string doc = opened.result()["document_id"];
+  const int w = opened.result()["width"];
+  const int h = opened.result()["height"];
+  std::uint64_t rev = opened.result()["revision"];
+  std::string id;
+  Json args;
+  for (const Json &n : opened.result()["nodes"]) {
+    if (n.contains("smart")) {
+      id = n["id"];
+      args = n["smart"]["filters"][0]["args"];
+    }
+  }
+  REQUIRE(!id.empty());
+  const auto composite = [&]() {
+    Call c = env.call("composite.read", {{"document_id", doc}, {"rect", {{"x", 0}, {"y", 0}, {"w", w}, {"h", h}}}});
+    return !c.ok() ? Bytes() : Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  const Bytes cached = composite();
+  REQUIRE(cached.size() == static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
+  REQUIRE(env.commit(doc, rev++, Json::array({{{"op", "layer.smart.filter.set"},
+                                               {"target_id", id},
+                                               {"args", {{"index", 0}, {"args", args}}}}}))
+              .ok());
+  const Bytes recomputed = composite();
+  REQUIRE(recomputed.size() == cached.size());
+  // Average keeps each pixel's coverage: where Photoshop's cache shows the white canvas the recompute
+  // stays within 10 levels of it (faint edge pixels); filling the layer with the mean alpha gave about 200.
+  // The mean colour itself is up to 10 levels off Photoshop's (138,119,126 against 138,129,133),
+  // which antialiased edges carry up to 26; before the fix the worst difference was 66.
+  int worst = 0;
+  int outside = 255;
+  for (std::size_t i = 0; i < cached.size(); i += 4) {
+    for (std::size_t c = 0; c < 4; ++c) {
+      worst = std::max(worst, std::abs(static_cast<int>(cached[i + c]) - static_cast<int>(recomputed[i + c])));
+    }
+    if (cached[i] == 255 && cached[i + 1] == 255 && cached[i + 2] == 255) {
+      outside = std::min({outside, static_cast<int>(recomputed[i]), static_cast<int>(recomputed[i + 1]), static_cast<int>(recomputed[i + 2])});
+    }
+  }
+  CHECK(outside >= 245);
+  CHECK(worst <= 26);
 }
 
 TEST(psd_unknown_smart_filter_is_kept_disabled_and_written_back) {

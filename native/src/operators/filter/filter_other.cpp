@@ -151,7 +151,6 @@ IRect apply_average(Raster &raster, ThreadPool &pool, const Mask *selection) {
     read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
   }
   double acc[4] = {};
-  double total = 0.0;
   for (std::size_t i = 0; i < static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h); ++i) {
     const double w = selection ? sel[i] / 255.0 : 1.0;
     const double pa = orig[i * 4 + 3] / 255.0;
@@ -159,18 +158,17 @@ IRect apply_average(Raster &raster, ThreadPool &pool, const Mask *selection) {
       acc[c] += w * orig[i * 4 + c] / 255.0 * pa;
     }
     acc[3] += w * pa;
-    total += w;
   }
-  float mean[4] = {};
+  float mean[3] = {};
   for (int c = 0; c < 3; ++c) {
     mean[c] = acc[3] > 0.0 ? static_cast<float>(std::min(1.0, acc[c] / acc[3])) : 0.0f;
   }
-  mean[3] = total > 0.0 ? static_cast<float>(acc[3] / total) : 0.0f;
   std::vector<std::uint8_t> out(orig.size());
   pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
     for (int x = 0; x < region.w; ++x) {
       const std::size_t i = ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x);
-      mix_straight(orig.data() + i * 4, mean, selection ? unorm8(sel[i]) : 1.0f, out.data() + i * 4);
+      const float target[4] = {mean[0], mean[1], mean[2], unorm8(orig[i * 4 + 3])};
+      mix_straight(orig.data() + i * 4, target, selection ? unorm8(sel[i]) : 1.0f, out.data() + i * 4);
     }
   });
   write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
