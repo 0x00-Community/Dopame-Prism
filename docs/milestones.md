@@ -6,6 +6,19 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 451：日志记录分帧（MK12）**（2026-12-06；[media-kernel.md](media-kernel.md) §4.4.5 与 §4.4.9 的状态、§10 的 MK12 一行；[native.md](native.md) §6.106；[protocol.md](protocol.md) §3 的 `journal.list` 与 `document.recover` 两行、§7 的日志格式与恢复）。media-kernel §4.4 的耐久性基础按 MK12、MK2、MK3 的顺序做，这一段先记 MK12。
+
+WAL 的每条记录改为 `R1 <字节数> <CRC-32C> <JSON>\n`。回放遇到坏帧时向后找完好的帧：找不到是残尾，照旧截掉；找得到是中段损坏，恢复回复 `INTERRUPTED` 并带文件、字节位置和最后一个完好的版本，文件一个字节也不改，调用方带 `truncate_corrupt: true` 再调用一次才截断。旧的按换行分帧的日志不转换，照旧能打开，新记录以带帧的形式接在后面，下一次检查点整份重写；降级到旧 Worker 不受支持。CRC-32C 是自写的，arm64 用 CRC32 指令，x86-64 用 SSE4.2，其余平台查表，所以不涉及 ADR-011。
+
+| 验收 | 测试 | 结果 |
+|---|---|---|
+| R13 末条记录内逐字节截断 | `wal_cut_anywhere_in_the_last_record_recovers_the_one_before` | 每个截断点恢复上一条记录的版本 |
+| R14 中间一条记录改一个字节 | `wal_damage_in_the_middle_keeps_the_file_and_reports_where` | 8 个位置都报告该记录的起点，WAL 与瓦片包不变；改版本号数字、JSON 仍能解析的那一处由 CRC 拒绝 |
+| 系统崩溃（文件层面） | `wal_simulated_power_loss_torn_sector_and_tail` | 末扇区清零是残尾；中间一段清零是中段损坏 |
+| 旧日志 | `wal_newline_framed_journals_still_open_and_upgrade_at_the_next_checkpoint` | 旧日志恢复、追加、再恢复都通过，检查点之后整份是新格式 |
+
+`bun run check` 12 步通过（原生 825 个测试，页面与后端 577 个），`bun run perf` 24 个场景摘要不变、全部在容差内。`editor-bench --gate` 的日志提交在改动前后两轮交替运行，中位数 3.70 / 6.03 ms 与 4.39 / 4.39 ms，差别来自外接盘上 `fsync` 的波动，不是分帧。
+
 **里程碑 449：默认运行时换成 `build/acdev-o42`，存储流程改按运行时的文件身份判断**（2026-12-06；[page.md](page.md) §18 的预检几条与 save-target 一条；[commands.md](commands.md) 的 Save As、Save a Copy 与 Artboards to Files 三行；[architecture.md](architecture.md) §3 一句；[gpu.md](gpu.md) 的对照命令；`AGENTS.md` 的运行方式与 e2e 共用代码；README 两种语言的快速开始；工作区 `docs/os/o42-file-identity.md` §10.1）。O42 让 `isSameEntry` 按宿主上的 `(dev, ino)` 回答（libacde `705a1941`，包装脚本 `build/acdev-o42`）。本里程碑先在同一个 Worker 上把整套 e2e 在 o40 和 o42 上各跑一遍，结果相同后切换默认运行时，再删掉 M442/M443 按名字猜的“可能是原文件”。
 
 | 脚本 | 会话 | `build/acdev-o40` | `build/acdev-o42` |
