@@ -220,6 +220,7 @@ void Persistence::rotate(Document &doc, bool background) {
     record["masks"] = std::move(masks);
   }
   record["profile"] = profile_record(doc.state);
+  add_precision_state(record, precision_through(doc, doc.cursor));
   if (all.selection) {
     record["selection"] = selection_record(DocState{}, doc.state);
   }
@@ -503,6 +504,7 @@ void Persistence::journal_document(Document &doc, const std::string &kind, const
     record["masks"] = std::move(masks);
   }
   record["profile"] = profile_record(doc.state);
+  add_precision_state(record, precision_through(doc, doc.cursor));
   if (!request.empty()) {
     record["request"] = request_json(request);
   }
@@ -569,6 +571,12 @@ Json Persistence::step_record(const Document &doc, const char *kind, std::uint64
   }
   record["nodes"] = nodes_json(target);
   return record;
+}
+
+void Persistence::add_precision_state(Json &record, const std::vector<PrecisionNote> &in_effect) const {
+  if (!in_effect.empty()) {
+    record["precision_state"] = precision_json(in_effect);
+  }
 }
 
 void Persistence::write(const Document &doc, const std::vector<PackBlob> &blobs, const Json &record) {

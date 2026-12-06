@@ -138,8 +138,17 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   job.entry.mask_rects = std::move(job.outcome.mask_rects);
   job.entry.touched = std::move(job.outcome.touched);
   job.entry.precision = job.outcome.precision;
-  const Json record =
+  if (job.amend) {
+    merge_precision(job.entry.precision, doc.history[doc.cursor - 1].precision);
+  }
+  Json record =
       persistence_.step_record(doc, "commit", job.revision, job.header.transaction_id, job.outcome.state, job.affected, job.tx, job.request);
+  if (!job.entry.precision.empty()) {
+    record["precision"] = precision_json(job.entry.precision);
+  }
+  std::vector<PrecisionNote> in_effect = precision_through(doc, job.amend ? doc.cursor - 1 : doc.cursor);
+  merge_precision(in_effect, job.entry.precision);
+  persistence_.add_precision_state(record, in_effect);
   std::vector<PackBlob> blobs = persistence_.collect_blobs(doc.state, job.outcome.state, job.affected, &doc.packed, job.fresh);
   job.receipt = committed_receipt(job.header.transaction_id, job.revision);
   job.receipt["amended"] = job.amend;
@@ -211,8 +220,9 @@ StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forw
   Affected affected = diff_states(doc.state, target, entry.pixel_rects, entry.mask_rects, entry.touched);
   std::uint64_t clock = assign_generations(target, affected, doc.generation_clock);
   std::uint64_t revision = doc.revision + 1;
-  const Json record =
+  Json record =
       persistence_.step_record(doc, forward ? "redo" : "undo", revision, entry.transaction_id, target, affected, nullptr, request_);
+  persistence_.add_precision_state(record, precision_through(doc, forward ? doc.cursor + 1 : doc.cursor - 1));
   std::string transaction_id = entry.transaction_id;
   std::string journal = journal_id(revision);
   Json receipt = committed_receipt(transaction_id, revision);

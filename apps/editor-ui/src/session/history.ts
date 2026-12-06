@@ -1,6 +1,6 @@
 import type { DisplayBackend } from '../model/display.ts'
 import type { HistoryMemory, HistorySourceRef } from '../model/memory.ts'
-import type { HistoryEntry, Rect, Snapshot } from '../model/types.ts'
+import type { HistoryEntry, PrecisionNote, Rect, Snapshot } from '../model/types.ts'
 import { call } from '../platform/rpc.ts'
 
 export interface HistoryHost {
@@ -15,6 +15,7 @@ export class SessionHistory {
   snapshots: Array<{ readonly index: number; readonly name: string }> = []
   historyCursor = 0
   historyView: { entries: HistoryEntry[]; cursor: number } = { entries: [], cursor: 0 }
+  basePrecision: readonly PrecisionNote[] = []
   historySource = 0
   historySnapshotSource: number | null = null
   historyMemory: HistoryMemory | null = null
@@ -96,10 +97,12 @@ export class SessionHistory {
       preview?: { transaction_id: string; parked: HistoryEntry[] }
       source?: HistorySourceRef | null
       memory?: HistoryMemory
+      base_precision?: PrecisionNote[]
     }>('history.list', { document_id: this.#host.id })
     const { entries, cursor, preview } = reply.result
     this.#adoptSource(reply.result.source ?? null)
     this.historyMemory = reply.result.memory ?? null
+    this.basePrecision = reply.result.base_precision ?? []
     this.history = entries
     this.historyCursor = cursor
     this.historyView = preview ? { entries: [...entries.slice(0, cursor - 1), ...preview.parked], cursor: cursor - 1 } : { entries, cursor }

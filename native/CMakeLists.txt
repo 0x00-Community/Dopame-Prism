@@ -470,6 +470,7 @@ add_executable(editor_tests
   tests/document/psd/test_psd_stream.cpp
   tests/document/kernel/test_recovery.cpp
   tests/document/kernel/test_wal_framing.cpp
+  tests/document/kernel/test_history_precision.cpp
   tests/document/kernel/test_receipts.cpp
   tests/document/test_adjust_layers.cpp
   tests/document/test_styles.cpp

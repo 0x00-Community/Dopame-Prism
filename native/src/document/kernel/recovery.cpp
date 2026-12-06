@@ -77,6 +77,7 @@ struct Replay {
   std::string next;
   std::vector<std::string> packs;
   std::deque<ReceiptRecord> receipts;
+  std::vector<PrecisionNote> precision;
   std::string recover_from;
   std::string recover_to;
 };
@@ -354,6 +355,9 @@ void replay_into(Replay &r, const std::uint8_t *data, std::size_t size) {
       r.time_ms = rec.value("time_ms", std::int64_t{0});
       replay_receipts(r, rec);
       const std::string kind = rec.value("kind", "");
+      if (rec.contains("snapshot") || kind == "commit" || kind == "undo" || kind == "redo") {
+        r.precision = precision_from_json(rec.value("precision_state", Json::array()));
+      }
       if (kind == "recover") {
         r.recover_from = rec.value("from", "");
         r.recover_to = rec.value("to", "");
@@ -493,6 +497,7 @@ struct Restored {
   std::string last;
   std::vector<std::string> packs;
   std::vector<std::pair<std::string, std::string>> where;
+  std::vector<PrecisionNote> precision;
 };
 
 struct JournalRestore {
@@ -956,6 +961,7 @@ Restored restore_journal(const std::string &old_id, const Journal &journal, Thre
   }
   out.clock = jr.clock;
   out.restored = jr.restored;
+  out.precision = r.precision;
   out.packed.reserve(index.size());
   for (const auto &kv : index) {
     out.packed.push_back(kv.first);
@@ -1169,6 +1175,7 @@ Recovery Persistence::recover(DocumentTable &documents, const std::string &old_i
   doc->revision = rs.revision;
   doc->generation_clock = rs.clock;
   doc->state = std::move(rs.state);
+  doc->base_precision = std::move(rs.precision);
   doc->chain.segment = rs.last;
   doc->chain.packs = rs.packs;
   doc->chain.where = std::unordered_map<std::string, std::string>(rs.where.begin(), rs.where.end());

@@ -191,7 +191,9 @@ export function Viewport() {
             </span>
             <span className="sep" />
             <span>{docPoint ? `X ${docPoint.x}  Y ${docPoint.y}` : ''}</span>
-            <PrecisionChip summary={precisionSummary(doc.historyView.entries[doc.historyView.cursor - 1]?.precision)} />
+            <PrecisionChip
+              summary={precisionSummary(doc.historyView.cursor === 0 ? doc.historyBasePrecision : doc.historyView.entries[doc.historyView.cursor - 1]?.precision)}
+            />
             <span className="grow" />
             <PerfReadout />
           </>

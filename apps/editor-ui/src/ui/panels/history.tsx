@@ -41,6 +41,7 @@ export function HistoryPanel() {
           {source(0)}
           <Icon name="image" size={13} />
           <span>{doc.snapshot.name}</span>
+          <PrecisionBadge summary={precisionSummary(doc.historyBasePrecision)} />
         </div>
         {doc.snapshots.map((s) => (
           <div

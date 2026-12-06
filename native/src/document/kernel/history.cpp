@@ -86,6 +86,12 @@ std::size_t History::trim(Document &doc, std::size_t cap_max, std::size_t byte_m
   if (drop == 0) {
     return 0;
   }
+  try {
+    for (std::size_t i = 0; i < drop; ++i) {
+      merge_precision(doc.base_precision, doc.history[i].precision);
+    }
+  } catch (const std::bad_alloc &) {
+  }
   doc.history.erase(doc.history.begin(), doc.history.begin() + static_cast<std::ptrdiff_t>(drop));
   doc.cursor -= drop;
   if (doc.source.set && !doc.source.snapshot) {
@@ -114,6 +120,7 @@ HistoryPurge History::purge(Document &doc) {
       doc.source.index = 0;
     }
   }
+  doc.base_precision = precision_through(doc, doc.cursor);
   std::vector<HistoryEntry>().swap(doc.history);
   doc.cursor = 0;
   std::vector<HistoryEntry>().swap(doc.preview_redo);

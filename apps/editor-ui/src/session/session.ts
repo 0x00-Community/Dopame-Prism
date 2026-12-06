@@ -6,7 +6,7 @@ import type { EditOp } from '../model/ops.ts'
 import { isAdjustment, isGroup, parseEffectId, QUICK_MASK_LAYER } from '../model/layerTree.ts'
 import type { DisplaySpace, ProfilePolicy, ProfileProbe, ProfileReport } from '../model/colorProfile.ts'
 import type { CmykProof, ProofLut, ProofProfile } from '../model/proofLut.ts'
-import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot, type WireColorStop } from '../model/types.ts'
+import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type PrecisionNote, type Receipt, type Rect, type Snapshot, type WireColorStop } from '../model/types.ts'
 import { GHOST, type Thumb, MASK_VIEW, type TileRead } from './sessionUtil.ts'
 import { Disposer } from '../platform/dispose.ts'
 import { pageBytes, type TileReply, tileData } from '../model/tileReply.ts'
@@ -150,6 +150,10 @@ export class DocumentSession {
 
   get historyView(): { entries: HistoryEntry[]; cursor: number } {
     return this.#history.historyView
+  }
+
+  get historyBasePrecision(): readonly PrecisionNote[] {
+    return this.#history.basePrecision
   }
 
   get historySource(): number {

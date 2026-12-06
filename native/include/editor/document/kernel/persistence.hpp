@@ -90,6 +90,7 @@ public:
   Json step_record(const Document &doc, const char *kind, std::uint64_t revision, const std::string &transaction_id,
                    const DocState &target, const Affected &affected, const Json *transaction,
                    const RequestStamp &request);
+  void add_precision_state(Json &record, const std::vector<PrecisionNote> &in_effect) const;
   void note(const Document &doc, const RequestStamp &request, std::uint64_t revision,
             const std::string &transaction_id) noexcept;
   void load_receipts();

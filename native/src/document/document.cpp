@@ -731,6 +731,40 @@ Json precision_json(const std::vector<PrecisionNote> &notes) {
   return out;
 }
 
+std::vector<PrecisionNote> precision_from_json(const Json &notes) {
+  std::vector<PrecisionNote> out;
+  if (!notes.is_array()) {
+    return out;
+  }
+  for (const Json &n : notes) {
+    if (n.is_object() && n.contains("op") && n["op"].is_string() && n.contains("loss") && n["loss"].is_string()) {
+      const auto when = n.find("when");
+      merge_precision(out, {PrecisionNote{n["op"].get<std::string>(),
+                                          when != n.end() && when->is_string() ? when->get<std::string>() : "",
+                                          n["loss"].get<std::string>()}});
+    }
+  }
+  return out;
+}
+
+void merge_precision(std::vector<PrecisionNote> &into, const std::vector<PrecisionNote> &notes) {
+  for (const PrecisionNote &n : notes) {
+    const bool known = std::any_of(into.begin(), into.end(),
+                                   [&](const PrecisionNote &k) { return k.op == n.op && k.loss == n.loss; });
+    if (!known) {
+      into.push_back(n);
+    }
+  }
+}
+
+std::vector<PrecisionNote> precision_through(const Document &doc, std::size_t steps) {
+  std::vector<PrecisionNote> out = doc.base_precision;
+  for (std::size_t i = 0; i < steps && i < doc.history.size(); ++i) {
+    merge_precision(out, doc.history[i].precision);
+  }
+  return out;
+}
+
 Json nodes_json(const DocState &state) {
   Json nodes = Json::array();
   for (std::size_t i = 0; i < state.layers.size(); ++i) {

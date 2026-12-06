@@ -208,6 +208,7 @@ struct Document {
   JournalChain chain;
   std::uint64_t history_budget = 0;
   HistorySource source;
+  std::vector<PrecisionNote> base_precision;
 };
 
 struct Affected {
@@ -288,6 +289,9 @@ Json snapshot_paths_json(const DocState &state);
 int find_channel(const DocState &state, const std::string &id);
 Json nodes_json(const DocState &state);
 Json precision_json(const std::vector<PrecisionNote> &notes);
+std::vector<PrecisionNote> precision_from_json(const Json &notes);
+void merge_precision(std::vector<PrecisionNote> &into, const std::vector<PrecisionNote> &notes);
+std::vector<PrecisionNote> precision_through(const Document &doc, std::size_t steps);
 Json snapshot_json(const Document &doc);
 Json affected_json(const Affected &affected);
 Json rect_json(const IRect &rect);

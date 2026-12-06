@@ -133,7 +133,10 @@ Reply history_list(Kernel &k, const Json &p, const InFrame &) {
   for (std::size_t i = 0; i < doc.snapshots.size(); ++i) {
     snapshots.push_back(Json{{"index", i}, {"name", doc.snapshots[i].first}});
   }
-  Json out{{"entries", std::move(entries)}, {"cursor", doc.cursor}, {"snapshots", std::move(snapshots)}};
+  Json out{{"entries", std::move(entries)},
+           {"cursor", doc.cursor},
+           {"snapshots", std::move(snapshots)},
+           {"base_precision", precision_json(doc.base_precision)}};
   if (!doc.preview_tx.empty() && doc.cursor > 0 && doc.history[doc.cursor - 1].transaction_id == doc.preview_tx) {
     Json parked = Json::array();
     for (const HistoryEntry &e : doc.preview_redo) {
