@@ -1,6 +1,6 @@
 # Dopame-Prism 规格包
 
-C++17 设计基线 · ARCH-EDIT-001 **v1.3.2** · 整理日期 2026-11-20 · 平台修订 2026-11-21–22 · 系统审查承接、状态所有权、回执原子性与时间依据 2026-12-06（见 [CHANGELOG](CHANGELOG.md)）
+C++17 设计基线 · ARCH-EDIT-001 **v1.3.3** · 整理日期 2026-11-20 · 平台修订 2026-11-21–22 · 系统审查承接、状态所有权、回执原子性与时间依据、精度契约与高位深的分维验收 2026-12-06（见 [CHANGELOG](CHANGELOG.md)）
 
 > **v1.1 说明**：Markdown 源文件（`architecture/*.md`、`specs/*.md`）已按平台源码与实测修订，平台事实统一记在 [PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)。**派生文件尚未重新生成**，仍是 v1.0 内容：`Dopame-Prism-Atlas.html`、`Dopame-Prism-Overview.pdf`、`architecture/Dopame-Prism-Architecture.drawio`、`indexes/Dopame-Prism-Relations.xlsx`。具体过时之处见 CHANGELOG「派生文件待同步」。两者冲突时以 Markdown 为准。
 
