@@ -11,6 +11,7 @@ import type { TransformParts } from '../../model/geometry/affine.ts'
 import type { WarpMesh, WarpSplit } from '../../model/geometry/warp.ts'
 import type { TextWarp } from '../../model/geometry/warpStyles.ts'
 import type { PuppetSettings } from '../../model/geometry/puppet.ts'
+import type { Coverage } from '../../model/geometry/puppetMesh.ts'
 
 export type SelectionDraft =
   | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
@@ -48,6 +49,8 @@ export interface WarpSession {
 
 export interface PuppetSession {
   readonly layerId: string
+  readonly revision: number
+  readonly cover: Coverage | null
   readonly pins: readonly Pin[]
   readonly selected: number | null
   readonly settings: PuppetSettings

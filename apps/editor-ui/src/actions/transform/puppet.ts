@@ -7,20 +7,23 @@ import { guardLayer } from '../core/guard.ts'
 import { guarded } from '../core/internal.ts'
 import { viewport } from '../../platform/viewport.ts'
 import { notify } from '../../state/notify.ts'
+import { patchDocUi } from '../../state/docUi.ts'
 
 const COVER_MAX = 1024
 const PREVIEW_NODES = 257
 const COMMIT_CELL = 2
 const COMMIT_MAX_NODES = 2049
 
-let cover: { layerId: string; data: Coverage } | null = null
-let built: { key: string; mesh: PuppetMesh | null } | null = null
+const meshes = new WeakMap<Coverage, { readonly key: string; readonly mesh: PuppetMesh | null }>()
 
-export function puppetMesh(p: Pick<PuppetSession, 'layerId' | 'settings'>): PuppetMesh | null {
-  if (!cover || cover.layerId !== p.layerId) return null
-  const key = `${p.layerId}|${p.settings.density}|${p.settings.expansion}`
-  if (built?.key !== key) built = { key, mesh: buildPuppetMesh(cover.data, p.settings) }
-  return built.mesh
+export function puppetMesh(p: Pick<PuppetSession, 'cover' | 'settings'>): PuppetMesh | null {
+  if (!p.cover) return null
+  const key = `${p.settings.density}|${p.settings.expansion}`
+  const built = meshes.get(p.cover)
+  if (built?.key === key) return built.mesh
+  const mesh = buildPuppetMesh(p.cover, p.settings)
+  meshes.set(p.cover, { key, mesh })
+  return mesh
 }
 
 export function puppetDeformed(p: PuppetSession): { mesh: PuppetMesh; x: Float64Array; y: Float64Array } | null {
@@ -63,17 +66,18 @@ export function beginPuppetWarp(): void {
     locks: { verb: 'use Puppet Warp', refuse: ['pixels'] },
   })
   if (!layer) return
-  store.set({ puppet: { layerId: layer.id, pins: [], selected: null, settings: { ...PUPPET_DEFAULTS }, showMesh: true }, menu: null })
+  const { width, height, revision } = doc.snapshot
+  store.set({ puppet: { layerId: layer.id, revision, cover: null, pins: [], selected: null, settings: { ...PUPPET_DEFAULTS }, showMesh: true }, menu: null })
   viewport.invalidate()
-  const { width, height } = doc.snapshot
   let level = 0
   while (level < 4 && Math.max(width, height) / 2 ** level > COVER_MAX) level++
   void guarded(async () => {
     const { rect, rgba } = await doc.readLayerLevel(layer.id, level)
-    cover = { layerId: layer.id, data: { data: rgba, w: rect.w, h: rect.h, scale: width / Math.max(1, rect.w) } }
-    built = null
+    const cover: Coverage = { data: rgba, w: rect.w, h: rect.h, scale: width / Math.max(1, rect.w) }
+    const waiting = (p: PuppetSession | null): p is PuppetSession => !!p && !p.cover && p.layerId === layer.id && p.revision === revision
+    store.set((s) => patchDocUi(s, doc.id, (ui) => (waiting(ui.puppet) ? { puppet: { ...ui.puppet, cover } } : {})))
     const p = store.state.puppet
-    if (p?.layerId === layer.id && !puppetMesh(p)) notify('refusal', 'Could not use Puppet Warp because the layer is empty.')
+    if (store.state.activeDoc === doc.id && p?.cover === cover && !puppetMesh(p)) notify('refusal', 'Could not use Puppet Warp because the layer is empty.')
     viewport.invalidate()
   })
 }
