@@ -214,6 +214,7 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 | [docs/gpu.md](docs/gpu.md) | WebGPU 显示 |
 | [docs/page.md](docs/page.md) | 页面不变量与源码目录 |
 | [docs/commands.md](docs/commands.md) | 每个用户命令和 Photoshop 的对照 |
+| [docs/media-kernel.md](docs/media-kernel.md) | 媒体内核第 1 阶段：图像侧契约、状态所有权与实施清单 |
 | [docs/milestones.md](docs/milestones.md) | 每个里程碑做了什么、怎么量的 |
 
 ## 用 Dopame Prism 做的

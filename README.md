@@ -214,6 +214,7 @@ The editor runs only in the Dopame runtime and not in a browser, because the pag
 | [docs/gpu.md](docs/gpu.md) | WebGPU display |
 | [docs/page.md](docs/page.md) | Page invariants and source folders |
 | [docs/commands.md](docs/commands.md) | Every user command compared with Photoshop |
+| [docs/media-kernel.md](docs/media-kernel.md) | Media kernel phase 1: image-side contracts, state ownership, staged plan (Chinese) |
 | [docs/milestones.md](docs/milestones.md) | What each milestone did and how it was measured |
 
 ## Made with Dopame Prism
