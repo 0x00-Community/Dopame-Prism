@@ -6,6 +6,19 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 453：Worker 重启后保留文档的文件绑定**（2026-12-06；[page.md](page.md) §18 新增文件绑定一段，来源与存储状态两条改名；README 两种语言的测试数）。M451 的截图里，杀掉 Worker、文档恢复以后，标签从 “pattern-5000.png” 变成 “pattern-5000”。查下来丢的不只是标题：恢复流程为恢复出的快照新建 `DocumentSession`，打开的文件句柄、上次写的目标、打开时的兼容条目、智能对象内容所指的父文档都留在旧会话上，新会话的历史又把自己标为已存。这一部分先合入，审查的 T07 随后单独记。
+
+| 恢复以后 | 修之前（main `e771f325`） | 修之后 |
+|---|---|---|
+| 标签 | `recover @ 100%`，没有 `*` | `recover.psd @ 100%`，`*` 保留 |
+| ⌘S（打开的 PSD） | `[save] ask recover.psd`，出存储选择器；选回原文件后不经预检直接覆盖 | `[save] in place recover.psd`，预检列出打开时的 2 个条目，Replace 后写一次 |
+| ⌘S（打开的 PNG） | 建议名照文档名 | `[save] ask pattern.psd: pattern.png is a PNG file …` |
+| 智能对象内容的 ⌘S（按代码推断，e2e 没有覆盖） | 父文档恢复后 id 变了，报 “no longer open” | 按父文档的绑定找到（单元测试） |
+
+做法是把这三样合进一个 `DocumentBinding`（`session/binding.ts`），会话持有它，恢复时把同一个对象交给新会话；脏标记按 `recoveredModified` 带过去（旧会话已改，或恢复出的版本与页面知道的不同）。三个提交：把三个字段搬进 `DocumentBinding`（纯搬移）、恢复时交接绑定、`e2e/recover-binding.ts`；每个提交前 `bun run check` 12 步通过（原生 846 个测试，页面与后端 586 个，新增 3 个），`bun run perf` 24 个场景通过（只改了页面）。
+
+e2e 在编辑器目录以外的工作树（`/Volumes/dopame/offload/m453/wt`）起 `dopame-prism-m453` 会话（`build/acdev-o42`，`ACDE_SIZE=1280x800`、`ACDE_STORAGE=`，Worker 是这一批的构建，SHA-1 `fff4350d…`），脚本 `kill -9` Worker 以后再按一次 ⌘J，让页面从回复里发现 Worker 已退出。修之后 6 项全过；同一脚本在 main 上标题与恢复两项失败，⌘S 等不到预检。截图在 `/Volumes/dopame/offload/m453/shots/`（`p2-before-*`、`p2-after-*`）。杀掉 Worker 以后按下的那次 ⌘J 没有生效，也没有提示，恢复出的是它之前的版本：页面只记录 Worker 退出时正在执行的提交（M451），在 Worker 已退出之后才发出的提交不重试，这一批没有改。
+
 **里程碑 450：形状边缘、精确面积覆盖率、16 位文档的 8 位出口、单个调整图层的 Photoshop 规则与编组剪贴（T05、T06）**（2026-12-06；[native.md](native.md) §6.104 的溶解一段、§6.107–§6.110；[precision.md](precision.md) §3.4 的阈值与色调分离、§3.8 的 CPU 8 位路径、GPU、矢量路径覆盖率与穿透组基底几行、生成表；[protocol.md](protocol.md) 的 `image.mode`、`layer.clip.set`、剪贴蒙版与阈值、色调分离、曝光三行；[gpu.md](gpu.md) §8.1 的 `deep-16bit` 一段）。审查的 T05 与 T06 按语料逐文件做，每个文件从已知失败变成通过都由 `--record` 记下，没有文件变差。
 
 | 项 | 原因 | 修正 | 语料 |
