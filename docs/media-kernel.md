@@ -660,10 +660,10 @@ ARCH §11.2 说显示代数、对象身份和派生缓存键各有不同寿命�
 |---|---|---|---|
 | PSD 源块复用 | `native/src/document/psd/psd_document.cpp:462-469` | `generation` 与若干版本号 | 错误，M442 改为内容身份与链接身份 |
 | 蒙版与溢出区读缓存 | `native/src/document/kernel/read_cache.cpp:11-58` | 源对象的 `shared_ptr` 地址 | 正确，但一个 Kernel 只有一份，跨文档共用一个槽 |
-| 校样色域警告 | `native/src/document/kernel/readers_proof.cpp:24-48` | 配置摘要、目标、意图、尺寸 | 键正确，但它是函数内静态量，回执里的 `reused` 取决于别的文档或测试（N3） |
+| 校样色域警告 | `native/include/editor/document/kernel/readers.hpp:58-59` | 文档配置摘要、校样配置内容摘要、意图、BPC、尺寸 | 正确，M445 起是 `Readers` 的成员，每个 Kernel 一份（N3） |
 | 页面缩略图 | `apps/editor-ui/src/session/thumbs.ts:87` | 图层 `generation` | 正确，挂在 `DocumentSession` 上 |
 | GPU 页上传 | `apps/editor-ui/src/render/gpu/pageStreamer.ts:54`、`:87` | 页面自增的上传代数 | 正确，挂在 `DocGpu` 上 |
-| 操控变形网格 | `apps/editor-ui/src/actions/transform/puppet.ts:16-23` | 只有图层 id | 错误，跨文档串扰（N1） |
+| 操控变形网格 | `apps/editor-ui/src/actions/transform/puppet.ts:17-28` | 草稿里的覆盖率对象 | 正确，M445 起挂在按文档停放的草稿上（N1） |
 | 磁性套索边缘 | `apps/editor-ui/src/session/magnetic.ts:10-19` | 文档 id 与版本 | 键正确，但模块级单槽 |
 
 ### 5.3 契约：失效记录与派生缓存键
@@ -705,8 +705,8 @@ ARCH §11.2 说显示代数、对象身份和派生缓存键各有不同寿命�
 |---|---|---|---|
 | D1 | 外链智能对象栅格化再撤销，或在另一个图层上填色，再另存 PSD | 源块写回，撤销前后内容身份相同（SPEC-01 §10.3）。M442 起链接智能对象拒绝直接填色，所以不能在它上面填色 | 原生服务测试（`test_psd_smart.cpp`、`test_psd_kept.cpp`） |
 | D2 | 对一个调整层改参数再撤销，比较派生缓存键 | 撤销后的键与改之前相同，显示代数不同 | 原生单元测试 |
-| D3 | Image ▸ Duplicate 之后在两个文档里各开一次操控变形 | 各自的网格来自各自的像素（N1 的验收） | 页面单元测试 |
-| D4 | 两个 Kernel 各请求一次相同的校样 LUT | 第二个 Kernel 的首次回执 `reused` 为 false，LUT 字节相同（N3 的验收） | 原生单元测试 |
+| D3 | Image ▸ Duplicate 之后在两个文档里各开一次操控变形 | 各自的网格来自各自的像素（N1 的验收） | 页面单元测试（`apps/editor-ui/src/actions/transform/puppet.test.ts`，M445 通过） |
+| D4 | 两个 Kernel 各请求一次相同的校样 LUT | 第二个 Kernel 的首次回执 `reused` 为 false，LUT 字节相同（N3 的验收） | 原生服务测试（`native/tests/document/test_color_service.cpp`，M445 通过） |
 
 ## 6. 时间、采样与格式描述
 
@@ -1080,7 +1080,7 @@ struct BufferDesc {
 
 ### 9.1 问题
 
-审计对账（[2026-12-06_audit-reconciliation.md](audit/2026-12-06_audit-reconciliation.md) §3.1）列出的三处串扰看起来是三个局部缺陷，原因却是同一个：状态的所有者、作用域和寿命没有约束。操控变形的网格缓存是模块级变量，只按图层 id 区分，而草稿已经按文档停放，于是另一个文档会覆盖它（N1，`apps/editor-ui/src/actions/transform/puppet.ts:16-23`）。校样色域缓存是函数内静态量，进程里所有 Kernel 共用，回执字段取决于之前别的文档或测试做过什么（N3，`native/src/document/kernel/readers_proof.cpp:28-29`）。历史上限是 `DocumentSession` 的可变静态字段，由两处写入，测试之间互相影响（N6，`apps/editor-ui/src/session/session.ts:61-63`）。媒体内核会带来更多文档、更多领域，以后还有并发的 Agent，同类问题只会更多，所以这里定一条统一规则，而不是逐个修变量。
+审计对账（[2026-12-06_audit-reconciliation.md](audit/2026-12-06_audit-reconciliation.md) §3.1）列出的三处串扰看起来是三个局部缺陷，原因却是同一个：状态的所有者、作用域和寿命没有约束。操控变形的网格缓存是模块级变量，只按图层 id 区分，而草稿已经按文档停放，于是另一个文档会覆盖它（N1，`apps/editor-ui/src/actions/transform/puppet.ts:16-23`）。校样色域缓存是函数内静态量，进程里所有 Kernel 共用，回执字段取决于之前别的文档或测试做过什么（N3，`native/src/document/kernel/readers_proof.cpp:28-29`）。历史上限是 `DocumentSession` 的可变静态字段，由两处写入，测试之间互相影响（N6，`apps/editor-ui/src/session/session.ts:61-63`）。媒体内核会带来更多文档、更多领域，以后还有并发的 Agent，同类问题只会更多，所以这里定一条统一规则，而不是逐个修变量。M445 修了这三处，并让 §9.5 的两项门禁进了 `bun run check`；上面的行号是修之前的位置。
 
 ### 9.2 七种上下文
 
@@ -1165,38 +1165,44 @@ flowchart TB
 
 | 范围 | 条目 | 已符合规则 | 只需改成只读 | 要迁移 | 其中有跨文档风险 | 其中有跨测试风险 |
 |---|---|---|---|---|---|---|
-| 页面模块级 `let` | 48 | 0 | 0 | 48 | 12 | 48 |
-| 页面模块级集合 | 29 | 9 | 4 | 16 | 0 | 16 |
-| 页面类的可变静态字段 | 3 | 0 | 0 | 3 | 0 | 3 |
+| 页面模块级 `let` | 47 | 0 | 0 | 47 | 10 | 47 |
+| 页面模块级集合 | 30 | 14 | 0 | 16 | 0 | 16 |
+| 页面类的可变静态字段 | 0 | 0 | 0 | 0 | 0 | 0 |
 | 页面与后端的模块级单例 | 9 | 4 | 0 | 5 | 1 | 5 |
-| Worker 函数内可变 `static` | 5 | 3 | 0 | 2 | 0 | 2 |
+| Worker 函数内可变 `static` | 3 | 3 | 0 | 0 | 0 | 0 |
 | Worker 命名空间级可变量 | 2 | 2 | 0 | 0 | 0 | 0 |
 | Worker `thread_local` | 52 | 52 | 0 | 0 | 0 | 0 |
 
-页面一侧“已符合”的九个集合都是以上下文对象为键的 `WeakMap` 或 `WeakSet`（例如 `actions/core/docState.ts` 的附着槽），它们本身就是把状态挂到所有者上的机制。有跨文档风险的 13 项里，11 项是工具草稿或单槽缓存，归 Tool Session，这正是 N1 的同类问题；另外 2 项（图像资源的监视与注释队列）归 Document。Worker 一侧的 `thread_local` 全部是每线程的暂存缓冲区或线程路由标记，内容不跨调用保留语义，归 Render 与执行层的例外类别。
+这是 M445 之后的数。盘点时（main `f0e62796`）页面模块级 `let` 有 48 项、集合 29 项、类的可变静态字段 3 项，Worker 函数内可变 `static` 有 5 项。M445 迁移了 N1 的两个 `let`、N6 的三个静态字段和 N3 的两个 `static`，把四个常量集合改成只读，注入点模块多了一个 `let`（历史配置），操控变形多了一个以覆盖率为键的 `WeakMap`。
+
+页面一侧“已符合”的集合里有十个以上下文对象为键的 `WeakMap` 或 `WeakSet`（例如 `actions/core/docState.ts` 的附着槽），它们本身就是把状态挂到所有者上的机制；另外四个是 M445 改成只读的常量集合。有跨文档风险的 11 项里，9 项是工具草稿或单槽缓存，归 Tool Session，这正是 N1 的同类问题；另外 2 项（图像资源的监视与注释队列）归 Document。Worker 一侧的 `thread_local` 全部是每线程的暂存缓冲区或线程路由标记，内容不跨调用保留语义，归 Render 与执行层的例外类别。
 
 ### 9.5 门禁
 
-两项检查都沿用 `tools/check-rules.ts` 里 `LONG_FILES` 与 `STORAGE_SITES` 的做法：例外表按文件记数量，数量只减不增，文件不存在或数量下降时提示删表项。
+两项检查的例外表都只减不增。原设计照 `LONG_FILES` 与 `STORAGE_SITES` 按文件记数量；M445 实现时改成按变量列条目，键是文件路径加名字，值是目标上下文（页面）或类别与个数（Worker），因为按文件记数时，一个文件里迁走一个、又加一个新的，数量不变，检查看不出来。新出现的状态、改了名的状态和对不上任何变量的条目都让检查失败。两个扫描器每次运行先跑内置的好坏样例（页面 8 组、Worker 8 组），结果变了就报“扫描器坏了”，这是检查本身的反例证明。
 
 | 检查 | 范围 | 识别什么 | 例外表 | 放在哪里 |
 |---|---|---|---|---|
-| 页面模块状态 | `apps/editor-ui/src` 与 `apps/editor-backend` 的非测试文件 | 顶层 `let`；顶层 `const` 绑定到 `new Map`、`new Set`、`[]`、`{}` 而类型不是只读；类的非 `readonly` 静态字段；顶层 `new` 出来的类实例 | `MODULE_STATE`，初值按盘点填入，以上下文对象为键的 `WeakMap` 与 `WeakSet` 不计 | `tools/check-rules.ts` 新增一节 |
-| Worker 可变静态量 | `native/src` 与 `native/include` | 非 `const` 的函数内 `static`；命名空间作用域的非 `const` 变量；`thread_local` | `NATIVE_STATE`，每项写类别：进程分配器、共享不可变瓦片、每线程暂存、线程路由；`thread_local ScratchBuffer` 按类别整体放行 | tools 目录下新脚本 `check-native-state.ts`，作为 `bun run check` 的一步 |
+| 页面模块状态 | `apps/editor-ui/src` 与 `apps/editor-backend` 的非测试文件 | 顶层 `let`；顶层 `const` 绑定到 `new Map`、`new Set`、`[]`、`{}` 而类型不是只读；类的非 `readonly` 静态字段；顶层 `new` 出来的类实例 | `MODULE_STATE`，M445 时 68 项；`WeakMap`、`WeakSet` 和无状态的 `TextEncoder`、`TextDecoder`、`UniformLayout` 不计 | `tools/check-rules.ts`，第 3 步 |
+| Worker 可变静态量 | `native/src` 与 `native/include` | 非 `const` 的函数内 `static`；命名空间作用域的非 `const` 变量；类里的 `static inline` 非 `const` 成员；`thread_local` | `NATIVE_STATE`，M445 时 15 项、16 个变量，每项写类别：进程分配器、共享不可变瓦片、每线程暂存、线程路由；41 个 `thread_local ScratchBuffer` 按类别整体放行 | `tools/check-native-state.ts`，第 5 步 |
+
+Worker 扫描器先把注释、字符串和预处理行换成空白，再按花括号判断作用域（命名空间、类、函数体、初始化列表）。它有两处有意的宽松：声明里出现 `const`（模板实参里的除外）就算不可变，所以 `const char *names[]` 这种指针可变、内容不变的表不报；类里只有 `static inline` 的成员算数，普通静态数据成员在类外定义时按命名空间变量算，不重复计。
 
 ### 9.6 迁移顺序
 
 先修三处已经确认的串扰，再立门禁，这样例外表的初值就不包含它们；然后按上下文分批搬迁，每批让例外表缩短。
 
-| 顺序 | 条目 | 内容 | 上下文 |
-|---|---|---|---|
-| 1 | N1 | 操控变形的覆盖率与网格挂到 Tool Session（草稿）上，键带文档 id | Tool Session |
-| 2 | N3 | 色域缓存改为 `Readers` 的成员 | Application（Kernel） |
-| 3 | N6 | 历史上限与预算改为注入的配置对象，不再是静态字段 | Application |
-| 4 | 门禁 | 两项检查进 `bun run check`，例外表按盘点减去前三项 | 无 |
-| 5 | Tool Session | 内容感知填充、移除工具、选区手势、调整取色、磁性套索的模块状态搬进按文档停放的 Tool Session | Tool Session |
-| 6 | Application 与 Workspace | 剪贴板、字体、对话框记忆、传输钩子、视口端口、显示工厂与 GPU 设备在入口处创建，测试各建一份 | Application、Workspace |
-| 7 | Worker 读缓存 | `ReadCache` 从 `Readers` 搬到每个 `Document` | Document |
+| 顺序 | 条目 | 内容 | 上下文 | 状态 |
+|---|---|---|---|---|
+| 1 | N1 | 操控变形的覆盖率放进草稿本身（`PuppetSession.cover`），随草稿停放、恢复和释放；网格以覆盖率对象为键 | Tool Session | M445 完成 |
+| 2 | N3 | 色域缓存改为 `Readers` 的成员 | Application（Kernel） | M445 完成 |
+| 3 | N6 | 历史上限与预算改为注入的配置对象 `HistoryConfig`，经 `SessionEnv` 传给会话 | Application | M445 完成 |
+| 4 | 门禁 | 两项检查进 `bun run check`，例外表按盘点减去前三项 | 无 | M445 完成 |
+| 5 | Tool Session | 内容感知填充、移除工具、选区手势、调整取色、磁性套索的模块状态搬进按文档停放的 Tool Session | Tool Session | 未做 |
+| 6 | Application 与 Workspace | 剪贴板、字体、对话框记忆、传输钩子、视口端口、显示工厂、历史配置与 GPU 设备在入口处创建，测试各建一份 | Application、Workspace | 未做 |
+| 7 | Worker 读缓存 | `ReadCache` 从 `Readers` 搬到每个 `Document` | Document | 未做 |
+
+第 1 步原来写“键带文档 id”。实现时发现草稿本身就是按文档停放的，把覆盖率放进草稿比另建一个按文档 id 做键的缓存更直接：切换文档时它跟着草稿停放，关闭文档时跟着草稿释放，不需要另外的失效规则。异步读回的覆盖率只写进发起请求的那个文档的草稿，并且只在草稿仍在等同一个图层、同一个版本时写入，所以取消后在同一图层上重开不会拿到旧像素。
 
 ## 10. 分阶段实施清单
 
@@ -1204,10 +1210,10 @@ flowchart TB
 
 | 编号 | 内容 | 规模 | 依赖 | 现在可做 | 验收 |
 |---|---|---|---|---|---|
-| ST1 | N1：操控变形缓存搬进 Tool Session | S | 无 | 是 | D3，审计 N1 的 `puppet.test.ts` |
-| ST2 | N3：色域缓存搬进 `Readers` | S | 无 | 是 | D4 |
-| ST3 | N6：历史配置改为注入 | S | 无 | 是 | 审计 N6 的测试 |
-| ST4 | 门禁：页面 `MODULE_STATE` 与 Worker 可变静态量检查 | S | ST1–ST3 | 是 | 新增一个模块级 `let` 时 `bun run check` 失败 |
+| ST1 | N1：操控变形缓存搬进 Tool Session | S | 无 | M445 完成 | D3，审计 N1 的 `puppet.test.ts` |
+| ST2 | N3：色域缓存搬进 `Readers` | S | 无 | M445 完成 | D4 |
+| ST3 | N6：历史配置改为注入 | S | 无 | M445 完成 | 审计 N6 的测试 |
+| ST4 | 门禁：页面 `MODULE_STATE` 与 Worker 可变静态量检查 | S | ST1–ST3 | M445 完成 | 新增一个模块级 `let` 时 `bun run check` 失败 |
 | MK1 | 名称分离：页面 `AssetRef` 改为 `AssetLease`，protocol.md 写明租约语义 | S | 无 | 是 | A4 |
 | MK2 | 请求键与载荷摘要写进提交记录，检查点带回执窗口，启动时建回执索引，在途表，重启后重放（§4.4） | M | MK12、MK13，与 M442 都改 `recovery.cpp` 时先合 M442 | 是，MK12 与 MK13 之后 | R1、R2、R3、R7、R8、R9、R11、R12 |
 | MK3 | `request.status` 与 `in_progress`、请求日志（拒绝与丢弃）、恢复记录与启动前滚、页面在 Worker 重启后查询在途请求 | M | MK2 | 是，MK2 之后 | R4、R6、R10 |
@@ -1233,7 +1239,7 @@ flowchart TB
 | PC6 | 数值测试框架：float64 参考、`lo ≠ hi` 种子图、色带测试、LSB16 容差；先覆盖今天声明为 16 位的 8 个 op 与合成器 | S | 无 | 是 | P5 |
 | PC7 | 整链验收：16 层合成、连续滤镜 3 轮、重采样往返 5 次、编辑后导出 | M | PC6 | 是，PC6 之后 | P6 |
 
-建议的第一个里程碑是 ST1、ST3、ST2、ST4，即用户点名的 N1、N3、N6 加门禁，四项都是 S，都不碰 M442 正在改的文件。第二个里程碑是 MK1、MK4、MK5，三个纯值类型和改名，可以并行。MK2 与 MK3 是阶段 1 最重要的交付，因为阶段 2 能否走内部路由取决于它们，建议在 M442 合入后紧接着做，以免与它在恢复代码上冲突。它们之前先做 MK13 和 MK14：前者提供杀死点，后者修掉 §4.4.1 的 F1、F2、F3 与 F6，两项都不碰回放逻辑，现在就可以开始。MK12 改回放，和 MK2 一样排在 M442 之后，并且先于 MK2 合入，因为回执改从记录推出以后，记录必须能自证完好。
+建议的第一个里程碑是 ST1、ST3、ST2、ST4，即用户点名的 N1、N3、N6 加门禁，四项都是 S，都不碰 M442 正在改的文件。M445 做完了这四项。第二个里程碑是 MK1、MK4、MK5，三个纯值类型和改名，可以并行。MK2 与 MK3 是阶段 1 最重要的交付，因为阶段 2 能否走内部路由取决于它们，建议在 M442 合入后紧接着做，以免与它在恢复代码上冲突。它们之前先做 MK13 和 MK14：前者提供杀死点，后者修掉 §4.4.1 的 F1、F2、F3 与 F6，两项都不碰回放逻辑，现在就可以开始。MK12 改回放，和 MK2 一样排在 M442 之后，并且先于 MK2 合入，因为回执改从记录推出以后，记录必须能自证完好。
 
 精度契约的条目可以与上面并行，因为它们只碰 op 表、导出管线与测试，不碰恢复代码。建议先做 PC1、PC2、PC3 与 PC6，四项都是 S：做完以后精度矩阵由代码生成，8 位算子在 16 位文档里会告知用户，16 位路径有了对 float64 的测试。PC4、PC5 把检查放进导出管线与滤镜堆栈，PC7 补整链验收。算子本身升到 16 位的工作按 precision.md §4 的缺口清单另行排期。
 

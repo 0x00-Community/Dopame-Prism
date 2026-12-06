@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU and WGSL">
-  <img src="https://img.shields.io/badge/tests-794%20native%20%2B%20565%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 794 native and 565 page tests passing">
+  <img src="https://img.shields.io/badge/tests-795%20native%20%2B%20570%20page-38e4ff?style=flat-square&labelColor=070b16" alt="tests: 795 native and 570 page tests passing">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="license: proprietary">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft leads in breadth. The table below lists where it is ahead of us today
 | Area | Dopame Prism | PhotoCraft |
 |---|---|---|
 | Code size | About one sixth of PhotoCraft | 901k lines of Rust |
-| Tests | 794 native and 565 page tests | 15,454 tests |
+| Tests | 795 native and 570 page tests | 15,454 tests |
 | Document modes | RGB documents, with CMYK only as soft proofing | CMYK, Lab and 32-bit documents |
 | Automation | No agent interface yet | MCP server and CLI |
 | Extensions | No plugin interface yet | wasm plugins |
@@ -178,21 +178,22 @@ The editor runs only in the Dopame runtime and not in a browser, because the pag
 
 ## Quality gates
 
-`bun run check` must pass before every commit. It runs these 11 steps in order, stops at the first failure, and ends with a summary of each step and of the registered, run, skipped and failed tests. A skipped test or a missing PSD corpus is not a pass.
+`bun run check` must pass before every commit. It runs these 12 steps in order, stops at the first failure, and ends with a summary of each step and of the registered, run, skipped and failed tests. A skipped test or a missing PSD corpus is not a pass.
 
 | Step | Check |
 |---|---|
 | 1 | `tsc --noEmit` |
 | 2 | Page layer order and import rules |
-| 3 | File length, storage and path rules |
+| 3 | File length, storage, path and module-state rules |
 | 4 | Worker code below `document/` never reaches the JSON library |
-| 5 | Unused exports |
-| 6 | Design tokens and contrast |
-| 7 | Page and backend unit tests |
-| 8 | Native build and `editor_tests` |
-| 9 | Every source path named in `docs/` exists |
-| 10 | The page's op table matches the worker |
-| 11 | PSD composites match their merged images |
+| 5 | No new mutable namespace-scope or static state in the worker |
+| 6 | Unused exports |
+| 7 | Design tokens and contrast |
+| 8 | Page and backend unit tests |
+| 9 | Native build and `editor_tests` |
+| 10 | Every source path named in `docs/` exists |
+| 11 | The page's op table matches the worker |
+| 12 | PSD composites match their merged images |
 
 `bun run perf` compares 24 benchmark scenarios with a baseline. Their output digests must match, and no scenario may get slower. `e2e/parity.ts` compares GPU and worker composites in the running editor. The working rules in [AGENTS.md](AGENTS.md) keep comments out of the code, never weaken a test to pass a check, and keep moving code and changing behaviour in separate commits.
 

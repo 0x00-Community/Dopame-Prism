@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU 与 WGSL">
-  <img src="https://img.shields.io/badge/tests-794%20native%20%2B%20565%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 794 个、页面 565 个全部通过">
+  <img src="https://img.shields.io/badge/tests-795%20native%20%2B%20570%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 795 个、页面 570 个全部通过">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="许可：私有">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 | 方面 | Dopame Prism | PhotoCraft |
 |---|---|---|
 | 代码量 | 约为 PhotoCraft 的六分之一 | 90.1 万行 Rust |
-| 测试 | 原生 794 个，页面 565 个 | 15,454 个 |
+| 测试 | 原生 795 个，页面 570 个 | 15,454 个 |
 | 文档模式 | RGB 文档，CMYK 只有软校样 | CMYK、Lab 和 32 位文档 |
 | 自动化 | 还没有 Agent 接口 | MCP 服务和 CLI |
 | 扩展 | 还没有插件接口 | wasm 插件 |
@@ -178,21 +178,22 @@ bun run dev             # 用 acdev 打开编辑器（默认找 ../build/acdev-o
 
 ## 质量门禁
 
-每次提交前 `bun run check` 必须通过。它按顺序跑下面 11 步，遇到第一个失败就停，最后列出每一步的结果和登记、运行、跳过、失败的测试数。跳过的测试或缺少的 PSD 语料都不算通过。
+每次提交前 `bun run check` 必须通过。它按顺序跑下面 12 步，遇到第一个失败就停，最后列出每一步的结果和登记、运行、跳过、失败的测试数。跳过的测试或缺少的 PSD 语料都不算通过。
 
 | 步骤 | 检查 |
 |---|---|
 | 1 | `tsc --noEmit` |
 | 2 | 页面分层顺序和 import 规则 |
-| 3 | 文件长度、存储和路径规则 |
+| 3 | 文件长度、存储、路径和模块状态规则 |
 | 4 | Worker 里 `document/` 以下的代码碰不到 JSON 库 |
-| 5 | 没人用的导出 |
-| 6 | 设计令牌和对比度 |
-| 7 | 页面和 Backend 的单元测试 |
-| 8 | 原生构建和 `editor_tests` |
-| 9 | `docs/` 里写到的源码路径都存在 |
-| 10 | 页面的 op 表和 Worker 一致 |
-| 11 | PSD 合成图和文件里的合并图一致 |
+| 5 | Worker 里没有新的命名空间级或静态可变状态 |
+| 6 | 没人用的导出 |
+| 7 | 设计令牌和对比度 |
+| 8 | 页面和 Backend 的单元测试 |
+| 9 | 原生构建和 `editor_tests` |
+| 10 | `docs/` 里写到的源码路径都存在 |
+| 11 | 页面的 op 表和 Worker 一致 |
+| 12 | PSD 合成图和文件里的合并图一致 |
 
 `bun run perf` 拿 24 个基准场景和基线比较，输出摘要必须一致，也不许任何场景变慢。`e2e/parity.ts` 在运行中的编辑器里比较 GPU 和 Worker 的合成。[AGENTS.md](AGENTS.md) 里的工作规则要求代码里不写注释，不许为了过检查改弱测试，移动代码和改行为分开提交。
 

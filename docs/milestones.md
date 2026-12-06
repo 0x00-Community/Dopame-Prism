@@ -6,6 +6,36 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 445：状态归属的四件事与两道门禁**（2026-12-06；[media-kernel.md](media-kernel.md) §5.2 两行，D3、D4 两行，§9.1 一句，§9.4 表与说明，§9.5 改写，§9.6 状态列与第 1 步的说明，§10 ST1–ST4 四行；[state-inventory.md](state-inventory.md) 表头、§1、§2、§3、§5 与新增的 §6；[page.md](page.md) §0.1、§0.2、模块表两行、Puppet Warp 的覆盖范围一段；[native.md](native.md) 软校样缓存一段、第 4 步的一句，新增 §6.102；[AGENTS.md](../AGENTS.md) 门禁一段；README 两种语言的门禁说明和测试数）。media-kernel.md §9 按 ARCH ADR-012 把可变状态分到 Application、Workspace、Document、Tool Session、Render、Test 六个上下文，§10 的 ST1–ST3 是其中能被用户或测试观察到的三处，ST4 是让规则不再回退的门禁。ST1（审计 N1）：Puppet Warp 的覆盖范围与网格放在模块变量里，只按图层 id 区分；复制出的文档图层 id 相同，两个文档都开 Puppet Warp 时后开的那个覆盖先开的那个。ST2（N3）：软校样的色域表是函数内 `static`，两个 `Kernel` 共用，第二个内核的第一次调用也报告命中。ST3（N6）：`DocumentSession` 的历史条数与预算是类的静态字段，测试改了它就影响后面的测试。八个提交：三个修正各一个、四个常量集合改成只读类型（纯类型）、两道门禁、`displayFactory` 改名为 `sessionEnv`（纯改名），以及这次的文档；每个提交前 `bun run check` 通过（门禁提交起 12 步）。
+
+| 部分 | 做法 | 验证 |
+|---|---|---|
+| ST1 归属 | 覆盖范围放进 Puppet Warp 的草稿（`PuppetSession.cover`，Tool Session），草稿随文档的 `docUi` 停放；网格用以覆盖范围对象为键的 `WeakMap` 缓存，键里带密度与扩展 | 单元测试 3 个，修之前 2 个失败 |
+| ST1 迟到的读取 | 草稿记下开始时的图层 id 与版本，读取回来只写进还在等它的那个草稿，不管用户这时在哪个文档 | 单元测试 1 个（上一格的第三个） |
+| ST2 归属 | 色域表放进 `Readers`（每个 `Kernel` 一份，Application），带自己的互斥锁；键是来源哈希、校样 ICC 的 SHA-256、意图、黑场补偿与网格大小 | 原生测试 1 个：第二个内核第一次调用报告未命中，两份表的摘要相同；修之前失败 |
+| ST3 归属 | 新的 `HistoryConfig`（Application）经 `SessionEnv` 注入 `DocumentSession` 的构造与四个工厂方法，加载后 `apply` 一次；`installHistory` 与偏好设置经它改 | 页面测试 2 个：注入的 7 条与 3 MiB 发给了 `history.configure`，之后改成 9 条也经它发出；另一个配置仍从默认的 50 条开始 |
+| 页面门禁 | `tools/check-rules.ts` 的 `MODULE_STATE`：模块作用域的 `let`、非只读的 `Map` / `Set` / 数组与可变类实例逐个列出，每项写目标上下文；8 组内置样例 | 68 项，反例见下文 |
+| 原生门禁 | 新的 `tools/check-native-state.ts`（第 5 步）：命名空间作用域的非 `const` 变量、函数内可变 `static`、`thread_local`；`NATIVE_STATE` 逐个列出，`thread_local ScratchBuffer` 按类别放行；8 组内置样例 | 15 项 16 个变量，41 个暂存放行，见 native.md §6.102 |
+
+ST2 按 §9 选了每个 Kernel 一份（Application），没有选显式共享的键缓存：色域表的值只由键决定，共享也满足“线程安全、按值做键”，但回复里的 `gamut_cached` 把是否命中暴露出去，共享时这个字段取决于进程里别的文档或测试先做过什么。代价是每个 Kernel 对同一组键多建一次色域链（约 222 ms，native.md 软校样一节）。
+
+ST1 在运行的编辑器里复现（`e2e/puppet-docs.ts`，`ACDE_SIZE=1280x800` 的 `acdev-o40` 开发会话）：打开一张 400×400 的 PNG，Image ▸ Duplicate，副本 Flip Canvas Horizontal，两个文档先后开 Puppet Warp，回到原文档放一个钉并拖动，Enter，再用页面里的 `layer.read` 取图层的 SHA-256。
+
+| 情形 | 修之前 | M445 |
+|---|---|---|
+| 回到原文档时的网格 | 画在副本翻转后的位置 | 原文档自己的网格 |
+| 在原图形上放钉 | 放不上 | 放上并拖动 |
+| 提交后原图层的 SHA-256 | `1abc4b41…`（没变） | `5397b5a5…` |
+| 只开一个文档的同样操作 | `5397b5a5…` | `5397b5a5…` |
+
+看过的截图（`/Volumes/dopame/offload/m445/shots/`）：修之前的四步（原文档的网格、副本的网格、回到原文档时错位的网格、放不上钉后的提交）与单文档的提交，修之后回到原文档的网格与提交后的变形。
+
+两道门禁都在修之前的代码上试过：换回修之前的 `puppet.ts`，页面门禁报 `cover` 与 `built`；换回修之前的 `readers_proof.cpp`，原生门禁报 `cache_mutex` 与 `cache`；加一个模块 `let`，报一项；把列表里的 `toggled` 改名，报新名字和失效的条目两项；在 `scratch.cpp` 加一个 `int` 全局变量并把 `memory.cpp` 的 `cache` 改名，报三项。M443 的 `files.ts` 里的 `svgNote` 列为 Workspace，这一批没有改那个文件。
+
+门禁合计原生测试 795 个（新增 1 个），页面与后端的单元测试 570 个（新增 5 个）。`bun run perf` 在负载每核 0.22–0.33 时跑：24 个用例都通过，基线没有重录。`doc edit.commit` 的中位数比值 2.04、最小值比值 1.00，`journal edit.commit` 1.94 与 1.06，是 M443 记下的检查点压缩；ST2 不在这些路径上。
+
+留下的事：`sessionEnv.ts` 的两个模块变量（显示工厂与历史配置）等 ST6 的 Application 上下文对象；页面跨文档的 11 项是 ST5（Tool Session 统一）的范围；`ReadCache` 搬到每个文档是 ST7；这三项都没有动。状态清单剩下的项按风险分：页面跨文档 11 项，跨测试 68 项，并发 17 项；Worker 有意保留的 16 个变量没有这三种风险。扫描器有两处有意的宽松（声明里有 `const` 就算不可变、`extern` 声明不报），见 native.md §6.102。
+
 **里程碑 443：导出前的预检与日志的持久性**（2026-12-06；[native.md](native.md) 新增 §6.101，§6.28 的 F5 一条，§6.39 一条，已知限制一句；[protocol.md](protocol.md) §2 的错误码两行、日志失败与只含回执的回复两段；[page.md](page.md) §1.1 一条，§18 导出与文件夹两条，提示条一段；[commands.md](commands.md) Save a Copy 与 Artboards to Files 两行；[media-kernel.md](media-kernel.md) §1.3 一句，§4.4.1 状态表，§4.4.9 状态表，D1、R15、R16、MK13、MK14 五行；[state-inventory.md](state-inventory.md) 三个行号；README 两种语言的测试数；`docs/measurements/2026-12-06_m443-commit-latency.txt`）。2026-12-06 外部审查报告 §3.5 / T01 要求用户的文件在用户看到这次写入的兼容信息之前不被写。M442 只给 Save 和 Save As 做了预检，导出和副本仍先写后报；`exportImage` 按 PSD 格式导出时还会把文档标记为已存。M441 的截图里，Export As JPEG 先写出文件，“Exported export.jpg”的提示条还盖住了兼容对话框。另一半是 media-kernel.md §4.4 的 MK13 与 MK14：日志的四处缺陷（F1、F2、F3、F6）会让回复与日志说法不一致，崩溃窗口表里的杀死点没有测试，每次提交用 `F_FULLFSYNC` 的代价没有量过（F5）。这一批把所有写用户文件的路径放到 `runSave` 上，修了日志的四处缺陷，加了只在测试构建里的杀死点，并测了 F5。七个提交：搬移预检对话框（纯搬移）、导出与副本的预检、提示条的定位、页面处理只含回执的回复、日志修正与杀死点、提交延迟基准，以及这次的文档；每个提交前 `bun run check` 11 步通过。
 
 | 部分 | 做法 | 验证 |

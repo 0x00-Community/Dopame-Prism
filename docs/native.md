@@ -2391,7 +2391,7 @@ PhotoCraft 对照 README C11、04 §1.4 / §6.5。§6.77 的竖排是“每个�
 
 `composite.hpp` 仍有 145 个，因为 `kernel.hpp` 经 `exporters.hpp` 包含它，而它现在只带模型头，改它的代价接近改一个模型头。`blend.hpp` 剩下的 103 个是 50 个算子源文件、29 个 `document/` 源文件、`worker/methods/read.cpp`、22 个测试和 bench，它们自己包含 `blend.hpp` 或 `raster_ops.hpp`，调用混合公式或像素读写。
 
-**JSON 检查**。`tools/check-native-json.ts` 是 `bun run check` 的第 4 步。它从 `include/editor/` 与 `src/` 下 `base`、`model`、`operators`、`assets`、`text`、`color`、`scheduler`、`host` 的每个头文件和源文件出发，沿引号形式的 `#include` 走遍所有能到达的仓库内头文件。走到 `third_party/json.hpp`（`nlohmann` 的单头文件）就报错，并打印整条包含链。允许到达的文件列在 `JSON_FILES` 里，这个表只减不增。
+**JSON 检查**。`tools/check-native-json.ts` 是 `bun run check` 的第 4 步（M445 起第 5 步是 §6.102 的可变状态检查）。它从 `include/editor/` 与 `src/` 下 `base`、`model`、`operators`、`assets`、`text`、`color`、`scheduler`、`host` 的每个头文件和源文件出发，沿引号形式的 `#include` 走遍所有能到达的仓库内头文件。走到 `third_party/json.hpp`（`nlohmann` 的单头文件）就报错，并打印整条包含链。允许到达的文件列在 `JSON_FILES` 里，这个表只减不增。
 
 | `JSON_FILES` 里的文件 | 为什么允许 |
 |---|---|
@@ -2886,6 +2886,23 @@ Photoshop 的 File ▸ Automate ▸ Photomerge 把几张有重叠的照片拼成
 变基前的一次与它一致：内置 SSD 上画笔（不含压缩）的中位数 5.1 → 30.9 ms，64 MiB 粘贴 100.3 → 116.3 ms、P95 114.9 → 320.4 ms。“不含压缩”去掉了提交之后瓦片包变小的样本，也就是这次提交同步做了检查点压缩的样本。两种模式各有 16 次（画笔提交的 8 %），都发生在画笔提交上，粘贴提交一次也没有；最长一次在内置 SSD 上 223 ms，在稀疏镜像上 318 ms（`F_FULLFSYNC` 下 659 ms）。它们决定了“全部”几行的 P95 与 P99。基准每轮都粘贴再撤销，包里的死瓦片比平常长得快，所以这个比例比日常使用高。这与 M441 看到的 0.4–1.1 s 单次提交是同一件事，下一个里程碑处理。
 
 **建议。** 每次提交继续用 `fsync`。在内置 SSD 上，`F_FULLFSYNC` 让画笔提交的中位数从 5 ms 变成 26–31 ms，已经超过一帧，连续画画时用户能感觉到；它只多防断电和内核崩溃，而那时最多丢掉最后几步，恢复仍是一个完整的旧版本（media-kernel §4.4.4）。如果以后要缩小这个窗口，更便宜的做法是在空闲时、存储前和关闭文档前各做一次 `F_FULLFSYNC`，不放在每次提交的路径上。这个结论只在 Apple M4 的内置 SSD 和一个外接盘上的稀疏镜像上量过，没有在别的机器上量。
+
+### 6.102 进程级可变状态与它的检查（`readers_proof.cpp`、`tools/check-native-state.ts`，里程碑 445）
+
+ARCH ADR-012 要求可变状态属于一个具名的上下文（[media-kernel.md](media-kernel.md) §9）。Worker 里对应的是：每个进程一个 `Kernel`（Application），每个打开的文档一个 `Document`，命名空间作用域和函数内 `static` 只放不可变数据。里程碑 445 修了唯一一处违反它、又能被观察到的状态，即校样的色域缓存（审计 N3，见上文软校样一节），然后让 `bun run check` 的第 5 步检查这条规则。
+
+`tools/check-native-state.ts` 扫描 `native/src` 与 `native/include` 的每个源文件和头文件。它先把注释、字符串和预处理行换成空白，再按花括号区分命名空间、类、函数体和初始化列表，报告三种可变状态：命名空间作用域的非 `const` 变量，函数内的非 `const` `static`，以及 `thread_local`。类里的 `static inline` 非 `const` 成员也算；普通静态数据成员在类外定义时按命名空间变量算。
+
+| 类别 | 条目 | 变量 |
+|---|---|---|
+| 进程分配器 | `memory.cpp` 的 `cache`，`scratch.cpp` 的 `registry_mutex` 与 `registry_head` | 3 |
+| 共享不可变瓦片 | `mask.cpp` 的 `mutex` 与 `tiles` | 2 |
+| 线程路由 | `thread_pool.cpp` 的四个 `tl_*`，`psd_smart.cpp` 的 `nesting` | 5 |
+| 每线程暂存 | `transform.cpp` 的 `tx`、`ty`，`mask_transform.cpp` 的 `tx_taps`、`ty_taps`，`effects.cpp` 的两个 `s` | 6 |
+
+这 16 个变量列在 `NATIVE_STATE` 里，每项写类别和个数；另有 41 个 `thread_local ScratchBuffer` 按类别整体放行。表只减不增：新出现的变量、改了名的变量和对不上任何变量的条目都让检查失败。扫描器每次运行先跑 8 组内置样例，其中有带默认实参 `= {}` 的函数声明、传给 `parallel_for` 的 lambda 里的 `thread_local`、模板实参里带 `const` 的 `ScratchBuffer`，结果变了就报扫描器坏了。
+
+两处有意的宽松：声明里出现 `const`（模板实参里的除外）就算不可变，所以指针可变、内容不变的 `const char *names[]` 不报；`extern` 声明不报，因为它的定义在别处会被报。反例：把 `readers_proof.cpp` 换回修之前的版本，检查报 `cache_mutex` 与 `cache` 两项；在 `scratch.cpp` 加一个 `int` 全局变量、把 `memory.cpp` 的 `cache` 改名，检查报三项（新变量、改名后的变量、失效的条目）。
 
 ## 7. 测量
 
