@@ -452,6 +452,7 @@ struct JournalRestore {
     layer.opacity = node.at("opacity").get<double>();
     layer.generation = node.value("generation", std::uint64_t{0});
     clock = std::max(clock, layer.generation);
+    layer.content = node.value("content", layer.generation);
     layer.group = node.value("kind", std::string()) == "group";
     layer.parent =
         node.contains("parent_id") && node.at("parent_id").is_string() ? node.at("parent_id").get<std::string>() : "";

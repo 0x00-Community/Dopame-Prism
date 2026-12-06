@@ -59,6 +59,7 @@ struct Layer {
   double opacity = 1.0;
   BlendMode blend = BlendMode::Normal;
   std::uint64_t generation = 0;
+  std::uint64_t content = 0;
   Raster raster;
   OverflowPtr outside;
   Raster low;
@@ -241,6 +242,7 @@ const DocState &history_source(const Document &doc, const Json &args, const char
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
                      const PixelRects &mask_rects, const TouchedSet &touched);
 std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock);
+void assign_content(DocState &to, const Affected &affected);
 std::string smart_source_key(const std::string &id);
 std::string filter_mask_key(const std::string &id);
 std::string fill_pattern_key(const std::string &id);

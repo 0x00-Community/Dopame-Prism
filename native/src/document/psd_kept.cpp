@@ -72,8 +72,9 @@ KeptBlock make_kept(std::string key, std::uint16_t id, std::string name, KeptGua
 
 Json layer_kept_json(const LayerKept &kept) {
   return Json{{"layer_id", kept.layer_id},
-              {"generation", kept.generation},
+              {"content", kept.content},
               {"smart_version", kept.smart_version},
+              {"link", kept.link},
               {"vector_mask", kept.vector_mask},
               {"style", kept.style},
               {"text", kept.text},
@@ -93,8 +94,9 @@ LayerKeptPtr parse_layer_kept(const Json &value, const KeptLoader &load) {
   }
   auto kept = std::make_shared<LayerKept>();
   kept->layer_id = value.value("layer_id", std::string());
-  kept->generation = value.value("generation", std::uint64_t{0});
+  kept->content = value.value("content", value.value("generation", std::uint64_t{0}));
   kept->smart_version = value.value("smart_version", std::uint64_t{0});
+  kept->link = value.value("link", Json());
   kept->vector_mask = value.value("vector_mask", Json());
   kept->style = value.value("style", Json());
   kept->text = value.value("text", Json());

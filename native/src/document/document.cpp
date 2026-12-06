@@ -354,6 +354,18 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
   return clock;
 }
 
+void assign_content(DocState &to, const Affected &affected) {
+  for (Layer &l : to.layers) {
+    bool changed = contains(affected.created, l.id);
+    for (std::size_t i = 0; !changed && i < affected.rects.size(); ++i) {
+      changed = affected.rects[i].first == l.id;
+    }
+    if (changed) {
+      l.content = l.generation;
+    }
+  }
+}
+
 std::string smart_source_key(const std::string &id) { return id + "~src"; }
 
 std::string filter_mask_key(const std::string &id) { return id + "~fmask"; }
@@ -597,6 +609,7 @@ Json layer_json(const DocState &state, std::size_t i) {
            {"opacity", layer.opacity},
            {"blend_mode", layer.group && layer.pass_through ? "pass-through" : blend_mode_name(layer.blend)},
            {"generation", layer.generation},
+           {"content", layer.content},
            {"bounds", rect_json(layer.group ? subtree_bounds(state, i) : layer.raster.bounds())}};
   if (layer.text) {
     out["text"] = *layer.text;

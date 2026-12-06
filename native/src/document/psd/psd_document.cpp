@@ -407,6 +407,19 @@ Json style_state(const Layer &layer) {
   return layer.style ? Json{{"style", style_json(*layer.style)}, {"hidden", layer.fx_hidden}} : Json();
 }
 
+Json link_state(const Layer &layer) {
+  if (!layer.smart) {
+    return Json();
+  }
+  const SmartObject &smart = *layer.smart;
+  Json out{{"matrix", std::vector<double>(std::begin(smart.matrix.m), std::end(smart.matrix.m))}};
+  if (const SmartFile *f = smart.file.get()) {
+    out["file"] = Json{{"id", f->id}, {"name", f->name}, {"type", f->type}, {"sha256", to_hex(f->digest)},
+                       {"embedded", f->data != nullptr}};
+  }
+  return out;
+}
+
 Json vector_mask_state(const Layer &layer) {
   if (!layer.vmask) {
     return Json();
@@ -427,8 +440,9 @@ int keep_blocks(Layer &layer, const PsdLayer &l, const std::set<std::string> &mo
     return 0;
   }
   kept->layer_id = layer.id;
-  kept->generation = layer.generation;
+  kept->content = layer.content;
   kept->smart_version = layer.smart_version;
+  kept->link = link_state(layer);
   kept->text = layer.text ? *layer.text : Json();
   kept->vector_mask = vector_mask_state(layer);
   kept->style = style_state(layer);
@@ -464,7 +478,7 @@ struct KeptWriter {
       return false;
     }
     const LayerKept &k = *layer.psd_kept;
-    return layer.generation == k.generation && layer.smart_version == k.smart_version &&
+    return layer.content == k.content && layer.smart_version == k.smart_version && link_state(layer) == k.link &&
            (layer.text ? *layer.text : Json()) == k.text && vector_mask_state(layer) == k.vector_mask;
   }
 
@@ -830,6 +844,7 @@ struct PsdImporter {
     layer.id = "L" + std::to_string(++next_layer_id);
     layer.name = name;
     layer.generation = ++generation_clock;
+    layer.content = layer.generation;
     layer.raster = Raster(w, h);
     return layer;
   }
@@ -951,6 +966,7 @@ struct PsdImporter {
     group.blend_if = ranges_of(l);
     group.locks = locks_from_protect(l.protect);
     group.generation = ++generation_clock;
+    group.content = group.generation;
     group.raster = Raster(w, h);
     group.parent = open.empty() ? "" : open.back();
     if (import_masks(group, l, "group " + quoted(l.name))) {

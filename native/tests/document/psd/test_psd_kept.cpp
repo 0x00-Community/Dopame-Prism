@@ -6,6 +6,7 @@
 #include "editor/base/sha256.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
+#include <array>
 #include <string>
 #include <utility>
 #include <vector>
@@ -363,4 +364,44 @@ TEST(psd_blocks_tied_to_pixels_drop_when_the_layer_changes) {
   CHECK(globals_of(back) == without(kGlobals, {"Txt2", "lnk2"}));
   CHECK(same_resources(back, {kResources[0], kResources[4]}));
   CHECK(mentions(report["degraded"], "resource 1050"));
+}
+
+TEST(psd_blocks_tied_to_pixels_come_back_after_undo_and_recovery_but_not_after_an_edit_to_the_same_pixels) {
+  Env env;
+  Call opened = env.call("document.open", {{"asset_id", upload(env, source())}});
+  REQUIRE(opened.ok());
+  const std::string doc = opened.result()["document_id"];
+  std::uint64_t rev = opened.result()["revision"];
+  const std::string typed = opened.result()["nodes"][1]["id"];
+  const std::uint64_t generation = opened.result()["nodes"][1]["generation"];
+  const Bytes pixels = env.read_layer(doc, typed);
+  const auto fill = [&](std::array<int, 4> color) {
+    return Json{{{"op", "fill.apply"},
+                 {"target_id", typed},
+                 {"args", {{"color", color}, {"rect", {{"x", 0}, {"y", 0}, {"w", kW}, {"h", kH}}}}}}};
+  };
+  const auto undo = [&](const char *method) {
+    return env.call(method, {{"document_id", doc}, {"expected_revision", rev++}}).ok();
+  };
+  REQUIRE(env.commit(doc, rev++, fill({0, 0, 255, 255})).ok());
+  CHECK(blocks_of(exported(env, doc).layers[1]) == without(kTyped, {"TySh", "zzzz"}));
+  REQUIRE(undo("edit.undo"));
+  CHECK(env.snapshot(doc)["nodes"][1]["generation"].get<std::uint64_t>() != generation);
+  CHECK(env.read_layer(doc, typed) == pixels);
+  Json report;
+  CHECK(blocks_of(exported(env, doc, &report).layers[1]) == kTyped);
+  CHECK(report["degraded"].empty());
+  REQUIRE(undo("edit.redo"));
+  CHECK(blocks_of(exported(env, doc).layers[1]) == without(kTyped, {"TySh", "zzzz"}));
+  REQUIRE(undo("edit.undo"));
+  REQUIRE(env.commit(doc, rev++, fill({200, 40, 10, 255})).ok());
+  CHECK(env.read_layer(doc, typed) == pixels);
+  CHECK(blocks_of(exported(env, doc, &report).layers[1]) == without(kTyped, {"TySh", "zzzz"}));
+  CHECK(mentions(report["degraded"], "'Typed': Photoshop data not written because the layer changed since it was opened"));
+  REQUIRE(undo("edit.undo"));
+
+  Restarted second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK(blocks_of(exported(second, rec.result()["document_id"].get<std::string>()).layers[1]) == kTyped);
 }

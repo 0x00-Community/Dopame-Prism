@@ -116,6 +116,7 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
       diff_states(doc.state, job.outcome.state, job.outcome.rects, job.outcome.mask_rects, job.outcome.touched);
   job.clock = doc.generation_clock;
   job.clock = assign_generations(job.outcome.state, job.affected, job.clock);
+  assign_content(job.outcome.state, job.affected);
   job.revision = doc.revision + 1;
   job.entry.transaction_id = job.header.transaction_id;
   job.entry.label = job.header.label;

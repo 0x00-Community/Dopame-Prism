@@ -377,3 +377,37 @@ TEST(psd_smart_object_blocks_are_not_written_after_the_layer_is_rasterized) {
   CHECK(block(back.globals, "lnk2") == nullptr);
   CHECK(block(back.globals, "lnkE") == nullptr);
 }
+
+TEST(psd_smart_object_blocks_are_written_byte_for_byte_again_after_undo_and_recovery) {
+  Env env;
+  const Bytes file = fixture("psd-tools-smartobject-layer.psd");
+  const PsdDocument original = parsed(file);
+  const Bytes &sold = block(original.layers[0].kept, "SoLd")->data;
+  Call opened = env.call("document.open", {{"asset_id", upload(env, file)}});
+  REQUIRE(opened.ok());
+  const std::string doc = opened.result()["document_id"];
+  std::uint64_t rev = opened.result()["revision"];
+  const std::string id = node_named(opened.result()["nodes"], "Smart object")->at("id");
+  const std::uint64_t generation = node_named(opened.result()["nodes"], "Smart object")->at("generation");
+  const Json transform = {{{"op", "layer.transform"},
+                           {"target_id", id},
+                           {"args", {{"matrix", kPerspective}, {"resample", "bicubic"}}}}};
+  REQUIRE(env.commit(doc, rev++, transform).ok());
+  CHECK(block(parsed(exported(env, doc)).layers[0].kept, "SoLd")->data != sold);
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev++}}).ok());
+  const Json snapshot = env.snapshot(doc);
+  CHECK(node_named(snapshot["nodes"], "Smart object")->at("generation").get<std::uint64_t>() != generation);
+  Json saved;
+  CHECK(block(parsed(exported(env, doc, &saved)).layers[0].kept, "SoLd")->data == sold);
+  CHECK(saved["degraded"].empty());
+  REQUIRE(env.call("edit.redo", {{"document_id", doc}, {"expected_revision", rev++}}).ok());
+  CHECK(block(parsed(exported(env, doc)).layers[0].kept, "SoLd")->data != sold);
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev++}}).ok());
+
+  Restarted second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  const PsdDocument again = parsed(exported(second, rec.result()["document_id"].get<std::string>()));
+  CHECK(block(again.layers[0].kept, "SoLd")->data == sold);
+  CHECK(block(again.layers[0].kept, "PlLd")->data == block(original.layers[0].kept, "PlLd")->data);
+}
