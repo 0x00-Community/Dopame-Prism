@@ -70,8 +70,6 @@ bool near(const Px &a, const Px &b) {
   return true;
 }
 
-double lin(double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); }
-double srgb(double c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1.0 / 2.4) - 0.055; }
 
 void hsl(double r, double g, double b, double &h, double &s, double &l) {
   const double mx = std::max({r, g, b});
@@ -105,19 +103,30 @@ Json adjust(const std::string &layer, Json args) {
 
 }
 
-TEST(adjust_more_exposure_matches_linear_light) {
-  Env env;
-  const std::vector<Px> colors = {{128, 128, 128}, {20, 60, 200}, {255, 255, 255}};
-  Doc d = swatches(env, colors);
-  REQUIRE(d.commit(adjust(d.layer, {{"kind", "exposure"}, {"exposure", 1.0}, {"offset", 0.01}, {"gamma", 1.2}})).ok());
-  for (std::size_t i = 0; i < colors.size(); ++i) {
-    std::array<double, 3> v{};
-    for (std::size_t c = 0; c < 3; ++c) {
-      double t = lin(colors[i][c] / 255.0) * 2.0 + 0.01;
-      t = t <= 0 ? 0 : std::pow(t, 1 / 1.2);
-      v[c] = srgb(std::clamp(t, 0.0, 1.0));
+TEST(adjust_more_exposure_matches_photoshop_in_gamma_two_point_two) {
+  struct Case {
+    double exposure, offset, gamma;
+    std::array<int, 6> out;
+  };
+  const std::array<int, 6> grays = {10, 40, 90, 128, 200, 250};
+  const Case cases[] = {{1.25, 0.0, 1.52, {39, 98, 167, 210, 255, 255}},
+                        {-1.82, 0.1203, 1.0, {97, 99, 107, 118, 144, 166}},
+                        {2.03, 0.0775, 1.52, {120, 144, 206, 253, 255, 255}},
+                        {-0.04, 0.4144, 0.44, {103, 107, 128, 158, 251, 255}}};
+  for (const Case &k : cases) {
+    Env env;
+    std::vector<Px> colors;
+    for (const int g : grays) {
+      colors.push_back({g, g, g});
     }
-    CHECK(near(d.read("layer.read", static_cast<int>(i), 0), q(v[0], v[1], v[2])));
+    Doc d = swatches(env, colors);
+    REQUIRE(d.commit(adjust(d.layer, {{"kind", "exposure"}, {"exposure", k.exposure}, {"offset", k.offset}, {"gamma", k.gamma}}))
+                .ok());
+    for (std::size_t i = 0; i < grays.size(); ++i) {
+      const Px got = d.read("layer.read", static_cast<int>(i), 0);
+      CHECK(std::abs(got[0] - k.out[i]) <= 1);
+      CHECK(got[0] == got[1] && got[1] == got[2]);
+    }
   }
 }
 

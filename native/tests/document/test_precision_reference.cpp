@@ -7,7 +7,9 @@
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -197,37 +199,82 @@ TEST(precision_eight_bit_exit_rounds_the_sixteen_bit_adjustment_result) {
   }
 }
 
-TEST(precision_sixteen_bit_threshold_takes_the_nearest_eight_bit_input) {
-  ThreadPool pool(4);
-  const Samples16 bottom = precision_ref::noise(kW, kH, 24u, false);
-  const Planes b = rasters_of(bottom, kW, kH, pool);
-  precision_ref::Bytes nearest(bottom.size());
-  for (std::size_t i = 0; i < bottom.size(); ++i) {
-    nearest[i] = static_cast<std::uint8_t>((bottom[i] + 128u) / 257u);
+TEST(precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values) {
+  ThreadPool pool(1);
+  struct Case {
+    std::uint16_t rgb[3];
+    int level;
+    bool white;
+  };
+  const Case cases[] = {
+      {{28014, 29042, 36493}, 115, false}, {{27756, 29042, 37265}, 115, true},
+      {{12336, 16448, 18248}, 60, false},  {{20560, 13622, 11052}, 60, true},
+      {{44203, 44203, 44203}, 172, true},  {{43947, 43947, 43947}, 172, false},
+      {{48059, 65535, 59109}, 232, false}, {{65535, 57825, 53199}, 232, true},
+  };
+  int wrong = 0;
+  for (const Case &k : cases) {
+    Samples16 one(4, 65535);
+    for (int c = 0; c < 3; ++c) {
+      one[static_cast<std::size_t>(c)] = k.rgb[c];
+    }
+    const Planes b = rasters_of(one, 1, 1, pool);
+    AdjustParams threshold;
+    threshold.kind = AdjustKind::Threshold;
+    threshold.level = k.level;
+    CompositeLayer lb{&b.hi, 1.0f, BlendMode::Normal};
+    lb.low = &b.lo;
+    CompositeLayer la;
+    la.op = CompositeOp::Adjust;
+    la.adjust = &threshold;
+    std::uint8_t wide[8] = {};
+    composite_region_deep({lb, la}, {0, 0, 1, 1}, wide, 8, pool);
+    std::uint8_t eight[4] = {};
+    composite_region({lb, la}, {0, 0, 1, 1}, eight, 4, pool);
+    const bool white16 = wide[0] == 255 && wide[4] == 255;
+    const bool white8 = eight[0] == 255;
+    wrong += white16 != k.white ? 1 : 0;
+    wrong += white8 != k.white ? 1 : 0;
   }
-  Raster eight(kW, kH);
-  write_pixels(eight, 0, 0, nearest.data(), kW, kH, static_cast<std::size_t>(kW) * 4, pool);
-  AdjustParams threshold;
-  threshold.kind = AdjustKind::Threshold;
-  CompositeLayer la;
-  la.op = CompositeOp::Adjust;
-  la.adjust = &threshold;
-  CompositeLayer lb{&b.hi, 1.0f, BlendMode::Normal};
-  lb.low = &b.lo;
-  std::vector<std::uint8_t> wide(static_cast<std::size_t>(kW) * kH * 8);
-  composite_region_deep({lb, la}, {0, 0, kW, kH}, wide.data(), static_cast<std::size_t>(kW) * 8, pool);
-  std::vector<std::uint8_t> want(static_cast<std::size_t>(kW) * kH * 4);
-  composite_region({CompositeLayer{&eight, 1.0f, BlendMode::Normal}, la}, {0, 0, kW, kH}, want.data(),
-                   static_cast<std::size_t>(kW) * 4, pool);
-  std::size_t differ = 0;
-  for (std::size_t p = 0; p < static_cast<std::size_t>(kW) * kH; ++p) {
-    for (std::size_t c = 0; c < 3; ++c) {
-      const unsigned v = (static_cast<unsigned>(wide[p * 8 + c]) << 8) | wide[p * 8 + 4 + c];
-      differ += (v + 128u) / 257u != want[p * 4 + c] ? 1 : 0;
+  CHECK_EQ(wrong, 0);
+}
+
+TEST(precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values) {
+  ThreadPool pool(1);
+  int wrong = 0;
+  int cases = 0;
+  for (const int levels : {3, 4, 7, 21}) {
+    for (int k = 1; k < levels; ++k) {
+      const int edge = (k * 65536 + levels - 1) / levels;
+      for (const int v : {edge - 1, edge}) {
+        Samples16 one(4, 65535);
+        for (int c = 0; c < 3; ++c) {
+          one[static_cast<std::size_t>(c)] = static_cast<std::uint16_t>(v);
+        }
+        const Planes b = rasters_of(one, 1, 1, pool);
+        AdjustParams posterize;
+        posterize.kind = AdjustKind::Posterize;
+        posterize.posterize = levels;
+        CompositeLayer lb{&b.hi, 1.0f, BlendMode::Normal};
+        lb.low = &b.lo;
+        CompositeLayer la;
+        la.op = CompositeOp::Adjust;
+        la.adjust = &posterize;
+        std::uint8_t wide[8] = {};
+        composite_region_deep({lb, la}, {0, 0, 1, 1}, wide, 8, pool);
+        std::uint8_t eight[4] = {};
+        composite_region({lb, la}, {0, 0, 1, 1}, eight, 4, pool);
+        const int t = std::min(v * levels / 65536, levels - 1);
+        const double want = 65535.0 * t / (levels - 1);
+        const int got = (wide[0] << 8) | wide[4];
+        wrong += std::abs(got - want) > 1.0 ? 1 : 0;
+        wrong += std::abs(eight[0] - want / 257.0) > 0.5 + 1e-6 ? 1 : 0;
+        ++cases;
+      }
     }
   }
-  std::printf("  16-bit Threshold against the 8-bit Threshold of the nearest 8-bit input: %zu samples differ\n", differ);
-  CHECK_EQ(differ, std::size_t{0});
+  std::printf("  %d posterize edges on 16-bit values: %d outputs off Photoshop's rule\n", cases, wrong);
+  CHECK_EQ(wrong, 0);
 }
 
 TEST(precision_adjust_invert_and_levels_match_float64) {

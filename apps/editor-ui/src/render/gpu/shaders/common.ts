@@ -274,9 +274,8 @@ fn rgbOf(h: f32, s: f32, l: f32) -> vec3<f32> {
 
 fn posterize1(c: f32, levels: u32) -> f32 {
   let v = u32(round(c * 255.0));
-  let n = levels - 1u;
-  let t = (2u * v * n + 255u) / 510u;
-  return f32((2u * t * 255u + n) / (2u * n)) / 255.0;
+  let t = v * levels / 256u;
+  return f32(t * 255u / (levels - 1u)) / 255.0;
 }
 
 ${ADJUST_CONSTS}
@@ -358,8 +357,8 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
     }
     case ADJ_THRESHOLD: {
       let q = vec3<u32>(round(c * 255.0));
-      let y = 299u * q.r + 587u * q.g + 114u * q.b;
-      return vec3<f32>(select(0.0, 1.0, y >= 1000u * u32(a.x)));
+      let y = 300u * q.r + 590u * q.g + 110u * q.b;
+      return vec3<f32>(select(0.0, 1.0, y + 500u > 1000u * u32(a.x)));
     }
     case ADJ_LEVELS: {
       let base = u32(b.x);
@@ -384,9 +383,9 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       return vec3<f32>(posterize1(c.r, l), posterize1(c.g, l), posterize1(c.b, l));
     }
     case ADJ_EXPOSURE: {
-      let x = linearOf(c) * exp2(a.x) + vec3<f32>(a.y);
+      let x = pow(c, vec3<f32>(2.2)) * exp2(a.x) + vec3<f32>(a.y);
       let g = select(pow(max(x, vec3<f32>(1e-30)), vec3<f32>(1.0 / a.z)), vec3<f32>(0.0), x <= vec3<f32>(0.0));
-      return srgbOf(clamp(g, vec3<f32>(0.0), vec3<f32>(1.0)));
+      return pow(clamp(g, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
     }
     case ADJ_VIBRANCE: {
       let hsl = hslOf(c);
@@ -490,13 +489,6 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
   }
 }
 
-fn linearOf(c: vec3<f32>) -> vec3<f32> {
-  return select(pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
-}
-
-fn srgbOf(c: vec3<f32>) -> vec3<f32> {
-  return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), c * 12.92, c <= vec3<f32>(0.0031308));
-}
 `
 
 export const PAGES = `

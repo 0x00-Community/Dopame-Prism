@@ -165,13 +165,17 @@ TEST(adjust_invert_desaturate_threshold_golden) {
   CHECK((one(threshold(128), {127, 127, 127, 255}) == Px{0, 0, 0, 255}));
   CHECK((one(threshold(128), {1, 189, 147, 255}) == Px{255, 255, 255, 255}));
   CHECK((one(threshold(129), {1, 189, 147, 255}) == Px{0, 0, 0, 255}));
-  CHECK((one(threshold(128), {0, 173, 232, 255}) == Px{0, 0, 0, 255}));
-  CHECK((one(threshold(128), {6, 215, 0, 200}) == Px{0, 0, 0, 200}));
-  CHECK((one(threshold(1), {4, 0, 0, 255}) == Px{255, 255, 255, 255}));
-  CHECK((one(threshold(1), {3, 0, 0, 255}) == Px{0, 0, 0, 255}));
+  CHECK((one(threshold(128), {0, 173, 232, 255}) == Px{255, 255, 255, 255}));
+  CHECK((one(threshold(128), {0, 172, 232, 255}) == Px{0, 0, 0, 255}));
+  CHECK((one(threshold(128), {6, 215, 0, 200}) == Px{255, 255, 255, 200}));
+  CHECK((one(threshold(115), {131, 109, 99, 255}) == Px{0, 0, 0, 255}));
+  CHECK((one(threshold(115), {131, 109, 100, 255}) == Px{255, 255, 255, 255}));
+  CHECK((one(threshold(1), {2, 0, 0, 255}) == Px{255, 255, 255, 255}));
+  CHECK((one(threshold(1), {1, 0, 0, 255}) == Px{0, 0, 0, 255}));
   CHECK((one(threshold(1), {0, 0, 0, 255}) == Px{0, 0, 0, 255}));
   CHECK((one(threshold(255), {255, 255, 255, 255}) == Px{255, 255, 255, 255}));
-  CHECK((one(threshold(255), {255, 255, 254, 255}) == Px{0, 0, 0, 255}));
+  CHECK((one(threshold(255), {255, 255, 254, 255}) == Px{255, 255, 255, 255}));
+  CHECK((one(threshold(255), {255, 255, 250, 255}) == Px{0, 0, 0, 255}));
 }
 
 TEST(adjust_levels_golden) {
@@ -614,17 +618,19 @@ TEST(adjust_posterize_golden) {
   CHECK_EQ(levels_grey(posterize(2), 127), 0);
   CHECK_EQ(levels_grey(posterize(2), 128), 255);
   CHECK_EQ(levels_grey(posterize(2), 255), 255);
-  CHECK_EQ(levels_grey(posterize(4), 42), 0);
-  CHECK_EQ(levels_grey(posterize(4), 43), 85);
-  CHECK_EQ(levels_grey(posterize(4), 100), 85);
-  CHECK_EQ(levels_grey(posterize(4), 200), 170);
-  CHECK_EQ(levels_grey(posterize(4), 213), 255);
+  CHECK_EQ(levels_grey(posterize(4), 63), 0);
+  CHECK_EQ(levels_grey(posterize(4), 64), 85);
+  CHECK_EQ(levels_grey(posterize(4), 191), 170);
+  CHECK_EQ(levels_grey(posterize(4), 192), 255);
+  CHECK_EQ(levels_grey(posterize(3), 85), 0);
+  CHECK_EQ(levels_grey(posterize(3), 86), 127);
+  CHECK_EQ(levels_grey(posterize(7), 36), 0);
+  CHECK_EQ(levels_grey(posterize(7), 37), 42);
+  CHECK_EQ(levels_grey(posterize(7), 110), 127);
+  CHECK_EQ(levels_grey(posterize(21), 12), 0);
+  CHECK_EQ(levels_grey(posterize(21), 13), 12);
+  CHECK_EQ(levels_grey(posterize(21), 63), 63);
   CHECK((one(posterize(2), {127, 128, 255, 255}, 128) == Px{63, 192, 255, 255}));
-  long bad = 0;
-  for (int v = 0; v < 256; ++v) {
-    bad += levels_grey(posterize(255), v) != (v == 127 ? 128 : v) ? 1 : 0;
-  }
-  CHECK_EQ(bad, 0L);
 }
 
 TEST(adjust_new_kinds_match_reference_under_selection) {
@@ -701,7 +707,7 @@ TEST(adjust_new_kinds_service_and_errors) {
   REQUIRE(m.ok());
   Call mr = env.call("mask.read", {{"document_id", doc}, {"layer_id", bg}});
   REQUIRE(mr.binary.size == static_cast<std::size_t>(64 * 32));
-  CHECK_EQ(static_cast<int>(mr.binary.bytes()[0]), 128);
+  CHECK_EQ(static_cast<int>(mr.binary.bytes()[0]), 127);
   CHECK(env.read_layer(doc, bg) == px);
 
   Json short_lut = lut;

@@ -1022,6 +1022,11 @@ struct PsdImporter {
     layer.locks = locks_from_protect(l.protect);
     layer.clipped = l.clipping;
     layer.adjust = adj.params;
+    if (psd.color_mode == 1) {
+      AdjustParams &p = *layer.adjust;
+      p.channel_levels[1] = p.channel_levels[2] = p.channel_levels[0];
+      p.curves[1] = p.curves[2] = p.curves[0];
+    }
     if (!blend_from_key(l.blend_key, layer.blend)) {
       report.degraded("adjustment layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
     }

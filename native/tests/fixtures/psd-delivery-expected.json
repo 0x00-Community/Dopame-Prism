@@ -538,22 +538,22 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 19
+     "max": 15
     },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 19
+     "max": 15
     },
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 19
+     "max": 15
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 19
+     "max": 15
     }
    },
    "degradation": {
@@ -632,22 +632,22 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 23
+     "max": 22
     },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 23
+     "max": 22
     },
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 23
+     "max": 22
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 23
+     "max": 22
     }
    },
    "degradation": {
@@ -895,30 +895,13 @@
    "file": "adjustments/curves_grayscale.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 67
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 67
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 67
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -998,30 +981,13 @@
    "file": "adjustments/exposure_rgb.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 19
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 19
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 19
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -1269,17 +1235,17 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 47
+     "max": 11
     },
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 47
+     "max": 11
     },
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 47
+     "max": 11
     }
    },
    "degradation": {
@@ -1352,30 +1318,13 @@
    "file": "adjustments/posterize_16bits_grayscale.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 51
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 51
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 51
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -1392,30 +1341,13 @@
    "file": "adjustments/posterize_16bits_rgb.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 128
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 128
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 128
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -1447,30 +1379,13 @@
    "file": "adjustments/posterize_grayscale.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 128
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 128
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 128
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -1487,30 +1402,13 @@
    "file": "adjustments/posterize_rgb.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 128
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 128
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 128
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -1550,30 +1448,13 @@
    "file": "adjustments/threshold_16bits_rgb.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -1628,30 +1509,13 @@
    "file": "adjustments/threshold_rgb.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 255
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -4375,17 +4239,17 @@
     "preview.open": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 204
+     "max": 199
     },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
-     "max": 204
+     "max": 199
     },
     "preview.saved": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 204
+     "max": 199
     },
     "tree": {
      "reason": "shape layers change kind on save",
@@ -4398,7 +4262,7 @@
     "preview.renamed": {
      "reason": "clipping, adjustment or group compositing differs from the merged image",
      "task": "T06",
-     "max": 204
+     "max": 199
     }
    },
    "degradation": {
@@ -6932,36 +6796,14 @@
    "file": "passthrough_clipping_mask_adjustment.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
-    "rerender.fill": "fail",
+    "preview.open": "pass",
+    "rerender.fill": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 8
-    },
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 8
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 8
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 8
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -7104,30 +6946,13 @@
    "file": "passthrough_opacity.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 4
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 4
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 4
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -7144,36 +6969,14 @@
    "file": "passthrough_vector_mask.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
-    "rerender.fill": "fail",
+    "preview.open": "pass",
+    "rerender.fill": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 8
-    },
-    "rerender.fill": {
-     "reason": "fill re-render differs from the stored pixels",
-     "task": "T07",
-     "max": 8
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 8
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 8
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [

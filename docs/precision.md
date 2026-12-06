@@ -212,8 +212,8 @@ flowchart LR
 |---|---|---|---|---|---|
 | 反相、色阶、亮度对比度、曝光 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:605-625` |
 | 曲线 | Float32 | Float32 线性插值 | UInt8 的 256 项表 | 曲线形状量化到 8 位，插值后平滑 | `adjust.cpp:212-224` |
-| 阈值 | UInt8（四舍五入） | 整数亮度（千分位）与色阶比较 | 无 | 输入取最近的 8 位值（M450 以前用 Float32 亮度，与 Photoshop 的合并图差 37 个像素），输出只有黑白两级 | `adjust.cpp` 的 `target_of_deep`；`precision_sixteen_bit_threshold_takes_the_nearest_eight_bit_input`，`adjustments/threshold_16bits_grayscale.psd` |
-| 色调分离 | UInt8（四舍五入） | 查表 | 无 | 输入取最近的 8 位值，输出级数本来就少 | `adjust.cpp:632-636` |
+| 阈值 | 15 位整数（`round(c · 32768)`） | 整数亮度 `300 R + 590 G + 110 B` 与 `1000 · floor(level · 32768 / 255)` 比较（Photoshop 的 16 位规则，native.md §6.109） | 无 | 输入按 Photoshop 的规则取 15 位值，输出只有黑白两级 | `adjust.cpp` 的 `target_of_deep`；`precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values`，`adjustments/threshold_16bits_rgb.psd`、`threshold_16bits_grayscale.psd` |
+| 色调分离 | UInt16（`lround(c · 65535)`） | 整数 `min(v · L div 65536, L − 1) / (L − 1)`（Photoshop 的 16 位规则，native.md §6.109） | 无 | 无 | `adjust.cpp` 的 `posterize_deep`；`precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values`，`adjustments/posterize_16bits_rgb.psd`、`posterize_16bits_grayscale.psd` |
 | 去色、色相饱和度、自然饱和度、黑白、可选颜色、通道混合器 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:637-644`、`:465-530` |
 | 照片滤镜 | Float32 | Float32 | 无 | 保留明度时亮度取 8 位输入（`adjust.cpp:486-493`），输出只有 8 位亮度级 | `adjust.cpp:482-498` |
 | 色彩平衡 | Float32 | Float32 | 无 | 偏移量按 8 位亮度查表，保留明度时亮度取 8 位输入（`adjust.cpp:412-423`） | `adjust.cpp:410-426` |
@@ -369,7 +369,7 @@ op 表登记 140 个 op。按 RGB16 文档里写图层像素时的计算精度�
 
 <!-- precision-matrix:begin -->
 
-op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 44 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 109 行，其中 64 行声明了损失，没有未声明的行。
+op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 44 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 110 行，其中 65 行声明了损失，没有未声明的行。
 
 | op | 位深 | 条件 | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差上界 | 声明的损失 | 验证 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -444,7 +444,8 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `adjust.apply` | 16 | 色彩平衡 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | color balance reads 8-bit luminosity | 无 |
 | `adjust.apply` | 16 | 照片滤镜 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | Preserve Luminosity reads 8-bit luminosity | 无 |
 | `adjust.apply` | 16 | 替换颜色 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | the color range is measured at 8 bits per channel | 无 |
-| `adjust.apply` | 16 | 色调分离 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | 无损失 | 无 |
+| `adjust.apply` | 16 | 色调分离 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | 无损失 | `precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values` |
+| `adjust.apply` | 16 | 阈值 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | Threshold compares 15-bit values (Photoshop's 16-bit rule); the output is black or white | `precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values` |
 | `adjust.apply` | 16 | 曲线 | UInt16 | UInt16 | Float32 | UInt8 | UInt16 | 重算 | 未测 | 无损失 | `depth_property_identity_adjustments_keep_16_bit_values` |
 | `adjust.apply` | 16 | 默认 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 实测 0.505 LSB16 | 无损失 | `precision_adjust_invert_and_levels_match_float64` |
 | `image.mode` | 16 | 转为 8 位 | UInt16 | UInt16 | UInt16 | 无 | UInt8 | 丢弃 | 实测 0.498 LSB8 | 用户选择的降位 | `precision_mode_sixteen_to_eight_rounds` |
@@ -499,7 +500,7 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `fill.apply`、`gradient.apply` 锁定透明像素 | 单独一行 | 由文档状态决定的路径 | 锁定在图层上，不在参数里，回执靠 `reconcile_low` 的信号回落 |
 | `layer.merge_down` 下层带样式 | 单独一行 | 由文档状态决定的路径 | 同上 |
 | `adjust.apply` 曲线 | 8 位残留：曲线形状量化到 256 项表 | 中间一列为 UInt8，没有声明损失 | 控制点在 Photoshop 里同样是 0–255 的整数，表间插值在 Float32 上，16 位输入不丢级数 |
-| `adjust.apply` 色调分离 | 输入取最近的 8 位值 | 没有声明损失 | 输出本来只有 2–255 级 |
+| `adjust.apply` 色调分离 | 输入取最近的 8 位值 | 没有声明损失 | 输出本来只有 2–255 级；M450 改为按 16 位值计算，两表一致 |
 | 蒙版与选区 op 的计算一列 | 没有细分 | 几何类（选区形状、羽化、变换、路径）为 Float32，其余为 UInt8 | 生成表更细 |
 | 误差一列 | 实测或推导，带测试名 | 只有登记了测试名的路径写“实测”，其余写“推导”或“未测” | 手写表的实测数字仍以手写表为准 |
 | 合成、颜色转换、导入、导出 | §3.8–§3.11 | 不在生成表里 | 它们不是 op，留在手写表，导出管线的声明是 PC4 |

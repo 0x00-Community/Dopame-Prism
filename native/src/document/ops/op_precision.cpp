@@ -104,6 +104,7 @@ bool color_balance(const Json &args) { return kind_of(args) == "color_balance"; 
 bool photo_filter(const Json &args) { return kind_of(args) == "photo_filter"; }
 bool replace_color(const Json &args) { return kind_of(args) == "replace_color"; }
 bool posterize(const Json &args) { return kind_of(args) == "posterize"; }
+bool threshold(const Json &args) { return kind_of(args) == "threshold"; }
 bool curves(const Json &args) { return kind_of(args) == "curves"; }
 
 bool arbitrary_angle(const Json &args) {
@@ -131,7 +132,11 @@ OpPrecision adjust_apply() {
       residual("color balance", color_balance, "color balance reads 8-bit luminosity"),
       residual("photo filter", photo_filter, "Preserve Luminosity reads 8-bit luminosity"),
       residual("replace color", replace_color, "the color range is measured at 8 bits per channel"),
-      residual("posterize", posterize, ""),
+      path(16, "posterize", posterize, Bits::U16, Bits::F32, Bits::None, Bits::U16, LowBytes::Computed, "", "",
+           "precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values"),
+      path(16, "threshold", threshold, Bits::U16, Bits::F32, Bits::None, Bits::U16, LowBytes::Computed, "",
+           "Threshold compares 15-bit values (Photoshop's 16-bit rule); the output is black or white",
+           "precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values"),
       path(16, "curves", curves, Bits::U16, Bits::F32, Bits::U8, Bits::U16, LowBytes::Computed, "", "",
            "depth_property_identity_adjustments_keep_16_bit_values"),
       path(16, "", nullptr, Bits::U16, Bits::F32, Bits::None, Bits::U16, LowBytes::Computed, "measured 0.505 LSB16",

@@ -52,6 +52,7 @@ const WHEN: Readonly<Record<string, string>> = {
   'photo filter': '照片滤镜',
   'replace color': '替换颜色',
   posterize: '色调分离',
+  threshold: '阈值',
   curves: '曲线',
   'to 8 bits': '转为 8 位',
   'to 16 bits': '转为 16 位',

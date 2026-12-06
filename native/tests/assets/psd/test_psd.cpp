@@ -690,6 +690,31 @@ TEST(psd_grayscale_documents_export_and_open_as_grayscale) {
   CHECK(p[0] >= 94 && p[0] <= 96 && p[0] == p[1] && p[1] == p[2]);
 }
 
+TEST(psd_grayscale_levels_take_the_gray_record_for_every_channel) {
+  Env env;
+  Json made = env.create(4, 2);
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {100, 100, 100, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4}, {"h", 2}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  REQUIRE(env.commit(doc, 1, {{{"op", "image.mode"}, {"target_id", ""}, {"args", {{"color", "gray"}}}}}).ok());
+  Json levels{{"kind", "levels"}, {"red_in_black", 0}, {"red_in_white", 150}, {"red_gamma", 1.0}, {"red_out_black", 0},
+              {"red_out_white", 255}};
+  REQUIRE(env.commit(doc, 2, {{{"op", "adjustment.create"}, {"args", levels}}}).ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  Call again = env.call("document.open", {{"asset_id", upload(env, out)}});
+  REQUIRE(again.ok());
+  const std::vector<std::uint8_t> shown = env.read_composite(again.result()["document_id"]);
+  REQUIRE(shown.size() >= 4);
+  CHECK(std::abs(shown[0] - 170) <= 1);
+  CHECK_EQ(+shown[1], +shown[0]);
+  CHECK_EQ(+shown[2], +shown[0]);
+}
+
 TEST(psd_indexed_documents_round_trip_through_a_color_table) {
   Env env;
   Json made = env.create(9, 5);

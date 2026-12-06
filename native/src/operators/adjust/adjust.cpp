@@ -63,6 +63,7 @@ struct Consts {
   float sat = 0.0f;
   float light = 0.0f;
   int threshold = 128000;
+  int threshold15 = 1644800;
   float brightness = 0.0f;
   float contrast = 1.0f;
   int levels_minus_one = 254;
@@ -144,7 +145,8 @@ Consts consts_of(const AdjustParams &p) {
   c.hue = static_cast<float>(p.hue);
   c.sat = static_cast<float>(p.saturation) / 100.0f;
   c.light = static_cast<float>(p.lightness) / 100.0f;
-  c.threshold = 1000 * p.level;
+  c.threshold = 1000 * p.level - 500;
+  c.threshold15 = 100 * (p.level * 32768 / 255);
   c.brightness = static_cast<float>(p.brightness) / 255.0f;
   float ct = static_cast<float>(p.contrast);
   c.contrast = p.contrast >= 0 ? 1.0f / (1.0f - ct / 101.0f) : 1.0f + ct / 100.0f;
@@ -344,10 +346,12 @@ inline float lighten(float c, float lightness) {
   b = hsl_channel(4.0f, q, l, a);
 }
 
+constexpr float kExposureGamma = 2.2f;
+
 inline float exposure(const Consts &k, float c) {
-  float v = srgb_to_linear(c) * k.exposure_scale + k.offset;
+  float v = std::pow(c, kExposureGamma) * k.exposure_scale + k.offset;
   v = v <= 0.0f ? 0.0f : std::pow(v, k.exposure_inv_gamma);
-  return linear_to_srgb(clamp01(v));
+  return std::pow(clamp01(v), 1.0f / kExposureGamma);
 }
 
 inline void vibrance(const Consts &k, float r, float g, float b, float &out_r, float &out_g, float &out_b) {
@@ -432,11 +436,18 @@ inline float brightness_contrast(const Consts &k, float c) {
   return clamp01(t);
 }
 
+inline int threshold_luma(int r, int g, int b) { return 300 * r + 590 * g + 110 * b; }
+
 inline float posterize(const Consts &k, std::uint8_t v) {
-  int l1 = k.levels_minus_one;
-  int t = (2 * v * l1 + 255) / 510;
-  int q = (2 * t * 255 + l1) / (2 * l1);
-  return unorm8(static_cast<std::uint8_t>(q));
+  const int l1 = k.levels_minus_one;
+  const int t = v * (l1 + 1) / 256;
+  return unorm8(static_cast<std::uint8_t>(t * 255 / l1));
+}
+
+inline float posterize_deep(const Consts &k, float c) {
+  const int n = k.levels_minus_one + 1;
+  const int v = static_cast<int>(std::lround(c * 65535.0f));
+  return static_cast<float>(std::min(v * n / 65536, n - 1)) / static_cast<float>(n - 1);
 }
 
 float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v, int ch) {
@@ -574,8 +585,7 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
     break;
   }
   case AdjustKind::Threshold: {
-    int y = luma601_milli(rgb[0], rgb[1], rgb[2]);
-    float v = y >= k.threshold ? 1.0f : 0.0f;
+    float v = threshold_luma(rgb[0], rgb[1], rgb[2]) > k.threshold ? 1.0f : 0.0f;
     out[0] = v;
     out[1] = v;
     out[2] = v;
@@ -624,13 +634,15 @@ void target_of_deep(const AdjustParams &p, const Consts &k, const float *c, floa
     }
     break;
   case AdjustKind::Threshold: {
-    const float t = luma601_milli(q[0], q[1], q[2]) >= k.threshold ? 1.0f : 0.0f;
+    const int y = threshold_luma(static_cast<int>(std::lround(c[0] * 32768.0f)), static_cast<int>(std::lround(c[1] * 32768.0f)),
+                                 static_cast<int>(std::lround(c[2] * 32768.0f)));
+    const float t = y >= 10 * k.threshold15 ? 1.0f : 0.0f;
     out[0] = out[1] = out[2] = t;
     break;
   }
   case AdjustKind::Posterize:
     for (int i = 0; i < 3; ++i) {
-      out[i] = posterize(k, q[i]);
+      out[i] = posterize_deep(k, c[i]);
     }
     break;
   case AdjustKind::Desaturate: {
@@ -722,8 +734,7 @@ void threshold_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int
     if (px[3] == 0 || k == 0) {
       continue;
     }
-    int y = luma601_milli(px[0], px[1], px[2]);
-    const std::uint8_t *row = lut + (y >= threshold ? kLutPlane : 0) + k * kLutRow;
+    const std::uint8_t *row = lut + (threshold_luma(px[0], px[1], px[2]) > threshold ? kLutPlane : 0) + k * kLutRow;
     px[0] = row[px[0]];
     px[1] = row[px[1]];
     px[2] = row[px[2]];
