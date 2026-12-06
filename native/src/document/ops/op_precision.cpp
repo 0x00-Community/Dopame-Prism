@@ -1,5 +1,7 @@
 #include "editor/document/precision.hpp"
 
+#include "editor/operators/adjust/curve.hpp"
+
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -127,22 +129,55 @@ bool to_sixteen(const Json &args) { return depth_arg(args) == 16; }
 
 bool deep_paste(const Json &args) { return depth_arg(args) == 16; }
 
+bool curve_reproduces(const Json &args, const std::string &suffix) {
+  const auto lut = args.find("lut" + suffix);
+  if (lut == args.end()) {
+    return true;
+  }
+  const auto points = args.find("points" + suffix);
+  if (points == args.end() || !points->is_array() || points->size() < 2 || !lut->is_array() || lut->size() != 256) {
+    return false;
+  }
+  std::vector<std::array<int, 2>> pts;
+  for (const Json &pt : *points) {
+    if (!pt.is_array() || pt.size() != 2 || !pt[0].is_number_integer() || !pt[1].is_number_integer()) {
+      return false;
+    }
+    pts.push_back({pt[0].get<int>(), pt[1].get<int>()});
+  }
+  const std::array<std::uint8_t, 256> table = curve_lut(pts);
+  for (std::size_t i = 0; i < 256; ++i) {
+    if (!(*lut)[i].is_number_integer() || (*lut)[i].get<int>() != table[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool curve_points(const Json &args) {
+  return curves(args) && args.contains("points") && curve_reproduces(args, "") && curve_reproduces(args, "_red") &&
+         curve_reproduces(args, "_green") && curve_reproduces(args, "_blue");
+}
+
 OpPrecision adjust_apply() {
   OpPrecision d{"adjust.apply", Writes::Pixels, {}};
-  const auto residual = [](const char *when, PathMatch m, const char *loss) {
-    return path(16, when, m, Bits::U16, Bits::F32, Bits::None, Bits::U16, LowBytes::Computed, "", loss, "");
+  const auto measured = [](const char *when, PathMatch m, const char *bound) {
+    return path(16, when, m, Bits::U16, Bits::F32, Bits::None, Bits::U16, LowBytes::Computed, bound, "",
+                "precision_sixteen_bit_adjustments_read_both_planes");
   };
   d.paths = {
-      residual("gradient map", gradient_map, "the gradient map reads 8-bit luminosity"),
-      residual("color balance", color_balance, "color balance reads 8-bit luminosity"),
-      residual("photo filter", photo_filter, "Preserve Luminosity reads 8-bit luminosity"),
-      residual("replace color", replace_color, "the color range is measured at 8 bits per channel"),
+      measured("gradient map", gradient_map, "measured 0.507 LSB16"),
+      measured("color balance", color_balance, "measured 0.528 LSB16"),
+      measured("photo filter", photo_filter, "measured 0.521 LSB16"),
+      measured("replace color", replace_color, "measured 0.510 LSB16"),
       path(16, "posterize", posterize, Bits::U16, Bits::F32, Bits::None, Bits::U16, LowBytes::Computed, "", "",
            "precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values"),
       path(16, "threshold", threshold, Bits::U16, Bits::F32, Bits::None, Bits::U16, LowBytes::Computed, "",
            "Threshold compares 15-bit values (Photoshop's 16-bit rule); the output is black or white",
            "precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values"),
-      path(16, "curves", curves, Bits::U16, Bits::F32, Bits::U8, Bits::U16, LowBytes::Computed, "", "",
+      path(16, "curves from points", curve_points, Bits::U16, Bits::F32, Bits::F32, Bits::U16, LowBytes::Computed,
+           "measured 0.507 LSB16", "", "precision_sixteen_bit_adjustments_read_both_planes"),
+      path(16, "curves from a table", curves, Bits::U16, Bits::F32, Bits::U8, Bits::U16, LowBytes::Computed, "", "",
            "depth_property_identity_adjustments_keep_16_bit_values"),
       path(16, "", nullptr, Bits::U16, Bits::F32, Bits::None, Bits::U16, LowBytes::Computed, "measured 0.505 LSB16",
            "", "precision_adjust_invert_and_levels_match_float64"),

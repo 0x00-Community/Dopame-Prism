@@ -1,5 +1,7 @@
 #include "editor/operators/adjust/adjust.hpp"
 
+#include "editor/operators/adjust/curve.hpp"
+
 #include "editor/base/color_math.hpp"
 #include "editor/base/tile_grid.hpp"
 #include "editor/operators/composite/blend.hpp"
@@ -28,6 +30,13 @@ namespace {
 constexpr std::size_t kLutRow = 256;
 
 constexpr std::size_t kLutPlane = kLutRow * 256;
+
+constexpr int kCurveSteps = 4096;
+
+struct DeepTables {
+  std::vector<GradientColorStop> stops;
+  std::array<std::vector<float>, 4> curves;
+};
 
 struct LevelsK {
   float ib = 0.0f;
@@ -76,6 +85,8 @@ struct Consts {
   float gradient_from[3] = {};
   float gradient_to[3] = {};
   std::shared_ptr<const std::vector<float>> gradient_table;
+  std::shared_ptr<const DeepTables> deep;
+  std::array<int, 9> balance_params{};
   bool preserve = true;
   std::array<std::array<float, 256>, 3> balance{};
   float photo[3] = {};
@@ -116,6 +127,32 @@ inline float range_weight(const float *r, float h) {
     return r[3] <= r[2] ? 1.0f : (r[3] - t) / (r[3] - r[2]);
   }
   return 0.0f;
+}
+
+std::vector<float> curve_table(const std::vector<std::array<int, 2>> &points, const std::array<std::uint8_t, 256> &lut) {
+  if (points.size() < 2 || curve_lut(points) != lut) {
+    return {};
+  }
+  return curve_values(points, kCurveSteps);
+}
+
+std::shared_ptr<const DeepTables> deep_tables(const AdjustParams &p) {
+  if (p.kind == AdjustKind::GradientMap && !p.gradient_stops.empty()) {
+    auto t = std::make_shared<DeepTables>();
+    t->stops = p.gradient_stops;
+    return t;
+  }
+  if (p.kind != AdjustKind::Curves) {
+    return nullptr;
+  }
+  auto t = std::make_shared<DeepTables>();
+  t->curves[0] = curve_table(p.points, p.lut);
+  for (std::size_t ch = 0; ch < 3; ++ch) {
+    if (p.curves[ch].on) {
+      t->curves[ch + 1] = curve_table(p.curves[ch].points, p.curves[ch].lut);
+    }
+  }
+  return t;
 }
 
 Consts consts_of(const AdjustParams &p) {
@@ -166,6 +203,8 @@ Consts consts_of(const AdjustParams &p) {
   if (!p.gradient_stops.empty()) {
     c.gradient_table = std::make_shared<const std::vector<float>>(gradient_lut(p.gradient_stops, {}));
   }
+  c.deep = deep_tables(p);
+  c.balance_params = p.balance;
   c.preserve = p.preserve_luminosity;
   for (int i = 0; i < 3; ++i) {
     c.photo[i] = unorm8(static_cast<std::uint8_t>(p.photo[static_cast<std::size_t>(i)]));
@@ -222,8 +261,18 @@ inline float curves_channel(const Consts &k, int ch, std::uint8_t v) {
   return unorm8(k.lut[k.curves[ch] ? k.curves[ch][v] : v]);
 }
 
+inline float table_lerp(const std::vector<float> &t, float v) {
+  const float at = std::clamp(v, 0.0f, 1.0f) * static_cast<float>(kCurveSteps - 1);
+  const int i0 = std::min(kCurveSteps - 2, static_cast<int>(at));
+  const float f = at - static_cast<float>(i0);
+  return t[static_cast<std::size_t>(i0)] + (t[static_cast<std::size_t>(i0) + 1] - t[static_cast<std::size_t>(i0)]) * f;
+}
+
 inline float curves_deep(const Consts &k, int ch, float v) {
-  return lut_lerp(k.lut, k.curves[ch] ? lut_lerp(k.curves[ch], v) : v);
+  const std::vector<float> *own = k.deep ? &k.deep->curves[static_cast<std::size_t>(ch) + 1] : nullptr;
+  const std::vector<float> *master = k.deep ? &k.deep->curves[0] : nullptr;
+  const float x = own && !own->empty() ? table_lerp(*own, v) : k.curves[ch] ? lut_lerp(k.curves[ch], v) : v;
+  return master && !master->empty() ? table_lerp(*master, x) : lut_lerp(k.lut, x);
 }
 
 inline float desaturate_l(float r, float g, float b) {
@@ -607,6 +656,83 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
   }
 }
 
+void balance_shift_at(const std::array<int, 9> &balance, float l, float *out) {
+  constexpr float a = 0.25f;
+  constexpr float b = 0.333f;
+  constexpr float scale = 0.7f;
+  const float shadows = std::clamp((l - b) / -a + 0.5f, 0.0f, 1.0f) * scale;
+  const float midtones =
+      std::clamp((l - b) / a + 0.5f, 0.0f, 1.0f) * std::clamp((l + b - 1.0f) / -a + 0.5f, 0.0f, 1.0f) * scale;
+  const float highlights = std::clamp((l + b - 1.0f) / a + 0.5f, 0.0f, 1.0f) * scale;
+  for (std::size_t ch = 0; ch < 3; ++ch) {
+    out[ch] = (static_cast<float>(balance[ch]) * shadows + static_cast<float>(balance[3 + ch]) * midtones +
+               static_cast<float>(balance[6 + ch]) * highlights) /
+              100.0f;
+  }
+}
+
+inline float hsl_lightness(const float *c) { return (fmax2(fmax2(c[0], c[1]), c[2]) + fmin2(fmin2(c[0], c[1]), c[2])) / 2.0f; }
+
+inline void keep_lightness(float l, float *c) {
+  float h;
+  float s;
+  float ignored;
+  hsl_of(c[0], c[1], c[2], h, s, ignored);
+  rgb_of(h, s, l, c[0], c[1], c[2]);
+}
+
+void pixel_target_deep(AdjustKind kind, const Consts &k, const float *c, float *out) {
+  switch (kind) {
+  case AdjustKind::GradientMap: {
+    const float y = std::clamp((0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2]), 0.0f, 1.0f);
+    if (k.deep && !k.deep->stops.empty()) {
+      gradient_classic_color(k.deep->stops, y, out);
+      return;
+    }
+    for (int i = 0; i < 3; ++i) {
+      out[i] = k.gradient_from[i] + (k.gradient_to[i] - k.gradient_from[i]) * y;
+    }
+    return;
+  }
+  case AdjustKind::ColorBalance: {
+    const float l = hsl_lightness(c);
+    float shift[3];
+    balance_shift_at(k.balance_params, l, shift);
+    for (int i = 0; i < 3; ++i) {
+      out[i] = clamp01(c[i] + shift[i]);
+    }
+    if (k.preserve) {
+      keep_lightness(l, out);
+    }
+    return;
+  }
+  case AdjustKind::PhotoFilter:
+    for (int i = 0; i < 3; ++i) {
+      out[i] = c[i] + (c[i] * k.photo[i] - c[i]) * k.density;
+    }
+    if (k.preserve) {
+      keep_lightness(hsl_lightness(c), out);
+    }
+    return;
+  case AdjustKind::ReplaceColor: {
+    const float dr = c[0] * 255.0f - k.replace[0];
+    const float dg = c[1] * 255.0f - k.replace[1];
+    const float db = c[2] * 255.0f - k.replace[2];
+    const float d = std::sqrt(dr * dr + dg * dg + db * db);
+    const float w = k.fuzziness <= 0.0f ? (d == 0.0f ? 1.0f : 0.0f)
+                                        : std::clamp((k.fuzziness - d) / (k.fuzziness / 2.0f), 0.0f, 1.0f);
+    float t[3];
+    hue_saturation(k, c[0], c[1], c[2], t[0], t[1], t[2]);
+    for (int i = 0; i < 3; ++i) {
+      out[i] = c[i] + (t[i] - c[i]) * w;
+    }
+    return;
+  }
+  default:
+    return;
+  }
+}
+
 void target_of_deep(const AdjustParams &p, const Consts &k, const float *c, float *out) {
   std::uint8_t q[3];
   for (int i = 0; i < 3; ++i) {
@@ -652,6 +778,12 @@ void target_of_deep(const AdjustParams &p, const Consts &k, const float *c, floa
   }
   case AdjustKind::HueSaturation:
     hue_sat_full(k, c[0], c[1], c[2], out[0], out[1], out[2]);
+    break;
+  case AdjustKind::GradientMap:
+  case AdjustKind::ColorBalance:
+  case AdjustKind::PhotoFilter:
+  case AdjustKind::ReplaceColor:
+    pixel_target_deep(p.kind, k, c, out);
     break;
   default:
     pixel_target(p.kind, k, q, c[0], c[1], c[2], out[0], out[1], out[2]);

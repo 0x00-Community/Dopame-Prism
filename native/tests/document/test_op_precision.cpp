@@ -100,8 +100,20 @@ TEST(op_precision_declares_every_registered_op) {
 TEST(op_precision_selects_variants_from_the_arguments) {
   const OpPrecision *adjust = find_op_precision("adjust.apply");
   REQUIRE(adjust != nullptr);
-  CHECK_EQ(std::string(select_precision_path(*adjust, {{"kind", "gradient_map"}}, 16)->loss),
-           std::string("the gradient map reads 8-bit luminosity"));
+  CHECK_EQ(std::string(select_precision_path(*adjust, {{"kind", "gradient_map"}}, 16)->when), std::string("gradient map"));
+  CHECK_EQ(std::string(select_precision_path(*adjust, {{"kind", "gradient_map"}}, 16)->loss), std::string());
+  std::vector<int> identity(256);
+  for (int i = 0; i < 256; ++i) {
+    identity[static_cast<std::size_t>(i)] = i;
+  }
+  const Json points = Json::array({Json::array({0, 0}), Json::array({255, 255})});
+  CHECK_EQ(std::string(select_precision_path(*adjust, {{"kind", "curves"}, {"lut", identity}, {"points", points}}, 16)->when),
+           std::string("curves from points"));
+  identity[128] = 140;
+  CHECK_EQ(std::string(select_precision_path(*adjust, {{"kind", "curves"}, {"lut", identity}, {"points", points}}, 16)->when),
+           std::string("curves from a table"));
+  CHECK_EQ(std::string(select_precision_path(*adjust, {{"kind", "curves"}, {"lut", Json::array()}}, 16)->when),
+           std::string("curves from a table"));
   CHECK_EQ(std::string(select_precision_path(*adjust, {{"kind", "levels"}}, 16)->loss), std::string());
   const OpPrecision *rotate = find_op_precision("image.rotate");
   REQUIRE(rotate != nullptr);

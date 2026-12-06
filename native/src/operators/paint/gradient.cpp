@@ -501,6 +501,21 @@ std::vector<float> gradient_lut(const std::vector<GradientColorStop> &colors,
   return lut;
 }
 
+void gradient_classic_color(const std::vector<GradientColorStop> &colors, float t, float *rgb) {
+  rgb[0] = rgb[1] = rgb[2] = 0.0f;
+  sample_stops(
+      colors, t,
+      [](const GradientColorStop &s, float *out) {
+        for (int c = 0; c < 3; ++c) {
+          out[c] = unorm8(s.color[static_cast<std::size_t>(c)]);
+        }
+      },
+      rgb, 3);
+  for (int c = 0; c < 3; ++c) {
+    rgb[c] = std::clamp(rgb[c], 0.0f, 1.0f);
+  }
+}
+
 bool gradient_degenerate(const GradientParams &params) {
   Geometry g = geometry_of(params);
   return !(g.len2 > 0.0f) || !std::isfinite(g.len2) || !(g.len > 0.0f);

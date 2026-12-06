@@ -79,4 +79,14 @@ std::array<std::uint8_t, 256> curve_lut(const std::vector<std::array<int, 2>> &i
   return lut;
 }
 
+std::vector<float> curve_values(const std::vector<std::array<int, 2>> &input, int count) {
+  const Spline spline(input);
+  std::vector<float> out(static_cast<std::size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    const double x = 255.0 * static_cast<double>(i) / static_cast<double>(count - 1);
+    out[static_cast<std::size_t>(i)] = static_cast<float>(std::clamp(spline.at(x), 0.0, 255.0) / 255.0);
+  }
+  return out;
+}
+
 }

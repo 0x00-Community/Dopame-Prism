@@ -199,3 +199,279 @@ TEST(precision_blur_then_levels_keeps_the_ramp_on_a_sixteen_bit_band) {
               have, want, 100.0 * static_cast<double>(have) / static_cast<double>(want));
   CHECK(have * 10 >= want * 9);
 }
+
+namespace {
+
+struct Rgb {
+  double r = 0.0;
+  double g = 0.0;
+  double b = 0.0;
+};
+
+void hsl_of(const Rgb &c, double &h, double &s, double &l) {
+  const double mx = std::max({c.r, c.g, c.b});
+  const double mn = std::min({c.r, c.g, c.b});
+  l = (mx + mn) / 2.0;
+  const double d = mx - mn;
+  if (d == 0.0) {
+    h = 0.0;
+    s = 0.0;
+    return;
+  }
+  const double num = mx == c.r ? c.g - c.b : mx == c.g ? c.b - c.r : c.r - c.g;
+  const double off = mx == c.r ? 0.0 : mx == c.g ? 2.0 : 4.0;
+  h = 60.0 * (num / d + off);
+  h = h < 0.0 ? h + 360.0 : h;
+  s = d / (1.0 - std::fabs(2.0 * l - 1.0));
+}
+
+double hsl_channel(double n, double h, double s, double l) {
+  const double a = s * std::min(l, 1.0 - l);
+  double k = n + h / 30.0;
+  k = k >= 12.0 ? k - 12.0 : k;
+  return l - a * std::max(std::min({k - 3.0, 9.0 - k, 1.0}), -1.0);
+}
+
+Rgb rgb_of(double h, double s, double l) { return {hsl_channel(0.0, h, s, l), hsl_channel(8.0, h, s, l), hsl_channel(4.0, h, s, l)}; }
+
+Rgb with_lightness(const Rgb &c, double l) {
+  double h;
+  double s;
+  double ignored;
+  hsl_of(c, h, s, ignored);
+  return rgb_of(h, s, l);
+}
+
+double lightness(const Rgb &c) { return (std::max({c.r, c.g, c.b}) + std::min({c.r, c.g, c.b})) / 2.0; }
+
+double clamp01(double v) { return std::clamp(v, 0.0, 1.0); }
+
+struct Stop {
+  double at;
+  double mid;
+  int r;
+  int g;
+  int b;
+};
+
+Rgb gradient_at(const std::vector<Stop> &stops, double t) {
+  const auto rgb = [](const Stop &s) { return Rgb{s.r / 255.0, s.g / 255.0, s.b / 255.0}; };
+  if (t <= stops.front().at) {
+    return rgb(stops.front());
+  }
+  if (t >= stops.back().at) {
+    return rgb(stops.back());
+  }
+  std::size_t i = 0;
+  while (i + 2 < stops.size() && t >= stops[i + 1].at) {
+    ++i;
+  }
+  const double u0 = (t - stops[i].at) / (stops[i + 1].at - stops[i].at);
+  const double m = stops[i].mid;
+  const double u = u0 < m ? 0.5 * u0 / m : 0.5 + 0.5 * (u0 - m) / (1.0 - m);
+  const Rgb a = rgb(stops[i]);
+  const Rgb b = rgb(stops[i + 1]);
+  return {a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u, a.b + (b.b - a.b) * u};
+}
+
+struct Spline {
+  std::vector<double> xs;
+  std::vector<double> ys;
+  std::vector<double> m;
+
+  explicit Spline(const std::vector<std::array<int, 2>> &pts) {
+    const std::size_t n = pts.size();
+    for (const auto &p : pts) {
+      xs.push_back(p[0]);
+      ys.push_back(p[1]);
+    }
+    m.assign(n, 0.0);
+    std::vector<double> a(n, 0.0), b(n, 1.0), c(n, 0.0), d(n, 0.0);
+    for (std::size_t i = 1; i + 1 < n; ++i) {
+      a[i] = xs[i] - xs[i - 1];
+      c[i] = xs[i + 1] - xs[i];
+      b[i] = 2.0 * (a[i] + c[i]);
+      d[i] = 6.0 * ((ys[i + 1] - ys[i]) / c[i] - (ys[i] - ys[i - 1]) / a[i]);
+    }
+    for (std::size_t i = 1; i < n; ++i) {
+      const double w = a[i] / b[i - 1];
+      b[i] -= w * c[i - 1];
+      d[i] -= w * d[i - 1];
+    }
+    m[n - 1] = d[n - 1] / b[n - 1];
+    for (std::size_t k = n - 1; k-- > 0;) {
+      m[k] = (d[k] - c[k] * m[k + 1]) / b[k];
+    }
+  }
+
+  double unit(double v) const {
+    const double x = v * 255.0;
+    if (x <= xs.front()) {
+      return ys.front() / 255.0;
+    }
+    if (x >= xs.back()) {
+      return ys.back() / 255.0;
+    }
+    std::size_t i = 0;
+    while (x > xs[i + 1]) {
+      ++i;
+    }
+    const double h = xs[i + 1] - xs[i];
+    const double t0 = xs[i + 1] - x;
+    const double t1 = x - xs[i];
+    const double y = (m[i] * t0 * t0 * t0 + m[i + 1] * t1 * t1 * t1) / (6.0 * h) + (ys[i] / h - m[i] * h / 6.0) * t0 +
+                     (ys[i + 1] / h - m[i + 1] * h / 6.0) * t1;
+    return std::clamp(y, 0.0, 255.0) / 255.0;
+  }
+};
+
+Json points_json(const std::vector<std::array<int, 2>> &pts) {
+  Json out = Json::array();
+  for (const auto &p : pts) {
+    out.push_back({p[0], p[1]});
+  }
+  return out;
+}
+
+Json lut_json(const Spline &s) {
+  Json out = Json::array();
+  for (int x = 0; x < 256; ++x) {
+    out.push_back(static_cast<int>(std::floor(s.unit(x / 255.0) * 255.0 + 0.5)));
+  }
+  return out;
+}
+
+using AdjustRef = Rgb (*)(const Rgb &);
+
+struct AdjustCase {
+  const char *name;
+  Json args;
+  AdjustRef ref;
+};
+
+const std::vector<Stop> &map_stops() {
+  static const std::vector<Stop> stops = {{0.0, 0.5, 20, 30, 120}, {0.37, 0.3, 240, 120, 40}, {1.0, 0.5, 250, 250, 210}};
+  return stops;
+}
+
+Rgb balance(const Rgb &c, bool preserve) {
+  const int k[9] = {30, -10, 5, -20, 15, 0, 10, 0, -25};
+  const double l = lightness(c);
+  const double a = 0.25;
+  const double b = 0.333;
+  const double shadows = std::clamp((l - b) / -a + 0.5, 0.0, 1.0) * 0.7;
+  const double midtones = std::clamp((l - b) / a + 0.5, 0.0, 1.0) * std::clamp((l + b - 1.0) / -a + 0.5, 0.0, 1.0) * 0.7;
+  const double highlights = std::clamp((l + b - 1.0) / a + 0.5, 0.0, 1.0) * 0.7;
+  const auto shift = [&](int ch) { return (k[ch] * shadows + k[3 + ch] * midtones + k[6 + ch] * highlights) / 100.0; };
+  const Rgb out{clamp01(c.r + shift(0)), clamp01(c.g + shift(1)), clamp01(c.b + shift(2))};
+  return preserve ? with_lightness(out, l) : out;
+}
+
+Rgb photo(const Rgb &c) {
+  const double f[3] = {236 / 255.0, 138 / 255.0, 0.0};
+  const double density = 0.6;
+  const Rgb out{c.r + (c.r * f[0] - c.r) * density, c.g + (c.g * f[1] - c.g) * density, c.b + (c.b * f[2] - c.b) * density};
+  return with_lightness(out, lightness(c));
+}
+
+Rgb replace(const Rgb &c) {
+  const double d = std::sqrt(std::pow(c.r * 255.0 - 128.0, 2) + std::pow(c.g * 255.0 - 96.0, 2) + std::pow(c.b * 255.0 - 160.0, 2));
+  const double fuzz = 120.0;
+  const double w = std::clamp((fuzz - d) / (fuzz / 2.0), 0.0, 1.0);
+  double h;
+  double s;
+  double l;
+  hsl_of(c, h, s, l);
+  double h2 = h + 40.0;
+  h2 = h2 >= 360.0 ? h2 - 360.0 : h2;
+  const double s2 = clamp01(s * (1.0 - 0.3));
+  const double light = 0.1;
+  const auto lighten = [&](double v) { return v * (1.0 - light) + light; };
+  const Rgb t = rgb_of(h2, s2, l);
+  const Rgb shifted{lighten(t.r), lighten(t.g), lighten(t.b)};
+  return {c.r + (shifted.r - c.r) * w, c.g + (shifted.g - c.g) * w, c.b + (shifted.b - c.b) * w};
+}
+
+const std::vector<std::array<int, 2>> kMaster = {{0, 0}, {64, 40}, {192, 220}, {255, 255}};
+const std::vector<std::array<int, 2>> kRed = {{0, 10}, {128, 150}, {255, 240}};
+
+Rgb curves(const Rgb &c) {
+  static const Spline master(kMaster);
+  static const Spline red(kRed);
+  return {master.unit(red.unit(c.r)), master.unit(c.g), master.unit(c.b)};
+}
+
+std::vector<AdjustCase> adjust_cases() {
+  Json stops = Json::array();
+  for (const Stop &s : map_stops()) {
+    stops.push_back({{"at", s.at}, {"mid", s.mid}, {"color", {s.r, s.g, s.b}}});
+  }
+  return {
+      {"gradient map, three stops",
+       {{"kind", "gradient_map"}, {"stops", stops}},
+       [](const Rgb &c) { return gradient_at(map_stops(), 0.299 * c.r + 0.587 * c.g + 0.114 * c.b); }},
+      {"color balance, preserve luminosity",
+       {{"kind", "color_balance"}, {"shadow_r", 30}, {"shadow_g", -10}, {"shadow_b", 5}, {"mid_r", -20}, {"mid_g", 15},
+        {"high_r", 10}, {"high_b", -25}, {"preserve", 1}},
+       [](const Rgb &c) { return balance(c, true); }},
+      {"color balance, plain",
+       {{"kind", "color_balance"}, {"shadow_r", 30}, {"shadow_g", -10}, {"shadow_b", 5}, {"mid_r", -20}, {"mid_g", 15},
+        {"high_r", 10}, {"high_b", -25}, {"preserve", 0}},
+       [](const Rgb &c) { return balance(c, false); }},
+      {"photo filter, preserve luminosity",
+       {{"kind", "photo_filter"}, {"filter_r", 236}, {"filter_g", 138}, {"filter_b", 0}, {"density", 60}, {"preserve", 1}},
+       photo},
+      {"replace color",
+       {{"kind", "replace_color"}, {"color_r", 128}, {"color_g", 96}, {"color_b", 160}, {"fuzziness", 120}, {"hue", 40},
+        {"saturation", -30}, {"lightness", 10}},
+       replace},
+      {"curves, master and red points",
+       {{"kind", "curves"}, {"points", points_json(kMaster)}, {"lut", lut_json(Spline(kMaster))},
+        {"points_red", points_json(kRed)}, {"lut_red", lut_json(Spline(kRed))}},
+       curves},
+  };
+}
+
+}
+
+TEST(precision_sixteen_bit_adjustments_read_both_planes) {
+  Env env;
+  const int side = 256;
+  const Samples16 source = precision_ref::noise(side, side, 91u, false);
+  for (const AdjustCase &k : adjust_cases()) {
+    Opened o = open_samples(env, side, side, source);
+    REQUIRE(!o.id.empty());
+    REQUIRE(commit(env, o, {op("adjust.apply", o.layer, k.args)}));
+    const Samples16 got = layer_samples(env.kernel.documents().get(o.id)->state.layers[0]);
+    Stats s;
+    s.tolerance = 1.0;
+    for (std::size_t p = 0; p * 4 < got.size(); ++p) {
+      const Rgb in{source[p * 4] / 65535.0, source[p * 4 + 1] / 65535.0, source[p * 4 + 2] / 65535.0};
+      const Rgb want = k.ref(in);
+      s.add(got[p * 4], clamp01(want.r) * 65535.0);
+      s.add(got[p * 4 + 1], clamp01(want.g) * 65535.0);
+      s.add(got[p * 4 + 2], clamp01(want.b) * 65535.0);
+      s.add(got[p * 4 + 3], source[p * 4 + 3]);
+    }
+    s.print((std::string("adjust.apply ") + k.name).c_str(), "LSB16");
+    CHECK_EQ(s.over, std::size_t{0});
+  }
+}
+
+TEST(precision_gradient_map_keeps_the_ramp_on_a_sixteen_bit_band) {
+  Env env;
+  const int w = 4096;
+  const Samples16 source = precision_ref::ramp(w, 1, 0x2000);
+  Opened o = open_samples(env, w, 1, source);
+  REQUIRE(!o.id.empty());
+  const Json map{{"kind", "gradient_map"}, {"stops", {{{"at", 0.0}, {"color", {0, 0, 0}}}, {{"at", 1.0}, {"color", {255, 255, 255}}}}}};
+  REQUIRE(commit(env, o, {op("adjust.apply", o.layer, map)}));
+  const Samples16 got = layer_samples(env.kernel.documents().get(o.id)->state.layers[0]);
+  std::vector<long> mine;
+  for (int x = 0; x < w; ++x) {
+    mine.push_back(got[static_cast<std::size_t>(x) * 4]);
+  }
+  const std::size_t have = precision_ref::distinct(mine);
+  std::printf("    gradient map on a 4096-value 16-bit ramp: %zu distinct outputs of 4096 inputs\n", have);
+  CHECK(have * 10 >= 4096 * 9);
+}

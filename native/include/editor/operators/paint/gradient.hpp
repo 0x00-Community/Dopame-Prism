@@ -44,6 +44,7 @@ struct GradientParams {
 std::vector<float> gradient_lut(const std::vector<GradientColorStop> &colors,
                                 const std::vector<GradientAlphaStop> &alphas,
                                 GradientInterpolation method = GradientInterpolation::Classic);
+void gradient_classic_color(const std::vector<GradientColorStop> &colors, float t, float *rgb);
 std::vector<GradientColorStop> two_color_stops(const Rgba8 &from, const Rgba8 &to);
 std::vector<GradientAlphaStop> two_alpha_stops(float from, float to);
 bool gradient_degenerate(const GradientParams &params);

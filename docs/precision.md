@@ -93,7 +93,7 @@ flowchart LR
 | 读取方 | 原生测试，参考实现写在测试里 |
 | 现状 | 走 16 位或浮点路径的 op 共 7 个：`fill.apply`、`pixels.clear`、`gradient.apply`、`adjust.apply`、`layer.merge`、`layer.stamp`、`image.mode`（灰度与深度转换）。另有 10 个 op 只搬运两张平面（§3.13）。其余写像素的 op 只读高字节、按 8 位计算，高字节变了的样本 `lo := hi`，每个都在 §3.14 声明了损失 |
 | 证据 | 现有测试对 8 位结果比较（`adjust_channel_kinds_deep_follow_the_8bit_result`、`depth_property_adjustments_agree_between_8_and_16_bits`，差 ≤ 1 LSB8），色带测试只有色阶与渐变（`deep_levels_round_trip_keeps_the_ramp`、`deep_gradient_renders_low_bytes`）。M448 加了 float64 参考的测试（`test_precision_reference.cpp`）：反相 0、色阶 0.505 LSB16、合并图层 0.508 LSB16，色阶在 16 级高字节的色带上保住 3856 级中的全部 |
-| 缺口 | 画笔、全部滤镜、变换与重采样、合并到下一层、颜色转换等都是 8 位；调整里渐变映射、色彩平衡、照片滤镜、替换颜色仍有 8 位输入（§3.4）。M448 以后这些损失都有声明（§3.14），在 16 位文档里提交时回执带 `precision` 警告，历史项与状态栏显示 8-bit 标记 |
+| 缺口 | 画笔、高斯与方框以外的滤镜、变换与重采样、合并到下一层、颜色转换等都是 8 位（M452 修好了高斯与方框模糊，以及渐变映射、色彩平衡、照片滤镜、替换颜色的 8 位输入，§4.6）。M448 以后这些损失都有声明（§3.14），在 16 位文档里提交时回执带 `precision` 警告，历史项与状态栏显示 8-bit 标记 |
 
 ### 2.4 L3 高位深合成与颜色处理
 
@@ -143,7 +143,7 @@ flowchart LR
 | 声明 | 损失是否在发生前或导出时告知用户 | 无损失、已声明（报告或界面）、未声明 |
 | 证据 | 代码位置 | 文件名与行号，路径见 §3.2 |
 
-“存储”到“低字节”六列是精度声明，说的是代码打算怎样算；“误差”一列是验证，说的是结果实际差多少。两者分开记，因为声明为 Float32 并不证明误差在界内：曲线声明 Float32，中间却经过 8 位的表（§3.4）；混合模式声明 Float32，测试却只覆盖了 8 位可表示的输入（§3.8）。“声明”一列另指损失是否告知了用户或写进导出报告。
+“存储”到“低字节”六列是精度声明，说的是代码打算怎样算；“误差”一列是验证，说的是结果实际差多少。两者分开记，因为声明为 Float32 并不证明误差在界内：M452 以前曲线声明 Float32，中间却经过 8 位的表（§3.4）；混合模式声明 Float32，测试却只覆盖了 8 位可表示的输入（§3.8）。“声明”一列另指损失是否告知了用户或写进导出报告。
 
 8 位算子在 16 位文档里的误差上界可以直接推出。输入取高字节，相对真实值差 `(lo − hi) / 65535`，最多 ±255 LSB16；输出量化到 8 位再乘 257，最多 ±128.5 LSB16。所以增益为 g 的算子误差不超过 255 · g + 128.5 LSB16，单位增益约 ±1.5 LSB8；色阶把输入拉伸 16 倍时，误差被放大成可见的色带。写入范围内高字节没有变的样本保留原来的 16 位值，与参考差不超过同一上界。下表把这个上界写作“推导 ±(255g + 129)”。
 
@@ -198,7 +198,7 @@ flowchart LR
 | `fill.pattern` | UInt16 | UInt8 图案 | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±129 | 未声明 | `paint_ops.cpp:904` |
 | `fill.content_aware` | UInt16 | UInt8（高字节） | Float32 | UInt8 瓦片 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:489` |
 | `path.fill` | UInt16 | UInt8 颜色 | Float32 覆盖率 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `path_ops.cpp:171` |
-| `adjust.apply`（见下表） | UInt16 | UInt16 | Float32 | 按种类 | UInt16 | 重算 | 未对 float64 测，与 8 位结果差 ≤ 1 LSB8 | 按种类 | `paint_ops.cpp:1167`、`adjust.cpp:971` |
+| `adjust.apply`（见下表） | UInt16 | UInt16 | Float32 | 按种类 | UInt16 | 重算 | 反相、色阶、渐变映射、色彩平衡、照片滤镜、替换颜色、带控制点的曲线实测 ≤ 0.528 LSB16，其余种类与 8 位结果差 ≤ 1 LSB8 | 按种类 | `paint_ops.cpp:1167`、`adjust.cpp:971` |
 | `adjust.auto`（自动色调、对比度、颜色） | UInt16 | UInt8（高字节） | UInt8 查找表 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:1143` |
 | `adjust.match_color` | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `paint_ops.cpp:686` |
 | `image.apply`（应用图像） | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) | 未声明 | `calc_ops.cpp:190` |
@@ -211,14 +211,15 @@ flowchart LR
 | 种类 | 输入 | 计算 | 中间 | 8 位残留 | 证据 |
 |---|---|---|---|---|---|
 | 反相、色阶、亮度对比度、曝光 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:605-625` |
-| 曲线 | Float32 | Float32 线性插值 | UInt8 的 256 项表 | 曲线形状量化到 8 位，插值后平滑 | `adjust.cpp:212-224` |
+| 曲线，带控制点（M452） | Float32 | Float32 线性插值 | Float32 的 4096 项表，由控制点的三次样条直接求值 | 无（控制点本身是 0–255 的整数，与 Photoshop 相同） | `adjust.cpp` 的 `curve_table`、`curves_deep`；`curve.cpp` 的 `curve_values` |
+| 曲线，只有查找表 | Float32 | Float32 线性插值 | UInt8 的 256 项表 | 表本身是用户给的 8 位形状，插值后平滑；控制点与表不符时也走这条 | `adjust.cpp` 的 `curves_deep` |
 | 阈值 | 15 位整数（`round(c · 32768)`） | 整数亮度 `300 R + 590 G + 110 B` 与 `1000 · floor(level · 32768 / 255)` 比较（Photoshop 的 16 位规则，native.md §6.110） | 无 | 输入按 Photoshop 的规则取 15 位值，输出只有黑白两级 | `adjust.cpp` 的 `target_of_deep`；`precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values`，`adjustments/threshold_16bits_rgb.psd`、`threshold_16bits_grayscale.psd` |
 | 色调分离 | UInt16（`lround(c · 65535)`） | 整数 `min(v · L div 65536, L − 1) / (L − 1)`（Photoshop 的 16 位规则，native.md §6.110） | 无 | 无 | `adjust.cpp` 的 `posterize_deep`；`precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values`，`adjustments/posterize_16bits_rgb.psd`、`posterize_16bits_grayscale.psd` |
 | 去色、色相饱和度、自然饱和度、黑白、可选颜色、通道混合器 | Float32 | Float32 公式 | 无 | 无 | `adjust.cpp:637-644`、`:465-530` |
-| 照片滤镜 | Float32 | Float32 | 无 | 保留明度时亮度取 8 位输入（`adjust.cpp:486-493`），输出只有 8 位亮度级 | `adjust.cpp:482-498` |
-| 色彩平衡 | Float32 | Float32 | 无 | 偏移量按 8 位亮度查表，保留明度时亮度取 8 位输入（`adjust.cpp:412-423`） | `adjust.cpp:410-426` |
-| 替换颜色 | Float32 | Float32 | 无 | 选色距离按 8 位输入算（`adjust.cpp:507-510`），选区边缘有 8 位台阶 | `adjust.cpp:506-518` |
-| 渐变映射 | UInt8 亮度 | 查 4096 项表 | Float32 表 | 亮度由 8 位输入算（`adjust.cpp:532`），16 位渐变上只有 256 级输出 | `adjust.cpp:531-541` |
+| 照片滤镜 | Float32 | Float32 | 无 | 无（M452 以前保留明度时亮度取 8 位输入） | `adjust.cpp` 的 `pixel_target_deep` |
+| 色彩平衡 | Float32 | Float32 | 无 | 无（M452 以前偏移量按 8 位亮度查表，保留明度时亮度取 8 位输入） | `adjust.cpp` 的 `balance_shift_at`、`pixel_target_deep` |
+| 替换颜色 | Float32 | Float32 | 无 | 无（M452 以前选色距离按 8 位输入算，选区边缘有 8 位台阶） | `adjust.cpp` 的 `pixel_target_deep` |
+| 渐变映射 | Float32 亮度 | 色标直接求值（经典色标）或首尾线性插值 | 无 | 无（M452 以前亮度由 8 位输入算，16 位渐变上只有 256 级输出；现在 4096 级输入得到 4096 级输出） | `adjust.cpp` 的 `pixel_target_deep`，`gradient.cpp` 的 `gradient_classic_color` |
 
 ### 3.5 滤镜
 
@@ -371,7 +372,7 @@ op 表登记 140 个 op。按 RGB16 文档里写图层像素时的计算精度�
 
 <!-- precision-matrix:begin -->
 
-op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 44 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 111 行，其中 65 行声明了损失，没有未声明的行。
+op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 44 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 112 行，其中 61 行声明了损失，没有未声明的行。
 
 | op | 位深 | 条件 | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差上界 | 声明的损失 | 验证 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -394,7 +395,7 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `pixels.magic_erase` | 16 | 默认 | UInt16 | UInt8（高字节） | UInt8 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `fill.flood` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `adjust.auto` | 16 | 默认 | UInt16 | UInt8（高字节） | UInt8 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
-| `filter.apply` | 16 | gaussian or box blur | UInt16 | UInt16 | Float32 | Float32 | UInt16 | 重算 | 实测 0.512 LSB16 | 无损失 | `precision_gaussian_and_box_blur_match_float64` |
+| `filter.apply` | 16 | 高斯或方框模糊 | UInt16 | UInt16 | Float32 | Float32 | UInt16 | 重算 | 实测 0.512 LSB16 | 无损失 | `precision_gaussian_and_box_blur_match_float64` |
 | `filter.apply` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | UInt8 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | `deep_eight_bit_operators_keep_low_bytes_outside_their_write_mask` |
 | `image.convert_profile` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | Float32 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
 | `layer.merge_down` | 16 | 默认 | UInt16 | UInt8（高字节） | Float32 | 无 | UInt8 × 257 | 逐样本 `lo := hi` | 推导 ±(255g + 129) LSB16 | computed at 8 bits per channel | 无 |
@@ -443,13 +444,14 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `pixels.clear` | 16 | 默认 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 0 | 无损失 | `deep_clear_with_a_feathered_selection_scales_alpha_only_inside_it` |
 | `layer.merge` | 16 | 默认 | UInt16 | UInt16 | Float32 | Float32 | UInt16 | 重算 | 实测 0.508 LSB16 | 无损失 | `precision_merge_matches_float64` |
 | `layer.stamp` | 16 | 默认 | UInt16 | UInt16 | Float32 | Float32 | UInt16 | 重算 | 未测 | 无损失 | 无 |
-| `adjust.apply` | 16 | 渐变映射 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | the gradient map reads 8-bit luminosity | 无 |
-| `adjust.apply` | 16 | 色彩平衡 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | color balance reads 8-bit luminosity | 无 |
-| `adjust.apply` | 16 | 照片滤镜 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | Preserve Luminosity reads 8-bit luminosity | 无 |
-| `adjust.apply` | 16 | 替换颜色 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | the color range is measured at 8 bits per channel | 无 |
+| `adjust.apply` | 16 | 渐变映射 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 实测 0.507 LSB16 | 无损失 | `precision_sixteen_bit_adjustments_read_both_planes` |
+| `adjust.apply` | 16 | 色彩平衡 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 实测 0.528 LSB16 | 无损失 | `precision_sixteen_bit_adjustments_read_both_planes` |
+| `adjust.apply` | 16 | 照片滤镜 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 实测 0.521 LSB16 | 无损失 | `precision_sixteen_bit_adjustments_read_both_planes` |
+| `adjust.apply` | 16 | 替换颜色 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 实测 0.510 LSB16 | 无损失 | `precision_sixteen_bit_adjustments_read_both_planes` |
 | `adjust.apply` | 16 | 色调分离 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | 无损失 | `precision_sixteen_bit_posterize_matches_photoshop_on_sixteen_bit_values` |
 | `adjust.apply` | 16 | 阈值 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | Threshold compares 15-bit values (Photoshop's 16-bit rule); the output is black or white | `precision_sixteen_bit_threshold_matches_photoshop_on_fifteen_bit_values` |
-| `adjust.apply` | 16 | 曲线 | UInt16 | UInt16 | Float32 | UInt8 | UInt16 | 重算 | 未测 | 无损失 | `depth_property_identity_adjustments_keep_16_bit_values` |
+| `adjust.apply` | 16 | 曲线，带控制点 | UInt16 | UInt16 | Float32 | Float32 | UInt16 | 重算 | 实测 0.507 LSB16 | 无损失 | `precision_sixteen_bit_adjustments_read_both_planes` |
+| `adjust.apply` | 16 | 曲线，只有查找表 | UInt16 | UInt16 | Float32 | UInt8 | UInt16 | 重算 | 未测 | 无损失 | `depth_property_identity_adjustments_keep_16_bit_values` |
 | `adjust.apply` | 16 | 默认 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 实测 0.505 LSB16 | 无损失 | `precision_adjust_invert_and_levels_match_float64` |
 | `image.mode` | 16 | 转为 8 位 | UInt16 | UInt16 | UInt16 | 无 | UInt8 | 丢弃 | 实测 0.498 LSB8 | 用户选择的降位 | `precision_mode_sixteen_to_eight_rounds` |
 | `image.mode` | 16 | 默认 | UInt16 | UInt16 | Float32 | 无 | UInt16 | 重算 | 未测 | 无损失 | 无 |
@@ -502,7 +504,7 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `layer.via_copy` | 16 位计算一类 | 搬运一类，剪切处 Float32 | 拷贝逐位搬运，归入搬运更准确 |
 | `fill.apply`、`gradient.apply` 锁定透明像素 | 单独一行 | 由文档状态决定的路径 | 锁定在图层上，不在参数里，回执靠 `reconcile_low` 的信号回落 |
 | `layer.merge_down` 下层带样式 | 单独一行 | 由文档状态决定的路径 | 同上 |
-| `adjust.apply` 曲线 | 8 位残留：曲线形状量化到 256 项表 | 中间一列为 UInt8，没有声明损失 | 控制点在 Photoshop 里同样是 0–255 的整数，表间插值在 Float32 上，16 位输入不丢级数 |
+| `adjust.apply` 曲线 | 8 位残留：曲线形状量化到 256 项表 | 中间一列为 UInt8，没有声明损失 | 控制点在 Photoshop 里同样是 0–255 的整数，表间插值在 Float32 上，16 位输入不丢级数。M452 起带控制点时中间为 Float32 的 4096 项表，只有查找表时仍为 UInt8 |
 | `adjust.apply` 色调分离 | 输入取最近的 8 位值 | 没有声明损失 | 输出本来只有 2–255 级；M450 改为按 16 位值计算，两表一致 |
 | 蒙版与选区 op 的计算一列 | 没有细分 | 几何类（选区形状、羽化、变换、路径）为 Float32，其余为 UInt8 | 生成表更细 |
 | 误差一列 | 实测或推导，带测试名 | 只有登记了测试名的路径写“实测”，其余写“推导”或“未测” | 手写表的实测数字仍以手写表为准 |
@@ -570,7 +572,7 @@ Photoshop 在 16 位文档里禁用滤镜库及其中的艺术效果、画笔描
 | 模糊、锐化、杂色与其余滤镜 | 可用 | 高斯与方框模糊 16 位（M452）；其余可用，按 8 位计算（U3、U16） | 8 位计算的种类有 |
 | 画笔、修复、涂抹与油漆桶 | 可用 | 可用，按 8 位计算（U15） | 有 |
 | 变换、图像大小、任意角度旋转 | 可用 | 可用，按 8 位重采样（U5） | 有 |
-| 填充、渐变、清除、调整命令 | 可用 | 16 位；四种调整有 8 位残留（U2） | 只有残留的四种 |
+| 填充、渐变、清除、调整命令 | 可用 | 16 位（M452 修好了四种调整的 8 位残留） | 没有 |
 | 文字、形状、填充图层、置入 | 可用 | 可用，按 8 位渲染或解码（U14） | 有 |
 | 魔棒、色彩范围等从像素建选区 | 可用 | 可用，按 8 位比较颜色 | 没有：结果本来就是 8 位选区，标记会出现在每次选择上 |
 | 移动、裁剪、画布大小、拷贝粘贴 | 可用 | 两张平面逐位搬运 | 没有 |
@@ -584,6 +586,12 @@ Photoshop 在 16 位文档里禁用滤镜库及其中的艺术效果、画笔描
 | 编号 | 状态 | 之前 | 之后 | 证据 |
 |---|---|---|---|---|
 | U3 | 高斯模糊与方框模糊已修好；表面、动感、径向、镜头模糊仍是 8 位（已声明） | 253.0–256.0 | 0.505–0.512 | `precision_gaussian_and_box_blur_match_float64`、`precision_blur_then_levels_keeps_the_ramp_on_a_sixteen_bit_band` |
+| U2 渐变映射（三个经典色标，中点 0.3） | 已修好；4096 级的 16 位渐变得到 4096 级输出 | 302.3 | 0.507 | `precision_sixteen_bit_adjustments_read_both_planes`、`precision_gradient_map_keeps_the_ramp_on_a_sixteen_bit_band` |
+| U2 色彩平衡，保留明度 | 已修好 | 731.8 | 0.517–0.528 | `precision_sixteen_bit_adjustments_read_both_planes` |
+| U2 色彩平衡，不保留明度 | 已修好 | 357.1 | 0.505 | 同上 |
+| U2 照片滤镜，保留明度 | 已修好 | 246.2 | 0.521 | 同上 |
+| U2 替换颜色 | 已修好 | 349.4 | 0.510 | 同上 |
+| U2 曲线，带控制点（主曲线加红通道） | 已修好：4096 项 Float32 表；只有查找表的曲线仍按 256 项表插值（不算损失，§3.15） | 263.5 | 0.507 | 同上 |
 
 ## 5. 声明审计
 
