@@ -146,6 +146,7 @@ const std::vector<std::string> &incomplete_arg_ops() {
 
 TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,
                            std::uint64_t &next_layer_id, ThreadPool &pool, TextEngine &typeset, int channel) {
+  check_operations(operations, doc.state.depth);
   TxOutcome out;
   out.state = doc.state;
   OpContext c{doc, out.state, out.rects, out.mask_rects, out.touched, out.warnings, binaries, next_layer_id, pool,

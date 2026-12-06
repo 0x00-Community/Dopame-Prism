@@ -334,6 +334,7 @@ add_library(editor_document STATIC
   src/document/ops/mask_ops.cpp
   src/document/ops/op_context.cpp
   src/document/ops/op_precision.cpp
+  src/document/precision_chain.cpp
   src/document/ops/paint_ops.cpp
   src/document/ops/path_ops.cpp
   src/document/ops/registry.cpp

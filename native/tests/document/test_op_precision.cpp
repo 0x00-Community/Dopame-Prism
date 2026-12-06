@@ -202,3 +202,74 @@ TEST(op_precision_warns_only_when_eight_bit_values_replace_low_bytes) {
   CHECK(low_tiles() != before);
 }
 
+
+TEST(precision_chain_accepts_every_declared_sixteen_bit_path) {
+  std::size_t checked = 0;
+  std::size_t narrowing = 0;
+  for (const OpPrecision &d : op_precision_table()) {
+    if (d.writes != Writes::Pixels) {
+      continue;
+    }
+    for (const PrecisionPath &p : d.paths) {
+      if (p.depth != 16) {
+        continue;
+      }
+      try {
+        narrowing += check_chain(Bits::U16, {path_stage(d.op, p)}).narrowed.size();
+      } catch (const Error &e) {
+        std::printf("    %s\n", e.what());
+        CHECK(false);
+      }
+      ++checked;
+    }
+  }
+  std::printf("    %zu 16-bit paths checked, %zu narrow with a declared loss\n", checked, narrowing);
+  CHECK(checked > 60);
+  CHECK(narrowing > 0);
+  const OpPrecision *filter = find_op_precision("filter.apply");
+  REQUIRE(filter != nullptr);
+  const ChainCheck eight = check_chain(Bits::U16, {path_stage("filter.apply", *select_precision_path(*filter, {{"kind", "add_noise"}}, 16))});
+  CHECK_EQ(eight.carried, 8);
+  CHECK_EQ(eight.narrowed.size(), std::size_t{1});
+  const ChainCheck blur = check_chain(Bits::U16, {path_stage("filter.apply", *select_precision_path(*filter, {{"kind", "gaussian_blur"}}, 16))});
+  CHECK_EQ(blur.carried, 16);
+  CHECK(blur.narrowed.empty());
+}
+
+TEST(precision_chain_rejects_an_undeclared_narrowing_and_names_the_step) {
+  const std::vector<ChainStage> stages = {{"composite", Bits::U16, Bits::U16, "", false},
+                                          {"resize", Bits::U8, Bits::U8, "", false},
+                                          {"encode", Bits::U16, Bits::None, "", false}};
+  std::string message;
+  try {
+    check_chain(Bits::U16, stages);
+  } catch (const Error &e) {
+    message = e.what();
+  }
+  CHECK(message.find("step 2 (resize)") != std::string::npos);
+  CHECK(message.find("16-bit data to 8 bits") != std::string::npos);
+  std::vector<ChainStage> declared = stages;
+  declared[1].loss = "the export is resized";
+  const ChainCheck ok = check_chain(Bits::U16, declared);
+  CHECK_EQ(ok.carried, 8);
+  REQUIRE(ok.narrowed.size() == std::size_t{1});
+  CHECK_EQ(ok.narrowed[0], std::string("the export is resized"));
+  CHECK(check_chain(Bits::U8, stages).narrowed.empty());
+}
+
+TEST(precision_chain_routes_exports_from_the_declared_stages) {
+  const ExportRoute deep = route_export(16, 16, false, false, false);
+  CHECK(deep.deep);
+  CHECK(deep.check.narrowed.empty());
+  CHECK_EQ(deep.check.carried, 16);
+  const ExportRoute resized = route_export(16, 16, true, true, true);
+  CHECK(!resized.deep);
+  CHECK_EQ(resized.narrowed_by, std::string("the export is resized"));
+  CHECK_EQ(resized.check.narrowed.size(), std::size_t{1});
+  CHECK_EQ(route_export(16, 16, false, true, true).narrowed_by, std::string("the export is flattened onto a matte"));
+  CHECK_EQ(route_export(16, 16, false, false, true).narrowed_by, std::string("the export is converted to sRGB"));
+  CHECK_EQ(route_export(16, 8, false, false, false).narrowed_by, std::string("the format holds 8"));
+  const ExportRoute eight = route_export(8, 16, true, false, false);
+  CHECK(!eight.deep);
+  CHECK(eight.check.narrowed.empty());
+}

@@ -1,4 +1,5 @@
 #include "editor/document/kernel/exporters.hpp"
+#include "editor/document/precision.hpp"
 
 #include "editor/assets/codecs/gif_codec.hpp"
 #include "editor/assets/codecs/image_codec.hpp"
@@ -196,8 +197,8 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
       }
     });
   };
-  const std::string narrowed = std::string("16 bits per channel saved as 8 (the export is ") +
-                               (scaled ? "resized" : matte ? "flattened onto a matte" : "converted to sRGB") + ")";
+  const ExportRoute route = route_export(doc.state.depth, 16, scaled, matte.has_value(), convert);
+  const std::string narrowed = "16 bits per channel saved as 8 (" + route.narrowed_by + ")";
   AssetInfo info;
   Json report;
   if (layered) {
@@ -208,7 +209,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     info = out.close();
   } else if (format == ExportFormat::Png) {
     OutputAsset out(assets_, name, "image/png");
-    const bool deep = doc.state.depth == 16 && !convert && !scaled && !matte;
+    const bool deep = route.deep;
     const BandSource source = deep ? BandSource(deep_rows) : BandSource(composite_rows);
     bool ok = encode_png_bands(w, h, source,
                                with_png_icc(with_png_xmp([&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, xmp),
@@ -224,7 +225,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     }
     info = out.close();
   } else if (format == ExportFormat::Tiff || format == ExportFormat::Bmp) {
-    const bool deep = format == ExportFormat::Tiff && doc.state.depth == 16 && !convert && !scaled && !matte;
+    const bool deep = route_export(doc.state.depth, format == ExportFormat::Tiff ? 16 : 8, scaled, matte.has_value(), convert).deep;
     const std::size_t stride = static_cast<std::size_t>(w) * (deep ? 8 : 4);
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));
     constexpr int kBand = 256;
@@ -277,7 +278,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
                                              : PnmKind::Pam;
     pnm.ascii = options.ascii;
     pnm.gray = doc.state.gray;
-    const bool deep = doc.state.depth == 16 && !convert && !scaled && !matte && pnm.kind != PnmKind::Pbm;
+    const bool deep = route_export(doc.state.depth, pnm.kind == PnmKind::Pbm ? 1 : 16, scaled, matte.has_value(), convert).deep;
     pnm.depth = deep ? 16 : 8;
     static const char *const kMime[] = {"image/x-portable-bitmap", "image/x-portable-graymap", "image/x-portable-pixmap",
                                         "image/x-portable-arbitrarymap"};
@@ -305,7 +306,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     }
     report = Json{{"preserved", preserved}, {"degraded", degraded}, {"lost", Json::array()}};
   } else if (format == ExportFormat::Raw) {
-    const bool deep = doc.state.depth == 16 && !convert && !scaled && !matte;
+    const bool deep = route.deep;
     const int color = doc.state.gray ? 1 : 3;
     std::vector<const AlphaChannel *> extras;
     for (const AlphaChannel &ch : doc.state.channels) {

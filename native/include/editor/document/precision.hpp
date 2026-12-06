@@ -36,6 +36,31 @@ struct OpPrecision {
   std::vector<PrecisionPath> paths;
 };
 
+struct ChainStage {
+  std::string name;
+  Bits input = Bits::None;
+  Bits output = Bits::None;
+  std::string loss;
+  bool source = false;
+};
+
+struct ChainCheck {
+  int carried = 0;
+  std::vector<std::string> narrowed;
+};
+
+struct ExportRoute {
+  bool deep = false;
+  std::string narrowed_by;
+  ChainCheck check;
+};
+
+int bits_width(Bits bits);
+ChainCheck check_chain(Bits source, const std::vector<ChainStage> &stages);
+ChainStage path_stage(const char *op, const PrecisionPath &path);
+void check_operations(const Json &operations, int depth);
+ExportRoute route_export(int depth, int format_bits, bool scaled, bool matte, bool convert);
+
 const std::vector<OpPrecision> &op_precision_table();
 const OpPrecision *find_op_precision(const std::string &op);
 const PrecisionPath *select_precision_path(const OpPrecision &decl, const Json &args, int depth);

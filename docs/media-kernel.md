@@ -1296,16 +1296,18 @@ Worker 扫描器先把注释、字符串和预处理行换成空白，再按花�
 | PC1 | op 登记表加精度声明（§7.6.2），按 precision.md 的手工基线为 140 个 op 填写；测试：每个 op 都有声明 | S | MK5 | M448 完成 | P1 |
 | PC2 | 由登记表生成 precision.md 的矩阵段（Worker 输出声明表，`tools/` 下的脚本写文档），`bun run check` 检查生成结果最新；手工矩阵由生成结果取代 | S | PC1 | M448 完成 | P2 |
 | PC3 | 回执带精度警告：执行时把选中路径的 `loss` 写进回执，页面在状态栏与历史项显示（precision.md §4 U1） | S | PC1 | M448 完成 | 8 位 op 在 16 位文档里提交时回执有警告 |
-| PC4 | 导出管线的建链检查：每段声明精度，构造时比较，报告的降位从声明汇总 | M | PC1 | 是，PC1 之后 | P3、P4 |
-| PC5 | 滤镜与智能滤镜堆栈的建链检查与选路，`adjust.apply`、填充与渐变的位深分支改由声明驱动 | M | PC1、PC4 | 是，PC4 之后 | 8 位与 16 位文档选中的路径与今天相同 |
+| PC4 | 导出管线的建链检查：每段声明精度，构造时比较，报告的降位从声明汇总 | M | PC1 | M452 完成：PNG、TIFF、PNM、Raw 的 16 位选路与报告的括号文字来自声明 | P3、P4 |
+| PC5 | 滤镜与智能滤镜堆栈的建链检查与选路，`adjust.apply`、填充与渐变的位深分支改由声明驱动 | M | PC1、PC4 | M452 完成检查：事务构造时逐个 op 检查；选路仍写在算子里 | 8 位与 16 位文档选中的路径与今天相同 |
 | PC6 | 数值测试框架：float64 参考、`lo ≠ hi` 种子图、色带测试、LSB16 容差；先覆盖今天声明为 16 位的 8 个 op 与合成器 | S | 无 | M448 完成框架与第一批 | P5 |
-| PC7 | 整链验收：16 层合成、连续滤镜 3 轮、重采样往返 5 次、编辑后导出 | M | PC6 | 是，PC6 之后 | P6 |
+| PC7 | 整链验收：16 层合成、连续滤镜 3 轮、重采样往返 5 次、编辑后导出 | M | PC6 | M452 做了前两条（precision.md §6.5） | P6 |
 
 建议的第一个里程碑是 ST1、ST3、ST2、ST4，即用户点名的 N1、N3、N6 加门禁，四项都是 S，都不碰 M442 正在改的文件。M445 做完了这四项。第二个里程碑是 MK1、MK4、MK5，三个纯值类型和改名，可以并行。MK2 与 MK3 是阶段 1 最重要的交付，因为阶段 2 能否走内部路由取决于它们，建议在 M442 合入后紧接着做，以免与它在恢复代码上冲突。它们之前先做 MK13 和 MK14：前者提供杀死点，后者修掉 §4.4.1 的 F1、F2、F3 与 F6，两项都不碰回放逻辑，现在就可以开始。MK12 改回放，和 MK2 一样排在 M442 之后，并且先于 MK2 合入，因为回执改从记录推出以后，记录必须能自证完好。
 
 精度契约的条目可以与上面并行，因为它们只碰 op 表、导出管线与测试，不碰恢复代码。建议先做 PC1、PC2、PC3 与 PC6，四项都是 S：做完以后精度矩阵由代码生成，8 位算子在 16 位文档里会告知用户，16 位路径有了对 float64 的测试。PC4、PC5 把检查放进导出管线与滤镜堆栈，PC7 补整链验收。算子本身升到 16 位的工作按 precision.md §4 的缺口清单另行排期。
 
 **状态（M448）。** PC1、PC2、PC3 与 PC6 的第一批已完成，做法与 §7.6.2 有两处不同。声明没有作为 `OpSpec` 的新字段，而是单独一张表（`native/src/document/ops/op_precision.cpp`），按 op 名与注册表对上，测试检查两边一一对应；这样 16 个 op 文件不用改，声明集中在一处，生成的矩阵与代码评审都只看这一个文件。精度值用一个小枚举（`u8`、`high8`、`u8x257`、`u16`、`f32`、`copy`、`vector`）而不是 MK5 的 `PrecisionDesc`，因为 MK5 还没有做；MK5 落地时换成它。PC6 的框架在 `native/tests/support/precision_ref.hpp`，第一批覆盖 16 位合成的六种混合模式、8 位出口、反相、色阶、合并图层、16 → 8 位转换与 TIFF 往返；填充、渐变、清除与盖印仍只有 M441 的逐位测试或色带测试，没有 float64 参考。
+
+**状态（M452）。** 建链检查在 `native/src/document/precision_chain.cpp`。一段的声明是 `ChainStage{name, input, output, loss, source}`，检查器从源头的位深出发逐段比较：这一段读入或写出的有效位数低于上游传下来的位数，就是收窄；收窄带 `loss` 时记进结果，不带时在构造期报 `INTERNAL_ERROR`，错误指出第几段、哪一段（P3，`precision_chain_rejects_an_undeclared_narrowing_and_names_the_step`）。`source` 段（读 8 位参数、矢量或新图层）不读上游数据，不算收窄。事务在 `apply_operations` 开始时对 16 位文档的每个写像素的 op 按参数选出路径再检查一次，代价是每个 op 一次查表，逐像素的循环不变；测试遍历 76 条 16 位路径，没有未声明的收窄，31 条带声明的收窄（`precision_chain_accepts_every_declared_sixteen_bit_path`）。导出由 `route_export` 构造“合成 → 缩放 → 垫底 → 转 sRGB → 编码”的链：下游全部能收 16 位时合成走 16 位，否则合成在 8 位上做，降位理由取第一段只收 8 位的声明，报告里“16 bits per channel saved as 8 (…)”的括号就是这段声明的 `loss`，与此前手写的文字逐字相同（P4，`precision_chain_routes_exports_from_the_declared_stages` 与已有的 `precision_reports_declare_eight_bit_masks_channels_and_conversions`）。没有做的：选路仍写在算子里（`deep_layer(…)` 分支），声明只用来检查；智能滤镜堆栈整段登记为一条 8 位路径，堆栈内部没有逐段检查；JPEG、GIF 等只有 8 位的格式仍用手写的“the format holds 8”。
 
 ## 11. 与 ARCH-EDIT-001 §11 的出入
 
