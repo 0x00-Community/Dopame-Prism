@@ -942,9 +942,10 @@ void import_streamed_pixels(const PsdDocument &psd, const PsdLayer &l, Layer &la
   if (inside || px.empty()) {
     return;
   }
-  layer.outside = scatter_content(full, px, layer.raster, pool);
   if (deep) {
-    layer.low_outside = scatter_content(full_low, px, layer.low, pool);
+    scatter_content_deep(full, full_low, px, layer.raster, layer.low, layer.outside, layer.low_outside, pool);
+  } else {
+    layer.outside = scatter_content(full, px, layer.raster, pool);
   }
 }
 
@@ -1190,12 +1191,13 @@ struct PsdImporter {
     } else if (!l.pixels.empty()) {
       Raster full(l.pixels.w, l.pixels.h);
       write_pixels(full, 0, 0, l.rgba.data(), l.pixels.w, l.pixels.h, static_cast<std::size_t>(l.pixels.w) * 4, pool);
-      layer.outside = scatter_content(full, l.pixels, layer.raster, pool);
       if (deep) {
         Raster low(l.pixels.w, l.pixels.h);
         write_plane(low, 0, 0, l.rgba_low.data(), l.pixels.w, l.pixels.h, static_cast<std::size_t>(l.pixels.w) * 4,
                     pool);
-        layer.low_outside = scatter_content(low, l.pixels, layer.low, pool);
+        scatter_content_deep(full, low, l.pixels, layer.raster, layer.low, layer.outside, layer.low_outside, pool);
+      } else {
+        layer.outside = scatter_content(full, l.pixels, layer.raster, pool);
       }
     }
   }
@@ -1698,8 +1700,9 @@ struct PsdExporter {
   void put_pixels(PsdOutLayer &o, const Layer &layer, const IRect &rect) {
     ThreadPool &pool = this->pool;
     if (state.depth == 16 && layer.low.width() == layer.raster.width()) {
-      auto hi = std::make_shared<Raster>(gather_content(layer.raster, layer.outside, rect, pool));
-      auto lo = std::make_shared<Raster>(gather_content(layer.low, layer.low_outside, rect, pool));
+      auto hi = std::make_shared<Raster>();
+      auto lo = std::make_shared<Raster>();
+      gather_content_deep(layer.raster, layer.outside, layer.low, layer.low_outside, rect, *hi, *lo, pool);
       o.rgba = [hi, lo, rect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
         const std::size_t line = static_cast<std::size_t>(rect.w) * 4;
         std::vector<std::uint8_t> a(line * static_cast<std::size_t>(rows));
@@ -1874,7 +1877,8 @@ struct PsdExporter {
     o.name = layer.name;
     o.rect = layer.outside ? content_bounds(layer.raster, layer.outside) : intersect(layer.raster.bounds(), canvas);
     if (state.depth == 16 && layer.low.width() == layer.raster.width()) {
-      o.rect = unite(o.rect, intersect(layer.low.bounds(), canvas));
+      o.rect = unite(o.rect, layer.outside || layer.low_outside ? content_bounds(layer.low, layer.low_outside)
+                                                                : intersect(layer.low.bounds(), canvas));
     }
     o.visible = layer.visible;
     o.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));

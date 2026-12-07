@@ -434,6 +434,84 @@ OverflowPtr scatter_content(const Raster &full, const IRect &frame, Raster &canv
   return scatter_plane(RasterPlane{}, full, frame, canvas, pool);
 }
 
+namespace {
+
+// Copies every byte of `rect` (document coordinates) whatever the alpha: `src` sits at (sx, sy), `dst` at (dx, dy).
+// With `high`, `src` is a low byte plane and a missing low tile reads the high one (read_low_plane).
+void copy_plane_bytes(const Raster &src, const Raster *high, int sx, int sy, Raster &dst, int dx, int dy, IRect rect,
+                      ThreadPool &pool) {
+  rect = intersect(intersect(rect, IRect{sx, sy, src.width(), src.height()}), IRect{dx, dy, dst.width(), dst.height()});
+  if (rect.empty()) {
+    return;
+  }
+  const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
+  std::vector<std::uint8_t> buf(stride * static_cast<std::size_t>(std::min(rect.h, kStrip)));
+  for (int y = rect.y; y < rect.bottom(); y += kStrip) {
+    const int n = std::min(kStrip, rect.bottom() - y);
+    const IRect from{rect.x - sx, y - sy, rect.w, n};
+    if (high) {
+      read_low_plane(src, *high, from, buf.data(), stride, pool);
+    } else {
+      read_pixels(src, from, buf.data(), stride, pool);
+    }
+    write_plane(dst, rect.x - dx, y - dy, buf.data(), rect.w, n, stride, pool);
+  }
+}
+
+}
+
+void gather_content_deep(const Raster &hi, const OverflowPtr &hi_out, const Raster &lo, const OverflowPtr &lo_out,
+                         const IRect &frame, Raster &hi_full, Raster &lo_full, ThreadPool &pool) {
+  hi_full = Raster(frame.w, frame.h);
+  lo_full = Raster(frame.w, frame.h);
+  const IRect all = intersect(unite(content_bounds(hi, hi_out), content_bounds(lo, lo_out)), frame);
+  const IRect inside = intersect(all, hi.canvas());
+  copy_plane_bytes(hi, nullptr, 0, 0, hi_full, frame.x, frame.y, inside, pool);
+  copy_plane_bytes(lo, &hi, 0, 0, lo_full, frame.x, frame.y, inside, pool);
+  const bool paired = hi_out && lo_out && hi_out->frame == lo_out->frame;
+  for (const IRect &piece : subtract_rect(all, hi.canvas())) {
+    if (hi_out) {
+      copy_plane_bytes(hi_out->pixels, nullptr, hi_out->frame.x, hi_out->frame.y, hi_full, frame.x, frame.y, piece,
+                       pool);
+    }
+    if (lo_out) {
+      copy_plane_bytes(lo_out->pixels, paired ? &hi_out->pixels : nullptr, lo_out->frame.x, lo_out->frame.y, lo_full,
+                       frame.x, frame.y, piece, pool);
+    }
+  }
+}
+
+void scatter_content_deep(const Raster &hi_full, const Raster &lo_full, const IRect &frame, Raster &hi, Raster &lo,
+                          OverflowPtr &hi_out, OverflowPtr &lo_out, ThreadPool &pool) {
+  hi_out = nullptr;
+  lo_out = nullptr;
+  const IRect b = unite(hi_full.bounds(), lo_full.bounds());
+  if (b.empty()) {
+    return;
+  }
+  const IRect doc{b.x + frame.x, b.y + frame.y, b.w, b.h};
+  copy_plane_bytes(hi_full, nullptr, frame.x, frame.y, hi, 0, 0, intersect(doc, hi.canvas()), pool);
+  copy_plane_bytes(lo_full, nullptr, frame.x, frame.y, lo, 0, 0, intersect(doc, lo.canvas()), pool);
+  const std::vector<IRect> pieces = subtract_rect(doc, hi.canvas());
+  if (pieces.empty()) {
+    return;
+  }
+  auto h = std::make_shared<Overflow>();
+  auto l = std::make_shared<Overflow>();
+  h->frame = l->frame = doc;
+  h->pixels = Raster(doc.w, doc.h);
+  l->pixels = Raster(doc.w, doc.h);
+  for (const IRect &piece : pieces) {
+    copy_plane_bytes(hi_full, nullptr, frame.x, frame.y, h->pixels, doc.x, doc.y, piece, pool);
+    copy_plane_bytes(lo_full, nullptr, frame.x, frame.y, l->pixels, doc.x, doc.y, piece, pool);
+  }
+  if (h->pixels.bounds().empty() && l->pixels.bounds().empty()) {
+    return;
+  }
+  hi_out = std::move(h);
+  lo_out = std::move(l);
+}
+
 double overflow_fit_scale(const Overflow &outside, int width, int height) {
   return std::min({1.0, static_cast<double>(width) / outside.frame.w, static_cast<double>(height) / outside.frame.h});
 }

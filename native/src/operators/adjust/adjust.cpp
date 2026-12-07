@@ -1159,7 +1159,8 @@ std::uint8_t adjust_store(std::uint8_t c, float target, std::uint8_t k) {
 
 IRect apply_adjustment_deep(Raster &raster, Raster &low, const AdjustParams &params, ThreadPool &pool,
                             const Mask *mask) {
-  IRect region = intersect(raster.bounds(), raster.canvas());
+  // A sample with 16-bit alpha below 256 is only in the low plane's bounds, or only in a low tile (native.md §6.118).
+  IRect region = intersect(unite(raster.bounds(), low.bounds()), raster.canvas());
   if (mask) {
     region = intersect(region, mask->bounds());
   }
@@ -1171,17 +1172,18 @@ IRect apply_adjustment_deep(Raster &raster, Raster &low, const AdjustParams &par
   const TileRange tiles = tile_range(region);
   for (int ty = tiles.ty0; ty <= tiles.ty1; ++ty) {
     for (int tx = tiles.tx0; tx <= tiles.tx1; ++tx) {
-      if (raster.tile(tx, ty) && (!mask || mask->tile(tx, ty))) {
+      if ((raster.tile(tx, ty) || low.tile(tx, ty)) && (!mask || mask->tile(tx, ty))) {
         slots.emplace_back(tx, ty);
       }
     }
   }
   std::vector<TilePtr> hi_out(slots.size());
   std::vector<TilePtr> lo_out(slots.size());
+  const TilePtr zero = make_zero_tile();
   pool.parallel_for(slots.size(), [&](std::size_t n) {
     const int tx = slots[n].first;
     const int ty = slots[n].second;
-    const Tile &hi = *raster.tile(tx, ty);
+    const Tile &hi = raster.tile(tx, ty) ? *raster.tile(tx, ty) : *zero;
     const Tile &lo = low.tile(tx, ty) ? *low.tile(tx, ty) : hi;
     const MaskTile *m = mask ? mask->tile(tx, ty) : nullptr;
     const IRect local = local_of(intersect(raster.tile_rect(tx, ty), region), tx, ty);

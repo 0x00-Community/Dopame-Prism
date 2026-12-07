@@ -199,6 +199,9 @@ IRect merge_down_deep(OpContext &c, std::size_t idx, bool styled) {
   Layer &upper = c.state.layers[idx];
   Layer &lower = c.state.layers[idx - 1];
   IRect region = styled ? unite(lower.raster.bounds(), effect_bounds(lower)) : IRect{};
+  if (styled && deep_layer(c, lower)) {
+    region = unite(region, lower.low.bounds());
+  }
   if (upper.visible && upper.opacity > 0.0) {
     region = unite(region, unite(upper.raster.bounds(), effect_bounds(upper)));
     if (deep_layer(c, upper)) {
@@ -453,7 +456,7 @@ void op_layer_stamp(OpContext &c, const Json &op, const Json &args) {
   } else {
     layer.raster = flatten(c.state, canvas_of(c.state), nullptr, c.pool, &layer.low);
   }
-  if (layer.raster.bounds().empty()) {
+  if (layer.raster.bounds().empty() && layer.low.bounds().empty()) {
     fail(StatusCode::InvalidArgument, "nothing is visible to stamp");
   }
   layer.id = new_layer_id(c);

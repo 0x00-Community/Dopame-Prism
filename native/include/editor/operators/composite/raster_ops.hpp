@@ -26,6 +26,10 @@ inline void over_pixel(std::uint8_t *d, const float *src, float as) {
 }
 
 void read_pixels(const Raster &raster, const IRect &rect, std::uint8_t *dst, std::size_t stride, ThreadPool &pool);
+// The low byte plane of a 16-bit layer over `rect`, where a missing low tile means the low bytes equal the high
+// ones (as the deep compositor reads them).
+void read_low_plane(const Raster &low, const Raster &high, const IRect &rect, std::uint8_t *dst, std::size_t stride,
+                    ThreadPool &pool);
 IRect write_plane(Raster &raster, int x, int y, const std::uint8_t *src, int width, int height, std::size_t stride,
                   ThreadPool &pool);
 IRect write_pixels(Raster &raster, int x, int y, const std::uint8_t *src, int width, int height, std::size_t stride,

@@ -95,6 +95,28 @@ void read_pixels(const Raster &raster, const IRect &rect, std::uint8_t *dst, std
   });
 }
 
+void read_low_plane(const Raster &low, const Raster &high, const IRect &rect, std::uint8_t *dst, std::size_t stride,
+                    ThreadPool &pool) {
+  if (low.width() != high.width() || low.height() != high.height()) {
+    read_pixels(low, rect, dst, stride, pool);
+    return;
+  }
+  std::vector<TileSpan> spans = spans_of(low, rect);
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    const TileSpan &s = spans[i];
+    const Tile *tile = low.tile(s.tx, s.ty) ? low.tile(s.tx, s.ty) : high.tile(s.tx, s.ty);
+    for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
+      std::uint8_t *out =
+          dst + static_cast<std::size_t>(y - rect.y) * stride + static_cast<std::size_t>(s.sub.x - rect.x) * 4;
+      if (tile) {
+        std::memcpy(out, tile_at(*tile, s.tx, s.ty, s.sub.x, y), static_cast<std::size_t>(s.sub.w) * 4);
+      } else {
+        std::memset(out, 0, static_cast<std::size_t>(s.sub.w) * 4);
+      }
+    }
+  });
+}
+
 IRect write_pixels(Raster &raster, int x, int y, const std::uint8_t *src, int width, int height, std::size_t stride,
                    ThreadPool &pool) {
   IRect target = clip_rect64(x, y, width, height, raster.canvas());

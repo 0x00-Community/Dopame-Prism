@@ -803,3 +803,67 @@ TEST(precision_sixteen_bit_alpha_below_256_survives_export_save_and_stamp) {
   REQUIRE(commit(env, o, {op("layer.stamp", o.layer, {{"name", "Stamp"}})}));
   check(layer_samples(env.kernel.documents().get(o.id)->state.layers[1]), "Stamp Visible");
 }
+
+TEST(precision_sixteen_bit_byte_planes_survive_alpha_with_a_zero_byte) {
+  // Each byte plane's bounds follow its own alpha byte (native.md §6.118). Left half alpha 0xFF00 (low byte 0),
+  // right half 0x0080 (high byte 0), colour with both bytes set: the high plane's bounds miss the right half and the
+  // low plane's the left, so a copy over either plane's own bounds drops colour bytes.
+  Env env;
+  constexpr int kW = 256;
+  constexpr int kH = 2;
+  Samples16 src(static_cast<std::size_t>(kW) * kH * 4, 0);
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      std::uint16_t *p = &src[(static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4];
+      p[0] = 0x1234;
+      p[1] = static_cast<std::uint16_t>(0xAB00 + x);
+      p[2] = static_cast<std::uint16_t>(0x0100 * (x % 200) + 0x17);
+      p[3] = x < kW / 2 ? 0xFF00 : 0x0080;
+    }
+  }
+  auto differ = [](const Samples16 &got, const Samples16 &want, int tolerance) -> int {
+    if (got.size() != want.size()) {
+      return -1;
+    }
+    int off = 0;
+    for (std::size_t i = 0; i < want.size(); ++i) {
+      off += std::abs(static_cast<int>(got[i]) - static_cast<int>(want[i])) > (i % 4 == 3 ? 0 : tolerance);
+    }
+    return off;
+  };
+  Opened o = open_samples(env, kW, kH, src);
+  REQUIRE(!o.id.empty());
+  Call psd = env.call("document.export", {{"document_id", o.id}, {"format", "psd"}});
+  REQUIRE(psd.ok());
+  Call reopened = env.call("document.open", {{"asset_id", env.upload(env.download(psd.result()))}});
+  REQUIRE(reopened.ok());
+  const std::string again = reopened.result()["document_id"];
+  const int saved = differ(layer_samples(env.kernel.documents().get(again)->state.layers[0]), src, 0);
+  std::printf("    PSD layer after save and reopen: %d of %d samples differ\n", saved, kW * kH * 4);
+  CHECK_EQ(saved, 0);
+
+  // Only faint samples: Stamp Visible has something to stamp, and Invert reaches them.
+  Samples16 faint = src;
+  for (std::size_t i = 3; i < faint.size(); i += 4) {
+    faint[i] = 0x0080;
+  }
+  Opened f = open_samples(env, kW, kH, faint);
+  REQUIRE(!f.id.empty());
+  CHECK(commit(env, f, {op("layer.stamp", f.layer, {{"name", "Stamp"}})}));
+  const auto &layers = env.kernel.documents().get(f.id)->state.layers;
+  if (layers.size() == 2) {
+    const int stamped = differ(layer_samples(layers[1]), faint, 1);
+    std::printf("    Stamp Visible of faint samples: %d differ\n", stamped);
+    CHECK_EQ(stamped, 0);
+  }
+  CHECK(commit(env, f, {op("adjust.apply", f.layer, {{"kind", "invert"}})}));
+  Samples16 inverted = faint;
+  for (std::size_t i = 0; i < inverted.size(); ++i) {
+    if (i % 4 != 3) {
+      inverted[i] = static_cast<std::uint16_t>(65535 - inverted[i]);
+    }
+  }
+  const int adjusted = differ(layer_samples(env.kernel.documents().get(f.id)->state.layers[0]), inverted, 1);
+  std::printf("    Invert of faint samples: %d differ\n", adjusted);
+  CHECK_EQ(adjusted, 0);
+}
