@@ -53,6 +53,7 @@ test('the outcome names the real document depth and the written depth', () => {
 test('bulk exports declare the depth before they run', () => {
   assert.deepEqual(bulkOutcome('jpeg', null), { text: '16-bit images are written at 8 bits per channel (JPEG holds 8)', narrowed: true })
   assert.deepEqual(bulkOutcome('jpeg', [8, 16, 16]), { text: '2 of 3 images are 16-bit and are written at 8 bits per channel (JPEG holds 8)', narrowed: true })
+  assert.deepEqual(bulkOutcome('jpeg', [8, 16]), { text: '1 of 2 images is 16-bit and is written at 8 bits per channel (JPEG holds 8)', narrowed: true })
   assert.deepEqual(bulkOutcome('gif', [16]), { text: 'The document is 16-bit and is written at 8 bits per channel (GIF holds 8)', narrowed: true })
   assert.deepEqual(bulkOutcome('pdf', null).narrowed, true)
   assert.deepEqual(bulkOutcome('bmp', [8, 8]), { text: '8 bits per channel', narrowed: false })

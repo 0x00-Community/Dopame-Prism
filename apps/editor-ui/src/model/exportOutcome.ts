@@ -77,7 +77,7 @@ export function bulkOutcome(format: OutcomeFormat, depths: readonly number[] | n
   if (!depths) return { text: `16-bit images are written at ${bits} bits per channel (${holds})`, narrowed: true }
   const deep = depths.filter((d) => d === 16).length
   if (deep === 0) return { text: `${bits} bits per channel`, narrowed: false }
-  const which = depths.length === 1 ? 'The document is 16-bit and is' : `${deep} of ${depths.length} images are 16-bit and are`
+  const which = depths.length === 1 ? 'The document is 16-bit and is' : `${deep} of ${depths.length} images ${deep === 1 ? 'is 16-bit and is' : 'are 16-bit and are'}`
   return { text: `${which} written at ${bits} bits per channel (${holds})`, narrowed: true }
 }
 
