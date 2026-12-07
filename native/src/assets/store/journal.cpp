@@ -350,6 +350,17 @@ void Journal::append_request(const std::string &line, bool sync, const char *poi
     }
     requests_unsynced_ = false;
   }
+  if (requests_end_ >= 0 && requests_uncopied_) {
+    // The bytes past the end were found at startup and their copy is not known to be on disk: they are copied
+    // again, file and name synced, before anything cuts them off.
+    if (!copy_tail(requests_path(), requests_end_, commit_sync_)) {
+      const int saved = errno;
+      throw JournalFailure(std::string("journal: the unfinished end of the request log could not be set aside: ") +
+                               std::strerror(saved) + "; nothing was written",
+                           true);
+    }
+    requests_uncopied_ = false;
+  }
   if (requests_end_ >= 0) {
     if (EDITOR_FAULT("truncate") == fault::Action::Fail || ::ftruncate(fd, requests_end_) != 0 ||
         !sync_file(fd, commit_sync_)) {
@@ -388,13 +399,22 @@ void Journal::append_request(const std::string &line, bool sync, const char *poi
   }
 }
 
+bool Journal::sync_requests() {
+  UniqueFd fd(::open(requests_path().c_str(), O_RDONLY | O_CLOEXEC));
+  if (!fd) {
+    return errno == ENOENT;
+  }
+  return synced(fd.get(), commit_sync_, "requests.start_sync");
+}
+
 bool Journal::seal_requests(std::uint64_t end) {
   close_file("requests.log");
-  if (copy_tail(requests_path(), static_cast<off_t>(end), commit_sync_) &&
-      truncate_synced(requests_path(), static_cast<off_t>(end), commit_sync_)) {
+  const bool copied = copy_tail(requests_path(), static_cast<off_t>(end), commit_sync_);
+  if (copied && truncate_synced(requests_path(), static_cast<off_t>(end), commit_sync_)) {
     return true;
   }
   requests_end_ = static_cast<off_t>(end);
+  requests_uncopied_ = !copied;
   return false;
 }
 

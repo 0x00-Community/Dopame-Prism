@@ -164,7 +164,7 @@ void Persistence::read_requests(std::vector<std::string> &lines) {
         continue;
       }
       const std::size_t resume = next_frame(text, log.size(), pos + 1);
-      if (resume >= log.size()) {
+      if (resume >= log.size() && !wal_frame_complete(text, log.size(), pos)) {
         torn = true;
         break;
       }
@@ -686,12 +686,25 @@ void Persistence::load_from_disk() {
   if (!journal_.present()) {
     return;
   }
-  if (!journal_.sync_dir()) {
+  // What this start reads decides what it removes: a finished retirement, the files a newer layout supersedes,
+  // empty leftovers. All of that waits until what was read is known to be on disk (the folder and the request log
+  // synced); otherwise a power cut could take back the record or the layout while keeping the removal.
+  bool settled = journal_.sync_dir();
+  if (!settled) {
     std::fprintf(stderr, "[editor-worker] the journal directory could not be synced at startup: %s\n",
                  std::strerror(errno));
   }
   std::vector<std::string> lines;
   read_requests(lines);
+  if (!journal_.sync_requests()) {
+    settled = false;
+    std::fprintf(stderr, "[editor-worker] the request log could not be synced at startup: %s\n", std::strerror(errno));
+  }
+  if (!settled) {
+    journal_.hold_requests_until_synced();
+    std::fprintf(stderr, "[editor-worker] nothing is removed at this start, and no request is logged until the "
+                         "folder syncs\n");
+  }
   struct Retirement {
     std::string journal;
     std::vector<std::string> ids;
@@ -825,7 +838,8 @@ void Persistence::load_from_disk() {
     if (!left) {
       continue;
     }
-    const std::vector<std::string> failed = remove_journal(r.journal, r.files, r.keep);
+    const std::vector<std::string> failed =
+        settled ? remove_journal(r.journal, r.files, r.keep) : std::vector<std::string>{journal_.directory()};
     all.erase(r.journal);
     owners.erase(r.journal);
     if (failed.empty()) {
@@ -859,6 +873,9 @@ void Persistence::load_from_disk() {
       } catch (const std::exception &) {
         empty = false;
       }
+    }
+    if (!settled) {
+      return false;
     }
     if (empty && journal_.unlink_names(names).empty()) {
       (void)journal_.sync_dir();
@@ -901,7 +918,9 @@ void Persistence::load_from_disk() {
         verified = verified && journal_.exists(name);
       }
       if (verified) {
-        collect(uuid, kv.second, m, false);
+        if (settled) {
+          collect(uuid, kv.second, m, false);
+        }
         auto own = artifacts.find(uuid);
         if (own != artifacts.end()) {
           const std::vector<std::string> named = m.files();
@@ -914,12 +933,17 @@ void Persistence::load_from_disk() {
               unnamed.push_back(name);
             }
           }
-          if (!unnamed.empty()) {
-            sweep(unnamed);
+          // Content no layout names, beside a layout that reads whole: the layout that named it may be the one
+          // lost, so reservations naming this journal are uncertain, as for a journal with no layout at all.
+          if (!unnamed.empty() && !sweep(unnamed)) {
+            orphaned.insert(uuid);
           }
         }
       }
       if (why.empty() && jr.damage.empty() && jr.r.records == 0) {
+        if (!settled) {
+          continue;
+        }
         const std::vector<std::string> failed = remove_journal(uuid, {});
         std::fprintf(stderr, "[editor-worker] removed journal %s: nothing in it was ever committed%s\n", uuid.c_str(),
                      failed.empty() ? "" : " (some files could not be removed)");
@@ -1044,7 +1068,7 @@ void Persistence::load_from_disk() {
     receipts_.log(std::move(r));
   }
   // Stamps are permanent, so only the lines beyond them count towards a rewrite.
-  if (lines.size() > 2 * kReceiptWindow + stamps_.size() && health_.request_log == "ok") {
+  if (settled && lines.size() > 2 * kReceiptWindow + stamps_.size() && health_.request_log == "ok") {
     std::vector<std::string> keep;
     keep.push_back(dump_line(Json{{"kind", "epoch"}, {"format", kJournalFormat}, {"key_epoch", kKeyEpoch}}));
     keep.push_back(dump_line(Json{{"kind", "floor"}, {"highest_document", logged_high_}}));
@@ -1465,6 +1489,50 @@ std::string Persistence::resolve(const std::string &journal_id) const {
   return receipts_.alias(journal_id);
 }
 
+void Persistence::stamp_attach(const RequestStamp &request, const std::string &journal, const std::string &target,
+                               std::uint64_t revision) noexcept {
+  // An attach writes no record, so its key would otherwise be known only to this process: a stamp in the request
+  // log answers for it after a restart. Losing it costs nothing worse than a re-run, which attaches again. A key
+  // already stamped as committed (a retry of this attach) is not stamped twice; a reservation the last start read
+  // as not applied is.
+  if (request.empty()) {
+    return;
+  }
+  auto at = stamps_.find(request.key);
+  if (at != stamps_.end() && at->second.state == StampState::Committed) {
+    return;
+  }
+  try {
+    KeyStamp st;
+    st.key = request.key;
+    st.method = request.method;
+    st.digest = request.digest;
+    st.scope = request.scope;
+    st.journal = journal;
+    st.result = target;
+    st.revision = revision;
+    st.time_ms = now_ms();
+    st.state = StampState::Committed;
+    const std::string line = dump_line(request_stamps::stamp_json(st));
+    // The slot exists before the write, so a stamp that reached the disk is also known to this process.
+    auto [slot, fresh] = stamps_.try_emplace(request.key);
+    try {
+      ensure_epoch();
+      journal_.append_request(line, true, "attach.stamped");
+    } catch (...) {
+      if (fresh) {
+        stamps_.erase(slot);
+      }
+      throw;
+    }
+    slot->second = std::move(st);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "[editor-worker] the attach to %s under key %s was not logged: %s\n", target.c_str(),
+                 request.key.c_str(), e.what());
+  } catch (...) {
+  }
+}
+
 Recovery Persistence::recover(DocumentTable &documents, const std::string &asked, bool truncate_corrupt,
                               const RequestStamp &request) {
   if (documents.contains(asked)) {
@@ -1572,6 +1640,34 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
   if (damaged && !m.stop.empty() && journal_.exists(m.stop.file)) {
     retain(m.stop.file);
   }
+  if (damaged || !why.empty()) {
+    // The layout opened here does not read whole, so the files an older layout names may hold the only copy of
+    // some edits. The new layout keeps them, and the older layouts it supersedes go without taking them along;
+    // they stay until the user removes them in Recovery Files. Files the opened layout names stay in its chain.
+    const std::vector<std::string> current = m.files();
+    for (const auto &g : gens) {
+      if (g.first >= m.generation) {
+        continue;
+      }
+      Manifest older;
+      std::string unread;
+      try {
+        if (!read_manifest(journal_, g.second, older, unread)) {
+          continue;
+        }
+      } catch (const std::bad_alloc &) {
+        throw;
+      } catch (const std::exception &) {
+        // An older layout that cannot be read is never collected, so neither are the files it names.
+        continue;
+      }
+      for (const std::string &name : older.files()) {
+        if (std::find(current.begin(), current.end(), name) == current.end() && journal_.exists(name)) {
+          retain(name);
+        }
+      }
+    }
+  }
   chain.aliases = damaged || !why.empty() ? merged_aliases(jr.r.aliases, m.aliases) : jr.r.aliases;
   if (!attach) {
     chain.aliases.emplace_back(asked, doc->id);
@@ -1642,28 +1738,8 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
       throw;
     }
   }
-  if (attach && !request.empty() && stamps_.count(request.key) == 0) {
-    // An attach writes no record, so its key would otherwise be known only to this process: a stamp in the request
-    // log answers for it after a restart. Losing it costs nothing worse than a re-run, which attaches again. A key
-    // already stamped (a retry of this attach) is not stamped twice.
-    try {
-      KeyStamp st;
-      st.key = request.key;
-      st.method = request.method;
-      st.digest = request.digest;
-      st.scope = request.scope;
-      st.journal = uuid;
-      st.result = target;
-      st.revision = rs.revision;
-      st.time_ms = time;
-      st.state = StampState::Committed;
-      ensure_epoch();
-      journal_.append_request(dump_line(request_stamps::stamp_json(st)), true, "attach.stamped");
-      stamps_[request.key] = std::move(st);
-    } catch (const std::exception &e) {
-      std::fprintf(stderr, "[editor-worker] the attach of %s under key %s was not logged: %s\n", asked.c_str(),
-                   request.key.c_str(), e.what());
-    }
+  if (attach) {
+    stamp_attach(request, uuid, target, rs.revision);
   }
   if (!attach) {
     publish_receipt(staged, rs.revision, time);

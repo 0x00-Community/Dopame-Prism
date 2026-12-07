@@ -145,6 +145,10 @@ public:
   // The request log was replaced but the folder holding the new name was not synced: no record goes in until a
   // folder sync succeeds, since a power loss could bring the old file back without it.
   bool requests_unsynced() const { return requests_unsynced_; }
+  // A start that could not confirm what it read is on disk: no request record goes in until the folder syncs.
+  void hold_requests_until_synced() { requests_unsynced_ = true; }
+  // Syncs the request log's bytes as they are now (true when there is no log).
+  bool sync_requests();
   void set_commit_sync(Durability level) { commit_sync_ = level; }
   Durability commit_sync() const { return commit_sync_; }
 
@@ -163,6 +167,8 @@ private:
   bool dir_ready_ = false;
   bool requests_unsynced_ = false;
   off_t requests_end_ = -1;
+  // The bytes past requests_end_ were found at startup and have no copy known to be on disk yet.
+  bool requests_uncopied_ = false;
 };
 
 }

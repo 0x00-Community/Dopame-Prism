@@ -24,7 +24,7 @@ int hex_value(char c) {
   return -1;
 }
 
-WalFrame read_framed(const char *data, std::size_t size, std::size_t pos) {
+WalFrame read_framed(const char *data, std::size_t size, std::size_t pos, bool check_crc = true) {
   WalFrame bad;
   std::size_t at = pos + kTagSize;
   std::uint64_t length = 0;
@@ -57,7 +57,7 @@ WalFrame read_framed(const char *data, std::size_t size, std::size_t pos) {
   if (length >= size - at || data[at + length] != '\n') {
     return bad;
   }
-  if (crc32c(data + at, static_cast<std::size_t>(length)) != crc) {
+  if (check_crc && crc32c(data + at, static_cast<std::size_t>(length)) != crc) {
     return bad;
   }
   return WalFrame{WalFrameKind::Framed, at, static_cast<std::size_t>(length), at + static_cast<std::size_t>(length) + 1};
@@ -114,6 +114,11 @@ bool wal_frame_follows(const char *data, std::size_t size, std::size_t from) {
     ++at;
   }
   return false;
+}
+
+bool wal_frame_complete(const char *data, std::size_t size, std::size_t pos) {
+  return pos < size && size - pos > kTagSize && std::memcmp(data + pos, kTag, kTagSize) == 0 &&
+         read_framed(data, size, pos, false).kind == WalFrameKind::Framed;
 }
 
 }

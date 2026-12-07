@@ -97,6 +97,7 @@ Reply document_recover(Kernel &k, const Json &p, const InFrame &) {
   const std::string id = k.persistence().resolve(asked);
   if (id != asked && k.documents().contains(id)) {
     const Document &open = k.documents().find(id);
+    k.persistence().stamp_attach(k.request(), open.chain.journal, id, open.revision);
     Json result = snapshot_json(open);
     result["recovery"] = Json{{"journal_id", asked}, {"restored_revision", open.revision}, {"records", 0},
                               {"discarded_bytes", 0}, {"tiles", 0},  {"history", "not restored"},

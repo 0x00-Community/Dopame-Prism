@@ -192,6 +192,9 @@ public:
                    const RequestStamp &request = RequestStamp{});
   JournalCleanup cleanup(DocumentTable &documents, const std::vector<std::string> &names);
   std::string resolve(const std::string &journal_id) const;
+  // Records in the request log that a keyed recover attached to the already recovered document `target`.
+  void stamp_attach(const RequestStamp &request, const std::string &journal, const std::string &target,
+                    std::uint64_t revision) noexcept;
   // Whether a key without any record may still have been used: the folder could not be read, or the request log
   // has damaged lines whose keys could not be read. request.status then never answers "unknown".
   bool absence_unproven() const { return absence_unproven_; }
