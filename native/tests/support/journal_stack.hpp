@@ -1,9 +1,11 @@
 #pragma once
 
+#include "durable_ledger.hpp"
 #include "service_env.hpp"
 #include "wal_lines.hpp"
 
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -70,6 +72,23 @@ struct JournalStack {
                    {"operations", std::move(ops)}};
     return call("edit.commit", {{"document_id", doc}, {"transaction", t}}, tx);
   }
+};
+
+struct PowerCut {
+  explicit PowerCut(const std::string &root) : ledger(root, store.path()) { install_ledger(&ledger); }
+  ~PowerCut() { install_ledger(nullptr); }
+  PowerCut(const PowerCut &) = delete;
+  PowerCut &operator=(const PowerCut &) = delete;
+
+  const std::string &survivor() {
+    survivors.push_back(std::make_unique<TempDir>("editor-cut"));
+    ledger.materialise(survivors.back()->path());
+    return survivors.back()->path();
+  }
+
+  TempDir store{"editor-ledger"};
+  DurableLedger ledger;
+  std::vector<std::unique_ptr<TempDir>> survivors;
 };
 
 }

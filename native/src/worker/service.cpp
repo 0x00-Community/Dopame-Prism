@@ -205,6 +205,7 @@ std::string asset_digest(Kernel &kernel, const Json &id) {
   if (!id.is_string()) {
     return id.dump();
   }
+  (void)EDITOR_FAULT("digest.asset");
   try {
     const std::string &sha = kernel.assets().info(id.get<std::string>()).sha256;
     if (!sha.empty()) {

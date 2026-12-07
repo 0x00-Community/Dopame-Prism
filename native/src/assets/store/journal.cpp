@@ -218,9 +218,10 @@ void Journal::append_request(const std::string &line, bool sync, const char *poi
   int fd = open_file(requests_path());
   const std::string record = frame_wal_record(line);
   const off_t start = ::lseek(fd, 0, SEEK_END);
-  if (!write_all(fd, record.data(), record.size()) || (sync && !sync_file(fd, commit_sync_))) {
+  if (!write_torn(fd, record.data(), record.size(), "requests.mid_write") ||
+      (sync && !synced(fd, commit_sync_, "requests.fsync"))) {
     const int saved = errno;
-    if (start >= 0) {
+    if (start >= 0 && EDITOR_FAULT("requests.rollback") != fault::Action::Fail) {
       (void)::ftruncate(fd, start);
     }
     throw JournalFailure(std::string("journal: request log write failed: ") + std::strerror(saved), true);
@@ -392,6 +393,9 @@ void Journal::close_all() {
 
 void Journal::remove(const std::string &document_id, const std::vector<std::string> &segments) {
   close(document_id);
+  if (EDITOR_FAULT("journal.unlink") == fault::Action::Fail) {
+    return;
+  }
   ::unlink(path_for(document_id).c_str());
   drop_segments(segments);
   ::unlink(pack_path(document_id).c_str());

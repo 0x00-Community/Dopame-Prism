@@ -1,5 +1,7 @@
 #include "fault_points.hpp"
 
+#include "durable_ledger.hpp"
+
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -19,6 +21,7 @@ struct Plan {
   bool released = false;
   std::map<std::string, Arm> arms;
   std::map<std::string, int> hits;
+  test_support::DurableLedger *ledger = nullptr;
 };
 
 Plan &plan() {
@@ -53,10 +56,24 @@ Action hit(const char *point) {
   return Action::None;
 }
 
+void barrier(int fd) {
+  Plan &p = plan();
+  std::lock_guard<std::mutex> lock(p.mutex);
+  if (p.ledger) {
+    p.ledger->barrier(fd);
+  }
+}
+
 }
 }
 
 namespace test_support {
+
+void install_ledger(DurableLedger *ledger) {
+  Plan &p = plan();
+  std::lock_guard<std::mutex> lock(p.mutex);
+  p.ledger = ledger;
+}
 
 void arm_fault(const std::string &point, int nth, FaultMode mode) {
   Plan &p = plan();

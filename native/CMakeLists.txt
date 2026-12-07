@@ -508,6 +508,8 @@ add_executable(editor_tests
   tests/operators/composite/test_depth_props.cpp
   tests/fuzz/fuzz_targets.cpp
   tests/service/test_faults.cpp
+  tests/support/durable_ledger.cpp
+  tests/base/test_durable_ledger.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 target_include_directories(editor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
@@ -518,11 +520,12 @@ endif()
 if(ZLIB_FOUND)
   target_compile_definitions(editor_tests PRIVATE EDITOR_HAVE_ZLIB=1)
 endif()
-# Fault points (docs/native.md 6.101): these four sources are compiled a second time with EDITOR_FAULT_POINTS into
+# Fault points (docs/native.md 6.101, 6.114): these five sources are compiled a second time with EDITOR_FAULT_POINTS into
 # editor_tests only. Their objects define every symbol the archive members define, so the linker never pulls the
 # release members into editor_tests, and editor-worker and editor-bench never contain the hooks.
 add_library(editor_fault_points OBJECT
   src/assets/store/journal.cpp
+  src/base/durable.cpp
   src/document/kernel/kernel_history.cpp
   src/worker/methods/edit.cpp
   src/worker/service.cpp

@@ -1,5 +1,6 @@
 #include "editor/base/durable.hpp"
 
+#include "editor/base/fault.hpp"
 #include "editor/base/unique_fd.hpp"
 
 #include <cerrno>
@@ -30,6 +31,7 @@ bool full_sync(int fd) {
 
 bool sync_file(int fd, Durability level) {
   if (level == Durability::Device && full_sync(fd)) {
+    EDITOR_FAULT_BARRIER(fd);
     return true;
   }
   while (::fsync(fd) != 0) {
@@ -37,6 +39,7 @@ bool sync_file(int fd, Durability level) {
       return false;
     }
   }
+  EDITOR_FAULT_BARRIER(fd);
   return true;
 }
 
