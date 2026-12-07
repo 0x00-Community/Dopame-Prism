@@ -206,7 +206,7 @@ Stats compare(const Samples16 &got, const Pixels &want, double tolerance) {
   Stats s;
   s.tolerance = tolerance;
   for (std::size_t i = 0; i < got.size(); ++i) {
-    if (want[i - i % 4 + 3] * 65535.0 < 0.5) {
+    if (i % 4 != 3 && want[i - i % 4 + 3] * 65535.0 < 0.5) {
       continue;
     }
     s.add(got[i], want[i] * 65535.0);
@@ -667,6 +667,11 @@ TEST(export_receipts_report_the_profile_that_is_written) {
       REQUIRE(e.ok());
       CHECK_EQ(has_icc_resource(env.download(e.result())), embed);
       CHECK_EQ(e.result()["written"]["profile"].is_null(), !embed);
+      bool listed = false;
+      for (const Json &line : e.result()["export_report"]["preserved"]) {
+        listed = listed || line.get<std::string>().rfind("the color profile", 0) == 0;
+      }
+      CHECK_EQ(listed, embed);
     }
   }
   Bytes huge = builtin_profile("display-p3")->icc;
@@ -709,4 +714,48 @@ TEST(export_raw_receipt_lists_alpha_channels) {
   Call scaled = env.call("document.export", {{"document_id", o.id}, {"format", "raw"}, {"scale", 0.5}});
   REQUIRE(scaled.ok());
   CHECK_EQ(scaled.result()["written"]["channels"].get<std::string>(), std::string("RGB"));
+}
+
+TEST(precision_export_gray_raw_and_pgm_take_the_luminance_once) {
+  Env env;
+  constexpr int kW = 24;
+  Samples16 source = precision_ref::noise(kW, 1, 251u, true);
+  for (std::size_t i = 0; i < source.size(); i += 4) {
+    source[i + 1] = source[i + 2] = source[i];
+  }
+  source[0] = source[1] = source[2] = 1;
+  source[3] = 32768;
+  Opened o = open_samples(env, kW, 1, source);
+  REQUIRE(!o.id.empty());
+  REQUIRE(commit(env, o, {op("image.mode", "", {{"color", "gray"}})}));
+  const std::array<double, 3> matte{0.0, 1.0, 0.0};
+  std::vector<double> want(kW);
+  for (int x = 0; x < kW; ++x) {
+    const std::size_t i = static_cast<std::size_t>(x) * 4;
+    const double a = source[i + 3] / 65535.0;
+    const double c = source[i] / 65535.0;
+    double luma = 0.0;
+    for (std::size_t k = 0; k < 3; ++k) {
+      luma += std::array<double, 3>{0.30, 0.59, 0.11}[k] * (c * a + matte[k] * (1.0 - a));
+    }
+    want[static_cast<std::size_t>(x)] = luma * 65535.0;
+  }
+  for (const char *format : {"raw", "pgm"}) {
+    Call e = env.call("document.export", {{"document_id", o.id}, {"format", format}, {"matte", Json::array({0, 255, 0})}});
+    REQUIRE(e.ok());
+    const Bytes file = env.download(e.result());
+    const Samples16 got = std::string(format) == "raw" ? read_raw(file, kW, 1, 1, true, false) : read16(file).samples;
+    REQUIRE(got.size() == static_cast<std::size_t>(kW) * 4);
+    double worst = 0.0;
+    for (int x = 0; x < kW; ++x) {
+      worst = std::max(worst, std::fabs(got[static_cast<std::size_t>(x) * 4] - want[static_cast<std::size_t>(x)]));
+    }
+    std::printf("    Grayscale 16-bit to %s over a green matte: max %.3f LSB16 against float64 luminance\n", format, worst);
+    CHECK(worst <= 0.51);
+    bool matte_line = false;
+    for (const Json &line : e.result()["export_report"]["degraded"]) {
+      matte_line = matte_line || line.get<std::string>() == "transparency flattened over the matte color";
+    }
+    CHECK(matte_line);
+  }
 }

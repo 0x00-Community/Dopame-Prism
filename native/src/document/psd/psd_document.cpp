@@ -1909,7 +1909,7 @@ struct PsdExporter {
         sink, pool, channels, resources, state.depth == 16 ? 16 : 8, state.gray, globals, version);
   }
 
-  void report_counts(const std::vector<PsdOutChannel> &channels) {
+  void report_counts(const std::vector<PsdOutChannel> &channels, bool profile_written) {
     report.preserved(std::to_string(out.size() - static_cast<std::size_t>(groups) * 2) +
                      " layers with names, positions, opacity, visibility and blend modes");
     if (masks > 0) {
@@ -1930,7 +1930,7 @@ struct PsdExporter {
     if (state.depth == 16 && (painted_masks > 0 || !channels.empty())) {
       report.degraded("layer masks and alpha channels written at 16 bits from 8-bit values (the editor keeps them at 8 bits)");
     }
-    if (state.profile) {
+    if (state.profile && profile_written) {
       report.preserved("the color profile " + state.profile->name);
     }
     if (adjust_layers > 0) {
@@ -2005,7 +2005,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   ex.kept.documents(state, resources, &globals);
   wrote_profile = keep_profile(resources, embed_profile);
   ex.write(channels, resources, globals, version);
-  ex.report_counts(channels);
+  ex.report_counts(channels, wrote_profile);
   return ex.report.json();
 }
 

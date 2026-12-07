@@ -236,7 +236,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   if (deep && convert) {
     transform16.emplace(doc_profile, *srgb_profile());
   }
-  const bool gray_out = deep && format == ExportFormat::Pgm && !doc.state.gray;
+  const bool gray_out = deep && (format == ExportFormat::Pgm || (format == ExportFormat::Raw && doc.state.gray));
   const bool staged = scaled || matte || convert || gray_out;
   std::vector<std::uint16_t> wide;
   std::vector<float> unit;
@@ -307,6 +307,8 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   Json report;
   int raw_extras = 0;
   bool wrote_icc = false;
+  const bool white = !options.matte || ((*options.matte)[0] == 255 && (*options.matte)[1] == 255 && (*options.matte)[2] == 255);
+  const std::string flattened = white ? "transparency flattened over white" : "transparency flattened over the matte color";
   if (layered) {
     OutputAsset out(assets_, name, "image/vnd.adobe.photoshop");
     report = export_psd(
@@ -394,10 +396,10 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     const bool bitmap = pnm.kind == PnmKind::Pbm;
     Json preserved = Json::array({bitmap ? std::string("1 bit per pixel") : std::to_string(pnm.depth) + " bits per channel"});
     Json degraded = Json::array();
-    if (pnm.kind == PnmKind::Pam) {
+    if (pnm.kind == PnmKind::Pam && !options.matte) {
       preserved.push_back("transparency");
     } else {
-      degraded.push_back("transparency flattened over white");
+      degraded.push_back(flattened);
     }
     if (doc.state.depth == 16 && !deep) {
       degraded.push_back("16 bits per channel saved as 8");
@@ -487,7 +489,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     if (!extras.empty()) {
       preserved.push_back(std::to_string(extras.size()) + " alpha channels");
     }
-    Json degraded = Json::array({"transparency flattened over white"});
+    Json degraded = Json::array({flattened});
     if (deep && !extras.empty()) {
       degraded.push_back("alpha channels written from 8-bit values (the editor keeps alpha channels at 8 bits)");
     }

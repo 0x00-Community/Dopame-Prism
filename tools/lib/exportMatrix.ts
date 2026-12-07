@@ -461,7 +461,7 @@ async function detailsFor(s: WorkerSession, profiles: Profiles): Promise<Detail[
       let samples = 0
       if (got) {
         for (let i = 0; i < got.length; i++) {
-          if (want[i - (i % 4) + 3]! * 65535 < 0.5) continue
+          if (i % 4 !== 3 && want[i - (i % 4) + 3]! * 65535 < 0.5) continue
           maxError = Math.max(maxError, Math.abs(got[i]! - want[i]! * 65535))
           samples++
         }
@@ -575,9 +575,11 @@ export function matrixProblems(r: MatrixResult): string[] {
   for (const d of r.details) {
     if (d.file.bits !== 16) out.push(`detail ${d.format} ${d.op.id}: ${d.file.bits}-bit file`)
     if (d.samples === 0) out.push(`detail ${d.format} ${d.op.id}: no samples compared`)
-    if (d.maxError > TOLERANCE) out.push(`detail ${d.format} ${d.op.id}: max error ${d.maxError.toFixed(3)} LSB16 above ${TOLERANCE}`)
+    if (!(d.maxError <= TOLERANCE)) out.push(`detail ${d.format} ${d.op.id}: max error ${d.maxError.toFixed(3)} LSB16 above ${TOLERANCE}`)
     if (d.receiptChannels !== d.file.channels) out.push(`detail ${d.format} ${d.op.id}: receipt says ${d.receiptChannels}, file has ${d.file.channels}`)
     if (d.receiptSize[0] !== d.file.width || d.receiptSize[1] !== d.file.height) out.push(`detail ${d.format} ${d.op.id}: file size differs from the receipt`)
+    const [rw, rh] = d.op.scale ? [37, 29] : [DETAIL_W, DETAIL_H]
+    if (d.file.width !== rw || d.file.height !== rh) out.push(`detail ${d.format} ${d.op.id}: file is ${d.file.width} x ${d.file.height}, requested ${rw} x ${rh}`)
     if (!d.iccMatches) out.push(`detail ${d.format} ${d.op.id}: embedded ICC is not the requested profile byte for byte`)
     if (d.levels * 10 < d.referenceLevels * 9) out.push(`detail ${d.format} ${d.op.id}: ${d.levels} ramp levels, reference ${d.referenceLevels}`)
   }
