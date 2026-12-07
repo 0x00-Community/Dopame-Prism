@@ -32,7 +32,6 @@ const MODULE_STATE: Readonly<Record<string, Context>> = {
   'apps/editor-ui/src/actions/document/documents.ts untitled': 'Workspace',
   'apps/editor-ui/src/actions/document/files.ts svgNote': 'Workspace',
   'apps/editor-ui/src/actions/document/proof.ts listing': 'Application',
-  'apps/editor-ui/src/actions/document/recovery.ts running': 'Workspace',
   'apps/editor-ui/src/actions/export/copyCss.ts gradientSeq': 'call-local',
   'apps/editor-ui/src/actions/export/copyCss.ts svgPixels': 'Application',
   'apps/editor-ui/src/actions/export/imageAssets.ts watch': 'Document',

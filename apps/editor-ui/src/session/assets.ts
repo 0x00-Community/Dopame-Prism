@@ -11,6 +11,14 @@ export interface AssetRef {
   readonly sha256: string
 }
 
+// The file behind a content address (asset_sha256 + asset_size) in an edit: uploaded again before the edit is
+// sent again after an image engine restart, since the request names the bytes, not a lease (docs/native.md §6.120).
+export interface AssetSource {
+  readonly sha256: string
+  readonly size: number
+  readonly file: Blob
+}
+
 export type Progress = (done: number, total: number) => void
 
 const CHUNK = 8 * 1024 * 1024

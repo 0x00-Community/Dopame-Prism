@@ -5,11 +5,14 @@ import type { EditOp } from '../../model/ops.ts'
 import type { LayerNode, LockName } from '../../model/types.ts'
 import { notify } from '../../state/notify.ts'
 import { RpcError, workerExited } from '../../platform/rpc.ts'
+import { WaitingForRestart } from '../../session/queue.ts'
 
 function report(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
   console.log(`[editor] ${message}`)
   if (error instanceof DocumentClosed) return
+  // The recovery notice says what became of it.
+  if (error instanceof WaitingForRestart) return
   if (error instanceof RpcError && error.code === 'CANCELLED') return
   if (workerExited(error)) return
   notify('refusal', error instanceof RpcError && error.details?.reason === 'memory' ? error.reason : message)

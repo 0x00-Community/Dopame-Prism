@@ -68,6 +68,12 @@ describe('settleLostCommit', () => {
     assert.equal(stuck.log.retries, 0)
   })
 
+  test('an outcome the worker could not settle is never sent again', async () => {
+    const h = ports('uncertain')
+    assert.equal(await settleLostCommit(h.ports), 'unconfirmed')
+    assert.equal(h.log.retries, 0)
+  })
+
   test('a lease-backed edit is never sent again, and a queued edit that was never sent is reported', async () => {
     const lease = ports('unknown')
     assert.equal(await settleLostCommit(lease.ports, { sent: true, resend: false }), 'not re-applied')
@@ -81,6 +87,7 @@ describe('settleLostCommit', () => {
     assert.equal(leaseBacked([{ args: { name: 'a', asset_id: 'A1' } }]), true)
     assert.equal(leaseBacked([{ args: { layers: [{ source: { asset_id: 'A2' } }] } }]), true)
     assert.equal(leaseBacked([{ args: { color: [1, 2, 3, 255] } }]), false)
+    assert.equal(leaseBacked([{ args: { name: 'a', asset_sha256: 'ab', asset_size: 4 } }]), false)
   })
 
   test('each settled edit is named in the recovery notice', () => {
@@ -88,8 +95,12 @@ describe('settleLostCommit', () => {
       { label: 'Fill', outcome: 'applied again' },
       { label: 'Place Embedded', outcome: 'not re-applied' },
       { label: 'Brush', outcome: 'not sent' },
+      { label: 'Levels', outcome: 'applied after restart' },
+      { label: 'Curves', outcome: 'blocked' },
     ])
     assert.ok(text.startsWith('“Fill” was applied again; “Place Embedded” was not applied again because'))
-    assert.ok(text.endsWith('“Brush” was waiting and was not applied; do it again'))
+    assert.ok(text.includes('“Brush” was waiting and was not applied; do it again'))
+    assert.ok(text.includes('“Levels”, which was waiting, was applied after the restart'))
+    assert.ok(text.endsWith('“Curves” was waiting behind an edit that is not in the image, so it was not applied; do it again'))
   })
 })

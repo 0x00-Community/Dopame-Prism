@@ -17,8 +17,6 @@ interface Recovered extends Snapshot {
   readonly recovery: { readonly restored_revision: number; readonly discarded_bytes: number; readonly tiles: number }
 }
 
-let running: Promise<void> | null = null
-
 async function recoverOne(journalId: string, binding?: DocumentBinding, truncate = false): Promise<{ session: DocumentSession; revision: number }> {
   const reply = await call<Recovered>('document.recover', { journal_id: journalId, ...(truncate ? { truncate_corrupt: true } : {}) })
   const session = await DocumentSession.fromSnapshot(sessionEnv(), reply.result, binding)
@@ -45,9 +43,21 @@ function nameOf(id: string): string {
   return doc ? (doc.binding.source?.name ?? doc.snapshot.name) : id
 }
 
-export function recoverOpenDocuments(): Promise<void> {
-  if (running) return running
-  running = (async () => {
+// The Workspace's recovery of its open documents after an image engine restart (ADR-012: the state lives in this
+// object, which watchWorker() makes once per workspace, not at module scope). One recovery runs at a time; a second
+// loss while it runs joins it.
+class RecoveryCoordinator {
+  #running: Promise<void> | null = null
+
+  recover(): Promise<void> {
+    if (this.#running) return this.#running
+    this.#running = this.#recoverAll().finally(() => {
+      this.#running = null
+    })
+    return this.#running
+  }
+
+  async #recoverAll(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 300))
     const docs = store.state.docs
     const lines: string[] = []
@@ -58,12 +68,15 @@ export function recoverOpenDocuments(): Promise<void> {
         session.fitted = true
         if (recoveredModified(old.modified, old.snapshot.revision, revision)) session.keepModified(true)
         carryDocState(old, session)
+        // The interrupted edits are handed to the new session before anyone can reach it: a new edit queues behind
+        // them, so none of them is applied on a revision it was not made for.
+        const interrupted = session.settleInterrupted(old)
         const active = store.state.activeDoc === old.id ? session.id : store.state.activeDoc
         setActiveDocument(active, (s) => ({ docs: s.docs.map((d) => (d === old ? session : d)), docUi: renameDocUi(s.docUi, old.id, session.id) }), { modals: 'keep' })
         old.close(false)
-        const interrupted = await session.settleInterrupted(old)
+        const settledLines = await interrupted
         const name = session.binding.source?.name ?? session.snapshot.name
-        const settled = interrupted.length > 0 ? ` (${settledText(interrupted)})` : ''
+        const settled = settledLines.length > 0 ? ` (${settledText(settledLines)})` : ''
         lines.push(damaged ? `${damagedText(name, { last_good_revision: revision })}${settled}` : `“${name}” at revision ${revision}${settled}`)
         console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision} file ${session.binding.source?.name ?? '-'} modified ${session.modified}`)
       } catch (error) {
@@ -76,15 +89,13 @@ export function recoverOpenDocuments(): Promise<void> {
     if (lines.length > 0) notify('info', `The image engine restarted. Recovered ${lines.join('; ')}. Undo history was not kept.${extra ? ` ${extra}` : ''}`)
     else if (extra) notify('info', extra)
     viewport.invalidate()
-  })().finally(() => {
-    running = null
-  })
-  return running
+  }
 }
 
 export function watchWorker(): void {
+  const recovery = new RecoveryCoordinator()
   onDocumentCheck((id) => store.state.docs.some((d) => d.id === id))
-  onWorkerLost(() => void recoverOpenDocuments())
+  onWorkerLost(() => void recovery.recover())
 }
 
 export async function offerRecovery(): Promise<void> {

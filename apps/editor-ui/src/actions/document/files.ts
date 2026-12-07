@@ -165,7 +165,10 @@ export function placeImage(): Promise<void> {
     const asset = await uploadFile(file, progress('Reading', file.name))
     try {
       const index = doc.layers.findIndex((l) => l.id === doc.activeLayerId) + 1
-      await doc.commit('Place Embedded', [op('image.place', '', { name: stripImageExtension(file.name), x: 0, y: 0, index, asset_id: asset.asset_id })])
+      // Named by content, so the same edit can be sent again after an image engine restart (docs/native.md §6.120).
+      await doc.commit('Place Embedded', [op('image.place', '', { name: stripImageExtension(file.name), x: 0, y: 0, index, asset_sha256: asset.sha256, asset_size: asset.size })], {
+        sources: [{ sha256: asset.sha256, size: asset.size, file }],
+      })
       store.set({ status: '' })
       showSvgNote()
     } catch (error) {

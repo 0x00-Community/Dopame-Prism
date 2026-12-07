@@ -54,12 +54,19 @@ export function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${random[0]!.toString(36)}${random[1]!.toString(36)}`
 }
 
-export async function call<T>(method: string, payload: Record<string, unknown>, options: CallOptions = {}): Promise<RpcReply<T>> {
+export function call<T>(method: string, payload: Record<string, unknown>, options: CallOptions = {}): Promise<RpcReply<T>> {
+  return callRaw<T>(method, JSON.stringify(payload), options)
+}
+
+// Sends `payload` exactly as given: a request kept to be sent again after a worker restart goes out byte for byte
+// as it first did (docs/native.md §6.120).
+export async function callRaw<T>(method: string, payload: string, options: CallOptions = {}): Promise<RpcReply<T>> {
   const traceId = options.traceId ?? newId('t')
-  const envelope: Record<string, unknown> = { protocol_version: '1.0', request_id: `p${++sequence}`, method, trace_id: traceId, payload }
+  const envelope: Record<string, unknown> = { protocol_version: '1.0', request_id: `p${++sequence}`, method, trace_id: traceId }
   if (options.idempotencyKey) envelope.idempotency_key = options.idempotencyKey
   if (options.deadlineMs) envelope.deadline_ms = options.deadlineMs
-  const json = encoder.encode(JSON.stringify(envelope))
+  const head = JSON.stringify(envelope)
+  const json = encoder.encode(`${head.slice(0, -1)},"payload":${payload}}`)
   const binLength = options.bin?.byteLength ?? 0
   const body = new Uint8Array(4 + json.byteLength + binLength)
   new DataView(body.buffer).setUint32(0, json.byteLength, true)

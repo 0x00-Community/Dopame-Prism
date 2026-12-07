@@ -6,10 +6,12 @@ import { Acdev, sleep, until, WEB } from './lib/acdev.ts'
 import { EditorUi } from './lib/ui.ts'
 
 function usage(): never {
-  console.error('usage: bun e2e/journal-recovery.ts --session <acdev dev pid> --dir <scratch folder> --phase lost|prepare|damaged|after|legacy|alias|alias-after [--as <label>]')
+  console.error('usage: bun e2e/journal-recovery.ts --session <acdev dev pid> --dir <scratch folder> --phase lost|keys|prepare|damaged|after|legacy|alias|alias-after [--as <label>]')
   console.error('       bun e2e/journal-recovery.ts --dir <scratch folder> --phase corrupt|make-legacy --data-dir <worker data dir> [--as <label>]')
-  console.error('lost: an edit in flight when the image engine is killed. A Red-only Fill is sent again exactly as built')
-  console.error('      (only red changes); a Place Embedded backed by a released upload is reported as not re-applied.')
+  console.error('lost: an edit in flight when the image engine is killed before it is written. A Red-only Fill is sent again')
+  console.error('      exactly as built (only red changes); a Place Embedded names its file by content, which is uploaded again.')
+  console.error('keys: the same two edits killed after they were written (kept, not applied twice); two queued edits across a')
+  console.error('      restart (both applied, in order); an edit waiting behind one that is not in the image (reported blocked).')
   console.error('prepare: leaves an unsaved document with several edits. Stop the session, run corrupt, start it again, run damaged.')
   console.error('corrupt: damages a middle record of that journal and leaves a temporary file and a cut copy next to it.')
   console.error('damaged: the Recover dialog says where the journal stopped; Clean Up… removes the kept files; the notice after recovery.')
@@ -36,7 +38,7 @@ for (let i = 2; i < process.argv.length; i++) {
   else usage()
 }
 const OFFLINE = ['corrupt', 'make-legacy']
-if (!dir || !['lost', 'prepare', 'corrupt', 'damaged', 'after', 'make-legacy', 'legacy', 'alias', 'alias-after'].includes(phase)) usage()
+if (!dir || !['lost', 'keys', 'prepare', 'corrupt', 'damaged', 'after', 'make-legacy', 'legacy', 'alias', 'alias-after'].includes(phase)) usage()
 if (OFFLINE.includes(phase) ? !dataDir : !session) usage()
 
 const acdev = new Acdev(session || null)
@@ -81,6 +83,41 @@ const HOLD = `(() => {
   }
   return true
 })()`
+
+// Lets the worker write and answer the held commit, then drops the answer as if the worker had died before sending
+// it: the test kills the worker while the answer waits.
+const HOLD_AFTER = `(() => {
+  if (!globalThis.__e2eFetch) globalThis.__e2eFetch = globalThis.fetch
+  const real = globalThis.__e2eFetch
+  globalThis.__e2eHeld = null
+  globalThis.fetch = async (url, init) => {
+    const body = init?.body
+    if (globalThis.__e2eHeld === null && body instanceof Uint8Array && body.byteLength > 4) {
+      const n = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true)
+      const env = JSON.parse(new TextDecoder().decode(body.subarray(4, 4 + n)))
+      if (env.method === 'edit.commit') {
+        let go
+        const gate = new Promise((resolve) => (go = resolve))
+        const held = { transaction: env.payload.transaction, key: env.idempotency_key, release: go, answered: null }
+        globalThis.__e2eHeld = held
+        const answer = await real(url, init)
+        const bytes = new Uint8Array(await answer.arrayBuffer())
+        held.answered = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + new DataView(bytes.buffer).getUint32(0, true)))).ok
+        await gate
+        globalThis.fetch = real
+        const json = new TextEncoder().encode(JSON.stringify({ protocol_version: '1.0', request_id: env.request_id, ok: false, error: { code: 'INTERNAL_ERROR', message: 'worker exited (signal SIGKILL)', retryable: false } }))
+        const out = new Uint8Array(4 + json.byteLength)
+        new DataView(out.buffer).setUint32(0, json.byteLength, true)
+        out.set(json, 4)
+        return new Response(out, { status: 200, headers: { 'content-type': 'application/x-dopame-frame' } })
+      }
+    }
+    return real(url, init)
+  }
+  return true
+})()`
+
+const ANSWERED = `globalThis.__e2eHeld?.answered ?? null`
 
 const HELD = `globalThis.__e2eHeld ? { transaction: globalThis.__e2eHeld.transaction, key: globalThis.__e2eHeld.key } : null`
 const RELEASE = `(globalThis.__e2eHeld.release(), true)`
@@ -136,6 +173,91 @@ async function killWithHeldCommit(what: string, act: () => void | Promise<void>)
   return { held, notice }
 }
 
+// The held commit is written and answered by the worker, which is then killed before the page sees the answer.
+async function killAfterWrite(what: string, act: () => void | Promise<void>): Promise<{ held: Held; notice: string; answered: boolean }> {
+  acdev.page<boolean>(HOLD_AFTER)
+  await act()
+  const held = await until(`${what}: the edit to be sent`, 60_000, () => acdev.page<Held | null>(HELD))
+  const answered = await until(`${what}: the worker's answer`, 60_000, () => acdev.page<boolean | null>(ANSWERED))
+  execSync(`kill -9 ${workerPid()}`)
+  await sleep(500)
+  acdev.page<boolean>(RELEASE)
+  const notice = await until(`${what}: the restart notice`, 60_000, () => {
+    const text = acdev.page<string | null>(NOTICE)
+    return text?.startsWith('The image engine restarted') ? text : null
+  }, 100)
+  acdev.shot(join(shots, `${what}.png`))
+  await sleep(3500)
+  return { held, notice, answered }
+}
+
+function noisePng(name: string, size: number, start: number): string {
+  const file = join(dir, name)
+  const rgb = new Uint8Array(size * size * 3)
+  let seed = start
+  for (let i = 0; i < rgb.length; i++) {
+    seed = (seed * 1103515245 + 12345) >>> 0
+    rgb[i] = seed >>> 24
+  }
+  writeFileSync(file, encodePng(rgb, size, size, 3))
+  return file
+}
+
+async function keys(): Promise<void> {
+  acdev.requireScreen()
+  await ui.settle()
+  await newDocument()
+  // A Green-only Fill written before the kill: the restarted engine has it, so it is kept and not applied twice.
+  acdev.press('4', 'Meta')
+  await sleep(500)
+  const fill = await killAfterWrite('keys-1-green-fill-after-write', () => acdev.press('Backspace', 'Alt'))
+  const after = pixel(10, 10)
+  check('the held Green-only fill was written before the kill', fill.answered && fill.held.transaction.channel === 'green', JSON.stringify(fill.held.transaction).slice(0, 160))
+  check('the notice says the fill was kept', /“Fill[^”]*” was kept/.test(fill.notice), fill.notice)
+  check('only green changed, once', after.join() === '255,0,255,255', after.join())
+
+  acdev.press('2', 'Meta')
+  await sleep(300)
+  const file = noisePng('place-after.png', 1024, 11)
+  const layers = ui.layers().length
+  const place = await killAfterWrite('keys-2-place-after-write', async () => {
+    acdev.choose('open', file)
+    await ui.menu('File', 'Place Embedded…')
+  })
+  await sleep(1000)
+  check('the held Place named its file by content', JSON.stringify(place.held.transaction).includes('"asset_sha256"') && !JSON.stringify(place.held.transaction).includes('"asset_id"'), JSON.stringify(place.held.transaction).slice(0, 200))
+  check('the notice says Place Embedded was kept', place.notice.includes('“Place Embedded” was kept'), place.notice)
+  check('one layer was placed', ui.layers().length === layers + 1, `layers ${layers} -> ${ui.layers().length}`)
+
+  // Two edits: the first held before it is written, the second queued behind it.
+  const queued = ui.layers().length
+  const two = await killWithHeldCommit('keys-3-two-queued-edits', async () => {
+    acdev.press('j', 'Meta')
+    await until('the first duplicate to be sent', 20_000, () => acdev.page<Held | null>(HELD))
+    acdev.press('j', 'Meta')
+    await sleep(500)
+  })
+  await sleep(1000)
+  check('the notice says the held edit was applied again and the queued one after the restart', /was applied again/.test(two.notice) && /, which was waiting, was applied after the restart/.test(two.notice), two.notice)
+  check('both duplicates are in the image', ui.layers().length === queued + 2, `layers ${queued} -> ${ui.layers().length}`)
+
+  // A Place whose file is gone by the time it would be sent again: it is not applied, and the edit waiting behind it
+  // is reported blocked instead of being applied on a revision it was not made for.
+  const gone = noisePng('place-gone.png', 512, 23)
+  const blockedLayers = ui.layers().length
+  const blocked = await killWithHeldCommit('keys-4-blocked-behind-a-lost-place', async () => {
+    acdev.choose('open', gone)
+    await ui.menu('File', 'Place Embedded…')
+    await until('the Place to be sent', 60_000, () => acdev.page<Held | null>(HELD))
+    rmSync(gone)
+    acdev.press('j', 'Meta')
+    await sleep(500)
+  })
+  await sleep(1000)
+  check('the notice says the waiting edit was blocked', blocked.notice.includes('was waiting behind an edit that is not in the image, so it was not applied; do it again'), blocked.notice)
+  check('neither edit is in the image', ui.layers().length === blockedLayers, `layers ${blockedLayers} -> ${ui.layers().length}`)
+}
+
 async function lost(): Promise<void> {
   acdev.requireScreen()
   await ui.settle()
@@ -166,9 +288,9 @@ async function lost(): Promise<void> {
     await ui.menu('File', 'Place Embedded…')
   })
   await sleep(1000)
-  check('the held edit placed an uploaded file', JSON.stringify(place.held.transaction).includes('"asset_id"'), JSON.stringify(place.held.transaction).slice(0, 200))
-  check('the notice says Place Embedded was not applied again and why', place.notice.includes('“Place Embedded” was not applied again because the file it used is no longer available'), place.notice)
-  check('no layer was placed', ui.layers().length === layers, `layers ${layers} -> ${ui.layers().length}`)
+  check('the held edit named its file by content', JSON.stringify(place.held.transaction).includes('"asset_sha256"'), JSON.stringify(place.held.transaction).slice(0, 200))
+  check('the notice says Place Embedded was applied again', place.notice.includes('“Place Embedded” was applied again'), place.notice)
+  check('one layer was placed', ui.layers().length === layers + 1, `layers ${layers} -> ${ui.layers().length}`)
 }
 
 async function prepare(): Promise<void> {
@@ -386,6 +508,7 @@ async function aliasAfter(): Promise<void> {
 }
 
 if (phase === 'lost') await lost()
+else if (phase === 'keys') await keys()
 else if (phase === 'prepare') await prepare()
 else if (phase === 'corrupt') corrupt()
 else if (phase === 'make-legacy') makeLegacy()

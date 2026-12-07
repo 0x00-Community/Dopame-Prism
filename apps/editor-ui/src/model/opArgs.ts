@@ -208,6 +208,7 @@ export interface OpArgs {
   'image.place': { readonly name: string; readonly x: number; readonly y: number; readonly index?: number } & (
     | { readonly binary_index: number }
     | { readonly asset_id: string }
+    | { readonly asset_sha256: string; readonly asset_size: number }
   )
   'canvas.resize': { readonly width: number; readonly height: number; readonly anchor: readonly [number, number]; readonly fill?: Rgba }
   'canvas.crop': Rect & { readonly delete_cropped?: boolean }

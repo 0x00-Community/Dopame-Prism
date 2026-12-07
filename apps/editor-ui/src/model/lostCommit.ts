@@ -1,4 +1,4 @@
-export type RequestStatus = 'committed' | 'rejected' | 'unknown' | 'in_progress'
+export type RequestStatus = 'committed' | 'rejected' | 'unknown' | 'in_progress' | 'uncertain'
 
 export type RetryResult = 'applied' | 'refused'
 
@@ -8,7 +8,16 @@ export interface LostCommitPorts {
   readonly wait: (ms: number) => Promise<void>
 }
 
-export type LostCommitOutcome = 'kept' | 'applied again' | 'not applied' | 'not re-applied' | 'not sent' | 'unconfirmed' | 'lost'
+export type LostCommitOutcome =
+  | 'kept'
+  | 'applied again'
+  | 'applied after restart'
+  | 'not applied'
+  | 'not re-applied'
+  | 'not sent'
+  | 'blocked'
+  | 'unconfirmed'
+  | 'lost'
 
 export interface LostCommitPlan {
   readonly sent: boolean
@@ -32,6 +41,9 @@ export async function settleLostCommit(ports: LostCommitPorts, plan: LostCommitP
     await ports.wait(STATUS_POLL_MS)
   }
   if (status === 'committed') return 'kept'
+  // The worker could not settle its own write: whether the edit is in the image is not known, and sending it
+  // again could apply it twice.
+  if (status === 'uncertain') return 'unconfirmed'
   if (status !== 'unknown') return 'not applied'
   if (!plan.resend) return 'not re-applied'
   try {
@@ -58,9 +70,11 @@ export interface SettledLine {
 const OUTCOME_TEXT: Readonly<Record<LostCommitOutcome, (label: string) => string>> = {
   kept: (l) => `“${l}” was kept`,
   'applied again': (l) => `“${l}” was applied again`,
+  'applied after restart': (l) => `“${l}”, which was waiting, was applied after the restart`,
   'not applied': (l) => `“${l}” was not applied`,
   'not re-applied': (l) => `“${l}” was not applied again because the file it used is no longer available; do it again`,
   'not sent': (l) => `“${l}” was waiting and was not applied; do it again`,
+  blocked: (l) => `“${l}” was waiting behind an edit that is not in the image, so it was not applied; do it again`,
   unconfirmed: (l) => `“${l}” could not be confirmed; check the image before going on`,
   lost: (l) => `“${l}” may not have been applied; check the image before going on`,
 }

@@ -1,5 +1,5 @@
 import type { DisplayBackend, DisplayFactory } from '../model/display.ts'
-import type { AssetRef } from './assets.ts'
+import type { AssetRef, AssetSource } from './assets.ts'
 import { perf } from '../platform/perf.ts'
 import { call, newId } from '../platform/rpc.ts'
 import type { EditOp } from '../model/ops.ts'
@@ -42,6 +42,7 @@ export interface CommitOptions {
   readonly amend?: boolean
   readonly preview?: boolean
   readonly cancellable?: boolean
+  readonly sources?: readonly AssetSource[]
 }
 
 export interface View {
@@ -274,7 +275,7 @@ export class DocumentSession {
     policy: ProfilePolicy = 'keep',
     raw?: RawWire,
   ): Promise<{ session: DocumentSession; report: CompatReport | null; profile: ProfileReport | null }> {
-    const payload = { name, asset_id: asset.asset_id, profile_policy: policy, ...(raw ? { raw } : {}) }
+    const payload = { name, ...(asset.sha256 ? { asset_sha256: asset.sha256, asset_size: asset.size } : { asset_id: asset.asset_id }), profile_policy: policy, ...(raw ? { raw } : {}) }
     const reply = await call<Snapshot & { import_report?: CompatReport; profile_report?: ProfileReport }>('document.open', payload, { idempotencyKey: newId('open') })
     const session = await DocumentSession.#loaded(env, new DocumentSession(env, reply.result))
     return { session, report: reply.result.import_report ?? null, profile: reply.result.profile_report ?? null }
