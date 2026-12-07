@@ -244,7 +244,7 @@ export class DocumentSession {
     return DocumentSession.#loaded(env, new DocumentSession(env, reply.result))
   }
 
-  static async #loaded(env: SessionEnv, session: DocumentSession): Promise<DocumentSession> {
+  static async #loaded(env: SessionEnv, session: DocumentSession, keepJournal = false): Promise<DocumentSession> {
     try {
       await session.#receipt.loadAll()
       await env.history.apply()
@@ -252,7 +252,7 @@ export class DocumentSession {
       session.markSaved()
       return session
     } catch (error) {
-      session.close()
+      session.close(!keepJournal)
       throw error
     }
   }
@@ -264,7 +264,7 @@ export class DocumentSession {
   }
 
   static async fromSnapshot(env: SessionEnv, snapshot: Snapshot, binding?: DocumentBinding): Promise<DocumentSession> {
-    return DocumentSession.#loaded(env, new DocumentSession(env, snapshot, binding))
+    return DocumentSession.#loaded(env, new DocumentSession(env, snapshot, binding), true)
   }
 
   static async openAsset(
@@ -446,7 +446,7 @@ export class DocumentSession {
     return this.#queue.commit(label, operations, options)
   }
 
-  settleInterrupted(old: DocumentSession): Promise<SettledLost | null> {
+  settleInterrupted(old: DocumentSession): Promise<SettledLost[]> {
     return this.#queue.settleLost(old.#queue)
   }
 

@@ -2,6 +2,7 @@ import * as actions from '../../../actions/index.ts'
 import { discardJournals, recoverJournals } from '../../../actions/index.ts'
 import { store, useApp } from '../../../state/store.ts'
 import { BUILTIN_PROFILES } from '../../../model/colorProfile.ts'
+import { damagedText } from '../../../model/journalHealth.ts'
 import { formatLabel } from '../../../formats/fileNames.ts'
 import { Dropdown, Field, NumberField } from '../../widgets/widgets.tsx'
 import { DialogFrame } from '../frame.tsx'
@@ -42,7 +43,7 @@ export function CompatDialog() {
 
 export function RecoverDialog() {
   const journals = store.state.journals
-  const close = () => store.set({ dialog: null, journals: [] })
+  const close = () => store.set({ dialog: null, journals: [], journalNote: null })
   const recover = () => {
     close()
     void recoverJournals(journals)
@@ -59,10 +60,12 @@ export function RecoverDialog() {
           <li key={j.journal_id}>
             {j.name} · {j.width} × {j.height} · step {j.revision} · {new Date(j.time_ms).toLocaleString()}
             {j.recoverable ? '' : ' · cannot be recovered (written by an older version)'}
+            {j.damaged ? <div className="muted">{damagedText(j.name || j.journal_id, j.damaged, j.records)}</div> : null}
           </li>
         ))}
       </ul>
       <span className="muted">Undo history is not recovered.</span>
+      {store.state.journalNote ? <span className="muted">{store.state.journalNote}</span> : null}
     </DialogFrame>
   )
 }

@@ -146,6 +146,13 @@ export interface CompatReport {
   readonly lost: readonly string[]
 }
 
+export interface JournalDamage {
+  readonly file: string
+  readonly offset: number
+  readonly last_good_revision: number
+  readonly later_segments?: readonly string[]
+}
+
 export interface JournalEntry {
   readonly journal_id: string
   readonly name: string
@@ -153,8 +160,20 @@ export interface JournalEntry {
   readonly width: number
   readonly height: number
   readonly time_ms: number
+  readonly records: number
   readonly bytes: number
   readonly recoverable: boolean
+  readonly damaged?: JournalDamage
+}
+
+export interface JournalHealth {
+  readonly status: 'ok' | 'degraded'
+  readonly kept_files: readonly { readonly name: string; readonly bytes: number }[]
+  readonly kept_bytes: number
+  readonly undiscarded: readonly string[]
+  readonly remove_failed: readonly string[]
+  readonly read_only: readonly string[]
+  readonly request_log: 'ok' | 'damaged' | 'unsealed'
 }
 
 export interface Guides {

@@ -1,9 +1,9 @@
 import type { EditOp } from '../model/ops.ts'
 import { completeReceipt } from '../model/receiptCompletion.ts'
-import { settleLostCommit, type LostCommitOutcome, type RequestStatus } from '../model/lostCommit.ts'
+import { leaseBacked, settleLostCommit, type LostCommitOutcome, type RequestStatus, type RetryResult } from '../model/lostCommit.ts'
 import type { PartialReceipt, Receipt, Snapshot } from '../model/types.ts'
 import { perf } from '../platform/perf.ts'
-import { call, newId, workerExited } from '../platform/rpc.ts'
+import { call, newId, RpcError, workerExited } from '../platform/rpc.ts'
 import type { ColorChannel } from './channels.ts'
 import type { ReceiptApplier } from './receipt.ts'
 import type { CommitOptions } from './session.ts'
@@ -21,12 +21,21 @@ export interface SettledLost {
   readonly outcome: LostCommitOutcome
 }
 
+type Transaction = ReturnType<typeof buildTransaction>
+
 interface LostCommit {
   readonly label: string
-  readonly operations: EditOp[]
-  readonly transactionId: string
-  readonly revision: number
+  readonly transaction: Transaction | null
   readonly bin?: Uint8Array
+  readonly resend: boolean
+}
+
+const DRAIN_MS = 5000
+
+const REFUSED: ReadonlySet<string> = new Set(['REVISION_CONFLICT', 'IDEMPOTENCY_CONFLICT', 'INVALID_ARGUMENT', 'NOT_FOUND', 'PERMISSION_DENIED', 'UNSUPPORTED'])
+
+function lostWorker(error: unknown, documentId: string): boolean {
+  return workerExited(error) || (error instanceof RpcError && error.code === 'NOT_FOUND' && error.reason === `document ${documentId} not found`)
 }
 
 export interface QueueHost {
@@ -39,7 +48,8 @@ export class CommitQueue {
   #queue: Promise<unknown> = Promise.resolve()
   #running: string | null = null
   #lastCommit: { readonly label: string; readonly tx: string } | null = null
-  #lost: LostCommit | null = null
+  #lost: LostCommit[] = []
+  #workerLost = false
   readonly #host: QueueHost
   readonly #receipt: ReceiptApplier
   readonly #ensureOpen: () => void
@@ -68,7 +78,12 @@ export class CommitQueue {
     if (options.localLayer) this.#receipt.queueLocal(options.localLayer)
     const host = this.#host
     const run = async () => {
-      this.#ensureOpen()
+      try {
+        this.#ensureOpen()
+      } catch (error) {
+        if (this.#workerLost && !options.preview) this.#lost.push({ label, transaction: null, resend: false })
+        throw error
+      }
       const t0 = performance.now()
       const amend = options.amend && this.#lastCommit?.label === label ? this.#lastCommit.tx : undefined
       const transaction = buildTransaction({
@@ -87,8 +102,9 @@ export class CommitQueue {
         { bin: options.bin, idempotencyKey: transaction.transaction_id, traceId: transaction.transaction_id },
       )
         .catch((error: unknown) => {
-          if (workerExited(error) && !options.preview && !amend) {
-            this.#lost ??= { label, operations, transactionId: transaction.transaction_id, revision: transaction.expected_revision, ...(options.bin ? { bin: options.bin } : {}) }
+          if (lostWorker(error, host.id)) {
+            this.#workerLost = true
+            if (!options.preview) this.#lost.push({ label, transaction, resend: !leaseBacked(operations), ...(options.bin ? { bin: options.bin } : {}) })
           }
           throw error
         })
@@ -104,33 +120,48 @@ export class CommitQueue {
     return this.enqueue(run)
   }
 
-  async settleLost(from: CommitQueue): Promise<SettledLost | null> {
+  async settleLost(from: CommitQueue): Promise<SettledLost[]> {
+    from.#workerLost = true
+    await Promise.race([from.#queue, new Promise((resolve) => setTimeout(resolve, DRAIN_MS))])
     const lost = from.#lost
-    if (!lost) return null
-    const outcome = await settleLostCommit({
-      status: async () => (await call<{ status: RequestStatus }>('request.status', { idempotency_key: lost.transactionId })).result.status,
-      retry: async () => {
-        await this.#retry(lost)
-      },
-    })
-    console.log(`[recovery] interrupted edit ${lost.transactionId} ${outcome}`)
-    return { label: lost.label, outcome }
+    from.#lost = []
+    const settled: SettledLost[] = []
+    for (const one of lost) {
+      const transaction = one.transaction
+      const outcome = await settleLostCommit(
+        {
+          status: async () =>
+            transaction ? (await call<{ status: RequestStatus }>('request.status', { idempotency_key: transaction.transaction_id })).result.status : 'unknown',
+          retry: () => (transaction ? this.#retry(one, transaction) : Promise.resolve<RetryResult>('refused')),
+          wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        },
+        { sent: transaction !== null, resend: one.resend },
+      )
+      console.log(`[recovery] interrupted edit ${transaction?.transaction_id ?? '(not sent)'} ${one.label} ${outcome}`)
+      settled.push({ label: one.label, outcome })
+    }
+    return settled
   }
 
-  #retry(lost: LostCommit): Promise<Receipt> {
+  #retry(lost: LostCommit, transaction: Transaction): Promise<RetryResult> {
     const host = this.#host
     return this.enqueue(async () => {
       this.#ensureOpen()
-      const transaction = buildTransaction({ documentId: host.id, revision: lost.revision, label: lost.label, operations: lost.operations, transactionId: lost.transactionId })
-      const reply = await call<Receipt | PartialReceipt>(
-        'edit.commit',
-        { document_id: host.id, transaction },
-        { ...(lost.bin ? { bin: lost.bin } : {}), idempotencyKey: lost.transactionId, traceId: lost.transactionId },
-      )
-      const receipt = await this.#whole(reply.result)
-      this.#lastCommit = { label: lost.label, tx: receipt.transaction_id }
-      await this.#receipt.apply(receipt)
-      return receipt
+      const resent = { ...transaction, document_id: host.id }
+      try {
+        const reply = await call<Receipt | PartialReceipt>(
+          'edit.commit',
+          { document_id: host.id, transaction: resent },
+          { ...(lost.bin ? { bin: lost.bin } : {}), idempotencyKey: transaction.transaction_id, traceId: transaction.transaction_id },
+        )
+        const receipt = await this.#whole(reply.result)
+        this.#lastCommit = { label: lost.label, tx: receipt.transaction_id }
+        await this.#receipt.apply(receipt)
+        return 'applied'
+      } catch (error) {
+        if (error instanceof RpcError && REFUSED.has(error.code)) return 'refused'
+        throw error
+      }
     })
   }
 

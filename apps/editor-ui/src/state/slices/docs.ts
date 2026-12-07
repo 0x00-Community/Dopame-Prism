@@ -10,6 +10,7 @@ export interface DocsState {
   readonly activeDoc: string | null
   readonly hud: boolean
   readonly journals: readonly JournalEntry[]
+  readonly journalNote: string | null
 }
 
 export const DOCS_DEFAULTS: DocsState = {
@@ -21,4 +22,5 @@ export const DOCS_DEFAULTS: DocsState = {
   activeDoc: null,
   hud: false,
   journals: [],
+  journalNote: null,
 }

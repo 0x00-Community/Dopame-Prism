@@ -603,6 +603,7 @@
   "savePrecheck": null,
   "selectionView": 0,
   "journals": [],
+  "journalNote": null,
   "typeSettings": {
     "family": "Helvetica",
     "style": "Regular",

@@ -1,25 +1,70 @@
 export type RequestStatus = 'committed' | 'rejected' | 'unknown' | 'in_progress'
 
+export type RetryResult = 'applied' | 'refused'
+
 export interface LostCommitPorts {
   readonly status: () => Promise<RequestStatus>
-  readonly retry: () => Promise<void>
+  readonly retry: () => Promise<RetryResult>
+  readonly wait: (ms: number) => Promise<void>
 }
 
-export type LostCommitOutcome = 'kept' | 'applied again' | 'not applied' | 'lost'
+export type LostCommitOutcome = 'kept' | 'applied again' | 'not applied' | 'not re-applied' | 'not sent' | 'unconfirmed' | 'lost'
 
-export async function settleLostCommit(ports: LostCommitPorts): Promise<LostCommitOutcome> {
+export interface LostCommitPlan {
+  readonly sent: boolean
+  readonly resend: boolean
+}
+
+export const STATUS_POLLS = 20
+export const STATUS_POLL_MS = 250
+
+export async function settleLostCommit(ports: LostCommitPorts, plan: LostCommitPlan = { sent: true, resend: true }): Promise<LostCommitOutcome> {
+  if (!plan.sent) return 'not sent'
   let status: RequestStatus
-  try {
-    status = await ports.status()
-  } catch {
-    return 'lost'
+  for (let poll = 0; ; poll += 1) {
+    try {
+      status = await ports.status()
+    } catch {
+      return 'lost'
+    }
+    if (status !== 'in_progress') break
+    if (poll >= STATUS_POLLS) return 'unconfirmed'
+    await ports.wait(STATUS_POLL_MS)
   }
   if (status === 'committed') return 'kept'
   if (status !== 'unknown') return 'not applied'
+  if (!plan.resend) return 'not re-applied'
   try {
-    await ports.retry()
-    return 'applied again'
+    return (await ports.retry()) === 'applied' ? 'applied again' : 'not applied'
   } catch {
     return 'lost'
   }
+}
+
+export function leaseBacked(operations: readonly { readonly args?: unknown }[]): boolean {
+  const seen = (value: unknown, depth: number): boolean => {
+    if (depth > 8 || value === null || typeof value !== 'object') return false
+    if (Array.isArray(value)) return value.some((v) => seen(v, depth + 1))
+    return Object.entries(value).some(([key, v]) => key === 'asset_id' || seen(v, depth + 1))
+  }
+  return operations.some((o) => seen(o.args, 0))
+}
+
+export interface SettledLine {
+  readonly label: string
+  readonly outcome: LostCommitOutcome
+}
+
+const OUTCOME_TEXT: Readonly<Record<LostCommitOutcome, (label: string) => string>> = {
+  kept: (l) => `“${l}” was kept`,
+  'applied again': (l) => `“${l}” was applied again`,
+  'not applied': (l) => `“${l}” was not applied`,
+  'not re-applied': (l) => `“${l}” was not applied again because the file it used is no longer available; do it again`,
+  'not sent': (l) => `“${l}” was waiting and was not applied; do it again`,
+  unconfirmed: (l) => `“${l}” could not be confirmed; check the image before going on`,
+  lost: (l) => `“${l}” may not have been applied; check the image before going on`,
+}
+
+export function settledText(lines: readonly SettledLine[]): string {
+  return lines.map((l) => OUTCOME_TEXT[l.outcome](l.label)).join('; ')
 }
