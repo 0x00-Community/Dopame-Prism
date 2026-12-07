@@ -44,7 +44,8 @@ Reply journal_list(Kernel &k, const Json &, const InFrame &) {
     kept_bytes += f.bytes;
   }
   const bool degraded = !health.kept.empty() || !health.undiscarded.empty() || !health.remove_failed.empty() ||
-                        !health.read_only.empty() || !health.unreadable.empty() || health.request_log != "ok";
+                        !health.read_only.empty() || !health.unreadable.empty() || health.request_log != "ok" ||
+                        !health.directory.empty();
   Json state{{"status", degraded ? "degraded" : "ok"},
              {"kept_files", std::move(kept)},
              {"kept_bytes", kept_bytes},
@@ -54,6 +55,9 @@ Reply journal_list(Kernel &k, const Json &, const InFrame &) {
              {"adopted", health.adopted},
              {"unreadable", health.unreadable},
              {"request_log", health.request_log}};
+  if (!health.directory.empty()) {
+    state["directory"] = health.directory;
+  }
   return {Json{{"journals", std::move(out)}, {"health", std::move(state)}}, {}};
 }
 

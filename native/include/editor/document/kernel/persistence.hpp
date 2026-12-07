@@ -51,6 +51,8 @@ struct JournalHealth {
   std::vector<std::string> adopted;
   std::vector<std::string> unreadable;
   std::string request_log = "ok";
+  // Set when the journal folder itself cannot be read: nothing was indexed and no journal is written until it can.
+  std::string directory;
 };
 
 struct JournalCleanup {
@@ -121,6 +123,8 @@ struct KeyStamp {
   std::uint64_t revision = 0;
   std::int64_t time_ms = 0;
   StampState state = StampState::Reserved;
+  // Read from a line that failed its checksum: only the key is trusted, and any request with it is uncertain.
+  bool salvaged = false;
 };
 
 struct DiscardResult {
@@ -188,6 +192,9 @@ public:
                    const RequestStamp &request = RequestStamp{});
   JournalCleanup cleanup(DocumentTable &documents, const std::vector<std::string> &names);
   std::string resolve(const std::string &journal_id) const;
+  // Whether a key without any record may still have been used: the folder could not be read, or the request log
+  // has damaged lines whose keys could not be read. request.status then never answers "unknown".
+  bool absence_unproven() const { return absence_unproven_; }
   bool journaled(const std::string &journal_id) const { return catalog_.count(journal_id) != 0; }
 
 private:
@@ -200,15 +207,19 @@ private:
   const std::string &tail_pack(const Document &doc) const;
   void drop_tail(Document &doc);
   void abandon(Document &doc, bool published);
-  void forget_older_layouts(const std::string &journal, std::uint64_t generation) const;
+  void forget_older_layouts(const Manifest &now) const;
   void ensure_epoch();
   std::uint64_t pack_bytes(const Document &doc) const;
   void log_request(const ReceiptRecord &record, bool sync, const char *point);
   KeyStamp &stamp_slot(const RequestStamp &request, const std::string &journal, const std::string &result);
   std::vector<std::string> committed_stamps(const std::string &journal) const;
   void read_requests(std::vector<std::string> &lines);
+  void read_damaged_requests(const char *text, std::size_t size);
+  void load_from_disk();
+  void refuse_unreadable(const std::string &why);
   void migrate(JournalLayouts &layouts, const std::set<std::string> &retiring);
-  void collect(const std::string &journal, const JournalGenerations &generations, const Manifest &latest);
+  void collect(const std::string &journal, const JournalGenerations &generations, const Manifest &latest,
+               bool quiet) const;
   bool latest(const JournalGenerations &generations, Manifest &out, std::string &why) const;
   JournalLayouts layouts() const;
   JournalGenerations generations(const std::string &journal) const;
@@ -240,6 +251,10 @@ private:
   // their files stay until a restart reads the log, since only a retirement known to be on disk allows removal.
   std::set<std::string> unproven_;
   std::unordered_map<std::string, KeyStamp> stamps_;
+  // Keys named by request-log lines that failed their checksum: such a line may be a reservation, so the key is
+  // uncertain, never absent.
+  std::map<std::string, std::string> doubtful_;
+  bool absence_unproven_ = false;
   bool epoch_ = false;
 };
 

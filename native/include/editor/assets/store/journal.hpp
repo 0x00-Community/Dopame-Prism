@@ -126,11 +126,25 @@ public:
   bool seal_requests(std::uint64_t end);
   void rewrite_requests(const std::vector<std::string> &lines);
 
-  bool broken(const std::string &owner) const { return broken_.count(owner) != 0; }
+  // Read-only documents. Each owner's flag is allocated when its first journal file is created, so marking a
+  // document read-only after a failed write allocates nothing; an owner without a flag makes every document
+  // read-only rather than none.
+  bool broken(const std::string &owner) const;
   void forget_broken(const std::string &owner) { broken_.erase(owner); }
-  void mark_broken(const std::string &owner) { broken_.insert(owner); }
-  std::vector<std::string> broken_ids() const { return std::vector<std::string>(broken_.begin(), broken_.end()); }
+  void mark_broken(const std::string &owner) noexcept;
+  std::vector<std::string> broken_ids() const;
   void refuse_broken(const std::string &owner) const;
+
+  // Whether the journal folder can be listed: a folder that exists but cannot be read is never taken for an empty
+  // one. `why` says what failed.
+  bool readable(std::string &why) const;
+  // Refuses every new journal file and request-log write from now on, with `why` in the error: used when the folder
+  // cannot be read, since nothing on disk could be checked before writing.
+  void refuse_writes(const std::string &why) { refused_ = why; }
+  const std::string &refused() const { return refused_; }
+  // The request log was replaced but the folder holding the new name was not synced: no record goes in until a
+  // folder sync succeeds, since a power loss could bring the old file back without it.
+  bool requests_unsynced() const { return requests_unsynced_; }
   void set_commit_sync(Durability level) { commit_sync_ = level; }
   Durability commit_sync() const { return commit_sync_; }
 
@@ -142,9 +156,12 @@ private:
 
   std::string dir_;
   std::map<std::string, UniqueFd> fds_;
-  std::set<std::string> broken_;
+  std::map<std::string, bool> broken_;
+  bool all_broken_ = false;
+  std::string refused_;
   Durability commit_sync_ = Durability::Os;
   bool dir_ready_ = false;
+  bool requests_unsynced_ = false;
   off_t requests_end_ = -1;
 };
 

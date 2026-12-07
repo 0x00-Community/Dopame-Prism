@@ -170,6 +170,7 @@ void Persistence::read_requests(std::vector<std::string> &lines) {
       }
       health_.request_log = "damaged";
       std::fprintf(stderr, "[editor-worker] request log: skipped %zu damaged bytes at %zu\n", resume - pos, pos);
+      read_damaged_requests(text + pos, resume - pos);
       pos = resume;
     }
   }
@@ -183,6 +184,81 @@ void Persistence::read_requests(std::vector<std::string> &lines) {
     health_.request_log = "unsealed";
     std::fprintf(stderr, "[editor-worker] request log: an unfinished record after byte %llu could not be removed\n",
                  static_cast<unsigned long long>(good_end));
+  }
+}
+
+namespace {
+
+// The JSON string that starts at `from` (just after its opening quote) in a damaged line, decoded; empty when it
+// does not end or does not decode.
+std::string quoted_after(const std::string &text, std::size_t from) {
+  for (std::size_t i = from; i < text.size() && i - from <= 1024; ++i) {
+    if (text[i] == '\\') {
+      ++i;
+      continue;
+    }
+    if (text[i] == '"') {
+      const Json value = Json::parse(text.begin() + static_cast<std::ptrdiff_t>(from) - 1,
+                                     text.begin() + static_cast<std::ptrdiff_t>(i) + 1, nullptr, false);
+      return value.is_string() ? value.get<std::string>() : std::string();
+    }
+  }
+  return "";
+}
+
+}
+
+void Persistence::read_damaged_requests(const char *data, std::size_t size) {
+  // A line whose checksum fails may be a reservation, a retirement or a stamp: whatever key can still be read in it
+  // becomes uncertain, so that a missing record is never taken for proof that the request did not happen. A line
+  // whose key cannot be read at all leaves every key without a record unproven.
+  const std::string span(data, size);
+  std::vector<std::size_t> starts;
+  for (std::size_t at = span.find("R1 "); at != std::string::npos; at = span.find("R1 ", at + 3)) {
+    starts.push_back(at);
+  }
+  if (starts.empty() || starts.front() != 0) {
+    starts.insert(starts.begin(), 0);
+  }
+  const std::string key_field = "\"idempotency_key\":\"";
+  const std::string method_field = "\"method\":\"";
+  for (std::size_t i = 0; i < starts.size(); ++i) {
+    const std::size_t end = i + 1 < starts.size() ? starts[i + 1] : span.size();
+    const std::string line = span.substr(starts[i], end - starts[i]);
+    bool named = false;
+    for (std::size_t at = line.find(key_field); at != std::string::npos; at = line.find(key_field, at + 1)) {
+      const std::string key = quoted_after(line, at + key_field.size());
+      if (!key.empty()) {
+        const std::size_t m = line.find(method_field);
+        doubtful_[key] = m == std::string::npos ? "" : quoted_after(line, m + method_field.size());
+        named = true;
+      }
+    }
+    const std::size_t listed = line.find("\"stamps\":[");
+    if (listed != std::string::npos) {
+      std::size_t at = listed + 10;
+      while (at < line.size() && line[at] != ']') {
+        if (line[at] == '"') {
+          const std::string key = quoted_after(line, at + 1);
+          if (!key.empty()) {
+            doubtful_.emplace(key, "");
+            named = true;
+          }
+          at = line.find('"', at + 1 + key.size());
+          if (at == std::string::npos) {
+            break;
+          }
+        }
+        ++at;
+      }
+    }
+    const bool keyless = line.find("\"kind\":\"epoch\"") != std::string::npos ||
+                         line.find("\"kind\":\"floor\"") != std::string::npos ||
+                         (line.find("\"kind\":\"retire\"") != std::string::npos &&
+                          line.find("\"receipt\"") == std::string::npos && listed == std::string::npos);
+    if (!named && !keyless) {
+      absence_unproven_ = true;
+    }
   }
 }
 
@@ -234,7 +310,8 @@ bool Persistence::latest(const JournalGenerations &generations, Manifest &out, s
   return false;
 }
 
-void Persistence::collect(const std::string &journal, const JournalGenerations &generations, const Manifest &latest) {
+void Persistence::collect(const std::string &journal, const JournalGenerations &generations, const Manifest &latest,
+                          bool quiet) const {
   std::set<std::string> live;
   for (const std::string &name : latest.files()) {
     live.insert(name);
@@ -279,7 +356,7 @@ void Persistence::collect(const std::string &journal, const JournalGenerations &
     failed = journal_.unlink_names(older);
     (void)journal_.sync_dir();
   }
-  if (!unlink.empty() || !older.empty()) {
+  if (!quiet && (!unlink.empty() || !older.empty())) {
     std::fprintf(stderr, "[editor-worker] journal %s: removed %zu superseded file(s) and %zu older layout file(s)%s\n",
                  journal.c_str(), unlink.size(), older.size(), failed.empty() ? "" : "; some could not be removed");
   }
@@ -471,7 +548,18 @@ std::vector<std::string> Persistence::remove_journal(const std::string &journal,
   std::vector<std::string> manifests;
   std::vector<std::string> data;
   std::set<std::string> seen(keep.begin(), keep.end());
-  for (const std::string &name : journal_.names()) {
+  std::vector<std::string> listed;
+  try {
+    listed = journal_.names();
+  } catch (const std::bad_alloc &) {
+    throw;
+  } catch (const std::exception &e) {
+    // Nothing is removed without knowing what is there; the retirement stays and a retry or the next start removes
+    // the files.
+    std::fprintf(stderr, "[editor-worker] journal %s kept: %s\n", journal.c_str(), e.what());
+    return {journal_.directory()};
+  }
+  for (const std::string &name : listed) {
     if (owner_of(name) != journal) {
       continue;
     }
@@ -555,12 +643,46 @@ void Persistence::retire(const std::string &journal, const std::vector<std::stri
   }
 }
 
+void Persistence::refuse_unreadable(const std::string &why) {
+  catalog_.clear();
+  retiring_.clear();
+  unproven_.clear();
+  stamps_.clear();
+  doubtful_.clear();
+  receipts_ = ReceiptIndex{};
+  health_ = JournalHealth{};
+  health_.directory = why;
+  absence_unproven_ = true;
+  journal_.refuse_writes(why);
+  std::fprintf(stderr, "[editor-worker] %s; nothing was indexed and no document is journaled until it can be read\n",
+               why.c_str());
+}
+
 void Persistence::load_receipts() {
   health_ = JournalHealth{};
   catalog_.clear();
   retiring_.clear();
   unproven_.clear();
   stamps_.clear();
+  doubtful_.clear();
+  absence_unproven_ = false;
+  // A folder that exists but cannot be listed is never read as empty: that would give out document ids again,
+  // offer nothing for recovery and answer that keyed requests never happened.
+  std::string why;
+  if (!journal_.readable(why)) {
+    refuse_unreadable(why);
+    return;
+  }
+  try {
+    load_from_disk();
+  } catch (const std::bad_alloc &) {
+    throw;
+  } catch (const std::exception &e) {
+    refuse_unreadable(std::string("the recovery folder could not be read: ") + e.what());
+  }
+}
+
+void Persistence::load_from_disk() {
   if (!journal_.present()) {
     return;
   }
@@ -742,10 +864,14 @@ void Persistence::load_receipts() {
       (void)journal_.sync_dir();
       std::fprintf(stderr, "[editor-worker] removed %zu empty file(s) that no layout ever named\n", names.size());
     }
+    return empty;
   };
+  // Logs and packs with content that no layout names: their layout may have been lost, so a reservation naming
+  // their journal is uncertain, not disproven.
+  std::set<std::string> orphaned;
   for (const auto &kv : artifacts) {
-    if (all.count(kv.first) == 0) {
-      sweep(kv.second);
+    if (all.count(kv.first) == 0 && !sweep(kv.second)) {
+      orphaned.insert(kv.first);
     }
   }
 
@@ -775,7 +901,7 @@ void Persistence::load_receipts() {
         verified = verified && journal_.exists(name);
       }
       if (verified) {
-        collect(uuid, kv.second, m);
+        collect(uuid, kv.second, m, false);
         auto own = artifacts.find(uuid);
         if (own != artifacts.end()) {
           const std::vector<std::string> named = m.files();
@@ -871,9 +997,23 @@ void Persistence::load_receipts() {
     // A retirement proves only the keys it lists (marked committed above); for any other key its journal's files
     // are gone, so whether the request reached them is not known.
     const bool doubtful = unreadable.count(st.journal) != 0 || (found && !proof->second.whole) ||
-                          retired.count(st.journal) != 0 ||
+                          retired.count(st.journal) != 0 || orphaned.count(st.journal) != 0 ||
                           (st.method == "document.recover" && retiring_.count(st.journal) != 0);
     st.state = doubtful ? StampState::Uncertain : StampState::Absent;
+  }
+  // Keys read only from damaged lines: uncertain unless an intact record settles them.
+  for (const auto &kv : doubtful_) {
+    auto at = stamps_.find(kv.first);
+    if (receipts_.find(kv.first) != nullptr ||
+        (at != stamps_.end() && (at->second.state == StampState::Committed || at->second.state == StampState::Rejected))) {
+      continue;
+    }
+    KeyStamp st;
+    st.key = kv.first;
+    st.method = kv.second;
+    st.state = StampState::Uncertain;
+    st.salvaged = true;
+    stamps_[kv.first] = std::move(st);
   }
 
   const std::size_t keep_from = logged.size() > kReceiptWindow ? logged.size() - kReceiptWindow : 0;
@@ -962,8 +1102,17 @@ void Persistence::reject(const RequestStamp &request, const std::string &code) n
 
 void Persistence::reserve_ids(DocumentTable &documents) {
   documents.raise_number(logged_high_);
-  for (const std::string &name : journal_.names()) {
-    documents.raise_number(leading_id(name));
+  if (!journal_.refused().empty()) {
+    return;
+  }
+  try {
+    for (const std::string &name : journal_.names()) {
+      documents.raise_number(leading_id(name));
+    }
+  } catch (const std::bad_alloc &) {
+    throw;
+  } catch (const std::exception &e) {
+    refuse_unreadable(std::string("the recovery folder could not be read: ") + e.what());
   }
 }
 
@@ -1049,7 +1198,19 @@ std::vector<KeptFile> Persistence::kept_files(DocumentTable &documents) const {
 JournalHealth Persistence::health(DocumentTable &documents) {
   JournalHealth out = health_;
   out.read_only = journal_.broken_ids();
-  out.kept = kept_files(documents);
+  if (journal_.requests_unsynced() && out.request_log == "ok") {
+    out.request_log = "unsynced";
+  }
+  if (!out.directory.empty()) {
+    return out;
+  }
+  try {
+    out.kept = kept_files(documents);
+  } catch (const std::bad_alloc &) {
+    throw;
+  } catch (const std::exception &e) {
+    out.directory = std::string("the recovery folder cannot be read: ") + e.what();
+  }
   return out;
 }
 
@@ -1104,8 +1265,15 @@ JournalCleanup Persistence::cleanup(DocumentTable &documents, const std::vector<
             r.end());
   });
   std::set<std::string> owners;
-  for (const std::string &name : journal_.names()) {
-    owners.insert(owner_of(name));
+  try {
+    for (const std::string &name : journal_.names()) {
+      owners.insert(owner_of(name));
+    }
+  } catch (const std::bad_alloc &) {
+    throw;
+  } catch (const std::exception &) {
+    // The files are gone or not, as reported; what is still unreadable or retiring is settled at the next start.
+    return out;
   }
   health_.unreadable.erase(std::remove_if(health_.unreadable.begin(), health_.unreadable.end(),
                                           [&](const std::string &u) { return owners.count(u) == 0; }),
@@ -1442,8 +1610,10 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
       (void)journal_.sync_dir();
     }
   };
+  Manifest published;
   try {
-    publish(layout_of(*doc, ++chain.generation));
+    published = layout_of(*doc, ++chain.generation);
+    publish(published);
   } catch (const JournalFailure &e) {
     drop(e.settled());
     throw;
@@ -1472,7 +1642,29 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
       throw;
     }
   }
-  const std::uint64_t generation = chain.generation;
+  if (attach && !request.empty() && stamps_.count(request.key) == 0) {
+    // An attach writes no record, so its key would otherwise be known only to this process: a stamp in the request
+    // log answers for it after a restart. Losing it costs nothing worse than a re-run, which attaches again. A key
+    // already stamped (a retry of this attach) is not stamped twice.
+    try {
+      KeyStamp st;
+      st.key = request.key;
+      st.method = request.method;
+      st.digest = request.digest;
+      st.scope = request.scope;
+      st.journal = uuid;
+      st.result = target;
+      st.revision = rs.revision;
+      st.time_ms = time;
+      st.state = StampState::Committed;
+      ensure_epoch();
+      journal_.append_request(dump_line(request_stamps::stamp_json(st)), true, "attach.stamped");
+      stamps_[request.key] = std::move(st);
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "[editor-worker] the attach of %s under key %s was not logged: %s\n", asked.c_str(),
+                   request.key.c_str(), e.what());
+    }
+  }
   if (!attach) {
     publish_receipt(staged, rs.revision, time);
     try {
@@ -1487,7 +1679,7 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
   Document &ref = documents.install(std::move(slot), std::move(doc));
   if (why.empty()) {
     try {
-      forget_older_layouts(uuid, generation);
+      forget_older_layouts(published);
     } catch (const std::exception &e) {
       std::fprintf(stderr, "[editor-worker] older layouts of %s are kept for now: %s\n", asked.c_str(), e.what());
     }

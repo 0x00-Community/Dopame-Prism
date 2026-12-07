@@ -651,6 +651,16 @@ bool Service::replay(const RequestEnvelope &env, Outcome &out) const {
   if (!s) {
     return false;
   }
+  if (s->salvaged) {
+    // Only the key survived a damaged request-log line: whatever request it named may be on disk, and a restart
+    // will not tell.
+    out.replayed = true;
+    fail_with(out, StatusCode::InternalError,
+              "the first request with this idempotency_key may or may not have been applied: the record that would "
+              "tell is damaged. Check Recover Documents before sending it again under a new key");
+    out.body["details"] = Json{{"reason", "damaged"}, {"outcome", "unknown"}};
+    return true;
+  }
   if (differs(s->method, s->digest, s->scope)) {
     return conflict(s->method);
   }
@@ -828,6 +838,10 @@ Json Service::request_status(const std::string &key) const {
     return out;
   }
   const KeyStamp *st = persistence.stamp(key);
+  if ((!st || st->state == StampState::Absent) && persistence.absence_unproven()) {
+    // The recovery folder or part of the request log could not be read, so no record is not proof of absence.
+    return Json{{"status", "uncertain"}, {"reason", "unreadable"}};
+  }
   if (!st || st->state == StampState::Absent) {
     // Absence is proven: nothing this key names is on disk, so the request can be sent again.
     return Json{{"status", "unknown"}};
@@ -835,6 +849,9 @@ Json Service::request_status(const std::string &key) const {
   Json out{{"method", st->method}, {"restored", true}, {"time_ms", st->time_ms}};
   if (st->state == StampState::Uncertain || st->state == StampState::Reserved) {
     out["status"] = "uncertain";
+    if (st->salvaged) {
+      out["reason"] = "damaged";
+    }
   } else if (st->state == StampState::Rejected) {
     out["status"] = "rejected";
     out["error"] = Json{{"code", st->error}};

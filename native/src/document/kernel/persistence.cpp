@@ -249,7 +249,11 @@ Manifest Persistence::layout_of(const Document &doc, std::uint64_t generation) c
 }
 
 void Persistence::publish(const Manifest &m) const {
-  journal_.publish(manifest_name(m.journal, m.generation), dump_line(manifest_json(m)), journal_.commit_sync());
+  // The JSON is gone before the layout is written: destroying it allocates, and a failure there while a publish
+  // failure unwinds would end the process.
+  const std::string line = dump_line(manifest_json(m));
+  const std::string name = manifest_name(m.journal, m.generation);
+  journal_.publish(name, line, journal_.commit_sync());
 }
 
 void Persistence::open_tail(Document &doc, std::uint64_t base_revision) {
@@ -286,17 +290,25 @@ void Persistence::drop_tail(Document &doc) {
   (void)journal_.sync_dir();
 }
 
-void Persistence::forget_older_layouts(const std::string &journal, std::uint64_t generation) const {
-  std::vector<std::string> old;
-  for (const std::string &name : journal_.names()) {
-    std::string owner;
-    std::uint64_t g = 0;
-    if (parse_manifest_name(name, owner, g) && owner == journal && g < generation) {
-      old.push_back(name);
+void Persistence::forget_older_layouts(const Manifest &now) const {
+  // `now` is on disk (its folder synced), so every file an older layout of the journal names and `now` does not is
+  // garbage, including the files of a layout whose publication was left uncertain and has since been superseded.
+  JournalGenerations older;
+  try {
+    for (const auto &g : generations(now.journal)) {
+      if (g.first < now.generation) {
+        older.push_back(g);
+      }
     }
+  } catch (const std::bad_alloc &) {
+    throw;
+  } catch (const std::exception &e) {
+    // Older layouts only cost space; the next start removes them.
+    std::fprintf(stderr, "[editor-worker] older layouts of %s kept: %s\n", now.journal.c_str(), e.what());
+    return;
   }
-  if (!old.empty()) {
-    (void)journal_.unlink_names(old);
+  if (!older.empty()) {
+    collect(now.journal, older, now, true);
   }
 }
 
@@ -341,6 +353,10 @@ void Persistence::rotate(Document &doc, bool background) {
            {"sha256", to_hex(sha256(reinterpret_cast<const std::uint8_t *>(digests.data()), digests.size()))}};
   record["receipts"] = receipts_.window_json(doc.id);
   record["aliases"] = aliases_json(doc.chain.aliases);
+  // Kept as text from here on: destroying a JSON tree allocates, and no tree may be left to destroy while a failed
+  // publish unwinds.
+  std::string record_line = dump_line(record);
+  record = Json();
   const std::vector<std::string> old = chain_packs(doc.chain);
   std::map<std::string, std::uint64_t> live_in;
   for (std::size_t i = 0; i < blobs.size(); ++i) {
@@ -398,7 +414,7 @@ void Persistence::rotate(Document &doc, bool background) {
   }
   journal_.close(old_tail);
   journal_.close(old_pack);
-  forget_older_layouts(doc.chain.journal, before.generation);
+  forget_older_layouts(before);
 
   auto job = std::make_shared<JournalCompaction>();
   const std::string stem = artifact_stem(doc.chain.journal, checkpoint_file, new_attempt());
@@ -418,7 +434,7 @@ void Persistence::rotate(Document &doc, bool background) {
   job->plan.document_id = doc.id;
   job->plan.log.name = h.file;
   job->plan.log.first_line = dump_line(header_json(h));
-  job->plan.log.line = dump_line(record);
+  job->plan.log.line = std::move(record_line);
   if (!job->plan.blobs.empty()) {
     job->plan.pack.name = stem + ".jpack";
   }

@@ -89,7 +89,7 @@ bool write_torn(int fd, const char *data, std::size_t size, const char *point) {
 
 bool synced(int fd, Durability level, const char *point) {
   (void)point;
-  if (EDITOR_FAULT(point) == fault::Action::Fail) {
+  if (EDITOR_FAULT_SYNC(point, fd) == fault::Action::Fail) {
     errno = EIO;
     return false;
   }
@@ -98,7 +98,8 @@ bool synced(int fd, Durability level, const char *point) {
 
 bool truncate_synced(const std::string &path, off_t size, Durability level) {
   UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CLOEXEC));
-  if (!fd || ::ftruncate(fd.get(), size) != 0 || !sync_file(fd.get(), level)) {
+  if (!fd || EDITOR_FAULT("truncate") == fault::Action::Fail || ::ftruncate(fd.get(), size) != 0 ||
+      !sync_file(fd.get(), level)) {
     return false;
   }
   (void)EDITOR_FAULT("truncate.synced");
@@ -197,6 +198,9 @@ bool Journal::exists(const std::string &name) const {
 }
 
 void Journal::ensure_directory() {
+  if (!refused_.empty()) {
+    throw JournalFailure("journal: " + refused_ + "; nothing was written", true);
+  }
   if (dir_ready_) {
     return;
   }
@@ -221,6 +225,9 @@ int Journal::writable(const std::string &name) const {
 void Journal::create(const std::string &owner, const std::string &name, const std::string &first_line) {
   refuse_broken(owner);
   ensure_directory();
+  // The owner's read-only flag exists before anything is written for it, so a failed write can set it without
+  // allocating.
+  broken_.try_emplace(owner, false);
   const std::string file = path(name);
   UniqueFd fd(::open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC, 0600));
   if (!fd) {
@@ -254,7 +261,7 @@ bool Journal::roll_back(const std::string &owner, int fd, off_t start) {
   const bool done = start >= 0 && EDITOR_FAULT("wal.rollback") != fault::Action::Fail && ::ftruncate(fd, start) == 0 &&
                     sync_file(fd, commit_sync_);
   if (!done) {
-    broken_.insert(owner);
+    mark_broken(owner);
   }
   return done;
 }
@@ -330,9 +337,22 @@ int Journal::open_requests() {
 }
 
 void Journal::append_request(const std::string &line, bool sync, const char *point) {
+  if (!refused_.empty()) {
+    throw JournalFailure("journal: " + refused_ + "; nothing was written", true);
+  }
   int fd = open_requests();
+  if (requests_unsynced_) {
+    if (!sync_dir()) {
+      const int saved = errno;
+      throw JournalFailure("journal: the request log was replaced but " + dir_ + " still cannot be synced: " +
+                               std::strerror(saved) + "; nothing was written",
+                           true);
+    }
+    requests_unsynced_ = false;
+  }
   if (requests_end_ >= 0) {
-    if (::ftruncate(fd, requests_end_) != 0 || !sync_file(fd, commit_sync_)) {
+    if (EDITOR_FAULT("truncate") == fault::Action::Fail || ::ftruncate(fd, requests_end_) != 0 ||
+        !sync_file(fd, commit_sync_)) {
       const int saved = errno;
       throw JournalFailure(std::string("journal: the request log still ends in a failed write that could not be removed: ") +
                                std::strerror(saved),
@@ -404,13 +424,49 @@ void Journal::rewrite_requests(const std::vector<std::string> &lines) {
     throw JournalFailure("journal: cannot replace the request log: " + std::string(std::strerror(saved)), true);
   }
   tmp.commit();
+  // Until the folder is synced a power loss may bring the old log back, without anything appended to the new one.
+  requests_unsynced_ = true;
   (void)EDITOR_FAULT("requests.renamed");
-  if (!sync_dir()) {
+  if (EDITOR_FAULT("requests.dir_sync") == fault::Action::Fail || !sync_dir()) {
     const int saved = errno;
     throw JournalFailure("journal: the request log was replaced but " + dir_ + " could not be synced: " +
-                             std::strerror(saved),
+                             std::strerror(saved) + "; no record goes in until it can be",
                          false);
   }
+  requests_unsynced_ = false;
+  (void)EDITOR_FAULT("requests.dir_synced");
+}
+
+bool Journal::broken(const std::string &owner) const {
+  if (all_broken_) {
+    return true;
+  }
+  auto it = broken_.find(owner);
+  return it != broken_.end() && it->second;
+}
+
+void Journal::mark_broken(const std::string &owner) noexcept {
+  auto it = broken_.find(owner);
+  if (it != broken_.end()) {
+    it->second = true;
+    return;
+  }
+  try {
+    broken_.emplace(owner, true);
+  } catch (...) {
+    // No flag to set: every document becomes read-only rather than this one staying writable.
+    all_broken_ = true;
+  }
+}
+
+std::vector<std::string> Journal::broken_ids() const {
+  std::vector<std::string> out;
+  for (const auto &kv : broken_) {
+    if (kv.second || all_broken_) {
+      out.push_back(kv.first);
+    }
+  }
+  return out;
 }
 
 void Journal::refuse_broken(const std::string &owner) const {
@@ -484,7 +540,19 @@ void Journal::write_new(const NewFile &file) const {
 }
 
 void Journal::publish(const std::string &name, const std::string &line, Durability level) const {
+  if (!refused_.empty()) {
+    throw JournalFailure("journal: " + refused_ + "; the previous layout stays in effect", true);
+  }
   const std::string target = path(name);
+  // Every file the layout names (a new log and pack are created without a folder sync) has its name on disk before
+  // the layout's own name can be: otherwise a power loss could keep a layout that names missing files. The sync
+  // comes before the temporary file exists, so its name never outlives a crash.
+  if (EDITOR_FAULT("manifest.names") == fault::Action::Fail || !sync_directory(dir_, level)) {
+    const int saved = errno ? errno : EIO;
+    throw JournalFailure("journal: cannot sync " + dir_ + " before publishing the layout " + name + ": " +
+                             std::strerror(saved) + "; the previous layout stays in effect",
+                         true);
+  }
   std::string temporary;
   UniqueFd fd = create_temporary(target, temporary);
   TempFile tmp;
@@ -500,6 +568,11 @@ void Journal::publish(const std::string &name, const std::string &line, Durabili
   }
   fd = UniqueFd();
   (void)EDITOR_FAULT("manifest.temp");
+  // Built before the layout becomes visible: once it is, a failure is reported as this, never as settled, and
+  // reporting it allocates nothing.
+  const JournalFailure unsettled("journal: the layout " + name + " was published but " + dir_ +
+                                     " could not be synced; it may or may not survive a power loss",
+                                 false);
   bool linked = false;
   if (!link_or_rename(tmp.path(), target, linked)) {
     const int saved = errno;
@@ -516,17 +589,12 @@ void Journal::publish(const std::string &name, const std::string &line, Durabili
     }
     (void)EDITOR_FAULT("manifest.linked");
     if (EDITOR_FAULT("manifest.dir_sync") == fault::Action::Fail || !sync_directory(dir_, level)) {
-      const int saved = errno ? errno : EIO;
-      throw JournalFailure("journal: the layout " + name + " was published but " + dir_ + " could not be synced: " +
-                               std::strerror(saved) + "; it may or may not survive a power loss",
-                           false);
+      throw unsettled;
     }
     (void)EDITOR_FAULT("dir.synced");
     (void)EDITOR_FAULT("manifest.published");
-  } catch (const JournalFailure &) {
-    throw;
-  } catch (const std::exception &e) {
-    throw JournalFailure("journal: the layout " + name + " was published but did not finish: " + e.what(), false);
+  } catch (...) {
+    throw unsettled;
   }
 }
 
@@ -541,11 +609,8 @@ void Journal::install(const CheckpointPlan &plan, std::atomic<bool> &published) 
     }
     write_new(plan.log);
     written.push_back(plan.log.name);
-    if (!sync_dir()) {
-      const int saved = errno;
-      throw JournalFailure("journal: cannot sync " + dir_ + " after writing the checkpoint: " + std::strerror(saved), true);
-    }
     (void)EDITOR_FAULT("checkpoint.temp");
+    // publish() syncs the folder before the layout's name, which puts the new log and pack names on disk first.
     publish(plan.manifest, plan.manifest_line, Durability::Device);
   } catch (const JournalFailure &e) {
     if (e.settled()) {
@@ -640,17 +705,60 @@ void Journal::close_all() {
 
 std::vector<std::string> Journal::names() const {
   std::vector<std::string> out;
+  if (EDITOR_FAULT("dir.list") == fault::Action::Fail) {
+    fail(StatusCode::InternalError, "journal: cannot list " + dir_ + ": " + std::strerror(EIO));
+  }
   const UniqueDir dir(::opendir(dir_.c_str()));
   if (!dir) {
-    return out;
+    if (errno == ENOENT) {
+      return out;
+    }
+    // Never an empty folder: a listing that failed says nothing about what is there.
+    const int saved = errno;
+    fail(StatusCode::InternalError, "journal: cannot list " + dir_ + ": " + std::strerror(saved));
   }
-  while (dirent *e = ::readdir(dir.get())) {
+  for (;;) {
+    errno = 0;
+    dirent *e = ::readdir(dir.get());
+    if (!e) {
+      if (errno != 0) {
+        const int saved = errno;
+        fail(StatusCode::InternalError, "journal: cannot list " + dir_ + ": " + std::strerror(saved));
+      }
+      break;
+    }
     const std::string name = e->d_name;
     if (name != "." && name != "..") {
       out.push_back(name);
     }
   }
   return out;
+}
+
+bool Journal::readable(std::string &why) const {
+  struct stat st{};
+  if (::stat(dir_.c_str(), &st) != 0) {
+    if (errno == ENOENT) {
+      return true;
+    }
+    why = "the recovery folder " + dir_ + " cannot be read: " + std::strerror(errno);
+    return false;
+  }
+  if (!S_ISDIR(st.st_mode)) {
+    why = "the recovery folder " + dir_ + " is not a folder";
+    return false;
+  }
+  if (::access(dir_.c_str(), R_OK | X_OK) != 0) {
+    why = "the recovery folder " + dir_ + " cannot be read: " + std::strerror(errno);
+    return false;
+  }
+  try {
+    (void)names();
+  } catch (const Error &e) {
+    why = std::string("the recovery folder cannot be read: ") + e.what();
+    return false;
+  }
+  return true;
 }
 
 std::uint64_t Journal::file_bytes(const std::string &name) const {
