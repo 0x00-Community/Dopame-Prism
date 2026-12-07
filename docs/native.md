@@ -3426,6 +3426,54 @@ M452 之前的向下合并也没有标记，是因为 ⌘J 复制出的两层相
 
 **没做的。** 表面、动感、径向、镜头模糊，USM 锐化，自动色调与其他从直方图取参数的调整仍是 8 位（已声明）。选路仍写在算子里（`deep_layer(…)` 分支），声明只用来检查。智能滤镜堆栈整段算一条 8 位路径。重采样往返与编辑后导出两条整链没有测。
 
+### 6.113 16 位导出链：缩放、垫底与转 sRGB 留在 16 位，回执写实际位深（`exporters.cpp`、`resample_rows.cpp`、`color_profile.cpp`、`precision_chain.cpp`、`methods/export.cpp`；页面 `exportOutcome.ts`、`exportAs.tsx`、`saveCopy.tsx`、`info.tsx`；工具 `fileProbe.ts`、`exportMatrix.ts`，里程碑 454）
+
+PSDo 评审的 T08 指出，16 位文档缩放到 50 %、铺白底或从 Display P3 转为 sRGB 之后，PNG 写成 8 位，回执也不写实际位深。M448 以后这种降位已经写进导出报告，但三段本身仍是 8 位：`route_export` 把缩放、垫底、转换三段声明为 8 位并带损失（修改前 `precision_chain.cpp:87`、`:90`、`:93`），`exporters.cpp` 先用 8 位的 `resample_layers` 缩放（`:141-150`），垫底在 8 位上做（`:167`），转换调用 8 位的 `ColorTransform::apply_rgba`（`:182`），PNG、TIFF、PNM、Raw 只有在三段都不用时才走 16 位（`:200`、`:212`、`:228`、`:281`、`:309`）。另外回执的 `profile` 不看格式，GIF、BMP、Targa、PNM、Raw 也写了配置文件名（`:473`），文件里其实没有。各项的前后对照与读回的数据见 [precision.md](precision.md) §3.16。
+
+| 段 | 做法 | 位置 |
+|---|---|---|
+| 合成 | `composite_region_deep` 的两张平面拼成 UInt16，没有改 | `exporters.cpp` 的 `composite16` |
+| 缩放 | `RowResamplerF32`：源按 64 行一带、只升序读，预乘成 Float32 后先横向滤波，横向结果放在行队列里，纵向滤波按目标行取用，用完即丢；滤波核与 8 位的 `resample_axis` 相同，结果去预乘后以 Float32 交给下一段 | `resample_rows.cpp` |
+| 垫底 | 在 Float32 上 `c · a + m · (1 − a)` | `exporters.cpp` 的 `deep_step` |
+| 转为 sRGB | `ColorTransform16`：输入曲线是 65536 项 Float32 线性化表，三条曲线相同时共用一张；矩阵为 Float32；输出用 65535 个阈值做 16 步无分支二分，在编码域里舍入。Float32 输入时在表上线性插值。Display P3 → sRGB 两张表共 512 KiB | `color_profile.cpp` |
+| 编码 | 段与段之间传 Float32，写入前取整一次，按大端打包 | `exporters.cpp` 的 `deep_rows` |
+| 选路 | 三段改为 `U16 → U16`、不带损失；编码段按格式的位数（`format_channel_bits`）选 U16 或 U8，8 位格式带“the format holds 8” | `precision_chain.cpp`、`exporters.cpp` |
+| 回执 | `written`：每通道位深、通道、嵌入的配置文件、转换的来源；`profile` 只在 PNG、TIFF、JPEG、PSD、PSB 时写 | `exporters.hpp`、`methods/export.cpp` |
+
+起初每段输出都取整到 UInt16，三段连用时误差叠加到 3.95 LSB16（转换在饱和色附近的斜率很大，把上一段的舍入放大）。改为段间传 Float32 以后，`precision_export_resize_matte_and_convert_match_float64` 在 96 × 64 噪声图的 8 种组合上对 float64 参考最大 0.507 LSB16。
+
+**页面。** `model/exportOutcome.ts` 由格式、文档位深、配置文件与两个勾选项算出将要写出的位深与配置文件，Export As 的预览下方与 Save a Copy 的说明上方各显示一行，降位时用警告色。导出完成的通知与 `[export] wrote` 日志写回执里的实际值。Info 面板在 16 位文档里读 1 × 1 的两张平面，显示 0–65535 的值，Doc 行写出模式、位深与配置文件。
+
+**读回工具。** `tools/lib/fileProbe.ts` 自己解析 PNG（inflate 与反滤波）、TIFF 的 IFD、PNM 与 PAM、JPEG 的 SOF 与 APP2、GIF、BMP、Targa、PSD 的 1039 资源和 Raw，返回文件头位深、通道、ICC 的位置与 `desc`、其他颜色块和样本。`tools/lib/exportMatrix.ts` 用它对 RGB 与灰度、8 与 16 位、10 种格式、5 种操作做 184 次导出，再对 PNG 与 TIFF 按 ICC 里的矩阵与曲线算 float64 参考，比较误差与色阶。`bun run check` 的 op 表一步运行它，有不一致或 precision.md 的表过时就失败，全程约 2.6 s。
+
+**代价。** 4096 × 4096、5 个图层的文档，`editor-bench --export-deep`（10 线程，O43 的客体机构建同时在跑，负载 3–8，中位数）：
+
+| 操作 | 8 位文档 | 16 位文档 | 16 位文件 |
+|---|---|---|---|
+| 原尺寸 | 266 ms | 471 ms | 41 MiB |
+| 缩放 50 % | 116 ms | 271 ms | 22 MiB |
+| 铺白底 | 262 ms | 445 ms | 41 MiB |
+| P3 转 sRGB | 340 ms | 690 ms | 67 MiB |
+| 三项同时 | 124 ms | 344 ms | 21 MiB |
+
+负载约 6.5 时重跑一遍，两列都慢到 1.5–2 倍，比例相近。用 `sample` 采样 16 位“三项同时”并用 `tools/sample-folded.ts` 折叠（`/Volumes/dopame/offload/m454/prof/export16-all.svg`）：44 % 是线程池等待，29.5 % 在 zlib，`ColorTransform16` 8.2 %，合成约 9 %，`RowResamplerF32` 约 2.4 %。只转换不缩放时 zlib 占 44 %、`ColorTransform16` 13.6 %：sRGB 的 16 位样本比 P3 的更不规则，文件从 41 MiB 涨到 67 MiB，压缩时间随之增加。所以 16 位导出的时间主要在 PNG 的压缩，三段新算法本身不是瓶颈。
+
+**内存。** `vmmap` 的峰值物理占用：8 位原尺寸 252 MB、三项同时 303 MB，16 位原尺寸 253 MB、缩放 277 MB、转换 293 MB、三项同时 277 MB。缩放最初是 419 MB：PNG 编码器一次要大约 1000 行的带，缩放器按带分配，持有的 Float32 行随之变多；改为不管编码器要多少行，都以 64 行为一步向缩放器取，峰值降到 277 MB。缩放器持有的内存只与宽度和滤波核有关，不随图像高度增长（`resample_float32_rows_match_the_tile_resampler_and_read_in_order` 检查上限）。
+
+**界面验证。** e2e 在编辑器目录以外的副本（`/Volumes/dopame/offload/m454/e2e`）起 `dopame-prism-m454` 会话（`build/acdev-o42`，`ACDE_SIZE=1280x800`），运行 `e2e/export-depth.ts`：用 Worker 生成 1200 × 800 的 16 位 Display P3 渐变 PNG，打开后看 Info 面板，再走 Export As（PNG 与 JPG）、Export As JPEG 的预检、Save a Copy（PSD 与 JPEG）、Quick Export，最后打开导出的 16 位 P3 文件与原图并排。截图在 `/Volumes/dopame/offload/m454/shots/`：
+
+| 截图 | 看到的 |
+|---|---|
+| `1-original-info`、`5-reopened-info`、`6-side-by-side` | 两个文档的 Info 面板同一点都是 R 19021、G 27514、B 28584，“16-bit (0–65535)”，Doc 行 “RGB/16 · Display P3” |
+| `2-export-as-png` | 预览下写“16 bits per channel · Display P3 converted to sRGB · sRGB IEC61966-2.1 embedded” |
+| `3-export-as-jpg` | 同一行变成警告色：“8 bits per channel (the document has 16; the format holds 8)” |
+| `4-precheck-jpeg` | 写入之前的 JPEG Compatibility 对话框列出“16 bits per channel saved as 8 (the format holds 8)”，下方“Nothing has been written yet” |
+| `7-save-copy-jpeg` | Save a Copy 选 JPEG 时，说明上方的警告色一行 |
+
+第一次截图时 Export As 预览下的两行文字按很窄的宽度折行，盖到了对话框外。DOM 量到的盒子宽 260 px 而且位置正确，是运行时在 flex 列里给收缩到内容宽度的 `span` 排字时用了过窄的宽度；改成固定 260 px 宽的块元素后正常。Export As JPEG 的保存面板在预检之前就建了一个 0 字节的文件，取消后它仍在（运行时的 `showSaveFilePicker` 行为，内容没有写入）。
+
+**没做的。** “转换为配置文件”（U11，`image.convert_profile`）仍是 8 位；批量导出（图层、画板、图层复合、图像处理器）写文件之前没有预检；导出用的转换是矩阵加曲线的相对比色，超出色域的值裁剪，不做黑点补偿。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -4250,7 +4298,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/base/scratch.hpp`、`src/base/scratch.cpp` | base | 算子的线程局部暂存：`thread_local ScratchBuffer<T>` 加作用域内的 `ScratchLease<T>`（像 `std::vector<T>` 一样用，可给最小长度）；每个缓冲登记在一个全局链表里，`trim_scratch(keep)` 释放不在租用中、超过 `keep` 字节的缓冲，返回释放的字节数。租用中的缓冲不会被别的线程释放；同一线程里嵌套租用同一个缓冲时共用它（与原来的 `thread_local std::vector` 一样） |
 | `include/editor/base/limits.hpp` | base | 帧大小上限 `kMaxJsonBytes` / `kMaxBinBytes`；`document/` 的读像素与导出也按它拒绝过大的结果，所以放在 `base/`，不依赖帧传输 |
 | `include/editor/host/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃（上限取自 `base/limits.hpp`） |
-| `include/editor/color/color_profile.hpp`、`src/color/color_profile.cpp` | color | ICC 配置文件的解析、合成与描述（§6.42） |
+| `include/editor/color/color_profile.hpp`、`src/color/color_profile.cpp` | color | ICC 配置文件的解析、合成与描述（§6.42）；16 位进出的矩阵加曲线转换 `ColorTransform16`（§6.113） |
 | `include/editor/color/color_convert.hpp`、`src/color/color_convert.cpp` | color | 矩阵 / TRC 色彩转换（§6.42） |
 | `include/editor/color/proof_lut.hpp`、`src/color/proof_lut.cpp` | color | lcms2 软校样 LUT（§6.84） |
 | `include/editor/model/blend_mode.hpp`、`src/model/blend_mode.cpp` | model | 混合模式 `BlendMode` 与它的名字表（`parse_blend_mode`、`blend_mode_name`、`blend_mode_names`） |
@@ -4284,6 +4332,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/operators/paint/flood.hpp`、`src/operators/paint/flood.cpp` | ops | §5.1 油漆桶与魔棒的区域查找（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
 | `include/editor/operators/paint/gradient.hpp`、`src/operators/paint/gradient.cpp` | ops | §5.2 五种渐变（按瓦片并行、SoA 向量化）；写到蒙版（`apply_gradient_mask`） |
 | `include/editor/operators/geometry/resize.hpp`、`src/operators/geometry/resize.cpp` | ops | §5.3 画布大小、§5.4 图像大小 |
+| `include/editor/operators/geometry/resample_rows.hpp`、`src/operators/geometry/resample_rows.cpp` | ops | §6.113 导出用的 Float32 流式重采样（按行升序读源，16 位缩放） |
 | `include/editor/operators/geometry/transform.hpp`、`src/operators/geometry/transform.cpp` | ops | §5.5 自由变换（仿射与透视，逆映射、预乘采样、按 64×64 目标块并行） |
 | `include/editor/operators/geometry/rotate.hpp`、`src/operators/geometry/rotate.cpp` | ops | §5.19 图像旋转 / 翻转（无损） |
 | `include/editor/operators/stitch/features.hpp`、`src/operators/stitch/features.cpp` | ops | §6.99 类 ORB 特征点（FAST-9、Harris、方向、256 位描述子）与双向比值匹配 |

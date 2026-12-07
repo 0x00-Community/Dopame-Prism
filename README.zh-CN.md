@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/C%2B%2B-17-38e4ff?style=flat-square&labelColor=070b16" alt="C++17">
   <img src="https://img.shields.io/badge/TypeScript-strict-38e4ff?style=flat-square&labelColor=070b16" alt="TypeScript strict">
   <img src="https://img.shields.io/badge/WebGPU-WGSL-8c63ff?style=flat-square&labelColor=070b16" alt="WebGPU 与 WGSL">
-  <img src="https://img.shields.io/badge/tests-869%20native%20%2B%20587%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 869 个、页面 587 个全部通过">
+  <img src="https://img.shields.io/badge/tests-874%20native%20%2B%20590%20page-38e4ff?style=flat-square&labelColor=070b16" alt="测试：原生 874 个、页面 590 个全部通过">
   <img src="https://img.shields.io/badge/license-proprietary-5f6f92?style=flat-square&labelColor=070b16" alt="许可：私有">
 </p>
 
@@ -89,7 +89,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 | 方面 | Dopame Prism | PhotoCraft |
 |---|---|---|
 | 代码量 | 约为 PhotoCraft 的六分之一 | 90.1 万行 Rust |
-| 测试 | 原生 869 个，页面 587 个 | 15,454 个 |
+| 测试 | 原生 874 个，页面 590 个 | 15,454 个 |
 | 文档模式 | RGB 文档，CMYK 只有软校样 | CMYK、Lab 和 32 位文档 |
 | 自动化 | 还没有 Agent 接口 | MCP 服务和 CLI |
 | 扩展 | 还没有插件接口 | wasm 插件 |
@@ -140,7 +140,7 @@ PhotoCraft 的优势在覆盖面。下表列出它目前领先的地方。
 
 编辑器还没有 CMYK、Lab 和 32 位文档模式，也没有挖空和 Agent 接口。
 
-16 位文档的图层像素按每通道 16 位保存，填充、渐变、调整、高斯与方框模糊、渐隐、向下合并和合并图层在 16 位或浮点上计算。画笔、其他滤镜、变换、图像大小和转换为配置文件仍在高字节上按 8 位计算，蒙版与 Alpha 通道是 8 位，屏幕显示 8 位。16 位文档里这样的一步在历史面板和状态栏带 8-bit 标记，重启后标记仍在，打开与保存报告列出每一处降位。[docs/precision.md](docs/precision.md) 列出每个算子、合成路径和文件格式的精度，其中算子表由 Worker 的声明生成。
+16 位文档的图层像素按每通道 16 位保存，填充、渐变、调整、高斯与方框模糊、渐隐、向下合并和合并图层在 16 位或浮点上计算。画笔、其他滤镜、变换、图像大小和转换为配置文件仍在高字节上按 8 位计算，蒙版与 Alpha 通道是 8 位，屏幕显示 8 位。16 位文档里这样的一步在历史面板和状态栏带 8-bit 标记，重启后标记仍在，打开与保存报告列出每一处降位。PNG、TIFF、Netpbm 与 Raw 导出时缩放、铺底和转为 sRGB 都保持 16 位，Export As 与 Save a Copy 在写入之前写出文件将得到的位深与配置文件。[docs/precision.md](docs/precision.md) 列出每个算子、合成路径和文件格式的精度，其中算子表由 Worker 的声明生成。
 
 ## 构建与运行
 
