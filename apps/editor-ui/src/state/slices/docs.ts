@@ -1,5 +1,5 @@
 import type { DocumentSession } from '../../session/session.ts'
-import type { JournalEntry } from '../../model/types.ts'
+import type { JournalEntry, KeptFile } from '../../model/types.ts'
 
 export interface DocsState {
   readonly gpuAdapter: string | null
@@ -11,6 +11,8 @@ export interface DocsState {
   readonly hud: boolean
   readonly journals: readonly JournalEntry[]
   readonly journalNote: string | null
+  readonly keptFiles: readonly KeptFile[]
+  readonly keptFromRecover: boolean
 }
 
 export const DOCS_DEFAULTS: DocsState = {
@@ -23,4 +25,6 @@ export const DOCS_DEFAULTS: DocsState = {
   hud: false,
   journals: [],
   journalNote: null,
+  keptFiles: [],
+  keptFromRecover: false,
 }

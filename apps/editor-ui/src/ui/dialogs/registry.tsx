@@ -20,6 +20,7 @@ import { ScaleEffectsDialog } from './layer/scaleEffects.tsx'
 import { GlobalLightDialog } from './layer/globalLight.tsx'
 import { MeasureScaleDialog } from './image/measureScale.tsx'
 import { PurgeDialog } from './edit/purge.tsx'
+import { RecoveryFilesDialog } from './edit/recoveryFiles.tsx'
 import { StatisticsDialog } from './image/statistics.tsx'
 import { ColorTableDialog, IndexedColorDialog } from './image/indexedColor.tsx'
 import { BitmapDialog } from './image/bitmap.tsx'
@@ -288,5 +289,6 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   proofSetup: ProofSetupDialog,
   selectAndMask: SelectAndMaskDialog,
   recover: RecoverDialog,
+  recoveryFiles: RecoveryFilesDialog,
   layerStyle: LayerStyleDialog,
 } satisfies Record<DialogId, ComponentType>

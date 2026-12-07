@@ -149,6 +149,7 @@ const DIALOG_IDS = [
   'selectAndMask',
   'liquify',
   'recover',
+  'recoveryFiles',
   'layerStyle',
   'smartFilterBlend',
   'rasterizeSmart',

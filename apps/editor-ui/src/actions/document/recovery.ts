@@ -6,9 +6,9 @@ import { call, onDocumentCheck, onWorkerLost } from '../../platform/rpc.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import { renameDocUi } from '../../state/docUi.ts'
-import type { JournalEntry, JournalHealth, Snapshot } from '../../model/types.ts'
+import type { JournalCleanup, JournalEntry, JournalHealth, Snapshot } from '../../model/types.ts'
 import { notify } from '../../state/notify.ts'
-import { damagedText, healthText, recoveredFromDamage } from '../../model/journalHealth.ts'
+import { cleanupText, damagedText, healthText, recoveredFromDamage } from '../../model/journalHealth.ts'
 import { settledText } from '../../model/lostCommit.ts'
 import { carryDocState } from '../core/docState.ts'
 import { type DocumentBinding, recoveredModified } from '../../session/binding.ts'
@@ -92,7 +92,7 @@ export async function offerRecovery(): Promise<void> {
   const open = new Set(store.state.docs.map((d) => d.id))
   const journals = reply.journals.filter((j) => !open.has(j.journal_id))
   const text = reply.health ? healthText(reply.health, nameOf) : null
-  if (journals.length > 0) store.set({ dialog: 'recover', journals, journalNote: text })
+  if (journals.length > 0) store.set({ dialog: 'recover', journals, journalNote: text, keptFiles: reply.health?.kept_files ?? [] })
   if (text) notify('info', text, 'app')
   console.log(`[recovery] ${journals.length} journals offered; journal ${reply.health?.status ?? 'unknown'}`)
 }
@@ -115,4 +115,28 @@ export async function recoverJournals(entries: readonly JournalEntry[]): Promise
 
 export async function discardJournals(entries: readonly JournalEntry[]): Promise<void> {
   for (const entry of entries) await call('journal.discard', { journal_id: entry.journal_id }).catch(() => undefined)
+}
+
+export async function showRecoveryFiles(fromRecover = false): Promise<void> {
+  try {
+    const reply = await journalHealth()
+    store.set({ dialog: 'recoveryFiles', keptFiles: reply.health?.kept_files ?? [], keptFromRecover: fromRecover })
+  } catch (error) {
+    notify('refusal', `Could not list the recovery files: ${String(error)}`, 'app')
+  }
+}
+
+export async function cleanUpRecoveryFiles(names: readonly string[]): Promise<void> {
+  if (names.length === 0) return
+  try {
+    const reply = await call<JournalCleanup>('journal.cleanup', { files: names })
+    const text = cleanupText(reply.result)
+    store.set({ status: text })
+    notify('info', text, 'app')
+    console.log(`[recovery] cleanup removed ${reply.result.removed.length} refused ${reply.result.refused.length} failed ${reply.result.failed.length}`)
+  } catch (error) {
+    notify('refusal', `Could not remove the recovery files: ${String(error)}`, 'app')
+  }
+  const after = await journalHealth().catch(() => null)
+  store.set({ keptFiles: after?.health?.kept_files ?? [], journalNote: after?.health ? healthText(after.health, nameOf) : null })
 }

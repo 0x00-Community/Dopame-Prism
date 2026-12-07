@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { damagedText, healthText, recoveredFromDamage } from './journalHealth.ts'
+import { cleanupText, damagedText, healthText, keptReason, keptTotal, recoveredFromDamage } from './journalHealth.ts'
 import type { JournalHealth } from './wire/snapshot.ts'
 
 const ok: JournalHealth = { status: 'ok', kept_files: [], kept_bytes: 0, undiscarded: [], remove_failed: [], read_only: [], request_log: 'ok' }
@@ -23,8 +23,30 @@ describe('journal health', () => {
   })
 
   test('a damaged journal says where it stopped', () => {
-    assert.equal(damagedText('cat.png', { last_good_revision: 7 }), '“cat.png” stopped at step 7. Later edits may still exist; original recovery files were kept.')
+    assert.equal(damagedText('cat.png', { last_good_revision: 7 }), '“cat.png” stopped at revision 7. Later edits may still exist; original recovery files were kept.')
     assert.ok(damagedText('D4', { last_good_revision: 0 }, 0).includes('cannot be opened'))
+  })
+
+  test('kept files carry a plain reason and a total', () => {
+    const files = [
+      { name: 'a.jlog', bytes: 10, reason: 'quarantined' as const },
+      { name: 'D1.wal.cut-2', bytes: 5, reason: 'cut copy' as const },
+      { name: 'x.tmp', bytes: 1 },
+    ]
+    assert.equal(keptTotal(files), 16)
+    assert.equal(keptReason(files[0]!), 'after damage')
+    assert.equal(keptReason(files[1]!), 'copy of a cut recovery file')
+    assert.equal(keptReason(files[2]!), 'not used by any document')
+  })
+
+  test('a cleanup reply says what was removed and what stayed', () => {
+    assert.equal(cleanupText({ removed: [{ name: 'a', bytes: 2048 }], removed_bytes: 2048, refused: [], failed: [] }), 'Removed 1 recovery file (2\u00a0KiB).')
+    const partial = cleanupText({ removed: [], removed_bytes: 0, refused: ['b'], failed: ['c'] })
+    assert.equal(partial, 'No recovery files were removed. 2 files were kept because they are in use or could not be removed.')
+  })
+
+  test('an unreadable layout is reported', () => {
+    assert.ok(healthText({ ...ok, status: 'degraded', unreadable: ['abc'] }, (id) => id)?.includes('could not be read'))
   })
 
   test('only an INTERRUPTED corrupt reply counts as recoverable damage', () => {

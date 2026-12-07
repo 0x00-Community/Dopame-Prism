@@ -150,6 +150,7 @@ export interface JournalDamage {
   readonly file: string
   readonly offset: number
   readonly last_good_revision: number
+  readonly reason?: string
   readonly later_segments?: readonly string[]
 }
 
@@ -163,13 +164,31 @@ export interface JournalEntry {
   readonly records: number
   readonly bytes: number
   readonly recoverable: boolean
+  readonly adopted?: boolean
   readonly damaged?: JournalDamage
+}
+
+export type KeptReason = 'quarantined' | 'discarded' | 'older layout' | 'damaged layout' | 'unreferenced' | 'temporary' | 'cut copy' | 'older format'
+
+export interface KeptFile {
+  readonly name: string
+  readonly bytes: number
+  readonly reason?: KeptReason
+}
+
+export interface JournalCleanup {
+  readonly removed: readonly KeptFile[]
+  readonly removed_bytes: number
+  readonly refused: readonly string[]
+  readonly failed: readonly string[]
 }
 
 export interface JournalHealth {
   readonly status: 'ok' | 'degraded'
-  readonly kept_files: readonly { readonly name: string; readonly bytes: number }[]
+  readonly kept_files: readonly KeptFile[]
   readonly kept_bytes: number
+  readonly adopted?: readonly string[]
+  readonly unreadable?: readonly string[]
   readonly undiscarded: readonly string[]
   readonly remove_failed: readonly string[]
   readonly read_only: readonly string[]

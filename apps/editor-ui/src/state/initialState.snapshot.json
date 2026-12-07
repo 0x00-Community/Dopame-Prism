@@ -604,6 +604,8 @@
   "selectionView": 0,
   "journals": [],
   "journalNote": null,
+  "keptFiles": [],
+  "keptFromRecover": false,
   "typeSettings": {
     "family": "Helvetica",
     "style": "Regular",

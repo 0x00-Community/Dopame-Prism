@@ -1,14 +1,14 @@
 import { formatBytes } from './memory.ts'
-import type { JournalDamage, JournalHealth } from './wire/snapshot.ts'
+import type { JournalCleanup, JournalDamage, JournalHealth, KeptFile, KeptReason } from './wire/snapshot.ts'
 
 export function damagedText(name: string, damage: Pick<JournalDamage, 'last_good_revision'>, records = 1): string {
   if (records === 0 && damage.last_good_revision === 0) {
     return `“${name}” is damaged before its first complete revision and cannot be opened. Its original recovery files were kept.`
   }
-  return `“${name}” stopped at step ${damage.last_good_revision}. Later edits may still exist; original recovery files were kept.`
+  return `“${name}” stopped at revision ${damage.last_good_revision}. Later edits may still exist; original recovery files were kept.`
 }
 
-function fileSize(bytes: number): string {
+export function fileSize(bytes: number): string {
   return bytes < 2 ** 20 ? `${Math.max(1, Math.ceil(bytes / 1024))}\u00a0KiB` : formatBytes(bytes)
 }
 
@@ -26,7 +26,10 @@ export function healthText(health: JournalHealth, nameOf: (id: string) => string
   }
   const kept = health.kept_files.length
   if (kept > 0) {
-    lines.push(`${kept} recovery ${kept === 1 ? 'file' : 'files'} that no open or listed document uses ${kept === 1 ? 'was' : 'were'} kept (${fileSize(health.kept_bytes)}).`)
+    lines.push(`${kept} recovery ${kept === 1 ? 'file' : 'files'} that no open or listed document uses ${kept === 1 ? 'was' : 'were'} kept (${fileSize(health.kept_bytes)}). Edit > Purge > Recovery Files… can remove them.`)
+  }
+  if ((health.unreadable?.length ?? 0) > 0) {
+    lines.push('A recovery layout could not be read; its files were kept and older recovery files were left as they were.')
   }
   if (health.undiscarded.length > 0) {
     lines.push('Recovery files of a document you discarded earlier were kept because they could not be matched to that discard.')
@@ -38,4 +41,31 @@ export function healthText(health: JournalHealth, nameOf: (id: string) => string
     lines.push('Part of the record of finished edits was damaged. Edits sent again after a restart may not be recognised.')
   }
   return lines.length > 0 ? lines.join(' ') : null
+}
+
+const REASONS: Record<KeptReason, string> = {
+  quarantined: 'after damage',
+  discarded: 'of a discarded document',
+  'older layout': 'replaced layout',
+  'damaged layout': 'unreadable layout',
+  unreferenced: 'not used by any document',
+  temporary: 'unfinished write',
+  'cut copy': 'copy of a cut recovery file',
+  'older format': 'older format',
+}
+
+export function keptReason(file: KeptFile): string {
+  return file.reason ? REASONS[file.reason] : 'not used by any document'
+}
+
+export function keptTotal(files: readonly KeptFile[]): number {
+  return files.reduce((sum, f) => sum + f.bytes, 0)
+}
+
+export function cleanupText(done: JournalCleanup): string {
+  const n = done.removed.length
+  const parts = [n === 0 ? 'No recovery files were removed.' : `Removed ${n} recovery ${n === 1 ? 'file' : 'files'} (${fileSize(done.removed_bytes)}).`]
+  const kept = done.refused.length + done.failed.length
+  if (kept > 0) parts.push(`${kept} ${kept === 1 ? 'file was' : 'files were'} kept because ${kept === 1 ? 'it is' : 'they are'} in use or could not be removed.`)
+  return parts.join(' ')
 }

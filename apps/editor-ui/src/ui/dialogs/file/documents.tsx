@@ -1,5 +1,5 @@
 import * as actions from '../../../actions/index.ts'
-import { discardJournals, recoverJournals } from '../../../actions/index.ts'
+import { discardJournals, recoverJournals, showRecoveryFiles } from '../../../actions/index.ts'
 import { store, useApp } from '../../../state/store.ts'
 import { BUILTIN_PROFILES } from '../../../model/colorProfile.ts'
 import { damagedText } from '../../../model/journalHealth.ts'
@@ -42,8 +42,10 @@ export function CompatDialog() {
 }
 
 export function RecoverDialog() {
-  const journals = store.state.journals
-  const close = () => store.set({ dialog: null, journals: [], journalNote: null })
+  const journals = useApp((s) => s.journals)
+  const kept = useApp((s) => s.keptFiles)
+  const note = useApp((s) => s.journalNote)
+  const close = () => store.set({ dialog: null, journals: [], journalNote: null, keptFiles: [] })
   const recover = () => {
     close()
     void recoverJournals(journals)
@@ -53,19 +55,25 @@ export function RecoverDialog() {
     void discardJournals(journals)
   }
   return (
-    <DialogFrame title="Recover Documents" buttons={{ ok: { label: 'Recover', run: recover }, cancel: null, more: [{ label: 'Discard', run: discard }] }}>
+    <DialogFrame title="Recover Documents" buttons={{
+        ok: { label: 'Recover', run: recover },
+        cancel: null,
+        more: [{ label: 'Discard', run: discard }, ...(kept.length > 0 ? [{ label: 'Clean Up…', run: () => void showRecoveryFiles(true) }] : [])],
+      }}
+    >
       <span>These documents were open when the editor last stopped. Recover them to their last saved step?</span>
       <ul className="compat-list">
         {journals.map((j) => (
           <li key={j.journal_id}>
-            {j.name} · {j.width} × {j.height} · step {j.revision} · {new Date(j.time_ms).toLocaleString()}
+            {j.name || j.journal_id} · {j.width} × {j.height} · revision {j.revision} · {new Date(j.time_ms).toLocaleString()}
+            {j.adopted ? ' · from an older version' : ''}
             {j.recoverable ? '' : ' · cannot be recovered (written by an older version)'}
             {j.damaged ? <div className="muted">{damagedText(j.name || j.journal_id, j.damaged, j.records)}</div> : null}
           </li>
         ))}
       </ul>
       <span className="muted">Undo history is not recovered.</span>
-      {store.state.journalNote ? <span className="muted">{store.state.journalNote}</span> : null}
+      {note ? <span className="muted">{note}</span> : null}
     </DialogFrame>
   )
 }

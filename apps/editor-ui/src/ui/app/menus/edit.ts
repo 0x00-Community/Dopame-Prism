@@ -39,6 +39,8 @@ export function editMenu({ hasDoc, hasSelection, activePathShape }: MenuContext)
         { id: 'edit.purge.clipboard', label: 'Clipboard', run: () => actions.askPurge('clipboard'), disabled: !actions.clipboardFull() },
         { id: 'edit.purge.histories', label: 'Histories', run: () => actions.askPurge('histories'), disabled: !hasDoc },
         { id: 'edit.purge.all', label: 'All', run: () => actions.askPurge('all'), disabled: !hasDoc && !actions.clipboardFull() },
+        'separator',
+        { id: 'edit.purge.recoveryFiles', label: 'Recovery Files…', run: () => void actions.showRecoveryFiles() },
       ],
     },
     { id: 'edit.defineCustomShape', label: 'Define Custom Shape…', run: () => store.set({ dialog: 'defineShape' }), disabled: !hasDoc || !activePathShape },
