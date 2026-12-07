@@ -1223,30 +1223,13 @@
    "file": "adjustments/levels_grayscale.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 11
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 11
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 11
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -1263,30 +1246,13 @@
    "file": "adjustments/levels_rgb.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 5
-    },
-    "preview.saved": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 5
-    },
-    "preview.renamed": {
-     "reason": "clipping, adjustment or group compositing differs from the merged image",
-     "task": "T06",
-     "max": 5
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -7829,30 +7795,13 @@
    "file": "transparency/knockout-deep-cyanbg.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -7869,30 +7818,13 @@
    "file": "transparency/knockout-deep-nested-pt.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -7909,30 +7841,13 @@
    "file": "transparency/knockout-deep-nested.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -7949,30 +7864,13 @@
    "file": "transparency/knockout-deep-nobg.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -7989,30 +7887,13 @@
    "file": "transparency/knockout-deep-normal.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -8029,30 +7910,13 @@
    "file": "transparency/knockout-deep-passthrough.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -8069,35 +7933,20 @@
    "file": "transparency/knockout-isolated-groups.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "rerender.fill": "fail",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
+    "preview.renamed": "pass"
    },
    "known": {
-    "preview.open": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 100
-    },
     "rerender.fill": {
      "reason": "fill re-render differs from the stored pixels",
      "task": "T07",
      "max": 255
-    },
-    "preview.saved": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 100
-    },
-    "preview.renamed": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 100
     }
    },
    "degradation": {
@@ -8207,30 +8056,13 @@
    "file": "transparency/knockout-shallow-nested-pt.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
@@ -8247,30 +8079,13 @@
    "file": "transparency/knockout-shallow-nested.psd",
    "checks": {
     "open": "pass",
-    "preview.open": "fail",
+    "preview.open": "pass",
     "save.saved": "pass",
-    "preview.saved": "fail",
+    "preview.saved": "pass",
     "tree": "pass",
     "editable": "pass",
     "save.renamed": "pass",
-    "preview.renamed": "fail"
-   },
-   "known": {
-    "preview.open": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.saved": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    },
-    "preview.renamed": {
-     "reason": "shallow and deep knockout are not composited",
-     "task": "T06",
-     "max": 127
-    }
+    "preview.renamed": "pass"
    },
    "degradation": {
     "import": [
