@@ -2599,6 +2599,68 @@ std::string read_asset(Bench &b, const Json &exported) {
 
 Json full_rect(int w, int h) { return Json{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}}; }
 
+int export_deep_bench(Bench &b, int size, int iterations, const std::string &loop, double seconds) {
+  FiveLayerDoc d = five_layer_document(b, size);
+  struct Variant {
+    const char *name;
+    Json extra;
+  };
+  const Variant variants[] = {
+      {"none", Json::object()},
+      {"resize", {{"width", size / 2}, {"height", size / 2}}},
+      {"matte", {{"matte", {255, 255, 255}}}},
+      {"convert", {{"convert_srgb", true}}},
+      {"all", {{"width", size / 2}, {"height", size / 2}, {"matte", {255, 255, 255}}, {"convert_srgb", true}}},
+  };
+  auto run = [&](const Variant &v, const char *format) {
+    Json payload{{"document_id", d.doc}, {"format", format}, {"convert_srgb", false}};
+    payload.update(v.extra);
+    Json result = b.call("document.export", payload).response["result"];
+    b.call("asset.release", {{"asset_id", result["asset_id"]}});
+    return result;
+  };
+  for (int depth : {8, 16}) {
+    if (depth == 16) {
+      b.call("edit.commit", {{"document_id", d.doc},
+                             {"transaction", b.tx(d.rev, {{{"op", "image.mode"}, {"args", {{"depth", 16}}}},
+                                                          {{"op", "image.assign_profile"}, {"args", {{"profile", "display-p3"}}}}})}});
+      ++d.rev;
+    }
+    for (const Variant &v : variants) {
+      const std::string name = std::string("export-") + std::to_string(depth) + "-" + v.name;
+      if (!loop.empty()) {
+        if (loop != name) {
+          continue;
+        }
+        auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+        int n = 0;
+        while (Clock::now() < end) {
+          run(v, "png");
+          ++n;
+        }
+        std::printf("loop %s: %d iterations\n", name.c_str(), n);
+        return 0;
+      }
+      std::vector<double> wall;
+      Json last;
+      for (int i = 0; i < iterations; ++i) {
+        auto t0 = Clock::now();
+        last = run(v, "png");
+        wall.push_back(ms_since(t0));
+      }
+      const std::string label = "png document.export " + std::to_string(depth) + "-bit " + v.name + " " + std::to_string(size) +
+                                " (" + std::to_string(last["written"]["bits_per_channel"].get<int>()) + "-bit file, " +
+                                std::to_string(last["size"].get<std::size_t>() >> 20) + " MiB)";
+      print(label.c_str(), wall, wall);
+    }
+  }
+  if (!loop.empty()) {
+    std::fprintf(stderr, "unknown loop %s (export-8-none ... export-16-all)\n", loop.c_str());
+    return 2;
+  }
+  return 0;
+}
+
 std::string composite_digest(Bench &b, const std::string &doc, int w, int h) {
   Bench::Result r = b.call("composite.read", {{"document_id", doc}, {"rect", full_rect(w, h)}});
   return short_digest(r.binary.bytes(), r.binary.size);
@@ -3402,6 +3464,7 @@ int run(int argc, char **argv) {
   bool fill_only = false;
   bool resize_only = false;
   bool transform_only = false;
+  bool export_deep = false;
   bool selection_only = false;
   bool adjust_only = false;
   bool mask_only = false;
@@ -3451,6 +3514,8 @@ int run(int argc, char **argv) {
       resize_only = true;
     } else if (a == "--transform") {
       transform_only = true;
+    } else if (a == "--export-deep") {
+      export_deep = true;
     } else if (a == "--selection") {
       selection_only = true;
     } else if (a == "--adjust") {
@@ -3505,7 +3570,7 @@ int run(int argc, char **argv) {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
                    "[--selection] [--quick] [--object [--image in.png] [--box x y w h]] [--adjust] [--mask] [--filter] [--seam] [--remove] [--warp] [--jobs [--read-threads N]] "
-                   "[--gate] [--json out.json] [--packbits file.psd...] [--scratch] [--commit-latency] "
+                   "[--export-deep] [--gate] [--json out.json] [--packbits file.psd...] [--scratch] [--commit-latency] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
@@ -3607,6 +3672,10 @@ int run(int argc, char **argv) {
   if (loop == "journal-growth") {
     std::printf("editor-bench journal: %d x %d, %u threads\n", size, size, b.pool.threads());
     return journal_bench(b, size, iterations, history_budget, history_limit, hold);
+  }
+  if (export_deep) {
+    std::printf("editor-bench export: %d x %d, %u threads\n", size, size, b.pool.threads());
+    return export_deep_bench(b, size, iterations, loop, seconds);
   }
   if (transform_only || loop == "transform-rotate" || loop == "transform-scale") {
     std::printf("editor-bench transform: %d x %d, %u threads\n", size, size, b.pool.threads());

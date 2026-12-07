@@ -262,13 +262,17 @@ TEST(precision_chain_routes_exports_from_the_declared_stages) {
   CHECK(deep.deep);
   CHECK(deep.check.narrowed.empty());
   CHECK_EQ(deep.check.carried, 16);
-  const ExportRoute resized = route_export(16, 16, true, true, true);
-  CHECK(!resized.deep);
-  CHECK_EQ(resized.narrowed_by, std::string("the export is resized"));
-  CHECK_EQ(resized.check.narrowed.size(), std::size_t{1});
-  CHECK_EQ(route_export(16, 16, false, true, true).narrowed_by, std::string("the export is flattened onto a matte"));
-  CHECK_EQ(route_export(16, 16, false, false, true).narrowed_by, std::string("the export is converted to sRGB"));
-  CHECK_EQ(route_export(16, 8, false, false, false).narrowed_by, std::string("the format holds 8"));
+  for (int k = 1; k < 8; ++k) {
+    const ExportRoute r = route_export(16, 16, (k & 1) != 0, (k & 2) != 0, (k & 4) != 0);
+    CHECK(r.deep);
+    CHECK(r.narrowed_by.empty());
+    CHECK(r.check.narrowed.empty());
+    CHECK_EQ(r.check.carried, 16);
+  }
+  const ExportRoute jpeg = route_export(16, 8, true, true, true);
+  CHECK(!jpeg.deep);
+  CHECK_EQ(jpeg.narrowed_by, std::string("the format holds 8"));
+  CHECK_EQ(jpeg.check.narrowed.size(), std::size_t{1});
   const ExportRoute eight = route_export(8, 16, true, false, false);
   CHECK(!eight.deep);
   CHECK(eight.check.narrowed.empty());

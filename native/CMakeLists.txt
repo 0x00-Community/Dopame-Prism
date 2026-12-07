@@ -143,6 +143,7 @@ add_library(editor_ops STATIC
   src/operators/segment/grabcut.cpp
   src/operators/composite/raster_ops.cpp
   src/operators/geometry/resize.cpp
+  src/operators/geometry/resample_rows.cpp
   src/operators/geometry/rotate.cpp
   src/operators/selection/selection.cpp
   src/operators/selection/selection_feather.cpp
@@ -420,6 +421,7 @@ add_executable(editor_tests
   tests/document/test_precision_reference.cpp
   tests/document/test_op_precision.cpp
   tests/document/test_precision_batch2.cpp
+  tests/document/test_export_precision.cpp
   tests/operators/paint/test_content_aware.cpp
   tests/operators/paint/test_remove.cpp
   tests/operators/selection/test_matting.cpp

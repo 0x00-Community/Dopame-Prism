@@ -17,6 +17,7 @@
 #include "editor/document/psd/psd_document.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
 #include "editor/operators/filter/palette.hpp"
+#include "editor/operators/geometry/resample_rows.hpp"
 #include "editor/operators/geometry/resize.hpp"
 #include "editor/operators/selection/layer_mask.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -68,6 +69,29 @@ DocState solo_layer(const DocState &state, const std::string &id) {
     }
   }
   return out;
+}
+
+int format_channel_bits(const ExportOptions &options) {
+  switch (options.format) {
+  case ExportFormat::Png:
+  case ExportFormat::Tiff:
+  case ExportFormat::Psd:
+  case ExportFormat::Psb:
+  case ExportFormat::Pgm:
+  case ExportFormat::Ppm:
+  case ExportFormat::Pam:
+  case ExportFormat::Raw:
+    return 16;
+  case ExportFormat::Pbm:
+    return 1;
+  case ExportFormat::Tga:
+    return options.tga_bits == 16 ? 5 : 8;
+  case ExportFormat::Jpeg:
+  case ExportFormat::Gif:
+  case ExportFormat::Bmp:
+    break;
+  }
+  return 8;
 }
 
 IRect alpha_bounds(const std::vector<CompositeLayer> &layers, int width, int height, ThreadPool &pool) {
@@ -137,8 +161,14 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   const int h = options.height;
   const std::optional<Rgba8> &matte = options.matte;
   const bool scaled = w != dw || h != dh;
+  const bool layered = format == ExportFormat::Psd || format == ExportFormat::Psb;
+  const bool to_srgb = options.convert_srgb && !layered;
+  const bool convert = to_srgb && !is_srgb(doc.state.profile.get());
+  const int format_bits = format_channel_bits(options);
+  const ExportRoute route = route_export(doc.state.depth, format_bits, scaled, matte.has_value(), convert);
+  const bool deep = route.deep && !layered;
   Raster resized;
-  if (scaled) {
+  if (scaled && !deep) {
     Raster full(dw, dh);
     constexpr int kRows = 256;
     std::vector<std::uint8_t> band(static_cast<std::size_t>(dw) * 4 * kRows);
@@ -150,11 +180,9 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     resized = std::move(resample_layers({&full}, w, h, Resample::Bicubic, pool_).front());
   }
   const std::string &name = options.name;
-  const bool layered = format == ExportFormat::Psd || format == ExportFormat::Psb;
-  const bool to_srgb = options.convert_srgb && !layered;
   const ColorProfile *profile = to_srgb ? srgb_profile().get() : doc.state.profile.get();
-  const bool convert = to_srgb && !is_srgb(doc.state.profile.get());
-  const ColorTransform transform(doc.state.profile ? *doc.state.profile : *srgb_profile(), *srgb_profile());
+  const ColorProfile &doc_profile = doc.state.profile ? *doc.state.profile : *srgb_profile();
+  const ColorTransform transform(doc_profile, *srgb_profile());
   const std::vector<std::uint8_t> icc =
       options.embed_profile && profile ? profile->icc : std::vector<std::uint8_t>{};
   const std::string xmp = doc.state.info.is_object() && !doc.state.info.empty() ? info_xmp(doc.state.info) : std::string();
@@ -182,22 +210,87 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
                          [&](std::size_t r) { transform.apply_rgba(rgba + r * stride, static_cast<std::size_t>(w)); });
     }
   };
-  auto deep_rows = [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
-    const std::size_t line = static_cast<std::size_t>(w) * 8;
-    std::vector<std::uint8_t> split(line * static_cast<std::size_t>(rows));
-    composite_region_deep(layers, IRect{ox, oy + y, w, rows}, split.data(), line, pool_);
-    pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+  auto composite16 = [&](const IRect &rect, std::uint16_t *px) {
+    const std::size_t line = static_cast<std::size_t>(rect.w) * 8;
+    std::vector<std::uint8_t> split(line * static_cast<std::size_t>(rect.h));
+    composite_region_deep(layers, rect, split.data(), line, pool_);
+    pool_.parallel_for(static_cast<std::size_t>(rect.h), [&](std::size_t r) {
       const std::uint8_t *p = split.data() + r * line;
-      std::uint8_t *o = dst + r * stride;
-      for (int x = 0; x < w; ++x) {
+      std::uint16_t *o = px + r * static_cast<std::size_t>(rect.w) * 4;
+      for (int x = 0; x < rect.w; ++x) {
         for (int c = 0; c < 4; ++c) {
-          o[x * 8 + c * 2] = p[x * 8 + c];
-          o[x * 8 + c * 2 + 1] = p[x * 8 + 4 + c];
+          o[x * 4 + c] = static_cast<std::uint16_t>((p[x * 8 + c] << 8) | p[x * 8 + 4 + c]);
         }
       }
     });
   };
-  const ExportRoute route = route_export(doc.state.depth, 16, scaled, matte.has_value(), convert);
+  std::optional<RowResamplerF32> resampler;
+  if (deep && scaled) {
+    resampler.emplace(dw, dh, w, h, Resample::Bicubic,
+                      [&](int y, int rows, std::uint16_t *px) { composite16(IRect{ox, oy + y, dw, rows}, px); }, pool_);
+  }
+  std::optional<ColorTransform16> transform16;
+  if (deep && convert) {
+    transform16.emplace(doc_profile, *srgb_profile());
+  }
+  const bool staged = scaled || matte || convert;
+  std::vector<std::uint16_t> wide;
+  std::vector<float> unit;
+  auto deep_step = [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+    const std::size_t line = static_cast<std::size_t>(w) * 4;
+    const std::size_t n = line * static_cast<std::size_t>(rows);
+    wide.resize(n);
+    if (resampler) {
+      unit.resize(n);
+      resampler->read(y, rows, unit.data());
+    } else {
+      composite16(IRect{ox, oy + y, w, rows}, wide.data());
+      if (staged) {
+        unit.resize(n);
+        pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+          for (std::size_t i = r * line; i < (r + 1) * line; ++i) {
+            unit[i] = static_cast<float>(wide[i]) / 65535.0f;
+          }
+        });
+      }
+    }
+    pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+      std::uint16_t *p = wide.data() + r * line;
+      if (staged) {
+        float *f = unit.data() + r * line;
+        if (matte) {
+          const Rgba8 m = *matte;
+          for (int x = 0; x < w; ++x) {
+            float *q = f + x * 4;
+            const float a = q[3];
+            for (int c = 0; c < 3; ++c) {
+              q[c] = q[c] * a + static_cast<float>(m[static_cast<std::size_t>(c)]) / 255.0f * (1.0f - a);
+            }
+            q[3] = 1.0f;
+          }
+        }
+        if (transform16) {
+          transform16->apply_rgba(f, p, static_cast<std::size_t>(w));
+        } else {
+          for (std::size_t i = 0; i < line; ++i) {
+            const float v = f[i] < 0.0f ? 0.0f : (f[i] > 1.0f ? 1.0f : f[i]);
+            p[i] = static_cast<std::uint16_t>(v * 65535.0f + 0.5f);
+          }
+        }
+      }
+      std::uint8_t *o = dst + r * stride;
+      for (std::size_t i = 0; i < line; ++i) {
+        o[i * 2] = static_cast<std::uint8_t>(p[i] >> 8);
+        o[i * 2 + 1] = static_cast<std::uint8_t>(p[i] & 255u);
+      }
+    });
+  };
+  auto deep_rows = [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+    constexpr int kStep = 64;
+    for (int at = 0; at < rows; at += kStep) {
+      deep_step(y + at, std::min(kStep, rows - at), dst + static_cast<std::size_t>(at) * stride, stride);
+    }
+  };
   const std::string narrowed = "16 bits per channel saved as 8 (" + route.narrowed_by + ")";
   AssetInfo info;
   Json report;
@@ -209,7 +302,6 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     info = out.close();
   } else if (format == ExportFormat::Png) {
     OutputAsset out(assets_, name, "image/png");
-    const bool deep = route.deep;
     const BandSource source = deep ? BandSource(deep_rows) : BandSource(composite_rows);
     bool ok = encode_png_bands(w, h, source,
                                with_png_icc(with_png_xmp([&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, xmp),
@@ -225,7 +317,6 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     }
     info = out.close();
   } else if (format == ExportFormat::Tiff || format == ExportFormat::Bmp) {
-    const bool deep = route_export(doc.state.depth, format == ExportFormat::Tiff ? 16 : 8, scaled, matte.has_value(), convert).deep;
     const std::size_t stride = static_cast<std::size_t>(w) * (deep ? 8 : 4);
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));
     constexpr int kBand = 256;
@@ -278,7 +369,6 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
                                              : PnmKind::Pam;
     pnm.ascii = options.ascii;
     pnm.gray = doc.state.gray;
-    const bool deep = route_export(doc.state.depth, pnm.kind == PnmKind::Pbm ? 1 : 16, scaled, matte.has_value(), convert).deep;
     pnm.depth = deep ? 16 : 8;
     static const char *const kMime[] = {"image/x-portable-bitmap", "image/x-portable-graymap", "image/x-portable-pixmap",
                                         "image/x-portable-arbitrarymap"};
@@ -306,7 +396,6 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     }
     report = Json{{"preserved", preserved}, {"degraded", degraded}, {"lost", Json::array()}};
   } else if (format == ExportFormat::Raw) {
-    const bool deep = route.deep;
     const int color = doc.state.gray ? 1 : 3;
     std::vector<const AlphaChannel *> extras;
     for (const AlphaChannel &ch : doc.state.channels) {
@@ -469,8 +558,51 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   }
   ExportResult out;
   out.info = std::move(info);
-  if (!icc.empty()) {
+  const bool embeds = layered || format == ExportFormat::Png || format == ExportFormat::Tiff || format == ExportFormat::Jpeg;
+  if (!icc.empty() && embeds) {
     out.profile = profile->name;
+  }
+  out.written.bits = layered ? (doc.state.bitmap ? 1 : doc.state.depth)
+                     : format == ExportFormat::Pbm ? 1
+                     : format == ExportFormat::Tga && !doc.state.gray && options.tga_bits == 16 ? 5
+                     : deep ? 16
+                            : 8;
+  const bool gray = doc.state.gray;
+  switch (format) {
+  case ExportFormat::Png:
+  case ExportFormat::Tiff:
+    out.written.channels = "RGBA";
+    break;
+  case ExportFormat::Jpeg:
+  case ExportFormat::Bmp:
+  case ExportFormat::Ppm:
+    out.written.channels = "RGB";
+    break;
+  case ExportFormat::Gif:
+    out.written.channels = "Indexed";
+    break;
+  case ExportFormat::Tga:
+    out.written.channels = gray ? "Gray" : options.tga_bits == 32 ? "RGBA" : "RGB";
+    break;
+  case ExportFormat::Pbm:
+    out.written.channels = "Bitmap";
+    break;
+  case ExportFormat::Pgm:
+    out.written.channels = "Gray";
+    break;
+  case ExportFormat::Pam:
+    out.written.channels = gray ? "GrayA" : "RGBA";
+    break;
+  case ExportFormat::Raw:
+    out.written.channels = gray ? "Gray" : "RGB";
+    break;
+  case ExportFormat::Psd:
+  case ExportFormat::Psb:
+    out.written.channels = doc.state.bitmap ? "Bitmap" : !doc.state.palette.empty() ? "Indexed" : gray ? "Gray" : "RGB";
+    break;
+  }
+  if (convert) {
+    out.written.converted_from = doc_profile.name;
   }
   if (!report.is_null()) {
     out.report = std::move(report);

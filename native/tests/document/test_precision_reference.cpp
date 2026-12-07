@@ -414,7 +414,8 @@ TEST(precision_tiff_sixteen_bit_round_trips_both_bytes) {
   CHECK_EQ(off, std::size_t{0});
   Call scaled = env.call("document.export", {{"document_id", o.id}, {"format", "tiff"}, {"scale", 0.5}});
   REQUIRE(scaled.ok());
-  CHECK(has_line(report_lines(scaled.result()["export_report"], "degraded"), "16 bits per channel saved as 8 (the export is resized)"));
+  CHECK(has_line(report_lines(scaled.result()["export_report"], "preserved"), "16 bits per channel"));
+  CHECK(report_lines(scaled.result()["export_report"], "degraded").empty());
 
   Samples16 gray(static_cast<std::size_t>(side) * side);
   for (std::size_t i = 0; i < gray.size(); ++i) {

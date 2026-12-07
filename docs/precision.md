@@ -155,6 +155,8 @@ flowchart LR
 | `raster_ops.cpp`、`composite.cpp` | `native/src/operators/composite/` |
 | `adjust.cpp` | `native/src/operators/adjust/` |
 | `gradient.cpp` | `native/src/operators/paint/` |
+| `resample_rows.cpp` | `native/src/operators/geometry/` |
+| `color_profile.cpp` | `native/src/color/` |
 | `exporters.cpp`、`kernel.cpp`、`recovery.cpp` | `native/src/document/kernel/` |
 | `psd_read.cpp`、`psd_write.cpp` | `native/src/assets/psd/` |
 | `psd_document.cpp`、`psd_layers.cpp` | `native/src/document/psd/` |
@@ -308,7 +310,8 @@ flowchart LR
 |---|---|---|---|---|---|---|---|---|---|
 | `image.convert_profile`（转换为配置文件） | UInt16 | UInt8（高字节），256 项线性化表 | Float32 矩阵 | Float32 | UInt8（阈值表编码）× 257 | 逐样本 `lo := hi`，几乎全部样本 | 推导 ±(255g + 129) | 未声明 | `color_ops.cpp:48-98`、`color_profile.hpp:63-78` |
 | `image.assign_profile` | 不写像素 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | `color_ops.cpp:46` |
-| 导出时转为 sRGB | 不适用 | 8 位合成 | Float32 矩阵 | Float32 | UInt8 | 不适用 | 推导 −1..+1 LSB8 | 已声明（“converted to sRGB”） | `exporters.cpp:155`、`:178-181` |
+| 导出时转为 sRGB，8 位文档 | 不适用 | 8 位合成 | Float32 矩阵 | Float32 | UInt8 | 不适用 | 推导 −1..+1 LSB8 | 已声明（“converted to sRGB”） | `exporters.cpp:189-206` |
+| 导出时转为 sRGB，16 位文档（M454） | 不适用 | UInt16 合成，或缩放、垫底之后的 Float32 | Float32：65,536 项线性化表（Float32 输入时插值）与矩阵 | Float32 | UInt16，65,535 个阈值二分查找，即在编码域四舍五入 | 不适用 | 实测 ≤ 0.507 LSB16（`precision_export_resize_matte_and_convert_match_float64`、`icc_sixteen_bit_transform_rounds_display_p3_to_srgb_like_float64`） | 无损失 | `color_profile.cpp:592-700`、`exporters.cpp:239-290` |
 | CMYK 软校样 | 不适用 | 8 位合成 | Little CMS 16 位进出采样格点，查 33³ 表 | UInt16 格点 | 8 位显示码值 | 不适用 | 实测 33³ 最大 9、平均 0.109 显示码值（`test_proof.cpp`） | 色彩准确性，单独记录 | native.md §6.84 |
 
 ### 3.10 导入
@@ -334,11 +337,11 @@ flowchart LR
 |---|---|---|---|---|---|---|---|
 | PSD、PSB | 文档位深 | 图层 UInt16 两平面，合成图 Float32 → UInt16 | UInt16 | 蒙版、Alpha 通道 UInt8 × 257 | 图层 0，合成图未测 | 已声明（“layer masks and alpha channels written at 16 bits from 8-bit values”，M448） | `psd_document.cpp:1739`、`psd_layers.cpp:918` |
 | PNG，原尺寸、不垫底、不转 sRGB | 16 位 | UInt16 | UInt16 | 不适用 | 0（`png_16_bit_round_trips_the_low_bytes`） | 报告“16 bits per channel”保留 | `exporters.cpp:209-216` |
-| PNG，缩放、垫底色或转 sRGB | 16 位 | UInt8，8 位出口 | UInt8 | 不适用 | ≤ 0.5 LSB8 加重采样误差 | 已声明（“16 bits per channel saved as 8 (the export is …)”） | `exporters.cpp:199`、`:220` |
-| PNM / PAM | 文档位深 | 同 PNG 的两种情况 | 同 PNG | 不适用 | 同 PNG | 已声明 | `exporters.cpp:263-282` |
-| Photoshop Raw | 文档位深 | 同 PNG 的两种情况，压在白色上 | 不写 | Alpha 通道 UInt8 复制到高低两个字节 | 通道 ±0.5 LSB8 | 已声明（“alpha channels written from 8-bit values”，M448） | `exporters.cpp:386` |
+| PNG，缩放、垫底色或转 sRGB | 16 位 | UInt16：两张平面合成，Float32 双三次重采样（预乘）、Float32 垫底、Float32 转换，最后取整一次 | UInt16 | 不适用 | 实测 ≤ 0.507 LSB16（七种组合，`precision_export_resize_matte_and_convert_match_float64`）；4096 级色带保住参考的全部级数 | 无损失，报告“16 bits per channel”保留（M454；以前写 8 位并声明） | `exporters.cpp:168`、`:229-290`、`resample_rows.cpp` |
+| PNM / PAM | 文档位深 | 同 PNG，缩放、垫底、转换后也是 UInt16（M454） | 同 PNG | 不适用 | 同 PNG | 无损失 | `exporters.cpp:372` |
+| Photoshop Raw | 文档位深 | 同 PNG，压在白色上，缩放、垫底、转换后也是 UInt16（M454） | 不写 | Alpha 通道 UInt8 复制到高低两个字节 | 通道 ±0.5 LSB8 | 已声明（“alpha channels written from 8-bit values”，M448） | `exporters.cpp:411` |
 | TIFF，原尺寸、不垫底、不转 sRGB | 16 位 | UInt16，小端 | UInt16 | 不适用 | 0（`precision_tiff_sixteen_bit_round_trips_both_bytes`） | 报告“16 bits per channel”保留（M448） | `exporters.cpp:252`、`raster_formats.cpp` |
-| TIFF，缩放、垫底色或转 sRGB | 16 位 | UInt8，8 位出口 | UInt8 | 不适用 | ≤ 0.5 LSB8 加重采样误差 | 已声明（与 PNG 同一句） | `exporters.cpp:252` |
+| TIFF，缩放、垫底色或转 sRGB | 16 位 | UInt16，同 PNG 的 Float32 链 | UInt16 | 不适用 | 同 PNG（`test_export_precision.cpp`） | 无损失（M454） | `exporters.cpp:319` |
 | JPEG、BMP、GIF、Targa | 8 位（格式上限） | UInt8，8 位出口 | 按格式 | 不适用 | ≤ 0.5 LSB8 | 已声明 | `exporters.cpp:237-252`、`:379-448` |
 | Photoshop PDF（页面拼装） | 8 位 | JPEG，8 位出口 | 不写 | 不适用 | ≤ 0.5 LSB8 加 JPEG 误差 | 已声明（“16 bits per channel saved as 8 (the PDF embeds the image as JPEG)”，M448） | `formats/pdf.ts` 的 `pdfReport`、`actions/document/files.ts` |
 
@@ -536,7 +539,7 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 
 | 编号 | 缺口 | 维度 | 做法 | 规模 |
 |---|---|---|---|---|
-| D1 | PNG、PNM、Raw 在缩放、垫底色、转 sRGB 时写 8 位 | L4 | 复用 U5 的 16 位重采样与 U11 的浮点转换，垫底在 16 位上做 | M |
+| D1 | PNG、PNM、Raw 在缩放、垫底色、转 sRGB 时写 8 位 | L4 | 复用 U5 的 16 位重采样与 U11 的浮点转换，垫底在 16 位上做 | M；M454 已修好 |
 | D2 | TIFF 只写 8 位，报告理由写成“格式只能存 8 位” | L4 | 写 16 位 TIFF，修正报告文字 | M |
 | D3 | 屏幕显示 8 位、没有抖动 | L3 | 显示端加有序抖动，10 位输出要等平台补上缺口 | 抖动 S，输出受平台阻塞 |
 | D4 | 页面 GPU 的调整与滤镜预览按 8 位算，提交是 16 位 | L3 | 预览与提交的差只记在文档里，评审是否需要告知 | S |
@@ -664,7 +667,9 @@ M452 第一次实测了前两条链，参考链全程 float64、不取整：
 | N 层合成 | 16 层 `lo ≠ hi` 噪声，正常、正片叠底、滤色、变暗、变亮、差值轮换，不透明度 0.7，各带 8 位渐变蒙版，合并图层 | 最大 ≤ 8 LSB16 | 最大 0.511，均方根 0.289 | `precision_chain_sixteen_masked_layers_composite_stays_in_budget` |
 | k 个连续滤镜 | 色阶（γ 1.3）→ 高斯模糊 r2.5 → 带控制点的曲线，重复 3 轮，4096 级的 16 位渐变 | 最大 ≤ 16 LSB16，级数 ≥ 90 % | 最大 2.672，均方根 0.447；中间一行 1987 级，参考链也是 1987 级（100 %） | `precision_chain_levels_blur_curves_three_rounds_stays_in_budget` |
 
-误差主要来自每一步写回时取整到 16 位，再被后面的色阶与曲线放大（斜率最大约 1.6），三轮累积到 2.7 LSB16。链里换成 USM 锐化时这一步是 8 位（已声明），整链误差回到约 256 LSB16 的量级，预算不适用，等 U16。重采样往返与编辑后导出两条链没有做。
+误差主要来自每一步写回时取整到 16 位，再被后面的色阶与曲线放大（斜率最大约 1.6），三轮累积到 2.7 LSB16。链里换成 USM 锐化时这一步是 8 位（已声明），整链误差回到约 256 LSB16 的量级，预算不适用，等 U16。重采样往返一条链没有做。
+
+M454 实测了导出链本身（合成 → 缩放 → 垫底 → 转为 sRGB → 编码）：中间全程 Float32，只在编码前取整一次，七种组合对 float64 参考最大 0.507 LSB16。第一版在每一段之后都取整到 UInt16，单段都在 0.51 以内，串起来以后转换把前一段的取整误差放大，垫底再转换最大 3.95 LSB16；这和上面滤镜链的现象相同，所以导出链改为段间传 Float32。“编辑后导出”一行仍未做：它要先跑上面三条链。
 
 ### 6.6 矩阵与代码同步
 

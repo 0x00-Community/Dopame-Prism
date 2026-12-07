@@ -2,7 +2,11 @@
 
 #include "editor/color/color_profile.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <vector>
 #include <fstream>
 #include <iterator>
 
@@ -172,3 +176,59 @@ TEST(icc_macos_system_profiles_match_builtins) {
   }
 }
 #endif
+
+TEST(icc_sixteen_bit_transform_rounds_display_p3_to_srgb_like_float64) {
+  const ColorProfile &p3 = *builtin_profile("display-p3");
+  const ColorProfile &srgb = *srgb_profile();
+  const ColorTransform16 t(p3, srgb);
+  CHECK(!t.identity());
+  CHECK(ColorTransform16(srgb, srgb).identity());
+  Matrix3 inv{};
+  invert(srgb.to_pcs, inv);
+  const Matrix3 m = multiply(inv, p3.to_pcs);
+  auto encode = [&](double lin) {
+    double lo = 0.0;
+    double hi = 1.0;
+    lin = std::min(std::max(lin, 0.0), 1.0);
+    for (int i = 0; i < 60; ++i) {
+      const double mid = (lo + hi) / 2;
+      (srgb.trc[0].linear(mid) < lin ? lo : hi) = mid;
+    }
+    return (lo + hi) / 2 * 65535.0;
+  };
+  std::vector<std::uint16_t> px;
+  std::uint32_t state = 7;
+  for (int v = 0; v < 65536; ++v) {
+    state = state * 1664525u + 1013904223u;
+    px.insert(px.end(), {static_cast<std::uint16_t>(v), static_cast<std::uint16_t>(state >> 16),
+                         static_cast<std::uint16_t>(65535 - v), 65535});
+  }
+  std::vector<std::uint16_t> wide = px;
+  t.apply_rgba(wide.data(), wide.size() / 4);
+  std::vector<float> unit(px.size());
+  for (std::size_t i = 0; i < px.size(); ++i) {
+    unit[i] = static_cast<float>(px[i]) / 65535.0f;
+  }
+  std::vector<std::uint16_t> from_float(px.size());
+  t.apply_rgba(unit.data(), from_float.data(), px.size() / 4);
+  double worst = 0.0;
+  std::size_t differ = 0;
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    double lin[3];
+    for (std::size_t c = 0; c < 3; ++c) {
+      lin[c] = p3.trc[c].linear(px[i + c] / 65535.0);
+    }
+    for (std::size_t c = 0; c < 3; ++c) {
+      const double want = encode(m[c * 3] * lin[0] + m[c * 3 + 1] * lin[1] + m[c * 3 + 2] * lin[2]);
+      worst = std::max(worst, std::fabs(wide[i + c] - want));
+      differ += wide[i + c] != from_float[i + c] ? 1 : 0;
+    }
+  }
+  std::printf("    16-bit Display P3 to sRGB, 65536 pixels: max %.3f LSB16 against float64, %zu samples differ between UInt16 and Float32 input\n",
+              worst, differ);
+  CHECK(worst <= 0.51);
+  CHECK(differ * 1000 < px.size());
+  std::uint16_t clear[4] = {1234, 2345, 3456, 0};
+  t.apply_rgba(clear, 1);
+  CHECK_EQ(clear[0], 1234);
+}

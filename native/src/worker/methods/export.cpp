@@ -95,6 +95,10 @@ Reply export_asset(Kernel &k, const Json &payload) {
   result["y"] = area.y;
   result["format"] = name_of(kExportFormats, format);
   result["profile"] = exported.profile ? Json(*exported.profile) : Json(nullptr);
+  result["written"] = Json{{"bits_per_channel", exported.written.bits},
+                           {"channels", exported.written.channels},
+                           {"profile", result["profile"]},
+                           {"converted_from", exported.written.converted_from ? Json(*exported.written.converted_from) : Json(nullptr)}};
   if (exported.report) {
     result["export_report"] = std::move(*exported.report);
   }

@@ -2,6 +2,7 @@
 
 #include "editor/model/blend_mode.hpp"
 #include "editor/operators/composite/raster_ops.hpp"
+#include "editor/operators/geometry/resample_rows.hpp"
 #include "editor/operators/geometry/resize.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
@@ -393,4 +394,48 @@ TEST(canvas_resize_moves_and_fills) {
   CHECK(px(moved[0], 37, 41) == (Px{1, 2, 3, 4}));
   CHECK(px(moved[0], 1060, 1064) == (Px{1, 2, 3, 4}));
   CHECK(px(moved[0], 1061, 1064) == (Px{0, 0, 0, 0}));
+}
+
+TEST(resample_float32_rows_match_the_tile_resampler_and_read_in_order) {
+  constexpr int kSw = 300;
+  constexpr int kSh = 200;
+  constexpr int kDw = 131;
+  constexpr int kDh = 77;
+  std::mt19937 rng(5);
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(kSw) * kSh * 4);
+  for (std::size_t i = 0; i < px.size(); ++i) {
+    px[i] = static_cast<std::uint8_t>(i % 4 == 3 ? 64 + rng() % 192 : rng() % 256);
+  }
+  Raster src(kSw, kSh);
+  write_pixels(src, 0, 0, px.data(), kSw, kSh, static_cast<std::size_t>(kSw) * 4, pool());
+  const Raster eight = std::move(resample_layers({&src}, kDw, kDh, Resample::Bicubic, pool()).front());
+  std::vector<std::uint8_t> want(static_cast<std::size_t>(kDw) * kDh * 4);
+  read_pixels(eight, IRect{0, 0, kDw, kDh}, want.data(), static_cast<std::size_t>(kDw) * 4, pool());
+  int calls = 0;
+  RowResamplerF32 rows(kSw, kSh, kDw, kDh, Resample::Bicubic,
+                       [&](int y, int n, std::uint16_t *out) {
+                         ++calls;
+                         for (std::size_t i = 0; i < static_cast<std::size_t>(n) * kSw * 4; ++i) {
+                           out[i] = static_cast<std::uint16_t>(px[static_cast<std::size_t>(y) * kSw * 4 + i] * 257);
+                         }
+                       },
+                       pool());
+  std::vector<float> got(static_cast<std::size_t>(kDw) * kDh * 4);
+  for (int y = 0; y < kDh; y += 10) {
+    rows.read(y, std::min(10, kDh - y), got.data() + static_cast<std::size_t>(y) * kDw * 4);
+  }
+  int worst = 0;
+  for (std::size_t i = 0; i < got.size(); ++i) {
+    worst = std::max(worst, std::abs(static_cast<int>(std::lround(got[i] * 255.0f)) - want[i]));
+  }
+  CHECK(worst <= 1);
+  CHECK(calls >= 4);
+  CHECK(rows.peak_bytes() < static_cast<std::size_t>(kSw) * kSh * 8);
+  bool refused = false;
+  try {
+    rows.read(0, 1, got.data());
+  } catch (const std::exception &) {
+    refused = true;
+  }
+  CHECK(refused);
 }

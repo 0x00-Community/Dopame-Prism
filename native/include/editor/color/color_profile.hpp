@@ -77,6 +77,24 @@ private:
   std::array<std::array<float, 255>, 3> thresholds_{};
 };
 
+class ColorTransform16 {
+public:
+  ColorTransform16(const ColorProfile &src, const ColorProfile &dst);
+  ColorTransform16(const ColorTransform16 &) = delete;
+  ColorTransform16 &operator=(const ColorTransform16 &) = delete;
+  bool identity() const { return identity_; }
+  void apply_rgba(std::uint16_t *rgba, std::size_t pixels) const;
+  void apply_rgba(const float *in, std::uint16_t *out, std::size_t pixels) const;
+  std::size_t table_bytes() const;
+
+private:
+  bool identity_ = false;
+  std::array<float, 9> matrix_{};
+  std::vector<std::vector<float>> tables_;
+  std::array<std::uint8_t, 3> in_{};
+  std::array<std::uint8_t, 3> out_{};
+};
+
 void transform_rgba(const ColorTransform &t, std::uint8_t *rgba, std::size_t pixels, ThreadPool *pool);
 std::vector<float> linear_table(const ToneCurve &curve, int size);
 Matrix3 multiply(const Matrix3 &a, const Matrix3 &b);

@@ -401,15 +401,21 @@ TEST(deep_fill_survives_recovery_and_exports_both_bytes) {
   Call tiff = env.call("document.export", {{"document_id", d.id}, {"format", "tiff"}});
   REQUIRE(tiff.ok());
   CHECK_EQ(tiff.result()["export_report"]["preserved"][0], std::string("16 bits per channel"));
-  const Json eight[] = {{{"scale", 0.5}}, {{"matte", {255, 255, 255}}}, {{"format", "jpeg"}}, {{"format", "tiff"}, {"scale", 0.5}}};
-  for (const Json &extra : eight) {
+  const Json sixteen[] = {{{"scale", 0.5}}, {{"matte", {255, 255, 255}}}, {{"format", "tiff"}, {"scale", 0.5}}};
+  for (const Json &extra : sixteen) {
     Json payload{{"document_id", d.id}, {"format", "png"}, {"convert_srgb", false}};
     payload.update(extra);
     Call e = env.call("document.export", payload);
     REQUIRE(e.ok());
-    const std::string line = e.result()["export_report"]["degraded"][0];
-    CHECK(line.rfind("16 bits per channel saved as 8", 0) == 0);
+    CHECK_EQ(e.result()["export_report"]["preserved"][0], std::string("16 bits per channel"));
+    CHECK(e.result()["export_report"]["degraded"].empty());
+    CHECK_EQ(e.result()["written"]["bits_per_channel"].get<int>(), 16);
   }
+  Call jpeg = env.call("document.export", {{"document_id", d.id}, {"format", "jpeg"}});
+  REQUIRE(jpeg.ok());
+  REQUIRE(jpeg.result()["export_report"]["degraded"].size() == 1);
+  CHECK_EQ(jpeg.result()["export_report"]["degraded"][0], std::string("16 bits per channel saved as 8 (the format holds 8)"));
+  CHECK_EQ(jpeg.result()["written"]["bits_per_channel"].get<int>(), 8);
 
   Stack second(env.dir);
   Call rec = second.call("document.recover", {{"journal_id", d.id}});

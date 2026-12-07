@@ -560,6 +560,140 @@ void ColorTransform::apply_rgba(std::uint8_t *rgba, std::size_t pixels) const {
   }
 }
 
+namespace {
+
+std::uint8_t shared_table(std::vector<std::vector<float>> &tables, std::vector<const ToneCurve *> &curves,
+                          const ToneCurve &curve, bool encode) {
+  for (std::size_t i = 0; i < curves.size(); ++i) {
+    const ToneCurve &c = *curves[i];
+    if (&c == &curve || (c.kind == curve.kind && c.function == curve.function && c.params == curve.params && c.table == curve.table)) {
+      return static_cast<std::uint8_t>(i);
+    }
+  }
+  std::vector<float> t(encode ? 65535 : 65536);
+  for (std::size_t k = 0; k < t.size(); ++k) {
+    t[k] = static_cast<float>(curve.linear(encode ? (static_cast<double>(k) + 0.5) / 65535.0 : static_cast<double>(k) / 65535.0));
+  }
+  tables.push_back(std::move(t));
+  curves.push_back(&curve);
+  return static_cast<std::uint8_t>(tables.size() - 1);
+}
+
+inline std::uint16_t encode16(const float *thresholds, float v) {
+  std::size_t lo = 0;
+  for (std::size_t step = 32768; step > 0; step >>= 1) {
+    lo += thresholds[lo + step - 1] <= v ? step : 0;
+  }
+  return static_cast<std::uint16_t>(lo);
+}
+
+}
+
+ColorTransform16::ColorTransform16(const ColorProfile &src, const ColorProfile &dst) {
+  identity_ = same_color(src, dst);
+  if (identity_) {
+    return;
+  }
+  Matrix3 inv{};
+  invert(dst.to_pcs, inv);
+  const Matrix3 m = multiply(inv, src.to_pcs);
+  for (std::size_t i = 0; i < 9; ++i) {
+    matrix_[i] = static_cast<float>(m[i]);
+  }
+  std::vector<const ToneCurve *> in_curves;
+  std::vector<std::vector<float>> in_tables;
+  std::vector<const ToneCurve *> out_curves;
+  std::vector<std::vector<float>> out_tables;
+  for (std::size_t c = 0; c < 3; ++c) {
+    in_[c] = shared_table(in_tables, in_curves, src.trc[c], false);
+    out_[c] = shared_table(out_tables, out_curves, dst.trc[c], true);
+  }
+  const std::uint8_t first_out = static_cast<std::uint8_t>(in_tables.size());
+  for (std::size_t c = 0; c < 3; ++c) {
+    out_[c] = static_cast<std::uint8_t>(out_[c] + first_out);
+  }
+  tables_ = std::move(in_tables);
+  for (std::vector<float> &t : out_tables) {
+    tables_.push_back(std::move(t));
+  }
+}
+
+std::size_t ColorTransform16::table_bytes() const {
+  std::size_t bytes = 0;
+  for (const std::vector<float> &t : tables_) {
+    bytes += t.size() * sizeof(float);
+  }
+  return bytes;
+}
+
+void ColorTransform16::apply_rgba(std::uint16_t *rgba, std::size_t pixels) const {
+  if (identity_) {
+    return;
+  }
+  const float *ir = tables_[in_[0]].data();
+  const float *ig = tables_[in_[1]].data();
+  const float *ib = tables_[in_[2]].data();
+  const float *orr = tables_[out_[0]].data();
+  const float *og = tables_[out_[1]].data();
+  const float *ob = tables_[out_[2]].data();
+  const std::array<float, 9> &m = matrix_;
+  for (std::size_t i = 0; i < pixels; ++i) {
+    std::uint16_t *p = rgba + i * 4;
+    if (p[3] == 0) {
+      continue;
+    }
+    const float r = ir[p[0]];
+    const float g = ig[p[1]];
+    const float b = ib[p[2]];
+    p[0] = encode16(orr, m[0] * r + m[1] * g + m[2] * b);
+    p[1] = encode16(og, m[3] * r + m[4] * g + m[5] * b);
+    p[2] = encode16(ob, m[6] * r + m[7] * g + m[8] * b);
+  }
+}
+
+namespace {
+
+inline float lerp_table(const float *t, float v) {
+  const float x = (v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v)) * 65535.0f;
+  const std::size_t i = std::min<std::size_t>(static_cast<std::size_t>(x), 65534);
+  return t[i] + (t[i + 1] - t[i]) * (x - static_cast<float>(i));
+}
+
+inline std::uint16_t round16(float v) {
+  return static_cast<std::uint16_t>((v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v)) * 65535.0f + 0.5f);
+}
+
+}
+
+void ColorTransform16::apply_rgba(const float *in, std::uint16_t *out, std::size_t pixels) const {
+  for (std::size_t i = 0; i < pixels * 4; ++i) {
+    out[i] = round16(in[i]);
+  }
+  if (identity_) {
+    return;
+  }
+  const float *ir = tables_[in_[0]].data();
+  const float *ig = tables_[in_[1]].data();
+  const float *ib = tables_[in_[2]].data();
+  const float *orr = tables_[out_[0]].data();
+  const float *og = tables_[out_[1]].data();
+  const float *ob = tables_[out_[2]].data();
+  const std::array<float, 9> &m = matrix_;
+  for (std::size_t i = 0; i < pixels; ++i) {
+    const float *p = in + i * 4;
+    std::uint16_t *o = out + i * 4;
+    if (o[3] == 0) {
+      continue;
+    }
+    const float r = lerp_table(ir, p[0]);
+    const float g = lerp_table(ig, p[1]);
+    const float b = lerp_table(ib, p[2]);
+    o[0] = encode16(orr, m[0] * r + m[1] * g + m[2] * b);
+    o[1] = encode16(og, m[3] * r + m[4] * g + m[5] * b);
+    o[2] = encode16(ob, m[6] * r + m[7] * g + m[8] * b);
+  }
+}
+
 void transform_rgba(const ColorTransform &t, std::uint8_t *rgba, std::size_t pixels, ThreadPool *pool) {
   if (t.identity()) {
     return;

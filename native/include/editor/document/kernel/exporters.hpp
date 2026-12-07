@@ -44,8 +44,15 @@ struct ExportOptions {
   bool alpha_channels = true;
 };
 
+struct WrittenFormat {
+  int bits = 8;
+  std::string channels;
+  std::optional<std::string> converted_from;
+};
+
 struct ExportResult {
   AssetInfo info;
+  WrittenFormat written;
   std::optional<std::string> profile;
   std::optional<Json> report;
 };

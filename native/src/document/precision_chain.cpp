@@ -84,13 +84,13 @@ void check_operations(const Json &operations, int depth) {
 ExportRoute route_export(int depth, int format_bits, bool scaled, bool matte, bool convert) {
   std::vector<ChainStage> after;
   if (scaled) {
-    after.push_back(ChainStage{"resize", Bits::U8, Bits::U8, "the export is resized", false});
+    after.push_back(ChainStage{"resize", Bits::U16, Bits::U16, "", false});
   }
   if (matte) {
-    after.push_back(ChainStage{"matte", Bits::U8, Bits::U8, "the export is flattened onto a matte", false});
+    after.push_back(ChainStage{"matte", Bits::U16, Bits::U16, "", false});
   }
   if (convert) {
-    after.push_back(ChainStage{"convert to sRGB", Bits::U8, Bits::U8, "the export is converted to sRGB", false});
+    after.push_back(ChainStage{"convert to sRGB", Bits::U16, Bits::U16, "", false});
   }
   after.push_back(ChainStage{"encode", format_bits >= 16 ? Bits::U16 : Bits::U8, Bits::None, "the format holds 8", false});
   ExportRoute route;
