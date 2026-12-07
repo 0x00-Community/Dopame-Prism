@@ -18,6 +18,13 @@ export function recoveredFromDamage(error: unknown): boolean {
   return (error as { code: unknown }).code === 'INTERRUPTED' && typeof details === 'object' && details !== null && (details as { reason?: unknown }).reason === 'corrupt'
 }
 
+// Whether `document.recover` refused because the document is already open on the running worker: a recovery pass
+// after a second restart meets the documents the pass before it moved to this worker.
+export function openOnWorker(error: unknown, journalId: string): boolean {
+  if (!(error instanceof Error) || !('code' in error) || !('reason' in error)) return false
+  return (error as { code: unknown }).code === 'INVALID_ARGUMENT' && (error as { reason: unknown }).reason === `journal ${journalId} belongs to an open document`
+}
+
 export function healthText(health: JournalHealth, nameOf: (id: string) => string): string | null {
   if (health.status !== 'degraded') return null
   const lines: string[] = []

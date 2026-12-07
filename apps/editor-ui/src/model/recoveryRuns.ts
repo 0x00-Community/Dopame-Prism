@@ -20,9 +20,7 @@ export class RecoveryRuns {
       this.#again = true
       return this.#running
     }
-    this.#running = this.#loop().finally(() => {
-      this.#running = null
-    })
+    this.#running = this.#loop()
     return this.#running
   }
 
@@ -39,5 +37,8 @@ export class RecoveryRuns {
       }
       first = false
     } while (this.#again)
+    // Cleared in the same step that found no pass due, so a loss reported from here on starts a new run instead of
+    // asking a run that has already ended for one more pass.
+    this.#running = null
   }
 }

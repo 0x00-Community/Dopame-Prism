@@ -55,4 +55,21 @@ describe('RecoveryRuns', () => {
     await runs.request()
     assert.deepEqual(passes, [true, false])
   })
+
+  test('a loss reported in a microtask just after the last pass resolves still gets a pass', async () => {
+    const passes: boolean[] = []
+    let runs: RecoveryRuns | null = null
+    let asked: Promise<void> | null = null
+    runs = new RecoveryRuns((first) => {
+      passes.push(first)
+      const pass = Promise.resolve()
+      if (passes.length === 1) void pass.then(() => queueMicrotask(() => (asked = runs!.request())))
+      return pass
+    })
+    await runs.request()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.notEqual(asked, null)
+    await asked
+    assert.equal(passes.length, 2)
+  })
 })

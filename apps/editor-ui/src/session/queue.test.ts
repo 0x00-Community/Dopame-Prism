@@ -3,6 +3,7 @@ import { describe, test } from 'node:test'
 import { op } from '../model/ops.ts'
 import type { Snapshot } from '../model/types.ts'
 import { CommitQueue, type QueueHost, WaitingForRestart } from './queue.ts'
+import { RpcError } from '../platform/rpc.ts'
 import type { ReceiptApplier } from './receipt.ts'
 
 interface Sent {
@@ -358,6 +359,60 @@ describe('edits lost when the worker exits', () => {
     assert.equal(commits[1]!.key, first.key)
     assert.equal(commits[1]!.raw, first.raw.replaceAll('"D1"', '"D3"'))
     assert.equal(revision, 7)
+  })
+
+  test('a waiting edit the worker committed but whose receipt meets a second exit is settled by its key, never sent again', async () => {
+    let life = 1
+    let applied = 0
+    const statuses: string[] = []
+    const sent = worker((s) => {
+      if (life === 1) return dead
+      if (s.method === 'request.status') {
+        statuses.push(s.payload.idempotency_key as string)
+        return { ok: true, result: { status: 'committed' } }
+      }
+      applied += 1
+      return { ok: true, result: { transaction_id: (s.payload.transaction as { transaction_id: string }).transaction_id, revision: 6 } }
+    })
+    const old = queue('D1', 4, null)
+    const fill = (x: number) => [op('fill.apply', 'L2', { color: [10, 20, 30, 255], rect: { x, y: 0, w: 4, h: 4 } })]
+    const a = old.commit('Fill A', fill(0), {})
+    const b = old.commit('Fill B', fill(4), {})
+    await assert.rejects(a)
+    await assert.rejects(b, WaitingForRestart)
+    life = 2
+    // B is committed by worker 2, which exits while its receipt is applied.
+    const exiting = { queueLocal: () => undefined, apply: async () => { throw new RpcError('INTERNAL_ERROR', 'worker exited (signal SIGKILL)') } } as unknown as ReceiptApplier
+    const middle = new CommitQueue({ id: 'D2', snapshot: { revision: 5 } as Snapshot, colorChannel: null }, exiting, () => undefined)
+    assert.deepEqual(await middle.settleLost(old), [{ label: 'Fill A', outcome: 'kept' }])
+    assert.equal(applied, 1)
+    const bSend = sent.filter((s) => s.method === 'edit.commit')[1]!
+    life = 3
+    assert.deepEqual(await queue('D3', 6, null).settleLost(middle), [{ label: 'Fill B', outcome: 'kept' }])
+    assert.equal(statuses.at(-1), bSend.key)
+    assert.equal(applied, 1)
+  })
+
+  test('a re-send that the next worker answers with an unknown document waits for the next restart instead of being dropped', async () => {
+    let life = 1
+    const sent = worker((s) => {
+      if (life === 1) return dead
+      if (s.method === 'request.status') return { ok: true, result: { status: 'unknown' } }
+      // Worker 2 died between the status answer and the re-send; worker 3 does not know D2 yet.
+      if (life === 2) return { ok: false, code: 'NOT_FOUND', message: 'document D2 not found' }
+      return { ok: true, result: { transaction_id: (s.payload.transaction as { transaction_id: string }).transaction_id, revision: 5 } }
+    })
+    const old = queue('D1', 4, null)
+    const a = old.commit('Fill A', [op('fill.apply', 'L2', { color: [1, 2, 3, 255], rect: { x: 0, y: 0, w: 4, h: 4 } })], {})
+    await assert.rejects(a)
+    const first = sent[0]!
+    life = 2
+    const middle = queue('D2', 4, null)
+    assert.deepEqual(await middle.settleLost(old), [])
+    life = 3
+    assert.deepEqual(await queue('D3', 4, null).settleLost(middle), [{ label: 'Fill A', outcome: 'applied again' }])
+    const commits = sent.filter((s) => s.method === 'edit.commit')
+    assert.equal(commits.at(-1)!.key, first.key)
   })
 
   test('a waiting edit whose send meets a second exit is settled after the next restart by its key, never twice', async () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { cleanupText, damagedText, healthText, keptReason, keptTotal, recoveredFromDamage } from './journalHealth.ts'
+import { cleanupText, damagedText, healthText, keptReason, keptTotal, openOnWorker, recoveredFromDamage } from './journalHealth.ts'
 import type { JournalHealth } from './wire/snapshot.ts'
 
 const ok: JournalHealth = { status: 'ok', kept_files: [], kept_bytes: 0, undiscarded: [], remove_failed: [], read_only: [], request_log: 'ok' }
@@ -65,5 +65,13 @@ describe('journal health', () => {
     assert.equal(recoveredFromDamage(error), true)
     assert.equal(recoveredFromDamage(Object.assign(new Error('x'), { code: 'INTERRUPTED', details: null })), false)
     assert.equal(recoveredFromDamage(new Error('x')), false)
+  })
+
+  test('only the refusal for a document open on this worker counts as already recovered', () => {
+    const refusal = (reason: string) => Object.assign(new Error(`INVALID_ARGUMENT: ${reason}`), { code: 'INVALID_ARGUMENT', reason })
+    assert.equal(openOnWorker(refusal('journal D7 belongs to an open document'), 'D7'), true)
+    assert.equal(openOnWorker(refusal('journal D7 belongs to an open document'), 'D1'), false)
+    assert.equal(openOnWorker(refusal('journal D1 was recovered as D7, which is open'), 'D1'), false)
+    assert.equal(openOnWorker(Object.assign(new Error('x'), { code: 'NOT_FOUND', reason: 'journal D7 belongs to an open document' }), 'D7'), false)
   })
 })

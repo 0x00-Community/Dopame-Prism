@@ -8,7 +8,7 @@ import { store } from '../../state/store.ts'
 import { renameDocUi } from '../../state/docUi.ts'
 import type { JournalCleanup, JournalEntry, JournalHealth, Snapshot } from '../../model/types.ts'
 import { notify } from '../../state/notify.ts'
-import { cleanupText, damagedText, healthText, recoveredFromDamage } from '../../model/journalHealth.ts'
+import { cleanupText, damagedText, healthText, openOnWorker, recoveredFromDamage } from '../../model/journalHealth.ts'
 import { settledText } from '../../model/lostCommit.ts'
 import { RecoveryRuns } from '../../model/recoveryRuns.ts'
 import { carryDocState } from '../core/docState.ts'
@@ -57,13 +57,8 @@ class RecoveryCoordinator {
   async #recoverAll(first: boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 300))
     const docs = store.state.docs
-    // After the first pass some documents may already be open on the running worker (recovered by the pass the
-    // loss interrupted, after the restart); only those it lists as recovery journals are recovered again.
-    const known = first ? null : await journalHealth().catch(() => null)
-    const listed = known ? new Set(known.journals.map((j) => j.journal_id)) : null
     const lines: string[] = []
     for (const old of docs) {
-      if (listed && !listed.has(old.id)) continue
       try {
         const { session, revision, damaged } = await recoverKeeping(old.id, old.binding)
         session.view = { ...old.view }
@@ -82,6 +77,10 @@ class RecoveryCoordinator {
         lines.push(damaged ? `${damagedText(name, { last_good_revision: revision })}${settled}` : `“${name}” at revision ${revision}${settled}`)
         console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision} file ${session.binding.source?.name ?? '-'} modified ${session.modified}`)
       } catch (error) {
+        // After the first pass some documents are already open on the running worker: the pass the loss interrupted
+        // recovered them after the restart. One the worker recovered under a new id before it exited is not; asking
+        // for it by its old id finds it.
+        if (!first && openOnWorker(error, old.id)) continue
         console.log(`[recovery] ${old.id} failed: ${String(error)}`)
         // The worker exited again: the next pass recovers this document and says how.
         if (workerExited(error) && this.#runs.pending) continue

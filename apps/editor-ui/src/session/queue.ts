@@ -159,20 +159,32 @@ export class CommitQueue {
       traceId: frozen.key,
     })
       .catch((error: unknown) => {
-        if (lostWorker(error, host.id)) {
-          this.#workerLost = true
-          if (!options.preview && !this.#handedOver) this.#lost.push({ label, sent: frozen, operations, options, channel, resend: resendable(operations, options) })
-        }
+        this.#lostAfterSend(error, { label, sent: frozen, operations, options, channel, resend: resendable(operations, options) })
         throw error
       })
       .finally(() => {
         if (this.#running === frozen.key) this.#running = null
       })
-    const receipt = await this.#whole(reply.result)
-    this.#lastCommit = { label, tx: receipt.transaction_id }
-    await this.#receipt.apply(receipt, options)
-    perf.span('edit', label, performance.now() - t0, { workerMs: reply.workerMs, rpcMs: reply.totalMs })
-    return receipt
+    try {
+      const receipt = await this.#whole(reply.result)
+      this.#lastCommit = { label, tx: receipt.transaction_id }
+      await this.#receipt.apply(receipt, options)
+      perf.span('edit', label, performance.now() - t0, { workerMs: reply.workerMs, rpcMs: reply.totalMs })
+      return receipt
+    } catch (error) {
+      // The worker answered, so the edit is in its journal; the worker exiting while the receipt is completed or
+      // applied leaves it to the restart, by the key it was sent with, never built and sent again.
+      this.#lostAfterSend(error, { label, sent: frozen, operations, options, channel, resend: resendable(operations, options) })
+      throw error
+    }
+  }
+
+  // Keeps an edit that reached the worker, with the exact bytes and key it was sent with, for the recovery after
+  // the worker exited under it.
+  #lostAfterSend(error: unknown, lost: LostCommit): void {
+    if (!lostWorker(error, this.#host.id)) return
+    this.#workerLost = true
+    if (!lost.options.preview && !this.#handedOver) this.#lost.push(lost)
   }
 
   // Takes over the edits the old session's worker restart interrupted. The hand-over is one task on this queue,
@@ -286,7 +298,9 @@ export class CommitQueue {
       })
     } catch (error) {
       // Only an answer from the worker says it was not applied; a transport failure after the send is reported as
-      // not confirmed, never as not applied.
+      // not confirmed, never as not applied. A worker that no longer knows the document has restarted under the
+      // re-send: that is an interruption for the next recovery, not a refusal.
+      if (lostWorker(error, host.id)) throw error
       if (error instanceof RpcError && REFUSED.has(error.code)) return 'refused'
       throw error
     }
