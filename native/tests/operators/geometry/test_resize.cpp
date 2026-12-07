@@ -439,3 +439,201 @@ TEST(resample_float32_rows_match_the_tile_resampler_and_read_in_order) {
   }
   CHECK(refused);
 }
+
+namespace {
+
+struct Wide {
+  int w = 0;
+  int h = 0;
+  std::vector<std::uint16_t> px;
+};
+
+Wide wide_noise(int w, int h, std::uint32_t seed, int min_alpha) {
+  Wide out{w, h, std::vector<std::uint16_t>(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4)};
+  std::mt19937 rng(seed);
+  for (std::size_t i = 0; i < out.px.size(); ++i) {
+    out.px[i] = static_cast<std::uint16_t>(i % 4 == 3 ? min_alpha + static_cast<int>(rng() % static_cast<unsigned>(65536 - min_alpha))
+                                                     : rng() % 65536);
+  }
+  return out;
+}
+
+RowResamplerF32 rows_of(const Wide &src, int dw, int dh, int *calls, int *read_rows) {
+  return RowResamplerF32(src.w, src.h, dw, dh, Resample::Bicubic,
+                         [&src, calls, read_rows](int y, int n, std::uint16_t *out) {
+                           ++*calls;
+                           CHECK_EQ(y, *read_rows);
+                           *read_rows += n;
+                           std::copy(src.px.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * src.w * 4),
+                                     src.px.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y + n) * src.w * 4), out);
+                         },
+                         pool());
+}
+
+std::vector<double> reference_rows(const Wide &src, int dw, int dh, bool premultiplied) {
+  const ResampleTaps ax = resample_taps(src.w, dw, Resample::Bicubic);
+  const ResampleTaps ay = resample_taps(src.h, dh, Resample::Bicubic);
+  std::vector<double> out(static_cast<std::size_t>(dw) * static_cast<std::size_t>(dh) * 4);
+  for (int y = 0; y < dh; ++y) {
+    for (int x = 0; x < dw; ++x) {
+      std::array<double, 4> acc{};
+      for (int j = 0; j < ay.count[static_cast<std::size_t>(y)]; ++j) {
+        const int sy = ay.first[static_cast<std::size_t>(y)] + j;
+        const double wy = ay.weight[ay.offset[static_cast<std::size_t>(y)] + static_cast<std::size_t>(j)];
+        for (int i = 0; i < ax.count[static_cast<std::size_t>(x)]; ++i) {
+          const int sx = ax.first[static_cast<std::size_t>(x)] + i;
+          const double w = wy * ax.weight[ax.offset[static_cast<std::size_t>(x)] + static_cast<std::size_t>(i)];
+          const std::uint16_t *p = &src.px[(static_cast<std::size_t>(sy) * static_cast<std::size_t>(src.w) + static_cast<std::size_t>(sx)) * 4];
+          const double a = p[3] / 65535.0;
+          for (int c = 0; c < 3; ++c) {
+            acc[static_cast<std::size_t>(c)] += w * p[c] / 65535.0 * a;
+          }
+          acc[3] += w * a;
+        }
+      }
+      double *o = &out[(static_cast<std::size_t>(y) * static_cast<std::size_t>(dw) + static_cast<std::size_t>(x)) * 4];
+      const double a = std::clamp(acc[3], 0.0, 1.0);
+      const bool clear = !(acc[3] > 0.0) || (!premultiplied && acc[3] * 65535.0 < 0.5);
+      for (int c = 0; c < 3; ++c) {
+        o[c] = clear ? 0.0 : std::clamp(acc[static_cast<std::size_t>(c)] / acc[3], 0.0, 1.0) * (premultiplied ? a : 1.0);
+      }
+      o[3] = clear ? 0.0 : a;
+    }
+  }
+  return out;
+}
+
+}
+
+TEST(resample_float32_rows_survive_trimmed_taps_when_upscaling) {
+  const Wide src = wide_noise(5, 3, 17u, 1);
+  const ResampleTaps ay = resample_taps(3, 257, Resample::Bicubic);
+  bool backwards = false;
+  for (std::size_t y = 1; y < ay.first.size(); ++y) {
+    backwards = backwards || ay.first[y] < ay.first[y - 1];
+  }
+  CHECK(backwards);
+  int calls = 0;
+  int read = 0;
+  RowResamplerF32 rows = rows_of(src, 5, 257, &calls, &read);
+  std::vector<float> got(static_cast<std::size_t>(5) * 257 * 4);
+  for (int y = 0; y < 257;) {
+    const int n = std::min(y % 129 < 64 ? 64 : 1, 257 - y);
+    const int band_end = (y / 129 + 1) * 129;
+    const int take = std::min(n, band_end - y);
+    rows.read(y, take, got.data() + static_cast<std::size_t>(y) * 5 * 4);
+    y += take;
+  }
+  CHECK_EQ(read, 3);
+  const std::vector<double> want = reference_rows(src, 5, 257, false);
+  double worst = 0.0;
+  for (std::size_t i = 0; i < got.size(); ++i) {
+    worst = std::max(worst, std::fabs(got[i] - want[i]) * 65535.0);
+  }
+  CHECK(worst < 0.01);
+}
+
+TEST(resample_float32_rows_match_float64_and_the_tile_windows_across_sizes) {
+  std::mt19937 rng(23);
+  int scatter = 0;
+  int gather = 0;
+  double worst = 0.0;
+  for (int round = 0; round < 60; ++round) {
+    const int sw = 1 + static_cast<int>(rng() % 90);
+    const int sh = 1 + static_cast<int>(rng() % 90);
+    const int dw = 1 + static_cast<int>(rng() % (round % 3 == 0 ? 400 : 90));
+    const int dh = 1 + static_cast<int>(rng() % (round % 3 == 1 ? 400 : 90));
+    Wide src = wide_noise(sw, sh, static_cast<std::uint32_t>(round) + 100u, round % 2 == 0 ? 1 : 0x4000);
+    if (round % 2 != 0) {
+      for (std::uint16_t &v : src.px) {
+        v = static_cast<std::uint16_t>((v >> 8) * 257);
+      }
+    }
+    const bool premultiplied = round % 4 == 3;
+    int calls = 0;
+    int read = 0;
+    RowResamplerF32 rows = rows_of(src, dw, dh, &calls, &read);
+    (rows.gathers() ? gather : scatter) += 1;
+    std::vector<float> got(static_cast<std::size_t>(dw) * static_cast<std::size_t>(dh) * 4);
+    for (int y = 0; y < dh;) {
+      const int n = std::min(dh - y, 1 + static_cast<int>(rng() % 70));
+      rows.read(y, n, got.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(dw) * 4,
+                premultiplied ? RowResamplerF32::Output::Premultiplied : RowResamplerF32::Output::Straight);
+      y += n;
+    }
+    CHECK(read <= sh);
+    const std::vector<double> want = reference_rows(src, dw, dh, premultiplied);
+    for (std::size_t i = 0; i < got.size(); ++i) {
+      worst = std::max(worst, std::fabs(got[i] - want[i]) * 65535.0);
+    }
+    if (round % 2 != 0 && !premultiplied) {
+      std::vector<std::uint8_t> eight_px(src.px.size());
+      for (std::size_t i = 0; i < src.px.size(); ++i) {
+        eight_px[i] = static_cast<std::uint8_t>(src.px[i] >> 8);
+      }
+      Raster eight_src(sw, sh);
+      write_pixels(eight_src, 0, 0, eight_px.data(), sw, sh, static_cast<std::size_t>(sw) * 4, pool());
+      const Raster eight = std::move(resample_layers({&eight_src}, dw, dh, Resample::Bicubic, pool()).front());
+      std::vector<std::uint8_t> tile(got.size());
+      read_pixels(eight, IRect{0, 0, dw, dh}, tile.data(), static_cast<std::size_t>(dw) * 4, pool());
+      int off = 0;
+      for (std::size_t i = 0; i < got.size(); ++i) {
+        off = std::max(off, std::abs(static_cast<int>(std::lround(got[i] * 255.0f)) - tile[i]));
+      }
+      CHECK(off <= 1);
+    }
+  }
+  std::printf("    Float32 row resampler, 60 random sizes (%d gather, %d scatter), random read bands: max %.4f LSB16 against float64\n", gather,
+              scatter, worst);
+  CHECK(gather > 0 && scatter > 0);
+  CHECK(worst < 0.01);
+}
+
+TEST(resample_float32_rows_bound_memory_for_large_vertical_reductions) {
+  constexpr int kTall = 16384;
+  const Wide src = wide_noise(1, kTall, 29u, 0x8000);
+  int calls = 0;
+  int read = 0;
+  RowResamplerF32 rows = rows_of(src, kTall, 1, &calls, &read);
+  CHECK(!rows.gathers());
+  std::vector<float> got(static_cast<std::size_t>(kTall) * 4);
+  rows.read(0, 1, got.data());
+  CHECK_EQ(read, kTall);
+  const std::vector<double> want = reference_rows(src, kTall, 1, false);
+  double worst = 0.0;
+  for (std::size_t i = 0; i < got.size(); ++i) {
+    worst = std::max(worst, std::fabs(got[i] - want[i]) * 65535.0);
+  }
+  std::printf("    1x16384 to 16384x1: peak %.1f MiB held (a float row cache would hold %.1f GiB), max %.4f LSB16 against float64\n",
+              static_cast<double>(rows.peak_bytes()) / (1 << 20), 16384.0 * 16384.0 * 16.0 / (1 << 30), worst);
+  CHECK(rows.peak_bytes() < (std::size_t{48} << 20));
+  CHECK(worst < 0.01);
+  const Wide wide = wide_noise(3000, 2000, 31u, 0x8000);
+  calls = 0;
+  read = 0;
+  RowResamplerF32 down = rows_of(wide, 30, 20, &calls, &read);
+  std::vector<float> small(static_cast<std::size_t>(30) * 20 * 4);
+  for (int y = 0; y < 20; y += 7) {
+    down.read(y, std::min(7, 20 - y), small.data() + static_cast<std::size_t>(y) * 30 * 4);
+  }
+  CHECK(down.peak_bytes() < static_cast<std::size_t>(3000) * 8 * 64 + (std::size_t{4} << 20));
+}
+
+TEST(resample_float32_rows_keep_sub_lsb_alpha_when_premultiplied) {
+  Wide src{650, 1, std::vector<std::uint16_t>(650 * 4, 0)};
+  src.px[325 * 4] = 65535;
+  src.px[325 * 4 + 3] = 300;
+  for (const auto output : {RowResamplerF32::Output::Straight, RowResamplerF32::Output::Premultiplied}) {
+    int calls = 0;
+    int read = 0;
+    RowResamplerF32 rows = rows_of(src, 1, 1, &calls, &read);
+    float px[4] = {};
+    rows.read(0, 1, px, output);
+    if (output == RowResamplerF32::Output::Straight) {
+      CHECK(px[0] == 0.0f && px[3] == 0.0f);
+    } else {
+      CHECK(px[3] > 0.0f && px[3] * 65535.0f < 0.5f);
+      CHECK(std::fabs(px[0] - px[3]) < 1e-9f);
+    }
+  }
+}
