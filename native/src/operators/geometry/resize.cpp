@@ -474,8 +474,8 @@ int nearest_index(int x, int src, int dst) {
   return static_cast<int>(std::min<std::int64_t>(i, src - 1));
 }
 
-ResampleAxis resample_axis(int src, int dst, Resample mode) {
-  ResampleAxis axis;
+ResampleTaps resample_taps(int src, int dst, Resample mode) {
+  ResampleTaps axis;
   const double scale = static_cast<double>(src) / static_cast<double>(dst);
   const double widen = scale > 2.0 ? scale : 1.0;
   const double radius = (mode == Resample::Bicubic ? 2.0 : 1.0) * widen;
@@ -514,9 +514,19 @@ ResampleAxis resample_axis(int src, int dst, Resample mode) {
     axis.count[static_cast<std::size_t>(x)] = static_cast<int>(e - b);
     axis.offset[static_cast<std::size_t>(x)] = axis.weight.size();
     for (std::size_t i = b; i < e; ++i) {
-      axis.weight.push_back(static_cast<float>(sum != 0.0 ? w[i] / sum : w[i]));
+      axis.weight.push_back(sum != 0.0 ? w[i] / sum : w[i]);
     }
   }
+  return axis;
+}
+
+ResampleAxis resample_axis(int src, int dst, Resample mode) {
+  ResampleTaps taps = resample_taps(src, dst, mode);
+  ResampleAxis axis;
+  axis.first = std::move(taps.first);
+  axis.count = std::move(taps.count);
+  axis.offset = std::move(taps.offset);
+  axis.weight.assign(taps.weight.begin(), taps.weight.end());
   return axis;
 }
 
