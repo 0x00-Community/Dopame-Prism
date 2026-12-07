@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <string>
 
 using namespace editor;
 
@@ -70,9 +71,23 @@ LutStats compare_lut(const std::vector<std::uint8_t> &src, const std::vector<std
   return s;
 }
 
-void report(const char *what, const LutStats &s) {
-  std::printf("[proof] %s: samples %zu max %d mean %.3f over1 %zu flagged %zu flag-mismatch %zu\n", what, s.samples,
-              s.max_diff, s.mean_diff, s.over1, s.flagged, s.flag_mismatch);
+std::string intent_text(const ProofSettings &settings) {
+  static const char *const kIntents[] = {"perceptual", "relative colorimetric", "saturation", "absolute colorimetric"};
+  static const char *const kSimulate[] = {"", ", simulate black ink", ", simulate paper"};
+  const bool bpc = settings.bpc && settings.intent != ProofIntent::Absolute;
+  return std::string(kIntents[static_cast<int>(settings.intent)]) + (bpc ? ", BPC on" : ", BPC off") +
+         kSimulate[static_cast<int>(settings.simulate)];
+}
+
+std::string conditions(const ProofSettings &settings, int size) {
+  return intent_text(settings) + ", " + std::to_string(size) + "^3 grid";
+}
+
+void report(const char *what, const ProofSettings &settings, int size, const LutStats &s) {
+  std::printf("[proof] %s; %s; %zu sRGB inputs (52^3, step 5); unit: 8-bit display code values: max %d mean %.3f "
+              "over1 %zu flagged %zu flag-mismatch %zu\n",
+              what, conditions(settings, size).c_str(), s.samples, s.max_diff, s.mean_diff, s.over1, s.flagged,
+              s.flag_mismatch);
 }
 
 }
@@ -127,7 +142,7 @@ TEST(proof_lut_against_direct_lcms_transform_synthetic) {
   settings.proof_icc = synthetic_cmyk_profile();
   const std::vector<std::uint8_t> &srgb = srgb_profile()->icc;
   const LutStats s33 = compare_lut(srgb, srgb, settings, 33);
-  report("synthetic relative+bpc 33", s33);
+  report("built-in synthetic CMYK (generated in code, redistributable)", settings, 33, s33);
   CHECK(s33.max_diff <= 5);
   CHECK(s33.mean_diff < 0.3);
   CHECK(s33.flagged > 0);
@@ -135,7 +150,7 @@ TEST(proof_lut_against_direct_lcms_transform_synthetic) {
   settings.intent = ProofIntent::Perceptual;
   settings.simulate = ProofSimulate::Paper;
   const LutStats p3 = compare_lut(builtin_profile("adobe-rgb")->icc, builtin_profile("display-p3")->icc, settings, 33);
-  report("synthetic adobe-rgb perceptual paper to p3 33", p3);
+  report("built-in synthetic CMYK, Adobe RGB document on a Display P3 display", settings, 33, p3);
   CHECK(p3.max_diff <= 5);
 }
 
@@ -149,13 +164,13 @@ TEST(proof_lut_against_direct_lcms_transform_pinned_cmyk) {
   const std::vector<std::uint8_t> &srgb = srgb_profile()->icc;
   for (int size : {17, 33, 65}) {
     const LutStats s = compare_lut(srgb, srgb, settings, size);
-    report(("FOGRA39L relative+bpc " + std::to_string(size)).c_str(), s);
+    report("colord FOGRA39L (pinned in the repository, CC0, redistributable)", settings, size, s);
     CHECK(s.max_diff <= (size == 17 ? 18 : size == 33 ? 10 : 6));
     CHECK(s.mean_diff < (size == 17 ? 0.5 : 0.15));
   }
   settings.intent = ProofIntent::Perceptual;
   const LutStats p = compare_lut(srgb, srgb, settings, 33);
-  report("FOGRA39L perceptual 33", p);
+  report("colord FOGRA39L (pinned in the repository, CC0, redistributable)", settings, 33, p);
   CHECK(p.max_diff <= 10);
 }
 
@@ -170,10 +185,12 @@ TEST(proof_lut_against_direct_lcms_transform_system_cmyk) {
     std::string reason;
     REQUIRE(load_proof_profile(p.path, system_profile_dirs(), settings.proof_icc, reason));
     const std::vector<std::uint8_t> &srgb = srgb_profile()->icc;
-    std::string line = p.name + " (" + p.path + ", " + std::to_string(settings.proof_icc.size()) + " bytes):";
+    std::string line = p.name + " (" + p.path + ", " + std::to_string(settings.proof_icc.size()) + " bytes; " +
+                       intent_text(settings) +
+                       "; unit: 8-bit display code values):";
     for (int size : {17, 33, 65}) {
       const LutStats s = compare_lut(srgb, srgb, settings, size);
-      report((p.name + " relative+bpc " + std::to_string(size)).c_str(), s);
+      report((p.name + " (system profile, not redistributed, recorded only)").c_str(), settings, size, s);
       CHECK(s.max_diff < 1000);
       char part[96];
       std::snprintf(part, sizeof part, " grid %d max %d mean %.3f%s", size, s.max_diff, s.mean_diff,
