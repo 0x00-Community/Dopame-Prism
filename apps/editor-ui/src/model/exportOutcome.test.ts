@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ColorProfileInfo } from './colorProfile.ts'
-import { exportBits, exportOutcome, outcomeText, writtenText } from './exportOutcome.ts'
+import { EXPORT_MAX_SIDE, exportBits, exportOutcome, exportWidthLimit, outcomeText, scaleFits, writtenText } from './exportOutcome.ts'
 
 const P3: ColorProfileInfo = { name: 'Display P3', hash: 'x', tagged: true, srgb: false, to_srgb: [], curves: [] }
 
@@ -13,11 +13,13 @@ test('formats that hold 16 bits keep the document depth, the rest write 8', () =
   assert.equal(exportBits('tga', 16, { tgaBits: 16 }), 5)
   assert.equal(exportBits('tga', 16, { tgaBits: 16, gray: true }), 8)
   assert.equal(exportBits('png', 8), 8)
+  assert.equal(exportBits('psd', 8, { bitmap: true }), 1)
+  assert.equal(exportBits('psb', 8, { bitmap: true }), 1)
 })
 
 test('the outcome names the depth, the conversion and the embedded profile before the export', () => {
   const png = exportOutcome({ format: 'png', depth: 16, profile: P3, convertSrgb: true, embedProfile: true })
-  assert.deepEqual(png, { bits: 16, profile: 'sRGB IEC61966-2.1', convertedFrom: 'Display P3', narrowed: false })
+  assert.deepEqual(png, { format: 'png', bits: 16, depth: 16, profile: 'sRGB IEC61966-2.1', convertedFrom: 'Display P3', narrowed: false })
   assert.equal(outcomeText(png), '16 bits per channel · Display P3 converted to sRGB · sRGB IEC61966-2.1 embedded')
   const jpeg = exportOutcome({ format: 'jpeg', depth: 16, profile: P3, convertSrgb: false, embedProfile: true })
   assert.equal(jpeg.narrowed, true)
@@ -25,7 +27,7 @@ test('the outcome names the depth, the conversion and the embedded profile befor
   const gif = exportOutcome({ format: 'gif', depth: 8, profile: P3, convertSrgb: false, embedProfile: true })
   assert.equal(outcomeText(gif), '8 bits per channel · no color profile embedded')
   const psd = exportOutcome({ format: 'psd', depth: 16, profile: P3, convertSrgb: true, embedProfile: true })
-  assert.deepEqual(psd, { bits: 16, profile: 'Display P3', convertedFrom: null, narrowed: false })
+  assert.deepEqual(psd, { format: 'psd', bits: 16, depth: 16, profile: 'Display P3', convertedFrom: null, narrowed: false })
 })
 
 test('the receipt text says what the written file holds', () => {
@@ -33,4 +35,27 @@ test('the receipt text says what the written file holds', () => {
   assert.equal(writtenText(written), '16-bit RGBA, sRGB IEC61966-2.1 converted from Display P3')
   assert.equal(writtenText({ bits_per_channel: 8, channels: 'Indexed', profile: null, converted_from: null }), '8-bit Indexed, no color profile')
   assert.equal(writtenText(undefined), '')
+})
+
+test('the outcome names the real document depth and the written depth', () => {
+  const tga = exportOutcome({ format: 'tga', depth: 8, profile: undefined, convertSrgb: false, embedProfile: false, options: { tgaBits: 16 } })
+  assert.equal(outcomeText(tga), '5 bits per channel (the document has 8; the format holds 5) · no color profile embedded')
+  const bitmap = exportOutcome({ format: 'psd', depth: 8, profile: undefined, convertSrgb: false, embedProfile: true, options: { bitmap: true, gray: true } })
+  assert.equal(bitmap.bits, 1)
+  assert.equal(bitmap.narrowed, false)
+  assert.equal(outcomeText(bitmap), '1 bit per pixel · no color profile embedded')
+  const pbm = exportOutcome({ format: 'pbm', depth: 16, profile: undefined, convertSrgb: false, embedProfile: false })
+  assert.equal(outcomeText(pbm), '1 bit per pixel (the document has 16; the format holds 1) · no color profile embedded')
+  const svg = exportOutcome({ format: 'svg', depth: 16, profile: P3, convertSrgb: true, embedProfile: false })
+  assert.equal(outcomeText(svg), 'vector layers kept; other layers embedded as 16-bit PNG images · Display P3 converted to sRGB · no color profile embedded')
+})
+
+test('export sizes stay inside the worker limit on both sides', () => {
+  assert.equal(exportWidthLimit(8000, 4000), EXPORT_MAX_SIDE)
+  assert.equal(exportWidthLimit(4000, 8000), 8192)
+  assert.equal(scaleFits(8000, 4000, 200), true)
+  assert.equal(scaleFits(8000, 4000, 300), false)
+  assert.equal(scaleFits(4000, 8000, 200), true)
+  assert.equal(scaleFits(4000, 8000, 300), false)
+  assert.equal(scaleFits(100, 100, 300), true)
 })

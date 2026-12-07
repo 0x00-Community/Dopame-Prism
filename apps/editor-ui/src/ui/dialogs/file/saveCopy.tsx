@@ -82,7 +82,7 @@ export function SaveCopyDialog() {
     profile: doc?.snapshot.color?.profile,
     convertSrgb: format === 'pdf',
     embedProfile: format === 'psd' || format === 'psb' || format === 'pdf' || (PROFILE_FORMATS.includes(format) && embed),
-    options: { tgaBits: Number(tgaBits), gray },
+    options: { tgaBits: Number(tgaBits), gray, bitmap: doc?.snapshot.color_mode === 'bitmap' },
   })
   const ok = () => {
     close()

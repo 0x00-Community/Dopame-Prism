@@ -1,7 +1,7 @@
 import * as actions from '../../../actions/index.ts'
 import { exportSvg } from '../../../actions/index.ts'
 import { bitDepth } from '../../../model/colorProfile.ts'
-import { exportOutcome, outcomeText } from '../../../model/exportOutcome.ts'
+import { exportOutcome, exportWidthLimit, outcomeText, scaleFits } from '../../../model/exportOutcome.ts'
 import { useDoc } from '../../../state/store.ts'
 import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../../widgets/widgets.tsx'
 import { useCompositeThumb } from '../filters/render.tsx'
@@ -19,7 +19,10 @@ export function ExportAsDialog() {
   const [format, setFormat] = keep<'png' | 'jpeg' | 'gif' | 'svg' | 'pdf'>('png')
   const [quality, setQuality] = keep(90)
   const [transparency, setTransparency] = keep(true)
-  const [width, setWidth] = keep(dw)
+  const [chosen, setWidth] = keep(dw)
+  const limit = exportWidthLimit(dw, dh)
+  const width = Math.min(chosen, limit)
+  const scales = SCALES.filter((s) => scaleFits(dw, dh, s))
   const [convertSrgb, setConvertSrgb] = keep(true)
   const [embedProfile, setEmbedProfile] = keep(true)
   const height = Math.max(1, Math.round((width * dh) / dw))
@@ -73,7 +76,7 @@ export function ExportAsDialog() {
         ) : null}
         <span className="dialog-section">Image Size</span>
         <Field label="Width:">
-          <NumberField label="Export width" value={width} min={1} max={16384} width={72} onChange={(v) => setWidth(Math.round(v))} />
+          <NumberField label="Export width" value={width} min={1} max={limit} width={72} onChange={(v) => setWidth(Math.round(v))} />
           <span className="muted">px</span>
         </Field>
         <Field label="Height:">
@@ -81,8 +84,8 @@ export function ExportAsDialog() {
         </Field>
         <Field label="Scale:">
           <Dropdown<string>
-            value={SCALES.includes(scale) ? String(scale) : 'custom'}
-            options={[...SCALES.map((s) => ({ id: String(s), label: `${s}%` })), ...(SCALES.includes(scale) ? [] : [{ id: 'custom', label: `${scale}%` }])]}
+            value={scales.includes(scale) ? String(scale) : 'custom'}
+            options={[...scales.map((s) => ({ id: String(s), label: `${s}%` })), ...(scales.includes(scale) ? [] : [{ id: 'custom', label: `${scale}%` }])]}
             width={90}
             onChange={(id) => id !== 'custom' && setWidth(Math.max(1, Math.round((dw * Number(id)) / 100)))}
           />

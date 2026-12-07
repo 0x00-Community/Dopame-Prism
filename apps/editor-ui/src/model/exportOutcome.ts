@@ -5,19 +5,25 @@ const SIXTEEN: ReadonlySet<string> = new Set(['png', 'tiff', 'pgm', 'ppm', 'pam'
 const EMBEDS_ICC: ReadonlySet<string> = new Set(['png', 'tiff', 'jpeg', 'psd', 'psb'])
 const SRGB = 'sRGB IEC61966-2.1'
 
+export const EXPORT_MAX_SIDE = 16384
+
+export type OutcomeFormat = ExportFormat | 'pdf' | 'svg'
+
 export interface FormatOptions {
   readonly tgaBits?: number
   readonly gray?: boolean
+  readonly bitmap?: boolean
 }
 
-export function exportBits(format: ExportFormat | 'pdf' | 'svg', depth: number, options: FormatOptions = {}): number {
+export function exportBits(format: OutcomeFormat, depth: number, options: FormatOptions = {}): number {
   if (format === 'pbm') return 1
+  if ((format === 'psd' || format === 'psb') && options.bitmap) return 1
   if (format === 'tga' && options.tgaBits === 16 && !options.gray) return 5
   return SIXTEEN.has(format) ? depth : 8
 }
 
 export interface ExportOutcomeInput {
-  readonly format: ExportFormat | 'pdf' | 'svg'
+  readonly format: OutcomeFormat
   readonly depth: number
   readonly profile: ColorProfileInfo | undefined
   readonly convertSrgb: boolean
@@ -26,7 +32,9 @@ export interface ExportOutcomeInput {
 }
 
 export interface ExportOutcome {
+  readonly format: OutcomeFormat
   readonly bits: number
+  readonly depth: number
   readonly profile: string | null
   readonly convertedFrom: string | null
   readonly narrowed: boolean
@@ -39,14 +47,20 @@ export function exportOutcome(o: ExportOutcomeInput): ExportOutcome {
   const convertedFrom = o.convertSrgb && !layered && o.profile && !o.profile.srgb ? o.profile.name : null
   const target = o.convertSrgb && !layered ? SRGB : source
   const embeds = o.format === 'pdf' || o.format === 'svg' || EMBEDS_ICC.has(o.format)
-  return { bits, profile: o.embedProfile && embeds ? target : null, convertedFrom, narrowed: bits < o.depth }
+  const narrowed = bits < o.depth && !o.options?.bitmap
+  return { format: o.format, bits, depth: o.depth, profile: o.embedProfile && embeds ? target : null, convertedFrom, narrowed }
+}
+
+function bitsText(o: ExportOutcome): string {
+  const per = o.bits === 1 ? '1 bit per pixel' : `${o.bits} bits per channel`
+  if (o.format === 'svg') return `vector layers kept; other layers embedded as ${o.bits}-bit PNG images`
+  return `${per}${o.narrowed ? ` (the document has ${o.depth}; the format holds ${o.bits})` : ''}`
 }
 
 export function outcomeText(o: ExportOutcome): string {
-  const bits = `${o.bits} bit${o.bits === 1 ? '' : 's'} per channel${o.narrowed ? ` (the document has 16; the format holds ${o.bits})` : ''}`
   const color = o.convertedFrom ? `${o.convertedFrom} converted to sRGB` : null
   const profile = o.profile ? `${o.profile} embedded` : 'no color profile embedded'
-  return [bits, color, profile].filter(Boolean).join(' · ')
+  return [bitsText(o), color, profile].filter(Boolean).join(' · ')
 }
 
 export interface WrittenFormat {
@@ -60,4 +74,13 @@ export function writtenText(w: WrittenFormat | undefined): string {
   if (!w) return ''
   const profile = w.profile ? `, ${w.profile}${w.converted_from ? ` converted from ${w.converted_from}` : ''}` : ', no color profile'
   return `${w.bits_per_channel}-bit ${w.channels}${profile}`
+}
+
+export function exportWidthLimit(width: number, height: number): number {
+  return Math.max(1, Math.min(EXPORT_MAX_SIDE, Math.floor((EXPORT_MAX_SIDE * width) / Math.max(1, height))))
+}
+
+export function scaleFits(width: number, height: number, percent: number): boolean {
+  const w = Math.max(1, Math.round((width * percent) / 100))
+  return w <= exportWidthLimit(width, height) && Math.max(1, Math.round((w * height) / width)) <= EXPORT_MAX_SIDE
 }
