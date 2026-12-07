@@ -1818,6 +1818,9 @@ struct PsdExporter {
     PsdOutLayer o;
     o.name = layer.name;
     o.rect = layer.outside ? content_bounds(layer.raster, layer.outside) : intersect(layer.raster.bounds(), canvas);
+    if (state.depth == 16 && layer.low.width() == layer.raster.width()) {
+      o.rect = unite(o.rect, intersect(layer.low.bounds(), canvas));
+    }
     o.visible = layer.visible;
     o.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
     o.blend_key = key_from_blend(layer.blend);

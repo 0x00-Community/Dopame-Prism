@@ -32,6 +32,9 @@ Raster flatten(const DocState &doc, const IRect &canvas, const Rgba8 *background
   for (const CompositeLayer &cl : program) {
     if (cl.op == CompositeOp::Layer && cl.raster) {
       bounds = unite(bounds, cl.raster->bounds());
+      if (cl.low) {
+        bounds = unite(bounds, cl.low->bounds());
+      }
     }
   }
   Raster out(canvas.w, canvas.h);
@@ -198,6 +201,9 @@ IRect merge_down_deep(OpContext &c, std::size_t idx, bool styled) {
   IRect region = styled ? unite(lower.raster.bounds(), effect_bounds(lower)) : IRect{};
   if (upper.visible && upper.opacity > 0.0) {
     region = unite(region, unite(upper.raster.bounds(), effect_bounds(upper)));
+    if (deep_layer(c, upper)) {
+      region = unite(region, upper.low.bounds());
+    }
   }
   region = intersect(region, canvas_of(c.state));
   if (!region.empty()) {

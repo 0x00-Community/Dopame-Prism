@@ -73,8 +73,17 @@ void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict
   float sa[kChunk];
   for (int base = 0; base < n; base += kChunk) {
     int m = std::min(kChunk, n - base);
-    const std::uint8_t *p = src + static_cast<std::size_t>(base) * 4;
-    if (lo) {
+    const std::uint8_t *p = src ? src + static_cast<std::size_t>(base) * 4 : nullptr;
+    if (lo && !p) {
+      const std::uint8_t *q = lo + static_cast<std::size_t>(base) * 4;
+      for (int i = 0; i < m; ++i) {
+        const float k = Masked ? static_cast<float>(km[base + i]) / 255.0f : 1.0f;
+        sr[i] = static_cast<float>(q[i * 4]) / 65535.0f;
+        sg[i] = static_cast<float>(q[i * 4 + 1]) / 65535.0f;
+        sb[i] = static_cast<float>(q[i * 4 + 2]) / 65535.0f;
+        sa[i] = static_cast<float>(q[i * 4 + 3]) / 65535.0f * k * opacity;
+      }
+    } else if (lo) {
       const std::uint8_t *q = lo + static_cast<std::size_t>(base) * 4;
       for (int i = 0; i < m; ++i) {
         const float k = Masked ? static_cast<float>(km[base + i]) / 255.0f : 1.0f;
@@ -155,7 +164,7 @@ void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict
 }
 
 template <BlendMode M>
-void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origin, const Tile &src, const Tile *low,
+void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origin, const Tile *src, const Tile *low,
                     int tx, int ty, const IRect &sub, float opacity, float fill, const MaskTile *mask,
                     const BlendIf *bi) {
   if constexpr (!fill_special(M)) {
@@ -167,12 +176,13 @@ void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origi
                          static_cast<std::size_t>(sub.x - origin.x);
     float *r = acc + offset;
     const std::uint8_t *lo = low ? tile_at(*low, tx, ty, sub.x, y) : nullptr;
+    const std::uint8_t *hi = src ? tile_at(*src, tx, ty, sub.x, y) : nullptr;
     if (mask) {
-      composite_row<M, true>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), lo,
+      composite_row<M, true>(r, r + plane, r + 2 * plane, r + 3 * plane, hi, lo,
                              mask_row(*mask, sub.x - tx * kTileSize, y - ty * kTileSize), sub.w, opacity, fill, sub.x,
                              y, bi);
     } else {
-      composite_row<M, false>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), lo, nullptr,
+      composite_row<M, false>(r, r + plane, r + 2 * plane, r + 3 * plane, hi, lo, nullptr,
                               sub.w, opacity, fill, sub.x, y, bi);
     }
   }
@@ -200,7 +210,7 @@ void interleave_row(const std::uint8_t *__restrict q, std::uint8_t *__restrict o
 using MergeFn = void (*)(Tile &, const Tile &, int, int, const IRect &, float, float, const MaskTile *,
                          const BlendIf *);
 
-using CompositeFn = void (*)(float *, int, std::size_t, const IRect &, const Tile &, const Tile *, int, int,
+using CompositeFn = void (*)(float *, int, std::size_t, const IRect &, const Tile *, const Tile *, int, int,
                              const IRect &, float, float, const MaskTile *, const BlendIf *);
 
 MergeFn select_merge(BlendMode mode) {
@@ -421,14 +431,20 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       continue;
     }
     const Tile *tile = active.layers[li].raster->tile(tx, ty);
-    if (!tile || tile->bounds.empty()) {
+    const Tile *low = entry.low ? entry.low->tile(tx, ty) : nullptr;
+    // A sample with 16-bit alpha below 256 has a zero high byte, so the high tile's bounds (or the whole high
+    // tile) can miss it; the low tile's bounds hold it (a missing low tile means lo = hi).
+    IRect local = tile ? tile->bounds : IRect{};
+    if (low && low != tile) {
+      local = unite(local, low->bounds);
+    }
+    if (local.empty()) {
       continue;
     }
-    IRect part = intersect(sub, absolute_bounds(*tile, tx, ty));
+    IRect part = intersect(sub, IRect{local.x + tx * kTileSize, local.y + ty * kTileSize, local.w, local.h});
     if (part.empty()) {
       continue;
     }
-    const Tile *low = entry.low ? entry.low->tile(tx, ty) : nullptr;
     if (deep && entry.low && !low) {
       low = tile;
     } else if (!deep && low == tile) {
@@ -452,12 +468,12 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       for (std::size_t i = 0; i < plane; ++i) {
         a[i] = keep[i] > 0.0f ? 1.0f : 0.0f;
       }
-      active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity,
+      active.fns[li](acc.data(), sub.w, plane, sub, tile, low, tx, ty, part, active.layers[li].opacity,
                    active.layers[li].fill, mask, active.layers[li].blend_if);
       std::copy(keep.begin(), keep.end(), a);
       continue;
     }
-    active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity,
+    active.fns[li](acc.data(), sub.w, plane, sub, tile, low, tx, ty, part, active.layers[li].opacity,
                    active.layers[li].fill, mask, active.layers[li].blend_if);
   }
   if (deep) {

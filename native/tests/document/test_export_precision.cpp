@@ -759,3 +759,47 @@ TEST(precision_export_gray_raw_and_pgm_take_the_luminance_once) {
     CHECK(matte_line);
   }
 }
+
+TEST(precision_sixteen_bit_alpha_below_256_survives_export_save_and_stamp) {
+  Env env;
+  constexpr int kW = 300;
+  constexpr int kH = 2;
+  Samples16 faint(static_cast<std::size_t>(kW) * kH * 4, 0);
+  for (int i = 0; i < kW * kH; ++i) {
+    std::uint16_t *p = &faint[static_cast<std::size_t>(i) * 4];
+    p[0] = 200;
+    p[1] = 100;
+    p[2] = 0;
+    p[3] = static_cast<std::uint16_t>(1 + i % 255);
+  }
+  faint[3] = 65535;
+  Opened o = open_samples(env, kW, kH, faint);
+  REQUIRE(!o.id.empty());
+  auto check = [&](const Samples16 &got, const char *what) {
+    REQUIRE(got.size() == faint.size());
+    int alpha_off = 0;
+    double colour = 0.0;
+    for (std::size_t i = 0; i < faint.size(); i += 4) {
+      alpha_off += got[i + 3] != faint[i + 3];
+      for (std::size_t c = 0; c < 3; ++c) {
+        colour = std::max(colour, std::fabs(static_cast<double>(got[i + c]) - faint[i + c]));
+      }
+    }
+    std::printf("    %s: %d of %d alpha samples differ, colour max %.0f LSB16\n", what, alpha_off, kW * kH, colour);
+    CHECK_EQ(alpha_off, 0);
+    CHECK(colour <= 1.0);
+  };
+  Call e = env.call("document.export", {{"document_id", o.id}, {"format", "png"}});
+  REQUIRE(e.ok());
+  const Png16 png = read_png(env.download(e.result()));
+  REQUIRE(png.depth == 16);
+  check(png.samples, "PNG at original size");
+  Call psd = env.call("document.export", {{"document_id", o.id}, {"format", "psd"}});
+  REQUIRE(psd.ok());
+  Call reopened = env.call("document.open", {{"asset_id", env.upload(env.download(psd.result()))}});
+  REQUIRE(reopened.ok());
+  const std::string again = reopened.result()["document_id"];
+  check(layer_samples(env.kernel.documents().get(again)->state.layers[0]), "PSD layer after save and reopen");
+  REQUIRE(commit(env, o, {op("layer.stamp", o.layer, {{"name", "Stamp"}})}));
+  check(layer_samples(env.kernel.documents().get(o.id)->state.layers[1]), "Stamp Visible");
+}
