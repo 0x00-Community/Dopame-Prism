@@ -231,6 +231,88 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       clip_ends[run_end[b]] = b;
     }
   }
+  // Knockout (native.md §6.117). A knockout layer or group is drawn isolated and its End replaces the backdrop by
+  // the knockout target K: shallow knocks out to the start of its parent group, deep to the start of the nearest
+  // isolated ancestor; at the top level both knock out to the Background layer, or to transparency without one.
+  // A target that is not transparent is a Mark entry right after the group's Begin (or after the Background).
+  // Clipped layers, clipping bases, adjustment layers and children of pass-through clipping bases keep no
+  // knockout.
+  const std::size_t background =
+      !state.layers.empty() && state.layers.front().background && state.layers.front().parent.empty() &&
+              !state.layers.front().group && !state.layers.front().adjust && drawn(0)
+          ? 0
+          : none;
+  std::vector<bool> knocks(state.layers.size(), false);
+  for (std::size_t i = 0; i < state.layers.size(); ++i) {
+    const Layer &l = state.layers[i];
+    knocks[i] = l.knockout != kKnockoutNone && !l.adjust && !l.artboard && base_of[i] == none && run_end[i] == none &&
+                drawn(i);
+  }
+  auto isolated_begin = [&](std::size_t g) {
+    const Layer &l = state.layers[g];
+    return !l.pass_through || run_end[g] != none || base_of[g] != none || knocks[g];
+  };
+  auto board_filled = [&](std::size_t g) {
+    const std::optional<Artboard> &board = state.layers[g].artboard;
+    return board && artboard_fill(*board)[3] != 0;
+  };
+  // The target of each knockout entry: a layer index whose Mark holds it, or none for transparent.
+  std::vector<std::size_t> target(state.layers.size(), none);
+  std::map<std::size_t, std::int32_t> mark_slot;
+  for (std::size_t i = 0; i < state.layers.size(); ++i) {
+    if (!knocks[i]) {
+      continue;
+    }
+    std::size_t at = none;
+    bool top = true;
+    for (auto it = index.find(state.layers[i].parent); it != index.end(); it = index.find(state.layers[it->second].parent)) {
+      const std::size_t g = it->second;
+      if (pass_base(g)) {
+        knocks[i] = false;
+        break;
+      }
+      if (isolated_begin(g) || state.layers[i].knockout == kKnockoutShallow) {
+        at = isolated_begin(g) && !board_filled(g) ? none : g;
+        top = false;
+        break;
+      }
+    }
+    if (!knocks[i]) {
+      continue;
+    }
+    if (top) {
+      at = background;
+    }
+    target[i] = at;
+    if (at != none && mark_slot.find(at) == mark_slot.end()) {
+      const std::int32_t slot = static_cast<std::int32_t>(mark_slot.size());
+      mark_slot[at] = slot;
+    }
+  }
+  // The GPU compositor keeps kKnockoutMarks marks per pixel (KNOCKOUT_MARKS in the page); past that the target
+  // becomes transparent on both sides.
+  constexpr std::int32_t kKnockoutMarks = 4;
+  auto mark_after = [&](std::vector<CompositeLayer> &list, std::size_t at) {
+    if (const auto it = mark_slot.find(at); it != mark_slot.end() && it->second < kKnockoutMarks) {
+      CompositeLayer m;
+      m.op = CompositeOp::Mark;
+      m.mark = it->second;
+      m.index = at;
+      list.push_back(m);
+    }
+  };
+  auto knock_end = [&](CompositeLayer &e, std::size_t i) {
+    const Layer &l = state.layers[i];
+    e.knockout = true;
+    e.isolated = true;
+    e.atop = false;
+    e.blend_if = nullptr;
+    e.opacity = static_cast<float>(l.opacity);
+    e.fill = static_cast<float>(l.fill);
+    e.mode = l.group && l.pass_through ? BlendMode::Normal : l.blend;
+    const std::int32_t slot = target[i] == none ? -1 : mark_slot.at(target[i]);
+    e.mark = slot < kKnockoutMarks ? slot : -1;
+  };
   std::vector<CompositeLayer> out;
   for (std::size_t i = 0; i < state.layers.size(); ++i) {
     const auto clip_start = clip_starts.find(i);
@@ -258,12 +340,14 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
           b.op = CompositeOp::Begin;
           b.isolated = !state.layers[g].pass_through || run_end[g] != none || base_of[g] != none;
           b.index = g;
+          b.isolated = b.isolated || knocks[g];
           if (const std::optional<Artboard> &board = state.layers[g].artboard) {
             b.board = true;
             b.clip = board->rect;
             b.board_fill = artboard_fill(*board);
           }
           out.push_back(b);
+          mark_after(out, g);
         }
       }
     }
@@ -341,29 +425,43 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
         e.board = true;
         e.clip = l.artboard->rect;
       }
+      if (knocks[i]) {
+        knock_end(e, i);
+      }
       out.push_back(e);
       close_clip();
       continue;
     }
     const double lo = base ? 1.0 : l.opacity;
+    const bool knock = knocks[i];
+    // A knockout layer is drawn at full opacity, fill and Normal inside an isolated pair; its End applies them.
+    const double inner = knock ? 1.0 : lo;
     const LayerEffects *fx = l.effects.get();
     auto draw = [&](EffectStage stage) {
       if (!fx || !l.style) {
         return;
       }
       for (const EffectDraw &d : effect_draws(*fx, *l.style, stage)) {
-        CompositeLayer s{d.raster, static_cast<float>(lo * d.opacity), d.mode};
+        CompositeLayer s{d.raster, static_cast<float>((stage == EffectStage::Overlay ? inner : lo) * d.opacity), d.mode};
         s.index = i;
         out.push_back(s);
       }
     };
     draw(EffectStage::Below);
-    const BlendMode own = base ? BlendMode::Normal : l.blend;
-    const bool special = fill_special(own) && l.fill < 1.0;
-    CompositeLayer c{&l.raster, static_cast<float>(special ? lo : lo * l.fill), own};
-    c.fill = special ? static_cast<float>(l.fill) : 1.0f;
+    if (knock) {
+      CompositeLayer b;
+      b.op = CompositeOp::Begin;
+      b.isolated = true;
+      b.index = i;
+      out.push_back(b);
+    }
+    const BlendMode own = base || knock ? BlendMode::Normal : l.blend;
+    const double fill = knock ? 1.0 : l.fill;
+    const bool special = fill_special(own) && fill < 1.0;
+    CompositeLayer c{&l.raster, static_cast<float>(special ? inner : inner * fill), own};
+    c.fill = special ? static_cast<float>(fill) : 1.0f;
     c.index = i;
-    if (!base && !l.blend_if.is_default()) {
+    if (!base && !knock && !l.blend_if.is_default()) {
       c.blend_if = &l.blend_if;
     }
     c.low = l.low.width() == l.raster.width() && l.low.height() == l.raster.height() ? &l.low : nullptr;
@@ -380,7 +478,17 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
     if (!l.adjust) {
       draw(EffectStage::Overlay);
     }
+    if (knock) {
+      CompositeLayer e;
+      e.op = CompositeOp::End;
+      e.index = i;
+      knock_end(e, i);
+      out.push_back(e);
+    }
     draw(EffectStage::Above);
+    if (i == background) {
+      mark_after(out, i);
+    }
     if (clipped) {
       for (std::size_t k = entries_from; k < out.size(); ++k) {
         out[k].atop = true;

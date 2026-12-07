@@ -512,6 +512,7 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
       layer.rgba_low.assign(pixels * 4, 0);
     }
     bool has_alpha = false;
+    layer.transparency = std::any_of(rec.channels.begin(), rec.channels.end(), [](const ChannelRef &c) { return c.id == -1; });
     for (std::size_t c = 0; c < rec.channels.size(); ++c, ++j) {
       const int id = rec.channels[c].id;
       std::vector<std::uint8_t> &plane = planes[j];

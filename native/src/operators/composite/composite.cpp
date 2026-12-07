@@ -343,6 +343,46 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
   }
 }
 
+// Knockout (native.md §6.117): out = lerp(back, K ⊕ E, s) in premultiplied colour, where E is the isolated
+// content in `acc`, K the knockout target (null for transparent), ⊕ the group's mode with E taken as opaque at the
+// group's fill, and s = E.alpha * opacity * mask; E's coverage enters once, through s.
+void end_knockout(float *acc, const float *back, const float *key, std::size_t plane, const IRect &sub,
+                  const CompositeLayer &group, const MaskTile *mask) {
+  for (std::size_t i = 0; i < plane; ++i) {
+    const int x = static_cast<int>(i % static_cast<std::size_t>(sub.w));
+    const int y = static_cast<int>(i / static_cast<std::size_t>(sub.w));
+    float o = group.opacity;
+    if (mask) {
+      o *= unorm8(mask_row(*mask, sub.x % kTileSize + x, sub.y % kTileSize + y)[0]);
+    }
+    const float ea = acc[i + 3 * plane];
+    const float s = ea * o;
+    if (s <= 0.0f) {
+      for (int c = 0; c < 4; ++c) {
+        acc[i + static_cast<std::size_t>(c) * plane] = back[i + static_cast<std::size_t>(c) * plane];
+      }
+      continue;
+    }
+    float k[3] = {0.0f, 0.0f, 0.0f};
+    float ka = 0.0f;
+    if (key) {
+      k[0] = key[i];
+      k[1] = key[i + plane];
+      k[2] = key[i + 2 * plane];
+      ka = key[i + 3 * plane];
+    }
+    const float e[3] = {acc[i], acc[i + plane], acc[i + 2 * plane]};
+    composite_pixel(group.mode, k, ka, e, 1.0f, group.fill, sub.x + x, sub.y + y);
+    const float ba = back[i + 3 * plane];
+    const float a = ba + (ka - ba) * s;
+    for (int c = 0; c < 3; ++c) {
+      const std::size_t j = i + static_cast<std::size_t>(c) * plane;
+      acc[j] = a > 0.0f ? (back[j] * ba * (1.0f - s) + k[c] * ka * s) / a : 0.0f;
+    }
+    acc[i + 3 * plane] = a;
+  }
+}
+
 void uncomposite_group(float *acc, const float *result, const float *back, std::size_t plane, const IRect &sub,
                        const CompositeLayer &group, const MaskTile *mask) {
   for (std::size_t i = 0; i < plane; ++i) {
@@ -371,9 +411,22 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
   acc.assign(plane * 4, 0.0f);
   thread_local ScratchBuffer<std::vector<float>> stack_buffer;
   ScratchLease<std::vector<float>> stack(stack_buffer);
+  thread_local ScratchBuffer<std::vector<float>> marks_buffer;
+  ScratchLease<std::vector<float>> marks(marks_buffer);
+  for (std::vector<float> &m : marks) {
+    m.clear();
+  }
   std::size_t depth = 0;
   for (std::size_t li = 0; li < active.layers.size(); ++li) {
     const CompositeLayer &entry = active.layers[li];
+    if (entry.op == CompositeOp::Mark) {
+      const std::size_t slot = static_cast<std::size_t>(std::max(entry.mark, 0));
+      if (marks.size() <= slot) {
+        marks.resize(slot + 1);
+      }
+      marks[slot].assign(acc.begin(), acc.end());
+      continue;
+    }
     if (entry.op == CompositeOp::Begin) {
       if (entry.board && intersect(entry.clip, sub).empty()) {
         int open = 1;
@@ -413,6 +466,12 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       }
       --depth;
       const MaskTile *mask = entry.mask ? layer_mask_tile(*entry.mask, entry.mask_value, tx, ty) : nullptr;
+      if (entry.knockout) {
+        const std::size_t slot = static_cast<std::size_t>(entry.mark);
+        const float *key = entry.mark >= 0 && slot < marks.size() && marks[slot].size() == acc.size() ? marks[slot].data() : nullptr;
+        end_knockout(acc.data(), stack[depth].data(), key, plane, sub, entry, mask && mask->uniform == 255 ? nullptr : mask);
+        continue;
+      }
       if (entry.uncomposite && depth > 0) {
         uncomposite_group(acc.data(), stack[depth].data(), stack[depth - 1].data(), plane, sub, entry,
                           mask && mask->uniform == 255 ? nullptr : mask);

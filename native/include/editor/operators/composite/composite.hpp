@@ -15,7 +15,9 @@ class ThreadPool;
 class Mask;
 struct AdjustParams;
 
-enum class CompositeOp : std::uint8_t { Layer, Begin, End, Adjust };
+// Mark snapshots the accumulator into slot `mark`; a knockout End reads it back as the knockout target
+// (native.md §6.117).
+enum class CompositeOp : std::uint8_t { Layer, Begin, End, Adjust, Mark };
 
 struct CompositeLayer {
   const Raster *raster = nullptr;
@@ -36,6 +38,11 @@ struct CompositeLayer {
   bool board = false;
   IRect clip{};
   Rgba8 board_fill{0, 0, 0, 0};
+  // End of a knockout layer or group: the isolated content E replaces the backdrop by the knockout target K
+  // composited with opaque E (mode, fill), with coverage E.alpha * opacity * mask. K is mark slot `mark`, or transparent
+  // when `mark` is -1.
+  bool knockout = false;
+  std::int32_t mark = -1;
 };
 
 IRect level_clip(const IRect &clip, int level);

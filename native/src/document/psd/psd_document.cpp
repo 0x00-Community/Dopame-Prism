@@ -385,6 +385,54 @@ void put_label(std::vector<PsdBlock> &blocks, std::uint8_t label) {
   }
 }
 
+// `knko`: one byte (0 none, 1 shallow, 2 deep) and three bytes of padding (native.md §6.117).
+void put_knockout(std::vector<PsdBlock> &blocks, std::uint8_t knockout) {
+  if (knockout != kKnockoutNone) {
+    blocks.push_back({"knko", {knockout, 0, 0, 0}});
+  }
+}
+
+std::uint8_t knockout_from_psd(const PsdLayer &l) {
+  for (const PsdBlock &b : l.kept) {
+    if (b.key == "knko" && !b.data.empty()) {
+      return b.data[0] == kKnockoutDeep ? kKnockoutDeep : b.data[0] == kKnockoutShallow ? kKnockoutShallow : kKnockoutNone;
+    }
+  }
+  return kKnockoutNone;
+}
+
+// Every alpha sample of the layer inside the canvas is opaque (and its low byte too in a 16-bit layer), so the
+// layer can be written without a transparency channel.
+bool opaque_on_canvas(const Layer &layer, const IRect &canvas) {
+  const bool deep = layer.low.width() == layer.raster.width() && layer.low.height() == layer.raster.height();
+  for (int ty = 0; ty * kTileSize < canvas.bottom(); ++ty) {
+    for (int tx = 0; tx * kTileSize < canvas.right(); ++tx) {
+      const IRect cell = intersect(canvas, IRect{tx * kTileSize, ty * kTileSize, kTileSize, kTileSize});
+      for (const Raster *plane : {&layer.raster, deep ? &layer.low : nullptr}) {
+        if (!plane) {
+          continue;
+        }
+        const Tile *t = plane->tile(tx, ty);
+        if (!t) {
+          if (plane == &layer.low) {
+            continue;
+          }
+          return false;
+        }
+        for (int y = cell.y; y < cell.bottom(); ++y) {
+          const std::uint8_t *row = t->px + static_cast<std::size_t>(y - ty * kTileSize) * kTileStride;
+          for (int x = cell.x; x < cell.right(); ++x) {
+            if (row[static_cast<std::size_t>(x - tx * kTileSize) * 4 + 3] != 255) {
+              return false;
+            }
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+
 bool key_in(const std::string &key, std::initializer_list<const char *> keys) {
   return std::any_of(keys.begin(), keys.end(), [&](const char *k) { return key == k; });
 }
@@ -432,7 +480,7 @@ Json vector_mask_state(const Layer &layer) {
 int keep_blocks(Layer &layer, const PsdLayer &l, const std::set<std::string> &modelled) {
   auto kept = std::make_shared<LayerKept>();
   for (const PsdBlock &b : l.kept) {
-    if (b.key != "lclr" && modelled.count(b.key) == 0) {
+    if (b.key != "lclr" && b.key != "knko" && modelled.count(b.key) == 0) {
       kept->blocks.push_back(make_kept(b.key, 0, "", kept_guard(b.key), b.data));
     }
   }
@@ -1070,6 +1118,7 @@ struct PsdImporter {
     group.blend_if = ranges_of(l);
     group.locks = locks_from_protect(l.protect);
     group.clipped = l.clipping;
+    group.knockout = knockout_from_psd(l);
     group.generation = ++generation_clock;
     group.content = group.generation;
     group.raster = Raster(w, h);
@@ -1107,6 +1156,7 @@ struct PsdImporter {
     layer.blend_if = ranges_of(l);
     layer.locks = locks_from_protect(l.protect);
     layer.clipped = l.clipping;
+    layer.knockout = knockout_from_psd(l);
     layer.adjust = adj.params;
     if (psd.color_mode == 1) {
       AdjustParams &p = *layer.adjust;
@@ -1285,6 +1335,9 @@ struct PsdImporter {
       ++shapes_in_pixels;
     }
     layer.clipped = l.clipping;
+    layer.knockout = knockout_from_psd(l);
+    layer.background = !l.transparency && open.empty() && state.layers.empty() && !layer.text && !layer.smart &&
+                       !layer.fill_layer;
     std::set<std::string> modelled = modelled_masks(layer, {});
     if (layer.fill_layer) {
       modelled.insert({"SoCo", "GdFl"});
@@ -1589,6 +1642,7 @@ struct PsdExporter {
     put_blend_ranges(folder, layer);
     attach_mask(folder, layer);
     put_label(folder.blocks, layer.color_label);
+    put_knockout(folder.blocks, layer.knockout);
     if (layer.artboard) {
       folder.blocks.push_back(artboard_to_psd(*layer.artboard));
     }
@@ -1619,6 +1673,7 @@ struct PsdExporter {
       report.degraded("adjustment layer " + quoted(layer.name) + ": " + note);
     }
     put_label(a.blocks, layer.color_label);
+    put_knockout(a.blocks, layer.knockout);
     kept.attach(a, layer);
     out.push_back(std::move(a));
     ++adjust_layers;
@@ -1829,6 +1884,11 @@ struct PsdExporter {
     o.protect = protect_from_locks(layer.locks);
     put_blend_ranges(o, layer);
     put_label(o.blocks, layer.color_label);
+    put_knockout(o.blocks, layer.knockout);
+    o.background = layer.background && &layer == &state.layers.front() && layer.parent.empty() && !layer.outside &&
+                   !layer.text && !layer.smart && !layer.fill_layer && !layer.shape && !layer.mask && !layer.vmask &&
+                   layer.opacity == 1.0 && layer.fill == 1.0 && layer.blend == BlendMode::Normal && o.rect == canvas &&
+                   opaque_on_canvas(layer, canvas);
     const bool style_kept = kept.attach(o, layer);
     put_style(o, layer, style_kept);
     const IRect rect = o.rect;

@@ -345,10 +345,13 @@ std::vector<std::uint8_t> layer_mask_record(const PsdOutLayer &layer, bool recor
   return mask_record;
 }
 
+// A Background layer has no transparency channel, so its colour planes start after the -1 entry.
+int first_colour_plane(const PsdOutLayer &layer) { return layer.background ? 1 : 0; }
+
 void add_layer_planes(Prepared &p, const PsdOutLayer &layer, int colour_planes, bool record, bool real) {
   const int ids[4] = {-1, 0, 1, 2};
   const int lanes[4] = {3, 0, 1, 2};
-  for (int i = 0; i < colour_planes; ++i) {
+  for (int i = first_colour_plane(layer); i < colour_planes; ++i) {
     Plane plane;
     plane.id = ids[i];
     plane.rect = layer.rect;
@@ -374,13 +377,14 @@ void add_layer_planes(Prepared &p, const PsdOutLayer &layer, int colour_planes, 
 void measure_layer_planes(Prepared &p, const PsdOutLayer &layer, int colour_planes, int layer_lanes, bool record,
                           ThreadPool &pool, int depth, const Layout &layout) {
   std::vector<Plane *> colour;
-  for (int i = 0; i < colour_planes; ++i) {
+  const int count = colour_planes - first_colour_plane(layer);
+  for (int i = 0; i < count; ++i) {
     colour.push_back(&p.planes[static_cast<std::size_t>(i)]);
   }
   measure(colour, layer_lanes, layer.rgba, pool, depth, layout);
   if (record) {
     std::vector<Plane *> masks;
-    for (std::size_t i = static_cast<std::size_t>(colour_planes); i < p.planes.size(); ++i) {
+    for (std::size_t i = static_cast<std::size_t>(count); i < p.planes.size(); ++i) {
       masks.push_back(&p.planes[i]);
     }
     measure(masks, 1, layer.mask, pool, depth, layout);

@@ -236,6 +236,19 @@ struct JournalRestore {
     layer.link = node.value("link", std::string());
     layer.fx_hidden = node.value("effects_hidden", false);
     parse_layer_color(node.value("color_label", std::string("none")), layer.color_label);
+    if (const auto ko = node.find("knockout"); ko != node.end()) {
+      const std::string name = ko->is_string() ? ko->get<std::string>() : std::string();
+      if (name != "none" && name != "shallow" && name != "deep") {
+        bad("knockout is not none, shallow or deep");
+      }
+      layer.knockout = knockout_from_name(name);
+    }
+    if (const auto bg = node.find("background"); bg != node.end()) {
+      if (!bg->is_boolean()) {
+        bad("background is not a boolean");
+      }
+      layer.background = bg->get<bool>();
+    }
     BlendMode mode = BlendMode::Normal;
     parse_blend_mode(blend, mode);
     layer.blend = mode;

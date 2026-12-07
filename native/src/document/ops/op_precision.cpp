@@ -241,7 +241,7 @@ std::vector<OpPrecision> build_table() {
   for (const char *op :
        {"layer.delete", "layer.rename", "layer.color.set", "layer.link", "layer.unlink", "layer.reorder", "layer.move",
         "layer.group", "layer.ungroup", "artboard.create", "artboard.set", "layer.opacity.set", "layer.fill.set",
-        "layer.blend.set", "layer.blend_if.set", "layer.clip.set", "layer.locks.set", "layer.visibility.set",
+        "layer.blend.set", "layer.blend_if.set", "layer.knockout.set", "layer.clip.set", "layer.locks.set", "layer.visibility.set",
         "layer.style.set", "layer.effects.visible", "adjustment.create", "adjustment.update", "document.comps.set",
         "document.guides.set", "document.info.set", "document.global_light.set", "annotations.set",
         "image.assign_profile", "path.set", "path.rename", "path.delete", "path.from_selection", "vector_mask.add",

@@ -258,6 +258,16 @@ void op_layer_fill_set(OpContext &c, const Json &op, const Json &args) {
   c.state.layers[idx].fill = get_unit(args, "fill", 1.0, true);
 }
 
+void op_layer_knockout_set(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  require_unlocked(c, idx);
+  const Json &value = require_field(args, "knockout");
+  if (!value.is_string() || (value != "none" && value != "shallow" && value != "deep")) {
+    fail(StatusCode::InvalidArgument, "knockout must be \"none\", \"shallow\" or \"deep\"");
+  }
+  c.state.layers[idx].knockout = knockout_from_name(value.get<std::string>());
+}
+
 void op_layer_blend_if_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_unlocked(c, idx);
@@ -845,6 +855,7 @@ void add_layer_ops(OpTable &table) {
       {"layer.style.set", op_layer_style_set, {"style"}, style_binary_slots},
       {"layer.fill.set", op_layer_fill_set, {"fill"}, no_binary},
       {"layer.blend_if.set", op_layer_blend_if_set, {"blend_if"}, no_binary},
+      {"layer.knockout.set", op_layer_knockout_set, {"knockout"}, no_binary},
       {"history.snapshot.restore", op_history_snapshot_restore, {"index"}, no_binary},
       {"document.comps.set", op_document_comps_set, {"comps"}, no_binary},
       {"annotations.set", op_annotations_set, {"counts", "notes"}, no_binary},

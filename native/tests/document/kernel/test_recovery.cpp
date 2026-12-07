@@ -1292,3 +1292,23 @@ TEST(recovery_keeps_artboards) {
   CHECK_EQ(boards, 2);
   CHECK(second.call("document.close", {{"document_id", doc2}}).ok());
 }
+
+TEST(recovery_keeps_knockout_after_a_restart) {
+  Env env;
+  Json snap = env.create(8, 8);
+  std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(env.commit(doc, 0, {{{"op", "layer.create"}, {"args", {{"name", "Top"}, {"fill", {0, 0, 255, 255}}}}}}).ok());
+  const std::string top = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(env.commit(doc, 1, {{{"op", "layer.knockout.set"}, {"target_id", top}, {"args", {{"knockout", "deep"}}}},
+                              {{"op", "layer.fill.set"}, {"target_id", top}, {"args", {{"fill", 0.5}}}}})
+              .ok());
+  const Bytes before = Bytes(env.read_composite(doc));
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["nodes"][1]["knockout"].get<std::string>(), std::string("deep"));
+  CHECK(!rec.result()["nodes"][0].contains("knockout"));
+  CHECK(second.read("composite.read", {{"document_id", rec.result()["document_id"]}}) == before);
+  (void)bg;
+}

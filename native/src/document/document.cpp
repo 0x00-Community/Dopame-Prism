@@ -47,7 +47,8 @@ bool same_meta(const Layer &a, const Layer &b) {
   const bool smart = a.smart == b.smart && a.smart_version == b.smart_version;
   return masks && text && adjust && style && shape && fill_layer && smart && a.name == b.name &&
          a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend && a.group == b.group &&
-         a.pass_through == b.pass_through && a.clipped == b.clipped && a.link == b.link && a.fx_hidden == b.fx_hidden && a.color_label == b.color_label && a.parent == b.parent && a.locks == b.locks && a.artboard == b.artboard;
+         a.pass_through == b.pass_through && a.clipped == b.clipped && a.link == b.link && a.fx_hidden == b.fx_hidden && a.color_label == b.color_label && a.parent == b.parent && a.locks == b.locks && a.artboard == b.artboard &&
+         a.knockout == b.knockout && a.background == b.background;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -634,6 +635,12 @@ Json layer_json(const DocState &state, std::size_t i) {
   if (layer.clipped) {
     out["clipped"] = true;
   }
+  if (layer.knockout != kKnockoutNone) {
+    out["knockout"] = knockout_name(layer.knockout);
+  }
+  if (layer.background) {
+    out["background"] = true;
+  }
   if (layer.artboard) {
     out["artboard"] = artboard_json(*layer.artboard);
   }
@@ -817,6 +824,14 @@ const char *const kLayerColors[] = {"none", "red", "orange", "yellow", "green", 
 }
 
 const char *layer_color_name(std::uint8_t label) { return label < 8 ? kLayerColors[label] : "none"; }
+
+const char *knockout_name(std::uint8_t knockout) {
+  return knockout == kKnockoutDeep ? "deep" : knockout == kKnockoutShallow ? "shallow" : "none";
+}
+
+std::uint8_t knockout_from_name(const std::string &name) {
+  return name == "deep" ? kKnockoutDeep : name == "shallow" ? kKnockoutShallow : kKnockoutNone;
+}
 
 bool parse_layer_color(const std::string &name, std::uint8_t &label) {
   for (std::uint8_t i = 0; i < 8; ++i) {

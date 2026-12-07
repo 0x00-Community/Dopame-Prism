@@ -466,6 +466,7 @@ add_executable(editor_tests
   tests/assets/psd/test_psd.cpp
   tests/assets/psd/test_psb.cpp
   tests/document/psd/test_psd_layers.cpp
+  tests/document/test_knockout.cpp
   tests/document/psd/test_psd_masks.cpp
   tests/document/psd/test_psd_kept.cpp
   tests/document/psd/test_psd_smart.cpp

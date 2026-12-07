@@ -93,7 +93,16 @@ struct Layer {
   std::uint64_t smart_version = 0;
   LayerKeptPtr psd_kept;
   std::optional<Artboard> artboard;
+  // Blending Options › Knockout (PSD `knko`): 0 none, 1 shallow, 2 deep (native.md §6.117).
+  std::uint8_t knockout = 0;
+  // Photoshop's Background layer: the bottom top-level layer of a PSD that has no transparency channel. Deep
+  // knockout at the top level knocks out to it (native.md §6.117).
+  bool background = false;
 };
+
+constexpr std::uint8_t kKnockoutNone = 0;
+constexpr std::uint8_t kKnockoutShallow = 1;
+constexpr std::uint8_t kKnockoutDeep = 2;
 
 constexpr std::uint8_t kLockTransparent = 1;
 constexpr std::uint8_t kLockPixels = 2;
@@ -260,6 +269,9 @@ std::string info_xmp(const Json &info);
 Json info_from_xmp(const std::string &xmp);
 const char *layer_color_name(std::uint8_t label);
 bool parse_layer_color(const std::string &name, std::uint8_t &label);
+const char *knockout_name(std::uint8_t knockout);
+// "shallow" and "deep" name the two knockouts; anything else is none.
+std::uint8_t knockout_from_name(const std::string &name);
 std::string color_mode_name(const DocState &state);
 Json duotone_json(const DocState &state);
 bool canvas_changed(const DocState &from, const DocState &to);

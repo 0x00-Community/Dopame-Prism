@@ -80,6 +80,8 @@ struct PsdLayer {
   std::vector<std::string> blocks;
   std::vector<PsdBlock> kept;
   std::vector<PsdChannelData> channels;
+  // False when the record has no transparency channel (-1), which marks Photoshop's Background layer.
+  bool transparency = true;
 };
 
 struct PsdComposite {
@@ -173,6 +175,8 @@ struct PsdOutLayer {
   PsdRows mask;
   std::vector<PsdBlock> blocks;
   std::vector<PsdBlock> kept;
+  // Writes no transparency channel (-1): Photoshop then reads the layer as the Background.
+  bool background = false;
 };
 
 using PsdSink = std::function<void(const std::uint8_t *data, std::size_t size)>;
