@@ -92,7 +92,7 @@ flowchart LR
 | 容差 | 逐点算子 ≤ 2 LSB16，邻域与重采样算子 ≤ 4 LSB16 |
 | 读取方 | 原生测试，参考实现写在测试里 |
 | 现状 | 走 16 位或浮点路径的 op 共 7 个：`fill.apply`、`pixels.clear`、`gradient.apply`、`adjust.apply`、`layer.merge`、`layer.stamp`、`image.mode`（灰度与深度转换）。另有 10 个 op 只搬运两张平面（§3.13）。其余写像素的 op 只读高字节、按 8 位计算，高字节变了的样本 `lo := hi`，每个都在 §3.14 声明了损失 |
-| 证据 | 现有测试对 8 位结果比较（`adjust_channel_kinds_deep_follow_the_8bit_result`、`depth_property_adjustments_agree_between_8_and_16_bits`，差 ≤ 1 LSB8），色带测试只有色阶与渐变（`deep_levels_round_trip_keeps_the_ramp`、`deep_gradient_renders_low_bytes`）。M448 加了 float64 参考的测试（`test_precision_reference.cpp`）：反相 0、色阶 0.505 LSB16、合并图层 0.508 LSB16，色阶在 16 级高字节的色带上保住 3856 级中的全部 |
+| 证据 | 现有测试对 8 位结果比较（`adjust_channel_kinds_deep_follow_the_8bit_result`、`depth_property_adjustments_agree_between_8_and_16_bits`，差 ≤ 1 LSB8；色阶从 M459 起 ≤ 2 LSB8，因为 8 位色阶按 Photoshop 在三步各取整一次，16 位仍按 Float32 计算，见 native.md §6.116），色带测试只有色阶与渐变（`deep_levels_round_trip_keeps_the_ramp`、`deep_gradient_renders_low_bytes`）。M448 加了 float64 参考的测试（`test_precision_reference.cpp`）：反相 0、色阶 0.505 LSB16、合并图层 0.508 LSB16，色阶在 16 级高字节的色带上保住 3856 级中的全部 |
 | 缺口 | 画笔、高斯与方框以外的滤镜、变换与重采样、颜色转换等都是 8 位（M452 修好了高斯与方框模糊、向下合并，以及渐变映射、色彩平衡、照片滤镜、替换颜色的 8 位输入，§4.6）。M448 以后这些损失都有声明（§3.14），在 16 位文档里提交时回执带 `precision` 警告，历史项与状态栏显示 8-bit 标记 |
 
 ### 2.4 L3 高位深合成与颜色处理
@@ -292,6 +292,8 @@ flowchart LR
 | CPU 合成器，8 位路径（原尺寸读回、全部 8 位导出、Info 面板取色） | 不适用 | UInt16 两平面（M448 以前只读高字节） | Float32；16 位文档的调整图层按 Float32 值计算（M450，此前先量化到 8 位再查表） | Float32 平面 | UInt8（舍入） | 读入 | 实测最大 0.500 LSB8，修改前 1.53–1.75 LSB8；偏差的均值接近 0，原文“平均偏暗半个色阶”的推导不成立。带调整图层时与 16 位合成器的舍入结果相比最大 0.498 LSB8，M450 以前平方根曲线 7.97、色阶 3.67 | 无损失（8 位出口本身是用户选的格式） | `composite.cpp` 的 `adjust_span`（`ActiveLayers::wide`）、`precision_eight_bit_exit_rounds_sixteen_bit_layers`、`precision_eight_bit_exit_rounds_the_sixteen_bit_adjustment_result` |
 | CPU 合成器，缩放级别大于 0（缩略图、缩小的读回） | 不适用 | UInt8（高字节） | Float32 | Float32 平面 | UInt8 | 不读 | 推导 −1..+0.5 LSB8 | 预览，不写文档 | `readers.cpp` 的 `level > 0` 分支 |
 | 16 位合成里的调整图层 | 不适用 | Float32 | Float32 | 按种类，见 §3.4 | UInt16 | 不适用 | 同 §3.4 | 同 §3.4 | `composite.cpp:243-259` |
+| 16 位合成器里 alpha 低于 256/65535 的样本（M459） | 不适用 | UInt16 两平面 | Float32 | Float32 平面 | UInt16 | 读入 | 图层的有效范围取高字节与低字节两张瓦片的并集，高字节瓦片为空时按低字节读 16 位值；300 × 2、alpha 1–255 的图层导出 PNG、PSD 往返与盖印都逐样本相同（修改前 600 个样本里 599 个 alpha 变成 0，颜色差 200 LSB16） | 无损失（修改前是未声明的损失） | `composite.cpp` 的 `composite_span_out`、`composite_row`；`precision_sixteen_bit_alpha_below_256_survives_export_save_and_stamp` |
+| 挖空（M459） | 不适用 | 与所在路径相同 | Float32 | Float32 平面：挖空目标 K 存在标记槽里，挖空的图层或组隔离画出 E | 与所在路径相同 | 与所在路径相同 | `lerp(背景, K ⊕ 不透明的 E（按填充）, E.a · 不透明度 · 蒙版)`，预乘颜色上插值；语料 9 个挖空文件最大差 0–2 | 无损失 | `composite.cpp` 的 `end_knockout`，页面 `composite.ts` 的 `isolated == 5u`；`knockout_targets_follow_the_parent_and_the_nearest_isolated_group` |
 | 以调整图层为基底的剪贴组（M447） | 不适用 | 与所在路径相同 | Float32 | Float32 平面（组从背景的拷贝开始） | 与所在路径相同 | 与所在路径相同 | 背景透明度不变，结果按基底的不透明度、蒙版与模式混回背景；`adjustments/adjustment_clipping.psd` 最大差 0 | 无损失 | `composite.cpp` 的 `end_group`（`keep_alpha`），`adjustment_layer_as_clipping_base` |
 | 以穿透组为基底的剪贴组（M450） | 不适用 | 与所在路径相同 | Float32 | Float32 平面：组内容在背景的拷贝上跑一遍（结果 R），再隔离地跑一遍（组透明度 a_g） | 与所在路径相同 | 与所在路径相同 | 组自身颜色 `C = clamp((R·a_R − (1 − a_g)·B·a_B) / a_g)`，a_g 很小时 C 的误差放大，但它在结果里乘 a_g，绝对误差不变；`passthrough_clipping_mask_blendmode.psd` 最大差 0，`clipping-mask4.psd` 1 | 无损失 | `composite.cpp` 的 `uncomposite_group`，页面 `composite.ts` 的 `isolated == 4u`；`pass_through_group_as_clipping_base_keeps_its_blending` |
 | 矢量路径的边缘覆盖率（M450：矢量蒙版、抗锯齿的 `path.fill` 与 `selection.from_path`） | 不适用 | Float64 路径 | Float64 有向面积累加 | Float64 前缀和，曲线按 0.025 px 容差展平 | UInt8 覆盖率（舍入） | 不适用 | 与 Float64 精确几何比：多边形 0，圆边最大 6、平均 −2.3 LSB8（展平的内切）；修改前 4 × 4 超采样为 41 与 −8.2 | 无损失 | `selection_area.cpp` 的 `rasterize_area`，`path.cpp` 的 `kFlatness`；`vector_mask_edges_are_the_exact_area_of_the_path` |
@@ -351,7 +353,7 @@ flowchart LR
 
 ### 3.12 不写文档像素的 op
 
-以下 op 只改结构、元数据、路径、矢量蒙版或选区，不读写像素平面，精度与位深无关：`layer.create`、`layer.delete`、`layer.rename`、`layer.color.set`、`layer.link`、`layer.unlink`、`layer.reorder`、`layer.move`、`layer.group`、`layer.ungroup`、`artboard.create`、`artboard.set`、`layer.opacity.set`、`layer.fill.set`、`layer.blend.set`、`layer.blend_if.set`、`layer.clip.set`、`layer.locks.set`、`layer.visibility.set`、`layer.style.set`、`layer.effects.visible`、`adjustment.create`、`adjustment.update`、`document.comps.set`、`document.guides.set`、`document.info.set`、`document.global_light.set`、`annotations.set`、`image.assign_profile`、`path.set`、`path.rename`、`path.delete`、`path.from_selection`、`vector_mask.add`、`vector_mask.delete`、`vector_mask.enable`、`vector_mask.link`、`vector_mask.properties`、`mask.enable`、`mask.link`、`mask.properties`、`mask.delete`、`channel.delete`、`channel.rename`、`channel.options`。
+以下 op 只改结构、元数据、路径、矢量蒙版或选区，不读写像素平面，精度与位深无关：`layer.create`、`layer.delete`、`layer.rename`、`layer.color.set`、`layer.link`、`layer.unlink`、`layer.reorder`、`layer.move`、`layer.group`、`layer.ungroup`、`artboard.create`、`artboard.set`、`layer.opacity.set`、`layer.fill.set`、`layer.blend.set`、`layer.blend_if.set`、`layer.knockout.set`、`layer.clip.set`、`layer.locks.set`、`layer.visibility.set`、`layer.style.set`、`layer.effects.visible`、`adjustment.create`、`adjustment.update`、`document.comps.set`、`document.guides.set`、`document.info.set`、`document.global_light.set`、`annotations.set`、`image.assign_profile`、`path.set`、`path.rename`、`path.delete`、`path.from_selection`、`vector_mask.add`、`vector_mask.delete`、`vector_mask.enable`、`vector_mask.link`、`vector_mask.properties`、`mask.enable`、`mask.link`、`mask.properties`、`mask.delete`、`channel.delete`、`channel.rename`、`channel.options`。
 
 例外（M450）：8 位文档里从 PSD 打开、显示文件存储边缘的形状图层（`vector_mask.in_pixels`），被 `path.set`、`path.delete`、`vector_mask.*` 或 `layer.rasterize` 改动时，同一事务按填充参数重画整层（与 `fill_layer.update` 同一路径，8 位），之后边缘由矢量蒙版按路径给出。16 位文档不保留形状的存储边缘，所以这些 op 在 16 位文档里仍然不写像素平面。
 
@@ -359,7 +361,7 @@ flowchart LR
 
 ### 3.13 计数
 
-op 表登记 140 个 op。按 RGB16 文档里写图层像素时的计算精度分：
+op 表登记 141 个 op。按 RGB16 文档里写图层像素时的计算精度分：
 
 | 类别 | op 数 | 范围 |
 |---|---|---|
@@ -368,7 +370,7 @@ op 表登记 140 个 op。按 RGB16 文档里写图层像素时的计算精度�
 | 新图层写 8 位参数，没有损失 | 1 | `layer.create` |
 | 高字节上按 8 位计算、重采样或渲染，UInt8 × 257 输出 | 44 | §3.14 里默认路径声明了损失的写像素 op |
 | 只写 8 位蒙版、通道或选区 | 32 | §3.14 里写入一列为“蒙版”的 op |
-| 不写像素 | 44 | §3.14 表后的名单 |
+| 不写像素 | 45 | §3.14 表后的名单 |
 
 表按每个 op 在 16 位文档里的默认路径计数。`image.rotate` 任意角度时、`pixels.paste` 收到 16 位载荷时、`filter.apply` 为高斯或方框模糊时走另一条路径，按 op 名只计一次（M452 以前锁定透明像素的填充与渐变也另走一条）。M448 以前手工统计的五类是 8、6、49、32、45：修整、显示全部与 `pixels.move` 从 8 位一类移到搬运一类，`layer.via_copy` 从计算一类改记为搬运一类，`layer.create` 从“不写像素”改为写像素（§3.15）。
 
@@ -378,7 +380,7 @@ op 表登记 140 个 op。按 RGB16 文档里写图层像素时的计算精度�
 
 <!-- precision-matrix:begin -->
 
-op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 44 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 109 行，其中 56 行声明了损失，没有未声明的行。
+op 表登记 141 个 op：写图层像素的 64 个，只写 8 位蒙版、通道或选区的 32 个，不写像素的 45 个。下表每行是一条 16 位文档里的路径（8 位文档只列有条件的路径），共 109 行，其中 56 行声明了损失，没有未声明的行。
 
 | op | 位深 | 条件 | 存储 | 输入 | 计算 | 中间 | 输出 | 低字节 | 误差上界 | 声明的损失 | 验证 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -492,7 +494,7 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | `selection.from_alpha` | 16 | 默认 | UInt8 | UInt8（高字节） | Float32 | 无 | UInt8 | 不适用 | 未测 | reads the colors at 8 bits per channel | 无 |
 | `image.calculations` | 16 | 默认 | UInt8 | UInt8（高字节） | Float32 | 无 | UInt8 | 不适用 | 未测 | reads the colors at 8 bits per channel | 无 |
 
-不写像素的 op：`layer.delete`、`layer.rename`、`layer.color.set`、`layer.link`、`layer.unlink`、`layer.reorder`、`layer.move`、`layer.group`、`layer.ungroup`、`artboard.create`、`artboard.set`、`layer.opacity.set`、`layer.fill.set`、`layer.blend.set`、`layer.blend_if.set`、`layer.clip.set`、`layer.locks.set`、`layer.visibility.set`、`layer.style.set`、`layer.effects.visible`、`adjustment.create`、`adjustment.update`、`document.comps.set`、`document.guides.set`、`document.info.set`、`document.global_light.set`、`annotations.set`、`image.assign_profile`、`path.set`、`path.rename`、`path.delete`、`path.from_selection`、`vector_mask.add`、`vector_mask.delete`、`vector_mask.enable`、`vector_mask.link`、`vector_mask.properties`、`mask.enable`、`mask.link`、`mask.properties`、`mask.delete`、`channel.delete`、`channel.rename`、`channel.options`。
+不写像素的 op：`layer.delete`、`layer.rename`、`layer.color.set`、`layer.link`、`layer.unlink`、`layer.reorder`、`layer.move`、`layer.group`、`layer.ungroup`、`artboard.create`、`artboard.set`、`layer.opacity.set`、`layer.fill.set`、`layer.blend.set`、`layer.blend_if.set`、`layer.knockout.set`、`layer.clip.set`、`layer.locks.set`、`layer.visibility.set`、`layer.style.set`、`layer.effects.visible`、`adjustment.create`、`adjustment.update`、`document.comps.set`、`document.guides.set`、`document.info.set`、`document.global_light.set`、`annotations.set`、`image.assign_profile`、`path.set`、`path.rename`、`path.delete`、`path.from_selection`、`vector_mask.add`、`vector_mask.delete`、`vector_mask.enable`、`vector_mask.link`、`vector_mask.properties`、`mask.enable`、`mask.link`、`mask.properties`、`mask.delete`、`channel.delete`、`channel.rename`、`channel.options`。
 
 <!-- precision-matrix:end -->
 

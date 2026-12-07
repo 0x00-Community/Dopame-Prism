@@ -3734,6 +3734,75 @@ M451 的评审（`/Volumes/dopame/offload/gpt-r1/m451-review.md`）里 #2、#3 �
 
 **没做的。** 链接清单之前没有单独的目录屏障：新建、恢复与轮换的后继文件在链接之后才随目录同步落盘，只丢未同步数据的模型下没有问题，名字乱序落盘的文件系统可能留下指向缺失文件的清单，这时启动把它当作损坏并全部留下。`names()`、`exists()` 把读目录失败当作没有文件；清单读不出时不另外记 id 下限；`mark_broken` 在目录同步失败后仍可能分配。控制日志的 `.cut` 复制失败与改写后目录同步失败没有单独的状态。`schema_version`、配置文件、头记录的前驱与代、`numeric_id` 溢出、PSD 保留块的尺寸没有逐项校验；启动建回执索引时不核对包里瓦片的哈希。旧格式最后一个链接校验失败时不再推断后继段，停在那里并留下后面的段。丢弃删到一半、重启后仍删不掉时，同一个键重试答 `NOT_FOUND`，靠每次启动重试。账本只模拟未同步数据全部丢失。请求键的在途表、准备发布、永久印记、规范摘要与页面逐字节重发属于 M458（MK18），本节没有做。
 
+### 6.116 8 位色阶的三次取整与 gamma 的暗部（`adjust.cpp`；页面 `adjustments.ts`，里程碑 459）
+
+§6.110 留下的色阶差在两处：Photoshop 的 8 位色阶在输入范围、gamma 与输出范围三步之后各取整到整数色阶，通道记录先于复合记录，每条记录各取整三次；gamma 大于约 1.45 时，暗部也不是 `t^(1/g)`。做法与 §6.110 相同，在 `levels_rgb.psd` 与 `levels_grayscale.psd` 的每一条里，把隐藏调整图层后的 Worker 合成与参考合并图逐值配对，再代入候选规则。
+
+| 步骤 | 规则 | 证据 |
+|---|---|---|
+| 输入范围 | `a = ((v − ib) · 510 + span) div (2 · span)`，即四舍五入到整数；`v ≤ ib` 为 0，`v ≥ iw` 为 255 | `levels_rgb.psd` 前三条（gamma 0.47–1.38）逐值相同 |
+| gamma | `b = floor(255 · G(a / 255) + 0.5)` | 同上；gamma 1.52、1.78、2.12 的暗部见下 |
+| 输出范围 | `floor(ob + (ow − ob) · b / 255 + 0.5)` | 同上 |
+| 通道与复合 | 通道记录先算，结果再进复合记录 | 同上 |
+
+`G(t)` 在 gamma ≤ 1.45 时是 `t^(1/g)`；gamma 更大时，`t < 32/255` 的一段换成二次曲线 `s0 · t − c · t²`，它在 `32/255` 处与幂曲线的值和斜率都相同：`p = (32/255)^(1/g)`，`c = p · (1 − 1/g) / (32/255)²`，`s0 = p · (2 − 1/g) / (32/255)`。幂曲线在 0 处斜率无穷，这一段把它限在有限的斜率上。灰度文件 gamma 1.78 的 18 个暗部样本（`a` 从 2 到 27）有 17 个与二次曲线相同、1 个差 1，幂曲线在 `a = 2` 处差 10；`levels_rgb.psd` 第四条（蓝色记录 gamma 2.12）由 6 降到 1。交界点 32 与阈值 1.45 都是拟合出来的：交界取 16、24、28、40、48 时 gamma 1.78 的样本有 16–27 个不符；阈值在语料里只知道落在 1.38 与 1.52 之间，gamma 1.16 与 1.22 加上这段会多出 26 与 94 个差 1–2 的值。
+
+| 文件 | 修改前 | 只改三次取整 | 三次取整加暗部 |
+|---|---|---|---|
+| `levels_rgb.psd` | 5 | 6（第四条变差） | 通过 |
+| `levels_grayscale.psd` | 11 | 11 | 通过 |
+
+16 位与 Float32 路径（16 位文档、`adjust.apply` 的 16 位输入）用同一个 `G`，只是不在中间取整（`levels_value`）；8 位查表（`levels_channel8`）按上面三步取整。两者因此在同一个 8 位输入上可以差 2 LSB8：暗部的斜率约 4，输入范围那一步的半个色阶被放大。`depth_property_adjustments_agree_between_8_and_16_bits` 里色阶的容差从 1 改为 2；对照实验是同一测试在 main（`1813ad44`）上色阶最大差 0，本分支 2，其他七种调整都是 0。页面的 `levelsTable` 用同样的整数规则生成 GPU 查的 768 项表（以前是浮点公式），`adjustment-layers` 对拍 `maxDiff 1`。
+
+测试：`adjust_levels_follow_photoshop_in_the_gamma_toe`（gamma 1.78 的 12 个暗部样本与 gamma 1.38 的幂曲线）；`adjust_levels_golden` 里 `levels(50, 200, 1.7)` 在 64 处由 65 变为 64、`levels(0, 255, 9.99)` 在 30 处由 206 变为 205（都落在暗部）；`precision_adjust_invert_and_levels_match_float64` 的 float64 参考加上同一段二次曲线；页面 `adjustments.test.ts` 一条。
+
+### 6.117 挖空：浅、深与 Background 图层（`layer_tree.cpp`、`composite.cpp`、`psd_document.cpp`、`psd_read.cpp`、`psd_write.cpp`、`layer_ops.cpp`、`document.cpp`、`recovery.cpp`；页面 `layerTree.ts`、`composite.ts`、`compositeProgram.ts`、`prefix.ts`、`layerStyle.tsx`，里程碑 459）
+
+图层样式的“混合选项”里的挖空（Knockout）以前没有实现：PSD 的 `knko` 块原样保留，合成时当作“无”，语料里 9 个挖空文件差 100–127。规则从这 9 个文件反推，再由 13 个挖空文件（含 4 个“无”）全部通过来检验。
+
+挖空的图层或组先隔离地画出自己的内容 E，结束时不按通常的方式合成，而是把它下面的结果换成挖空目标 K 与 E 的合成：
+
+`out = lerp(背景, K ⊕ E, s)`，在预乘颜色上插值，`s = E.a · 不透明度 · 蒙版`。
+
+`⊕` 是图层（或组）的混合模式，E 当作不透明、按它的填充不透明度合成到 K 上，E 的覆盖率只经 `s` 进入一次。第一版把 E 的 alpha 在 `⊕` 与 `s` 里各乘了一次，`knockout-isolated-groups.psd` 的椭圆边缘因此差 58，改正后为 0。K 按挖空的种类取：
+
+| 种类 | 有父组时 | 在顶层时 |
+|---|---|---|
+| 浅（shallow，`knko` 1） | 父组开始时的状态：隔离的父组为透明，穿透的父组为它下面的背景 | Background 图层画完后的状态；没有 Background 时为透明 |
+| 深（deep，`knko` 2） | 最近的隔离祖先组开始时的状态（透明）；一直是穿透组时按顶层算 | 同上 |
+
+Background 图层是 Photoshop 的概念：PSD 的最底层、顶层、没有透明通道（-1）的像素图层。`knockout-deep-nobg.psd` 的最底层有透明通道，所以深挖空到透明；其余深挖空文件挖到 Background。编辑器以前没有这个概念，现在 `Layer::background` 在导入时设上（`PsdLayer::transparency` 为假），快照写 `background: true`，日志与恢复保留它；导出时只要它仍是最底层、顶层、普通的像素图层、不透明度与填充 100 %、正常模式、没有蒙版且在画布内处处不透明，就不写透明通道（`PsdOutLayer::background`），否则照常写出，重新打开后就不再是 Background。
+
+**合成程序。** 不透明的目标需要记住当时的累加结果，新加的 `CompositeOp::Mark` 把累加器复制到标记槽 `mark`，挖空的 `End` 带 `knockout` 与要读的槽（-1 为透明）。`layer_program` 先找出要挖空的条目：剪贴层、剪贴基底、调整图层与画板不挖空（设置仍保留），父链上有穿透的剪贴基底组时也不挖空；再为每个条目找目标。隔离组开始时累加器为零，所以挖到隔离组的目标不需要标记；需要标记的是穿透的父组（标记紧跟在组的 `Begin` 之后）、有背景色的画板与 Background（标记在它和它的效果之后）。挖空的组的 `Begin` 改为隔离，`End` 的不透明度、填充与模式分开放（穿透组按正常模式）；挖空的图层包在一对隔离的 `Begin` / `End` 里，图层本身与叠加类效果按不透明度 1、填充 1、正常模式画在里面，投影、外发光与描边等效果在外面照常画。页面的 `displayProgram` 逐项照做（`#mark`、`#knockout`、`#knockend` 条目），WGSL 的 `compositeAt` 多一个每像素 4 个 `vec4` 的 `marks` 数组：op 代码 5 写标记，组结束代码 5 做挖空。超过 4 个标记槽时 Worker 与页面都改挖到透明（`KNOCKOUT_MARKS`、`kKnockoutMarks`）。前缀缓存只保存累加器，不保存标记，所以 `prefixCut` 在遇到第一个标记时停下，标记总在缓存之后重新执行。
+
+**界面与协议。** Layer Style ▸ Blending Options 的 Advanced Blending 下加了 Knockout 下拉框（None / Shallow / Deep，调整图层不显示），预览与确定都发 `layer.knockout.set`；动作记录把它写进 `layerStyle` 步骤。`layer_json` 写 `knockout`，恢复读回（`recovery.cpp` 的 `read_layer_fields` 两行）。
+
+| 文件 | 修改前 | 现在 |
+|---|---|---|
+| `knockout-deep-normal`、`-deep-cyanbg`、`-deep-passthrough`、`-deep-nested`、`-deep-nested-pt`、`-deep-nobg`、`-shallow-nested`、`-shallow-nested-pt` | 127 | 0 |
+| `knockout-isolated-groups.psd`（图层挖空，正片叠底的椭圆） | 100 | 2 |
+| `knockout-none-*` 4 个 | 通过 | 通过 |
+
+页面对拍（`e2e/parity.ts`，6 个挖空文件，默认预算与 16 MiB，打开与切回）全部 `maxDiff 0`，前缀缓存的核对也是 0。
+
+测试：`knockout_reads_writes_and_knocks_out_to_the_background_layer`（用 PSD 编码器写一个 Background、红色层与填充 128 的深挖空蓝色层：读入的 `background` 与 `knockout`、合成、三种设置切换、非法值、导出后 Background 没有透明通道且 `knko` 为 2、重新打开、重启后恢复）；`knockout_targets_follow_the_parent_and_the_nearest_isolated_group`（穿透组与隔离组里的浅与深、挖空组与它的填充）；`recovery_keeps_knockout_after_a_restart`；页面 `layerTree.test.ts` 两条、`prefix.test.ts` 一条。
+
+**没有做的。** 带挖空的图层向下合并、盖印与栅格化样式时按“无”烘焙。挖空的图层与组不应用自己的 Blend If（设置保留，挖空设为“无”后照常起作用）。蒙版画在内部，不是在 `End` 上，因为缩小级别大于 0 的读回只缩放 `Layer` 条目的蒙版；部分蒙版时它与“蒙版只乘 `s`”的写法不同，语料里没有这种文件可以判断。
+
+### 6.118 16 位合成器不再丢掉 alpha 低于 256/65535 的样本（`composite.cpp`、`layer_merge_ops.cpp`、`psd_document.cpp`，里程碑 459）
+
+§10.5 记着的缺口：16 位合成器按高字节瓦片的 `bounds` 求图层在瓦片里的有效范围，而 `bounds` 来自 alpha 的高字节，高字节全为零的瓦片在 `Raster::finish` 里还会被整个丢掉。16 位 alpha 在 1–255 之间的样本高字节为 0，于是不参与 16 位导出、合并、盖印与 PSD 合成图。
+
+现在 `composite_span_out` 取高字节瓦片与低字节瓦片 `bounds` 的并集；高字节瓦片不存在而低字节瓦片存在时，`composite_row` 走新的分支，按高字节 0、低字节读 16 位值。8 位出口不受影响（那里的值本来就是 0）。同样的范围问题还在三处：`flatten` 与 16 位的 `merge_down` 求范围时加上低字节平面，PSD 导出 16 位像素图层时的记录范围也加上低字节平面，否则导出的图层矩形会把这些样本裁掉。
+
+| 路径（300 × 2，颜色 (200, 100, 0)，alpha 1 + i mod 255，第一个样本 65535） | main `1813ad44` | 本分支 |
+|---|---|---|
+| 原尺寸 PNG 导出 | 600 个 alpha 里 599 个为 0，颜色最大差 200 LSB16 | 全部相同，颜色 ≤ 1 LSB16 |
+| PSD 导出后重新打开的图层 | 同上 | 同上 |
+| 盖印可见图层 | 同上 | 同上 |
+
+测试 `precision_sixteen_bit_alpha_below_256_survives_export_save_and_stamp` 在 main 上失败（数字即上表）。界面上 256 × 64 的 16 位 PNG（上半 alpha 0–255，下半 0–65535）经 16 位 PNG 导出的对照见里程碑记录。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -4358,7 +4427,7 @@ PSD 里没有建模的块只在图层没有变化时原样写回（§6.40）。W
 
 打开 PNG 时 `gAMA` 块被忽略。
 
-16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、高斯与方框模糊以外的滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG、TIFF、PNM 与 Raw 导出是 16 位（§6.113、§6.115）。16 位合成器按图层 alpha 的高字节求瓦片的有效范围，alpha 低于 256/65535 而高字节为 0 的像素不参与合成，导出时丢掉（§6.115）。逐项见 [precision.md](precision.md)。
+16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、高斯与方框模糊以外的滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG、TIFF、PNM 与 Raw 导出是 16 位（§6.113、§6.115）。M459 以前 16 位合成器按图层 alpha 的高字节求瓦片的有效范围，alpha 低于 256/65535 的像素不参与合成；现在取两张平面的并集（§6.118）。逐项见 [precision.md](precision.md)。
 
 ### 10.6 持久化与平台
 
