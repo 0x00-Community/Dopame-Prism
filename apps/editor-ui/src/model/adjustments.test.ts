@@ -45,6 +45,11 @@ describe('levels table', () => {
     for (const [v, want] of samples) assert.equal(Math.round(t[v]! * 255), want)
     const plain = levelsTable({ in_black: 0, in_white: 255, gamma: 1.38, out_black: 0, out_white: 255 })
     assert.equal(Math.round(plain[10]! * 255), Math.floor(255 * Math.pow(10 / 255, 1 / 1.38) + 0.5))
+    // the same threshold and values as the Worker's adjust_levels_follow_photoshop_in_the_gamma_toe
+    const at145 = levelsTable({ in_black: 0, in_white: 255, gamma: 1.45, out_black: 0, out_white: 255 })
+    const at146 = levelsTable({ in_black: 0, in_white: 255, gamma: 1.46, out_black: 0, out_white: 255 })
+    assert.deepEqual([1, 3, 10].map((v) => Math.round(at145[v]! * 255)), [6, 12, 27])
+    assert.deepEqual([1, 3, 10].map((v) => Math.round(at146[v]! * 255)), [3, 7, 23])
   })
 
   test('an identity channel record leaves no keys behind', () => {

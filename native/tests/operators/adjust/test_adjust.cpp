@@ -188,6 +188,16 @@ TEST(adjust_levels_follow_photoshop_in_the_gamma_toe) {
   const AdjustParams g138 = levels(0, 255, 1.38f, 0, 255);
   CHECK_EQ(levels_grey(g138, 1), static_cast<int>(std::floor(255.0 * std::pow(1.0 / 255.0, 1.0 / 1.38) + 0.5)));
   CHECK_EQ(levels_grey(g138, 10), static_cast<int>(std::floor(255.0 * std::pow(10.0 / 255.0, 1.0 / 1.38) + 0.5)));
+  // The toe starts above 1.45 in hundredths, the page's test too: float(1.45) is a hair above 1.45 but stays plain.
+  const AdjustParams g145 = levels(0, 255, 1.45f, 0, 255);
+  const AdjustParams g146 = levels(0, 255, 1.46f, 0, 255);
+  const int at[] = {1, 3, 10};
+  const int plain145[] = {6, 12, 27};
+  const int toe146[] = {3, 7, 23};
+  for (int i = 0; i < 3; ++i) {
+    CHECK_EQ(levels_grey(g145, at[i]), plain145[i]);
+    CHECK_EQ(levels_grey(g146, at[i]), toe146[i]);
+  }
 }
 
 TEST(adjust_levels_golden) {

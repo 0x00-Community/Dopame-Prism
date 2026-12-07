@@ -48,6 +48,11 @@ struct LevelsK {
   int out_black = 0;
   int out_white = 255;
   double inv_gamma_exact = 1.0;
+  // The toe of the gamma stage (levels_gamma): on when the gamma in hundredths (the precision of PSD, the
+  // snapshot and the page) is above 1.45, so the Worker and the page take the same branch for any input.
+  bool toe = false;
+  double toe_s0 = 0.0;
+  double toe_c = 0.0;
 };
 
 LevelsK levels_k(int in_black, int in_white, float gamma, int out_black, int out_white) {
@@ -61,6 +66,13 @@ LevelsK levels_k(int in_black, int in_white, float gamma, int out_black, int out
   l.out_black = out_black;
   l.out_white = out_white;
   l.inv_gamma_exact = 1.0 / static_cast<double>(gamma);
+  l.toe = std::lround(static_cast<double>(gamma) * 100.0) > 145;
+  if (l.toe) {
+    constexpr double kToeEnd = 32.0 / 255.0;
+    const double p = std::pow(kToeEnd, l.inv_gamma_exact);
+    l.toe_c = p * (1.0 - l.inv_gamma_exact) / (kToeEnd * kToeEnd);
+    l.toe_s0 = p * (2.0 - l.inv_gamma_exact) / kToeEnd;
+  }
   return l;
 }
 
@@ -252,21 +264,17 @@ inline float store_value(float c, float t, float k) { return c + (t - c) * k; }
 // from the power law's infinite slope: a quadratic that meets the power curve at 32/255 with the same value and
 // slope (native.md §6.116). Gammas up to 1.38 in the corpus follow the plain power law exactly; 1.52, 1.78 and 2.12
 // follow the toe. The 8-bit rule and the Float32 path share this curve and differ only in rounding.
-inline double levels_gamma(double t, double inv_gamma) {
+inline double levels_gamma(double t, const LevelsK &k) {
   if (t <= 0.0) { return 0.0; }
   constexpr double kToeEnd = 32.0 / 255.0;
-  constexpr double kToeInvGamma = 1.0 / 1.45;
-  if (inv_gamma < kToeInvGamma && t < kToeEnd) {
-    const double p = std::pow(kToeEnd, inv_gamma);
-    const double c = p * (1.0 - inv_gamma) / (kToeEnd * kToeEnd);
-    const double s0 = p * (2.0 - inv_gamma) / kToeEnd;
-    return s0 * t - c * t * t;
+  if (k.toe && t < kToeEnd) {
+    return k.toe_s0 * t - k.toe_c * t * t;
   }
-  return std::pow(t, inv_gamma);
+  return std::pow(t, k.inv_gamma_exact);
 }
 
 inline float levels_value(const LevelsK &k, float c) {
-  const float t = static_cast<float>(levels_gamma(clamp01((c - k.ib) / (k.iw - k.ib)), k.inv_gamma_exact));
+  const float t = static_cast<float>(levels_gamma(clamp01((c - k.ib) / (k.iw - k.ib)), k));
   return k.ob + (k.ow - k.ob) * t;
 }
 
@@ -287,7 +295,7 @@ inline int levels_byte(const LevelsK &k, int v) {
   } else if (v > k.in_black) {
     a = ((v - k.in_black) * 510 + span) / (2 * span);
   }
-  const int b = static_cast<int>(std::floor(255.0 * levels_gamma(a / 255.0, k.inv_gamma_exact) + 0.5));
+  const int b = static_cast<int>(std::floor(255.0 * levels_gamma(a / 255.0, k) + 0.5));
   const double out = k.out_black + (k.out_white - k.out_black) * (b / 255.0);
   return std::clamp(static_cast<int>(std::floor(out + 0.5)), 0, 255);
 }

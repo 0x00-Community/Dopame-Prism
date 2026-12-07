@@ -217,11 +217,12 @@ export function levelsParams(params: Readonly<Record<string, number>>, channel: 
 // The gamma stage of Levels on [0, 1], the same curve as the Worker's levels_gamma: above gamma 1.45 a quadratic toe
 // below 32/255 meets the power curve with the same value and slope (native.md §6.116).
 const LEVELS_TOE_END = 32 / 255
-const LEVELS_TOE_INV_GAMMA = 1 / 1.45
 
-function levelsGamma(t: number, invGamma: number): number {
+// The toe is on when the gamma in hundredths is above 1.45, the Worker's test, so both take the same branch.
+function levelsGamma(t: number, gamma: number): number {
   if (t <= 0) return 0
-  if (invGamma < LEVELS_TOE_INV_GAMMA && t < LEVELS_TOE_END) {
+  const invGamma = 1 / gamma
+  if (Math.round(gamma * 100) > 145 && t < LEVELS_TOE_END) {
     const p = Math.pow(LEVELS_TOE_END, invGamma)
     const c = (p * (1 - invGamma)) / (LEVELS_TOE_END * LEVELS_TOE_END)
     const s0 = (p * (2 - invGamma)) / LEVELS_TOE_END
@@ -238,7 +239,7 @@ function levelsByte(r: LevelsRecord, v: number): number {
   if (span <= 0) a = v >= r.in_white ? 255 : 0
   else if (v >= r.in_white) a = 255
   else if (v > r.in_black) a = Math.floor(((v - r.in_black) * 510 + span) / (2 * span))
-  const b = Math.floor(255 * levelsGamma(a / 255, 1 / r.gamma) + 0.5)
+  const b = Math.floor(255 * levelsGamma(a / 255, r.gamma) + 0.5)
   return Math.min(255, Math.max(0, Math.floor(r.out_black + ((r.out_white - r.out_black) * b) / 255 + 0.5)))
 }
 
