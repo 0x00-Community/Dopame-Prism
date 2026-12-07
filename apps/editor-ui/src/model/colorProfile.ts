@@ -9,6 +9,7 @@ export interface ColorProfileInfo {
   readonly hash: string
   readonly tagged: boolean
   readonly srgb: boolean
+  readonly exact_srgb?: boolean
   readonly to_srgb: readonly number[]
   readonly curves: readonly ColorCurve[]
 }

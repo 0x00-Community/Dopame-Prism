@@ -46,7 +46,7 @@ export function exportOutcome(o: ExportOutcomeInput): ExportOutcome {
   const bits = exportBits(o.format, o.depth, o.options)
   const layered = o.format === 'psd' || o.format === 'psb'
   const source = o.profile?.tagged ? o.profile.name : null
-  const convertedFrom = o.convertSrgb && !layered && o.profile && !o.profile.srgb ? o.profile.name : null
+  const convertedFrom = o.convertSrgb && !layered && o.profile && !(o.profile.exact_srgb ?? o.profile.srgb) ? o.profile.name : null
   const target = o.convertSrgb && !layered ? SRGB : source
   const embeds = o.format === 'pdf' || o.format === 'svg' || EMBEDS_ICC.has(o.format)
   const narrowed = bits < o.depth && !o.options?.bitmap
@@ -113,8 +113,12 @@ export function narrowedNote(count: number): string {
   return count ? `; ${count} file${count === 1 ? '' : 's'} written at 8 bits per channel from 16-bit images` : ''
 }
 
+const exportHeight = (w: number, width: number, height: number): number => Math.max(1, Math.round((w * height) / Math.max(1, width)))
+
 export function exportWidthLimit(width: number, height: number): number {
-  return Math.max(1, Math.min(EXPORT_MAX_SIDE, Math.floor((EXPORT_MAX_SIDE * width) / Math.max(1, height))))
+  let w = Math.max(1, Math.min(EXPORT_MAX_SIDE, Math.floor(((EXPORT_MAX_SIDE + 0.5) * width) / Math.max(1, height))))
+  while (w > 1 && exportHeight(w, width, height) > EXPORT_MAX_SIDE) w--
+  return w
 }
 
 export function scaleFits(width: number, height: number, percent: number): boolean {

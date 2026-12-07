@@ -170,6 +170,7 @@ Json profile_json(const ColorProfile *profile) {
               {"hash", profile ? p.hash : std::string()},
               {"tagged", profile != nullptr},
               {"srgb", is_srgb(profile)},
+              {"exact_srgb", is_exact_srgb(profile)},
               {"to_srgb", to_srgb},
               {"curves", std::move(curves)}};
 }

@@ -31,7 +31,7 @@ export function VariablesDialog() {
   })
   if (!doc) return null
   const count = sets.rows.length
-  const outcome = exportOutcome({ format, depth: bitDepth(doc.snapshot.color), profile: doc.snapshot.color?.profile, convertSrgb: format !== 'psd', embedProfile: format === 'psd' })
+  const outcome = exportOutcome({ format, depth: bitDepth(doc.snapshot.color), profile: doc.snapshot.color?.profile, convertSrgb: format !== 'psd', embedProfile: format === 'psd', options: { bitmap: doc.snapshot.color_mode === 'bitmap' } })
   const at = Math.min(index, Math.max(0, count - 1))
   const go = (i: number) => {
     const next = (i + count) % count

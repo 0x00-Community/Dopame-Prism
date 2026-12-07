@@ -80,4 +80,14 @@ test('export sizes stay inside the worker limit on both sides', () => {
   assert.equal(scaleFits(4000, 8000, 200), true)
   assert.equal(scaleFits(4000, 8000, 300), false)
   assert.equal(scaleFits(100, 100, 300), true)
+  assert.equal(exportWidthLimit(12000, 12001), 16383)
+  assert.equal(Math.round((16383 * 12001) / 12000), EXPORT_MAX_SIDE)
+})
+
+test('a profile within the display tolerance of sRGB is still converted on export', () => {
+  const near: ColorProfileInfo = { name: 'Nearly sRGB', hash: 'n', tagged: true, srgb: true, exact_srgb: false, to_srgb: [], curves: [] }
+  const o = exportOutcome({ format: 'png', depth: 16, profile: near, convertSrgb: true, embedProfile: true })
+  assert.equal(o.convertedFrom, 'Nearly sRGB')
+  const exact: ColorProfileInfo = { ...near, name: 'sRGB IEC61966-2.1', exact_srgb: true }
+  assert.equal(exportOutcome({ format: 'png', depth: 16, profile: exact, convertSrgb: true, embedProfile: true }).convertedFrom, null)
 })
