@@ -51,7 +51,7 @@ Worker 是 C++17 写的 `editor-worker`，源码在 `native/`。它启动时拿�
 | DPF1 帧 | Backend → Worker | 同一个请求帧，按到达顺序写进标准输入 | `apps/editor-backend/core/frames.ts` |
 | 回执 | Worker → 页面 | 结果 JSON、受影响的图层与矩形、可选的像素块 | `native/src/worker/service.cpp` |
 | WebGPU | 页面 → GPU | 按 256² 分页的图层纹理、每帧的合成与显示命令 | `apps/editor-ui/src/render/gpu/` |
-| 日志 | Worker → 数据目录 | 每个文档一份 WAL 和一份按内容寻址的瓦片包 | `native/src/assets/store/journal.cpp` |
+| 日志 | Worker → 数据目录 | 每个文档一个按代编号的清单，指向一串日志文件和按内容寻址的瓦片包（M457 起） | `native/src/assets/store/journal.cpp` |
 | 页面存储 | 页面 → 运行时存储 | 首选项、快捷键、预设、动作组 | `apps/editor-ui/src/platform/storage.ts` |
 | 文件选择器 | 页面 ⇄ 用户文件 | 用户选中的文件或文件夹句柄 | `apps/editor-ui/src/platform/fileAccess.ts` |
 
@@ -555,11 +555,11 @@ sequenceDiagram
   R->>R: 换上新会话
 ```
 
-日志在数据目录的 journal 目录下，每个文档一个 `.wal` 文件和一个 `.pack` 文件。`.pack` 按内容存放瓦片，先 `fsync` 再写 WAL 的那一行，因此 WAL 里记下的每一步，它需要的瓦片都已经在磁盘上了。
+日志在数据目录的 journal 目录下。M457 起每个日志有一个不变的内部 UUID，清单 `<uuid>.<代>.jman` 列出它的日志文件 `.jlog` 与瓦片包 `.jpack`，文件名带编号和尝试号，从不复用。`.jpack` 按内容存放瓦片，先 `fsync` 再写 `.jlog` 的那一行，因此日志里记下的每一步，它需要的瓦片都已经在磁盘上了。
 
 Worker 退出时，Backend 让所有在途请求以 “worker exited” 失败。`platform/rpc.ts` 看到这个错误，或者看到某个仍然打开的文档在 Worker 里找不到，就调用 `actions/document/recovery.ts` 登记的处理函数。它对每个打开的文档发 `document.recover`，Backend 在转发这个请求前先启动新的 Worker，新 Worker 读日志把文档重建到最后一步。页面用恢复出的会话替换旧会话，图层 ID 不变，所以未提交的草稿也保留下来。
 
-页面启动时还会用 `journal.list` 查有没有上次留下的日志。有的话，它弹出恢复对话框，让用户选择恢复还是丢弃。日志格式见 [protocol.md](protocol.md) §7，恢复的实现见 [native.md](native.md) §6.21。
+页面启动时还会用 `journal.list` 查有没有上次留下的日志。有的话，它弹出恢复对话框，让用户选择恢复还是丢弃。日志格式见 [protocol.md](protocol.md) §7，恢复的实现见 [native.md](native.md) §6.21，M457 的盘上格式见 §6.116。
 
 ## 6. 去哪里找
 

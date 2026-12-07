@@ -6,6 +6,25 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 457：日志盘上格式第 2 版——清单与内部 UUID、损坏时逻辑隔离不截断、整条校验、持久别名，恢复文件可以在确认后清理**（2026-12-07；[native.md](native.md) 新增 §6.116 与 §10.6 的一条限制；[media-kernel.md](media-kernel.md) MK17 一行与 §4.4.4、§4.4.5、§4.4.7、§4.4.9 的状态；[protocol.md](protocol.md) §7 与 `journal.list`、`journal.cleanup`、`document.recover`、`journal.discard` 各行；[architecture.md](architecture.md) 的日志两处；README 两种语言的测试数）。M451 评审的 #2、#3 余下部分与 #12 在本里程碑完成，请求键契约（MK18）留给 M458。
+
+| 项 | 以前（main `1813ad44`） | 现在 |
+|---|---|---|
+| 身份 | 文件名带 `D<n>`，丢弃与改名按名字 | 内部 UUID，清单 `<uuid>.<代>.jman`，日志与包按序号与尝试号命名，头记录自述身份 |
+| 损坏 | 截断并留 `.cut` 副本 | 不截断，损坏的日志封在最后一条完整记录后，之后的文件记进 `retained`，页面写“stopped at revision X” |
+| 校验 | 边解码边改状态 | 每条记录先整条按类型校验 |
+| 回收 | 读到新清单就回收旧代 | 新清单整份读通才回收 |
+| 别名 | 只在恢复记录里，64 跳上限 | 清单与检查点都带，冷恢复不写记录，改名时压平 |
+| 退役 | 按名字删 | 先挡住 UUID 再写记录，清单删不掉时数据留下，关闭留下隔离的文件 |
+| 迁移 | 逐个改写 | 只读盘点后接管，有冲突的不接管，不降级 |
+| 清理 | 无 | Edit > Purge > Recovery Files… 与 Recover Documents 的 Clean Up…，列出大小，确认后删除 |
+
+合入前由 gpt-6.2-sol（effort max）只读复核分支，14 组发现与代码复核的 15 条逐条对照代码核实，处理见 native.md §6.116 与 `/Volumes/dopame/offload/m457/gpt-review.md`：回收、隔离包、退役的屏障、追加异常、`finish` 分配、迁移的声称与未完成退役、清单删除失败、无符号时间、恢复记录字段、最后一帧长度、别名压平、格式不对的目标、确认步骤的 Enter、关闭删掉隔离的文件、变短的封好日志都已修并加测试；链接前的目录屏障、读目录失败、控制日志 `.cut` 失败、若干字段的逐项校验与启动时的回执哈希没做。
+
+测试：原生 913 → 941 个，页面与后端 609 → 612 个。`bun run check` 12 步与 `bun run perf` 24 个场景通过；第一版新建路径用设备级同步让 PSD 打开从 82 ms 到 174 ms，改为与提交同级后与 main 交替两轮持平（91 / 71 对 121 / 74 ms，负载 3.5–4.5），日志提交中位数 6.86 / 7.28 对 6.72 / 4.54 ms。
+
+界面验证在 `/Volumes/dopame/offload/m457/app` 起 `dopame-prism-m457` 会话（`build/acdev-o44`）：损坏、清理、重启后不再报告、旧格式接管、引擎被杀后的别名与重启，截图在 `/Volumes/dopame/offload/m457/shots/`。
+
 **里程碑 456：16 位导出链的评审修正——放大不再中止，逐样本 0.51 LSB16 覆盖 PNG、TIFF、PNM 与 Raw，批量导出先声明 8 位**（2026-12-07；[native.md](native.md) 新增 §6.115，§10.1、§10.5 的两条限制；[precision.md](precision.md) §3.9、§3.11 的行与表后“垫底的含义”、§3.16 的说明、重新生成的矩阵与 M456 前后对照表；[protocol.md](protocol.md) `document.export_png` 的回执、`written.channels`、PSD 的 `embed_profile`、JPEG 未嵌入一行、白底与垫底、配置文件的检查与 `exact_srgb`；[page.md](page.md)、[commands.md](commands.md) 的批量导出；README 两种语言的测试数）。M454 的独立评审列出 13 处问题，本里程碑逐项核对后修正。
 
 | 项 | 修之前（main `85b79a49` 的 Worker） | 修之后 | 评审 |
