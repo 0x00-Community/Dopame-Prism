@@ -20,7 +20,7 @@ import { SessionPreview } from './preview.ts'
 import { CommitQueue, type JobProgress, type SettledLost } from './queue.ts'
 import { ReceiptApplier } from './receipt.ts'
 import { SessionThumbs } from './thumbs.ts'
-import { type ExportOptions, type ExportResult, exportAsset, layersAt, proofLut, sampleArea } from './reads.ts'
+import { type ExportOptions, type ExportResult, exportAsset, layersAt, proofLut, sampleArea, wholeSnapshot } from './reads.ts'
 import { verifyComposite, verifyPreview } from './verify.ts'
 import type { SessionEnv } from './sessionEnv.ts'
 
@@ -242,7 +242,7 @@ export class DocumentSession {
 
   static async create(env: SessionEnv, name: string, width: number, height: number, background: 'white' | 'transparent', profile = 'srgb'): Promise<DocumentSession> {
     const reply = await call<Snapshot>('document.create', { name, width, height, background, profile }, { idempotencyKey: newId('create') })
-    return DocumentSession.#loaded(env, new DocumentSession(env, reply.result))
+    return DocumentSession.#loaded(env, new DocumentSession(env, await wholeSnapshot(reply.result)))
   }
 
   static async #loaded(env: SessionEnv, session: DocumentSession, keepJournal = false): Promise<DocumentSession> {
@@ -261,7 +261,7 @@ export class DocumentSession {
   static async duplicate(env: SessionEnv, source: DocumentSession, name: string): Promise<DocumentSession> {
     await source.idle()
     const reply = await call<Snapshot>('document.duplicate', { document_id: source.id, name }, { idempotencyKey: newId('duplicate') })
-    return DocumentSession.#loaded(env, new DocumentSession(env, reply.result))
+    return DocumentSession.#loaded(env, new DocumentSession(env, await wholeSnapshot(reply.result)))
   }
 
   static async fromSnapshot(env: SessionEnv, snapshot: Snapshot, binding?: DocumentBinding): Promise<DocumentSession> {
@@ -277,7 +277,7 @@ export class DocumentSession {
   ): Promise<{ session: DocumentSession; report: CompatReport | null; profile: ProfileReport | null }> {
     const payload = { name, ...(asset.sha256 ? { asset_sha256: asset.sha256, asset_size: asset.size } : { asset_id: asset.asset_id }), profile_policy: policy, ...(raw ? { raw } : {}) }
     const reply = await call<Snapshot & { import_report?: CompatReport; profile_report?: ProfileReport }>('document.open', payload, { idempotencyKey: newId('open') })
-    const session = await DocumentSession.#loaded(env, new DocumentSession(env, reply.result))
+    const session = await DocumentSession.#loaded(env, new DocumentSession(env, await wholeSnapshot(reply.result)))
     return { session, report: reply.result.import_report ?? null, profile: reply.result.profile_report ?? null }
   }
 

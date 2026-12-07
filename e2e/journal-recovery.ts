@@ -119,6 +119,25 @@ const HOLD_AFTER = `(() => {
 
 const ANSWERED = `globalThis.__e2eHeld?.answered ?? null`
 
+// The next file upload fails as reading a file that is no longer there does: what the page sees when the file
+// behind a Place cannot be read again for the restarted engine.
+const FAIL_UPLOAD = `(() => {
+  const real = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    const body = init?.body
+    if (body instanceof Uint8Array && body.byteLength > 4) {
+      const n = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true)
+      const env = JSON.parse(new TextDecoder().decode(body.subarray(4, 4 + n)))
+      if (env.method === 'asset.begin') {
+        globalThis.fetch = real
+        throw new TypeError('the placed file can no longer be read')
+      }
+    }
+    return real(url, init)
+  }
+  return true
+})()`
+
 const HELD = `globalThis.__e2eHeld ? { transaction: globalThis.__e2eHeld.transaction, key: globalThis.__e2eHeld.key } : null`
 const RELEASE = `(globalThis.__e2eHeld.release(), true)`
 const NOTICE = `document.querySelector('.notice-toast')?.textContent ?? null`
@@ -155,7 +174,17 @@ async function newDocument(): Promise<void> {
   await sleep(800)
 }
 
-async function killWithHeldCommit(what: string, act: () => void | Promise<void>): Promise<{ held: Held; notice: string }> {
+// The backend stops restarting a worker that exits three times within a minute, so kills are kept 31 s apart.
+const kills = { last: 0 }
+
+async function spaceKills(): Promise<void> {
+  const wait = kills.last + 31_000 - Date.now()
+  if (wait > 0) await sleep(wait)
+  kills.last = Date.now()
+}
+
+async function killWithHeldCommit(what: string, act: () => void | Promise<void>, afterRelease?: () => void): Promise<{ held: Held; notice: string }> {
+  await spaceKills()
   acdev.page<boolean>(HOLD)
   await act()
   const held = await until(`${what}: the edit to be sent`, 60_000, () => acdev.page<Held | null>(HELD))
@@ -163,6 +192,7 @@ async function killWithHeldCommit(what: string, act: () => void | Promise<void>)
   execSync(`kill -STOP ${pid}`)
   acdev.page<boolean>(RELEASE)
   await sleep(400)
+  afterRelease?.()
   execSync(`kill -9 ${pid}`)
   const notice = await until(`${what}: the restart notice`, 60_000, () => {
     const text = acdev.page<string | null>(NOTICE)
@@ -175,6 +205,7 @@ async function killWithHeldCommit(what: string, act: () => void | Promise<void>)
 
 // The held commit is written and answered by the worker, which is then killed before the page sees the answer.
 async function killAfterWrite(what: string, act: () => void | Promise<void>): Promise<{ held: Held; notice: string; answered: boolean }> {
+  await spaceKills()
   acdev.page<boolean>(HOLD_AFTER)
   await act()
   const held = await until(`${what}: the edit to be sent`, 60_000, () => acdev.page<Held | null>(HELD))
@@ -241,20 +272,20 @@ async function keys(): Promise<void> {
   check('the notice says the held edit was applied again and the queued one after the restart', /was applied again/.test(two.notice) && /, which was waiting, was applied after the restart/.test(two.notice), two.notice)
   check('both duplicates are in the image', ui.layers().length === queued + 2, `layers ${queued} -> ${ui.layers().length}`)
 
-  // A Place whose file is gone by the time it would be sent again: it is not applied, and the edit waiting behind it
-  // is reported blocked instead of being applied on a revision it was not made for.
+  // A Place whose file cannot be read again by the time it would be sent again: it is not applied, and the edit
+  // waiting behind it is reported blocked instead of being applied on a revision it was not made for. (The runtime's
+  // File keeps the picked bytes, so removing or rewriting the file on disk does not do it; the upload is failed.)
   const gone = noisePng('place-gone.png', 512, 23)
   const blockedLayers = ui.layers().length
   const blocked = await killWithHeldCommit('keys-4-blocked-behind-a-lost-place', async () => {
     acdev.choose('open', gone)
     await ui.menu('File', 'Place Embedded…')
     await until('the Place to be sent', 60_000, () => acdev.page<Held | null>(HELD))
-    rmSync(gone)
     acdev.press('j', 'Meta')
     await sleep(500)
-  })
+  }, () => acdev.page<boolean>(FAIL_UPLOAD))
   await sleep(1000)
-  check('the notice says the waiting edit was blocked', blocked.notice.includes('was waiting behind an edit that is not in the image, so it was not applied; do it again'), blocked.notice)
+  check('the notice says the Place was not applied and the waiting edit was blocked', blocked.notice.includes('“Place Embedded” was not applied') && blocked.notice.includes('was waiting behind an edit that is not in the image, so it was not applied; do it again'), blocked.notice)
   check('neither edit is in the image', ui.layers().length === blockedLayers, `layers ${blockedLayers} -> ${ui.layers().length}`)
 }
 

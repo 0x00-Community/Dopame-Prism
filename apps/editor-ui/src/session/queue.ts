@@ -40,6 +40,7 @@ interface LostCommit {
   readonly sent: Frozen | null
   readonly operations: EditOp[]
   readonly options: CommitOptions
+  readonly channel: ColorChannel | null
   readonly resend: boolean
 }
 
@@ -88,6 +89,9 @@ export class CommitQueue {
   #lastCommit: { readonly label: string; readonly tx: string } | null = null
   #lost: LostCommit[] = []
   #workerLost = false
+  // Set once a recovered session took the lost edits over: an edit that reaches this queue after that has nowhere
+  // to go and is refused outright.
+  #handedOver = false
   readonly #host: QueueHost
   readonly #receipt: ReceiptApplier
   readonly #ensureOpen: () => void
@@ -114,15 +118,18 @@ export class CommitQueue {
 
   commit(label: string, operations: EditOp[], options: CommitOptions): Promise<Receipt> {
     if (options.localLayer) this.#receipt.queueLocal(options.localLayer)
-    return this.enqueue(() => this.#commitNow(label, operations, options))
+    // The channel the edit was made for is fixed now, not when its turn comes.
+    const channel = this.#host.colorChannel
+    return this.enqueue(() => this.#commitNow(label, operations, options, channel))
   }
 
-  async #commitNow(label: string, operations: EditOp[], options: CommitOptions): Promise<Receipt> {
+  async #commitNow(label: string, operations: EditOp[], options: CommitOptions, channel: ColorChannel | null): Promise<Receipt> {
     const host = this.#host
+    if (this.#handedOver) throw new Error(`“${label}” was not applied because the image engine restarted; do it again`)
     // Once the worker is lost the queue is frozen at the lost edit: what comes after it is not sent to a worker
     // that may be gone, nor built on a revision that may not hold; the restart decides it.
     if (this.#workerLost) {
-      if (!options.preview) this.#lost.push({ label, sent: null, operations, options, resend: resendable(operations, options) })
+      if (!options.preview) this.#lost.push({ label, sent: null, operations, options, channel, resend: resendable(operations, options) })
       throw new WaitingForRestart(label)
     }
     this.#ensureOpen()
@@ -135,7 +142,7 @@ export class CommitQueue {
       operations,
       ...(amend ? { amend } : {}),
       ...(options.preview ? { preview: true } : {}),
-      ...(host.colorChannel ? { channel: host.colorChannel } : {}),
+      ...(channel ? { channel } : {}),
     })
     const key = transaction.transaction_id as string
     delete transaction.document_id
@@ -154,7 +161,7 @@ export class CommitQueue {
       .catch((error: unknown) => {
         if (lostWorker(error, host.id)) {
           this.#workerLost = true
-          if (!options.preview) this.#lost.push({ label, sent: frozen, operations, options, resend: resendable(operations, options) })
+          if (!options.preview && !this.#handedOver) this.#lost.push({ label, sent: frozen, operations, options, channel, resend: resendable(operations, options) })
         }
         throw error
       })
@@ -176,6 +183,7 @@ export class CommitQueue {
       await Promise.race([from.#queue, new Promise((resolve) => setTimeout(resolve, DRAIN_MS))])
       const lost = from.#lost
       from.#lost = []
+      from.#handedOver = true
       return this.#settle(lost)
     })
   }
@@ -201,8 +209,9 @@ export class CommitQueue {
       } else if (!one.resend) {
         outcome = 'not re-applied'
       } else {
-        outcome = await this.#commitNow(one.label, one.operations, one.options).then(
-          () => 'applied after restart' as const,
+        // Its files go to the new worker first, as for a re-send; then it is built on the recovered document.
+        outcome = await this.#withSources(one.options.sources ?? [], () => this.#commitNow(one.label, one.operations, one.options, one.channel)).then(
+          (done) => (done === 'refused' ? 'not re-applied' : 'applied after restart'),
           (error: unknown) => (error instanceof RpcError && REFUSED.has(error.code) ? 'not applied' : 'lost'),
         )
       }
@@ -213,33 +222,54 @@ export class CommitQueue {
     return settled
   }
 
+  // Uploads the files behind content addresses to the current worker, each checked against the size and SHA-256 the
+  // edit names, then runs `send`; 'refused' when a file can no longer be read or is not the same file. A failure
+  // after the uploads is `send`'s own.
+  async #withSources<T>(sources: readonly AssetSource[], send: () => Promise<T>): Promise<T | 'refused'> {
+    const leases: AssetRef[] = []
+    try {
+      try {
+        for (const source of sources) {
+          const ref = await uploadFile(source.file)
+          leases.push(ref)
+          if (ref.sha256 !== source.sha256 || ref.size !== source.size) return 'refused'
+        }
+      } catch (error) {
+        if (error instanceof DOMException || error instanceof TypeError) return 'refused'
+        throw error
+      }
+      return await send()
+    } finally {
+      for (const ref of leases) releaseAsset(ref)
+    }
+  }
+
   async #resend(lost: LostCommit, frozen: Frozen): Promise<RetryResult> {
     const host = this.#host
     this.#ensureOpen()
-    const leases: AssetRef[] = []
+    let bin: Uint8Array | null = null
     try {
-      // The files behind the content addresses go to the new worker first; the request itself is unchanged.
-      for (const source of frozen.sources) {
-        const ref = await uploadFile(source.file)
-        leases.push(ref)
-        if (ref.sha256 !== source.sha256 || ref.size !== source.size) return 'refused'
-      }
-      const bin = frozen.bin ? new Uint8Array(await frozen.bin.arrayBuffer()) : null
-      const reply = await callRaw<Receipt | PartialReceipt>('edit.commit', frozenPayload(host.id, frozen), {
-        ...(bin ? { bin } : {}),
-        idempotencyKey: frozen.key,
-        traceId: frozen.key,
+      bin = frozen.bin ? new Uint8Array(await frozen.bin.arrayBuffer()) : null
+    } catch {
+      return 'refused'
+    }
+    try {
+      return await this.#withSources(frozen.sources, async () => {
+        const reply = await callRaw<Receipt | PartialReceipt>('edit.commit', frozenPayload(host.id, frozen), {
+          ...(bin ? { bin } : {}),
+          idempotencyKey: frozen.key,
+          traceId: frozen.key,
+        })
+        const receipt = await this.#whole(reply.result)
+        this.#lastCommit = { label: lost.label, tx: receipt.transaction_id }
+        await this.#receipt.apply(receipt)
+        return 'applied' as const
       })
-      const receipt = await this.#whole(reply.result)
-      this.#lastCommit = { label: lost.label, tx: receipt.transaction_id }
-      await this.#receipt.apply(receipt)
-      return 'applied'
     } catch (error) {
+      // Only an answer from the worker says it was not applied; a transport failure after the send is reported as
+      // not confirmed, never as not applied.
       if (error instanceof RpcError && REFUSED.has(error.code)) return 'refused'
-      if (error instanceof DOMException || error instanceof TypeError) return 'refused'
       throw error
-    } finally {
-      for (const ref of leases) releaseAsset(ref)
     }
   }
 

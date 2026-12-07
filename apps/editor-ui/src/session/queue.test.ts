@@ -237,4 +237,85 @@ describe('edits lost when the worker exits', () => {
     assert.deepEqual(settled, [{ label: 'Fill', outcome: 'kept' }])
     assert.equal(sent.filter((s) => s.method === 'edit.commit').length, 1)
   })
+
+  test('a Place waiting behind the lost edit uploads its file to the new worker before it is built', async () => {
+    let restarted = false
+    let revision = 2
+    const sha = '12'.repeat(32)
+    const sent = worker((s) => {
+      if (s.method === 'asset.begin') return { ok: true, result: { asset_id: restarted ? 'B1' : 'A1', chunk_bytes: 8 << 20, chunks: 1 } }
+      if (s.method === 'asset.chunk' || s.method === 'asset.release') return { ok: true, result: {} }
+      if (s.method === 'asset.commit') return { ok: true, result: { asset_id: 'B1', name: '', mime: '', size: 5, sha256: sha } }
+      if (!restarted) return dead
+      if (s.method === 'request.status') return { ok: true, result: { status: 'unknown' } }
+      const tx = s.payload.transaction as { transaction_id: string; expected_revision: number }
+      if (tx.expected_revision !== revision) return { ok: false, code: 'REVISION_CONFLICT', message: 'moved on' }
+      revision += 1
+      return { ok: true, result: { transaction_id: tx.transaction_id, revision } }
+    })
+    const old = queue('D1', 2, null)
+    const fill = [op('fill.apply', 'L2', { color: [1, 1, 1, 255], rect: { x: 0, y: 0, w: 1, h: 1 } })]
+    const place = [op('image.place', '', { name: 'cat', x: 0, y: 0, index: 1, asset_sha256: sha, asset_size: 5 })]
+    const a = old.commit('Fill', fill, {})
+    const b = old.commit('Place Embedded', place, { sources: [{ sha256: sha, size: 5, file: new Blob([new Uint8Array(5)]) }] })
+    await assert.rejects(a)
+    await assert.rejects(b, WaitingForRestart)
+    restarted = true
+    const host = { id: 'D2', snapshot: { revision: 2 } as Snapshot, colorChannel: null }
+    const fresh = new CommitQueue(host, { queueLocal: () => undefined, apply: async (r: { revision: number }) => void (host.snapshot = { revision: r.revision } as Snapshot) } as unknown as ReceiptApplier, () => undefined)
+    const settled = await fresh.settleLost(old)
+    assert.deepEqual(settled, [
+      { label: 'Fill', outcome: 'applied again' },
+      { label: 'Place Embedded', outcome: 'applied after restart' },
+    ])
+    const lastPlace = sent.findLastIndex((s) => s.method === 'edit.commit')
+    assert.ok(sent.findLastIndex((s) => s.method === 'asset.commit') < lastPlace)
+  })
+
+  test('a waiting edit keeps the channel it was made for', async () => {
+    let restarted = false
+    const sent = worker((s) => {
+      if (!restarted) return dead
+      if (s.method === 'request.status') return { ok: true, result: { status: 'committed' } }
+      return { ok: true, result: { transaction_id: (s.payload.transaction as { transaction_id: string }).transaction_id, revision: 9 } }
+    })
+    const old = queue('D1', 7, 'red')
+    const fill = (x: number) => [op('fill.apply', 'L2', { color: [255, 0, 0, 255], rect: { x, y: 0, w: 2, h: 2 } })]
+    const a = old.commit('Fill A', fill(0), {})
+    const b = old.commit('Fill B', fill(2), {})
+    await assert.rejects(a)
+    await assert.rejects(b, WaitingForRestart)
+    restarted = true
+    await queue('D2', 8, null).settleLost(old)
+    const rebuilt = sent.filter((s) => s.method === 'edit.commit').at(-1)!.payload.transaction as Record<string, unknown>
+    assert.equal(rebuilt.label, 'Fill B')
+    assert.equal(rebuilt.channel, 'red')
+  })
+
+  test('an edit that reaches the old queue after the hand-over is refused, not kept where nobody reads it', async () => {
+    let restarted = false
+    worker((s) => (!restarted ? dead : s.method === 'request.status' ? { ok: true, result: { status: 'committed' } } : { ok: true, result: {} }))
+    const old = queue('D1', 1, null)
+    await assert.rejects(old.commit('Fill', [op('fill.apply', 'L2', { color: [1, 2, 3, 255], rect: { x: 0, y: 0, w: 1, h: 1 } })], {}))
+    restarted = true
+    await queue('D2', 1, null).settleLost(old)
+    await assert.rejects(old.commit('Late', [], {}), (e: unknown) => e instanceof Error && !(e instanceof WaitingForRestart) && /restarted; do it again/.test(e.message))
+  })
+
+  test('a transport failure after the re-send is reported as unconfirmed, not as not applied', async () => {
+    let restarted = false
+    let resent = 0
+    worker((s) => {
+      if (!restarted) return dead
+      if (s.method === 'request.status') return { ok: true, result: { status: 'unknown' } }
+      resent += 1
+      throw new TypeError('network error')
+    })
+    const old = queue('D1', 1, null)
+    await assert.rejects(old.commit('Fill', [op('fill.apply', 'L2', { color: [1, 2, 3, 255], rect: { x: 0, y: 0, w: 1, h: 1 } })], {}))
+    restarted = true
+    const settled = await queue('D2', 1, null).settleLost(old)
+    assert.equal(resent, 1)
+    assert.deepEqual(settled, [{ label: 'Fill', outcome: 'lost' }])
+  })
 })

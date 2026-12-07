@@ -6,6 +6,14 @@ import type { CompatReport, ExportFormat, Rect, Snapshot } from '../model/types.
 import type { AssetRef } from './assets.ts'
 import { call, newId } from '../platform/rpc.ts'
 
+// A create, open or duplicate whose commit was on disk but whose reply could not be built in full answers with the
+// receipt fields only (`degraded`); the document is there, so its snapshot is read.
+export async function wholeSnapshot<T extends Snapshot>(result: T): Promise<T> {
+  if (Array.isArray(result.nodes)) return result
+  const snapshot = (await call<Snapshot>('document.snapshot', { document_id: result.document_id })).result
+  return { ...result, ...snapshot }
+}
+
 export interface ReadHost {
   readonly id: string
   readonly snapshot: Snapshot
