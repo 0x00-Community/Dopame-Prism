@@ -105,7 +105,7 @@ DocState subset(const OpContext &c, const LayerIndex &index, const std::vector<b
       l.parent.clear();
     }
     // A subset cannot resolve the knockout targets of the whole document, so merging bakes knockout as none
-    // (native.md §6.117).
+    // (native.md §6.118).
     l.knockout = kKnockoutNone;
     l.background = false;
     sub.layers.push_back(std::move(l));

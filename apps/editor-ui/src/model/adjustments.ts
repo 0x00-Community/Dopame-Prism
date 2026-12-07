@@ -215,7 +215,7 @@ export function levelsParams(params: Readonly<Record<string, number>>, channel: 
 }
 
 // The gamma stage of Levels on [0, 1], the same curve as the Worker's levels_gamma: above gamma 1.45 a quadratic toe
-// below 32/255 meets the power curve with the same value and slope (native.md §6.116).
+// below 32/255 meets the power curve with the same value and slope (native.md §6.117).
 const LEVELS_TOE_END = 32 / 255
 
 // The toe is on when the gamma in hundredths is above 1.45, the Worker's test, so both take the same branch.

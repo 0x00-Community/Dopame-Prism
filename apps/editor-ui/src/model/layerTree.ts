@@ -402,7 +402,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     clipStarts.set(start, b)
     clipEnds.set(last, b)
   }
-  // Knockout, the same rule as the Worker's layer_program (native.md §6.117): a knockout layer or group is drawn
+  // Knockout, the same rule as the Worker's layer_program (native.md §6.118): a knockout layer or group is drawn
   // isolated and its end knocks out to its parent's start (shallow) or the nearest isolated ancestor's start (deep);
   // at the top level both knock out to the Background, or to transparency. Targets that are not transparent are
   // 'mark' entries; past KNOCKOUT_MARKS slots the target becomes transparent.

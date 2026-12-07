@@ -93,10 +93,10 @@ struct Layer {
   std::uint64_t smart_version = 0;
   LayerKeptPtr psd_kept;
   std::optional<Artboard> artboard;
-  // Blending Options › Knockout (PSD `knko`): 0 none, 1 shallow, 2 deep (native.md §6.117).
+  // Blending Options › Knockout (PSD `knko`): 0 none, 1 shallow, 2 deep (native.md §6.118).
   std::uint8_t knockout = 0;
   // Photoshop's Background layer: the bottom top-level layer of a PSD that has no transparency channel. Deep
-  // knockout at the top level knocks out to it (native.md §6.117).
+  // knockout at the top level knocks out to it (native.md §6.118).
   bool background = false;
 };
 

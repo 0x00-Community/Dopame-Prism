@@ -181,7 +181,7 @@ TEST(adjust_invert_desaturate_threshold_golden) {
 
 TEST(adjust_levels_follow_photoshop_in_the_gamma_toe) {
   // Gamma-stage samples read from levels_grayscale.psd's merged image (gray "Levels 3", gamma 1.78), and the plain
-  // power law for gamma 1.38 from levels_rgb.psd (native.md §6.116).
+  // power law for gamma 1.38 from levels_rgb.psd (native.md §6.117).
   const AdjustParams g178 = levels(0, 255, 1.78f, 0, 255);
   const int toe[][2] = {{2, 7}, {3, 10}, {5, 17}, {8, 26}, {11, 35}, {14, 43}, {17, 51}, {20, 58}, {23, 64}, {27, 72}, {30, 77}, {33, 81}};
   for (const auto &t : toe) { CHECK_EQ(levels_grey(g178, t[0]), t[1]); }
@@ -221,7 +221,7 @@ TEST(adjust_levels_golden) {
   AdjustParams both = levels(50, 200, 1.7f, 20, 200);
   CHECK_EQ(levels_grey(both, 30), 20);
   CHECK_EQ(levels_grey(both, 50), 20);
-  CHECK_EQ(levels_grey(both, 64), 64);  // stage input 24 lies in the gamma toe (native.md §6.116)
+  CHECK_EQ(levels_grey(both, 64), 64);  // stage input 24 lies in the gamma toe (native.md §6.117)
   CHECK_EQ(levels_grey(both, 192), 194);
   CHECK_EQ(levels_grey(both, 200), 200);
   CHECK_EQ(levels_grey(both, 220), 200);

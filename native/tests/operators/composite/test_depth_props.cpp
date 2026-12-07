@@ -142,7 +142,7 @@ TEST(depth_property_adjustments_agree_between_8_and_16_bits) {
     AdjustKind kind;
     int tolerance;
   };
-  // 8-bit Levels rounds to a whole level after each of its three stages, as Photoshop does (native.md §6.116); the
+  // 8-bit Levels rounds to a whole level after each of its three stages, as Photoshop does (native.md §6.117); the
   // toe's slope (up to about 4 levels per level) turns the half-level rounding of the input stage into 2 levels.
   const Case cases[] = {{AdjustKind::Invert, 0},        {AdjustKind::Desaturate, 1},
                         {AdjustKind::Levels, 2},        {AdjustKind::Curves, 1},

@@ -262,7 +262,7 @@ inline float store_value(float c, float t, float k) { return c + (t - c) * k; }
 
 // The gamma stage of Levels on [0, 1]. For gamma above about 1.45 Photoshop bends the curve below level 32 away
 // from the power law's infinite slope: a quadratic that meets the power curve at 32/255 with the same value and
-// slope (native.md §6.116). Gammas up to 1.38 in the corpus follow the plain power law exactly; 1.52, 1.78 and 2.12
+// slope (native.md §6.117). Gammas up to 1.38 in the corpus follow the plain power law exactly; 1.52, 1.78 and 2.12
 // follow the toe. The 8-bit rule and the Float32 path share this curve and differ only in rounding.
 inline double levels_gamma(double t, const LevelsK &k) {
   if (t <= 0.0) { return 0.0; }
@@ -283,7 +283,7 @@ inline float levels_channel(const Consts &k, int ch, float c) {
 }
 
 // Photoshop's 8-bit Levels rounds to a whole level after each of its three stages: the input range, the gamma and
-// the output range (native.md §6.116). The channel record runs before the master record, each with its own three
+// the output range (native.md §6.117). The channel record runs before the master record, each with its own three
 // roundings.
 inline int levels_byte(const LevelsK &k, int v) {
   const int span = k.in_white - k.in_black;
@@ -1167,7 +1167,7 @@ std::uint8_t adjust_store(std::uint8_t c, float target, std::uint8_t k) {
 
 IRect apply_adjustment_deep(Raster &raster, Raster &low, const AdjustParams &params, ThreadPool &pool,
                             const Mask *mask) {
-  // A sample with 16-bit alpha below 256 is only in the low plane's bounds, or only in a low tile (native.md §6.118).
+  // A sample with 16-bit alpha below 256 is only in the low plane's bounds, or only in a low tile (native.md §6.119).
   IRect region = intersect(unite(raster.bounds(), low.bounds()), raster.canvas());
   if (mask) {
     region = intersect(region, mask->bounds());

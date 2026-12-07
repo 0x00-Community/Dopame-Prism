@@ -269,7 +269,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       }
       k = k * blendIfWeight(m, acc, back);
       if (m.isolated == 5u) {
-        // Knockout (native.md §6.117): lerp(back, K ⊕ opaque E at fill, E.a * k) in premultiplied colour.
+        // Knockout (native.md §6.118): lerp(back, K ⊕ opaque E at fill, E.a * k) in premultiplied colour.
         let s = acc.a * k;
         if (s > 0.0) {
           var key = vec4<f32>(0.0);

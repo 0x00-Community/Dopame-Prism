@@ -29,7 +29,7 @@ export interface LayerDisplayMeta {
   readonly atop?: boolean
   readonly keepAlpha?: boolean
   readonly uncomposite?: boolean
-  /** An end that knocks out to mark slot `mark` (or to transparency when `mark` is -1); see native.md §6.117. */
+  /** An end that knocks out to mark slot `mark` (or to transparency when `mark` is -1); see native.md §6.118. */
   readonly knockout?: boolean
   /** The slot a 'mark' writes, or the slot a knockout end reads. */
   readonly mark?: number

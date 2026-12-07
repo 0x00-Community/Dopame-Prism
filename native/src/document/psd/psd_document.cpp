@@ -385,7 +385,7 @@ void put_label(std::vector<PsdBlock> &blocks, std::uint8_t label) {
   }
 }
 
-// `knko`: one byte (0 none, 1 shallow, 2 deep) and three bytes of padding (native.md §6.117).
+// `knko`: one byte (0 none, 1 shallow, 2 deep) and three bytes of padding (native.md §6.118).
 void put_knockout(std::vector<PsdBlock> &blocks, std::uint8_t knockout) {
   if (knockout != kKnockoutNone) {
     blocks.push_back({"knko", {knockout, 0, 0, 0}});

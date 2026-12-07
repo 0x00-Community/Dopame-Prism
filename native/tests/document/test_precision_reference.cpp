@@ -239,7 +239,7 @@ TEST(precision_adjust_invert_and_levels_match_float64) {
        [](double v) {
          double t = std::clamp((v - 20.0 / 255.0) / (210.0 / 255.0), 0.0, 1.0);
          // Gamma 1.6 is above the toe threshold: below 32/255 the curve is the quadratic that meets the power
-         // curve there with the same value and slope (native.md §6.116).
+         // curve there with the same value and slope (native.md §6.117).
          const double inv = 1.0 / 1.6;
          const double e = 32.0 / 255.0;
          const double p = std::pow(e, inv);

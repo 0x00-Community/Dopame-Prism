@@ -805,7 +805,7 @@ TEST(precision_sixteen_bit_alpha_below_256_survives_export_save_and_stamp) {
 }
 
 TEST(precision_sixteen_bit_byte_planes_survive_alpha_with_a_zero_byte) {
-  // Each byte plane's bounds follow its own alpha byte (native.md §6.118). Left half alpha 0xFF00 (low byte 0),
+  // Each byte plane's bounds follow its own alpha byte (native.md §6.119). Left half alpha 0xFF00 (low byte 0),
   // right half 0x0080 (high byte 0), colour with both bytes set: the high plane's bounds miss the right half and the
   // low plane's the left, so a copy over either plane's own bounds drops colour bytes.
   Env env;

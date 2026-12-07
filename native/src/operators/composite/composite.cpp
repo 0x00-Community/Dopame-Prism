@@ -343,7 +343,7 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
   }
 }
 
-// Knockout (native.md §6.117): out = lerp(back, K ⊕ E, s) in premultiplied colour, where E is the isolated
+// Knockout (native.md §6.118): out = lerp(back, K ⊕ E, s) in premultiplied colour, where E is the isolated
 // content in `acc`, K the knockout target (null for transparent), ⊕ the group's mode with E taken as opaque at the
 // group's fill, and s = E.alpha * opacity * mask; E's coverage enters once, through s.
 void end_knockout(float *acc, const float *back, const float *key, std::size_t plane, const IRect &sub,

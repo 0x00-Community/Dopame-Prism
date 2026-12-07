@@ -16,7 +16,7 @@ class Mask;
 struct AdjustParams;
 
 // Mark snapshots the accumulator into slot `mark`; a knockout End reads it back as the knockout target
-// (native.md §6.117).
+// (native.md §6.118).
 enum class CompositeOp : std::uint8_t { Layer, Begin, End, Adjust, Mark };
 
 struct CompositeLayer {

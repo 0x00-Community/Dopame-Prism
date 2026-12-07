@@ -3734,7 +3734,7 @@ M451 的评审（`/Volumes/dopame/offload/gpt-r1/m451-review.md`）里 #2、#3 �
 
 **没做的。** 链接清单之前没有单独的目录屏障：新建、恢复与轮换的后继文件在链接之后才随目录同步落盘，只丢未同步数据的模型下没有问题，名字乱序落盘的文件系统可能留下指向缺失文件的清单，这时启动把它当作损坏并全部留下。`names()`、`exists()` 把读目录失败当作没有文件；清单读不出时不另外记 id 下限；`mark_broken` 在目录同步失败后仍可能分配。控制日志的 `.cut` 复制失败与改写后目录同步失败没有单独的状态。`schema_version`、配置文件、头记录的前驱与代、`numeric_id` 溢出、PSD 保留块的尺寸没有逐项校验；启动建回执索引时不核对包里瓦片的哈希。旧格式最后一个链接校验失败时不再推断后继段，停在那里并留下后面的段。丢弃删到一半、重启后仍删不掉时，同一个键重试答 `NOT_FOUND`，靠每次启动重试。账本只模拟未同步数据全部丢失。请求键的在途表、准备发布、永久印记、规范摘要与页面逐字节重发属于 M458（MK18），本节没有做。
 
-### 6.116 8 位色阶的三次取整与 gamma 的暗部（`adjust.cpp`；页面 `adjustments.ts`，里程碑 459）
+### 6.117 8 位色阶的三次取整与 gamma 的暗部（`adjust.cpp`；页面 `adjustments.ts`，里程碑 459）
 
 §6.110 留下的色阶差在两处：Photoshop 的 8 位色阶在输入范围、gamma 与输出范围三步之后各取整到整数色阶，通道记录先于复合记录，每条记录各取整三次；gamma 大于约 1.45 时，暗部也不是 `t^(1/g)`。做法与 §6.110 相同，在 `levels_rgb.psd` 与 `levels_grayscale.psd` 的每一条里，把隐藏调整图层后的 Worker 合成与参考合并图逐值配对，再代入候选规则。
 
@@ -3756,7 +3756,7 @@ M451 的评审（`/Volumes/dopame/offload/gpt-r1/m451-review.md`）里 #2、#3 �
 
 测试：`adjust_levels_follow_photoshop_in_the_gamma_toe`（gamma 1.78 的 12 个暗部样本与 gamma 1.38 的幂曲线）；`adjust_levels_golden` 里 `levels(50, 200, 1.7)` 在 64 处由 65 变为 64、`levels(0, 255, 9.99)` 在 30 处由 206 变为 205（都落在暗部）；`precision_adjust_invert_and_levels_match_float64` 的 float64 参考加上同一段二次曲线；页面 `adjustments.test.ts` 一条。
 
-### 6.117 挖空：浅、深与 Background 图层（`layer_tree.cpp`、`composite.cpp`、`psd_document.cpp`、`psd_read.cpp`、`psd_write.cpp`、`layer_ops.cpp`、`document.cpp`、`recovery.cpp`；页面 `layerTree.ts`、`composite.ts`、`compositeProgram.ts`、`prefix.ts`、`layerStyle.tsx`，里程碑 459）
+### 6.118 挖空：浅、深与 Background 图层（`layer_tree.cpp`、`composite.cpp`、`psd_document.cpp`、`psd_read.cpp`、`psd_write.cpp`、`layer_ops.cpp`、`document.cpp`、`recovery.cpp`；页面 `layerTree.ts`、`composite.ts`、`compositeProgram.ts`、`prefix.ts`、`layerStyle.tsx`，里程碑 459）
 
 图层样式的“混合选项”里的挖空（Knockout）以前没有实现：PSD 的 `knko` 块原样保留，合成时当作“无”，语料里 9 个挖空文件差 100–127。规则从这 9 个文件反推，再由 13 个挖空文件（含 4 个“无”）全部通过来检验。
 
@@ -3791,7 +3791,7 @@ Background 图层是 Photoshop 的概念：PSD 的最底层、顶层、没有透
 
 **没有做的。** 带挖空的图层栅格化样式时按“无”烘焙；盖印可见图层按看到的结果（含挖空）。标记槽按整个文档里不同的目标数计，不按同时有效的个数复用，第五个目标即使前面的已经用完也挖到透明。挖空的图层包一层隔离组，GPU 的组栈（16 层）因此少一层可用，嵌套正好 16 层时最里面的挖空图层在 GPU 上会读错背景（Worker 正确，控制台警告）。显示级别大于 0 时 Worker 不缩放挖空组 `End` 上的蒙版而 GPU 用 mip，溶解在级别 1 的取样坐标两边也不同，只影响缩小显示。挖空的图层与组不应用自己的 Blend If（设置保留，挖空设为“无”后照常起作用）。蒙版画在内部，不是在 `End` 上，因为缩小级别大于 0 的读回只缩放 `Layer` 条目的蒙版；部分蒙版时它与“蒙版只乘 `s`”的写法不同，语料里没有这种文件可以判断。
 
-### 6.118 16 位合成器不再丢掉 alpha 低于 256/65535 的样本（`composite.cpp`、`layer_merge_ops.cpp`、`psd_document.cpp`，里程碑 459）
+### 6.119 16 位合成器不再丢掉 alpha 低于 256/65535 的样本（`composite.cpp`、`layer_merge_ops.cpp`、`psd_document.cpp`，里程碑 459）
 
 §10.5 记着的缺口：16 位合成器按高字节瓦片的 `bounds` 求图层在瓦片里的有效范围，而 `bounds` 来自 alpha 的高字节，高字节全为零的瓦片在 `Raster::finish` 里还会被整个丢掉。16 位 alpha 在 1–255 之间的样本高字节为 0，于是不参与 16 位导出、合并、盖印与 PSD 合成图。
 
@@ -4433,7 +4433,7 @@ PSD 里没有建模的块只在图层没有变化时原样写回（§6.40）。W
 
 打开 PNG 时 `gAMA` 块被忽略。
 
-16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、高斯与方框模糊以外的滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG、TIFF、PNM 与 Raw 导出是 16 位（§6.113、§6.115）。M459 以前 16 位合成器按图层 alpha 的高字节求瓦片的有效范围，alpha 低于 256/65535 的像素不参与合成；现在取两张平面的并集（§6.118）。逐项见 [precision.md](precision.md)。
+16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、高斯与方框模糊以外的滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG、TIFF、PNM 与 Raw 导出是 16 位（§6.113、§6.115）。M459 以前 16 位合成器按图层 alpha 的高字节求瓦片的有效范围，alpha 低于 256/65535 的像素不参与合成；现在取两张平面的并集（§6.119）。逐项见 [precision.md](precision.md)。
 
 ### 10.6 持久化与平台
 

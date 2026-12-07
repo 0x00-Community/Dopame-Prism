@@ -15,7 +15,7 @@ Raster gather_content(const Raster &raster, const OverflowPtr &outside, const IR
 OverflowPtr scatter_content(const Raster &full, const IRect &frame, Raster &canvas, ThreadPool &pool);
 // The two byte planes of a 16-bit layer: each plane's bounds follow its own alpha byte, so a sample with 16-bit alpha
 // below 256 (or with a zero low alpha byte) lies outside one of them. These copy both planes over the union, every
-// byte, so no colour byte is lost (native.md §6.118).
+// byte, so no colour byte is lost (native.md §6.119).
 void gather_content_deep(const Raster &hi, const OverflowPtr &hi_out, const Raster &lo, const OverflowPtr &lo_out,
                          const IRect &frame, Raster &hi_full, Raster &lo_full, ThreadPool &pool);
 void scatter_content_deep(const Raster &hi_full, const Raster &lo_full, const IRect &frame, Raster &hi, Raster &lo,

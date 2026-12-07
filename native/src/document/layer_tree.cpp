@@ -231,7 +231,7 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       clip_ends[run_end[b]] = b;
     }
   }
-  // Knockout (native.md §6.117). A knockout layer or group is drawn isolated and its End replaces the backdrop by
+  // Knockout (native.md §6.118). A knockout layer or group is drawn isolated and its End replaces the backdrop by
   // the knockout target K: shallow knocks out to the start of its parent group, deep to the start of the nearest
   // isolated ancestor; at the top level both knock out to the Background layer, or to transparency without one.
   // A target that is not transparent is a Mark entry right after the group's Begin (or after the Background).
