@@ -341,7 +341,7 @@ flowchart LR
 | PNM / PAM | 文档位深 | 同 PNG，缩放、垫底、转换后也是 UInt16（M454） | 同 PNG | 不适用 | 同 PNG | 无损失 | `exporters.cpp:372` |
 | Photoshop Raw | 文档位深 | 同 PNG，压在白色上，缩放、垫底、转换后也是 UInt16（M454） | 不写 | Alpha 通道 UInt8 复制到高低两个字节 | 通道 ±0.5 LSB8 | 已声明（“alpha channels written from 8-bit values”，M448） | `exporters.cpp:411` |
 | TIFF，原尺寸、不垫底、不转 sRGB | 16 位 | UInt16，小端 | UInt16 | 不适用 | 0（`precision_tiff_sixteen_bit_round_trips_both_bytes`） | 报告“16 bits per channel”保留（M448） | `exporters.cpp:252`、`raster_formats.cpp` |
-| TIFF，缩放、垫底色或转 sRGB | 16 位 | UInt16，同 PNG 的 Float32 链 | UInt16 | 不适用 | 同 PNG（`test_export_precision.cpp`） | 无损失（M454） | `exporters.cpp:319` |
+| TIFF，缩放、垫底色或转 sRGB | 16 位 | UInt16，同 PNG 的 Float32 链 | UInt16 | 不适用 | 同 PNG（§3.16 逐项读回） | 无损失（M454） | `exporters.cpp:319` |
 | JPEG、BMP、GIF、Targa | 8 位（格式上限） | UInt8，8 位出口 | 按格式 | 不适用 | ≤ 0.5 LSB8 | 已声明 | `exporters.cpp:237-252`、`:379-448` |
 | Photoshop PDF（页面拼装） | 8 位 | JPEG，8 位出口 | 不写 | 不适用 | ≤ 0.5 LSB8 加 JPEG 误差 | 已声明（“16 bits per channel saved as 8 (the PDF embeds the image as JPEG)”，M448） | `formats/pdf.ts` 的 `pdfReport`、`actions/document/files.ts` |
 
@@ -509,6 +509,88 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 | 误差一列 | 实测或推导，带测试名 | 只有登记了测试名的路径写“实测”，其余写“推导”或“未测” | 手写表的实测数字仍以手写表为准 |
 | 合成、颜色转换、导入、导出 | §3.8–§3.11 | 不在生成表里 | 它们不是 op，留在手写表，导出管线的声明是 PC4 |
 
+### 3.16 导出的申请值与实际值（T08）
+
+PSDo 评审的 T08 发现，419a77f3 上的 16 位 PNG 在缩放、铺底或颜色转换之后写成 8 位。M448 起这种降位已经写进导出报告，M454 把这三段改成 16 位：合成读两张平面，缩放是 Float32 双三次重采样（按行流式，`RowResamplerF32`），垫底在 Float32 上做，转为 sRGB 用 16 位进出的 `ColorTransform16`，段间传 Float32，编码前取整一次。仍然降位的只有格式本身只有 8 位的 JPEG、GIF、BMP 与 Targa（Photoshop PDF 与 Raw 的 Alpha 通道另见 §3.11），它们的降位在写入之前由预检对话框列出（“16 bits per channel saved as 8 (the format holds 8)”，`actions/document/saveFlow.ts` 的 `runSave` 先编码、再问、最后写文件），Export As 与 Save a Copy 对话框在按下导出之前就显示位深与配置文件（`model/exportOutcome.ts`）。导出的回执 `written` 给出文件里的每通道位深、通道、嵌入的配置文件和转换的来源（protocol.md `document.export`）。
+
+下面两张表由 `bun tools/export-matrix.ts` 生成，`bun run check` 的 op 表一步（`tools/check-ops.ts`）重新导出一遍、用 `tools/lib/fileProbe.ts` 读回文件，并要求：回执的位深与文件头一致；16 位文档写成更低位深时报告里有降位一行，没有降位时没有这一行；页面的 `exportBits` 与文件一致；文件里的 ICC 与申请的相同（转为 sRGB 时是 sRGB，否则是文档的配置文件，不能嵌入的格式没有），回执的 `profile` 与文件一致；16 位文件过半的颜色样本用到低字节；尺寸与回执一致；逐项读回的误差 ≤ 0.6 LSB16、色阶保住参考的 90 %。任何一项不符，或表与本节不同，这一步失败。PNG 的读取（`inflate` 与反滤波）、TIFF 的 IFD、PNM 头、JPEG 的 SOF 与 APP2、PSD 的 1039 资源和 ICC 的 `desc`、`rXYZ`、`rTRC` 都由这个工具自己解析，不调用 Worker 的解码器。
+
+<!-- export-matrix:begin -->
+
+下表由 `bun tools/export-matrix.ts` 生成：184 次导出，每次读回写出的文件，比较申请值、回执与文件；全部一致。单元格是文件里的每通道位深与嵌入的配置文件；“已申报”指写入前的预检对话框列出了“16 bits per channel saved as 8”。源文档 64 × 48，Display P3，16 位样本的高低字节不同；8 位文档由它转换而来。
+
+| 模式 | 位深 | 格式 | 原尺寸 | 缩放 50 % | 铺白底 | P3 转 sRGB | 三项同时 |
+|---|---|---|---|---|---|---|---|
+| RGB | 16 | PNG | 16，P3 | 16，P3 | 16，P3 | 16，sRGB | 16，sRGB |
+| RGB | 16 | TIFF | 16，P3 | 16，P3 | 16，P3 | 16，sRGB | 16，sRGB |
+| RGB | 16 | PPM | 16，无 | 16，无 | 16，无 | 16，无 | 16，无 |
+| RGB | 16 | PAM | 16，无 | 16，无 | 16，无 | 16，无 | 16，无 |
+| RGB | 16 | RAW | 16，无 | 16，无 | 16，无 | 16，无 | 16，无 |
+| RGB | 16 | PSD | 16，P3 | 不适用 | 不适用 | 不适用 | 不适用 |
+| RGB | 16 | JPEG | 8（已申报），P3 | 8（已申报），P3 | 8（已申报），P3 | 8（已申报），sRGB | 8（已申报），sRGB |
+| RGB | 16 | GIF | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 |
+| RGB | 16 | BMP | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 |
+| RGB | 16 | TGA | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 |
+| RGB | 8 | PNG | 8，P3 | 8，P3 | 8，P3 | 8，sRGB | 8，sRGB |
+| RGB | 8 | TIFF | 8，P3 | 8，P3 | 8，P3 | 8，sRGB | 8，sRGB |
+| RGB | 8 | PPM | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| RGB | 8 | PAM | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| RGB | 8 | RAW | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| RGB | 8 | PSD | 8，P3 | 不适用 | 不适用 | 不适用 | 不适用 |
+| RGB | 8 | JPEG | 8，P3 | 8，P3 | 8，P3 | 8，sRGB | 8，sRGB |
+| RGB | 8 | GIF | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| RGB | 8 | BMP | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| RGB | 8 | TGA | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| 灰度 | 16 | PNG | 16，P3 | 16，P3 | 16，P3 | 16，sRGB | 16，sRGB |
+| 灰度 | 16 | TIFF | 16，P3 | 16，P3 | 16，P3 | 16，sRGB | 16，sRGB |
+| 灰度 | 16 | PGM | 16，无 | 16，无 | 16，无 | 16，无 | 16，无 |
+| 灰度 | 16 | PAM | 16，无 | 16，无 | 16，无 | 16，无 | 16，无 |
+| 灰度 | 16 | RAW | 16，无 | 16，无 | 16，无 | 16，无 | 16，无 |
+| 灰度 | 16 | PSD | 16，P3 | 不适用 | 不适用 | 不适用 | 不适用 |
+| 灰度 | 16 | JPEG | 8（已申报），P3 | 8（已申报），P3 | 8（已申报），P3 | 8（已申报），sRGB | 8（已申报），sRGB |
+| 灰度 | 16 | GIF | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 |
+| 灰度 | 16 | BMP | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 |
+| 灰度 | 16 | TGA | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 | 8（已申报），无 |
+| 灰度 | 8 | PNG | 8，P3 | 8，P3 | 8，P3 | 8，sRGB | 8，sRGB |
+| 灰度 | 8 | TIFF | 8，P3 | 8，P3 | 8，P3 | 8，sRGB | 8，sRGB |
+| 灰度 | 8 | PGM | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| 灰度 | 8 | PAM | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| 灰度 | 8 | RAW | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| 灰度 | 8 | PSD | 8，P3 | 不适用 | 不适用 | 不适用 | 不适用 |
+| 灰度 | 8 | JPEG | 8，P3 | 8，P3 | 8，P3 | 8，sRGB | 8，sRGB |
+| 灰度 | 8 | GIF | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| 灰度 | 8 | BMP | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+| 灰度 | 8 | TGA | 8，无 | 8，无 | 8，无 | 8，无 | 8，无 |
+
+逐项读回（RGB 16 位、Display P3 文档，96 × 64 噪声图，缩放到 37 × 29；色阶一列是 4096 级的 16 位渐变经同样操作后的级数）。误差是对 float64 参考的最大绝对误差，单位 LSB16；参考链只写公式，配置文件取自写出的 ICC，不调用 Worker 的代码。
+
+| 格式 | 操作 | 申请 | 文件头位深 | 颜色类型 | ICC | 其他颜色块 | 误差 | 用到低字节的颜色样本 | 色阶（参考） |
+|---|---|---|---|---|---|---|---|---|---|
+| PNG | 原尺寸 | 16 位，Display P3 | IHDR 16 | RGBA | iCCP：Display P3 | 无 | 0.00（24576 个样本） | 100.0 % | 4096（4096） |
+| PNG | 缩放 50 % | 16 位，Display P3 | IHDR 16 | RGBA | iCCP：Display P3 | 无 | 0.50（4292 个样本） | 99.6 % | 2048（2048） |
+| PNG | 铺白底 | 16 位，Display P3 | IHDR 16 | RGBA | iCCP：Display P3 | 无 | 0.51（24576 个样本） | 99.6 % | 3082（3082） |
+| PNG | P3 转 sRGB | 16 位，sRGB | IHDR 16 | RGBA | iCCP：sRGB IEC61966-2.1 | 无 | 0.50（24576 个样本） | 80.4 % | 4096（4096） |
+| PNG | 三项同时 | 16 位，sRGB | IHDR 16 | RGBA | iCCP：sRGB IEC61966-2.1 | 无 | 0.51（4292 个样本） | 99.6 % | 2048（2048） |
+| TIFF | 原尺寸 | 16 位，Display P3 | BitsPerSample 16 | RGBA | tag 34675：Display P3 | 无 | 0.00（24576 个样本） | 100.0 % | 4096（4096） |
+| TIFF | 缩放 50 % | 16 位，Display P3 | BitsPerSample 16 | RGBA | tag 34675：Display P3 | 无 | 0.50（4292 个样本） | 99.6 % | 2048（2048） |
+| TIFF | 铺白底 | 16 位，Display P3 | BitsPerSample 16 | RGBA | tag 34675：Display P3 | 无 | 0.51（24576 个样本） | 99.6 % | 3082（3082） |
+| TIFF | P3 转 sRGB | 16 位，sRGB | BitsPerSample 16 | RGBA | tag 34675：sRGB IEC61966-2.1 | 无 | 0.50（24576 个样本） | 80.4 % | 4096（4096） |
+| TIFF | 三项同时 | 16 位，sRGB | BitsPerSample 16 | RGBA | tag 34675：sRGB IEC61966-2.1 | 无 | 0.51（4292 个样本） | 99.6 % | 2048（2048） |
+
+<!-- export-matrix:end -->
+
+改动之前（main 8038e6c7 的 Worker，同一个工具，`--worker` 指向旧的二进制）：
+
+| 项 | 之前 | 之后 |
+|---|---|---|
+| RGB 与灰度 16 位文档，PNG、TIFF、PPM/PGM、PAM、Raw，缩放、垫底、转换及三项同时 | 文件 8 位，报告声明“16 bits per channel saved as 8 (the export is …)” | 文件 16 位，报告“16 bits per channel”保留 |
+| 逐项读回的最大误差（LSB16，对 float64） | 缩放 206.27，铺白底 318.71，P3 转 sRGB 1451.42，三项同时 403.01 | 0.50、0.51、0.50、0.51 |
+| 4096 级 16 位色带剩下的级数（参考） | 缩放 17（2048），铺白底 13（3082），转换 17（4096），三项 13（2048） | 与参考相同 |
+| 回执的 `profile` | 对 GIF、BMP、Targa、PNM、Raw 也写配置文件名，文件里其实没有（120 次导出） | 只写文件里确实嵌入的配置文件，`written.profile` 同 |
+| 回执的位深 | 没有 | `written.bits_per_channel`，与文件头一致（184 次） |
+
+P3 转 sRGB 之前的 1451 LSB16（约 5.6 LSB8）比单纯的 8 位量化大，原因是 8 位转换先把输入量化到 8 位，饱和颜色转出色域边界时输出对输入的斜率很大，量化误差被放大。
+
 ## 4. 缺口清单
 
 排序规则：先修未声明的损失，再修已声明但损失大的。未声明的一组里，按用户在 16 位文档里最先看到的损害排：渐变上的调整与模糊在前，画笔与其余滤镜在后。规模：S 是一两天，M 是一周以内，L 超过一周。
@@ -539,7 +621,7 @@ op 表登记 140 个 op：写图层像素的 64 个，只写 8 位蒙版、通�
 
 | 编号 | 缺口 | 维度 | 做法 | 规模 |
 |---|---|---|---|---|
-| D1 | PNG、PNM、Raw 在缩放、垫底色、转 sRGB 时写 8 位 | L4 | 复用 U5 的 16 位重采样与 U11 的浮点转换，垫底在 16 位上做 | M；M454 已修好 |
+| D1 | PNG、PNM、Raw 在缩放、垫底色、转 sRGB 时写 8 位 | L4 | 复用 U5 的 16 位重采样与 U11 的浮点转换，垫底在 16 位上做 | M；M454 已修好（§3.16） |
 | D2 | TIFF 只写 8 位，报告理由写成“格式只能存 8 位” | L4 | 写 16 位 TIFF，修正报告文字 | M |
 | D3 | 屏幕显示 8 位、没有抖动 | L3 | 显示端加有序抖动，10 位输出要等平台补上缺口 | 抖动 S，输出受平台阻塞 |
 | D4 | 页面 GPU 的调整与滤镜预览按 8 位算，提交是 16 位 | L3 | 预览与提交的差只记在文档里，评审是否需要告知 | S |
@@ -619,15 +701,15 @@ Photoshop 在 16 位文档里禁用滤镜库及其中的艺术效果、画笔描
 
 | 位置 | 现在的字符串 | 问题 | 建议 |
 |---|---|---|---|
-| `apps/editor-ui/src/ui/panels/info.tsx:51` | `8-bit` | 16 位文档里也显示 8-bit，取色值确实只读高字节 | 按文档显示 “16-bit (8-bit readout)”，或改为读 16 位值 |
+| `apps/editor-ui/src/ui/panels/info.tsx:51` | `8-bit` | 16 位文档里也显示 8-bit，取色值确实只读高字节 | 已改（M454）：16 位文档读两个平面，显示 0–65535 的值和“16-bit (0–65535)”，Doc 行写出模式、位深与配置文件 |
 | `apps/editor-ui/src/ui/app/menus/image.ts:52` | `16 Bits/Channel` | 菜单项本身准确；勾选后没有任何地方说明哪些工具仍是 8 位 | 首次转为 16 位时提示一次，指向帮助里的精度矩阵 |
 | `apps/editor-ui/src/ui/viewport/docTabs.tsx`、`properties.tsx:287` | `RGB/16` | 准确（文档位深），不需改 | 不改 |
 | 历史面板与状态栏 | 没有精度提示 | 8 位算子静默运行（U1） | 已改（M448）：历史项加“8-bit”标记，状态栏对当前一步显示“8-bit step”，提示文字是回执里的 `loss` |
 | `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:28` | TIFF：Flattened RGBA, uncompressed, with the colour profile. | M448 以后 TIFF 写 16 位，说明没写 | 已改：加“16 bits per channel when the document is”（M448） |
-| `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:22`、`:24` | PNG、JPEG 的说明 | 没有写缩放、垫底、转 sRGB 时 PNG 降为 8 位 | PNG 说明加“16 bits per channel at the original size without matte or sRGB conversion” |
+| `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:22`、`:24` | PNG、JPEG 的说明 | 没有写缩放、垫底、转 sRGB 时 PNG 降为 8 位 | 不再需要（M454）：缩放、垫底、转 sRGB 都留在 16 位，对话框另起一行写出实际位深 |
 | `apps/editor-ui/src/ui/dialogs/file/saveCopy.tsx:23` | PDF：the flattened image embedded as JPEG | 没写 8 位 | 已改：加“at 8 bits per channel”（M448） |
 | `apps/editor-ui/src/ui/dialogs/automate/mergeHdr.tsx:15` | fused into one 8-bit image | 准确 | 不改 |
-| Export As、Save for Web | 只有 PNG-24 | 16 位文档导出 PNG 为 8 位，对话框不说 | 在格式行旁写“8 bits per channel” |
+| Export As、Save for Web | 只有 PNG-24 | 16 位文档导出 PNG 为 8 位，对话框不说 | 已改（M454）：Export As 与 Save a Copy 在导出之前写出位深、转换与嵌入的配置文件（`model/exportOutcome.ts`），导出后的通知写回执里的实际值 |
 
 ## 6. 验收方法
 
@@ -669,7 +751,7 @@ M452 第一次实测了前两条链，参考链全程 float64、不取整：
 
 误差主要来自每一步写回时取整到 16 位，再被后面的色阶与曲线放大（斜率最大约 1.6），三轮累积到 2.7 LSB16。链里换成 USM 锐化时这一步是 8 位（已声明），整链误差回到约 256 LSB16 的量级，预算不适用，等 U16。重采样往返一条链没有做。
 
-M454 实测了导出链本身（合成 → 缩放 → 垫底 → 转为 sRGB → 编码）：中间全程 Float32，只在编码前取整一次，七种组合对 float64 参考最大 0.507 LSB16。第一版在每一段之后都取整到 UInt16，单段都在 0.51 以内，串起来以后转换把前一段的取整误差放大，垫底再转换最大 3.95 LSB16；这和上面滤镜链的现象相同，所以导出链改为段间传 Float32。“编辑后导出”一行仍未做：它要先跑上面三条链。
+M454 实测了导出链本身（合成 → 缩放 → 垫底 → 转为 sRGB → 编码，§3.16）：中间全程 Float32，只在编码前取整一次，七种组合对 float64 参考最大 0.507 LSB16。第一版在每一段之后都取整到 UInt16，单段都在 0.51 以内，串起来以后转换把前一段的取整误差放大，垫底再转换最大 3.95 LSB16；这和上面滤镜链的现象相同，所以导出链改为段间传 Float32。“编辑后导出”一行仍未做：它要先跑上面三条链。
 
 ### 6.6 矩阵与代码同步
 

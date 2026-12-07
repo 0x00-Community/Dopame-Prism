@@ -1,6 +1,7 @@
 import { CANVAS_MAX_AREA, canvasMaxSide } from '../../platform/canvasLimits.ts'
 import { jpegPdf, pdfReport, tiffIcc } from '../../formats/pdf.ts'
 import { bitDepth, type ProfilePolicy, type ProfileProbe } from '../../model/colorProfile.ts'
+import { writtenText, type WrittenFormat } from '../../model/exportOutcome.ts'
 import { askProfilePolicy } from './profiles.ts'
 import { askRawLayout } from './rawFile.ts'
 import { isRawName, rawWire } from '../../model/rawLayout.ts'
@@ -178,7 +179,13 @@ export function placeImage(): Promise<void> {
 
 export type FlatFormat = Exclude<ExportFormat, 'psd' | 'psb'>
 
-type ExportAsset = AssetRef & { readonly export_report?: CompatReport }
+type ExportAsset = AssetRef & { readonly export_report?: CompatReport; readonly written?: WrittenFormat }
+
+function written(name: string, asset: ExportAsset): string {
+  const text = writtenText(asset.written)
+  if (text) console.info(`[export] wrote ${name}: ${text}`)
+  return text ? `${text}, ` : ''
+}
 
 function copyAsset(doc: DocumentSession, handle: FileSystemFileHandle, format: ExportFormat, encode: () => Promise<ExportAsset>) {
   store.set({ status: `Encoding ${handle.name}…` })
@@ -200,7 +207,7 @@ export function exportImage(format: FlatFormat): Promise<void> {
     const handle = await pickSaveHandle(`${fileBase(doc)}.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
     if (!handle) return
     const done = await copyAsset(doc, handle, format, () => doc.exportAsset(format))
-    if (done) notify('info', `Exported ${done.handle.name} (${mib(done.asset.size)})`)
+    if (done) notify('info', `Exported ${done.handle.name} (${written(done.handle.name, done.asset)}${mib(done.asset.size)})`)
   }) as Promise<void>
 }
 
@@ -297,7 +304,7 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
         ...((o.format === 'png' || o.format === 'gif') && !o.transparency ? { matte: [255, 255, 255] as const } : {}),
       }),
     )
-    if (done) notify('info', `Exported ${done.handle.name} (${o.width} × ${o.height}, ${mib(done.asset.size)})`)
+    if (done) notify('info', `Exported ${done.handle.name} (${written(done.handle.name, done.asset)}${o.width} × ${o.height}, ${mib(done.asset.size)})`)
   }) as Promise<void>
 }
 
@@ -313,7 +320,7 @@ export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedPro
     const done = await copyAsset(doc, handle, format, () =>
       doc.exportAsset(format, quality, format === 'psd' || format === 'psb' ? {} : { convert_srgb: false, embed_profile: embedProfile, ...extra }),
     )
-    if (done) notify('info', `Saved a copy as ${done.handle.name} (${mib(done.asset.size)})`)
+    if (done) notify('info', `Saved a copy as ${done.handle.name} (${written(done.handle.name, done.asset)}${mib(done.asset.size)})`)
   }) as Promise<void>
 }
 

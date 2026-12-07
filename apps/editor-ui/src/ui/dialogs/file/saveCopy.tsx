@@ -1,5 +1,6 @@
 import * as actions from '../../../actions/index.ts'
 import { bitDepth } from '../../../model/colorProfile.ts'
+import { exportOutcome, outcomeText } from '../../../model/exportOutcome.ts'
 import { netpbmFormat, type NetpbmFormat } from '../../../formats/fileNames.ts'
 import type { ExportFormat } from '../../../model/types.ts'
 import { useDoc } from '../../../state/store.ts'
@@ -74,6 +75,15 @@ export function SaveCopyDialog() {
   const hasAlphas = (doc?.snapshot.channels ?? []).some((c) => !c.quick_mask)
   const info = FORMATS.find((f) => f.id === format)!
   const gray = doc?.snapshot.color_mode === 'gray' || doc?.snapshot.color_mode === 'bitmap'
+  const written = format === 'netpbm' ? netpbmFormat(doc?.snapshot.color_mode, netpbmType === 'pam') : format
+  const outcome = exportOutcome({
+    format: written,
+    depth: bitDepth(doc?.snapshot.color),
+    profile: doc?.snapshot.color?.profile,
+    convertSrgb: format === 'pdf',
+    embedProfile: format === 'psd' || format === 'psb' || format === 'pdf' || (PROFILE_FORMATS.includes(format) && embed),
+    options: { tgaBits: Number(tgaBits), gray },
+  })
   const ok = () => {
     close()
     if (format === 'netpbm') {
@@ -136,6 +146,9 @@ export function SaveCopyDialog() {
         </>
       ) : null}
       {PROFILE_FORMATS.includes(format) ? <Check label="Embed Color Profile" checked={embed} onChange={setEmbed} /> : null}
+      <span className={`muted export-outcome${outcome.narrowed ? ' export-narrowed' : ''}`} data-testid="export-outcome">
+        Writes {outcomeText(outcome)}.
+      </span>
       <span className="muted">
         {info.note} The open document ({doc?.snapshot.name ?? 'Untitled'}) stays as it is.
       </span>

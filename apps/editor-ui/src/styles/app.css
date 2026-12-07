@@ -5653,6 +5653,15 @@ input:disabled {
   border: 1px solid var(--separator);
 }
 
+.export-as-preview .export-as-line {
+  width: 260px;
+  text-align: center;
+}
+
+.export-outcome.export-narrowed {
+  color: var(--warning);
+}
+
 .export-as-preview canvas {
   max-width: 240px;
   max-height: 240px;

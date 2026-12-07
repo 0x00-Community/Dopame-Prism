@@ -1,5 +1,7 @@
 import * as actions from '../../../actions/index.ts'
 import { exportSvg } from '../../../actions/index.ts'
+import { bitDepth } from '../../../model/colorProfile.ts'
+import { exportOutcome, outcomeText } from '../../../model/exportOutcome.ts'
 import { useDoc } from '../../../state/store.ts'
 import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../../widgets/widgets.tsx'
 import { useCompositeThumb } from '../filters/render.tsx'
@@ -22,6 +24,14 @@ export function ExportAsDialog() {
   const [embedProfile, setEmbedProfile] = keep(true)
   const height = Math.max(1, Math.round((width * dh) / dw))
   const scale = Math.round((width / dw) * 1000) / 10
+  const vector = format === 'svg' || format === 'pdf'
+  const outcome = exportOutcome({
+    format,
+    depth: bitDepth(doc?.snapshot.color),
+    profile: doc?.snapshot.color?.profile,
+    convertSrgb: vector || convertSrgb,
+    embedProfile: format === 'pdf' || (format !== 'svg' && embedProfile),
+  })
   const ok = () => {
     close()
     if (format === 'svg') void exportSvg({ width, height })
@@ -32,9 +42,12 @@ export function ExportAsDialog() {
     <DialogFrame title="Export As" className="export-as" body="export-as-body" buttons={{ ok: { label: 'Export', run: ok } }}>
       <div className="export-as-preview">
         {thumb ? <ImageCanvas width={thumb.w} height={thumb.h} data={thumb.data} className={format === 'jpeg' || !transparency ? 'export-flat' : 'export-alpha'} /> : null}
-        <span className="muted">
+        <div className="muted export-as-line">
           {width} × {height} px · {format === 'png' ? 'PNG' : format === 'gif' ? 'GIF (256 colors)' : format === 'svg' ? 'SVG (vectors kept)' : format === 'pdf' ? `PDF, JPEG ${quality}%` : `JPG ${quality}%`}
-        </span>
+        </div>
+        <div className={`muted export-as-line export-outcome${outcome.narrowed ? ' export-narrowed' : ''}`} data-testid="export-outcome">
+          {outcomeText(outcome)}
+        </div>
       </div>
       <div className="dialog-body column adjust export-as-settings">
         <span className="dialog-section">File Settings</span>

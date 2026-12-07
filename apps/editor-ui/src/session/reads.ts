@@ -1,4 +1,5 @@
 import type { DisplaySpace } from '../model/colorProfile.ts'
+import type { WrittenFormat } from '../model/exportOutcome.ts'
 import { ownsPixels } from '../model/layerTree.ts'
 import { type CmykProof, LUT_SIZE, lutFromWire, type ProofLut } from '../model/proofLut.ts'
 import type { CompatReport, ExportFormat, Rect, Snapshot } from '../model/types.ts'
@@ -30,7 +31,15 @@ export interface ExportOptions {
   readonly alpha_channels?: boolean
 }
 
-export type ExportResult = AssetRef & { export_report?: CompatReport; empty?: boolean; x?: number; y?: number; width?: number; height?: number }
+export type ExportResult = AssetRef & {
+  export_report?: CompatReport
+  written?: WrittenFormat
+  empty?: boolean
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+}
 
 export async function layersAt(doc: ReadHost, x: number, y: number): Promise<string[]> {
   if (x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return []

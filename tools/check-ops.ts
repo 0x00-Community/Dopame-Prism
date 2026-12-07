@@ -2,6 +2,7 @@ import { OP_NAMES, protocolDrift } from '../apps/editor-ui/src/model/ops.ts'
 import { BLEND_INDEX } from '../apps/editor-ui/src/model/types.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { BEGIN as EXPORT_BEGIN, END as EXPORT_END, matrixProblems, renderExportMatrix, runExportMatrix } from './lib/exportMatrix.ts'
 import { BEGIN, END, type OpPrecisionDecl, renderPrecisionMatrix } from './lib/precisionMatrix.ts'
 import { builtWorker, ROOT, workerCandidates, WorkerClient } from './lib/worker.ts'
 
@@ -11,7 +12,7 @@ if (!binary) {
   process.exit(1)
 }
 
-const worker = new WorkerClient(binary, { tempPrefix: 'dopame-check-ops-', sessionId: 'check', stderr: 'inherit', timeoutMs: 10000 })
+const worker = new WorkerClient(binary, { tempPrefix: 'dopame-check-ops-', sessionId: 'check', stderr: 'inherit', timeoutMs: 30000 })
 
 async function call(method: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   return (await worker.call(method, payload)).result
@@ -52,6 +53,25 @@ try {
     failed = true
   } else {
     console.log(`precision matrix check: ok, docs/precision.md matches the declarations of ${declared.length} ops`)
+  }
+  const exported = await runExportMatrix(worker)
+  const problems = matrixProblems(exported)
+  const exportBegin = doc.indexOf(EXPORT_BEGIN)
+  const exportEnd = doc.indexOf(EXPORT_END)
+  const exportTable = exportBegin >= 0 && exportEnd > exportBegin ? doc.slice(exportBegin, exportEnd + EXPORT_END.length) : null
+  if (exported.cells.length === 0 || exported.details.length === 0) {
+    console.error('export matrix check: compared nothing')
+    failed = true
+  } else if (problems.length > 0) {
+    console.error(`export matrix check: ${problems.length} exports do not match what was requested or reported`)
+    for (const p of problems) console.error(`  ${p}`)
+    failed = true
+  } else if (exportTable !== renderExportMatrix(exported)) {
+    console.error('export matrix check: docs/precision.md is not what the written files say; run bun tools/export-matrix.ts')
+    failed = true
+  } else {
+    const counts = `${exported.cells.length} exports and ${exported.details.length} read-backs`
+    console.log(`export matrix check: ok, ${counts} match their requests, receipts and docs/precision.md`)
   }
 } catch (error) {
   console.error(`op table check: ${String(error)}`)
