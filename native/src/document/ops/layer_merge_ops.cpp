@@ -104,6 +104,10 @@ DocState subset(const OpContext &c, const LayerIndex &index, const std::vector<b
     if (p != index.end() && (!in[p->second] || p->second == skip)) {
       l.parent.clear();
     }
+    // A subset cannot resolve the knockout targets of the whole document, so merging bakes knockout as none
+    // (native.md §6.117).
+    l.knockout = kKnockoutNone;
+    l.background = false;
     sub.layers.push_back(std::move(l));
   }
   return sub;
@@ -181,6 +185,8 @@ DocState merge_down_pair(const Layer &lower, const Layer &upper, bool styled, in
   base.clipped = false;
   base.mask.reset();
   base.vmask.reset();
+  base.knockout = kKnockoutNone;
+  base.background = false;
   if (!styled) {
     base.fill = 1.0;
     base.style.reset();
@@ -190,6 +196,7 @@ DocState merge_down_pair(const Layer &lower, const Layer &upper, bool styled, in
   top.parent.clear();
   top.clipped = upper.clipped && !lower.clipped;
   top.vmask.reset();
+  top.knockout = kKnockoutNone;
   sub.layers.push_back(std::move(base));
   sub.layers.push_back(std::move(top));
   return sub;
@@ -403,7 +410,9 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
     target.opacity = 1.0;
     target.blend = BlendMode::Normal;
     target.mask.reset();
+    target.knockout = kKnockoutNone;
   }
+  target.background = false;
   target.text.reset();
   target.adjust.reset();
   target.style.reset();

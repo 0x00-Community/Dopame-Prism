@@ -125,6 +125,14 @@ describe('displayProgram', () => {
     assert.equal(clipped.some((m) => m.knockout || m.op === 'mark'), false)
   })
 
+  test('nothing inside a pass-through clipping base knocks out, however deep', () => {
+    // P is a pass-through group with a clipped layer above it; inside it an isolated group holds a deep knockout.
+    const nodes = [node('bg'), node('red', { parent_id: 'I' }), node('blue', { parent_id: 'I', knockout: 'deep' }), group('I', { parent_id: 'P', blend_mode: 'normal' }), group('P'), node('clip', { clipped: true })]
+    assert.equal(displayProgram(nodes).some((m) => m.knockout || m.op === 'mark'), false)
+    // Without the clipped layer P is an ordinary pass-through group and the deep knockout works.
+    assert.equal(displayProgram(nodes.slice(0, 5)).some((m) => m.knockout), true)
+  })
+
   test('hidden layers and the contents of hidden groups are left out', () => {
     const program = displayProgram([node('bg'), node('a', { parent_id: 'G' }), group('G', { visible: false }), node('h', { visible: false })])
     assert.deepEqual(program.map((m) => m.id), ['bg'])

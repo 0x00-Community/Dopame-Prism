@@ -126,6 +126,7 @@ TEST(knockout_reads_writes_and_knocks_out_to_the_background_layer) {
 
   Call out = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
   REQUIRE(out.ok());
+  CHECK(out.result()["export_report"]["degraded"].empty());
   const Bytes file = env.download(out.result());
   ThreadPool pool{2};
   PsdDocument back;
@@ -154,6 +155,16 @@ TEST(knockout_reads_writes_and_knocks_out_to_the_background_layer) {
   CHECK_EQ(rec.result()["nodes"][2]["knockout"].get<std::string>(), std::string("deep"));
   Call px = second.call("composite.read", {{"document_id", rec.result()["document_id"]}});
   CHECK(near(std::vector<std::uint8_t>(px.binary.bytes(), px.binary.bytes() + px.binary.size), knocked));
+
+  // A Background at 50 % opacity is written as a normal layer; the export says the knockout target changes.
+  REQUIRE(d.commit(op("layer.opacity.set", nodes[0]["id"], {{"opacity", 0.5}})));
+  Call changed = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
+  REQUIRE(changed.ok());
+  bool told = false;
+  for (const Json &line : changed.result()["export_report"]["degraded"]) {
+    told = told || line.get<std::string>().find("Background layer") != std::string::npos;
+  }
+  CHECK(told);
 }
 
 TEST(knockout_targets_follow_the_parent_and_the_nearest_isolated_group) {
@@ -198,4 +209,66 @@ TEST(knockout_targets_follow_the_parent_and_the_nearest_isolated_group) {
   CHECK(near(d.pixel(), {0, 127, 127, 255}));
   REQUIRE(d.commit(op("layer.fill.set", g, {{"fill", 0.5}})));
   CHECK(near(d.pixel(), {0, 127, 127, 128}));
+}
+
+TEST(knockout_keeps_out_of_pass_through_clipping_bases_at_any_depth) {
+  Env env;
+  Json snap = env.create(8, 8);
+  Doc d{env, snap["document_id"]};
+  auto add = [&](const std::string &name, Json fill) -> std::string {
+    Json args{{"name", name}, {"index", d.nodes().size()}};
+    if (!fill.is_null()) {
+      args["fill"] = fill;
+    }
+    const bool made = d.commit(Json::array({{{"op", "layer.create"}, {"args", args}}}));
+    CHECK(made);
+    return made ? d.nodes().back()["id"].get<std::string>() : std::string();
+  };
+  const std::string red = add("Red", {255, 0, 0, 255});
+  const std::string blue = add("Blue", {0, 0, 255, 255});
+  auto group_of = [&](const std::string &child) {
+    for (const Json &n : d.nodes()) {
+      if (n["id"] == child) {
+        return n.value("parent_id", std::string());
+      }
+    }
+    return std::string();
+  };
+  REQUIRE(d.commit(op("layer.group", red, {{"name", "I"}, {"with", Json::array({blue})}})));
+  const std::string inner = group_of(red);
+  REQUIRE(!inner.empty());
+  REQUIRE(d.commit(op("layer.move", blue, {{"parent", inner}, {"index", 1}})));
+  REQUIRE(d.commit(op("layer.blend.set", inner, {{"mode", "normal"}})));
+  REQUIRE(d.commit(op("layer.group", inner, {{"name", "P"}})));
+  REQUIRE(!group_of(inner).empty());
+  REQUIRE(d.commit(op("layer.fill.set", blue, {{"fill", 0.0}})));
+  REQUIRE(d.commit(op("layer.knockout.set", blue, {{"knockout", "deep"}})));
+  // P is an ordinary pass-through group: deep in the isolated group I knocks a hole through red (white shows).
+  CHECK(near(d.pixel(), {255, 255, 255, 255}));
+  // An empty clipped layer above P makes P a pass-through clipping base: nothing inside it knocks out.
+  const std::string clip = add("Clip", nullptr);
+  REQUIRE(d.commit(op("layer.clip.set", clip, {{"clipped", true}})));
+  CHECK(near(d.pixel(), {255, 0, 0, 255}));
+}
+
+TEST(knockout_is_baked_as_none_by_merge_down_at_both_depths) {
+  for (const int depth : {8, 16}) {
+    Env env;
+    Json snap = env.create(8, 8);
+    Doc d{env, snap["document_id"]};
+    if (depth == 16) {
+      REQUIRE(d.commit(op("image.mode", "", {{"depth", 16}})));
+    }
+    REQUIRE(d.commit(Json::array(
+        {{{"op", "layer.create"}, {"args", {{"name", "Blue"}, {"fill", {0, 0, 255, 255}}, {"index", 1}}}}})));
+    const std::string blue = d.nodes().back()["id"];
+    REQUIRE(d.commit(op("layer.fill.set", blue, {{"fill", 0.0}})));
+    REQUIRE(d.commit(op("layer.knockout.set", blue, {{"knockout", "deep"}})));
+    // Deep with no Background layer knocks a hole through the white layer.
+    CHECK(near(d.pixel(), {0, 0, 0, 0}));
+    // Merging cannot keep a target that lies outside the pair, so the merge bakes the knockout as none: white.
+    REQUIRE(d.commit(op("layer.merge_down", blue, Json::object())));
+    std::printf("    %d-bit merge down: %d %d %d %d\n", depth, d.pixel()[0], d.pixel()[1], d.pixel()[2], d.pixel()[3]);
+    CHECK(near(d.pixel(), {255, 255, 255, 255}));
+  }
 }

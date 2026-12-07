@@ -248,6 +248,14 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
     knocks[i] = l.knockout != kKnockoutNone && !l.adjust && !l.artboard && base_of[i] == none && run_end[i] == none &&
                 drawn(i);
   }
+  // Anything inside a pass-through clipping base keeps no knockout, however deep (before any target is chosen,
+  // since a knockout group's Begin is isolated).
+  for (std::size_t i = 0; i < state.layers.size(); ++i) {
+    for (auto it = index.find(state.layers[i].parent); knocks[i] && it != index.end();
+         it = index.find(state.layers[it->second].parent)) {
+      knocks[i] = !pass_base(it->second);
+    }
+  }
   auto isolated_begin = [&](std::size_t g) {
     const Layer &l = state.layers[g];
     return !l.pass_through || run_end[g] != none || base_of[g] != none || knocks[g];
@@ -267,18 +275,11 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
     bool top = true;
     for (auto it = index.find(state.layers[i].parent); it != index.end(); it = index.find(state.layers[it->second].parent)) {
       const std::size_t g = it->second;
-      if (pass_base(g)) {
-        knocks[i] = false;
-        break;
-      }
       if (isolated_begin(g) || state.layers[i].knockout == kKnockoutShallow) {
         at = isolated_begin(g) && !board_filled(g) ? none : g;
         top = false;
         break;
       }
-    }
-    if (!knocks[i]) {
-      continue;
     }
     if (top) {
       at = background;

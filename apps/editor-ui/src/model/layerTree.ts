@@ -416,15 +416,19 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
   }
   const target = new Map<number, number>()
   const markSlot = new Map<number, number>()
+  // Anything inside a pass-through clipping base keeps no knockout, however deep (before any target is chosen).
+  nodes.forEach((n, i) => {
+    for (let p = n.parent_id ? index.get(n.parent_id) : undefined, guard = 0; knocks[i] && p !== undefined && guard <= nodes.length; guard++) {
+      knocks[i] = !passBase(p)
+      const up: string | null = nodes[p]!.parent_id
+      p = up ? index.get(up) : undefined
+    }
+  })
   nodes.forEach((n, i) => {
     if (!knocks[i]) return
     let at = -1
     let top = true
     for (let p = n.parent_id ? index.get(n.parent_id) : undefined, guard = 0; p !== undefined && guard <= nodes.length; guard++) {
-      if (passBase(p)) {
-        knocks[i] = false
-        return
-      }
       if (isolatedBegin(p) || n.knockout === 'shallow') {
         at = isolatedBegin(p) && !boardFilled(p) ? -1 : p
         top = false

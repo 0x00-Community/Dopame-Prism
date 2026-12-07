@@ -1893,6 +1893,13 @@ struct PsdExporter {
                    !layer.text && !layer.smart && !layer.fill_layer && !layer.shape && !layer.mask && !layer.vmask &&
                    layer.opacity == 1.0 && layer.fill == 1.0 && layer.blend == BlendMode::Normal && o.rect == canvas &&
                    opaque_on_canvas(layer, canvas);
+    if (layer.background && !o.background &&
+        std::any_of(state.layers.begin(), state.layers.end(),
+                    [](const Layer &l) { return l.knockout != kKnockoutNone; })) {
+      report.degraded("Background layer " + quoted(layer.name) +
+                      " saved as a normal layer (it is no longer an opaque, plain bottom layer); knockouts that reach "
+                      "it knock out to transparency after reopening");
+    }
     const bool style_kept = kept.attach(o, layer);
     put_style(o, layer, style_kept);
     const IRect rect = o.rect;
