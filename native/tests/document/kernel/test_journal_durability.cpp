@@ -2,6 +2,7 @@
 #include "harness.hpp"
 #include "journal_stack.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -192,13 +193,27 @@ TEST(journal_syncs_the_directory_after_create_unlink_and_rename) {
   CHECK(s.call("journal.list", Json::object()).result()["journals"].empty());
   for (const auto &e : std::filesystem::directory_iterator(temp.path() + "/journal")) {
     const std::string name = e.path().filename().string();
-    if (name.find(".seg") != std::string::npos) {
+    if (name.find(".seg") != std::string::npos && name.find(".cut-") == std::string::npos) {
       testing::report(__FILE__, __LINE__, "closing the document left the journal segment " + name);
     }
   }
 }
 
-TEST(journal_removes_checkpoint_temporaries_left_by_a_crash) {
+namespace {
+
+std::vector<std::string> kept_names(Stack &s) {
+  std::vector<std::string> out;
+  const Json list = s.call("journal.list", Json::object()).result();
+  for (const Json &k : list["health"]["kept_files"]) {
+    out.push_back(k["name"]);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+}
+
+TEST(journal_keeps_and_reports_checkpoint_temporaries_left_by_a_crash) {
   test_support::TempDir temp("editor-durable");
   const std::string dir = temp.path() + "/journal";
   std::filesystem::create_directories(dir);
@@ -206,13 +221,15 @@ TEST(journal_removes_checkpoint_temporaries_left_by_a_crash) {
     std::ofstream(dir + "/" + name) << "x";
   }
   Stack s(temp.path());
-  CHECK(!std::filesystem::exists(dir + "/D7.wal.tmp"));
-  CHECK(!std::filesystem::exists(dir + "/D7.pack.tmp"));
-  CHECK(std::filesystem::exists(dir + "/D8.wal"));
-  CHECK(std::filesystem::exists(dir + "/notes.tmp.txt"));
+  for (const char *name : {"D7.wal.tmp", "D7.pack.tmp", "D8.wal", "notes.tmp.txt"}) {
+    CHECK(std::filesystem::exists(dir + "/" + name));
+  }
+  CHECK(kept_names(s) == std::vector<std::string>({"D7.pack.tmp", "D7.wal.tmp"}));
+  Call created = s.call("document.create", {{"name", "After"}, {"width", 64}, {"height", 64}, {"background", "white"}});
+  CHECK(created.ok() && created.result()["document_id"] == "D9");
 }
 
-TEST(journal_removes_segments_that_no_journal_refers_to) {
+TEST(journal_keeps_and_reports_segments_that_no_journal_refers_to) {
   test_support::TempDir temp("editor-durable");
   const std::string dir = temp.path() + "/journal";
   std::string chained;
@@ -230,9 +247,10 @@ TEST(journal_removes_segments_that_no_journal_refers_to) {
     std::ofstream(dir + "/" + name) << "x";
   }
   Stack s(temp.path());
-  CHECK(!std::filesystem::exists(dir + "/D99-3-1.seg"));
-  CHECK(!std::filesystem::exists(dir + "/D99-3-1.segpack"));
+  CHECK(std::filesystem::exists(dir + "/D99-3-1.seg"));
+  CHECK(std::filesystem::exists(dir + "/D99-3-1.segpack"));
   CHECK(std::filesystem::exists(chained));
+  CHECK(kept_names(s) == std::vector<std::string>({"D99-3-1.seg", "D99-3-1.segpack"}));
   Json journals = s.call("journal.list", Json::object()).result()["journals"];
   REQUIRE(journals.size() == 1);
   Call rec = s.call("document.recover", {{"journal_id", journals[0]["journal_id"]}});

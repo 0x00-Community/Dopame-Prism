@@ -614,7 +614,12 @@ void Persistence::remove(Document &doc) {
   if (!doc.chain.segment.empty()) {
     segments.push_back(doc.chain.segment);
   }
-  journal_.remove(doc.id, segments);
+  const std::vector<std::string> failed = journal_.remove(doc.id, segments);
+  if (!failed.empty()) {
+    health_.remove_failed.push_back(doc.id);
+    std::fprintf(stderr, "[editor-worker] closing %s kept its journal: %s could not be removed\n", doc.id.c_str(),
+                 failed.front().c_str());
+  }
   receipts_.drop(doc.id);
 }
 }

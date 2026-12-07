@@ -41,7 +41,33 @@ Json receipt_json(const ReceiptRecord &r) {
   if (!r.error.empty()) {
     out["error_code"] = r.error;
   }
+  if (!r.fingerprint.empty()) {
+    out["journal_sha256"] = r.fingerprint;
+  }
   return out;
+}
+
+namespace {
+
+bool outcome_from_json(const Json &j, ReceiptOutcome &out) {
+  if (!j.contains("outcome")) {
+    out = ReceiptOutcome::Committed;
+    return true;
+  }
+  const Json &v = j["outcome"];
+  if (!v.is_string()) {
+    return false;
+  }
+  const std::string name = v.get<std::string>();
+  for (ReceiptOutcome o : {ReceiptOutcome::Committed, ReceiptOutcome::Rejected, ReceiptOutcome::Discarded}) {
+    if (name == outcome_name(o)) {
+      out = o;
+      return true;
+    }
+  }
+  return false;
+}
+
 }
 
 bool receipt_from_json(const Json &j, ReceiptRecord &out) {
@@ -52,16 +78,20 @@ bool receipt_from_json(const Json &j, ReceiptRecord &out) {
   out.key = j["idempotency_key"].get<std::string>();
   out.method = j["method"].get<std::string>();
   out.digest = j["payload_sha256"].get<std::string>();
-  const std::string outcome = j.value("outcome", std::string("committed"));
-  out.outcome = outcome == "rejected"    ? ReceiptOutcome::Rejected
-                : outcome == "discarded" ? ReceiptOutcome::Discarded
-                                         : ReceiptOutcome::Committed;
-  out.revision = j.contains("revision") && j["revision"].is_number_unsigned() ? j["revision"].get<std::uint64_t>() : 0;
+  if (!outcome_from_json(j, out.outcome)) {
+    return false;
+  }
+  if (j.contains("revision") &&
+      !(j["revision"].is_number_unsigned() || (j["revision"].is_number_integer() && j["revision"].get<std::int64_t>() >= 0))) {
+    return false;
+  }
+  out.revision = j.contains("revision") ? j["revision"].get<std::uint64_t>() : 0;
   out.time_ms = j.contains("time_ms") && j["time_ms"].is_number_integer() ? j["time_ms"].get<std::int64_t>() : 0;
   out.transaction_id = j.contains("transaction_id") && j["transaction_id"].is_string() ? j["transaction_id"].get<std::string>() : "";
   out.document = j.contains("document_id") && j["document_id"].is_string() ? j["document_id"].get<std::string>() : "";
   out.from = j.contains("from") && j["from"].is_string() ? j["from"].get<std::string>() : "";
   out.error = j.contains("error_code") && j["error_code"].is_string() ? j["error_code"].get<std::string>() : "";
+  out.fingerprint = j.contains("journal_sha256") && j["journal_sha256"].is_string() ? j["journal_sha256"].get<std::string>() : "";
   return !out.key.empty();
 }
 
@@ -176,7 +206,7 @@ std::size_t ReceiptIndex::bytes() const {
   for (const auto &kv : by_key_) {
     const ReceiptRecord &r = kv.second;
     total += text_bytes(kv.first) + sizeof(ReceiptRecord) + text_bytes(r.key) + text_bytes(r.method) + text_bytes(r.digest) +
-             text_bytes(r.document) + text_bytes(r.from) + text_bytes(r.transaction_id) + text_bytes(r.error) +
+             text_bytes(r.document) + text_bytes(r.from) + text_bytes(r.transaction_id) + text_bytes(r.error) + text_bytes(r.fingerprint) +
              2 * sizeof(void *);
   }
   for (const auto &kv : windows_) {

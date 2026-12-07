@@ -30,6 +30,7 @@ struct ReceiptRecord {
   std::uint64_t revision = 0;
   std::string transaction_id;
   std::string error;
+  std::string fingerprint;
   std::int64_t time_ms = 0;
 };
 

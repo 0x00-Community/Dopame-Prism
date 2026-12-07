@@ -122,7 +122,6 @@ Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, Profil
 
 Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
     : pool_(pool), assets_(assets), history_(memory_), persistence_(pool, journal), readers_(pool), exporters_(pool, assets, typeset_) {
-  persistence_.sweep_temporaries();
   persistence_.load_receipts();
   persistence_.reserve_ids(documents_);
 }

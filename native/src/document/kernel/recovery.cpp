@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <limits>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -74,6 +75,8 @@ struct Replay {
   std::uint64_t valid_bytes = 0;
   std::uint64_t bad_at = 0;
   bool corrupt = false;
+  bool stopped = false;
+  std::set<std::string> ids;
   std::string next;
   std::vector<std::string> packs;
   std::deque<ReceiptRecord> receipts;
@@ -110,23 +113,72 @@ void apply_tiles(TileMap &map, const Json &tiles) {
   }
 }
 
-bool numbers_fit_int(const Json &root) {
-  std::vector<const Json *> stack{&root};
-  while (!stack.empty()) {
-    const Json *j = stack.back();
-    stack.pop_back();
-    if (j->is_number_float()) {
-      const double v = j->get<double>();
-      if (!std::isfinite(v) || std::fabs(v) > 2147483647.0) {
-        return false;
-      }
-    } else if (j->is_structured()) {
-      for (const Json &e : *j) {
-        stack.push_back(&e);
-      }
+bool whole_number(const Json &j) { return j.is_number_unsigned() || (j.is_number_integer() && j.get<std::int64_t>() >= 0); }
+
+bool fits_int(const Json &j) {
+  if (j.is_number_unsigned()) {
+    return j.get<std::uint64_t>() <= static_cast<std::uint64_t>(std::numeric_limits<int>::max());
+  }
+  if (j.is_number_integer()) {
+    const std::int64_t v = j.get<std::int64_t>();
+    return v >= std::numeric_limits<int>::min() && v <= std::numeric_limits<int>::max();
+  }
+  if (j.is_number_float()) {
+    const double v = j.get<double>();
+    return std::isfinite(v) && std::fabs(v) <= 2147483647.0;
+  }
+  return true;
+}
+
+bool field_fits(const Json &object, const char *key, bool (*check)(const Json &)) {
+  return !object.is_object() || !object.contains(key) || check(object.at(key));
+}
+
+bool tiles_fit(const Json &tiles) {
+  if (!tiles.is_array()) {
+    return true;
+  }
+  for (const Json &t : tiles) {
+    if (!field_fits(t, "tx", fits_int) || !field_fits(t, "ty", fits_int)) {
+      return false;
     }
   }
   return true;
+}
+
+bool converted_numbers_fit(const Json &rec) {
+  for (const char *holder : {"snapshot", "canvas"}) {
+    if (rec.contains(holder) &&
+        (!field_fits(rec.at(holder), "width", fits_int) || !field_fits(rec.at(holder), "height", fits_int) ||
+         !field_fits(rec.at(holder), "bit_depth", fits_int))) {
+      return false;
+    }
+  }
+  if (!field_fits(rec, "bit_depth", fits_int) || (rec.contains("tiles") && !tiles_fit(rec.at("tiles")))) {
+    return false;
+  }
+  if (rec.contains("masks") && rec.at("masks").is_array()) {
+    for (const Json &m : rec.at("masks")) {
+      if (!field_fits(m, "default", fits_int) || (m.is_object() && m.contains("tiles") && !tiles_fit(m.at("tiles")))) {
+        return false;
+      }
+    }
+  }
+  if (rec.contains("selection") && rec.at("selection").is_object()) {
+    const Json &sel = rec.at("selection");
+    if (!field_fits(sel, "generation", whole_number) || (sel.contains("tiles") && !tiles_fit(sel.at("tiles")))) {
+      return false;
+    }
+  }
+  return !rec.contains("time_ms") || rec.at("time_ms").is_number_integer() || rec.at("time_ms").is_number_float();
+}
+
+void note_ids(Replay &r, const Json &rec) {
+  for (const char *field : {"document_id", "from", "to"}) {
+    if (rec.contains(field) && rec[field].is_string()) {
+      r.ids.insert(rec[field].get<std::string>());
+    }
+  }
 }
 
 bool read_link(const Json &rec, std::string &next, std::vector<std::string> &packs) {
@@ -181,12 +233,14 @@ void replay_receipts(Replay &r, const Json &rec) {
 void replay_into(Replay &r, const std::uint8_t *data, std::size_t size) {
   r.valid_bytes = 0;
   r.corrupt = false;
+  r.stopped = false;
   std::size_t pos = 0;
   bool framed = false;
   const char *text = reinterpret_cast<const char *>(data);
   auto stop = [&] {
     r.next.clear();
     r.bad_at = pos;
+    r.stopped = true;
     r.corrupt = wal_frame_follows(text, size, pos + 1);
   };
   while (pos < size) {
@@ -198,7 +252,8 @@ void replay_into(Replay &r, const std::uint8_t *data, std::size_t size) {
     framed = framed || frame.kind == WalFrameKind::Framed;
     try {
       const Json rec = Json::parse(text + frame.json, text + frame.json + frame.size);
-      if (!rec.is_object() || !rec.contains("revision") || !numbers_fit_int(rec)) {
+      if (!rec.is_object() || !rec.contains("revision") || !whole_number(rec.at("revision")) ||
+          !converted_numbers_fit(rec)) {
         stop();
         break;
       }
@@ -353,6 +408,7 @@ void replay_into(Replay &r, const std::uint8_t *data, std::size_t size) {
       r.masks = std::move(kept_masks);
       r.revision = rec.at("revision").get<std::uint64_t>();
       r.time_ms = rec.value("time_ms", std::int64_t{0});
+      note_ids(r, rec);
       replay_receipts(r, rec);
       const std::string kind = rec.value("kind", "");
       if (rec.contains("snapshot") || kind == "commit" || kind == "undo" || kind == "redo") {
@@ -388,10 +444,92 @@ struct Chain {
   std::string missing;
   bool corrupt = false;
   std::string corrupt_file;
+  std::string placed;
+  std::size_t linked_segments = 0;
+  std::vector<std::string> unplaced;
 };
+
+bool split_segment(const std::string &name, std::string &prefix, std::uint64_t &revision) {
+  const std::size_t last = name.rfind('-');
+  if (last == std::string::npos || last == 0) {
+    return false;
+  }
+  const std::size_t middle = name.rfind('-', last - 1);
+  if (middle == std::string::npos || middle == 0 || middle + 1 == last) {
+    return false;
+  }
+  std::uint64_t value = 0;
+  for (std::size_t i = middle + 1; i < last; ++i) {
+    if (name[i] < '0' || name[i] > '9' || value > (UINT64_MAX - 9) / 10) {
+      return false;
+    }
+    value = value * 10 + static_cast<std::uint64_t>(name[i] - '0');
+  }
+  prefix = name.substr(0, middle);
+  revision = value;
+  return true;
+}
+
+bool first_record_revision(const std::string &path, std::uint64_t &revision) {
+  MappedFile file(path);
+  const char *text = reinterpret_cast<const char *>(file.data());
+  const WalFrame frame = read_wal_frame(text, file.size(), 0);
+  if (frame.kind != WalFrameKind::Framed) {
+    return false;
+  }
+  const Json rec = Json::parse(text + frame.json, text + frame.json + frame.size, nullptr, false);
+  if (!rec.is_object() || !rec.contains("revision") || !whole_number(rec["revision"])) {
+    return false;
+  }
+  revision = rec["revision"].get<std::uint64_t>();
+  return true;
+}
+
+void place_successor(const Journal &journal, Chain &c, const std::set<std::string> &seen, const std::string &file) {
+  if (!c.r.stopped || c.r.corrupt || !c.r.next.empty()) {
+    return;
+  }
+  std::vector<std::string> candidates;
+  std::vector<std::uint64_t> firsts;
+  for (const std::string &s : journal.segments()) {
+    std::string prefix;
+    std::uint64_t revision = 0;
+    std::uint64_t first = 0;
+    if (seen.count(s) != 0 || !split_segment(s, prefix, revision) || c.r.ids.count(prefix) == 0 ||
+        (c.r.records > 0 && revision < c.r.revision) || !file_exists(journal.segment_path(s)) ||
+        !first_record_revision(journal.segment_path(s), first)) {
+      continue;
+    }
+    candidates.push_back(s);
+    firsts.push_back(first);
+  }
+  if (candidates.empty()) {
+    return;
+  }
+  std::vector<std::size_t> immediate;
+  for (std::size_t i = 0; i < candidates.size(); ++i) {
+    std::string prefix;
+    std::uint64_t revision = 0;
+    if (c.r.records > 0 && split_segment(candidates[i], prefix, revision) && revision == c.r.revision) {
+      immediate.push_back(i);
+    }
+  }
+  if (immediate.size() == 1 && firsts[immediate[0]] == c.r.revision + 1) {
+    c.r.next = candidates[immediate[0]];
+    if (c.placed.empty()) {
+      c.placed = c.r.next;
+      c.linked_segments = c.segments.size();
+    }
+    return;
+  }
+  c.corrupt = true;
+  c.corrupt_file = file;
+  c.unplaced = std::move(candidates);
+}
 
 Chain read_chain(const Journal &journal, const std::string &id) {
   Chain c;
+  c.r.ids.insert(id);
   {
     MappedFile wal(journal.path_for(id));
     replay_into(c.r, wal.data(), wal.size());
@@ -403,6 +541,7 @@ Chain read_chain(const Journal &journal, const std::string &id) {
     c.corrupt_file = id + ".wal";
   }
   std::set<std::string> seen;
+  place_successor(journal, c, seen, id + ".wal");
   while (!c.r.next.empty()) {
     const std::string next = c.r.next;
     c.r.next.clear();
@@ -422,6 +561,7 @@ Chain read_chain(const Journal &journal, const std::string &id) {
       c.corrupt = true;
       c.corrupt_file = next + ".seg";
     }
+    place_successor(journal, c, seen, next + ".seg");
   }
   return c;
 }
@@ -434,6 +574,20 @@ std::vector<std::string> chain_files(const Journal &journal, const Chain &c) {
           (file_exists(journal.segment_path(s)) || file_exists(journal.segment_pack_path(s)))) {
         out.push_back(s);
       }
+    }
+  }
+  return out;
+}
+
+std::vector<std::string> removable_files(const Journal &journal, const Chain &c) {
+  if (c.placed.empty()) {
+    return chain_files(journal, c);
+  }
+  const std::set<std::string> inferred(c.segments.begin() + static_cast<std::ptrdiff_t>(c.linked_segments), c.segments.end());
+  std::vector<std::string> out;
+  for (const std::string &s : chain_files(journal, c)) {
+    if (inferred.count(s) == 0) {
+      out.push_back(s);
     }
   }
   return out;
@@ -889,12 +1043,25 @@ struct JournalRestore {
 Restored restore_journal(const std::string &old_id, const Journal &journal, ThreadPool &pool, bool truncate_corrupt) {
   const Chain c = read_chain(journal, old_id);
   if (c.corrupt && !truncate_corrupt) {
+    std::string later = "later records are intact";
+    if (!c.unplaced.empty()) {
+      later = "segment";
+      for (const std::string &s : c.unplaced) {
+        later += " " + s;
+      }
+      later += " may continue it";
+    }
     throw JournalCorrupt("journal " + old_id + " is damaged at byte " + std::to_string(c.r.bad_at) + " of " +
-                             c.corrupt_file +
-                             ": that record fails its length or checksum while later records are intact, so the file "
-                             "was left as it is. The last intact revision is " +
-                             std::to_string(c.r.revision) + "; recover with truncate_corrupt to keep the edits up to it",
+                             c.corrupt_file + ": that record fails its length or checksum while " + later +
+                             ", so every file was left as it is. The last intact revision is " +
+                             std::to_string(c.r.revision) +
+                             "; recover with truncate_corrupt to keep the edits up to it (the cut bytes are kept in a "
+                             ".cut file)",
                          c.corrupt_file, c.r.bad_at, c.r.revision);
+  }
+  if (!c.placed.empty()) {
+    std::fprintf(stderr, "[editor-worker] journal %s: followed segment %s past a damaged final record\n", old_id.c_str(),
+                 c.placed.c_str());
   }
   if (!c.missing.empty()) {
     fail(StatusCode::Interrupted, "journal " + old_id + " continues in segment " + c.missing +
@@ -971,43 +1138,78 @@ Restored restore_journal(const std::string &old_id, const Journal &journal, Thre
 
 }
 
-void Persistence::sweep_temporaries() {
-  const std::size_t removed = journal_.sweep();
-  if (removed > 0) {
-    std::fprintf(stderr, "[editor-worker] removed %zu checkpoint temporary file(s) left by an interrupted compaction\n",
-                 removed);
+namespace {
+
+std::uint64_t leading_id(const std::string &name) {
+  if (name.size() < 2 || name[0] != 'D' || name[1] < '0' || name[1] > '9') {
+    return 0;
   }
-  const std::vector<std::string> present = journal_.segments();
-  if (present.empty()) {
-    return;
+  std::uint64_t n = 0;
+  for (std::size_t i = 1; i < name.size() && name[i] >= '0' && name[i] <= '9'; ++i) {
+    if (n > (UINT64_MAX - 9) / 10) {
+      return 0;
+    }
+    n = n * 10 + static_cast<std::uint64_t>(name[i] - '0');
   }
-  std::set<std::string> referenced;
-  try {
-    for (const std::string &id : journal_.list()) {
-      const Chain chain = read_chain(journal_, id);
-      if (chain.corrupt) {
-        std::fprintf(stderr, "[editor-worker] kept every journal segment: journal %s is damaged in %s\n", id.c_str(),
-                     chain.corrupt_file.c_str());
-        return;
-      }
-      for (const std::string &s : chain_files(journal_, chain)) {
-        referenced.insert(s);
+  return n;
+}
+
+std::string journal_fingerprint(const Journal &journal, const std::string &id) {
+  MappedFile wal(journal.path_for(id));
+  return to_hex(sha256(wal.data(), wal.size()));
+}
+
+std::size_t next_frame(const char *text, std::size_t size, std::size_t from) {
+  for (std::size_t at = from; at < size; ++at) {
+    const void *hit = std::memchr(text + at, 'R', size - at);
+    if (!hit) {
+      return size;
+    }
+    at = static_cast<std::size_t>(static_cast<const char *>(hit) - text);
+    if (read_wal_frame(text, size, at).kind == WalFrameKind::Framed) {
+      return at;
+    }
+  }
+  return size;
+}
+
+}
+
+void Persistence::report_kept(const std::set<std::string> &referenced, bool complete) {
+  for (const KeptFile &f : journal_.temporaries()) {
+    health_.kept.push_back(f);
+  }
+  const std::vector<std::string> ids = journal_.list();
+  const std::set<std::string> wals(ids.begin(), ids.end());
+  for (const std::string &name : journal_.names()) {
+    if (name.find(".cut-") != std::string::npos) {
+      health_.kept.push_back(KeptFile{name, journal_.file_bytes(name)});
+      continue;
+    }
+    for (const char *suffix : {".segpack", ".seg", ".pack"}) {
+      const std::size_t n = std::strlen(suffix);
+      if (name.size() > n && name.compare(name.size() - n, n, suffix) == 0) {
+        const std::string stem = name.substr(0, name.size() - n);
+        const bool segment = std::strcmp(suffix, ".pack") != 0;
+        if ((segment && referenced.count(stem) == 0) || (!segment && wals.count(stem) == 0)) {
+          health_.kept.push_back(KeptFile{name, journal_.file_bytes(name)});
+        }
+        break;
       }
     }
-  } catch (const std::exception &e) {
-    std::fprintf(stderr, "[editor-worker] kept every journal segment: a journal could not be read (%s)\n", e.what());
+  }
+  if (health_.kept.empty()) {
     return;
   }
-  std::vector<std::string> orphans;
-  for (const std::string &s : present) {
-    if (referenced.count(s) == 0) {
-      orphans.push_back(s);
-    }
+  std::uint64_t bytes = 0;
+  for (const KeptFile &f : health_.kept) {
+    bytes += f.bytes;
   }
-  if (!orphans.empty()) {
-    journal_.drop_segments(orphans);
-    std::fprintf(stderr, "[editor-worker] removed %zu journal segment(s) that no journal refers to\n", orphans.size());
-  }
+  std::fprintf(stderr,
+               "[editor-worker] kept %zu journal file(s) (%llu bytes) that no journal refers to or that an interrupted "
+               "compaction left%s\n",
+               health_.kept.size(), static_cast<unsigned long long>(bytes),
+               complete ? "" : "; some journals are damaged, so they may still belong to one");
 }
 
 std::string Persistence::roll_forward(const std::string &id, const std::string &from, const std::string &to) {
@@ -1015,21 +1217,43 @@ std::string Persistence::roll_forward(const std::string &id, const std::string &
     return id;
   }
   if (from == id && !file_exists(journal_.path_for(to))) {
+    if (file_exists(journal_.pack_path(to))) {
+      std::fprintf(stderr,
+                   "[editor-worker] did not finish the recovery of journal %s as %s: a tile pack named %s is already "
+                   "there; both are kept\n",
+                   from.c_str(), to.c_str(), to.c_str());
+      return id;
+    }
     journal_.rename(from, to);
     std::fprintf(stderr, "[editor-worker] finished the recovery of journal %s as %s\n", from.c_str(), to.c_str());
     return to;
   }
-  if (to == id && file_exists(journal_.pack_path(from)) && !file_exists(journal_.pack_path(to))) {
-    journal_.rename_pack(from, to);
-    std::fprintf(stderr, "[editor-worker] finished renaming the tile pack of %s to %s\n", from.c_str(), to.c_str());
+  if (to == id && file_exists(journal_.pack_path(from)) && file_exists(journal_.pack_path(to))) {
+    std::fprintf(stderr,
+                 "[editor-worker] the tile pack of %s is still named %s, but a pack named %s is already there; both are "
+                 "kept\n",
+                 to.c_str(), from.c_str(), to.c_str());
+  } else if (to == id && file_exists(journal_.pack_path(from))) {
+    if (journal_.rename_pack(from, to)) {
+      std::fprintf(stderr, "[editor-worker] finished renaming the tile pack of %s to %s\n", from.c_str(), to.c_str());
+    } else {
+      std::fprintf(stderr, "[editor-worker] the tile pack of %s could not be renamed to %s\n", from.c_str(), to.c_str());
+    }
   }
   return id;
 }
 
 void Persistence::load_receipts() {
+  health_ = JournalHealth{};
+  std::set<std::string> referenced;
+  bool complete = true;
   for (const std::string &id : journal_.list()) {
     try {
       const Chain c = read_chain(journal_, id);
+      for (const std::string &s : chain_files(journal_, c)) {
+        referenced.insert(s);
+      }
+      complete = complete && !c.corrupt;
       const std::string now = roll_forward(id, c.r.recover_from, c.r.recover_to);
       for (const ReceiptRecord &r : c.r.receipts) {
         receipts_.add(now, r);
@@ -1038,24 +1262,58 @@ void Persistence::load_receipts() {
         receipts_.rename(c.r.recover_from, now);
       }
     } catch (const std::exception &e) {
+      complete = false;
       std::fprintf(stderr, "[editor-worker] receipts of journal %s not indexed: %s\n", id.c_str(), e.what());
     }
   }
+  report_kept(referenced, complete);
   if (!file_exists(journal_.requests_path())) {
     return;
   }
   std::vector<std::string> lines;
+  std::uint64_t good_end = 0;
+  bool torn = false;
   {
     MappedFile log(journal_.requests_path());
     const char *text = reinterpret_cast<const char *>(log.data());
     std::size_t pos = 0;
     while (pos < log.size()) {
       const WalFrame f = read_wal_frame(text, log.size(), pos);
-      if (f.kind != WalFrameKind::Framed) {
+      if (f.kind == WalFrameKind::Framed) {
+        lines.emplace_back(text + f.json, f.size);
+        pos = f.next;
+        good_end = pos;
+        continue;
+      }
+      const std::size_t resume = next_frame(text, log.size(), pos + 1);
+      if (resume >= log.size()) {
+        torn = true;
         break;
       }
-      lines.emplace_back(text + f.json, f.size);
-      pos = f.next;
+      health_.request_log = "damaged";
+      std::fprintf(stderr, "[editor-worker] request log: skipped %zu damaged bytes at %zu\n", resume - pos, pos);
+      pos = resume;
+    }
+  }
+  if (torn) {
+    if (journal_.seal_requests(good_end)) {
+      std::fprintf(stderr, "[editor-worker] request log: removed an unfinished record after byte %llu\n",
+                   static_cast<unsigned long long>(good_end));
+    } else {
+      health_.request_log = "unsealed";
+      std::fprintf(stderr, "[editor-worker] request log: an unfinished record after byte %llu could not be removed\n",
+                   static_cast<unsigned long long>(good_end));
+    }
+  }
+  for (const std::string &line : lines) {
+    const Json j = Json::parse(line, nullptr, false);
+    if (!j.is_object()) {
+      continue;
+    }
+    for (const char *field : {"from", "document_id"}) {
+      if (j.contains(field) && j[field].is_string()) {
+        logged_high_ = std::max(logged_high_, leading_id(j[field].get<std::string>()));
+      }
     }
   }
   const std::size_t keep_from = lines.size() > kReceiptWindow ? lines.size() - kReceiptWindow : 0;
@@ -1064,24 +1322,50 @@ void Persistence::load_receipts() {
     if (!receipt_from_json(Json::parse(lines[i], nullptr, false), r)) {
       continue;
     }
-    if (r.outcome == ReceiptOutcome::Discarded && !r.from.empty() && file_exists(journal_.path_for(r.from))) {
-      try {
-        journal_.remove(r.from, chain_files(journal_, read_chain(journal_, r.from)));
-        receipts_.drop(r.from);
-        std::fprintf(stderr, "[editor-worker] finished discarding journal %s\n", r.from.c_str());
-      } catch (const std::exception &e) {
-        std::fprintf(stderr, "[editor-worker] journal %s not discarded: %s\n", r.from.c_str(), e.what());
-      }
+    if (r.outcome == ReceiptOutcome::Discarded && !r.from.empty() && file_exists(journal_.path_for(r.from)) &&
+        !finish_discard(r)) {
+      continue;
     }
     receipts_.log(std::move(r));
   }
-  if (lines.size() > 2 * kReceiptWindow) {
+  if (lines.size() > 2 * kReceiptWindow && health_.request_log == "ok") {
     try {
       journal_.rewrite_requests(std::vector<std::string>(lines.begin() + static_cast<std::ptrdiff_t>(keep_from), lines.end()));
     } catch (const std::exception &e) {
       std::fprintf(stderr, "[editor-worker] request log not compacted: %s\n", e.what());
     }
   }
+}
+
+bool Persistence::finish_discard(const ReceiptRecord &r) {
+  std::string now;
+  try {
+    now = journal_fingerprint(journal_, r.from);
+  } catch (const std::exception &) {
+  }
+  if (r.fingerprint.empty() || now != r.fingerprint) {
+    health_.undiscarded.push_back(r.from);
+    std::fprintf(stderr,
+                 "[editor-worker] kept journal %s: a discard of that name is recorded, but %s, so it may be another "
+                 "document\n",
+                 r.from.c_str(), r.fingerprint.empty() ? "the record does not identify the file" : "the file differs from the one discarded");
+    return true;
+  }
+  try {
+    const std::vector<std::string> failed = journal_.remove(r.from, removable_files(journal_, read_chain(journal_, r.from)));
+    if (!failed.empty()) {
+      health_.remove_failed.push_back(r.from);
+      std::fprintf(stderr, "[editor-worker] journal %s only partly discarded: %s could not be removed\n", r.from.c_str(),
+                   failed.front().c_str());
+      return !file_exists(journal_.path_for(r.from));
+    }
+    receipts_.drop(r.from);
+    std::fprintf(stderr, "[editor-worker] finished discarding journal %s\n", r.from.c_str());
+    return true;
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "[editor-worker] journal %s not discarded: %s\n", r.from.c_str(), e.what());
+  }
+  return !file_exists(journal_.path_for(r.from));
 }
 
 void Persistence::log_request(const ReceiptRecord &record, bool sync, const char *point) {
@@ -1107,9 +1391,16 @@ void Persistence::reject(const RequestStamp &request, const std::string &code) n
 }
 
 void Persistence::reserve_ids(DocumentTable &documents) {
-  for (const std::string &id : journal_.list()) {
-    documents.raise_number(numeric_id(id, 'D'));
+  documents.raise_number(logged_high_);
+  for (const std::string &name : journal_.names()) {
+    documents.raise_number(leading_id(name));
   }
+}
+
+JournalHealth Persistence::health() const {
+  JournalHealth out = health_;
+  out.read_only = journal_.broken_ids();
+  return out;
 }
 
 std::vector<JournalSummary> Persistence::journals(const DocumentTable &documents) {
@@ -1120,14 +1411,16 @@ std::vector<JournalSummary> Persistence::journals(const DocumentTable &documents
     }
     const Chain c = read_chain(journal_, id);
     const Replay &r = c.r;
-    if (r.records == 0) {
+    if (r.records == 0 && !c.corrupt) {
       continue;
     }
     JournalSummary summary{id, r.name, r.revision, r.width, r.height, r.time_ms, r.records,
-                           static_cast<std::size_t>(c.bytes), file_exists(journal_.pack_path(id)), "", 0};
+                           static_cast<std::size_t>(c.bytes), file_exists(journal_.pack_path(id)), "", 0, 0, {}};
     if (c.corrupt) {
       summary.damaged_file = c.corrupt_file;
       summary.damaged_at = r.bad_at;
+      summary.damaged_revision = r.revision;
+      summary.unplaced = c.unplaced;
     }
     out.push_back(std::move(summary));
   }
@@ -1141,7 +1434,7 @@ void Persistence::discard(const DocumentTable &documents, const std::string &id,
   if (!file_exists(journal_.path_for(id))) {
     fail(StatusCode::NotFound, "journal " + id + " not found");
   }
-  const std::vector<std::string> files = chain_files(journal_, read_chain(journal_, id));
+  const std::vector<std::string> files = removable_files(journal_, read_chain(journal_, id));
   ReceiptRecord r;
   if (!request.empty()) {
     r.key = request.key;
@@ -1149,13 +1442,22 @@ void Persistence::discard(const DocumentTable &documents, const std::string &id,
     r.digest = request.digest;
     r.outcome = ReceiptOutcome::Discarded;
     r.from = id;
+    r.fingerprint = journal_fingerprint(journal_, id);
     r.time_ms = now_ms();
     log_request(r, true, "discard.recorded");
   }
-  journal_.remove(id, files);
-  receipts_.drop(id);
-  if (!request.empty()) {
+  const std::vector<std::string> failed = journal_.remove(id, files);
+  if (failed.empty()) {
+    receipts_.drop(id);
+  }
+  if (!request.empty() && !file_exists(journal_.path_for(id))) {
     receipts_.log(std::move(r));
+  }
+  if (!failed.empty()) {
+    health_.remove_failed.push_back(id);
+    throw JournalFailure("journal: the discard of " + id + " was recorded, but " + failed.front() +
+                             " could not be removed; the files that are left are kept and listed again",
+                         false);
   }
 }
 

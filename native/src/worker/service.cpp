@@ -466,7 +466,9 @@ Route Service::route(const InFrame &in, ReadStatus status) const noexcept {
   }
 }
 
-Json Service::open(const InFrame &in, ReadStatus status, RequestEnvelope &env) {
+namespace {
+
+Json read_envelope(const InFrame &in, ReadStatus status, RequestEnvelope &env) {
   Json request;
   if (status != ReadStatus::TooLarge || !in.json.empty()) {
     request = Json::parse(in.json, nullptr, false);
@@ -481,7 +483,18 @@ Json Service::open(const InFrame &in, ReadStatus status, RequestEnvelope &env) {
       env.trace_id = *tid;
       env.has_trace = true;
     }
+    auto method = request.find("method");
+    if (method != request.end() && method->is_string()) {
+      env.method = method->get<std::string>();
+    }
   }
+  return request;
+}
+
+}
+
+Json Service::open(const InFrame &in, ReadStatus status, RequestEnvelope &env) {
+  Json request = read_envelope(in, status, env);
   if (status == ReadStatus::TooLarge) {
     fail(StatusCode::OutOfBudget, "frame exceeds max_json (16 MiB) or max_bin (256 MiB)");
   }
@@ -743,10 +756,7 @@ OutFrame Service::refuse(const InFrame &in, StatusCode code, const std::string &
   try {
     RequestEnvelope env;
     Outcome out;
-    try {
-      open(in, ReadStatus::Ok, env);
-    } catch (...) {
-    }
+    (void)read_envelope(in, ReadStatus::Ok, env);
     fail_with(out, code, message);
     return seal(env, out);
   } catch (...) {

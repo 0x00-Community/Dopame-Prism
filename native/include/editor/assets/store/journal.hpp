@@ -68,6 +68,12 @@ struct CheckpointPlan {
 };
 
 bool valid_segment_name(const std::string &name);
+bool temporary_name(const std::string &name);
+
+struct KeptFile {
+  std::string name;
+  std::uint64_t bytes = 0;
+};
 
 class Journal {
 public:
@@ -84,8 +90,9 @@ public:
   std::string wal_file(const std::string &document_id, const std::string &segment) const;
   std::string requests_path() const { return dir_ + "/requests.log"; }
   void append_request(const std::string &line, bool sync, const char *point);
+  bool seal_requests(std::uint64_t end);
   void rewrite_requests(const std::vector<std::string> &lines);
-  void rename_pack(const std::string &from, const std::string &to);
+  bool rename_pack(const std::string &from, const std::string &to);
   std::string pack_file(const std::string &document_id, const std::string &segment) const;
   void append(const std::string &document_id, const std::string &line) { append(document_id, "", line); }
   void append(const std::string &document_id, const std::string &segment, const std::string &line);
@@ -93,7 +100,7 @@ public:
   void close(const std::string &document_id) { close(document_id, ""); }
   void close(const std::string &document_id, const std::string &segment);
   void close_all();
-  void remove(const std::string &document_id, const std::vector<std::string> &segments);
+  std::vector<std::string> remove(const std::string &document_id, const std::vector<std::string> &segments);
   void rename(const std::string &from, const std::string &to);
   void truncate(const std::string &document_id, const std::string &segment, std::uint64_t wal_bytes,
                 std::uint64_t pack_bytes);
@@ -101,23 +108,30 @@ public:
   void install(const CheckpointPlan &plan) const;
   std::vector<std::string> list() const;
   std::vector<std::string> segments() const;
-  void drop_segments(const std::vector<std::string> &segments);
-  std::size_t sweep();
+  std::vector<std::string> names() const;
+  std::vector<KeptFile> temporaries() const;
+  std::uint64_t file_bytes(const std::string &name) const;
+  std::vector<std::string> drop_segments(const std::vector<std::string> &segments);
   bool broken(const std::string &document_id) const { return broken_.count(document_id) != 0; }
+  std::vector<std::string> broken_ids() const { return std::vector<std::string>(broken_.begin(), broken_.end()); }
   void refuse_broken(const std::string &document_id) const;
   void set_commit_sync(Durability level) { commit_sync_ = level; }
   Durability commit_sync() const { return commit_sync_; }
 
 private:
   int open_file(const std::string &path);
+  void ensure_directory();
   void close_file(const std::string &path);
   bool roll_back(const std::string &document_id, int fd, off_t start);
   bool sync_dir();
+  bool unlink_file(const std::string &path, std::vector<std::string> &failed);
 
   std::string dir_;
   std::map<std::string, UniqueFd> fds_;
   std::set<std::string> broken_;
   Durability commit_sync_ = Durability::Os;
+  bool dir_ready_ = false;
+  off_t requests_end_ = -1;
 };
 
 }

@@ -510,6 +510,7 @@ add_executable(editor_tests
   tests/service/test_faults.cpp
   tests/support/durable_ledger.cpp
   tests/base/test_durable_ledger.cpp
+  tests/document/kernel/test_power_loss.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 target_include_directories(editor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)

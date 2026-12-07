@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <future>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -32,6 +33,16 @@ struct JournalSummary {
   bool recoverable = false;
   std::string damaged_file;
   std::uint64_t damaged_at = 0;
+  std::uint64_t damaged_revision = 0;
+  std::vector<std::string> unplaced;
+};
+
+struct JournalHealth {
+  std::vector<KeptFile> kept;
+  std::vector<std::string> undiscarded;
+  std::vector<std::string> remove_failed;
+  std::vector<std::string> read_only;
+  std::string request_log = "ok";
 };
 
 struct Recovery {
@@ -116,7 +127,7 @@ public:
   DeviceFlushStats device_flushes(const Document &doc) const;
 
   void reserve_ids(DocumentTable &documents);
-  void sweep_temporaries();
+  JournalHealth health() const;
   void require_writable(const Document &doc) const { journal_.refuse_broken(doc.id); }
   std::vector<JournalSummary> journals(const DocumentTable &documents);
   void discard(const DocumentTable &documents, const std::string &journal_id,
@@ -134,6 +145,8 @@ private:
   std::uint64_t pack_bytes(const Document &doc) const;
   std::string roll_forward(const std::string &id, const std::string &from, const std::string &to);
   void log_request(const ReceiptRecord &record, bool sync, const char *point);
+  bool finish_discard(const ReceiptRecord &record);
+  void report_kept(const std::set<std::string> &referenced, bool complete);
 
   ThreadPool &pool_;
   Journal &journal_;
@@ -143,6 +156,8 @@ private:
   bool device_flush_ = true;
   std::chrono::milliseconds flush_idle_{1000};
   ReceiptIndex receipts_;
+  JournalHealth health_;
+  std::uint64_t logged_high_ = 0;
 };
 
 }

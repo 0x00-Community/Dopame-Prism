@@ -2,6 +2,7 @@
 #include "harness.hpp"
 #include "journal_stack.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -156,6 +157,21 @@ std::vector<std::string> temporaries(const std::string &dir) {
   return out;
 }
 
+bool temporaries_kept_and_reported(Stack &s, const std::string &dir) {
+  std::vector<std::string> reported;
+  const Json list = s.call("journal.list", Json::object()).result();
+  for (const Json &k : list["health"]["kept_files"]) {
+    const std::string name = k["name"];
+    if (name.find(".tmp") != std::string::npos) {
+      reported.push_back(name);
+    }
+  }
+  std::vector<std::string> present = temporaries(dir);
+  std::sort(reported.begin(), reported.end());
+  std::sort(present.begin(), present.end());
+  return reported == present;
+}
+
 struct Reference {
   std::string before;
   std::string after;
@@ -236,7 +252,7 @@ void check_row(const Row &row) {
     return;
   }
   Stack s(dir);
-  CHECK(temporaries(dir).empty());
+  CHECK(temporaries_kept_and_reported(s, dir));
   const std::string point = row.point;
   if (twice(row.op) && (point == "checkpoint.installed" || point == "checkpoint.retiring" || point == "checkpoint.retired")) {
     bool live_pack = false;
@@ -404,7 +420,7 @@ void check_journal_row(const JournalRow &row) {
     return;
   }
   Stack s(dir);
-  CHECK(temporaries(dir).empty());
+  CHECK(temporaries_kept_and_reported(s, dir));
   Json journals = s.call("journal.list", Json::object()).result()["journals"];
   if (row.op == JournalOp::Discard) {
     CHECK_EQ(journals.size(), static_cast<std::size_t>(1 - row.delta));

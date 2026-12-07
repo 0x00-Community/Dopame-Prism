@@ -20,10 +20,29 @@ Reply journal_list(Kernel &k, const Json &, const InFrame &) {
                        {"bytes", j.bytes},
                        {"recoverable", j.recoverable}});
     if (!j.damaged_file.empty()) {
-      out.back()["damaged"] = Json{{"file", j.damaged_file}, {"offset", j.damaged_at}};
+      out.back()["damaged"] = Json{{"file", j.damaged_file}, {"offset", j.damaged_at}, {"last_good_revision", j.damaged_revision}};
+      if (!j.unplaced.empty()) {
+        out.back()["damaged"]["later_segments"] = j.unplaced;
+      }
     }
   }
-  return {Json{{"journals", std::move(out)}}, {}};
+  const JournalHealth health = k.persistence().health();
+  Json kept = Json::array();
+  std::uint64_t kept_bytes = 0;
+  for (const KeptFile &f : health.kept) {
+    kept.push_back(Json{{"name", f.name}, {"bytes", f.bytes}});
+    kept_bytes += f.bytes;
+  }
+  const bool degraded = !health.kept.empty() || !health.undiscarded.empty() || !health.remove_failed.empty() ||
+                        !health.read_only.empty() || health.request_log != "ok";
+  Json state{{"status", degraded ? "degraded" : "ok"},
+             {"kept_files", std::move(kept)},
+             {"kept_bytes", kept_bytes},
+             {"undiscarded", health.undiscarded},
+             {"remove_failed", health.remove_failed},
+             {"read_only", health.read_only},
+             {"request_log", health.request_log}};
+  return {Json{{"journals", std::move(out)}, {"health", std::move(state)}}, {}};
 }
 
 Reply journal_discard(Kernel &k, const Json &p, const InFrame &) {
