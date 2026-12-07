@@ -769,4 +769,11 @@ TEST(asset_store_output_takes_positional_writes_and_hashes_the_file) {
   CHECK_EQ(info.sha256, to_hex(sha256(data.data(), data.size())));
   MappedFile file = store.map(info.id);
   CHECK(file.size() == data.size() && std::memcmp(file.data(), data.data(), data.size()) == 0);
+  OutputAsset ordered(store, "ordered.raw", "application/octet-stream");
+  ordered.write_at(0, data.data(), third);
+  ordered.write_at(third, data.data() + third, data.size() - third);
+  ordered.write_at(data.size() + 7, data.data(), 0);
+  const AssetInfo in_order = ordered.close();
+  CHECK_EQ(in_order.size, static_cast<std::uint64_t>(data.size()));
+  CHECK_EQ(in_order.sha256, info.sha256);
 }

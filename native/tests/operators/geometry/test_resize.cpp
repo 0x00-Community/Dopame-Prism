@@ -438,6 +438,17 @@ TEST(resample_float32_rows_match_the_tile_resampler_and_read_in_order) {
     refused = true;
   }
   CHECK(refused);
+  int skipped_calls = 0;
+  RowResamplerF32 skipping(kSw, kSh, kDw, kDh, Resample::Bicubic,
+                           [&](int, int, std::uint16_t *) { ++skipped_calls; }, pool());
+  bool skip_refused = false;
+  try {
+    skipping.read(kDh - 1, 1, got.data());
+  } catch (const std::exception &) {
+    skip_refused = true;
+  }
+  CHECK(skip_refused);
+  CHECK_EQ(skipped_calls, 0);
 }
 
 namespace {

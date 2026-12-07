@@ -430,10 +430,17 @@ void AssetStore::write_output_at(const std::string &id, std::uint64_t offset, co
   if (offset > kMaxAssetBytes || size > kMaxAssetBytes - offset) {
     fail(StatusCode::OutOfBudget, "output asset exceeds max_asset");
   }
+  if (size == 0) {
+    return;
+  }
   if (!write_at(e.fd.get(), data, size, offset)) {
     fail(StatusCode::InternalError, "cannot write asset file: " + errno_text());
   }
-  e.positional = true;
+  if (!e.positional && offset == e.info.size) {
+    e.running.update(data, size);
+  } else {
+    e.positional = true;
+  }
   e.info.size = std::max(e.info.size, offset + size);
 }
 

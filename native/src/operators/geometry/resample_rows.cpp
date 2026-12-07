@@ -168,7 +168,7 @@ void RowResamplerF32::scatter_to(int last, int from) {
 }
 
 void RowResamplerF32::read(int y, int rows, float *rgba, Output output) {
-  if (y <= last_read_ || y < 0 || rows < 1 || y + rows > dst_h_) {
+  if (y != last_read_ + 1 || rows < 1 || y + rows > dst_h_) {
     fail(StatusCode::InternalError, "Float32 resampler rows must be read once, in order");
   }
   last_read_ = y + rows - 1;
