@@ -317,6 +317,8 @@ add_library(editor_document STATIC
   src/document/kernel/exporters.cpp
   src/document/kernel/persistence.cpp
   src/document/kernel/recovery.cpp
+  src/document/kernel/journal_replay.cpp
+  src/document/kernel/journal_restore.cpp
   src/document/kernel/receipts.cpp
   src/document/args/shape_args.cpp
   src/document/args/style_args.cpp
