@@ -2,7 +2,9 @@ import * as actions from '../../../actions/index.ts'
 import type { ProcessorTarget } from '../../../actions/index.ts'
 import { useApp } from '../../../state/store.ts'
 import { Check, Field, NumberField, Slider } from '../../widgets/widgets.tsx'
-import { DialogFrame, close, Radios } from '../frame.tsx'
+import { DialogFrame, OutcomeLine, close, Radios } from '../frame.tsx'
+import { bitDepth } from '../../../model/colorProfile.ts'
+import { bulkOutcome } from '../../../model/exportOutcome.ts'
 import { useDialogValues } from '../../hooks/sticky.ts'
 
 type Source = 'open' | 'files'
@@ -31,6 +33,7 @@ function TargetRow({ title, value, onChange, children }: { title: string; value:
 
 export function ImageProcessorDialog() {
   const open = useApp((s) => s.docs.length)
+  const deep = useApp((s) => s.docs.filter((d) => bitDepth(d.snapshot.color) === 16).length)
   const keep = useDialogValues()
   const [source, setSource] = keep<Source>(open > 0 ? 'open' : 'files')
   const [jpeg, setJpeg] = keep<ProcessorTarget>({ enabled: true, resize: false, width: 1600, height: 1600 })
@@ -40,6 +43,7 @@ export function ImageProcessorDialog() {
   const [tiff, setTiff] = keep<ProcessorTarget>({ enabled: false, resize: false, width: 1600, height: 1600 })
   const [icc, setIcc] = keep(true)
   const [copyright, setCopyright] = keep('')
+  const jpegOutcome = bulkOutcome('jpeg', source === 'open' ? [...Array<number>(deep).fill(16), ...Array<number>(open - deep).fill(8)] : null)
   const any = jpeg.enabled || psd.enabled || tiff.enabled
   const run = () => {
     if (!any) return
@@ -66,9 +70,11 @@ export function ImageProcessorDialog() {
           <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={130} />
           <Check label="Convert Profile to sRGB" checked={toSrgb} onChange={setToSrgb} />
         </div>
+        <OutcomeLine text={`${jpegOutcome.text}.`} narrowed={jpegOutcome.narrowed} />
       </TargetRow>
       <TargetRow title="Save as PSD" value={psd} onChange={setPsd} />
       <TargetRow title="Save as TIFF" value={tiff} onChange={setTiff} />
+      {psd.enabled || tiff.enabled ? <span className="muted">PSD and TIFF keep 16 bits per channel when the image has them.</span> : null}
       <span className="dialog-section">4 · Preferences</span>
       <Field label="Copyright Info:">
         <input

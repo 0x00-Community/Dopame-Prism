@@ -7,7 +7,7 @@ import { TempDoc } from '../../session/tempDoc.ts'
 import { pickFolder } from '../../platform/fileAccess.ts'
 import { EXTENSION, fileSafe } from '../../formats/fileNames.ts'
 import { notify } from '../../state/notify.ts'
-import { FolderWrites } from '../document/fileWrites.ts'
+import { ExportLog, FolderWrites } from '../document/fileWrites.ts'
 
 function capture(nodes: readonly LayerNode[]): Record<string, LayerCompState> {
   const out: Record<string, LayerCompState> = {}
@@ -87,6 +87,7 @@ export function layerCompsToFiles(o: CompsToFilesOptions): Promise<void> {
     if (!dir) return
     const t0 = performance.now()
     const out = new FolderWrites()
+    const log = new ExportLog()
     let written = 0
     for (const [i, comp] of comps.entries()) {
       store.set({ status: `Layer Comps to Files: ${i + 1} of ${comps.length} — ${comp.name}` })
@@ -96,11 +97,11 @@ export function layerCompsToFiles(o: CompsToFilesOptions): Promise<void> {
         const name = `${fileSafe(o.prefix, 'Layer Comp')}_${String(i).padStart(4, '0')}_${fileSafe(comp.name, 'Layer Comp')}.${EXTENSION[o.format]}`
         const file = await out.file(dir, name)
         if (!file) return
-        await temp.exportTo(file, o.format, o.format === 'psd' ? {} : { quality: o.quality, convert_srgb: false, embed_profile: o.embedProfile })
+        log.record(file.name, await temp.exportTo(file, o.format, o.format === 'psd' ? {} : { quality: o.quality, convert_srgb: false, embed_profile: o.embedProfile }))
         written += 1
       })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    notify('info', `Exported ${written} layer comp${written === 1 ? '' : 's'} to ${dir.name} in ${seconds} s${out.note()}`)
+    notify('info', `Exported ${written} layer comp${written === 1 ? '' : 's'} to ${dir.name} in ${seconds} s${log.note()}${out.note()}`)
   }) as Promise<void>
 }

@@ -1,3 +1,4 @@
+import { exportLogLine, narrowedNote, narrowing, type LoggedExport } from '../../model/exportOutcome.ts'
 import { copyName, retarget, type Precheck, type SaveChoice, type TargetFacts, type WriteKind } from '../../model/saveFlow.ts'
 import type { CompatReport } from '../../model/types.ts'
 import { fileIn, pickSaveHandle, writeBytes, type FileType } from '../../platform/fileAccess.ts'
@@ -116,5 +117,18 @@ export class FolderWrites {
   note(): string {
     const n = this.kept.length
     return n ? `; ${n} file${n === 1 ? '' : 's'} not replaced because ${n === 1 ? 'it is' : 'they are'} the file of an open document: ${this.kept.join(', ')}` : ''
+  }
+}
+
+export class ExportLog {
+  narrowed = 0
+
+  record(name: string, e: LoggedExport): void {
+    console.info(exportLogLine(name, e))
+    if (narrowing(e.export_report)) this.narrowed += 1
+  }
+
+  note(): string {
+    return narrowedNote(this.narrowed)
   }
 }

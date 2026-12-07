@@ -1,4 +1,5 @@
-import { releaseAsset, saveAsset, uploadFile, type AssetRef } from './assets.ts'
+import { releaseAsset, saveAsset, uploadFile } from './assets.ts'
+import type { ExportResult } from './reads.ts'
 import type { DocumentSession } from './session.ts'
 import { buildTransaction } from './transaction.ts'
 import type { ProfilePolicy } from '../model/colorProfile.ts'
@@ -49,14 +50,15 @@ export class TempDoc {
     this.revision = reply.result.revision
   }
 
-  async export(format: string, options: Record<string, unknown>): Promise<AssetRef> {
-    return (await call<AssetRef>('document.export', { document_id: this.id, format, ...options }, { idempotencyKey: newId('export') })).result
+  async export(format: string, options: Record<string, unknown>): Promise<ExportResult> {
+    return (await call<ExportResult>('document.export', { document_id: this.id, format, ...options }, { idempotencyKey: newId('export') })).result
   }
 
-  async exportTo(file: FileSystemFileHandle, format: string, options: Record<string, unknown>): Promise<void> {
+  async exportTo(file: FileSystemFileHandle, format: string, options: Record<string, unknown>): Promise<ExportResult> {
     const asset = await this.export(format, options)
     try {
       await saveAsset(file, asset)
+      return asset
     } finally {
       releaseAsset(asset)
     }

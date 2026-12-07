@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { applyDataSet, exportDataSets, parseCsv, saveVariables, savedVariables } from '../../../actions/index.ts'
+import { bitDepth } from '../../../model/colorProfile.ts'
+import { exportOutcome, outcomeText } from '../../../model/exportOutcome.ts'
 import type { ExportFormat } from '../../../model/types.ts'
 import { useDoc } from '../../../state/store.ts'
 import { Check, Dropdown, Field } from '../../widgets/widgets.tsx'
-import { DialogFrame, close, useCancel } from '../frame.tsx'
+import { DialogFrame, OutcomeLine, close, useCancel } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 
 export function VariablesDialog() {
@@ -29,6 +31,7 @@ export function VariablesDialog() {
   })
   if (!doc) return null
   const count = sets.rows.length
+  const outcome = exportOutcome({ format, depth: bitDepth(doc.snapshot.color), profile: doc.snapshot.color?.profile, convertSrgb: format !== 'psd', embedProfile: format === 'psd' })
   const at = Math.min(index, Math.max(0, count - 1))
   const go = (i: number) => {
     const next = (i + count) % count
@@ -98,6 +101,7 @@ export function VariablesDialog() {
           <Dropdown<string> value={nameColumn} options={[{ id: '', label: 'Document name + number' }, ...sets.headers.map((h) => ({ id: h, label: h }))]} width={200} onChange={setNameColumn} />
         </Field>
       </div>
+      <OutcomeLine text={`Each file holds ${outcomeText(outcome)}.`} narrowed={outcome.narrowed} />
     </DialogFrame>
   )
 }

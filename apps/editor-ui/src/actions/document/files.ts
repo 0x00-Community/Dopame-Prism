@@ -18,7 +18,7 @@ import { writeAccess, pickFile, pickFileHandle, pickFolder, pickSaveHandle, type
 import { layeredFormat, retryAfterFailure, saveTarget, sourceFormat, type LayeredFormat, type SaveTarget } from '../../model/saveTarget.ts'
 import { notify } from '../../state/notify.ts'
 import { copyName, freshSaveState, retarget } from '../../model/saveFlow.ts'
-import { askSavePrecheck, FolderWrites, logPrecheck, targetFacts, writeBytesCopy, writeCopy } from './fileWrites.ts'
+import { askSavePrecheck, ExportLog, FolderWrites, logPrecheck, targetFacts, writeBytesCopy, writeCopy } from './fileWrites.ts'
 import { runSave } from './saveFlow.ts'
 import { refuseInWorkspace } from '../core/modal.ts'
 
@@ -347,6 +347,7 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
     if (!dir) return
     const layers = exportableLayers(doc.snapshot.nodes, o.visibleOnly)
     const out = new FolderWrites()
+    const log = new ExportLog()
     let written = 0
     let skipped = 0
     for (const [i, layer] of layers.entries()) {
@@ -360,13 +361,14 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
         const file = await out.file(dir, `${fileSafe(o.prefix, 'Layer')}_${String(i).padStart(4, '0')}_${fileSafe(layer.name, 'Layer')}.${EXTENSION[o.format]}`)
         if (file) {
           await saveAsset(file, asset)
+          log.record(file.name, asset)
           written += 1
         }
       } finally {
         releaseAsset(asset)
       }
     }
-    notify('info', `Exported ${written} layer${written === 1 ? '' : 's'} to ${dir.name}${skipped ? ` (${skipped} empty skipped)` : ''}${out.note()}`)
+    notify('info', `Exported ${written} layer${written === 1 ? '' : 's'} to ${dir.name}${skipped ? ` (${skipped} empty skipped)` : ''}${log.note()}${out.note()}`)
   }) as Promise<void>
 }
 

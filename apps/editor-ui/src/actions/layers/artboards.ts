@@ -5,7 +5,7 @@ import type { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import { notify } from '../../state/notify.ts'
 import { releaseAsset, saveAsset } from '../../session/assets.ts'
-import { FolderWrites } from '../document/fileWrites.ts'
+import { ExportLog, FolderWrites } from '../document/fileWrites.ts'
 import { fileSafe } from '../../formats/fileNames.ts'
 import { pickFolder } from '../../platform/fileAccess.ts'
 import { guarded } from '../core/internal.ts'
@@ -124,6 +124,7 @@ export function exportArtboardsToFiles(prefix?: string): Promise<void> {
     const dir = await pickFolder()
     if (!dir) return
     const out = new FolderWrites()
+    const log = new ExportLog()
     let written = 0
     for (const [i, board] of boards.entries()) {
       store.set({ status: `Exporting artboard ${i + 1} of ${boards.length}: ${board.name}` })
@@ -133,12 +134,13 @@ export function exportArtboardsToFiles(prefix?: string): Promise<void> {
         const file = await out.file(dir, `${prefix ? `${fileSafe(prefix, 'Artboard')}_` : ''}${fileSafe(board.name, 'Artboard')}.png`)
         if (file) {
           await saveAsset(file, asset)
+          log.record(file.name, asset)
           written += 1
         }
       } finally {
         releaseAsset(asset)
       }
     }
-    notify('info', `Exported ${written} artboard${written === 1 ? '' : 's'} to ${dir.name}${out.note()}`)
+    notify('info', `Exported ${written} artboard${written === 1 ? '' : 's'} to ${dir.name}${log.note()}${out.note()}`)
   }) as Promise<void>
 }

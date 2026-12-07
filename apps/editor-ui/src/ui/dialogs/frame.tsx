@@ -363,3 +363,11 @@ export function Radios<T extends string>({ value, options, onChange }: { value: 
     </div>
   )
 }
+
+export function OutcomeLine({ text, narrowed }: { text: string; narrowed: boolean }) {
+  return (
+    <span className={`muted export-outcome${narrowed ? ' export-narrowed' : ''}`} data-testid="export-outcome">
+      {text}
+    </span>
+  )
+}

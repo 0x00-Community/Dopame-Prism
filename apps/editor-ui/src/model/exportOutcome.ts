@@ -1,9 +1,11 @@
 import type { ColorProfileInfo } from './colorProfile.ts'
-import type { ExportFormat } from './types.ts'
+import type { CompatReport, ExportFormat } from './types.ts'
 
 const SIXTEEN: ReadonlySet<string> = new Set(['png', 'tiff', 'pgm', 'ppm', 'pam', 'raw', 'psd', 'psb', 'svg'])
 const EMBEDS_ICC: ReadonlySet<string> = new Set(['png', 'tiff', 'jpeg', 'psd', 'psb'])
 const SRGB = 'sRGB IEC61966-2.1'
+const NAMES: Readonly<Record<string, string>> = { jpeg: 'JPEG', gif: 'GIF', bmp: 'BMP', tga: 'Targa', pdf: 'the PDF (JPEG inside)', pbm: 'PBM' }
+const NARROWED = '16 bits per channel saved as'
 
 export const EXPORT_MAX_SIDE = 16384
 
@@ -63,6 +65,22 @@ export function outcomeText(o: ExportOutcome): string {
   return [bitsText(o), color, profile].filter(Boolean).join(' · ')
 }
 
+export interface BulkOutcome {
+  readonly text: string
+  readonly narrowed: boolean
+}
+
+export function bulkOutcome(format: OutcomeFormat, depths: readonly number[] | null, options: FormatOptions = {}): BulkOutcome {
+  const bits = exportBits(format, 16, options)
+  if (bits >= 16) return { text: '16-bit images keep 16 bits per channel', narrowed: false }
+  const holds = `${NAMES[format] ?? format.toUpperCase()} holds ${bits}`
+  if (!depths) return { text: `16-bit images are written at ${bits} bits per channel (${holds})`, narrowed: true }
+  const deep = depths.filter((d) => d === 16).length
+  if (deep === 0) return { text: `${bits} bits per channel`, narrowed: false }
+  const which = depths.length === 1 ? 'The document is 16-bit and is' : `${deep} of ${depths.length} images are 16-bit and are`
+  return { text: `${which} written at ${bits} bits per channel (${holds})`, narrowed: true }
+}
+
 export interface WrittenFormat {
   readonly bits_per_channel: number
   readonly channels: string
@@ -74,6 +92,25 @@ export function writtenText(w: WrittenFormat | undefined): string {
   if (!w) return ''
   const profile = w.profile ? `, ${w.profile}${w.converted_from ? ` converted from ${w.converted_from}` : ''}` : ', no color profile'
   return `${w.bits_per_channel}-bit ${w.channels}${profile}`
+}
+
+export interface LoggedExport {
+  readonly written?: WrittenFormat | undefined
+  readonly export_report?: CompatReport | null | undefined
+}
+
+export function narrowing(report: CompatReport | null | undefined): string | null {
+  return report?.degraded.find((line) => line.startsWith(NARROWED)) ?? null
+}
+
+export function exportLogLine(name: string, e: LoggedExport): string {
+  const what = writtenText(e.written)
+  const narrow = narrowing(e.export_report)
+  return `[export] wrote ${name}${what ? `: ${what}` : ''}${narrow ? `; ${narrow}` : ''}`
+}
+
+export function narrowedNote(count: number): string {
+  return count ? `; ${count} file${count === 1 ? '' : 's'} written at 8 bits per channel from 16-bit images` : ''
 }
 
 export function exportWidthLimit(width: number, height: number): number {

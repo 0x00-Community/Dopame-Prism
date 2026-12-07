@@ -6,7 +6,7 @@ import { TempDoc } from '../../session/tempDoc.ts'
 import { pickFolder, pickImages } from '../../platform/fileAccess.ts'
 import { safeStem, uniqueNamer } from '../../formats/fileNames.ts'
 import { notify } from '../../state/notify.ts'
-import { FolderWrites } from '../document/fileWrites.ts'
+import { ExportLog, FolderWrites } from '../document/fileWrites.ts'
 
 export function fitSize(w: number, h: number, maxW: number, maxH: number, enlarge: boolean): { width: number; height: number } {
   let k = Math.min(maxW / w, maxH / h)
@@ -69,6 +69,7 @@ export function runImageProcessor(o: ProcessorOptions): Promise<void> {
     }
     let written = 0
     const out = new FolderWrites()
+    const log = new ExportLog()
     const unique = uniqueNamer()
     const t0 = performance.now()
     for (const [i, source] of sources.entries()) {
@@ -101,12 +102,12 @@ export function runImageProcessor(o: ProcessorOptions): Promise<void> {
           }
           const file = await out.file(await folder(f.folder), `${stem}.${f.ext}`)
           if (!file) continue
-          await doc.exportTo(file, f.format, options)
+          log.record(file.name, await doc.exportTo(file, f.format, options))
           written += 1
         }
       })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    notify('info', `Image Processor wrote ${written} file${written === 1 ? '' : 's'} for ${sources.length} image${sources.length === 1 ? '' : 's'} to ${root.name} in ${seconds} s${out.note()}`)
+    notify('info', `Image Processor wrote ${written} file${written === 1 ? '' : 's'} for ${sources.length} image${sources.length === 1 ? '' : 's'} to ${root.name} in ${seconds} s${log.note()}${out.note()}`)
   }) as Promise<void>
 }

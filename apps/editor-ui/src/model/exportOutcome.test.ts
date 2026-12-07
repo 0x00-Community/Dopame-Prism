@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ColorProfileInfo } from './colorProfile.ts'
-import { EXPORT_MAX_SIDE, exportBits, exportOutcome, exportWidthLimit, outcomeText, scaleFits, writtenText } from './exportOutcome.ts'
+import { bulkOutcome, EXPORT_MAX_SIDE, exportBits, exportLogLine, exportOutcome, exportWidthLimit, narrowedNote, outcomeText, scaleFits, writtenText } from './exportOutcome.ts'
 
 const P3: ColorProfileInfo = { name: 'Display P3', hash: 'x', tagged: true, srgb: false, to_srgb: [], curves: [] }
 
@@ -48,6 +48,27 @@ test('the outcome names the real document depth and the written depth', () => {
   assert.equal(outcomeText(pbm), '1 bit per pixel (the document has 16; the format holds 1) · no color profile embedded')
   const svg = exportOutcome({ format: 'svg', depth: 16, profile: P3, convertSrgb: true, embedProfile: false })
   assert.equal(outcomeText(svg), 'vector layers kept; other layers embedded as 16-bit PNG images · Display P3 converted to sRGB · no color profile embedded')
+})
+
+test('bulk exports declare the depth before they run', () => {
+  assert.deepEqual(bulkOutcome('jpeg', null), { text: '16-bit images are written at 8 bits per channel (JPEG holds 8)', narrowed: true })
+  assert.deepEqual(bulkOutcome('jpeg', [8, 16, 16]), { text: '2 of 3 images are 16-bit and are written at 8 bits per channel (JPEG holds 8)', narrowed: true })
+  assert.deepEqual(bulkOutcome('gif', [16]), { text: 'The document is 16-bit and is written at 8 bits per channel (GIF holds 8)', narrowed: true })
+  assert.deepEqual(bulkOutcome('pdf', null).narrowed, true)
+  assert.deepEqual(bulkOutcome('bmp', [8, 8]), { text: '8 bits per channel', narrowed: false })
+  assert.deepEqual(bulkOutcome('png', [16]), { text: '16-bit images keep 16 bits per channel', narrowed: false })
+  assert.deepEqual(bulkOutcome('tiff', null).narrowed, false)
+  assert.deepEqual(bulkOutcome('psd', null).narrowed, false)
+})
+
+test('each bulk file logs what it holds and whether it was narrowed', () => {
+  const written = { bits_per_channel: 8, channels: 'RGB', profile: null, converted_from: null }
+  const report = { preserved: [], degraded: ['16 bits per channel saved as 8 (the format holds 8)'], lost: [] }
+  assert.equal(exportLogLine('a.jpg', { written, export_report: report }), '[export] wrote a.jpg: 8-bit RGB, no color profile; 16 bits per channel saved as 8 (the format holds 8)')
+  assert.equal(exportLogLine('b.svg', {}), '[export] wrote b.svg')
+  assert.equal(narrowedNote(0), '')
+  assert.equal(narrowedNote(1), '; 1 file written at 8 bits per channel from 16-bit images')
+  assert.equal(narrowedNote(3), '; 3 files written at 8 bits per channel from 16-bit images')
 })
 
 test('export sizes stay inside the worker limit on both sides', () => {

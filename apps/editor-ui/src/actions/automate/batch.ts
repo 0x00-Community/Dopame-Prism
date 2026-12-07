@@ -1,5 +1,5 @@
 import { releaseAsset, saveAsset, uploadFile } from '../../session/assets.ts'
-import { FolderWrites } from '../document/fileWrites.ts'
+import { ExportLog, FolderWrites } from '../document/fileWrites.ts'
 import { discardDocument } from '../document/documents.ts'
 import { sessionEnv } from '../../session/sessionEnv.ts'
 import { guarded } from '../core/internal.ts'
@@ -14,6 +14,8 @@ import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import type { ExportFormat } from '../../model/types.ts'
 import { EXTENSION, safeStem, uniqueNamer } from '../../formats/fileNames.ts'
+import { pdfReport } from '../../formats/pdf.ts'
+import { bitDepth } from '../../model/colorProfile.ts'
 import { notify } from '../../state/notify.ts'
 
 export interface BatchOptions {
@@ -67,6 +69,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
     if (o.destination === 'folder' && !dir) return
     const unique = uniqueNamer()
     const out = new FolderWrites()
+    const log = new ExportLog()
     const failures: string[] = []
     let done = 0
     let saved = 0
@@ -91,11 +94,13 @@ export function runBatch(o: BatchOptions): Promise<void> {
             if (file && (format === 'svg' || format === 'pdf')) {
               const data = format === 'svg' ? (await buildSvg(doc)).svg : await buildPdf(doc, o.quality)
               await writeBytes(file, data)
+              log.record(file.name, { export_report: format === 'pdf' ? pdfReport(bitDepth(doc.snapshot.color)) : null })
               saved += 1
             } else if (file && format !== 'svg' && format !== 'pdf') {
               const asset = await doc.exportAsset(format, o.quality, format === 'psd' ? {} : { convert_srgb: false, embed_profile: true })
               try {
                 await saveAsset(file, asset)
+                log.record(file.name, asset)
                 saved += 1
               } finally {
                 releaseAsset(asset)
@@ -114,7 +119,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
       store.set({ macroPlaying: null })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    const head = `Batch "${macro.name}" processed ${done} of ${items.length} image${items.length === 1 ? '' : 's'}${dir ? `, saved ${saved} to ${dir.name}` : ''} in ${seconds} s`
+    const head = `Batch "${macro.name}" processed ${done} of ${items.length} image${items.length === 1 ? '' : 's'}${dir ? `, saved ${saved} to ${dir.name}` : ''} in ${seconds} s${log.note()}`
     notify('info', `${failures.length ? `${head}; ${failures.length} error${failures.length === 1 ? '' : 's'}: ${failures.join(' · ')}` : head}${out.note()}${failures.length || out.kept.length ? '' : '.'}`)
   }) as Promise<void>
 }

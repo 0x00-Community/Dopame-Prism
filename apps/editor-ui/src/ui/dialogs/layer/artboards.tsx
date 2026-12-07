@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import * as actions from '../../../actions/index.ts'
 import { ARTBOARD_BACKGROUNDS, ARTBOARD_PRESETS, isArtboard } from '../../../model/artboard.ts'
+import { bitDepth } from '../../../model/colorProfile.ts'
+import { exportOutcome, outcomeText } from '../../../model/exportOutcome.ts'
 import type { ArtboardBackground } from '../../../model/types.ts'
 import { useDoc } from '../../../state/store.ts'
 import { Dropdown, Field, NumberField } from '../../widgets/widgets.tsx'
-import { DialogFrame, close } from '../frame.tsx'
+import { DialogFrame, OutcomeLine, close } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 
 const CUSTOM = 'custom'
@@ -70,6 +72,7 @@ export function ExportArtboardsDialog() {
   const keep = useDialogValues()
   const [prefix, setPrefix] = keep('')
   const boards = doc ? doc.layers.filter(isArtboard) : []
+  const outcome = exportOutcome({ format: 'png', depth: bitDepth(doc?.snapshot.color), profile: doc?.snapshot.color?.profile, convertSrgb: false, embedProfile: true })
   const run = () => {
     if (boards.length === 0) return
     close()
@@ -88,10 +91,11 @@ export function ExportArtboardsDialog() {
           }}
         />
       </Field>
+      <OutcomeLine text={`Each file holds ${outcomeText(outcome)}.`} narrowed={outcome.narrowed} />
       <span className="muted">
         {boards.length === 0
           ? 'This document has no artboards.'
-          : `${boards.length} artboard${boards.length === 1 ? '' : 's'} will be written as PNG-24 (${prefix ? `${prefix}_` : ''}<artboard name>.png) into the folder you choose next. Each file holds the artboard's own content and background, cropped to the artboard; layers outside artboards are not included.`}
+          : `${boards.length} artboard${boards.length === 1 ? '' : 's'} will be written as PNG (${prefix ? `${prefix}_` : ''}<artboard name>.png) into the folder you choose next. Each file holds the artboard's own content and background, cropped to the artboard; layers outside artboards are not included.`}
       </span>
     </DialogFrame>
   )

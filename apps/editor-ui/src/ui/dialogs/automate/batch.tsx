@@ -1,8 +1,10 @@
 import { runBatch, type BatchOptions } from '../../../actions/index.ts'
+import { bitDepth } from '../../../model/colorProfile.ts'
+import { bulkOutcome } from '../../../model/exportOutcome.ts'
 import type { ExportFormat } from '../../../model/types.ts'
 import { useApp } from '../../../state/store.ts'
 import { Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
-import { DialogFrame, close, Radios } from '../frame.tsx'
+import { DialogFrame, OutcomeLine, close, Radios } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 
 type BatchFormat = ExportFormat | 'svg' | 'pdf'
@@ -22,6 +24,7 @@ export function BatchDialog() {
   const sets = useApp((s) => s.macros)
   const selection = useApp((s) => s.macroSelection)
   const open = useApp((s) => s.docs.length)
+  const deep = useApp((s) => s.docs.filter((d) => bitDepth(d.snapshot.color) === 16).length)
   const keep = useDialogValues()
   const [setId, setSetId] = keep(selection?.set ?? sets[0]?.id ?? '')
   const set = sets.find((s) => s.id === setId)
@@ -32,6 +35,7 @@ export function BatchDialog() {
   const [format, setFormat] = keep<BatchFormat>('jpeg')
   const [quality, setQuality] = keep(90)
   const [errors, setErrors] = keep<BatchOptions['errors']>('stop')
+  const outcome = bulkOutcome(format, source === 'open' ? [...Array<number>(deep).fill(16), ...Array<number>(open - deep).fill(8)] : null)
   const ready = !!set && !!macro && macro.steps.some((st) => st.enabled)
   const run = () => {
     if (!set || !macro || !ready) return
@@ -83,6 +87,7 @@ export function BatchDialog() {
               <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={150} />
             </Field>
           ) : null}
+          <OutcomeLine text={`${outcome.text}. Each saved file is logged with the depth it holds.`} narrowed={outcome.narrowed} />
         </>
       ) : null}
       <span className="dialog-section">Errors</span>

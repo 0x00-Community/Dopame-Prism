@@ -1,8 +1,10 @@
 import * as actions from '../../../actions/index.ts'
 import type { LayerExportOptions } from '../../../actions/index.ts'
+import { bitDepth } from '../../../model/colorProfile.ts'
+import { exportOutcome, outcomeText } from '../../../model/exportOutcome.ts'
 import { useDoc } from '../../../state/store.ts'
 import { Check, Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
-import { DialogFrame, close } from '../frame.tsx'
+import { DialogFrame, OutcomeLine, close } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 
 type Format = LayerExportOptions['format']
@@ -24,6 +26,13 @@ export function ExportLayersDialog() {
   const [visibleOnly, setVisibleOnly] = keep(false)
   const [trim, setTrim] = keep(false)
   const [embed, setEmbed] = keep(true)
+  const outcome = exportOutcome({
+    format,
+    depth: bitDepth(doc?.snapshot.color),
+    profile: doc?.snapshot.color?.profile,
+    convertSrgb: false,
+    embedProfile: embed && (format === 'png' || format === 'jpeg' || format === 'tiff'),
+  })
   const count = doc ? actions.exportableLayers(doc.snapshot.nodes, visibleOnly).length : 0
   const run = () => {
     if (count === 0) return
@@ -54,6 +63,7 @@ export function ExportLayersDialog() {
       ) : null}
       {format === 'png' || format === 'jpeg' || format === 'tiff' ? <Check label="Include ICC Profile" checked={embed} onChange={setEmbed} /> : null}
       <Check label="Trim Layers" checked={trim} onChange={setTrim} />
+      <OutcomeLine text={`Each file holds ${outcomeText(outcome)}.`} narrowed={outcome.narrowed} />
       <span className="muted">
         {count === 0
           ? 'No layers to export.'
