@@ -205,7 +205,10 @@ void raw_layout(const std::uint8_t *data, std::size_t size) {
                       ordered.data() + static_cast<std::size_t>(c) * plane + static_cast<std::size_t>(y) * l.width * sample, slice);
         }
       },
-      [&](const std::uint8_t *d, std::size_t k) { again.insert(again.end(), d, d + k); });
+      [&](std::uint64_t at, const std::uint8_t *d, std::size_t k) {
+        again.resize(std::max<std::size_t>(again.size(), static_cast<std::size_t>(at) + k));
+        std::memcpy(again.data() + at, d, k);
+      });
   if (again.size() != l.header + raw_data_bytes(l) ||
       std::memcmp(again.data() + l.header, body + l.header, static_cast<std::size_t>(raw_data_bytes(l))) != 0) {
     std::abort();

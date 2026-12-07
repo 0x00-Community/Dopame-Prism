@@ -397,7 +397,7 @@ std::string AssetStore::open_output(const std::string &name, const std::string &
   e.output = true;
   e.expires = now() + kAssetLeaseMs;
   TempFile file(path_of(e));
-  e.fd.reset(::open(file.path().c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+  e.fd.reset(::open(file.path().c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
   if (!e.fd) {
     fail(StatusCode::InternalError, "cannot create asset file: " + errno_text());
   }
@@ -421,10 +421,38 @@ void AssetStore::append(const std::string &id, const std::uint8_t *data, std::si
   e.info.size += size;
 }
 
+void AssetStore::write_output_at(const std::string &id, std::uint64_t offset, const std::uint8_t *data,
+                                 std::size_t size) {
+  Entry &e = entry(id);
+  if (!e.output || e.ready) {
+    fail(StatusCode::InternalError, "asset " + id + " is not an open output");
+  }
+  if (offset > kMaxAssetBytes || size > kMaxAssetBytes - offset) {
+    fail(StatusCode::OutOfBudget, "output asset exceeds max_asset");
+  }
+  if (!write_at(e.fd.get(), data, size, offset)) {
+    fail(StatusCode::InternalError, "cannot write asset file: " + errno_text());
+  }
+  e.positional = true;
+  e.info.size = std::max(e.info.size, offset + size);
+}
+
 AssetInfo AssetStore::close_output(const std::string &id) {
   Entry &e = entry(id);
   if (!e.output || e.ready) {
     fail(StatusCode::InternalError, "asset " + id + " is not an open output");
+  }
+  if (e.positional) {
+    e.running = Sha256();
+    std::vector<std::uint8_t> buf(std::min<std::uint64_t>(e.info.size, std::uint64_t{1} << 20));
+    for (std::uint64_t at = 0; at < e.info.size;) {
+      const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(buf.size(), e.info.size - at));
+      if (!read_at(e.fd.get(), buf.data(), n, at)) {
+        fail(StatusCode::InternalError, "cannot read back asset file: " + errno_text());
+      }
+      e.running.update(buf.data(), n);
+      at += n;
+    }
   }
   publish(e);
   e.info.sha256 = to_hex(e.running.finish());

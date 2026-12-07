@@ -464,7 +464,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
             }
           }
         },
-        [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); });
+        [&](std::uint64_t at, const std::uint8_t *data, std::size_t size) { out.write_at(at, data, size); });
     info = out.close();
     Json preserved = Json::array({std::string(color == 3 ? "RGB" : "Grayscale") + " at " + std::to_string(raw.depth) +
                                   " bits per channel"});

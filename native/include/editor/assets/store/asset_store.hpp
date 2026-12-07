@@ -68,6 +68,7 @@ public:
   AssetInfo put(const std::string &name, const std::string &mime, const std::uint8_t *data, std::size_t size);
   std::string open_output(const std::string &name, const std::string &mime);
   void append(const std::string &id, const std::uint8_t *data, std::size_t size);
+  void write_output_at(const std::string &id, std::uint64_t offset, const std::uint8_t *data, std::size_t size);
   AssetInfo close_output(const std::string &id);
   MappedFile map(const std::string &id);
   const AssetInfo &info(const std::string &id);
@@ -82,6 +83,7 @@ private:
     AssetInfo info;
     bool ready = false;
     bool output = false;
+    bool positional = false;
     UniqueFd fd;
     std::size_t chunk_bytes = 0;
     std::vector<bool> received;
@@ -115,6 +117,9 @@ public:
   OutputAsset &operator=(const OutputAsset &) = delete;
 
   void append(const std::uint8_t *data, std::size_t size) { store_.append(id_, data, size); }
+  void write_at(std::uint64_t offset, const std::uint8_t *data, std::size_t size) {
+    store_.write_output_at(id_, offset, data, size);
+  }
   AssetInfo close();
 
 private:

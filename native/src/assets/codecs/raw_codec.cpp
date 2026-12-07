@@ -109,7 +109,7 @@ bool decode_raw(const std::uint8_t *data, std::size_t size, const RawLayout &l, 
   return true;
 }
 
-void encode_raw(const RawLayout &l, const RawPlaneSource &source, const ByteSink &sink) {
+void encode_raw(const RawLayout &l, const RawPlaneSource &source, const RawWriter &write) {
   std::string error;
   if (!layout_ok(l, error)) {
     fail(StatusCode::InvalidArgument, error);
@@ -119,35 +119,37 @@ void encode_raw(const RawLayout &l, const RawPlaneSource &source, const ByteSink
   const std::size_t c = static_cast<std::size_t>(l.channels);
   const bool swap = l.little_endian && b == 2;
   std::vector<std::uint8_t> zeros(static_cast<std::size_t>(std::min<std::uint64_t>(l.header, 1u << 16)), 0);
-  for (std::uint64_t left = l.header; left > 0;) {
-    const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(left, zeros.size()));
-    sink(zeros.data(), n);
-    left -= n;
+  for (std::uint64_t at = 0; at < l.header;) {
+    const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(l.header - at, zeros.size()));
+    write(at, zeros.data(), n);
+    at += n;
   }
+  const std::uint64_t plane = static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(l.height) * b;
   const int band = std::min(raw_band_rows(l), l.height);
   std::vector<std::uint8_t> planes(c * static_cast<std::size_t>(band) * w * b);
   std::vector<std::uint8_t> out(planes.size());
-  for (std::size_t pass = 0; pass < (l.interleaved ? 1 : c); ++pass) {
-    for (int y = 0; y < l.height; y += band) {
-      const int rows = std::min(band, l.height - y);
-      const std::size_t pixels = static_cast<std::size_t>(rows) * w;
-      const std::size_t slice = pixels * b;
-      source(y, rows, planes.data());
-      if (!l.interleaved) {
-        const std::uint8_t *src = planes.data() + pass * slice;
+  for (int y = 0; y < l.height; y += band) {
+    const int rows = std::min(band, l.height - y);
+    const std::size_t pixels = static_cast<std::size_t>(rows) * w;
+    const std::size_t slice = pixels * b;
+    const std::uint64_t row_at = static_cast<std::uint64_t>(y) * w * b;
+    source(y, rows, planes.data());
+    if (!l.interleaved) {
+      for (std::size_t ch = 0; ch < c; ++ch) {
+        const std::uint8_t *src = planes.data() + ch * slice;
         for (std::size_t i = 0; i < slice; i += b) {
           copy_sample(src + i, out.data() + i, b, swap);
         }
-        sink(out.data(), slice);
-        continue;
+        write(l.header + ch * plane + row_at, out.data(), slice);
       }
-      for (std::size_t i = 0; i < pixels; ++i) {
-        for (std::size_t ch = 0; ch < c; ++ch) {
-          copy_sample(planes.data() + ch * slice + i * b, out.data() + (i * c + ch) * b, b, swap);
-        }
-      }
-      sink(out.data(), slice * c);
+      continue;
     }
+    for (std::size_t i = 0; i < pixels; ++i) {
+      for (std::size_t ch = 0; ch < c; ++ch) {
+        copy_sample(planes.data() + ch * slice + i * b, out.data() + (i * c + ch) * b, b, swap);
+      }
+    }
+    write(l.header + row_at * c, out.data(), slice * c);
   }
 }
 

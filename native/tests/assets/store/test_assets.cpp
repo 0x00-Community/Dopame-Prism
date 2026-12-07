@@ -750,3 +750,23 @@ TEST(durable_sync_flushes_files_and_their_directory) {
   journal.append("D1", "{}");
   journal.close_all();
 }
+
+TEST(asset_store_output_takes_positional_writes_and_hashes_the_file) {
+  const test_support::TempDir temp;
+  AssetStore store(temp.path());
+  std::vector<std::uint8_t> data(3u << 20);
+  std::mt19937 rng(11);
+  for (auto &b : data) {
+    b = static_cast<std::uint8_t>(rng());
+  }
+  OutputAsset out(store, "planes.raw", "application/octet-stream");
+  const std::size_t third = data.size() / 3;
+  out.write_at(2 * third, data.data() + 2 * third, data.size() - 2 * third);
+  out.write_at(0, data.data(), third);
+  out.write_at(third, data.data() + third, third);
+  const AssetInfo info = out.close();
+  CHECK_EQ(info.size, static_cast<std::uint64_t>(data.size()));
+  CHECK_EQ(info.sha256, to_hex(sha256(data.data(), data.size())));
+  MappedFile file = store.map(info.id);
+  CHECK(file.size() == data.size() && std::memcmp(file.data(), data.data(), data.size()) == 0);
+}

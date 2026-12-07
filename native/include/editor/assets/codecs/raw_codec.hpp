@@ -25,12 +25,13 @@ struct RawLayout {
 
 using RawPlaneSink = std::function<void(int y, int rows, const std::uint8_t *planes)>;
 using RawPlaneSource = std::function<void(int y, int rows, std::uint8_t *planes)>;
+using RawWriter = std::function<void(std::uint64_t offset, const std::uint8_t *data, std::size_t size)>;
 
 std::uint64_t raw_data_bytes(const RawLayout &layout);
 int raw_band_rows(const RawLayout &layout);
 bool check_raw_layout(const RawLayout &layout, std::uint64_t file_size, std::string &error);
 bool decode_raw(const std::uint8_t *data, std::size_t size, const RawLayout &layout, const RawPlaneSink &sink,
                 std::string &error);
-void encode_raw(const RawLayout &layout, const RawPlaneSource &source, const ByteSink &sink);
+void encode_raw(const RawLayout &layout, const RawPlaneSource &source, const RawWriter &write);
 
 }

@@ -42,7 +42,10 @@ Bytes encode(const RawLayout &l, const Bytes &planes) {
                       row * static_cast<std::size_t>(rows));
         }
       },
-      [&](const std::uint8_t *d, std::size_t n) { out.insert(out.end(), d, d + n); });
+      [&](std::uint64_t at, const std::uint8_t *d, std::size_t n) {
+        out.resize(std::max<std::size_t>(out.size(), static_cast<std::size_t>(at) + n));
+        std::memcpy(out.data() + at, d, n);
+      });
   return out;
 }
 
@@ -225,4 +228,47 @@ TEST(raw_export_reopens_with_the_same_layout) {
   }
   CHECK(env.read_composite(reopened["document_id"]) == flattened);
   CHECK(!env.call("document.export", {{"document_id", doc}, {"format", "raw"}, {"byte_order", "vax"}}).ok());
+}
+
+TEST(raw_encode_reads_each_band_once_in_both_orders) {
+  for (const bool interleaved : {true, false}) {
+    for (const int depth : {8, 16}) {
+      RawLayout l;
+      l.width = 3000;
+      l.height = 900;
+      l.channels = 4;
+      l.depth = depth;
+      l.interleaved = interleaved;
+      l.little_endian = true;
+      l.header = 7;
+      const Bytes planes = random_bytes(plane_bytes(l) * 4, 41u + static_cast<unsigned>(depth));
+      const std::size_t row = static_cast<std::size_t>(l.width) * (depth == 16 ? 2u : 1u);
+      int next = 0;
+      int calls = 0;
+      Bytes out;
+      encode_raw(
+          l,
+          [&](int y, int rows, std::uint8_t *dst) {
+            CHECK_EQ(y, next);
+            next = y + rows;
+            ++calls;
+            for (int c = 0; c < l.channels; ++c) {
+              std::memcpy(dst + static_cast<std::size_t>(c) * row * static_cast<std::size_t>(rows),
+                          planes.data() + static_cast<std::size_t>(c) * plane_bytes(l) + static_cast<std::size_t>(y) * row,
+                          row * static_cast<std::size_t>(rows));
+            }
+          },
+          [&](std::uint64_t at, const std::uint8_t *d, std::size_t n) {
+            out.resize(std::max<std::size_t>(out.size(), static_cast<std::size_t>(at) + n));
+            std::memcpy(out.data() + at, d, n);
+          });
+      CHECK_EQ(next, l.height);
+      CHECK_EQ(calls, (l.height + raw_band_rows(l) - 1) / raw_band_rows(l));
+      CHECK(calls > 1);
+      Bytes back;
+      std::string error;
+      REQUIRE(decode(out, l, back, error));
+      CHECK(back == planes);
+    }
+  }
 }
