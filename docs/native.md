@@ -3809,6 +3809,73 @@ Background 图层是 Photoshop 的概念：PSD 的最底层、顶层、没有透
 
 测试 `precision_sixteen_bit_alpha_below_256_survives_export_save_and_stamp` 在 main 上失败（数字即上表）。界面上 256 × 64 的 16 位 PNG（上半 alpha 0–255，下半 0–65535）经 16 位 PNG 导出的对照见里程碑记录。
 
+### 6.120 请求键契约：在途表与预留、提交前准备发布、永久印记、规范摘要与内容地址、页面逐字节重发（`service.cpp`、`request_digest.cpp`、`request_stamps.cpp`、`recovery.cpp`、`persistence.cpp`、`receipts.cpp`、`document_table.cpp`、`kernel.cpp`、`kernel_history.cpp`、`journal.cpp`、`asset_store.cpp`、`methods/document.cpp`、`methods/journal.cpp`；页面 `queue.ts`、`lostCommit.ts`、`recovery.ts`、`rpc.ts`、`files.ts`、`session.ts`；里程碑 458）
+
+M451 的评审（`/Volumes/dopame/offload/gpt-r1/m451-review.md`）里 #5、#6、#7、#10 的余下部分、#11、#13 与 #16 都出在请求键上：新建、打开、复制的第一条记录写到一半失败时键没有占住，同键重试又建一份；`note()` 在 WAL 之后分配内存，失败时回执丢了，检查点再把它从磁盘上抹掉；没有版本守卫的方法超出 4096 条的窗口后会再执行一次；摘要把键名和值用换行拼接，`1` 与 `1.0` 不同，资产按租约号计；目标与结果混在一起比较；页面在 Worker 重启后用租约号重发，或者把排在后面的编辑丢掉。M455（§6.114）止了损，M457（§6.116）换了盘上格式，本节按设计（`/Volumes/dopame/offload/gpt-d1/m455-design.md` 的“Request-key contract”）补完请求键。协议见 [protocol.md](protocol.md) §2、§3、§7，崩溃窗口见 [media-kernel.md](media-kernel.md) §4.4。
+
+**做法。** 每一行对应设计里的一项要求。
+
+| 要求 | 以前（main `f0b13804`） | 现在 |
+|---|---|---|
+| 在途表 | 只有 Dispatcher 的等待队列，每次查询都重新解析 JSON | `Service` 在任何 I/O 之前为带键的请求占一个槽（`claim`），执行完由 `settle` 定结果；等待队列在入队时取出键 |
+| 预留 | 无 | 没有版本守卫的方法（新建、打开、复制、恢复）在第一次写盘之前向 `requests.log` 追加并 `fsync` 一条 `reserve`，写明键、方法、摘要、目标、将要用的日志 UUID 与文档 id；丢弃的 `retire` 记录同时是预留与提交 |
+| 结果不明 | 同键重试照常执行，只读文档的拒绝被当成最终拒绝缓存 | 写入既没成也没撤回时槽留着，标为不明，同键答同样的 `unknown` 错误，`request.status` 答 `uncertain`，直到重启读日志；只读文档的拒绝带 `read_only`，不缓存 |
+| 永久印记 | 回执窗口 4096 条，关闭与丢弃时删掉 | 预留在重启时按日志证明定为已提交、未执行或不明，压缩请求日志时折成一条 `stamp`，不计入重写的门槛，关闭与丢弃后仍在 |
+| 目标与结果 | 同一个字段 | 回执与印记各带 `scope`（请求指向的文档）与结果（它产生的文档），重放只比较目标；非持久的方法用了持久请求的键也冲突 |
+| 准备发布 | WAL 之后分配回执、表项与合并的矩形 | 回执（`StagedReceipt`）、文档表的节点（`DocumentTable::Slot`）、amend 合并的矩形与精度都在写记录之前准备好，之后只做不会失败的移动 |
+| 写盘之后失败 | 可能答错误 | 回复是已提交的回执加 `degraded: true`；回执的时间取提交记录里的 `time_ms` |
+| 不缓存的错误 | `NOT_FOUND` 与 `OUT_OF_BUDGET` 都缓存 | 只缓存说明请求本身的答复（成功、`INVALID_ARGUMENT`、`REVISION_CONFLICT`、`PERMISSION_DENIED`、`UNSUPPORTED`） |
+| 摘要 | 键与值以换行拼接，按 JSON 文本比较 | 第 2 版规范摘要，见下表 |
+| 资产 | 只有顶层的 `asset_id` 换成内容 SHA-256，租约释放后变成租约号 | 声明的路径上换成内容 SHA-256 与大小；租约不在时答 `NOT_FOUND`；请求也可以直接用 `asset_sha256` 与 `asset_size` 指内容 |
+| 丢弃 | 删不掉文件时答错误 | 退役记录写下即已提交，答 `{removed}`；同键重试只再删文件 |
+
+**规范摘要。** `request_digest.cpp` 用 SAX 直接读请求原文，不经过 `Json` 对象，所以重名在任何一层都能看到。
+
+| 部分 | 编码 |
+|---|---|
+| 域 | `dopame.request-digest.v2` 加结尾的零字节 |
+| 方法、规范载荷 | 各自 8 字节小端长度加内容 |
+| 对象 | `o`、成员数、按名字排序的（名字长度、名字、值）；重名即拒绝 |
+| 数组 | `a`、元素数、按原序的元素 |
+| 数 | `d` 加精确十进制 `数字e指数`：`1`、`1.0`、`10e-1` 都是 `1e0`，任意大的整数照原样 |
+| 字符串、真假、空 | `s` 加长度与 UTF-8 字节（解析器只收严格 UTF-8）；`t`、`f`、`n` |
+| 资产租约 | `h` 加 32 字节 SHA-256 与 8 字节大小 |
+| 二进制部分 | 大小，加每 1 MiB 一段的 SHA-256 再取 SHA-256（并行算，与整体 SHA-256 不同，是声明过的偏离）|
+
+`payload.document_id` 与 `payload.transaction.document_id` 不进摘要，它们是目标，另外比较。密钥纪元升到 2：第 2 版以前的回执与新摘要对不上，同键答冲突，不会再执行一次；不支持降级。
+
+**启动对账。** 每个还开着的预留按它点名的日志定结果。
+
+| 方法 | 已提交 | 未执行 | 不明 |
+|---|---|---|---|
+| 新建、打开、复制 | 日志在，且有记录或已退役 | 日志不在 | 日志读不了，或损坏且没有记录 |
+| 恢复 | 日志的别名或 id 里有结果 | 同上 | 日志读不了，或正在退役 |
+| 丢弃 | 退役记录在（它就是提交） | 退役记录不在 | 不出现 |
+
+**页面。** `queue.ts` 发出提交时把事务（去掉 `document_id`）序列化一次，二进制部分存成不可变的 Blob，重发时经 `callRaw` 原样发送，只换两处文档 id。一个提交丢失后队列冻结，后面的提交不再发送，只记下操作；恢复的文档在自己的队列里用一个任务接手，这个任务在文档出现在界面之前入队，所以新的编辑排在它后面。发出的那一个按 `request.status` 处理：`uncertain` 报告无法确认，不重发；`unknown` 时原样重发。等待中的编辑只在前面的都已在图里时才在恢复的文档上重新构建并提交，报告“applied after the restart”，否则报告被挡住，不会挪到别的版本上。置入（Place Embedded）按内容寻址并保留选中的文件，重发前重新上传，SHA-256 与大小不符时不重发；打开也按内容寻址。`recovery.ts` 的 `running` 移进 Workspace 的 `RecoveryCoordinator`，`MODULE_STATE` 少一项。
+
+**测试。** 原生 951 → 970 个（另有改写的两个），页面与后端见里程碑记录。
+
+| 测试 | 情形 | 期望 |
+|---|---|---|
+| `a_keyed_create_open_or_duplicate_whose_first_record_is_not_settled_makes_one_document` | 三种方法的第一条记录 `wal.fsync` 与回滚都失败，同键重试，重启 | 重试答不明，不建第二份；重启后已提交，同键重放，日志只多一份 |
+| `a_keyed_create_open_or_duplicate_that_fails_after_its_record_answers_committed` | 记录之后注入 `bad_alloc` | 已提交加 `degraded`，文档在表里 |
+| `a_receipt_published_before_a_failure_survives_a_checkpoint_and_a_restart` | 发布之后失败，紧接压缩，重启 | 回执仍在 |
+| `a_create_key_outlives_the_receipt_window_close_and_discard` | 同一文档 4097 个带键提交，重启，丢弃，再重启 | 新建的键始终重放，从不再建 |
+| `redo_and_preview_drop_answer_committed_when_they_fail_after_the_sync` | 重做与丢弃预览在同步之后失败 | 已提交，同键重放，重启后仍是 |
+| `a_key_conflicts_on_another_target_method_or_payload_but_not_on_the_result`、`durable_conflicts_survive_a_restart_through_the_stamps` | 复制的源与副本、拒绝的目标、省略目标、非持久方法复用键，重启后再试 | 冲突，或按原样重放 |
+| `a_place_named_by_content_is_the_same_request_under_a_new_lease` | 按内容置入，重启后不上传就重发，改大小，用租约号 | 重放；冲突；`NOT_FOUND` 且不留状态 |
+| `request_digest_*`（6 个） | 名字顺序、数的写法、大整数、结构碰撞、重名、坏 UTF-8、嵌套资产租约的释放与复用、1 MiB 边界 | 见测试名 |
+| `jobs_cancel_waiting_keyed_requests_while_an_export_writes_its_asset` | 导出写资产时取消 32 个等待的带键请求 | 都答 `CANCELLED`，槽全空；ThreadSanitizer 构建下没有报告 |
+| 杀点表新增 5 行 | `reserve.synced` 与 `install.published`，新建、复制、恢复 | 杀点没走到即失败 |
+| `an_unsettled_create_stays_taken_when_its_answer_cannot_be_built` | 第一条记录的同步与回滚都失败，构建答复时再抛出 | 键仍不明，同键不再执行 |
+| `a_close_whose_retire_record_is_not_settled_keeps_the_files_until_a_restart` | 关闭时退役记录的同步与回滚都失败 | 文件留着；重启读到退役记录 |
+| `a_rejected_recover_stays_rejected_after_a_restart` | 文档开着时恢复被拒，重启后同键再试 | 仍是拒绝，不打开 |
+
+**评审。** 合入前由 gpt-6.2-sol 只读评审 `f0b13804..979d0dc0`（`/Volumes/dopame/offload/m458/gpt-review.md`），逐条对照代码核实。成立并已修的：退役记录不明时，换一个键或不带键的丢弃、以及关闭，都不再删文件（`Persistence::unproven_`，重启再定）；没人定下的预留（答复构建失败时）按不明处理，不再放行第二次执行；预留里提出的文档 id 在启动时抬高 id 下限；已退役的日志只证明退役记录里列出的键，其余为不明；被拒的恢复重启后仍是拒绝；丢弃同键重试时更新缓存的答复；印记的 `state` 按类型读；丢弃有已提交的兜底答复，页面在新建、打开、复制的答复不完整时读快照；等待中的编辑在入队时定下通道；等待中的置入先向新 Worker 上传文件；接手之后到达旧队列的编辑明确报错；重发之后的传输失败报告“may not have been applied”而不是“not applied”。
+
+**没有做的。** 评审里没有修的：没有清单的孤立日志与 CRC 损坏的预留行读作未执行；请求日志重写后的目录同步失败只记日志；有版本守卫的键超出 4096 条后只靠版本守卫，M458 以前的键没有印记；`document.close` 与 `journal.cleanup` 不接受键，`job.cancel` 用共享的事务号时取消的是领头的请求；用新键附着已有别名、对已退役日志用新键清理，结果只在内存里；恢复的不完整答复页面还不能接；目标字段是否出现不进摘要（同一文档只写一处时重放同一回执）；撤销与重做不参与冻结；恢复中 Worker 第二次退出时新队列不会再接手。打开没有单独的杀点行（不明与发布后失败的测试覆盖了它）。批处理的 Load Stack 与 Contact Sheet 仍用租约号置入，重启后报告无法重发。设计里请求日志 4096 / 8192 / 8193 行的边界与重写时的杀点、启动前滚中被杀、目录屏障的逐项故障仍没有测。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：

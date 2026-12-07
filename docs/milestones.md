@@ -6,6 +6,50 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 458：请求键契约——在途表与预留、提交前准备发布、永久印记、第 2 版规范摘要与内容地址、页面逐字节重发与冻结队列**（2026-12-07；[native.md](native.md) 新增 §6.120；[protocol.md](protocol.md) 幂等一段、日志失败、`document.open` 与 `image.place` 的内容地址、`request.status` 的 `uncertain` 与 `time_ms`、请求日志的 `reserve` 与 `stamp`、页面重发一段；[media-kernel.md](media-kernel.md) §4.4.6 与页面的 M458 状态、MK18 完成）。M451 评审的 #5、#6、#7、#10 的余下部分、#11、#13 与 #16 在本里程碑完成，M455 的止损与 M457 的盘上格式第 2 版之后，请求键按设计（`/Volumes/dopame/offload/gpt-d1/m455-design.md` 的“Request-key contract”）补完。没有拆成 M458a / M458b。
+
+| 项 | 以前（main `f0b13804`） | 现在 |
+|---|---|---|
+| 同键的第二个请求 | 第一个还在跑时可以再执行一次 | 在任何 I/O 之前占槽，第二个答“still running”或冲突 |
+| 新建、打开、复制、恢复 | 第一条记录写坏时键没占住，重试再建一份 | 第一次写盘前同步写一条预留；不明的结果一直不明，直到重启读日志 |
+| 回执 | 提交记录之后才分配，失败时丢掉 | 提交记录之前准备好，之后只做不会失败的移动；之后的失败答已提交加 `degraded` |
+| 窗口与关闭 | 4096 条以外、关闭与丢弃之后键被忘掉 | 没有版本守卫的方法留永久印记 |
+| 摘要 | 换行拼接，`1` 与 `1.0` 不同，资产按租约号 | 类型标记加长度前缀，精确十进制，重名拒绝，资产按 SHA-256 与大小 |
+| 页面重发 | 重新序列化，置入用租约号，排在后面的编辑丢掉 | 原样字节与 Blob，置入与打开按内容寻址，队列冻结，后面的编辑按序在恢复后应用或报告被挡住 |
+
+**做法**见 native.md §6.120 的表。Worker 端的在途表在 `Service`（`claim` / `settle`），重放依次查在途表、缓存、回执索引、印记；目标（请求指向的文档）与结果（它产生的文档）分开比较。启动对账按预留点名的日志定已提交、未执行或不明。页面端的 `CommitQueue` 在发出时把事务序列化一次，丢失后冻结，恢复的文档在自己的队列里用一个先入队的任务接手；`recovery.ts` 的模块状态移进 Workspace 的 `RecoveryCoordinator`，`MODULE_STATE` 少一项。
+
+**界面验证**在 `/Volumes/dopame/offload/m458/app`（工作树的副本，在编辑器目录之外）起 `dopame-prism-m458` 会话（`build/acdev-o44`），用 `e2e/journal-recovery.ts` 的 `lost` 与新的 `keys` 两段，16 项检查全部通过，截图在 `/Volumes/dopame/offload/m458/shots/`。
+
+| 截图 | 情形 | 结果 |
+|---|---|---|
+| `lost-red-fill.png` | 只选红通道的填充，写盘前杀 Worker | “applied again”，像素 255,255,255 → 0,255,255，只变一次 |
+| `lost-place-embedded.png` | 4096 × 4096 的置入，写盘前杀 | 按 `asset_sha256` 重新上传后“applied again”，多一个图层 |
+| `keys-1-green-fill-after-write.png` | 只选绿通道的填充，Worker 写完并答复后、页面收到前杀 | “was kept”，像素 255,0,255，没有执行第二次 |
+| `keys-2-place-after-write.png` | 置入，写盘后杀 | “was kept”，只多一个图层 |
+| `keys-3-two-queued-edits.png` | 两次复制图层，第一次发出前杀，第二次排在后面 | “applied again”与“which was waiting, was applied after the restart”，多两个图层 |
+| `keys-4-blocked-behind-a-lost-place.png` | 置入发出前杀，后面排一次复制；重发时文件读不了 | 置入“was not applied”，复制“was waiting behind an edit that is not in the image”，图层数不变 |
+
+第 4 种情形原想删掉或改写磁盘上的文件，但运行时的 File 在选取时就留住了字节，删掉或改写后重发仍然成功（同样的字节，结果正确），所以测试在页面里让下一次上传失败，模拟文件读不了。后端在一分钟内 Worker 退出三次就不再重启，`keys` 段的几次杀死相隔 31 s。
+
+**时延。** 对 main `f0b13804`（`.claude/worktrees/m459` 的构建，原生代码与 `f0b13804` 相同）交替各跑 3 次 `editor-bench --commit-latency`（每个请求都带键），plain 的 p50：
+
+| 场景 | main | 本分支 |
+|---|---|---|
+| stroke8 | 17.89–19.80 ms | 20.48–23.05 ms |
+| stroke16 | 16.06–19.68 ms | 15.27–18.52 ms |
+| fill8 | 9.33–9.95 ms | 8.73–10.20 ms |
+| fill16 | 10.89–12.45 ms | 10.55–10.86 ms |
+| paste8 | 162.22–173.32 ms | 172.10–211.62 ms |
+
+stroke8 与 paste8 的范围不重叠，所以按规则量了指令数：`editor-bench --loop commit`（提交加撤销，都带键）按 ABBA 顺序各跑 2 s 与 12 s，每次迭代的指令数是 (I12 − I2)/(n12 − n2)，main 742.2 M 与 742.4 M，本分支 743.0 M 与 742.3 M，12 s 内的迭代数 1258 / 1167 对 1244 / 1250。`sample` 8 s 经 `tools/sample-folded.ts` 折叠后，叶子帧两边相同：`dab_row` 53.9 % 对 53.0 %、`__psynch_cvwait` 32.1 % 对 32.6 %、`Sha256::compress` 8.2 % 对 8.2 %，新的摘要代码不在前八。同一步骤在两边的工作量一样，stroke16 与 fill 两项本分支不慢，差别来自同一台忙碌机器上的 I/O 与负载（平均负载约 3.5）。数据在 `/Volumes/dopame/offload/m458/bench/`。
+
+**评审。** 合入前由 gpt-6.2-sol（effort max）只读评审 `f0b13804..979d0dc0`，2 处严重、11 处主要、几处次要，逐条对照代码核实（`/Volumes/dopame/offload/m458/gpt-review.md`）。成立并已修的：退役记录不明时，换一个键或不带键的丢弃、以及关闭，都会删掉文件——现在留着等重启；答复构建失败时预留没人定下，同键会执行第二次——现在按不明处理；预留提出的 id 在启动时没有抬高下限；已退役的日志被当成所有预留的证明；被拒的恢复重启后会执行；丢弃同键重试后缓存仍答旧结果；印记的 `state` 类型不对时启动抛出；丢弃没有已提交的兜底答复，页面接不住不完整的新建、打开、复制答复；等待中的编辑按恢复后的通道构建；等待中的置入没有向新 Worker 上传文件；接手之后到达旧队列的编辑无声丢失；重发后的传输失败被报告成“not applied”。每处加了测试（原生 3 个新测试与 1 个扩展，页面 4 个）。没有修的列在 native.md §6.120 的“没有做的”，其中 `document.close` 不接受键与 `job.cancel` 按共享事务号取消在 M458 之前就是这样。
+
+**测试**：原生 951 → 970 个，ThreadSanitizer 构建（`/Volumes/dopame/offload/m458/tsan`）在评审前的代码上跑 `jobs_` 与 `request_` 的 20 个测试没有报告（评审后的修改不涉及线程）；页面与后端 617 → 625 个。`bun run check` 12 步在最后的提交上通过，`bun run perf` 24 个场景通过、摘要不变。
+
+**没有做的**：打开没有单独的杀点行；Load Stack 与 Contact Sheet 仍用租约号置入，重启后报告无法重发；请求日志 4096 / 8192 / 8193 行的边界与重写时的杀点、启动前滚中被杀、目录屏障的逐项故障没有测；二进制部分的身份是每 1 MiB 一段的 SHA-256 再取 SHA-256（声明的偏离）；评审里没有修的各项见 native.md §6.120。
+
 **里程碑 459：挖空（浅 / 深，界面可设）、8 位色阶的三次取整与暗部、16 位合成器保留 alpha 低于 256 的样本（T06 109 → 76）**（2026-12-07；[native.md](native.md) 新增 §6.117–§6.119，§10.5 一句；[precision.md](precision.md) §3.8 两行、色阶容差的说明、§3.12 与 §3.13 的操作清单与重新生成的矩阵；[gpu.md](gpu.md) §3 的 `op` 5 与 `isolated` 5、前缀检查点一段、§8.1 一段；[protocol.md](protocol.md) `layer.knockout.set`；README 两种语言的测试数）。M450 留下的 T06 已知失败里挑出四类：挖空、穿透组的填充不透明度、色阶的暗部、新版亮度/对比度与灰度文件的曝光；挖空与色阶做完，其余三类查到了原因但没有对上参考，留作已知失败。
 
 | T06 类别 | 修之前（main `1813ad44`）：文件，最大差 | 现在 |
