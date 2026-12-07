@@ -2,6 +2,8 @@
 #include "harness.hpp"
 #include "journal_stack.hpp"
 
+#include "editor/assets/codecs/png_codec.hpp"
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -21,7 +23,7 @@ namespace {
 
 using Stack = test_support::JournalStack;
 
-enum class Op { Commit, Checkpoint, Recheckpoint, Repartial, During, Undo, Create, Duplicate };
+enum class Op { Commit, Checkpoint, Recheckpoint, Repartial, During, Undo, Create, Duplicate, Open };
 
 struct Row {
   const char *point;
@@ -59,6 +61,42 @@ Json flood(const std::string &layer, std::uint8_t r) {
 }
 
 Json create_payload() { return {{"name", "Kill"}, {"width", 300}, {"height", 200}, {"background", "white"}}; }
+
+// The image a kill row opens: a gradient, so a lost or doubled tile shows in the pixel hash.
+struct Image {
+  std::vector<std::uint8_t> bytes;
+  std::string sha;
+};
+
+const Image &image() {
+  static const Image made = [] {
+    constexpr int w = 300;
+    constexpr int h = 200;
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * h * 4);
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        std::uint8_t *p = &rgba[(static_cast<std::size_t>(y) * w + x) * 4];
+        p[0] = static_cast<std::uint8_t>(x);
+        p[1] = static_cast<std::uint8_t>(y);
+        p[2] = static_cast<std::uint8_t>(x ^ y);
+        p[3] = 255;
+      }
+    }
+    const ByteBuffer encoded = encode_png(rgba.data(), w, h, w * 4, nullptr);
+    Image i;
+    i.bytes.assign(encoded.begin(), encoded.end());
+    i.sha = to_hex(sha256(i.bytes.data(), i.bytes.size()));
+    return i;
+  }();
+  return made;
+}
+
+void upload(Stack &s) { (void)s.assets.put("in.png", "image/png", image().bytes.data(), image().bytes.size()); }
+
+Call open_image(Stack &s) {
+  return s.call("document.open", {{"asset_sha256", image().sha}, {"asset_size", image().bytes.size()}, {"name", "in.png"}},
+                kCreateKey);
+}
 
 Base prepare(Stack &s) {
   Base b;
@@ -195,6 +233,18 @@ Reference reference(Op op) {
   return r;
 }
 
+const std::string &opened_reference() {
+  static const std::string hash = [] {
+    test_support::TempDir temp("editor-kill-open-ref");
+    Stack s(temp.path());
+    upload(s);
+    Call opened = open_image(s);
+    need(opened.ok(), "the un-killed reference open failed");
+    return tile_hash(s, opened.result()["document_id"]);
+  }();
+  return hash;
+}
+
 int run_child(const std::string &dir, const Row &row) {
   std::fflush(nullptr);
   const pid_t pid = ::fork();
@@ -205,6 +255,10 @@ int run_child(const std::string &dir, const Row &row) {
       if (row.op == Op::Create) {
         arm_fault(row.point, row.nth, FaultMode::Exit);
         (void)s.call("document.create", create_payload(), kCreateKey);
+      } else if (row.op == Op::Open) {
+        upload(s);
+        arm_fault(row.point, row.nth, FaultMode::Exit);
+        (void)open_image(s);
       } else if (row.op == Op::Duplicate) {
         Base b = prepare(s);
         arm_fault(row.point, row.nth, FaultMode::Exit);
@@ -246,7 +300,7 @@ int run_child(const std::string &dir, const Row &row) {
 }
 
 void check_row(const Row &row) {
-  const char *const kinds[] = {" (commit)", " (compaction)", " (second full compaction)", " (second partial compaction)", " (commit during compaction)", " (undo)", " (create)", " (duplicate)"};
+  const char *const kinds[] = {" (commit)", " (compaction)", " (second full compaction)", " (second partial compaction)", " (commit during compaction)", " (undo)", " (create)", " (duplicate)", " (open)"};
   const std::string what = std::string(row.point) + "#" + std::to_string(row.nth) + kinds[static_cast<int>(row.op)];
   const std::uint64_t base = base_revision(row.op);
   test_support::TempDir temp("editor-kill");
@@ -269,7 +323,7 @@ void check_row(const Row &row) {
     }
   }
   Json journals = s.call("journal.list", Json::object()).result()["journals"];
-  if (row.op == Op::Create || row.op == Op::Duplicate) {
+  if (row.op == Op::Create || row.op == Op::Duplicate || row.op == Op::Open) {
     const std::size_t extra = row.op == Op::Duplicate ? 1 : 0;
     CHECK_EQ(journals.size(), static_cast<std::size_t>(row.delta) + extra);
     std::string made;
@@ -298,8 +352,13 @@ void check_row(const Row &row) {
       CHECK(rec.ok() && rec.result()["revision"] == made_revision);
       return;
     }
-    Call retry = extra == 0 ? s.call("document.create", create_payload(), kCreateKey)
-                            : s.call("document.duplicate", {{"document_id", source}}, kCreateKey);
+    if (row.op == Op::Open) {
+      // Uploads live only as long as the worker; the page sends the file again with the retry.
+      upload(s);
+    }
+    Call retry = row.op == Op::Open ? open_image(s)
+                 : extra == 0       ? s.call("document.create", create_payload(), kCreateKey)
+                                    : s.call("document.duplicate", {{"document_id", source}}, kCreateKey);
     if (row.delta == 1) {
       CHECK_EQ(records_with(test_support::wal_chain(s.journal, made), kCreateKey), 1);
       if (!restored(retry, made_revision) || retry.result()["document_id"] != made) {
@@ -308,8 +367,13 @@ void check_row(const Row &row) {
       CHECK(s.kernel.documents().get(made) == nullptr);
       Call rec = s.call("document.recover", {{"journal_id", made}});
       CHECK(rec.ok() && rec.result()["revision"] == made_revision);
+      if (row.op == Op::Open && rec.ok() && tile_hash(s, rec.result()["document_id"]) != opened_reference()) {
+        testing::report(__FILE__, __LINE__, what + ": the recovered image differs from an un-killed open");
+      }
     } else if (!retry.ok() || retry.response.value("replayed", false)) {
       testing::report(__FILE__, __LINE__, what + ": the retry answered " + retry.response.dump());
+    } else if (row.op == Op::Open && tile_hash(s, retry.result()["document_id"]) != opened_reference()) {
+      testing::report(__FILE__, __LINE__, what + ": the re-run open differs from an un-killed open");
     }
     return;
   }
@@ -395,6 +459,21 @@ constexpr Row kRows[] = {
 
 TEST(kill_points_leave_each_commit_applied_exactly_once_or_not_at_all) {
   for (const Row &row : kRows) {
+    check_row(row);
+  }
+}
+
+// Opening an image writes its first pack and record like a create, but from an uploaded file named by content, so
+// a retry after the kill has to find the same image and either attach the document the kill left or open it anew.
+const Row kOpenRows[] = {
+    {"reserve.synced", Op::Open, 0},   {"log.created", Op::Open, 0},        {"manifest.temp", Op::Open, 0},
+    {"manifest.linked", Op::Open, 0},  {"manifest.published", Op::Open, 0}, {"pack.mid_write", Op::Open, 0},
+    {"pack.synced", Op::Open, 0},      {"wal.mid_write", Op::Open, 0},      {"wal.written", Op::Open, 1},
+    {"wal.synced", Op::Open, 1},       {"reply.before", Op::Open, 1},
+};
+
+TEST(kill_points_leave_each_document_open_done_exactly_once_or_not_at_all) {
+  for (const Row &row : kOpenRows) {
     check_row(row);
   }
 }

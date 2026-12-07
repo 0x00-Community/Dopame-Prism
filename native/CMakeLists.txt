@@ -519,6 +519,7 @@ add_executable(editor_tests
   tests/support/durable_ledger.cpp
   tests/base/test_durable_ledger.cpp
   tests/document/kernel/test_power_loss.cpp
+  tests/document/kernel/test_durability_matrix.cpp
   tests/document/kernel/test_journal_cutover.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
