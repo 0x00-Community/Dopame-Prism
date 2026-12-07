@@ -14,7 +14,7 @@ using namespace editor;
 
 namespace {
 
-std::map<std::string, AssetIdentity> g_none;
+const std::map<std::string, AssetIdentity> g_none;
 
 std::string digest_of(const std::string &request, const std::string &method = "edit.commit",
                       const std::map<std::string, AssetIdentity> &assets = g_none) {

@@ -366,3 +366,40 @@ TEST(a_place_named_by_content_is_the_same_request_under_a_new_lease) {
     testing::report(__FILE__, __LINE__, "the new place answered " + fresh.response.dump());
   }
 }
+
+TEST(an_unsettled_create_stays_taken_when_its_answer_cannot_be_built) {
+  // The first record is neither on disk for certain nor rolled back, and building the answer fails too: the
+  // reservation is still open, so the key must not be freed for a second run.
+  test_support::TempDir temp("editor-keys-unsettled-reply");
+  Stack s(temp.path());
+  const std::size_t before = journal_count(s);
+  {
+    ArmedFault fsync("wal.fsync", 1, FaultMode::Fail);
+    ArmedFault rollback("wal.rollback", 1, FaultMode::Fail);
+    ArmedFault keep("reply.keep", 1, FaultMode::Throw);
+    (void)s.call("document.create", create_payload(), "unsettled-k");
+    CHECK_EQ(test_support::fault_hits("reply.keep"), 1);
+  }
+  CHECK_EQ(status(s, "unsettled-k"), std::string("uncertain"));
+  Call retry = s.call("document.create", create_payload(), "unsettled-k");
+  CHECK(!retry.ok() && outcome(retry) == "unknown");
+  CHECK_EQ(open_count(s), std::size_t{0});
+  CHECK(journal_count(s) <= before + 1);
+}
+
+TEST(a_rejected_recover_stays_rejected_after_a_restart) {
+  test_support::TempDir temp("editor-keys-recover-rejected");
+  std::string id;
+  {
+    Stack s(temp.path());
+    id = s.call("document.create", create_payload(), "recover-src").result()["document_id"];
+    Call refused = s.call("document.recover", {{"journal_id", id}}, "recover-k");
+    CHECK_EQ(refused.code(), std::string("INVALID_ARGUMENT"));
+    // A synced write after it, so the best-effort rejection is on disk.
+    REQUIRE(s.call("document.create", create_payload(), "recover-sync").ok());
+  }
+  Stack s(temp.path());
+  Call again = s.call("document.recover", {{"journal_id", id}}, "recover-k");
+  CHECK_EQ(again.code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(open_count(s), std::size_t{0});
+}

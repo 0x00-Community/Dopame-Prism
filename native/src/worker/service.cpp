@@ -349,6 +349,10 @@ Json receipt_fields(const Json &body) {
     // A create, open, duplicate or recover: the document it made.
     return Json{{"document_id", body["document_id"]}, {"revision", body["revision"]}, {"committed", true}, {"partial", true}};
   }
+  if (body.is_object() && body.contains("removed") && body["removed"].is_boolean()) {
+    // A discard: its retirement is on disk whatever became of the files.
+    return Json{{"removed", body["removed"]}, {"committed", true}, {"partial", true}};
+  }
   if (!body.is_object() || !body.contains("transaction_id") || !body.contains("revision")) {
     return Json();
   }
@@ -364,7 +368,12 @@ bool side_effecting_method(const std::string &method) { return (method_flags(met
 Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbose), spare_fallback_(kFallbackFrame) {}
 
 void Service::remember(const std::string &key, const Cached &entry) {
-  if (cache_.count(key)) {
+  auto it = cache_.find(key);
+  if (it != cache_.end()) {
+    // A discard retried with its key only removes the files left over; its newer answer replaces the older one.
+    if (entry.method == "journal.discard" && it->second.method == entry.method && it->second.digest == entry.digest) {
+      it->second = entry;
+    }
     return;
   }
   cache_[key] = entry;
@@ -622,7 +631,8 @@ bool Service::replay(const RequestEnvelope &env, Outcome &out) const {
     if (r->key_epoch < kKeyEpoch || differs(r->method, r->digest, r->scope)) {
       return conflict(r->method);
     }
-    if (r->method == "document.recover" ||
+    // A committed recover runs again (it only re-attaches the document); a rejected one stays rejected.
+    if ((r->method == "document.recover" && r->outcome != ReceiptOutcome::Rejected) ||
         (r->outcome == ReceiptOutcome::Discarded && persistence.retiring(r->from))) {
       return false;
     }
@@ -660,10 +670,12 @@ bool Service::replay(const RequestEnvelope &env, Outcome &out) const {
     out.body["details"] = Json{{"restored", true}};
     return true;
   case StampState::Uncertain:
+  case StampState::Reserved:
+    // A reservation nobody settled (its request failed in a way that left no answer) is not proof of absence: the
+    // key stays taken until a restart reads the journal.
     out.replayed = true;
     uncertain(out);
     return true;
-  case StampState::Reserved:
   case StampState::Absent:
     break;
   }
@@ -721,6 +733,12 @@ void Service::settle(const RequestEnvelope &env, Outcome &out) noexcept {
       persistence.settle_stamp(env.key, StampState::Absent, "");
     }
   } catch (...) {
+    // Settling failed part way. A reservation that is still open was neither published nor proven absent, so the
+    // key stays taken as uncertain rather than being freed for a second run.
+    const KeyStamp *s = kernel_.persistence().stamp(env.key);
+    if (s && s->state == StampState::Reserved) {
+      slot->second.uncertain = true;
+    }
   }
   if (!slot->second.uncertain) {
     slots_.erase(slot);
@@ -810,12 +828,12 @@ Json Service::request_status(const std::string &key) const {
     return out;
   }
   const KeyStamp *st = persistence.stamp(key);
-  if (!st || st->state == StampState::Absent || st->state == StampState::Reserved) {
+  if (!st || st->state == StampState::Absent) {
     // Absence is proven: nothing this key names is on disk, so the request can be sent again.
     return Json{{"status", "unknown"}};
   }
   Json out{{"method", st->method}, {"restored", true}, {"time_ms", st->time_ms}};
-  if (st->state == StampState::Uncertain) {
+  if (st->state == StampState::Uncertain || st->state == StampState::Reserved) {
     out["status"] = "uncertain";
   } else if (st->state == StampState::Rejected) {
     out["status"] = "rejected";

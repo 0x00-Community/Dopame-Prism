@@ -869,8 +869,12 @@ void Persistence::remove(Document &doc) {
       doc.chain = JournalChain{};
       return;
     }
-    std::fprintf(stderr, "[editor-worker] closing %s: the retirement of its journal may not be on disk: %s\n",
+    // Fenced, but the record may not be on disk: the files stay, and a restart either finds the retirement and
+    // removes them or offers the journal for recovery.
+    std::fprintf(stderr, "[editor-worker] closing %s kept its journal: the retirement may not be on disk: %s\n",
                  doc.id.c_str(), e.what());
+    doc.chain = JournalChain{};
+    return;
   }
   const std::vector<std::string> failed = remove_journal(doc.chain.journal, legacy, keep);
   if (!failed.empty()) {

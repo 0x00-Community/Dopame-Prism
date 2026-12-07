@@ -843,6 +843,10 @@ TEST(a_discard_whose_retire_record_is_not_settled_stays_uncertain_until_a_restar
              std::string("uncertain"));
     Call again = s.call("journal.discard", {{"journal_id", id}}, "discard-unknown");
     CHECK_EQ(again.response["error"]["details"].value("outcome", ""), std::string("unknown"));
+    // Neither another key nor no key removes the files while the retirement may not be on disk.
+    CHECK(!s.call("journal.discard", {{"journal_id", id}}, "discard-other").ok());
+    CHECK(!s.call("journal.discard", {{"journal_id", id}}).ok());
+    CHECK(!test_support::journal_layouts(journal_dir(temp.path())).empty());
   }
   // The retire record was written whole, so the restart reads the discard as committed.
   JournalStack s(temp.path());
@@ -850,6 +854,24 @@ TEST(a_discard_whose_retire_record_is_not_settled_stays_uncertain_until_a_restar
            std::string("committed"));
   CHECK(listed(journals(s), id) == nullptr);
   CHECK(s.call("journal.discard", {{"journal_id", id}}, "discard-unknown").ok());
+}
+
+TEST(a_close_whose_retire_record_is_not_settled_keeps_the_files_until_a_restart) {
+  test_support::TempDir temp("editor-close-unknown");
+  std::string id;
+  {
+    JournalStack s(temp.path());
+    id = s.call("document.create", {{"width", 8}, {"height", 8}}, "create-first").result()["document_id"];
+    test_support::arm_fault("requests.fsync", 1, FaultMode::Fail);
+    test_support::arm_fault("requests.rollback", 1, FaultMode::Fail);
+    (void)s.call("document.close", {{"document_id", id}});
+    CHECK_EQ(test_support::fault_hits("requests.fsync"), 1);
+    test_support::disarm_faults();
+    CHECK(!test_support::journal_layouts(journal_dir(temp.path())).empty());
+  }
+  // The retire record was written whole, so the restart reads the close and the journal is not offered.
+  JournalStack s(temp.path());
+  CHECK(listed(journals(s), id) == nullptr);
 }
 
 TEST(adopting_an_older_recovery_does_not_take_a_pack_that_is_not_its_own) {

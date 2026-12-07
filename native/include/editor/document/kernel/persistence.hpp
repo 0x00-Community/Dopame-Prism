@@ -236,6 +236,9 @@ private:
   std::uint64_t logged_high_ = 0;
   std::map<std::string, JournalCatalogEntry> catalog_;
   std::set<std::string> retiring_;
+  // Fenced journals whose retirement may or may not be on disk (the write failed and could not be rolled back):
+  // their files stay until a restart reads the log, since only a retirement known to be on disk allows removal.
+  std::set<std::string> unproven_;
   std::unordered_map<std::string, KeyStamp> stamps_;
   bool epoch_ = false;
 };

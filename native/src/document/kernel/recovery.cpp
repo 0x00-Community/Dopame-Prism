@@ -545,6 +545,8 @@ void Persistence::retire(const std::string &journal, const std::vector<std::stri
   } catch (const JournalFailure &e) {
     if (e.settled()) {
       retiring_.erase(journal);
+    } else {
+      unproven_.insert(journal);
     }
     throw;
   }
@@ -557,6 +559,7 @@ void Persistence::load_receipts() {
   health_ = JournalHealth{};
   catalog_.clear();
   retiring_.clear();
+  unproven_.clear();
   stamps_.clear();
   if (!journal_.present()) {
     return;
@@ -594,6 +597,9 @@ void Persistence::load_receipts() {
         std::fprintf(stderr, "[editor-worker] request log: line %zu is not a valid %s record\n", i, kind.c_str());
         continue;
       }
+      // The id a reservation proposed stays taken even if the request never happened, so a later request cannot
+      // be given it and then be read as this one's proof.
+      note_id(stamp.result);
       KeyStamp &into = stamps_[stamp.key];
       // A later line for the same key is a later attempt (after one proven not to have happened) or its outcome.
       if (kind == "stamp" || into.state != StampState::Committed) {
@@ -852,7 +858,7 @@ void Persistence::load_receipts() {
     const bool found = proof != seen.end();
     const bool committed = st.method == "document.recover"
                                ? found && proof->second.names.count(st.result) != 0
-                               : (found && (proof->second.whole || proof->second.records > 0)) || retired.count(st.journal) != 0;
+                               : found && (proof->second.whole || proof->second.records > 0);
     if (committed) {
       st.state = StampState::Committed;
       const ReceiptRecord *r = receipts_.find(st.key);
@@ -862,7 +868,10 @@ void Persistence::load_receipts() {
       }
       continue;
     }
+    // A retirement proves only the keys it lists (marked committed above); for any other key its journal's files
+    // are gone, so whether the request reached them is not known.
     const bool doubtful = unreadable.count(st.journal) != 0 || (found && !proof->second.whole) ||
+                          retired.count(st.journal) != 0 ||
                           (st.method == "document.recover" && retiring_.count(st.journal) != 0);
     st.state = doubtful ? StampState::Uncertain : StampState::Absent;
   }
@@ -1200,6 +1209,13 @@ DiscardResult Persistence::discard(const DocumentTable &documents, const std::st
   // disk, and it carries the receipt. The stamp is made first, so that marking it committed cannot fail.
   // A journal already retired by an earlier discard whose files were not all removed is only removed again.
   const bool again = retiring_.count(entry.journal) != 0;
+  if (unproven_.count(entry.journal) != 0) {
+    // The retirement may not be on disk, so nothing is removed and nothing new is recorded on top of it: whether the
+    // journal was discarded is known after a restart.
+    throw JournalFailure("the retirement of journal " + entry.journal +
+                             " may not be on disk; its files are kept until the editor restarts",
+                         false);
+  }
   KeyStamp *stamp = nullptr;
   bool fresh = false;
   if (!request.empty() && !again) {

@@ -93,7 +93,10 @@ bool stamp_from_json(const Json &j, KeyStamp &out) {
     }
     out.revision = r.get<std::uint64_t>();
   }
-  const std::string state = j.value("state", "");
+  std::string state;
+  if (!text(j, "state", state, true)) {
+    return false;
+  }
   for (StampState s : {StampState::Committed, StampState::Rejected, StampState::Uncertain}) {
     if (state == state_name(s)) {
       out.state = s;
