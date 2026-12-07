@@ -186,20 +186,14 @@ Journal::Journal(std::string data_dir) : dir_(std::move(data_dir) + "/journal") 
 
 Journal::~Journal() { close_all(); }
 
-std::string Journal::path_for(const std::string &document_id) const { return dir_ + "/" + document_id + ".wal"; }
-
-std::string Journal::pack_path(const std::string &document_id) const { return dir_ + "/" + document_id + ".pack"; }
-
-std::string Journal::segment_path(const std::string &segment) const { return dir_ + "/" + segment + ".seg"; }
-
-std::string Journal::segment_pack_path(const std::string &segment) const { return dir_ + "/" + segment + ".segpack"; }
-
-std::string Journal::wal_file(const std::string &document_id, const std::string &segment) const {
-  return segment.empty() ? path_for(document_id) : segment_path(segment);
+bool Journal::present() const {
+  struct stat st{};
+  return ::stat(dir_.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-std::string Journal::pack_file(const std::string &document_id, const std::string &segment) const {
-  return segment.empty() ? pack_path(document_id) : segment_pack_path(segment);
+bool Journal::exists(const std::string &name) const {
+  struct stat st{};
+  return ::lstat(path(name).c_str(), &st) == 0;
 }
 
 void Journal::ensure_directory() {
@@ -215,28 +209,40 @@ void Journal::ensure_directory() {
   dir_ready_ = true;
 }
 
-int Journal::open_file(const std::string &path) {
-  auto it = fds_.find(path);
-  if (it != fds_.end()) {
-    return it->second.get();
+int Journal::writable(const std::string &name) const {
+  auto it = fds_.find(name);
+  if (it == fds_.end()) {
+    fail(StatusCode::InternalError, "journal: " + name + " is not open for writing in this process; files from an "
+                                    "earlier run are never appended to");
   }
-  ensure_directory();
-  struct stat st{};
-  const bool fresh = ::stat(path.c_str(), &st) != 0;
-  UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600));
-  if (!fd) {
-    const int saved = errno;
-    fail(StatusCode::InternalError, "journal: cannot open " + path + ": " + std::strerror(saved));
-  }
-  if (fresh && !sync_dir()) {
-    const int saved = errno;
-    ::unlink(path.c_str());
-    fail(StatusCode::InternalError, "journal: cannot sync " + dir_ + " after creating " + path + ": " + std::strerror(saved));
-  }
-  return fds_.emplace(path, std::move(fd)).first->second.get();
+  return it->second.get();
 }
 
-bool Journal::sync_dir() {
+void Journal::create(const std::string &owner, const std::string &name, const std::string &first_line) {
+  refuse_broken(owner);
+  ensure_directory();
+  const std::string file = path(name);
+  UniqueFd fd(::open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC, 0600));
+  if (!fd) {
+    const int saved = errno;
+    throw JournalFailure("journal: cannot create " + name + ": " + std::strerror(saved) + "; nothing was written", true);
+  }
+  bool ok = true;
+  if (!first_line.empty()) {
+    const std::string record = frame_wal_record(first_line);
+    ok = write_all(fd.get(), record.data(), record.size());
+  }
+  if (!ok || EDITOR_FAULT("log.create") == fault::Action::Fail || !sync_file(fd.get(), commit_sync_)) {
+    const int saved = ok ? (errno ? errno : EIO) : errno;
+    fd.reset();
+    ::unlink(file.c_str());
+    throw JournalFailure("journal: cannot write " + name + ": " + std::strerror(saved) + "; nothing was committed", true);
+  }
+  (void)EDITOR_FAULT("log.created");
+  fds_.emplace(name, std::move(fd));
+}
+
+bool Journal::sync_dir() const {
   if (!sync_directory(dir_, commit_sync_)) {
     return false;
   }
@@ -244,38 +250,28 @@ bool Journal::sync_dir() {
   return true;
 }
 
-bool Journal::roll_back(const std::string &document_id, int fd, off_t start) {
+bool Journal::roll_back(const std::string &owner, int fd, off_t start) {
   const bool done = start >= 0 && EDITOR_FAULT("wal.rollback") != fault::Action::Fail && ::ftruncate(fd, start) == 0 &&
                     sync_file(fd, commit_sync_);
   if (!done) {
-    broken_.insert(document_id);
+    broken_.insert(owner);
   }
   return done;
 }
 
-void Journal::close_file(const std::string &path) {
-  auto it = fds_.find(path);
+void Journal::close_file(const std::string &name) {
+  auto it = fds_.find(name);
   if (it != fds_.end()) {
     (void)sync_file(it->second.get(), commit_sync_);
     fds_.erase(it);
   }
 }
 
-bool Journal::unlink_file(const std::string &path, std::vector<std::string> &failed) {
-  if (EDITOR_FAULT("journal.unlink") == fault::Action::Fail) {
-    failed.push_back(path);
-    return false;
-  }
-  if (::unlink(path.c_str()) == 0 || errno == ENOENT) {
-    return true;
-  }
-  failed.push_back(path);
-  return false;
-}
+void Journal::close(const std::string &name) { close_file(name); }
 
-void Journal::append(const std::string &document_id, const std::string &segment, const std::string &line) {
-  refuse_broken(document_id);
-  int fd = open_file(wal_file(document_id, segment));
+void Journal::append(const std::string &owner, const std::string &log, const std::string &line) {
+  refuse_broken(owner);
+  int fd = writable(log);
   const std::string record = frame_wal_record(line);
   const off_t start = ::lseek(fd, 0, SEEK_END);
   const bool written = write_torn(fd, record.data(), record.size(), "wal.mid_write");
@@ -288,7 +284,7 @@ void Journal::append(const std::string &document_id, const std::string &segment,
     }
     saved = errno;
   }
-  const bool settled = roll_back(document_id, fd, start);
+  const bool settled = roll_back(owner, fd, start);
   throw JournalFailure(std::string("journal: ") + (written ? "fsync" : "write") + " failed: " + std::strerror(saved) +
                            (settled ? "; the record was rolled back, so the change was not committed"
                                     : "; rolling the record back failed too, so the change may or may not be on "
@@ -296,8 +292,32 @@ void Journal::append(const std::string &document_id, const std::string &segment,
                        settled);
 }
 
+int Journal::open_requests() {
+  const std::string name = "requests.log";
+  auto it = fds_.find(name);
+  if (it != fds_.end()) {
+    return it->second.get();
+  }
+  ensure_directory();
+  const std::string file = requests_path();
+  struct stat st{};
+  const bool fresh = ::stat(file.c_str(), &st) != 0;
+  UniqueFd fd(::open(file.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600));
+  if (!fd) {
+    const int saved = errno;
+    throw JournalFailure("journal: cannot open " + file + ": " + std::strerror(saved), true);
+  }
+  if (fresh && !sync_dir()) {
+    const int saved = errno;
+    fd.reset();
+    ::unlink(file.c_str());
+    throw JournalFailure("journal: cannot sync " + dir_ + " after creating " + file + ": " + std::strerror(saved), true);
+  }
+  return fds_.emplace(name, std::move(fd)).first->second.get();
+}
+
 void Journal::append_request(const std::string &line, bool sync, const char *point) {
-  int fd = open_file(requests_path());
+  int fd = open_requests();
   if (requests_end_ >= 0) {
     if (::ftruncate(fd, requests_end_) != 0 || !sync_file(fd, commit_sync_)) {
       const int saved = errno;
@@ -327,7 +347,7 @@ void Journal::append_request(const std::string &line, bool sync, const char *poi
 }
 
 bool Journal::seal_requests(std::uint64_t end) {
-  close_file(requests_path());
+  close_file("requests.log");
   if (copy_tail(requests_path(), static_cast<off_t>(end), commit_sync_) &&
       truncate_synced(requests_path(), static_cast<off_t>(end), commit_sync_)) {
     return true;
@@ -337,11 +357,11 @@ bool Journal::seal_requests(std::uint64_t end) {
 }
 
 void Journal::rewrite_requests(const std::vector<std::string> &lines) {
-  close_file(requests_path());
+  close_file("requests.log");
   ensure_directory();
-  const std::string path = requests_path();
+  const std::string file = requests_path();
   std::string temporary;
-  UniqueFd fd = create_temporary(path, temporary);
+  UniqueFd fd = create_temporary(file, temporary);
   TempFile tmp;
   if (fd) {
     tmp = TempFile(temporary);
@@ -353,30 +373,27 @@ void Journal::rewrite_requests(const std::vector<std::string> &lines) {
   }
   if (!ok || !sync_file(fd.get(), commit_sync_)) {
     const int saved = errno;
-    fail(StatusCode::InternalError, "journal: cannot rewrite the request log: " + std::string(std::strerror(saved)));
+    throw JournalFailure("journal: cannot rewrite the request log: " + std::string(std::strerror(saved)), true);
   }
   fd = UniqueFd();
   (void)EDITOR_FAULT("requests.temp");
-  if (::rename(tmp.path().c_str(), path.c_str()) != 0) {
-    const int saved = errno;
-    fail(StatusCode::InternalError, "journal: cannot replace the request log: " + std::string(std::strerror(saved)));
+  if (EDITOR_FAULT("requests.rename") == fault::Action::Fail || ::rename(tmp.path().c_str(), file.c_str()) != 0) {
+    const int saved = errno ? errno : EIO;
+    throw JournalFailure("journal: cannot replace the request log: " + std::string(std::strerror(saved)), true);
   }
   tmp.commit();
   (void)EDITOR_FAULT("requests.renamed");
   if (!sync_dir()) {
     const int saved = errno;
-    fail(StatusCode::InternalError, "journal: the request log was replaced but " + dir_ + " could not be synced: " +
-                                        std::strerror(saved));
+    throw JournalFailure("journal: the request log was replaced but " + dir_ + " could not be synced: " +
+                             std::strerror(saved),
+                         false);
   }
 }
 
-bool Journal::rename_pack(const std::string &from, const std::string &to) {
-  return ::rename(pack_path(from).c_str(), pack_path(to).c_str()) == 0 && sync_dir();
-}
-
-void Journal::refuse_broken(const std::string &document_id) const {
-  if (broken(document_id)) {
-    fail(StatusCode::PermissionDenied, "document " + document_id +
+void Journal::refuse_broken(const std::string &owner) const {
+  if (broken(owner)) {
+    fail(StatusCode::PermissionDenied, "document " + owner +
                                            " is read-only: a failed journal write could not be rolled back, so its "
                                            "last change may or may not be on disk; save a copy and reopen it");
   }
@@ -396,127 +413,193 @@ bool write_blobs(int fd, const std::vector<PackBlob> &blobs) {
   return true;
 }
 
+bool link_or_rename(const std::string &from, const std::string &to, bool &linked) {
+  linked = false;
+  if (EDITOR_FAULT("manifest.link") == fault::Action::Fail) {
+    errno = EIO;
+    return false;
+  }
+  if (::link(from.c_str(), to.c_str()) == 0) {
+    linked = true;
+    return true;
+  }
+  if (errno != EPERM && errno != ENOTSUP && errno != EOPNOTSUPP && errno != EMLINK) {
+    return false;
+  }
+  struct stat st{};
+  if (::lstat(to.c_str(), &st) == 0) {
+    errno = EEXIST;
+    return false;
+  }
+  return ::rename(from.c_str(), to.c_str()) == 0;
 }
 
-void Journal::link(const std::string &document_id, const std::string &from, const std::string &to,
-                   const std::string &line) {
-  refuse_broken(document_id);
-  const std::string next = segment_path(to);
-  (void)open_file(next);
+}
+
+void Journal::write_new(const NewFile &file) const {
+  const std::string target = path(file.name);
+  UniqueFd fd(::open(target.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
+  if (!fd) {
+    const int saved = errno;
+    fail(StatusCode::InternalError, "journal: cannot create " + file.name + ": " + std::strerror(saved));
+  }
+  TempFile cleanup(target);
+  bool ok = true;
+  for (const std::string *line : {&file.first_line, &file.line}) {
+    if (ok && !line->empty()) {
+      const std::string record = frame_wal_record(*line);
+      ok = write_all(fd.get(), record.data(), record.size());
+    }
+  }
+  if (ok && file.blobs) {
+    ok = write_blobs(fd.get(), *file.blobs);
+  }
+  if (!ok || !sync_file(fd.get(), Durability::Device)) {
+    const int saved = errno;
+    fail(StatusCode::InternalError, "journal: checkpoint write failed for " + file.name + ": " + std::strerror(saved));
+  }
+  cleanup.commit();
+}
+
+void Journal::publish(const std::string &name, const std::string &line) const {
+  const std::string target = path(name);
+  std::string temporary;
+  UniqueFd fd = create_temporary(target, temporary);
+  TempFile tmp;
+  if (fd) {
+    tmp = TempFile(temporary);
+  }
+  const std::string record = frame_wal_record(line);
+  if (!fd || !write_all(fd.get(), record.data(), record.size()) || !synced(fd.get(), Durability::Device, "manifest.fsync")) {
+    const int saved = errno;
+    throw JournalFailure("journal: cannot write the layout " + name + ": " + std::strerror(saved) +
+                             "; the previous layout stays in effect",
+                         true);
+  }
+  fd = UniqueFd();
+  (void)EDITOR_FAULT("manifest.temp");
+  bool linked = false;
+  if (!link_or_rename(tmp.path(), target, linked)) {
+    const int saved = errno;
+    throw JournalFailure("journal: cannot publish the layout " + name + ": " + std::strerror(saved) +
+                             "; the previous layout stays in effect",
+                         true);
+  }
+  // From here on the layout is visible under its name, so any failure leaves its fate unknown, never settled.
   try {
-    append(document_id, from, line);
+    if (linked) {
+      tmp.discard();
+    } else {
+      tmp.commit();
+    }
+    (void)EDITOR_FAULT("manifest.linked");
+    if (EDITOR_FAULT("manifest.dir_sync") == fault::Action::Fail || !sync_directory(dir_, Durability::Device)) {
+      const int saved = errno ? errno : EIO;
+      throw JournalFailure("journal: the layout " + name + " was published but " + dir_ + " could not be synced: " +
+                               std::strerror(saved) + "; it may or may not survive a power loss",
+                           false);
+    }
+    (void)EDITOR_FAULT("dir.synced");
+    (void)EDITOR_FAULT("manifest.published");
+  } catch (const JournalFailure &) {
+    throw;
+  } catch (const std::exception &e) {
+    throw JournalFailure("journal: the layout " + name + " was published but did not finish: " + e.what(), false);
+  }
+}
+
+void Journal::install(const CheckpointPlan &plan, std::atomic<bool> &published) const {
+  std::vector<std::string> written;
+  try {
+    if (!plan.pack.name.empty()) {
+      NewFile pack = plan.pack;
+      pack.blobs = &plan.blobs;
+      write_new(pack);
+      written.push_back(pack.name);
+    }
+    write_new(plan.log);
+    written.push_back(plan.log.name);
+    if (!sync_dir()) {
+      const int saved = errno;
+      throw JournalFailure("journal: cannot sync " + dir_ + " after writing the checkpoint: " + std::strerror(saved), true);
+    }
+    (void)EDITOR_FAULT("checkpoint.temp");
+    publish(plan.manifest, plan.manifest_line);
   } catch (const JournalFailure &e) {
-    close_file(next);
-    std::vector<std::string> failed;
-    if (!e.settled() || !unlink_file(next, failed) || !sync_dir()) {
-      std::fprintf(stderr, "[editor-worker] kept journal segment %s: the link to it may be on disk\n", to.c_str());
+    if (e.settled()) {
+      (void)unlink_names(written);
     }
     throw;
   } catch (...) {
-    close_file(next);
-    std::vector<std::string> failed;
-    if (!unlink_file(next, failed) || !sync_dir()) {
-      std::fprintf(stderr, "[editor-worker] kept journal segment %s: it could not be removed\n", to.c_str());
-    }
+    (void)unlink_names(written);
     throw;
   }
-  close(document_id, from);
-  (void)EDITOR_FAULT("checkpoint.rotated");
-}
-
-void Journal::install(const CheckpointPlan &plan) const {
-  const std::string wal = path_for(plan.document_id);
-  const std::string pack = pack_file(plan.document_id, plan.pack);
-  TempFile wal_tmp;
-  TempFile pack_tmp;
-  auto write_file = [&](const std::string &final_path, TempFile &tmp, auto &&body) {
-    std::string path;
-    UniqueFd fd = create_temporary(final_path, path);
-    if (fd) {
-      tmp = TempFile(path);
-    }
-    if (!fd || !body(fd.get()) || !sync_file(fd.get(), Durability::Device)) {
-      const int saved = errno;
-      fail(StatusCode::InternalError, "journal: checkpoint write failed for " + final_path + ": " + std::strerror(saved));
-    }
-  };
-  auto settle = [&](const char *what) {
-    if (!sync_directory(dir_, Durability::Device)) {
-      const int saved = errno;
-      fail(StatusCode::InternalError, std::string("journal: cannot sync ") + dir_ + " after the checkpoint " + what +
-                                          ": " + std::strerror(saved));
-    }
-  };
-  if (plan.write_pack) {
-    write_file(pack, pack_tmp, [&](int fd) { return write_blobs(fd, plan.blobs); });
-  }
-  write_file(wal, wal_tmp, [&](int fd) {
-    const std::string record = frame_wal_record(plan.line);
-    return write_all(fd, record.data(), record.size());
-  });
-  (void)EDITOR_FAULT("checkpoint.temp");
-  if (::rename(wal_tmp.path().c_str(), wal.c_str()) != 0) {
-    const int saved = errno;
-    fail(StatusCode::InternalError, std::string("journal: checkpoint rename failed: ") + std::strerror(saved));
-  }
-  wal_tmp.commit();
-  settle("log rename");
-  (void)EDITOR_FAULT("checkpoint.renamed");
-  if (plan.write_pack) {
-    if (::rename(pack_tmp.path().c_str(), pack.c_str()) != 0) {
-      const int saved = errno;
-      fail(StatusCode::InternalError, std::string("journal: checkpoint pack rename failed: ") + std::strerror(saved));
-    }
-    pack_tmp.commit();
-    settle("pack rename");
-  }
+  published.store(true);
   (void)EDITOR_FAULT("checkpoint.installed");
-  std::vector<std::string> failed;
-  for (const std::string &segment : plan.drop_logs) {
-    if (::unlink(segment_path(segment).c_str()) != 0 && errno != ENOENT) {
-      failed.push_back(segment + ".seg");
-    }
-    (void)EDITOR_FAULT("checkpoint.retiring");
-  }
-  for (const std::string &segment : plan.retire) {
-    if (::unlink(segment_pack_path(segment).c_str()) != 0 && errno != ENOENT) {
-      failed.push_back(segment + ".segpack");
-    }
-  }
-  if ((!plan.drop_logs.empty() || !plan.retire.empty()) && !sync_directory(dir_, Durability::Os)) {
+  std::vector<std::string> failed = unlink_names(plan.superseded);
+  (void)EDITOR_FAULT("checkpoint.retiring");
+  if (!plan.superseded.empty() && !sync_dir()) {
     failed.push_back(dir_);
   }
-  for (const std::string &name : failed) {
-    std::fprintf(stderr, "[editor-worker] kept %s after the checkpoint of %s: it could not be removed or synced\n",
-                 name.c_str(), plan.document_id.c_str());
+  if (failed.empty()) {
+    const std::vector<std::string> left = unlink_names(plan.old_manifests);
+    failed.insert(failed.end(), left.begin(), left.end());
+    (void)sync_dir();
   }
   (void)EDITOR_FAULT("checkpoint.retired");
+  if (!failed.empty()) {
+    std::fprintf(stderr, "[editor-worker] checkpoint of %s left %zu superseded file(s); the next start removes them\n",
+                 plan.document_id.c_str(), failed.size());
+  }
 }
 
-void Journal::store(const std::string &document_id, const std::string &segment, const std::vector<PackBlob> &blobs) {
+bool Journal::seal(const std::string &name) {
+  auto it = fds_.find(name);
+  if (it == fds_.end()) {
+    return true;
+  }
+  // The file stays open: if the layout that seals it is never published, the log stays the tail.
+  return EDITOR_FAULT("log.seal") != fault::Action::Fail && sync_file(it->second.get(), Durability::Device);
+}
+
+std::vector<std::string> Journal::unlink_names(const std::vector<std::string> &names) const {
+  std::vector<std::string> failed;
+  for (const std::string &name : names) {
+    if (EDITOR_FAULT("journal.unlink") == fault::Action::Fail) {
+      failed.push_back(name);
+      continue;
+    }
+    if (::unlink(path(name).c_str()) == 0 || errno == ENOENT) {
+      (void)EDITOR_FAULT("gc.unlinked");
+      continue;
+    }
+    failed.push_back(name);
+  }
+  return failed;
+}
+
+void Journal::store(const std::string &owner, const std::string &pack, const std::vector<PackBlob> &blobs) {
   if (blobs.empty()) {
     return;
   }
-  refuse_broken(document_id);
-  int fd = open_file(pack_file(document_id, segment));
-  off_t start = ::lseek(fd, 0, SEEK_END);
-  if (!write_blobs(fd, blobs)) {
-    int saved = errno;
-    if (start >= 0) {
-      (void)::ftruncate(fd, start);
+  refuse_broken(owner);
+  int fd = writable(pack);
+  const off_t start = ::lseek(fd, 0, SEEK_END);
+  const bool written = write_blobs(fd, blobs);
+  int saved = errno;
+  if (written) {
+    if (synced(fd, commit_sync_, "pack.fsync")) {
+      (void)EDITOR_FAULT("pack.synced");
+      return;
     }
-    throw JournalFailure(std::string("journal: tile pack write failed: ") + std::strerror(saved), true);
+    saved = errno;
   }
-  if (!sync_file(fd, commit_sync_)) {
-    const int saved = errno;
-    throw JournalFailure(std::string("journal: tile pack fsync failed: ") + std::strerror(saved), true);
-  }
-  (void)EDITOR_FAULT("pack.synced");
-}
-
-void Journal::close(const std::string &document_id, const std::string &segment) {
-  close_file(wal_file(document_id, segment));
-  close_file(pack_file(document_id, segment));
+  const bool settled = roll_back(owner, fd, start);
+  throw JournalFailure(std::string("journal: tile pack ") + (written ? "fsync" : "write") + " failed: " +
+                           std::strerror(saved) +
+                           (settled ? "; the tiles were rolled back, so the change was not committed"
+                                    : "; rolling them back failed too, so the document is read-only"),
+                       settled);
 }
 
 void Journal::close_all() {
@@ -524,85 +607,6 @@ void Journal::close_all() {
     (void)sync_file(entry.second.get(), commit_sync_);
   }
   fds_.clear();
-}
-
-std::vector<std::string> Journal::remove(const std::string &document_id, const std::vector<std::string> &segments) {
-  close(document_id);
-  std::vector<std::string> failed;
-  if (!unlink_file(path_for(document_id), failed)) {
-    return failed;
-  }
-  for (const std::string &name : drop_segments(segments)) {
-    failed.push_back(name);
-  }
-  (void)unlink_file(pack_path(document_id), failed);
-  if (EDITOR_FAULT("remove.dir_sync") == fault::Action::Fail || !sync_dir()) {
-    failed.push_back(dir_);
-  }
-  if (failed.empty()) {
-    broken_.erase(document_id);
-  }
-  return failed;
-}
-
-std::vector<std::string> Journal::drop_segments(const std::vector<std::string> &segments) {
-  std::vector<std::string> failed;
-  for (const std::string &segment : segments) {
-    close_file(segment_path(segment));
-    close_file(segment_pack_path(segment));
-    (void)unlink_file(segment_path(segment), failed);
-    (void)unlink_file(segment_pack_path(segment), failed);
-  }
-  return failed;
-}
-
-void Journal::rename(const std::string &from, const std::string &to) {
-  close(from);
-  struct stat st{};
-  if (::stat(path_for(to).c_str(), &st) == 0 || ::stat(pack_path(to).c_str(), &st) == 0) {
-    fail(StatusCode::InternalError, "journal: cannot rename " + from + " to " + to + ": files named " + to + " already exist");
-  }
-  if (::rename(path_for(from).c_str(), path_for(to).c_str()) != 0) {
-    const int saved = errno;
-    fail(StatusCode::InternalError, "journal: cannot rename " + from + ": " + std::strerror(saved));
-  }
-  (void)EDITOR_FAULT("recover.renamed");
-  if (::rename(pack_path(from).c_str(), pack_path(to).c_str()) != 0 && errno != ENOENT) {
-    const int saved = errno;
-    const bool undone = ::rename(path_for(to).c_str(), path_for(from).c_str()) == 0;
-    fail(StatusCode::InternalError, "journal: cannot rename the tile pack of " + from + ": " + std::strerror(saved) +
-                                        (undone ? "" : "; the log keeps the new name and is finished at the next start"));
-  }
-  if (!sync_dir()) {
-    std::fprintf(stderr, "[editor-worker] %s could not be synced after renaming %s to %s; the next start finishes it\n",
-                 dir_.c_str(), from.c_str(), to.c_str());
-  }
-}
-
-void Journal::truncate(const std::string &document_id, const std::string &segment, std::uint64_t wal_bytes,
-                       std::uint64_t pack_bytes) {
-  close(document_id, segment);
-  const std::pair<std::string, std::uint64_t> parts[] = {{wal_file(document_id, segment), wal_bytes},
-                                                         {pack_file(document_id, segment), pack_bytes}};
-  for (const auto &[path, keep] : parts) {
-    struct stat st{};
-    if (::stat(path.c_str(), &st) != 0 || static_cast<std::uint64_t>(st.st_size) <= keep) {
-      continue;
-    }
-    if (!copy_tail(path, static_cast<off_t>(keep), commit_sync_)) {
-      const int saved = errno;
-      fail(StatusCode::InternalError, "journal: cannot keep a copy of the end of " + path + " before cutting it: " +
-                                          std::strerror(saved) + "; nothing was cut");
-    }
-  }
-  for (const auto &[path, keep] : parts) {
-    struct stat st{};
-    if (::stat(path.c_str(), &st) == 0 && static_cast<std::uint64_t>(st.st_size) > keep &&
-        !truncate_synced(path, static_cast<off_t>(keep), commit_sync_)) {
-      const int saved = errno;
-      fail(StatusCode::InternalError, "journal: cannot truncate " + path + " of " + document_id + ": " + std::strerror(saved));
-    }
-  }
 }
 
 std::vector<std::string> Journal::names() const {
@@ -622,49 +626,7 @@ std::vector<std::string> Journal::names() const {
 
 std::uint64_t Journal::file_bytes(const std::string &name) const {
   struct stat st{};
-  return ::stat((dir_ + "/" + name).c_str(), &st) == 0 ? static_cast<std::uint64_t>(st.st_size) : 0;
-}
-
-std::vector<KeptFile> Journal::temporaries() const {
-  std::vector<KeptFile> out;
-  for (const std::string &name : names()) {
-    if (temporary_name(name)) {
-      out.push_back(KeptFile{name, file_bytes(name)});
-    }
-  }
-  return out;
-}
-
-std::vector<std::string> Journal::segments() const {
-  std::set<std::string> out;
-  const UniqueDir dir(::opendir(dir_.c_str()));
-  if (!dir) {
-    return {};
-  }
-  while (dirent *e = ::readdir(dir.get())) {
-    const std::string name = e->d_name;
-    for (const char *suffix : {".seg", ".segpack"}) {
-      if (ends_with(name, suffix)) {
-        out.insert(name.substr(0, name.size() - std::strlen(suffix)));
-      }
-    }
-  }
-  return std::vector<std::string>(out.begin(), out.end());
-}
-
-std::vector<std::string> Journal::list() const {
-  std::vector<std::string> out;
-  const UniqueDir dir(::opendir(dir_.c_str()));
-  if (!dir) {
-    return out;
-  }
-  while (dirent *e = ::readdir(dir.get())) {
-    std::string name = e->d_name;
-    if (name.size() > 4 && name.compare(name.size() - 4, 4, ".wal") == 0) {
-      out.push_back(name.substr(0, name.size() - 4));
-    }
-  }
-  return out;
+  return ::lstat(path(name).c_str(), &st) == 0 ? static_cast<std::uint64_t>(st.st_size) : 0;
 }
 
 }

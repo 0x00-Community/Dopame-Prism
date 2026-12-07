@@ -5,6 +5,7 @@
 #include "editor/base/unique_fd.hpp"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -57,22 +58,31 @@ public:
   std::uint64_t revision;
 };
 
-struct CheckpointPlan {
-  std::string document_id;
-  std::string line;
-  std::vector<PackBlob> blobs;
-  bool write_pack = true;
-  std::string pack;
-  std::vector<std::string> drop_logs;
-  std::vector<std::string> retire;
-};
-
 bool valid_segment_name(const std::string &name);
 bool temporary_name(const std::string &name);
 
 struct KeptFile {
   std::string name;
   std::uint64_t bytes = 0;
+  std::string reason;
+};
+
+struct NewFile {
+  std::string name;
+  std::string first_line;
+  std::string line;
+  const std::vector<PackBlob> *blobs = nullptr;
+};
+
+struct CheckpointPlan {
+  std::string document_id;
+  NewFile log;
+  NewFile pack;
+  std::vector<PackBlob> blobs;
+  std::string manifest;
+  std::string manifest_line;
+  std::vector<std::string> superseded;
+  std::vector<std::string> old_manifests;
 };
 
 class Journal {
@@ -83,48 +93,43 @@ public:
   Journal &operator=(const Journal &) = delete;
 
   const std::string &directory() const { return dir_; }
-  std::string path_for(const std::string &document_id) const;
-  std::string pack_path(const std::string &document_id) const;
-  std::string segment_path(const std::string &segment) const;
-  std::string segment_pack_path(const std::string &segment) const;
-  std::string wal_file(const std::string &document_id, const std::string &segment) const;
+  std::string path(const std::string &name) const { return dir_ + "/" + name; }
   std::string requests_path() const { return dir_ + "/requests.log"; }
+  bool present() const;
+  bool exists(const std::string &name) const;
+  std::uint64_t file_bytes(const std::string &name) const;
+  std::vector<std::string> names() const;
+
+  void ensure_directory();
+  void create(const std::string &owner, const std::string &name, const std::string &first_line);
+  void append(const std::string &owner, const std::string &log, const std::string &line);
+  void store(const std::string &owner, const std::string &pack, const std::vector<PackBlob> &blobs);
+  void write_new(const NewFile &file) const;
+  void publish(const std::string &name, const std::string &line) const;
+  void install(const CheckpointPlan &plan, std::atomic<bool> &published) const;
+  bool seal(const std::string &name);
+  std::vector<std::string> unlink_names(const std::vector<std::string> &names) const;
+  bool sync_dir() const;
+  void close(const std::string &name);
+  void close_all();
+
   void append_request(const std::string &line, bool sync, const char *point);
   bool seal_requests(std::uint64_t end);
   void rewrite_requests(const std::vector<std::string> &lines);
-  bool rename_pack(const std::string &from, const std::string &to);
-  std::string pack_file(const std::string &document_id, const std::string &segment) const;
-  void append(const std::string &document_id, const std::string &line) { append(document_id, "", line); }
-  void append(const std::string &document_id, const std::string &segment, const std::string &line);
-  void store(const std::string &document_id, const std::string &segment, const std::vector<PackBlob> &blobs);
-  void close(const std::string &document_id) { close(document_id, ""); }
-  void close(const std::string &document_id, const std::string &segment);
-  void close_all();
-  std::vector<std::string> remove(const std::string &document_id, const std::vector<std::string> &segments);
-  void rename(const std::string &from, const std::string &to);
-  void truncate(const std::string &document_id, const std::string &segment, std::uint64_t wal_bytes,
-                std::uint64_t pack_bytes);
-  void link(const std::string &document_id, const std::string &from, const std::string &to, const std::string &line);
-  void install(const CheckpointPlan &plan) const;
-  std::vector<std::string> list() const;
-  std::vector<std::string> segments() const;
-  std::vector<std::string> names() const;
-  std::vector<KeptFile> temporaries() const;
-  std::uint64_t file_bytes(const std::string &name) const;
-  std::vector<std::string> drop_segments(const std::vector<std::string> &segments);
-  bool broken(const std::string &document_id) const { return broken_.count(document_id) != 0; }
+
+  bool broken(const std::string &owner) const { return broken_.count(owner) != 0; }
+  void forget_broken(const std::string &owner) { broken_.erase(owner); }
+  void mark_broken(const std::string &owner) { broken_.insert(owner); }
   std::vector<std::string> broken_ids() const { return std::vector<std::string>(broken_.begin(), broken_.end()); }
-  void refuse_broken(const std::string &document_id) const;
+  void refuse_broken(const std::string &owner) const;
   void set_commit_sync(Durability level) { commit_sync_ = level; }
   Durability commit_sync() const { return commit_sync_; }
 
 private:
-  int open_file(const std::string &path);
-  void ensure_directory();
+  int open_requests();
+  int writable(const std::string &name) const;
   void close_file(const std::string &path);
-  bool roll_back(const std::string &document_id, int fd, off_t start);
-  bool sync_dir();
-  bool unlink_file(const std::string &path, std::vector<std::string> &failed);
+  bool roll_back(const std::string &owner, int fd, off_t start);
 
   std::string dir_;
   std::map<std::string, UniqueFd> fds_;

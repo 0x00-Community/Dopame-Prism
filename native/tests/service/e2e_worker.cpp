@@ -426,7 +426,7 @@ void session(const std::string &worker_path) {
 
   int lines = 0;
   bool parsed = true;
-  for (const Json &record : test_support::wal_json(dir + "/journal/" + doc + ".wal")) {
+  for (const Json &record : test_support::journal_records(dir + "/journal", doc)) {
     ++lines;
     parsed = parsed && record.is_object();
   }

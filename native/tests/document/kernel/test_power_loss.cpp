@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -81,19 +82,6 @@ const Json *listed(const Json &list, const std::string &id) {
 std::string journal_dir(const std::string &dir) { return dir + "/journal"; }
 
 bool exists(const std::string &path) { return std::filesystem::exists(path); }
-
-std::vector<std::string> names_with(const std::string &dir, const std::string &suffix) {
-  std::vector<std::string> out;
-  std::error_code ec;
-  for (const auto &e : std::filesystem::directory_iterator(journal_dir(dir), ec)) {
-    const std::string name = e.path().filename().string();
-    if (name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
-      out.push_back(name);
-    }
-  }
-  std::sort(out.begin(), out.end());
-  return out;
-}
 
 std::vector<std::string> names_containing(const std::string &dir, const std::string &part) {
   std::vector<std::string> out;
@@ -284,7 +272,7 @@ TEST(a_discard_does_not_delete_a_later_document_after_two_restarts) {
   CHECK(tiles(s, rec.result()["document_id"]) == painted);
 }
 
-TEST(a_discard_record_that_cannot_name_its_file_keeps_the_journal) {
+TEST(an_older_discard_is_never_carried_out_at_startup) {
   test_support::TempDir temp("editor-discard-legacy");
   std::string id;
   {
@@ -298,23 +286,90 @@ TEST(a_discard_record_that_cannot_name_its_file_keeps_the_journal) {
                                     {"revision", 0},
                                     {"time_ms", 1},
                                     {"from", id}});
+  for (int restart = 0; restart < 2; ++restart) {
+    JournalStack s(temp.path());
+    CHECK(!test_support::journal_for(journal_dir(temp.path()), id).logs.empty());
+    const Json list = journals(s);
+    CHECK(listed(list, id) != nullptr);
+    CHECK(list["health"]["undiscarded"].empty());
+    CHECK_EQ(s.call("request.status", {{"idempotency_key", "old-discard"}}).result().value("status", ""),
+             std::string("committed"));
+    Call created = s.call("document.create", create_payload());
+    CHECK(created.ok() && created.result()["document_id"] != id);
+  }
+}
+
+TEST(an_older_discard_of_the_same_file_is_reported_but_not_carried_out) {
+  test_support::TempDir temp("editor-discard-same");
+  std::string id;
+  {
+    JournalStack s(temp.path());
+    id = prepare(s).doc;
+  }
+  test_support::make_legacy(journal_dir(temp.path()), id);
+  const std::string wal = journal_dir(temp.path()) + "/" + id + ".wal";
+  const std::string text = test_support::file_text(wal);
+  append_log_line(temp.path(), Json{{"idempotency_key", "old-discard"},
+                                    {"method", "journal.discard"},
+                                    {"payload_sha256", "00"},
+                                    {"outcome", "discarded"},
+                                    {"revision", 0},
+                                    {"time_ms", 1},
+                                    {"from", id},
+                                    {"journal_sha256", to_hex(sha256(reinterpret_cast<const std::uint8_t *>(text.data()), text.size()))}});
   JournalStack s(temp.path());
-  CHECK(exists(journal_dir(temp.path()) + "/" + id + ".wal"));
+  CHECK(exists(wal));
   const Json list = journals(s);
   CHECK(listed(list, id) != nullptr);
   CHECK_EQ(list["health"]["status"].get<std::string>(), std::string("degraded"));
   CHECK(list["health"]["undiscarded"].size() == 1 && list["health"]["undiscarded"][0] == id);
-  Call created = s.call("document.create", create_payload());
-  CHECK(created.ok() && created.result()["document_id"] != id);
+  CHECK(s.call("journal.discard", {{"journal_id", id}}).ok());
+  CHECK(!exists(wal));
+}
+
+TEST(a_legacy_discard_then_id_reuse_survives_two_restarts) {
+  test_support::TempDir temp("editor-discard-reuse-legacy");
+  std::string first;
+  std::string painted;
+  {
+    JournalStack s(temp.path());
+    Base b = prepare(s);
+    first = b.doc;
+    painted = tiles(s, b.doc);
+  }
+  test_support::make_legacy(journal_dir(temp.path()), first);
+  append_log_line(temp.path(), Json{{"idempotency_key", "old-discard"},
+                                    {"method", "journal.discard"},
+                                    {"payload_sha256", "00"},
+                                    {"outcome", "discarded"},
+                                    {"revision", 0},
+                                    {"time_ms", 1},
+                                    {"from", first},
+                                    {"journal_sha256", std::string(64, 'a')}});
+  for (int restart = 1; restart <= 2; ++restart) {
+    JournalStack s(temp.path());
+    const Json list = journals(s);
+    const Json *entry = listed(list, first);
+    if (!entry || (*entry)["revision"] != 2 || !entry->value("adopted", false)) {
+      testing::report(__FILE__, __LINE__, "restart " + std::to_string(restart) + " lost document " + first + ": " + list.dump());
+      return;
+    }
+    CHECK(list["health"]["undiscarded"].empty());
+    CHECK_EQ(s.call("request.status", {{"idempotency_key", "old-discard"}}).result().value("status", ""),
+             std::string("committed"));
+    Call created = s.call("document.create", create_payload());
+    CHECK(created.ok() && created.result()["document_id"] != first);
+    CHECK(s.call("document.close", {{"document_id", created.result()["document_id"]}}).ok());
+  }
+  JournalStack s(temp.path());
+  Call rec = s.call("document.recover", {{"journal_id", first}});
+  REQUIRE(rec.ok());
+  CHECK(tiles(s, rec.result()["document_id"]) == painted);
 }
 
 TEST(a_pack_without_a_log_reserves_its_document_id) {
   test_support::TempDir temp("editor-pack-only");
-  {
-    JournalStack s(temp.path());
-    s.call("document.create", create_payload());
-  }
-  std::filesystem::remove(journal_dir(temp.path()) + "/D1.wal");
+  std::filesystem::create_directories(journal_dir(temp.path()));
   {
     std::ofstream torn(journal_dir(temp.path()) + "/D1.pack", std::ios::binary | std::ios::app);
     torn << "DPK1 torn";
@@ -327,7 +382,7 @@ TEST(a_pack_without_a_log_reserves_its_document_id) {
   bool reported = false;
   const Json list = journals(s);
   for (const Json &k : list["health"]["kept_files"]) {
-    reported = reported || k["name"] == "D1.pack";
+    reported = reported || (k["name"] == "D1.pack" && k["reason"] == "older format");
   }
   CHECK(reported);
 }
@@ -354,132 +409,271 @@ TEST(startup_keeps_and_reports_temporaries_and_unreferenced_segments) {
   }
 }
 
-TEST(a_damaged_final_link_follows_the_segment_that_holds_later_commits) {
-  test_support::TempDir temp("editor-link");
-  std::string reference;
-  {
-    test_support::TempDir ref("editor-link-ref");
-    JournalStack s(ref.path());
-    Base b = prepare(s);
-    CHECK(s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first").ok());
-    CHECK(s.commit(b.doc, 3, fill(b.layer, 120, 30), "tx-later").ok());
-    reference = tiles(s, b.doc);
+namespace {
+
+std::string four_commits(const std::string &dir, std::string *reference = nullptr) {
+  JournalStack s(dir);
+  Base b = prepare(s);
+  need(s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first").ok(), "first commit");
+  need(s.commit(b.doc, 3, fill(b.layer, 120, 30), "tx-later").ok(), "later commit");
+  if (reference) {
+    *reference = tiles(s, b.doc);
   }
-  const int exit = run_child([&] {
-    JournalStack s(temp.path());
-    Base b = prepare(s);
-    s.kernel.persistence().set_compaction(1, 0.0, 2.0);
-    test_support::arm_fault("checkpoint.temp", 1, FaultMode::Hold);
-    need(s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first").ok(), "first commit");
-    need(s.commit(b.doc, 3, fill(b.layer, 120, 30), "tx-later").ok(), "later commit");
-    test_support::release_held_faults();
-    s.settle(b.doc);
-  });
-  REQUIRE(exit == test_support::kKilledExit);
-  const std::vector<std::string> segments = names_with(temp.path(), ".seg");
-  REQUIRE(segments.size() == 1);
-  const std::string wal = journal_dir(temp.path()) + "/D1.wal";
+  return b.doc;
+}
+
+}
+
+TEST(a_damaged_final_legacy_link_stops_there_and_keeps_the_later_segment) {
+  test_support::TempDir temp("editor-link");
+  const std::string doc = four_commits(temp.path());
+  const std::string dir = journal_dir(temp.path());
+  const std::vector<std::string> files = test_support::make_legacy(dir, doc, {3});
+  REQUIRE(files.size() == 2);
+  const std::string wal = dir + "/" + files[0];
   const std::size_t link = last_frame_start(wal);
   CHECK(test_support::file_text(wal).find("\"kind\":\"segment\"", link) != std::string::npos);
   flip_byte(wal, link + 40);
-  JournalStack s(temp.path());
-  CHECK(exists(journal_dir(temp.path()) + "/" + segments[0]));
-  const Json list = journals(s);
-  const Json *entry = listed(list, "D1");
-  REQUIRE(entry != nullptr);
-  CHECK_EQ((*entry)["revision"].get<std::uint64_t>(), std::uint64_t{4});
-  Call rec = s.call("document.recover", {{"journal_id", "D1"}});
-  REQUIRE(rec.ok());
-  CHECK_EQ(rec.result()["recovery"]["restored_revision"].get<std::uint64_t>(), std::uint64_t{4});
-  CHECK(tiles(s, rec.result()["document_id"]) == reference);
-}
-
-TEST(a_damaged_final_link_is_followed_past_later_segments_but_not_deleted_on_discard) {
-  test_support::TempDir temp("editor-link-later");
-  const int exit = run_child([&] {
-    JournalStack s(temp.path());
-    Base b = prepare(s);
-    s.kernel.persistence().set_compaction(1, 0.0, 2.0);
-    test_support::arm_fault("checkpoint.temp", 1, FaultMode::Hold);
-    need(s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first").ok(), "first commit");
-    need(s.commit(b.doc, 3, fill(b.layer, 120, 30), "tx-later").ok(), "later commit");
-    test_support::release_held_faults();
-    s.settle(b.doc);
-  });
-  REQUIRE(exit == test_support::kKilledExit);
-  const std::vector<std::string> segments = names_with(temp.path(), ".seg");
-  REQUIRE(segments.size() == 1);
-  const std::string dir = journal_dir(temp.path());
-  std::filesystem::copy_file(dir + "/" + segments[0], dir + "/D1-9-1.seg");
-  const std::string wal = dir + "/D1.wal";
-  flip_byte(wal, last_frame_start(wal) + 40);
+  std::filesystem::copy_file(dir + "/" + files[1], dir + "/" + doc + "-9-1.seg");
   {
     JournalStack s(temp.path());
+    CHECK(exists(dir + "/" + files[1]));
     const Json list = journals(s);
-    const Json *entry = listed(list, "D1");
+    const Json *entry = listed(list, doc);
     REQUIRE(entry != nullptr);
-    CHECK(!entry->contains("damaged"));
-    CHECK_EQ((*entry)["revision"].get<std::uint64_t>(), std::uint64_t{4});
-    REQUIRE(s.call("journal.discard", {{"journal_id", "D1"}}).ok());
+    REQUIRE(entry->contains("damaged"));
+    CHECK_EQ((*entry)["damaged"]["last_good_revision"].get<std::uint64_t>(), std::uint64_t{3});
+    CHECK_EQ((*entry)["damaged"]["offset"].get<std::uint64_t>(), static_cast<std::uint64_t>(link));
+    CHECK_EQ((*entry)["damaged"]["later_segments"].size(), std::size_t{2});
+    CHECK_EQ(s.call("document.recover", {{"journal_id", doc}}).code(), std::string("INTERRUPTED"));
+    REQUIRE(s.call("journal.discard", {{"journal_id", doc}}).ok());
   }
   CHECK(!exists(wal));
-  CHECK(exists(dir + "/" + segments[0]) && exists(dir + "/D1-9-1.seg"));
-}
-
-TEST(a_damaged_checkpoint_keeps_its_segments_and_says_so) {
-  test_support::TempDir temp("editor-checkpoint-bad");
-  std::string segment;
-  {
-    JournalStack s(temp.path());
-    Base b = prepare(s);
-    s.kernel.persistence().set_compaction(1, 0.0, 2.0);
-    REQUIRE(s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first").ok());
-    s.settle(b.doc);
-    s.kernel.persistence().set_compaction(UINT64_MAX, 0.0, 2.0);
-    REQUIRE(s.commit(b.doc, 3, fill(b.layer, 120, 30), "tx-later").ok());
-  }
-  const std::vector<std::string> segments = names_with(temp.path(), ".seg");
-  REQUIRE(segments.size() == 1);
-  const std::string wal = journal_dir(temp.path()) + "/D1.wal";
-  REQUIRE(last_frame_start(wal) == 0);
-  flip_byte(wal, 60);
+  CHECK(exists(dir + "/" + files[1]) && exists(dir + "/" + doc + "-9-1.seg"));
   JournalStack s(temp.path());
-  CHECK(exists(journal_dir(temp.path()) + "/" + segments[0]));
-  const Json list = journals(s);
-  const Json *entry = listed(list, "D1");
-  if (!entry || !entry->contains("damaged")) {
-    testing::report(__FILE__, __LINE__, "the damaged journal is not listed as damaged: " + list.dump());
-    return;
+  std::set<std::string> kept;
+  const Json after = journals(s);
+  for (const Json &k : after["health"]["kept_files"]) {
+    kept.insert(k["name"].get<std::string>());
   }
-  CHECK_EQ((*entry)["damaged"]["last_good_revision"].get<std::uint64_t>(), std::uint64_t{0});
-  CHECK((*entry)["damaged"]["later_segments"].size() == 1);
-  Call rec = s.call("document.recover", {{"journal_id", "D1"}});
-  CHECK_EQ(rec.code(), std::string("INTERRUPTED"));
-  CHECK(exists(journal_dir(temp.path()) + "/" + segments[0]));
+  CHECK(kept.count(files[1]) == 1);
 }
 
-TEST(a_link_whose_rollback_fails_keeps_its_successor) {
-  test_support::TempDir temp("editor-link-rollback");
+TEST(an_intact_legacy_chain_is_adopted_and_recovers_every_segment) {
+  test_support::TempDir temp("editor-link-intact");
+  std::string reference;
+  const std::string doc = four_commits(temp.path(), &reference);
+  const std::string dir = journal_dir(temp.path());
+  const std::vector<std::string> files = test_support::make_legacy(dir, doc, {2, 3});
+  REQUIRE(files.size() == 3);
+  JournalStack s(temp.path());
+  const Json list = journals(s);
+  const Json *entry = listed(list, doc);
+  REQUIRE(entry != nullptr);
+  CHECK(!entry->contains("damaged"));
+  CHECK_EQ((*entry)["revision"].get<std::uint64_t>(), std::uint64_t{4});
+  Call rec = s.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK(tiles(s, rec.result()["document_id"]) == reference);
+  for (const std::string &f : files) {
+    CHECK(exists(dir + "/" + f));
+  }
+}
+
+TEST(a_damaged_legacy_checkpoint_keeps_its_segments_and_says_so) {
+  test_support::TempDir temp("editor-checkpoint-bad");
   std::string doc;
   {
     JournalStack s(temp.path());
     Base b = prepare(s);
     doc = b.doc;
     s.kernel.persistence().set_compaction(1, 0.0, 2.0);
-    test_support::arm_fault("wal.fsync", 2, FaultMode::Fail);
-    test_support::arm_fault("wal.rollback", 1, FaultMode::Fail);
-    (void)s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first");
-    test_support::disarm_faults();
+    REQUIRE(s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first").ok());
     s.settle(b.doc);
-    CHECK(s.journal.broken(b.doc));
+    s.kernel.persistence().set_compaction(UINT64_MAX, 0.0, 2.0);
+    REQUIRE(s.commit(b.doc, 3, fill(b.layer, 120, 30), "tx-later").ok());
   }
-  REQUIRE(names_with(temp.path(), ".seg").size() == 1);
+  const std::string dir = journal_dir(temp.path());
+  const std::vector<std::string> files = test_support::make_legacy(dir, doc, {0}, true);
+  REQUIRE(files.size() == 2);
+  const std::string wal = dir + "/" + files[0];
+  REQUIRE(last_frame_start(wal) == 0);
+  flip_byte(wal, 60);
   JournalStack s(temp.path());
-  Call rec = s.call("document.recover", {{"journal_id", doc}});
-  if (!rec.ok()) {
-    testing::report(__FILE__, __LINE__, "the journal cannot be recovered: " + rec.response.dump().substr(0, 300));
+  CHECK(exists(dir + "/" + files[1]));
+  const Json list = journals(s);
+  const Json *entry = listed(list, doc);
+  if (!entry || !entry->contains("damaged")) {
+    testing::report(__FILE__, __LINE__, "the damaged journal is not listed as damaged: " + list.dump());
     return;
   }
+  CHECK_EQ((*entry)["damaged"]["last_good_revision"].get<std::uint64_t>(), std::uint64_t{0});
+  CHECK((*entry)["damaged"]["later_segments"].size() == 1);
+  CHECK_EQ(s.call("document.recover", {{"journal_id", doc}}).code(), std::string("INTERRUPTED"));
+  CHECK_EQ(s.call("document.recover", {{"journal_id", doc}, {"truncate_corrupt", true}}).code(), std::string("INTERRUPTED"));
+  CHECK(exists(dir + "/" + files[1]));
+}
+
+namespace {
+
+struct Chained {
+  std::string doc;
+  std::vector<std::string> logs;
+  std::vector<std::uint64_t> revisions;
+};
+
+Chained three_logs(const std::string &dir) {
+  Chained c;
+  {
+    JournalStack s(dir);
+    Base b = prepare(s);
+    c.doc = b.doc;
+  }
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(dir);
+    Call rec = s.call("document.recover", {{"journal_id", c.doc}});
+    need(rec.ok(), "recover failed: " + rec.response.dump());
+    c.doc = rec.result()["document_id"];
+    const std::uint64_t rev = rec.result()["revision"];
+    const std::string layer = rec.result()["nodes"][1]["id"];
+    need(s.commit(c.doc, rev, fill(layer, 30 + 50 * round, static_cast<std::uint8_t>(70 + round)), "tx-round-" + std::to_string(round)).ok(), "commit");
+  }
+  c.logs = test_support::journal_for(journal_dir(dir), c.doc).logs;
+  return c;
+}
+
+void check_stops_in(const std::string &dir, const std::string &doc, const std::string &log, std::uint64_t good,
+                    const std::vector<std::string> &all) {
+  const std::size_t at = last_frame_start(log);
+  flip_byte(log, at + 30);
+  std::map<std::string, std::string> before;
+  for (const std::string &f : all) {
+    before[f] = test_support::file_text(f);
+  }
+  {
+    JournalStack s(dir);
+    const Json list = journals(s);
+    const Json *entry = listed(list, doc);
+    REQUIRE(entry != nullptr && entry->contains("damaged"));
+    CHECK_EQ((*entry)["damaged"]["last_good_revision"].get<std::uint64_t>(), good);
+    CHECK_EQ((*entry)["damaged"]["offset"].get<std::uint64_t>(), static_cast<std::uint64_t>(at));
+    Call refused = s.call("document.recover", {{"journal_id", doc}});
+    CHECK_EQ(refused.code(), std::string("INTERRUPTED"));
+    Call kept = s.call("document.recover", {{"journal_id", doc}, {"truncate_corrupt", true}});
+    REQUIRE(kept.ok());
+    CHECK_EQ(kept.result()["revision"].get<std::uint64_t>(), good);
+    CHECK(kept.result()["recovery"].value("stopped_early", false));
+  }
+  for (const auto &kv : before) {
+    CHECK(exists(kv.first) && test_support::file_text(kv.first) == kv.second);
+  }
+  JournalStack s(dir);
+  std::set<std::string> quarantined;
+  const Json after = journals(s);
+  for (const Json &k : after["health"]["kept_files"]) {
+    if (k["reason"] == "quarantined") {
+      quarantined.insert(journal_dir(dir) + "/" + k["name"].get<std::string>());
+    }
+  }
+  // The damaged log stays in the chain up to its last good record; only the logs after it are set aside.
+  CHECK(quarantined.count(log) == 0);
+  bool later = false;
+  for (const std::string &f : all) {
+    if (later) {
+      CHECK(quarantined.count(f) == 1);
+    }
+    later = later || f == log;
+  }
+  CHECK(later);
+}
+
+}
+
+TEST(a_damaged_record_at_the_end_of_the_base_log_stops_there_and_keeps_later_logs) {
+  test_support::TempDir temp("editor-base-bad");
+  const Chained c = three_logs(temp.path());
+  REQUIRE(c.logs.size() == 3);
+  check_stops_in(temp.path(), c.doc, c.logs[0], 1, c.logs);
+}
+
+TEST(a_damaged_record_at_the_end_of_an_intermediate_log_stops_there_and_keeps_later_logs) {
+  test_support::TempDir temp("editor-middle-bad");
+  const Chained c = three_logs(temp.path());
+  REQUIRE(c.logs.size() == 3);
+  check_stops_in(temp.path(), c.doc, c.logs[1], 2, c.logs);
+}
+
+TEST(a_damaged_checkpoint_stops_at_revision_zero_and_keeps_the_live_log) {
+  test_support::TempDir temp("editor-checkpoint-v2");
+  std::string doc;
+  {
+    JournalStack s(temp.path());
+    Base b = prepare(s);
+    doc = b.doc;
+    s.kernel.persistence().set_compaction(1, 0.0, 2.0);
+    REQUIRE(s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first").ok());
+    s.settle(b.doc);
+    s.kernel.persistence().set_compaction(UINT64_MAX, 0.0, 2.0);
+    REQUIRE(s.commit(b.doc, 3, fill(b.layer, 120, 30), "tx-later").ok());
+  }
+  const std::vector<std::string> logs = test_support::journal_for(journal_dir(temp.path()), doc).logs;
+  REQUIRE(logs.size() == 2);
+  const std::string live = test_support::file_text(logs[1]);
+  flip_byte(logs[0], last_frame_start(logs[0]) + 50);
+  JournalStack s(temp.path());
+  const Json list = journals(s);
+  const Json *entry = listed(list, doc);
+  REQUIRE(entry != nullptr && entry->contains("damaged"));
+  CHECK_EQ((*entry)["damaged"]["last_good_revision"].get<std::uint64_t>(), std::uint64_t{0});
+  CHECK_EQ(s.call("document.recover", {{"journal_id", doc}, {"truncate_corrupt", true}}).code(), std::string("INTERRUPTED"));
+  CHECK(test_support::file_text(logs[1]) == live);
+}
+
+TEST(a_checkpoint_whose_log_cannot_be_flushed_leaves_the_journal_as_it_was) {
+  test_support::TempDir temp("editor-seal-fail");
+  std::string doc;
+  {
+    JournalStack s(temp.path());
+    Base b = prepare(s);
+    doc = b.doc;
+    s.kernel.persistence().set_compaction(1, 0.0, 2.0);
+    {
+      ArmedFault seal("log.seal", 1, FaultMode::Fail);
+      CHECK(s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first").ok());
+      CHECK_EQ(test_support::fault_hits("log.seal"), 1);
+    }
+    s.settle(b.doc);
+    CHECK(!s.journal.broken(b.doc));
+    CHECK_EQ(test_support::journal_for(journal_dir(temp.path()), doc).logs.size(), std::size_t{1});
+    s.kernel.persistence().set_compaction(UINT64_MAX, 0.0, 2.0);
+    CHECK(s.commit(b.doc, 3, fill(b.layer, 120, 30), "tx-later").ok());
+  }
+  JournalStack s(temp.path());
+  Call rec = s.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["recovery"]["restored_revision"].get<std::uint64_t>(), std::uint64_t{4});
+  CHECK(journals(s)["health"]["kept_files"].empty());
+}
+
+TEST(a_checkpoint_layout_that_cannot_be_synced_makes_the_document_read_only) {
+  test_support::TempDir temp("editor-layout-sync");
+  std::string doc;
+  {
+    JournalStack s(temp.path());
+    Base b = prepare(s);
+    doc = b.doc;
+    s.kernel.persistence().set_compaction(1, 0.0, 2.0);
+    {
+      ArmedFault sync("manifest.dir_sync", 1, FaultMode::Fail);
+      CHECK(s.commit(b.doc, 2, fill(b.layer, 60, 140), "tx-first").ok());
+    }
+    s.settle(b.doc);
+    CHECK(s.journal.broken(b.doc));
+    CHECK_EQ(s.commit(b.doc, 3, fill(b.layer, 120, 30), "tx-later").code(), std::string("PERMISSION_DENIED"));
+  }
+  JournalStack s(temp.path());
+  Call rec = s.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
   CHECK_EQ(rec.result()["recovery"]["restored_revision"].get<std::uint64_t>(), std::uint64_t{3});
 }
 
@@ -538,20 +732,63 @@ TEST(a_negative_record_revision_or_unknown_outcome_is_not_a_receipt) {
   CHECK(r.outcome == ReceiptOutcome::Committed && r.revision == 3);
 }
 
-TEST(a_negative_revision_in_a_record_stops_replay_before_it) {
+TEST(a_negative_revision_in_a_record_is_damage_not_a_torn_tail) {
   test_support::TempDir temp("editor-negative");
+  std::string doc;
   {
     JournalStack s(temp.path());
-    prepare(s);
+    doc = prepare(s).doc;
   }
+  const std::string log = test_support::tail_log(journal_dir(temp.path()), doc);
+  const std::size_t end = test_support::file_text(log).size();
   {
-    std::ofstream wal(journal_dir(temp.path()) + "/D1.wal", std::ios::binary | std::ios::app);
-    wal << frame_wal_record(Json{{"kind", "commit"}, {"document_id", "D1"}, {"revision", -5}, {"time_ms", 1}}.dump());
+    std::ofstream wal(log, std::ios::binary | std::ios::app);
+    wal << frame_wal_record(Json{{"kind", "commit"}, {"document_id", doc}, {"revision", -5}, {"time_ms", 1}}.dump());
   }
   JournalStack s(temp.path());
-  Call rec = s.call("document.recover", {{"journal_id", "D1"}});
+  Call refused = s.call("document.recover", {{"journal_id", doc}});
+  CHECK_EQ(refused.code(), std::string("INTERRUPTED"));
+  CHECK_EQ(refused.response["error"]["details"].value("offset", std::uint64_t{0}), static_cast<std::uint64_t>(end));
+  Call rec = s.call("document.recover", {{"journal_id", doc}, {"truncate_corrupt", true}});
   REQUIRE(rec.ok());
   CHECK_EQ(rec.result()["recovery"]["restored_revision"].get<std::uint64_t>(), std::uint64_t{2});
+}
+
+TEST(a_checksummed_but_malformed_record_after_the_first_tile_update_stops_there) {
+  test_support::TempDir temp("editor-malformed");
+  std::string doc;
+  std::string layer;
+  {
+    JournalStack s(temp.path());
+    Base b = prepare(s);
+    doc = b.doc;
+    layer = b.layer;
+  }
+  const std::string log = test_support::tail_log(journal_dir(temp.path()), doc);
+  const std::string text = test_support::file_text(log);
+  const std::size_t end = text.size();
+  {
+    std::ofstream wal(log, std::ios::binary | std::ios::app);
+    wal << frame_wal_record(Json{{"kind", "commit"},
+                                 {"document_id", doc},
+                                 {"revision", 3},
+                                 {"time_ms", 1},
+                                 {"transaction_id", "tx-bad"},
+                                 {"tiles", Json::array({Json{{"layer_id", layer}, {"tx", 0}, {"ty", 0}, {"sha256", "not-a-digest"}}})},
+                                 {"nodes", Json::array()}}
+                                .dump());
+  }
+  {
+    JournalStack s(temp.path());
+    const Json *entry = nullptr;
+    const Json list = journals(s);
+    entry = listed(list, doc);
+    REQUIRE(entry != nullptr && entry->contains("damaged"));
+    CHECK_EQ((*entry)["damaged"]["offset"].get<std::uint64_t>(), static_cast<std::uint64_t>(end));
+    CHECK_EQ((*entry)["damaged"]["last_good_revision"].get<std::uint64_t>(), std::uint64_t{2});
+    CHECK_EQ(s.call("document.recover", {{"journal_id", doc}}).code(), std::string("INTERRUPTED"));
+  }
+  CHECK(test_support::file_text(log).size() > end);
 }
 
 TEST(a_discard_whose_files_cannot_be_removed_is_not_reported_as_done) {
@@ -568,7 +805,8 @@ TEST(a_discard_whose_files_cannot_be_removed_is_not_reported_as_done) {
     CHECK(!discarded.ok());
     CHECK_EQ(discarded.response["error"]["details"].value("outcome", ""), std::string("unknown"));
   }
-  CHECK(exists(journal_dir(temp.path()) + "/" + id + ".wal"));
+  CHECK(!test_support::journal_layouts(journal_dir(temp.path())).empty());
+  CHECK(listed(journals(s), id) == nullptr);
   Call status = s.call("request.status", {{"idempotency_key", "discard-fail"}});
   CHECK_EQ(status.result().value("status", ""), std::string("unknown"));
   {
@@ -581,33 +819,71 @@ TEST(a_discard_whose_files_cannot_be_removed_is_not_reported_as_done) {
   }
   Call retried = s.call("journal.discard", {{"journal_id", id}}, "discard-fail");
   CHECK(retried.ok());
-  CHECK(!exists(journal_dir(temp.path()) + "/" + id + ".wal"));
+  CHECK(test_support::journal_layouts(journal_dir(temp.path())).empty());
   CHECK_EQ(s.call("request.status", {{"idempotency_key", "discard-fail"}}).result().value("status", ""), std::string("committed"));
 }
 
-TEST(finishing_a_recovery_at_startup_does_not_replace_a_pack_already_there) {
+TEST(adopting_an_older_recovery_does_not_take_a_pack_that_is_not_its_own) {
   test_support::TempDir temp("editor-roll-clash");
+  std::string doc;
   {
     JournalStack s(temp.path());
-    prepare(s);
+    doc = prepare(s).doc;
   }
+  const std::string dir = journal_dir(temp.path());
+  test_support::make_legacy(dir, doc);
   {
-    std::ofstream wal(journal_dir(temp.path()) + "/D1.wal", std::ios::binary | std::ios::app);
-    wal << frame_wal_record(Json{{"kind", "recover"}, {"document_id", "D1"}, {"from", "D1"}, {"to", "D7"}, {"revision", 2},
+    std::ofstream wal(dir + "/" + doc + ".wal", std::ios::binary | std::ios::app);
+    wal << frame_wal_record(Json{{"kind", "recover"}, {"document_id", doc}, {"from", doc}, {"to", "D7"}, {"revision", 2},
                                  {"journal_id", "D1@2"}, {"time_ms", 1}}
                                 .dump());
-    std::ofstream pack(journal_dir(temp.path()) + "/D7.pack", std::ios::binary);
+    std::ofstream pack(dir + "/D7.pack", std::ios::binary);
     pack << "an older pack";
   }
-  JournalStack s(temp.path());
-  CHECK_EQ(test_support::file_text(journal_dir(temp.path()) + "/D7.pack"), std::string("an older pack"));
-  CHECK(exists(journal_dir(temp.path()) + "/D1.wal") && exists(journal_dir(temp.path()) + "/D1.pack"));
-  const Json list = journals(s);
-  bool reported = false;
-  for (const Json &f : list["health"]["kept_files"]) {
-    reported = reported || f["name"] == "D7.pack";
+  {
+    JournalStack s(temp.path());
+    CHECK_EQ(test_support::file_text(dir + "/D7.pack"), std::string("an older pack"));
+    CHECK(exists(dir + "/" + doc + ".wal") && exists(dir + "/" + doc + ".pack"));
+    const Json list = journals(s);
+    bool reported = false;
+    for (const Json &f : list["health"]["kept_files"]) {
+      reported = reported || f["name"] == "D7.pack";
+    }
+    CHECK(reported);
+    Call rec = s.call("document.recover", {{"journal_id", doc}});
+    REQUIRE(rec.ok());
+    CHECK(s.call("document.close", {{"document_id", rec.result()["document_id"]}}).ok());
   }
-  CHECK(reported);
+  CHECK(!exists(dir + "/" + doc + ".wal"));
+  CHECK_EQ(test_support::file_text(dir + "/D7.pack"), std::string("an older pack"));
+}
+
+TEST(a_pack_left_by_an_unfinished_older_rename_is_adopted_with_its_log) {
+  test_support::TempDir temp("editor-roll-half");
+  std::string doc;
+  std::string painted;
+  {
+    JournalStack s(temp.path());
+    Base b = prepare(s);
+    doc = b.doc;
+    painted = tiles(s, b.doc);
+  }
+  const std::string dir = journal_dir(temp.path());
+  test_support::make_legacy(dir, doc);
+  {
+    std::ofstream wal(dir + "/" + doc + ".wal", std::ios::binary | std::ios::app);
+    wal << frame_wal_record(Json{{"kind", "recover"}, {"document_id", doc}, {"from", doc}, {"to", "D7"}, {"revision", 2},
+                                 {"journal_id", "j-2"}, {"time_ms", 1}}
+                                .dump());
+  }
+  std::filesystem::rename(dir + "/" + doc + ".wal", dir + "/D7.wal");
+  std::ofstream(dir + "/D7.pack", std::ios::binary) << "";
+  JournalStack s(temp.path());
+  Call rec = s.call("document.recover", {{"journal_id", "D7"}});
+  REQUIRE(rec.ok());
+  CHECK(tiles(s, rec.result()["document_id"]) == painted);
+  CHECK(s.call("document.recover", {{"journal_id", doc}}).code() == "INVALID_ARGUMENT" ||
+        s.call("document.recover", {{"journal_id", doc}}).result()["recovery"].value("already_open", false));
 }
 
 TEST(refusing_a_waiting_request_reads_only_its_envelope) {

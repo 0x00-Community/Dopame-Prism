@@ -4,13 +4,16 @@
 #include "editor/base/json_types.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/kernel/document_table.hpp"
+#include "editor/document/kernel/journal_layout.hpp"
 #include "editor/document/kernel/receipts.hpp"
 #include "editor/document/kernel/transaction.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <future>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -35,6 +38,8 @@ struct JournalSummary {
   std::uint64_t damaged_at = 0;
   std::uint64_t damaged_revision = 0;
   std::vector<std::string> unplaced;
+  std::string damaged_reason;
+  bool adopted = false;
 };
 
 struct JournalHealth {
@@ -42,7 +47,15 @@ struct JournalHealth {
   std::vector<std::string> undiscarded;
   std::vector<std::string> remove_failed;
   std::vector<std::string> read_only;
+  std::vector<std::string> adopted;
+  std::vector<std::string> unreadable;
   std::string request_log = "ok";
+};
+
+struct JournalCleanup {
+  std::vector<KeptFile> removed;
+  std::vector<std::string> refused;
+  std::vector<std::string> failed;
 };
 
 struct Recovery {
@@ -52,13 +65,24 @@ struct Recovery {
   std::size_t records = 0;
   std::uint64_t discarded_bytes = 0;
   std::size_t tiles = 0;
+  bool attached = false;
+  bool damaged = false;
 };
+
+struct JournalCatalogEntry {
+  std::string journal;
+  std::vector<std::string> ids;
+};
+
+using JournalGenerations = std::vector<std::pair<std::uint64_t, std::string>>;
+using JournalLayouts = std::map<std::string, JournalGenerations>;
 
 struct JournalCompaction {
   DocState snapshot;
   CheckpointPlan plan;
-  std::vector<std::string> packs;
+  Manifest layout;
   std::vector<std::string> copied;
+  std::atomic<bool> published{false};
   std::future<void> done;
 };
 
@@ -107,7 +131,6 @@ public:
   void load_receipts();
   void reject(const RequestStamp &request, const std::string &code) noexcept;
   ReceiptIndex &receipts() { return receipts_; }
-  std::string journal_path(const std::string &id) const { return journal_.path_for(id); }
   const ReceiptIndex &receipts() const { return receipts_; }
   void persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected);
   void remember(Document &doc, std::vector<std::string> &fresh);
@@ -127,13 +150,16 @@ public:
   DeviceFlushStats device_flushes(const Document &doc) const;
 
   void reserve_ids(DocumentTable &documents);
-  JournalHealth health() const;
+  JournalHealth health(DocumentTable &documents);
   void require_writable(const Document &doc) const { journal_.refuse_broken(doc.id); }
   std::vector<JournalSummary> journals(const DocumentTable &documents);
   void discard(const DocumentTable &documents, const std::string &journal_id,
                const RequestStamp &request = RequestStamp{});
   Recovery recover(DocumentTable &documents, const std::string &journal_id, bool truncate_corrupt = false,
                    const RequestStamp &request = RequestStamp{});
+  JournalCleanup cleanup(DocumentTable &documents, const std::vector<std::string> &names);
+  std::string resolve(const std::string &journal_id) const;
+  bool journaled(const std::string &journal_id) const { return catalog_.count(journal_id) != 0; }
 
 private:
   Json hash_tiles(const std::vector<TileChange> &changes);
@@ -142,11 +168,29 @@ private:
   void maybe_checkpoint(Document &doc);
   void rotate(Document &doc, bool background);
   void finish(Document &doc, JournalCompaction &job);
+  const std::string &tail_pack(const Document &doc) const;
+  void drop_tail(Document &doc);
+  void abandon(Document &doc, bool published);
+  void forget_older_layouts(const std::string &journal, std::uint64_t generation) const;
+  void ensure_epoch();
   std::uint64_t pack_bytes(const Document &doc) const;
-  std::string roll_forward(const std::string &id, const std::string &from, const std::string &to);
   void log_request(const ReceiptRecord &record, bool sync, const char *point);
-  bool finish_discard(const ReceiptRecord &record);
-  void report_kept(const std::set<std::string> &referenced, bool complete);
+  void read_requests(std::vector<std::string> &lines);
+  void migrate(JournalLayouts &layouts);
+  void collect(const std::string &journal, const JournalGenerations &generations, const Manifest &latest);
+  bool latest(const JournalGenerations &generations, Manifest &out, std::string &why) const;
+  JournalLayouts layouts() const;
+  JournalGenerations generations(const std::string &journal) const;
+  Manifest layout_of(const Document &doc, std::uint64_t generation) const;
+  void publish(const Manifest &m) const;
+  void open_tail(Document &doc, std::uint64_t base_revision);
+  void retire(const std::string &journal, const std::vector<std::string> &ids, const std::vector<std::string> &files,
+              const char *reason, const ReceiptRecord *receipt);
+  std::vector<std::string> remove_journal(const std::string &journal, const std::vector<std::string> &also);
+  std::vector<KeptFile> kept_files(DocumentTable &documents) const;
+  Recovery open_journal(DocumentTable &documents, const std::string &journal, const std::string &asked,
+                        const std::string &target, bool truncate_corrupt, const RequestStamp &request);
+  void note_id(const std::string &id);
 
   ThreadPool &pool_;
   Journal &journal_;
@@ -158,6 +202,9 @@ private:
   ReceiptIndex receipts_;
   JournalHealth health_;
   std::uint64_t logged_high_ = 0;
+  std::map<std::string, JournalCatalogEntry> catalog_;
+  std::set<std::string> retiring_;
+  bool epoch_ = false;
 };
 
 }

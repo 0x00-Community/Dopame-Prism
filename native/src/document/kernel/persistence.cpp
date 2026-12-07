@@ -1,6 +1,7 @@
 #include "editor/document/kernel/persistence.hpp"
 
 #include "editor/assets/codecs/image_codec.hpp"
+#include "editor/assets/store/wal_frame.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
@@ -13,6 +14,9 @@
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
+#include <cerrno>
+#include <exception>
+#include <set>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -136,13 +140,13 @@ Json Persistence::mask_records(const DocState &from, const DocState &to) {
 void Persistence::persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected) {
   std::vector<std::string> fresh;
   std::vector<PackBlob> blobs = collect_blobs(from, to, affected, &doc.packed, fresh);
-  journal_.store(doc.id, doc.chain.segment, blobs);
+  journal_.store(doc.id, tail_pack(doc), blobs);
   remember(doc, fresh);
 }
 
 void Persistence::remember(Document &doc, std::vector<std::string> &fresh) {
   for (std::string &hex : fresh) {
-    doc.chain.where[hex] = doc.chain.segment;
+    doc.chain.where[hex] = doc.chain.tail_pack();
     doc.packed.insert(std::move(hex));
   }
 }
@@ -200,7 +204,106 @@ std::vector<PackBlob> Persistence::collect_blobs(const DocState &from, const Doc
   return blobs;
 }
 
+namespace {
+
+std::vector<std::string> chain_packs(const JournalChain &chain) {
+  std::vector<std::string> out;
+  for (const LogEntry &l : chain.logs) {
+    if (!l.pack.empty()) {
+      out.push_back(l.pack);
+    }
+  }
+  out.insert(out.end(), chain.packs.begin(), chain.packs.end());
+  return out;
+}
+
+Json aliases_json(const std::vector<std::pair<std::string, std::string>> &aliases) {
+  Json out = Json::array();
+  for (const auto &a : aliases) {
+    out.push_back(Json::array({a.first, a.second}));
+  }
+  return out;
+}
+
+}
+
+const std::string &Persistence::tail_pack(const Document &doc) const {
+  if (!doc.chain.open()) {
+    throw JournalFailure("journal: document " + doc.id + " has no journal; nothing was written", true);
+  }
+  return doc.chain.tail_pack();
+}
+
+Manifest Persistence::layout_of(const Document &doc, std::uint64_t generation) const {
+  Manifest m;
+  m.journal = doc.chain.journal;
+  m.generation = generation;
+  m.next_file = doc.chain.next_file;
+  m.logs = doc.chain.logs;
+  m.packs = doc.chain.packs;
+  m.retained = doc.chain.retained;
+  m.document = doc.id;
+  m.aliases = doc.chain.aliases;
+  m.time_ms = now_ms();
+  return m;
+}
+
+void Persistence::publish(const Manifest &m) const {
+  journal_.publish(manifest_name(m.journal, m.generation), dump_line(manifest_json(m)));
+}
+
+void Persistence::open_tail(Document &doc, std::uint64_t base_revision) {
+  JournalChain &chain = doc.chain;
+  const std::uint64_t file = chain.next_file++;
+  const std::string stem = artifact_stem(chain.journal, file, new_attempt());
+  LogHeader h;
+  h.journal = chain.journal;
+  h.file = stem + ".jlog";
+  h.predecessor = chain.open() ? chain.tail() : "";
+  h.base_revision = base_revision;
+  h.generation = chain.generation + 1;
+  journal_.create(doc.id, h.file, dump_line(header_json(h)));
+  try {
+    journal_.create(doc.id, stem + ".jpack", "");
+  } catch (...) {
+    journal_.close(h.file);
+    (void)journal_.unlink_names({h.file});
+    throw;
+  }
+  LogEntry e;
+  e.name = h.file;
+  e.pack = stem + ".jpack";
+  e.base_revision = base_revision;
+  chain.logs.push_back(std::move(e));
+}
+
+void Persistence::drop_tail(Document &doc) {
+  const LogEntry tail = doc.chain.logs.back();
+  doc.chain.logs.pop_back();
+  journal_.close(tail.name);
+  journal_.close(tail.pack);
+  (void)journal_.unlink_names({tail.name, tail.pack});
+  (void)journal_.sync_dir();
+}
+
+void Persistence::forget_older_layouts(const std::string &journal, std::uint64_t generation) const {
+  std::vector<std::string> old;
+  for (const std::string &name : journal_.names()) {
+    std::string owner;
+    std::uint64_t g = 0;
+    if (parse_manifest_name(name, owner, g) && owner == journal && g < generation) {
+      old.push_back(name);
+    }
+  }
+  if (!old.empty()) {
+    (void)journal_.unlink_names(old);
+  }
+}
+
 void Persistence::rotate(Document &doc, bool background) {
+  if (!doc.chain.open()) {
+    return;
+  }
   Affected all;
   for (const Layer &l : doc.state.layers) {
     all.created.push_back(l.id);
@@ -236,10 +339,9 @@ void Persistence::rotate(Document &doc, bool background) {
       Json{{"tiles", blobs.size()},
            {"bytes", bytes},
            {"sha256", to_hex(sha256(reinterpret_cast<const std::uint8_t *>(digests.data()), digests.size()))}};
-  std::vector<std::string> old = doc.chain.packs;
-  if (!doc.chain.segment.empty()) {
-    old.push_back(doc.chain.segment);
-  }
+  record["receipts"] = receipts_.window_json(doc.id);
+  record["aliases"] = aliases_json(doc.chain.aliases);
+  const std::vector<std::string> old = chain_packs(doc.chain);
   std::map<std::string, std::uint64_t> live_in;
   for (std::size_t i = 0; i < blobs.size(); ++i) {
     auto at = doc.chain.where.find(live[i]);
@@ -247,90 +349,148 @@ void Persistence::rotate(Document &doc, bool background) {
       live_in[at->second] += blobs[i].size;
     }
   }
-  auto keeps = [&](const std::string &stem) {
-    struct stat st{};
-    const std::string path = stem.empty() ? journal_.pack_path(doc.id) : journal_.segment_pack_path(stem);
-    if (::stat(path.c_str(), &st) != 0 || st.st_size == 0) {
-      return false;
-    }
-    return static_cast<double>(live_in[stem]) >= keep_ * static_cast<double>(st.st_size);
-  };
-  const bool keep_base = keeps("");
   std::vector<std::string> kept;
-  std::vector<std::string> retire;
-  for (const std::string &stem : old) {
-    (keeps(stem) ? kept : retire).push_back(stem);
+  for (const std::string &pack : old) {
+    const std::uint64_t size = journal_.file_bytes(pack);
+    if (size > 0 && static_cast<double>(live_in[pack]) >= keep_ * static_cast<double>(size)) {
+      kept.push_back(pack);
+    }
   }
-  const std::string next = doc.id + "-" + std::to_string(doc.revision) + "-" + std::to_string(++doc.chain.rotations);
+
+  const std::string old_tail = doc.chain.tail();
+  const std::string old_pack = doc.chain.tail_pack();
+  open_tail(doc, doc.revision);
+  const std::uint64_t checkpoint_file = doc.chain.next_file++;
+  LogEntry &sealed = doc.chain.logs[doc.chain.logs.size() - 2];
+  sealed.sealed = true;
+  auto unseal = [&doc, this] {
+    LogEntry &e = doc.chain.logs[doc.chain.logs.size() - 2];
+    e.sealed = false;
+    e.end = 0;
+    drop_tail(doc);
+  };
+  try {
+    sealed.end = journal_.file_bytes(old_tail);
+    if (!journal_.seal(old_tail)) {
+      const int saved = errno;
+      throw JournalFailure("journal: cannot flush " + old_tail + " before the checkpoint: " + std::strerror(saved) +
+                               "; the journal is unchanged",
+                           true);
+    }
+  } catch (...) {
+    unseal();
+    throw;
+  }
+  Manifest before;
+  try {
+    before = layout_of(doc, ++doc.chain.generation);
+    publish(before);
+  } catch (const JournalFailure &e) {
+    if (e.settled()) {
+      unseal();
+    } else {
+      journal_.mark_broken(doc.id);
+    }
+    throw;
+  } catch (...) {
+    unseal();
+    throw;
+  }
+  journal_.close(old_tail);
+  journal_.close(old_pack);
+  forget_older_layouts(doc.chain.journal, before.generation);
+
   auto job = std::make_shared<JournalCompaction>();
-  std::uint64_t written = 0;
+  const std::string stem = artifact_stem(doc.chain.journal, checkpoint_file, new_attempt());
   for (std::size_t i = 0; i < blobs.size(); ++i) {
     auto at = doc.chain.where.find(live[i]);
-    const bool stays = at != doc.chain.where.end() &&
-                       (at->second.empty() ? keep_base
-                                           : std::find(kept.begin(), kept.end(), at->second) != kept.end());
+    const bool stays = at != doc.chain.where.end() && std::find(kept.begin(), kept.end(), at->second) != kept.end();
     if (!stays) {
-      written += blobs[i].size;
       job->plan.blobs.push_back(blobs[i]);
       job->copied.push_back(live[i]);
     }
   }
-  job->plan.write_pack = !keep_base || !job->plan.blobs.empty();
-  job->plan.pack = keep_base ? next + "-live" : "";
-  job->packs = kept;
-  if (keep_base && job->plan.write_pack) {
-    job->packs.push_back(job->plan.pack);
+  LogHeader h;
+  h.journal = doc.chain.journal;
+  h.file = stem + ".jlog";
+  h.base_revision = doc.revision;
+  h.generation = ++doc.chain.generation;
+  job->plan.document_id = doc.id;
+  job->plan.log.name = h.file;
+  job->plan.log.first_line = dump_line(header_json(h));
+  job->plan.log.line = dump_line(record);
+  if (!job->plan.blobs.empty()) {
+    job->plan.pack.name = stem + ".jpack";
   }
-  std::vector<std::string> listed = job->packs;
-  listed.insert(listed.end(), retire.begin(), retire.end());
-  record["segment"] = Json{{"next", next}, {"packs", listed}};
-  record["receipts"] = receipts_.window_json(doc.id);
-  const Json link{{"kind", "segment"},
-                  {"document_id", doc.id},
-                  {"journal_id", journal_id(doc.revision)},
-                  {"revision", doc.revision},
-                  {"time_ms", now_ms()},
-                  {"segment", {{"next", next}}}};
-  journal_.link(doc.id, doc.chain.segment, next, dump_line(link));
-  doc.chain.segment = next;
-  doc.chain.packs = listed;
-  doc.packed = std::unordered_set<std::string>(live.begin(), live.end());
-  std::uint64_t total = written;
-  for (const std::string &stem : job->packs) {
-    struct stat st{};
-    if (stem != job->plan.pack && ::stat(journal_.segment_pack_path(stem).c_str(), &st) == 0) {
-      total += static_cast<std::uint64_t>(st.st_size);
+  Manifest &m = job->layout;
+  m.journal = doc.chain.journal;
+  m.generation = h.generation;
+  m.next_file = doc.chain.next_file;
+  LogEntry c;
+  c.name = h.file;
+  c.pack = job->plan.pack.name;
+  c.base_revision = doc.revision;
+  c.sealed = true;
+  c.end = frame_wal_record(job->plan.log.first_line).size() + frame_wal_record(job->plan.log.line).size();
+  m.logs = {c, doc.chain.logs.back()};
+  m.packs = kept;
+  m.retained = doc.chain.retained;
+  m.document = doc.id;
+  m.aliases = doc.chain.aliases;
+  m.time_ms = now_ms();
+  const std::vector<std::string> now = m.files();
+  const std::set<std::string> keep(now.begin(), now.end());
+  const std::set<std::string> retained(m.retained.begin(), m.retained.end());
+  for (const std::string &name : before.files()) {
+    if (keep.count(name) == 0 && retained.count(name) == 0) {
+      job->plan.superseded.push_back(name);
     }
   }
-  if (keep_base) {
-    struct stat st{};
-    total += ::stat(journal_.pack_path(doc.id).c_str(), &st) == 0 ? static_cast<std::uint64_t>(st.st_size) : 0;
+  job->plan.old_manifests.push_back(manifest_name(before.journal, before.generation));
+  job->plan.manifest = manifest_name(m.journal, m.generation);
+  job->plan.manifest_line = dump_line(manifest_json(m));
+  doc.packed = std::unordered_set<std::string>(live.begin(), live.end());
+  std::uint64_t total = 0;
+  for (const PackBlob &b : job->plan.blobs) {
+    total += kPackHeader + b.size;
+  }
+  for (const std::string &pack : kept) {
+    total += journal_.file_bytes(pack);
   }
   doc.compact_checked = total;
+  ++doc.chain.rotations;
   job->snapshot = doc.state;
-  job->plan.document_id = doc.id;
-  job->plan.line = dump_line(record);
-  job->plan.drop_logs = old;
-  job->plan.retire = std::move(retire);
   if (!background) {
-    journal_.install(job->plan);
+    std::exception_ptr failed;
+    try {
+      journal_.install(job->plan, job->published);
+    } catch (...) {
+      failed = std::current_exception();
+    }
     finish(doc, *job);
+    if (failed) {
+      std::rethrow_exception(failed);
+    }
     return;
   }
-  const JournalCompaction *plan = job.get();
+  JournalCompaction *plan = job.get();
   const Journal &journal = journal_;
-  job->done = std::async(std::launch::async, [plan, &journal] { journal.install(plan->plan); });
+  job->done = std::async(std::launch::async, [plan, &journal] { journal.install(plan->plan, plan->published); });
   doc.chain.running = std::move(job);
 }
 
 void Persistence::finish(Document &doc, JournalCompaction &job) {
+  if (!job.published.load()) {
+    return;
+  }
+  doc.chain.logs = {job.layout.logs.front(), doc.chain.logs.back()};
+  doc.chain.packs = job.layout.packs;
   for (const std::string &hex : job.copied) {
-    doc.chain.where[hex] = job.plan.pack;
+    doc.chain.where[hex] = job.plan.pack.name;
   }
   for (auto it = doc.chain.where.begin(); it != doc.chain.where.end();) {
     it = doc.packed.count(it->first) == 0 ? doc.chain.where.erase(it) : std::next(it);
   }
-  doc.chain.packs = std::move(job.packs);
 }
 
 void Persistence::settle(Document &doc) {
@@ -339,8 +499,16 @@ void Persistence::settle(Document &doc) {
   }
   const std::shared_ptr<JournalCompaction> job = std::move(doc.chain.running);
   doc.chain.running.reset();
-  job->done.get();
+  std::exception_ptr failed;
+  try {
+    job->done.get();
+  } catch (...) {
+    failed = std::current_exception();
+  }
   finish(doc, *job);
+  if (failed) {
+    std::rethrow_exception(failed);
+  }
 }
 
 void Persistence::checkpoint(Document &doc) {
@@ -354,16 +522,8 @@ void Persistence::checkpoint(Document &doc) {
 
 std::uint64_t Persistence::pack_bytes(const Document &doc) const {
   std::uint64_t total = 0;
-  struct stat st{};
-  if (::stat(journal_.pack_path(doc.id).c_str(), &st) == 0) {
-    total += static_cast<std::uint64_t>(st.st_size);
-  }
-  std::vector<std::string> segments = doc.chain.packs;
-  segments.push_back(doc.chain.segment);
-  for (const std::string &segment : segments) {
-    if (!segment.empty() && ::stat(journal_.segment_pack_path(segment).c_str(), &st) == 0) {
-      total += static_cast<std::uint64_t>(st.st_size);
-    }
+  for (const std::string &pack : chain_packs(doc.chain)) {
+    total += journal_.file_bytes(pack);
   }
   return total;
 }
@@ -417,7 +577,7 @@ void Persistence::request_device_flush(Document &doc) {
   DeviceFlush &f = *doc.chain.flush;
   {
     std::lock_guard<std::mutex> lock(f.mutex);
-    f.path = journal_.wal_file(doc.id, doc.chain.segment);
+    f.path = journal_.path(doc.chain.tail());
     f.due = std::chrono::steady_clock::now() + flush_idle_;
     ++f.requested;
     if (f.running) {
@@ -455,7 +615,7 @@ void Persistence::request_device_flush(Document &doc) {
 }
 
 void Persistence::checkpoint_quietly(Document &doc) {
-  if (journal_.broken(doc.id)) {
+  if (journal_.broken(doc.id) || !doc.chain.open()) {
     return;
   }
   try {
@@ -508,8 +668,40 @@ void Persistence::journal_document(Document &doc, const std::string &kind, const
   if (!request.empty()) {
     record["request"] = request_json(request);
   }
-  persist(doc, DocState{}, doc.state, all);
-  journal_.append(doc.id, doc.chain.segment, dump_line(record));
+  const std::string line = dump_line(record);
+  doc.chain = JournalChain{};
+  doc.chain.journal = new_journal_uuid();
+  doc.packed.clear();
+  open_tail(doc, doc.revision);
+  try {
+    publish(layout_of(doc, ++doc.chain.generation));
+    persist(doc, DocState{}, doc.state, all);
+    journal_.append(doc.id, doc.chain.tail(), line);
+  } catch (...) {
+    abandon(doc, true);
+    throw;
+  }
+}
+
+void Persistence::abandon(Document &doc, bool published) {
+  // Nothing was committed: the manifest goes first, so a crash part-way leaves no layout naming missing files.
+  if (journal_.broken(doc.id)) {
+    return;
+  }
+  std::vector<std::string> names;
+  if (published) {
+    names.push_back(manifest_name(doc.chain.journal, doc.chain.generation));
+  }
+  for (const LogEntry &l : doc.chain.logs) {
+    journal_.close(l.name);
+    journal_.close(l.pack);
+    names.push_back(l.name);
+    names.push_back(l.pack);
+  }
+  (void)journal_.unlink_names(names);
+  (void)journal_.sync_dir();
+  doc.chain = JournalChain{};
+  doc.packed.clear();
 }
 
 Json Persistence::step_record(const Document &doc, const char *kind, std::uint64_t revision,
@@ -580,12 +772,13 @@ void Persistence::add_precision_state(Json &record, const std::vector<PrecisionN
 }
 
 void Persistence::write(const Document &doc, const std::vector<PackBlob> &blobs, const Json &record) {
-  journal_.store(doc.id, doc.chain.segment, blobs);
-  journal_.append(doc.id, doc.chain.segment, dump_line(record));
+  journal_.store(doc.id, tail_pack(doc), blobs);
+  journal_.append(doc.id, doc.chain.tail(), dump_line(record));
 }
 
 void Persistence::append(const Document &doc, const Json &record) {
-  journal_.append(doc.id, doc.chain.segment, dump_line(record));
+  (void)tail_pack(doc);
+  journal_.append(doc.id, doc.chain.tail(), dump_line(record));
 }
 
 DeviceFlushStats Persistence::device_flushes(const Document &doc) const {
@@ -610,16 +803,40 @@ void Persistence::remove(Document &doc) {
     settle(doc);
   } catch (const std::exception &) {
   }
-  std::vector<std::string> segments = doc.chain.packs;
-  if (!doc.chain.segment.empty()) {
-    segments.push_back(doc.chain.segment);
+  receipts_.drop(doc.id);
+  if (!doc.chain.open()) {
+    return;
   }
-  const std::vector<std::string> failed = journal_.remove(doc.id, segments);
+  std::vector<std::string> ids{doc.id};
+  std::vector<std::string> legacy;
+  for (const auto &a : doc.chain.aliases) {
+    ids.push_back(a.first);
+  }
+  for (const LogEntry &l : doc.chain.logs) {
+    journal_.close(l.name);
+    journal_.close(l.pack);
+    if (l.legacy) {
+      legacy.push_back(l.name);
+    }
+  }
+  for (const std::string &p : doc.chain.packs) {
+    if (journal_file_kind(p) == JournalFileKind::Legacy) {
+      legacy.push_back(p);
+    }
+  }
+  try {
+    retire(doc.chain.journal, ids, legacy, "close", nullptr);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "[editor-worker] closing %s: the retirement of its journal was not recorded: %s\n",
+                 doc.id.c_str(), e.what());
+  }
+  const std::vector<std::string> failed = remove_journal(doc.chain.journal, legacy);
   if (!failed.empty()) {
     health_.remove_failed.push_back(doc.id);
     std::fprintf(stderr, "[editor-worker] closing %s kept its journal: %s could not be removed\n", doc.id.c_str(),
                  failed.front().c_str());
   }
-  receipts_.drop(doc.id);
+  doc.chain = JournalChain{};
 }
+
 }

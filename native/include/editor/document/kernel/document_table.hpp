@@ -19,6 +19,7 @@ public:
   void erase(const std::string &id) { docs_.erase(id); }
 
   std::uint64_t reserve_number() { return ++next_document_; }
+  std::uint64_t issued() const { return next_document_; }
   void raise_number(std::uint64_t at_least);
   std::string next_layer_id() { return "L" + std::to_string(++next_layer_); }
   std::uint64_t &layer_counter() { return next_layer_; }

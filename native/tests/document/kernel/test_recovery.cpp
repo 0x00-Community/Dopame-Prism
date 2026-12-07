@@ -1,3 +1,4 @@
+#include "fault_points.hpp"
 #include "harness.hpp"
 #include "journal_stack.hpp"
 #include "service_env.hpp"
@@ -221,22 +222,33 @@ TEST(recovery_after_a_torn_write_lands_on_the_last_complete_revision) {
     composites[rev] = env.read_composite(doc);
   }
   const std::string jdir = env.dir + "/journal";
-  const Bytes wal = file_bytes(jdir + "/" + doc + ".wal");
-  const Bytes pack = file_bytes(jdir + "/" + doc + ".pack");
+  const test_support::JournalFiles files = test_support::journal_for(jdir, doc);
+  REQUIRE(files.logs.size() == 1);
+  const Bytes wal = file_bytes(files.logs[0]);
+  std::map<std::string, Bytes> others;
+  for (const auto &e : std::filesystem::directory_iterator(jdir)) {
+    if (e.path().string() != files.logs[0]) {
+      others[e.path().filename().string()] = file_bytes(e.path().string());
+    }
+  }
+  const std::string log_name = std::filesystem::path(files.logs[0]).filename().string();
   std::vector<std::size_t> ends;
   for (std::size_t i = 0; i < wal.size(); ++i) {
     if (wal[i] == '\n') {
       ends.push_back(i + 1);
     }
   }
-  REQUIRE(ends.size() == 5);
+  REQUIRE(ends.size() == 6);
+  ends.erase(ends.begin());
   int checked = 0;
   for (std::size_t cut = ends[2] + 1; cut <= wal.size(); cut += 7) {
     const test_support::TempDir temp;
     const std::string &dir = temp.path();
     std::filesystem::create_directories(dir + "/journal");
-    write_bytes(dir + "/journal/" + doc + ".wal", wal, cut);
-    write_bytes(dir + "/journal/" + doc + ".pack", pack, pack.size());
+    write_bytes(dir + "/journal/" + log_name, wal, cut);
+    for (const auto &kv : others) {
+      write_bytes(dir + "/journal/" + kv.first, kv.second, kv.second.size());
+    }
     std::uint64_t expect = 0;
     for (std::size_t k = 0; k < ends.size(); ++k) {
       if (ends[k] <= cut) {
@@ -264,19 +276,20 @@ TEST(recovery_refuses_a_journal_whose_tiles_are_missing) {
              doc, 0,
              {{{"op", "fill.apply"}, {"target_id", snap["nodes"][0]["id"]}, {"args", {{"color", {9, 99, 199, 255}}}}}})
           .ok());
-  const std::string pack = env.dir + "/journal/" + doc + ".pack";
+  const test_support::JournalFiles files = test_support::journal_for(env.dir + "/journal", doc);
+  const std::string pack = files.packs.at(0);
   const Bytes bytes = file_bytes(pack);
   REQUIRE(bytes.size() > 1000);
   write_bytes(pack, bytes, 600);
-  const auto wal_size = std::filesystem::file_size(env.dir + "/journal/" + doc + ".wal");
+  const auto wal_size = std::filesystem::file_size(files.logs.at(0));
   Stack s(env.dir);
   Call rec = s.call("document.recover", {{"journal_id", doc}});
   CHECK_EQ(rec.code(), std::string("INTERRUPTED"));
-  CHECK_EQ(std::filesystem::file_size(env.dir + "/journal/" + doc + ".wal"), wal_size);
+  CHECK_EQ(std::filesystem::file_size(files.logs.at(0)), wal_size);
   CHECK(s.call("journal.list", Json::object()).result()["journals"].size() == 1);
 }
 
-TEST(recovery_rolls_back_when_the_tile_pack_cannot_be_renamed) {
+TEST(recovery_rolls_back_when_the_layout_cannot_be_published) {
   Env env;
   Json snap = env.create(300, 300);
   std::string doc = snap["document_id"];
@@ -285,21 +298,28 @@ TEST(recovery_rolls_back_when_the_tile_pack_cannot_be_renamed) {
              doc, 0,
              {{{"op", "fill.apply"}, {"target_id", snap["nodes"][0]["id"]}, {"args", {{"color", {9, 99, 199, 255}}}}}})
           .ok());
-  env.journal.close(doc);
   Stack s(env.dir);
-  const std::string blocker = env.dir + "/journal/D2.pack";
-  std::filesystem::create_directories(blocker + "/keep");
-  Call rec = s.call("document.recover", {{"journal_id", doc}});
-  CHECK_EQ(rec.code(), std::string("INTERNAL_ERROR"));
-  CHECK(std::filesystem::exists(env.dir + "/journal/" + doc + ".wal"));
-  CHECK(std::filesystem::exists(env.dir + "/journal/" + doc + ".pack"));
-  CHECK(!std::filesystem::exists(env.dir + "/journal/D2.wal"));
-  std::filesystem::remove_all(blocker);
+  auto names = [&] {
+    std::vector<std::string> out;
+    for (const auto &e : std::filesystem::directory_iterator(env.dir + "/journal")) {
+      out.push_back(e.path().filename().string());
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+  };
+  const std::vector<std::string> before = names();
+  {
+    test_support::ArmedFault link("manifest.link", 1, test_support::FaultMode::Fail);
+    Call rec = s.call("document.recover", {{"journal_id", doc}});
+    CHECK_EQ(rec.code(), std::string("INTERNAL_ERROR"));
+    CHECK_EQ(rec.response["error"]["details"].value("outcome", ""), std::string("not_committed"));
+  }
+  CHECK(names() == before);
+  CHECK(s.call("journal.list", Json::object()).result()["journals"].size() == 1);
   Call again = s.call("document.recover", {{"journal_id", doc}});
   REQUIRE(again.ok());
-  const std::string id = again.result()["document_id"];
-  CHECK(std::filesystem::exists(env.dir + "/journal/" + id + ".pack"));
-  CHECK(!std::filesystem::exists(env.dir + "/journal/" + doc + ".pack"));
+  CHECK(again.result()["document_id"] != doc);
+  CHECK(s.call("journal.list", Json::object()).result()["journals"].empty());
 }
 
 TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
@@ -429,7 +449,6 @@ std::uint64_t file_size(const std::string &path) {
   return ec ? 0 : static_cast<std::uint64_t>(n);
 }
 
-std::vector<Json> wal_records(const std::string &path) { return test_support::wal_json(path); }
 
 }
 
@@ -456,20 +475,26 @@ TEST(recovery_checkpoint_compacts_the_journal_and_recovers_after_it) {
                      {"antialias", true},
                      {"feather", 0}}}},
                   {{"op", "channel.save"}, {"target_id", ""}, {"args", Json::object()}}}));
-  const std::string wal = env.journal.path_for(doc);
-  const std::string pack = env.journal.pack_path(doc);
+  auto packs = [&] {
+    std::uint64_t total = 0;
+    for (const std::string &p : test_support::journal_for(env.dir + "/journal", doc).packs) {
+      total += file_size(p);
+    }
+    return total;
+  };
   std::uint64_t peak = 0;
   bool compacted = false;
   for (int i = 0; i < 60; ++i) {
     REQUIRE(commit({random_stroke(layer, i)}));
-    const std::uint64_t now = file_size(pack);
+    env.kernel.persistence().settle(env.kernel.documents().find(doc));
+    const std::uint64_t now = packs();
     compacted = compacted || now < peak;
     peak = std::max(peak, now);
   }
   env.kernel.persistence().settle(env.kernel.documents().find(doc));
   CHECK(compacted);
-  CHECK(file_size(pack) < peak);
-  std::vector<Json> records = wal_records(wal);
+  CHECK(packs() < peak);
+  std::vector<Json> records = test_support::journal_records(env.dir + "/journal", doc);
   REQUIRE(!records.empty());
   bool has_checkpoint = false;
   for (const Json &r : records) {
@@ -500,7 +525,7 @@ TEST(recovery_checkpoint_compacts_the_journal_and_recovers_after_it) {
            static_cast<std::size_t>(1));
 }
 
-TEST(recovery_checkpoint_crash_between_renames_keeps_a_complete_journal) {
+TEST(recovery_checkpoint_leaves_only_the_new_layout) {
   Env env;
   Json snap = env.create(256, 256);
   std::string doc = snap["document_id"];
@@ -517,17 +542,26 @@ TEST(recovery_checkpoint_crash_between_renames_keeps_a_complete_journal) {
   for (int i = 0; i < 12; ++i) {
     REQUIRE(commit({random_stroke(layer, i)}));
   }
-  const std::string pack = env.journal.pack_path(doc);
-  const std::string saved = pack + ".old";
-  env.journal.close(doc);
-  std::filesystem::copy_file(pack, saved);
+  const test_support::JournalFiles old = test_support::journal_for(env.dir + "/journal", doc);
   env.kernel.persistence().set_compaction(1, 0.0);
   REQUIRE(commit({random_stroke(layer, 99)}));
   env.kernel.persistence().settle(env.kernel.documents().find(doc));
-  CHECK_EQ(wal_records(env.journal.path_for(doc)).size(), static_cast<std::size_t>(1));
+  const test_support::JournalFiles now = test_support::journal_for(env.dir + "/journal", doc);
+  CHECK_EQ(test_support::journal_records(env.dir + "/journal", doc).size(), static_cast<std::size_t>(1));
+  CHECK_EQ(now.logs.size(), static_cast<std::size_t>(2));
+  for (const std::string &f : old.logs) {
+    CHECK(!std::filesystem::exists(f));
+  }
+  for (const std::string &f : old.packs) {
+    CHECK(!std::filesystem::exists(f));
+  }
+  CHECK(!std::filesystem::exists(old.manifest));
+  std::size_t files = 0;
+  for (const auto &e : std::filesystem::directory_iterator(env.dir + "/journal")) {
+    files += e.path().filename().string() != "requests.log" ? 1 : 0;
+  }
+  CHECK_EQ(files, now.logs.size() + now.packs.size() + 1);
   Expected before = capture(env, doc);
-  env.journal.close(doc);
-  std::filesystem::rename(saved, pack);
   Stack second(env.dir);
   Call rec = second.call("document.recover", {{"journal_id", doc}});
   REQUIRE(rec.ok());
@@ -547,20 +581,7 @@ TEST(recovery_partial_compaction_keeps_the_base_pack) {
     env.kernel.persistence().settle(env.kernel.documents().find(doc));
     return c.ok();
   };
-  auto live_packs = [&] {
-    int n = 0;
-    for (const auto &e : std::filesystem::directory_iterator(env.dir + "/journal")) {
-      n += e.path().filename().string().find("-live.segpack") != std::string::npos ? 1 : 0;
-    }
-    return n;
-  };
-  auto segment_packs = [&] {
-    int n = 0;
-    for (const auto &e : std::filesystem::directory_iterator(env.dir + "/journal")) {
-      n += e.path().extension() == ".segpack" ? 1 : 0;
-    }
-    return n;
-  };
+  auto layout = [&] { return test_support::journal_for(env.dir + "/journal", doc).layout; };
   REQUIRE(commit({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Paint"}}}}}));
   const std::string layer = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][1]["id"];
   auto flood = [&](std::uint8_t r) {
@@ -570,28 +591,26 @@ TEST(recovery_partial_compaction_keeps_the_base_pack) {
   };
   env.kernel.persistence().set_compaction(1, 0.0, 2.0);
   REQUIRE(commit({flood(10)}));
-  const std::string pack = env.journal.pack_path(doc);
+  const Json first = layout();
+  REQUIRE(first["logs"].size() == 2 && first["logs"][0].contains("pack"));
+  CHECK(first["packs"].empty());
+  const std::string pack = env.dir + "/journal/" + first["logs"][0]["pack"].get<std::string>();
   struct stat full{};
   REQUIRE(::stat(pack.c_str(), &full) == 0);
-  CHECK_EQ(segment_packs(), 0);
   env.kernel.persistence().set_compaction(UINT64_MAX, 0.0, 0.4);
   REQUIRE(commit({flood(20)}));
   REQUIRE(commit({flood(30)}));
   env.kernel.persistence().set_compaction(1, 0.0, 0.4);
   REQUIRE(commit({flood(40)}));
+  const Json second_layout = layout();
   struct stat partial{};
   REQUIRE(::stat(pack.c_str(), &partial) == 0);
   CHECK_EQ(partial.st_ino, full.st_ino);
-  CHECK_EQ(live_packs(), 1);
-  CHECK_EQ(segment_packs(), 1);
+  CHECK(std::find(second_layout["packs"].begin(), second_layout["packs"].end(), Json(first["logs"][0]["pack"])) !=
+        second_layout["packs"].end());
   REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
   ++rev;
   env.kernel.persistence().settle(env.kernel.documents().find(doc));
-  struct stat after{};
-  REQUIRE(::stat(pack.c_str(), &after) == 0);
-  CHECK_EQ(after.st_ino, full.st_ino);
-  CHECK_EQ(live_packs(), 0);
-  CHECK_EQ(segment_packs(), 1);
   CHECK_EQ(test_support::wal_chain(env.journal, doc).size(), static_cast<std::size_t>(2));
   Expected before = capture(env, doc);
   Stack second(env.dir);

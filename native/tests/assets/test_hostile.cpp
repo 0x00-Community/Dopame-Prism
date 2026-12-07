@@ -64,30 +64,19 @@ TEST(journal_replay_of_random_sessions_matches_the_live_composite) {
 
 namespace {
 
-Bytes edit_wal(const Bytes &input, const std::string &key, const std::string &value, bool last) {
-  const std::size_t wal = static_cast<std::size_t>(input[0]) | static_cast<std::size_t>(input[1]) << 8 |
-                          static_cast<std::size_t>(input[2]) << 16 | static_cast<std::size_t>(input[3]) << 24;
-  std::string text(input.begin() + 4, input.begin() + 4 + static_cast<std::ptrdiff_t>(wal));
-  const std::string needle = "\"" + key + "\":";
-  const std::size_t at = last ? text.rfind(needle) : text.find(needle);
-  if (at == std::string::npos) {
-    return {};
-  }
-  const std::size_t from = at + needle.size();
-  const std::size_t to = text.find_first_of(",}", from);
-  text.replace(from, to - from, value);
-  return fuzz::journal_input(Bytes(text.begin(), text.end()),
-                             Bytes(input.begin() + 4 + static_cast<std::ptrdiff_t>(wal), input.end()));
+Bytes edit_wal(const Bytes &input, const std::string &key, const std::string &value, bool last, bool reframe = false) {
+  return fuzz::edit_journal_record(input, key, value, last, reframe);
 }
 
 }
 
-TEST(journal_record_with_an_out_of_range_number_is_treated_as_torn) {
+TEST(journal_record_with_an_out_of_range_number_is_damage_kept_only_on_request) {
   const fuzz::RecordedSession r = fuzz::record_session(3, 24);
   const fuzz::ReplayResult whole = fuzz::replay_journal(r.input);
   REQUIRE(whole.ok);
   CHECK_EQ(whole.revision, r.revision);
   CHECK_EQ(whole.discarded, std::uint64_t{0});
+  CHECK(!whole.damaged);
   for (const char *value : {"1.79617e+219", "-4e9", "1e400"}) {
     const Bytes bad = edit_wal(r.input, "time_ms", value, true);
     REQUIRE(!bad.empty());
@@ -95,6 +84,13 @@ TEST(journal_record_with_an_out_of_range_number_is_treated_as_torn) {
     REQUIRE(cut.ok);
     CHECK(cut.revision < r.revision);
     CHECK(cut.discarded > 0);
+    const Bytes framed = edit_wal(r.input, "time_ms", value, true, true);
+    REQUIRE(!framed.empty());
+    const fuzz::ReplayResult semantic = fuzz::replay_journal(framed);
+    REQUIRE(semantic.ok);
+    CHECK(semantic.damaged);
+    CHECK(semantic.revision < r.revision);
+    CHECK(semantic.discarded > 0);
   }
 }
 

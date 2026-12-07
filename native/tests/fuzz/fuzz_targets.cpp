@@ -20,6 +20,8 @@
 #include "editor/worker/service.hpp"
 #include "../../src/assets/psd/psd_descriptor_internal.hpp"
 #include "../../src/document/psd/psd_text_internal.hpp"
+#include "../support/wal_lines.hpp"
+#include "editor/assets/store/wal_frame.hpp"
 
 #include <chrono>
 #include <cstdlib>
@@ -396,14 +398,18 @@ ReplayResult replay_in(const std::string &dir, const std::uint8_t *data, std::si
   wal = std::min(wal, size - 4);
   clear_dir(dir);
   {
-    Session s(dir);
     const std::string id = "D900";
     std::error_code ec;
-    std::filesystem::create_directories(s.journal.directory(), ec);
-    write_file(s.journal.path_for(id), data + 4, wal);
-    write_file(s.journal.pack_path(id), data + 4 + wal, size - 4 - wal);
+    std::filesystem::create_directories(dir + "/journal", ec);
+    write_file(dir + "/journal/" + id + ".wal", data + 4, wal);
+    write_file(dir + "/journal/" + id + ".pack", data + 4 + wal, size - 4 - wal);
+    Session s(dir);
     s.call("journal.list", Json::object());
     Json rec = s.call("document.recover", {{"journal_id", id}});
+    if (!rec.value("ok", false) && rec.contains("error") && rec["error"].value("code", "") == "INTERRUPTED") {
+      out.damaged = true;
+      rec = s.call("document.recover", {{"journal_id", id}, {"truncate_corrupt", true}});
+    }
     if (rec.value("ok", false)) {
       const Json &r = rec["result"];
       const int w = r.value("width", 0);
@@ -533,7 +539,22 @@ RecordedSession record_session(unsigned seed, int ops) {
     Json snap = s.call("document.snapshot", {{"document_id", doc}})["result"];
     out.digest = composite_digest(s, doc, snap["width"], snap["height"]);
     out.revision = rev;
-    out.input = journal_input(read_file(s.journal.path_for(doc)), read_file(s.journal.pack_path(doc)));
+    const test_support::JournalFiles files = test_support::journal_for(s.journal.directory(), doc);
+    Bytes wal;
+    Bytes pack;
+    for (const std::string &log : files.logs) {
+      for (const std::string &line : test_support::wal_lines(log)) {
+        if (line.find("\"kind\":\"header\"") == std::string::npos) {
+          const std::string framed = frame_wal_record(line);
+          wal.insert(wal.end(), framed.begin(), framed.end());
+        }
+      }
+    }
+    for (const std::string &p : files.packs) {
+      const Bytes b = read_file(p);
+      pack.insert(pack.end(), b.begin(), b.end());
+    }
+    out.input = journal_input(wal, pack);
   }
   clear_dir(dir);
   return out;
@@ -553,6 +574,55 @@ Bytes journal_input(const Bytes &wal, const Bytes &pack) {
   out.insert(out.end(), wal.begin(), wal.end());
   out.insert(out.end(), pack.begin(), pack.end());
   return out;
+}
+
+std::vector<std::uint8_t> edit_journal_record(const std::vector<std::uint8_t> &input, const std::string &key,
+                                              const std::string &value, bool last, bool reframe) {
+  const std::size_t wal = static_cast<std::size_t>(input[0]) | static_cast<std::size_t>(input[1]) << 8 |
+                          static_cast<std::size_t>(input[2]) << 16 | static_cast<std::size_t>(input[3]) << 24;
+  std::string text(input.begin() + 4, input.begin() + 4 + static_cast<std::ptrdiff_t>(wal));
+  const std::string needle = "\"" + key + "\":";
+  const std::size_t at = last ? text.rfind(needle) : text.find(needle);
+  if (at == std::string::npos) {
+    return {};
+  }
+  const std::size_t from = at + needle.size();
+  const std::size_t to = text.find_first_of(",}", from);
+  text.replace(from, to - from, value);
+  if (reframe) {
+    const std::string before = std::string(input.begin() + 4, input.begin() + 4 + static_cast<std::ptrdiff_t>(wal));
+    std::size_t start = std::string::npos;
+    std::size_t json = 0;
+    std::size_t size = 0;
+    std::size_t end = 0;
+    std::size_t pos = 0;
+    while (pos < before.size()) {
+      const editor::WalFrame f = editor::read_wal_frame(before.data(), before.size(), pos);
+      if (f.kind == editor::WalFrameKind::Bad) {
+        break;
+      }
+      if (last || start == std::string::npos) {
+        start = pos;
+        json = f.json;
+        size = f.size;
+        end = f.next;
+      }
+      pos = f.next;
+    }
+    if (start == std::string::npos) {
+      return {};
+    }
+    editor::Json record = editor::Json::parse(before.substr(json, size));
+    if (!record.is_object() || !record.contains(key)) {
+      return {};
+    }
+    record[key] = "@@hostile@@";
+    std::string line = record.dump();
+    line.replace(line.find("\"@@hostile@@\""), 13, value);
+    text = before.substr(0, start) + editor::frame_wal_record(line) + before.substr(end);
+  }
+  return journal_input(std::vector<std::uint8_t>(text.begin(), text.end()),
+                       std::vector<std::uint8_t>(input.begin() + 4 + static_cast<std::ptrdiff_t>(wal), input.end()));
 }
 
 }

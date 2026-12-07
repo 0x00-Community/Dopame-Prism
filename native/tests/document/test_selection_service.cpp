@@ -35,7 +35,7 @@ Bytes read_sel(Env &env, const std::string &doc, Json *result = nullptr, const J
   return Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
 }
 
-std::vector<Json> journal_records(Env &env, const std::string &doc) { return test_support::wal_json(env.journal.path_for(doc)); }
+std::vector<Json> journal_records(Env &env, const std::string &doc) { return test_support::journal_records(env.journal.directory(), doc); }
 
 Json whole(int w, int h) { return Json{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}}; }
 

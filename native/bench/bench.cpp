@@ -209,6 +209,25 @@ struct Bench {
   }
 };
 
+std::uintmax_t chain_bytes(Bench &b, const std::string &doc, bool packs) {
+  const Document &d = b.kernel.documents().find(doc);
+  std::uintmax_t total = 0;
+  auto add = [&](const std::string &name) {
+    std::error_code ec;
+    const std::uintmax_t n = name.empty() ? 0 : std::filesystem::file_size(b.journal.path(name), ec);
+    total += ec ? 0 : n;
+  };
+  for (const LogEntry &l : d.chain.logs) {
+    add(packs ? l.pack : l.name);
+  }
+  if (packs) {
+    for (const std::string &p : d.chain.packs) {
+      add(p);
+    }
+  }
+  return total;
+}
+
 std::vector<double> diagonal_dabs(int count, double size) {
   std::vector<double> dabs;
   for (int i = 0; i < count; ++i) {
@@ -913,13 +932,7 @@ int journal_bench(Bench &b, int size, int iterations, std::uint64_t history_budg
   const std::string layer = made["snapshot"]["nodes"][1]["id"];
   std::mt19937 rng(7);
   std::uniform_real_distribution<double> pos(0.0, size);
-  const std::string wal = b.journal.path_for(doc);
-  const std::string pack = b.journal.pack_path(doc);
-  auto file_mb = [](const std::string &p) {
-    std::error_code ec;
-    const auto n = std::filesystem::file_size(p, ec);
-    return ec ? 0.0 : static_cast<double>(n) / (1024.0 * 1024.0);
-  };
+  auto file_mb = [&b, &doc](bool packs) { return static_cast<double>(chain_bytes(b, doc, packs)) / (1024.0 * 1024.0); };
   for (int i = 1; i <= iterations; ++i) {
     std::vector<double> dabs;
     double x = pos(rng);
@@ -942,7 +955,7 @@ int journal_bench(Bench &b, int size, int iterations, std::uint64_t history_budg
       const double mib = 1024.0 * 1024.0;
       std::printf("journal %5d edits: wal %8.2f MiB, pack %8.2f MiB, history %4zu steps %8.2f MiB of %8.2f MiB "
                   "(history.list %.2f ms), footprint %8.2f MiB\n",
-                  i, file_mb(wal), file_mb(pack), listed["entries"].size(),
+                  i, file_mb(false), file_mb(true), listed["entries"].size(),
                   memory["history_bytes"].get<double>() / mib, memory["budget_bytes"].get<double>() / mib, list_ms,
                   static_cast<double>(process_footprint()) / mib);
     }
@@ -3095,11 +3108,7 @@ struct LatencySample {
   bool overlapped = false;
 };
 
-std::uintmax_t pack_bytes(Bench &b, const std::string &doc) {
-  std::error_code ec;
-  const std::uintmax_t n = std::filesystem::file_size(b.journal.pack_path(doc), ec);
-  return ec ? 0 : n;
-}
+std::uintmax_t pack_bytes(Bench &b, const std::string &doc) { return chain_bytes(b, doc, true); }
 
 bool compacting(const Document &doc) {
   return doc.chain.running && doc.chain.running->done.wait_for(std::chrono::seconds(0)) != std::future_status::ready;

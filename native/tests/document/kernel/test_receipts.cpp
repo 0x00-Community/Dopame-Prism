@@ -109,7 +109,7 @@ TEST(receipt_the_first_of_300_commits_survives_the_cache_and_a_compaction) {
     CHECK(s.service.cached_keys() <= kIdempotencyCapacity);
     Call first = s.commit(d.id, 1, fill(d.layer, 0, 0), "rc-many-0");
     CHECK(restored(first, 2));
-    const std::vector<Json> base = test_support::wal_json(s.journal.path_for(d.id));
+    const std::vector<Json> base = test_support::journal_records(s.journal.directory(), d.id);
     REQUIRE(!base.empty());
     CHECK_EQ(base.front().value("kind", ""), std::string("checkpoint"));
     CHECK(base.front()["receipts"].size() >= 200u);
@@ -183,7 +183,7 @@ TEST(receipt_a_rejected_request_stays_rejected_after_a_restart) {
   CHECK_EQ(changed.code(), std::string("IDEMPOTENCY_CONFLICT"));
 }
 
-TEST(receipt_a_recovery_cut_between_its_record_and_the_rename_rolls_forward) {
+TEST(receipt_a_cold_recover_retry_attaches_without_another_record) {
   test_support::TempDir temp("editor-receipts");
   Doc d;
   {
@@ -192,27 +192,34 @@ TEST(receipt_a_recovery_cut_between_its_record_and_the_rename_rolls_forward) {
     REQUIRE(s.commit(d.id, d.revision, fill(d.layer, 10, 200), "rc-paint").ok());
   }
   std::string to;
+  std::uint64_t revision = 0;
   {
     JournalStack s(temp.path());
-    Call rec = s.call("document.recover", {{"journal_id", d.id}});
+    Call rec = s.call("document.recover", {{"journal_id", d.id}}, "rc-recover");
     REQUIRE(rec.ok());
     to = rec.result()["document_id"];
+    revision = rec.result()["revision"];
   }
-  {
-    Journal files(temp.path());
-    REQUIRE(std::rename(files.path_for(to).c_str(), files.path_for(d.id).c_str()) == 0);
-    (void)std::rename(files.pack_path(to).c_str(), files.pack_path(d.id).c_str());
+  const std::string dir = temp.path() + "/journal";
+  const std::size_t records = test_support::journal_records(dir, to).size();
+  REQUIRE(records > 0);
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(temp.path());
+    Json journals = s.call("journal.list", Json::object()).result()["journals"];
+    REQUIRE(journals.size() == 1);
+    CHECK_EQ(journals[0].value("journal_id", ""), to);
+    const std::string fresh =
+        s.call("document.create", {{"name", "Fresh"}, {"width", 8}, {"height", 8}}).result().value("document_id", "");
+    CHECK(!fresh.empty() && fresh != to && fresh != d.id);
+    Call retry = s.call("document.recover", {{"journal_id", d.id}}, "rc-recover");
+    REQUIRE(retry.ok());
+    CHECK_EQ(retry.result()["revision"].get<std::uint64_t>(), revision);
+    CHECK_EQ(retry.result()["document_id"].get<std::string>(), to);
+    CHECK_EQ(retry.result()["recovery"].value("renamed_to", ""), to);
+    CHECK(retry.result()["recovery"].value("attached", false));
+    CHECK_EQ(s.call("document.close", {{"document_id", fresh}}).ok(), true);
   }
-  JournalStack s(temp.path());
-  Json journals = s.call("journal.list", Json::object()).result()["journals"];
-  REQUIRE(journals.size() == 1);
-  CHECK_EQ(journals[0].value("journal_id", ""), to);
-  const std::string fresh = s.call("document.create", {{"name", "Fresh"}, {"width", 8}, {"height", 8}}).result().value("document_id", "");
-  CHECK(!fresh.empty() && fresh != to);
-  Call retry = s.call("document.recover", {{"journal_id", d.id}});
-  REQUIRE(retry.ok());
-  CHECK_EQ(retry.result()["revision"].get<std::uint64_t>(), d.revision + 1);
-  CHECK_EQ(retry.result()["recovery"].value("renamed_to", ""), to);
+  CHECK_EQ(test_support::journal_records(dir, to).size(), records);
 }
 
 TEST(receipt_index_build_at_startup_reads_a_1000_record_journal) {

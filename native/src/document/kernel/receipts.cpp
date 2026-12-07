@@ -23,7 +23,10 @@ const char *outcome_name(ReceiptOutcome outcome) {
 }
 
 Json request_json(const RequestStamp &stamp) {
-  return Json{{"idempotency_key", stamp.key}, {"method", stamp.method}, {"payload_sha256", stamp.digest}};
+  return Json{{"idempotency_key", stamp.key},
+              {"method", stamp.method},
+              {"payload_sha256", stamp.digest},
+              {"key_epoch", kKeyEpoch}};
 }
 
 Json receipt_json(const ReceiptRecord &r) {
@@ -43,6 +46,12 @@ Json receipt_json(const ReceiptRecord &r) {
   }
   if (!r.fingerprint.empty()) {
     out["journal_sha256"] = r.fingerprint;
+  }
+  if (!r.journal.empty()) {
+    out["journal"] = r.journal;
+  }
+  if (r.key_epoch > 0) {
+    out["key_epoch"] = r.key_epoch;
   }
   return out;
 }
@@ -86,12 +95,24 @@ bool receipt_from_json(const Json &j, ReceiptRecord &out) {
     return false;
   }
   out.revision = j.contains("revision") ? j["revision"].get<std::uint64_t>() : 0;
-  out.time_ms = j.contains("time_ms") && j["time_ms"].is_number_integer() ? j["time_ms"].get<std::int64_t>() : 0;
+  if (j.contains("time_ms") && !j["time_ms"].is_number_integer()) {
+    return false;
+  }
+  out.time_ms = j.contains("time_ms") ? j["time_ms"].get<std::int64_t>() : 0;
   out.transaction_id = j.contains("transaction_id") && j["transaction_id"].is_string() ? j["transaction_id"].get<std::string>() : "";
   out.document = j.contains("document_id") && j["document_id"].is_string() ? j["document_id"].get<std::string>() : "";
   out.from = j.contains("from") && j["from"].is_string() ? j["from"].get<std::string>() : "";
   out.error = j.contains("error_code") && j["error_code"].is_string() ? j["error_code"].get<std::string>() : "";
   out.fingerprint = j.contains("journal_sha256") && j["journal_sha256"].is_string() ? j["journal_sha256"].get<std::string>() : "";
+  out.journal = j.contains("journal") && j["journal"].is_string() ? j["journal"].get<std::string>() : "";
+  out.key_epoch = 0;
+  if (j.contains("key_epoch")) {
+    const Json &e = j["key_epoch"];
+    if (!e.is_number_integer() || e.get<std::int64_t>() < 0 || e.get<std::int64_t>() > 1000000) {
+      return false;
+    }
+    out.key_epoch = static_cast<int>(e.get<std::int64_t>());
+  }
   return !out.key.empty();
 }
 
@@ -206,7 +227,7 @@ std::size_t ReceiptIndex::bytes() const {
   for (const auto &kv : by_key_) {
     const ReceiptRecord &r = kv.second;
     total += text_bytes(kv.first) + sizeof(ReceiptRecord) + text_bytes(r.key) + text_bytes(r.method) + text_bytes(r.digest) +
-             text_bytes(r.document) + text_bytes(r.from) + text_bytes(r.transaction_id) + text_bytes(r.error) + text_bytes(r.fingerprint) +
+             text_bytes(r.document) + text_bytes(r.from) + text_bytes(r.transaction_id) + text_bytes(r.error) + text_bytes(r.fingerprint) + text_bytes(r.journal) +
              2 * sizeof(void *);
   }
   for (const auto &kv : windows_) {

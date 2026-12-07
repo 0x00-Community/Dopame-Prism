@@ -303,8 +303,7 @@ TEST(service_mask_paint_composite_undo_redo) {
 
   int with_masks = 0;
   bool null_record = false;
-  for (const std::string &line : test_support::wal_lines(env.journal.path_for(doc))) {
-    Json rec = Json::parse(line);
+  for (const Json &rec : test_support::journal_records(env.journal.directory(), doc)) {
     if (rec.contains("masks")) {
       ++with_masks;
       for (const Json &m : rec["masks"]) {

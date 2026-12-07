@@ -137,7 +137,10 @@ TEST(history_precision_is_kept_by_checkpoints_and_purges) {
     s.settle(d.doc);
     REQUIRE(s.commit(d.doc, d.rev++, invert(d.layer), "deep-invert-" + d.doc).ok());
     s.settle(d.doc);
-    const std::string text = test_support::file_text(s.journal.path_for(d.doc));
+    std::string text;
+    for (const std::string &log : test_support::wal_chain(s.journal, d.doc)) {
+      text += test_support::file_text(log);
+    }
     CHECK(text.find("\"kind\":\"checkpoint\"") != std::string::npos);
     CHECK(text.find("precision_state") != std::string::npos);
     s.journal.close(d.doc);

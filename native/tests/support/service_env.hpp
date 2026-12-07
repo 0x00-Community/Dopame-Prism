@@ -1,6 +1,7 @@
 #pragma once
 
 #include "harness.hpp"
+#include "wal_lines.hpp"
 #include "worker_process.hpp"
 
 #include "editor/assets/store/asset_store.hpp"
@@ -142,13 +143,7 @@ struct Env {
   }
 
   std::size_t journal_lines(const std::string &doc) {
-    std::ifstream in(journal.path_for(doc));
-    std::size_t n = 0;
-    std::string line;
-    while (std::getline(in, line)) {
-      ++n;
-    }
-    return n;
+    return test_support::journal_records(journal.directory(), doc).size();
   }
 };
 

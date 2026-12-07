@@ -38,6 +38,7 @@ Reply text_fonts(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply document_recover(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply journal_list(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply journal_discard(Kernel &kernel, const Json &payload, const InFrame &in);
+Reply journal_cleanup(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply edit_validate(Kernel &kernel, const Json &payload, const InFrame &in);
 JobWork edit_commit(Kernel &kernel, const Json &payload, const InFrame &in);
 Reply edit_undo(Kernel &kernel, const Json &payload, const InFrame &in);

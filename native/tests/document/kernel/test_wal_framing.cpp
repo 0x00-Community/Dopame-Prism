@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@ namespace {
 struct Made {
   std::string doc;
   std::string wal;
+  std::string pack;
   std::vector<std::uint64_t> ends;
   std::vector<std::uint64_t> revisions;
 };
@@ -31,7 +33,8 @@ std::uint64_t size_of(const std::string &path) { return static_cast<std::uint64_
 Made make(JournalStack &s, int commits) {
   Made m;
   m.doc = s.call("document.create", {{"name", "Frames"}, {"width", 96}, {"height", 64}, {"background", "white"}}).result()["document_id"];
-  m.wal = s.journal.path_for(m.doc);
+  m.wal = test_support::tail_log(s.journal.directory(), m.doc);
+  m.pack = test_support::journal_for(s.journal.directory(), m.doc).packs.back();
   m.ends.push_back(size_of(m.wal));
   m.revisions.push_back(0);
   Call layer = s.commit(m.doc, 0, Json::array({Json{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Paint"}}}}}), "frames-layer");
@@ -45,7 +48,6 @@ Made make(JournalStack &s, int commits) {
     m.ends.push_back(size_of(m.wal));
     m.revisions.push_back(rev + 1);
   }
-  s.journal.close(m.doc);
   return m;
 }
 
@@ -63,16 +65,35 @@ Call recover(const std::string &dir, const std::string &id, bool truncate = fals
   return s.call("document.recover", payload);
 }
 
-bool cut_then_recover_record(const std::string &path, const std::string &whole, std::uint64_t start) {
-  const std::string now = test_support::file_text(path);
-  if (now.size() <= start || now.compare(0, start, whole, 0, start) != 0) {
+using Tree = std::map<std::string, std::string>;
+
+Tree snapshot_dir(const std::string &dir) {
+  Tree out;
+  for (const auto &e : std::filesystem::directory_iterator(dir)) {
+    out[e.path().filename().string()] = test_support::file_text(e.path().string());
+  }
+  return out;
+}
+
+void restore_dir(const std::string &dir, const Tree &tree) {
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  for (const auto &kv : tree) {
+    write_text(dir + "/" + kv.first, kv.second);
+  }
+}
+
+bool recovered_in_a_fresh_tail(const std::string &dir, const std::string &doc, const std::string &original,
+                               const std::string &text) {
+  if (test_support::file_text(original) != text) {
     return false;
   }
-  const WalFrame tail = read_wal_frame(now.data(), now.size(), start);
-  if (tail.kind != WalFrameKind::Framed || tail.next != now.size()) {
+  const std::string tail = test_support::tail_log(dir, doc);
+  if (tail.empty() || tail == original) {
     return false;
   }
-  return Json::parse(now.substr(tail.json, tail.size), nullptr, false).value("kind", "") == "recover";
+  const std::vector<Json> records = test_support::log_records(tail);
+  return records.size() == 1 && records[0].value("kind", "") == "recover";
 }
 
 std::string strip_frames(const std::string &path) {
@@ -92,18 +113,18 @@ TEST(wal_cut_anywhere_in_the_last_record_recovers_the_one_before) {
     JournalStack s(temp.path());
     m = make(s, 3);
   }
+  const std::string dir = temp.path() + "/journal";
+  const Tree tree = snapshot_dir(dir);
   const std::string whole = test_support::file_text(m.wal);
-  const std::string pack_path = JournalStack(temp.path()).journal.pack_path(m.doc);
-  const std::string pack = test_support::file_text(pack_path);
   const std::uint64_t start = m.ends[m.ends.size() - 2];
   int checked = 0;
   for (std::uint64_t cut = start; cut < whole.size(); ++cut) {
+    restore_dir(dir, tree);
     write_text(m.wal, whole.substr(0, cut));
-    write_text(pack_path, pack);
     JournalStack s(temp.path());
     Call rec = s.call("document.recover", {{"journal_id", m.doc}});
     const bool good = rec.ok() && rec.result()["revision"] == m.revisions[m.revisions.size() - 2] &&
-                      cut_then_recover_record(s.journal.path_for(rec.result()["document_id"]), whole, start);
+                      recovered_in_a_fresh_tail(dir, rec.result()["document_id"], m.wal, whole.substr(0, cut));
     if (!good) {
       testing::report(__FILE__, __LINE__, "cut at " + std::to_string(cut) + " answered " + rec.response.dump().substr(0, 300));
       return;
@@ -122,7 +143,7 @@ TEST(wal_damage_in_the_middle_keeps_the_file_and_reports_where) {
     m = make(s, 4);
   }
   const std::string whole = test_support::file_text(m.wal);
-  const std::string pack = test_support::file_text(JournalStack(temp.path()).journal.pack_path(m.doc));
+  const std::string pack = test_support::file_text(m.pack);
   const std::uint64_t start = m.ends[2];
   const std::uint64_t end = m.ends[3];
   const std::size_t revision_digit = whole.find("\"revision\":", start) + 11;
@@ -148,7 +169,7 @@ TEST(wal_damage_in_the_middle_keeps_the_file_and_reports_where) {
     CHECK(test_support::file_text(m.wal) == bad);
     {
       JournalStack s(temp.path());
-      CHECK(test_support::file_text(s.journal.pack_path(m.doc)) == pack);
+      CHECK(test_support::file_text(m.pack) == pack);
       const Json listed = s.call("journal.list", Json::object()).result()["journals"];
       REQUIRE(listed.size() == 1);
       CHECK_EQ(listed[0]["damaged"]["offset"].get<std::uint64_t>(), start);
@@ -160,8 +181,8 @@ TEST(wal_damage_in_the_middle_keeps_the_file_and_reports_where) {
   Call kept = recover(temp.path(), m.doc, true);
   REQUIRE(kept.ok());
   CHECK_EQ(kept.result()["revision"].get<std::uint64_t>(), m.revisions[2]);
-  JournalStack s(temp.path());
-  CHECK(cut_then_recover_record(s.journal.path_for(kept.result()["document_id"]), bad, start));
+  CHECK(kept.result()["recovery"].value("stopped_early", false));
+  CHECK(recovered_in_a_fresh_tail(temp.path() + "/journal", kept.result()["document_id"], m.wal, bad));
 }
 
 TEST(wal_simulated_power_loss_torn_sector_and_tail) {
@@ -201,20 +222,41 @@ TEST(wal_simulated_power_loss_torn_sector_and_tail) {
   CHECK(test_support::file_text(m.wal) == middle);
 }
 
-TEST(wal_newline_framed_journals_still_open_and_upgrade_at_the_next_checkpoint) {
+TEST(wal_newline_framed_legacy_journals_are_adopted_and_upgrade_at_the_next_checkpoint) {
   test_support::TempDir temp("editor-frames");
   Made m;
   {
     JournalStack s(temp.path());
     m = make(s, 2);
   }
+  const std::string dir = temp.path() + "/journal";
   const std::string legacy = strip_frames(m.wal);
+  const std::string pack = test_support::file_text(m.pack);
   REQUIRE(legacy.front() == '{');
-  write_text(m.wal, legacy);
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  std::string records;
+  {
+    std::string body;
+    std::size_t at = 0;
+    while (at < legacy.size()) {
+      const std::size_t nl = legacy.find('\n', at);
+      const std::string line = legacy.substr(at, nl - at);
+      if (line.find("\"kind\":\"header\"") == std::string::npos) {
+        body += line + "\n";
+      }
+      at = nl + 1;
+    }
+    records = body;
+  }
+  write_text(dir + "/" + m.doc + ".wal", records);
+  write_text(dir + "/" + m.doc + ".pack", pack);
   std::string doc;
   std::uint64_t rev = 0;
   {
     JournalStack s(temp.path());
+    const Json health = s.call("journal.list", Json::object()).result()["health"];
+    CHECK(health["adopted"] == Json::array({m.doc}));
     Call rec = s.call("document.recover", {{"journal_id", m.doc}});
     REQUIRE(rec.ok());
     CHECK_EQ(rec.result()["revision"].get<std::uint64_t>(), m.revisions.back());
@@ -223,10 +265,9 @@ TEST(wal_newline_framed_journals_still_open_and_upgrade_at_the_next_checkpoint) 
     const std::string layer = rec.result()["nodes"][1]["id"];
     REQUIRE(s.commit(doc, rev, fill(layer, 60, 9), "frames-after").ok());
     ++rev;
-    const std::string text = test_support::file_text(s.journal.path_for(doc));
-    CHECK(text.compare(0, legacy.size(), legacy) == 0);
-    CHECK(text.compare(legacy.size(), 3, "R1 ") == 0);
-    s.journal.close(doc);
+    CHECK(test_support::file_text(dir + "/" + m.doc + ".wal") == records);
+    const std::string tail = test_support::tail_log(dir, doc);
+    CHECK(test_support::file_text(tail).compare(0, 3, "R1 ") == 0);
   }
   {
     JournalStack s(temp.path());
@@ -239,17 +280,20 @@ TEST(wal_newline_framed_journals_still_open_and_upgrade_at_the_next_checkpoint) 
     REQUIRE(s.commit(doc, rev, fill(layer, 70, 19), "frames-upgrade").ok());
     ++rev;
     s.settle(doc);
-    const std::string text = test_support::file_text(s.journal.path_for(doc));
-    CHECK(text.compare(0, 3, "R1 ") == 0);
-    CHECK(text.find("\n{") == std::string::npos);
-    s.journal.close(doc);
+    for (const std::string &log : test_support::wal_chain(s.journal, doc)) {
+      const std::string text = test_support::file_text(log);
+      CHECK(text.compare(0, 3, "R1 ") == 0);
+      CHECK(text.find("\n{") == std::string::npos);
+    }
+    CHECK(!std::filesystem::exists(dir + "/" + m.doc + ".wal"));
+    CHECK(!std::filesystem::exists(dir + "/" + m.doc + ".pack"));
   }
   Call rec = recover(temp.path(), doc);
   REQUIRE(rec.ok());
   CHECK_EQ(rec.result()["revision"].get<std::uint64_t>(), rev);
 }
 
-TEST(wal_a_newline_framed_record_after_a_framed_one_ends_the_log) {
+TEST(wal_a_newline_framed_record_after_a_framed_one_is_damage) {
   test_support::TempDir temp("editor-frames");
   Made m;
   {
@@ -258,8 +302,14 @@ TEST(wal_a_newline_framed_record_after_a_framed_one_ends_the_log) {
   }
   const std::string whole = test_support::file_text(m.wal);
   const std::vector<std::string> lines = test_support::wal_lines(m.wal);
-  write_text(m.wal, whole.substr(0, m.ends[m.ends.size() - 2]) + lines.back() + "\n");
+  const std::uint64_t start = m.ends[m.ends.size() - 2];
+  const std::string bad = whole.substr(0, start) + lines.back() + "\n";
+  write_text(m.wal, bad);
   Call rec = recover(temp.path(), m.doc);
-  REQUIRE(rec.ok());
-  CHECK_EQ(rec.result()["revision"].get<std::uint64_t>(), m.revisions[m.revisions.size() - 2]);
+  CHECK_EQ(rec.code(), std::string("INTERRUPTED"));
+  CHECK_EQ(rec.response["error"]["details"].value("offset", std::uint64_t{0}), start);
+  Call kept = recover(temp.path(), m.doc, true);
+  REQUIRE(kept.ok());
+  CHECK_EQ(kept.result()["revision"].get<std::uint64_t>(), m.revisions[m.revisions.size() - 2]);
+  CHECK(test_support::file_text(m.wal) == bad);
 }

@@ -747,7 +747,8 @@ TEST(durable_sync_flushes_files_and_their_directory) {
   Journal journal(dir.path());
   CHECK(journal.commit_sync() == Durability::Os);
   journal.set_commit_sync(Durability::Device);
-  journal.append("D1", "{}");
+  journal.create("D1", "a.jlog", "{}");
+  journal.append("D1", "a.jlog", "{}");
   journal.close_all();
 }
 

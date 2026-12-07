@@ -31,10 +31,13 @@ struct ReceiptRecord {
   std::string transaction_id;
   std::string error;
   std::string fingerprint;
+  std::string journal;
   std::int64_t time_ms = 0;
+  int key_epoch = 0;
 };
 
 constexpr std::size_t kReceiptWindow = 4096;
+constexpr int kKeyEpoch = 1;
 
 Json receipt_json(const ReceiptRecord &r);
 bool receipt_from_json(const Json &j, ReceiptRecord &out);

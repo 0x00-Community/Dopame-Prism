@@ -4,6 +4,7 @@
 #include "editor/base/tile_store.hpp"
 #include "editor/color/color_profile.hpp"
 #include "editor/document/duotone.hpp"
+#include "editor/document/kernel/journal_layout.hpp"
 #include "editor/document/path.hpp"
 #include "editor/document/psd_kept.hpp"
 #include "editor/document/vector_mask.hpp"
@@ -178,12 +179,20 @@ struct JournalCompaction;
 struct DeviceFlush;
 
 struct JournalChain {
-  std::string segment;
+  std::string journal;
+  std::uint64_t generation = 0;
+  std::uint64_t next_file = 1;
+  std::vector<LogEntry> logs;
   std::vector<std::string> packs;
+  std::vector<std::string> retained;
+  std::vector<std::pair<std::string, std::string>> aliases;
   std::unordered_map<std::string, std::string> where;
   std::uint64_t rotations = 0;
   std::shared_ptr<JournalCompaction> running;
   std::shared_ptr<DeviceFlush> flush;
+  bool open() const { return !logs.empty(); }
+  const std::string &tail() const { return logs.back().name; }
+  const std::string &tail_pack() const { return logs.back().pack; }
 };
 
 struct HistorySource {

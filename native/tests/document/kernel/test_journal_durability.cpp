@@ -70,7 +70,7 @@ TEST(journal_fsync_failure_rolls_the_record_back_and_is_not_cached) {
   {
     Stack s(temp.path());
     const Doc d = open_doc(s);
-    before = size_of(s.journal.path_for(d.id));
+    before = size_of(test_support::tail_log(s.journal.directory(), d.id));
     Call failed;
     {
       ArmedFault fsync("wal.fsync", 1, FaultMode::Fail);
@@ -79,7 +79,7 @@ TEST(journal_fsync_failure_rolls_the_record_back_and_is_not_cached) {
     CHECK(!failed.ok());
     CHECK_EQ(detail(failed, "reason"), std::string("journal"));
     CHECK_EQ(detail(failed, "outcome"), std::string("not_committed"));
-    CHECK_EQ(size_of(s.journal.path_for(d.id)), before);
+    CHECK_EQ(size_of(test_support::tail_log(s.journal.directory(), d.id)), before);
     CHECK_EQ(revision(s, d.id), static_cast<std::uint64_t>(1));
   }
   CHECK_EQ(recovered_revision(temp.path()), static_cast<std::uint64_t>(1));
@@ -162,30 +162,34 @@ TEST(a_committed_change_never_answers_with_an_error) {
   CHECK_EQ(revision(s, d.id), static_cast<std::uint64_t>(5));
 }
 
-TEST(journal_syncs_the_directory_after_create_unlink_and_rename) {
+TEST(journal_syncs_the_directory_after_create_publish_and_unlink) {
   test_support::TempDir temp("editor-durable");
   {
     Stack s(temp.path());
     test_support::disarm_faults();
     const Doc d = open_doc(s);
     CHECK(test_support::fault_hits("dir.synced") >= 1);
+    CHECK(test_support::fault_hits("manifest.published") >= 1);
     s.kernel.persistence().set_compaction(1, 0.0);
     test_support::disarm_faults();
     CHECK(s.commit(d.id, 1, fill(d.layer, 10), "tx-compact").ok());
     s.settle(d.id);
-    CHECK(test_support::fault_hits("checkpoint.renamed") >= 1);
+    CHECK(test_support::fault_hits("checkpoint.installed") >= 1);
+    CHECK(test_support::fault_hits("checkpoint.retired") >= 1);
   }
   Stack s(temp.path());
   Json journals = s.call("journal.list", Json::object()).result()["journals"];
   REQUIRE(journals.size() == 1);
   const std::string old_id = journals[0]["journal_id"];
-  std::ofstream(test_support::wal_chain(s.journal, old_id).back(), std::ios::app) << "{\"kind\":\"commit\",\"tor";
+  const std::string tail = test_support::wal_chain(s.journal, old_id).back();
+  std::ofstream(tail, std::ios::app) << "R1 99 0000";
+  const std::uintmax_t torn = size_of(tail);
   test_support::disarm_faults();
   Call rec = s.call("document.recover", {{"journal_id", old_id}});
   REQUIRE(rec.ok());
   CHECK_EQ(rec.result()["revision"].get<std::uint64_t>(), static_cast<std::uint64_t>(2));
-  CHECK(test_support::fault_hits("truncate.synced") >= 1);
-  CHECK_EQ(test_support::fault_hits("recover.renamed"), 1);
+  CHECK_EQ(size_of(tail), torn);
+  CHECK(test_support::fault_hits("manifest.published") >= 1);
   CHECK(test_support::fault_hits("dir.synced") >= 1);
   test_support::disarm_faults();
   CHECK(s.call("document.close", {{"document_id", rec.result()["document_id"]}}).ok());
@@ -193,8 +197,8 @@ TEST(journal_syncs_the_directory_after_create_unlink_and_rename) {
   CHECK(s.call("journal.list", Json::object()).result()["journals"].empty());
   for (const auto &e : std::filesystem::directory_iterator(temp.path() + "/journal")) {
     const std::string name = e.path().filename().string();
-    if (name.find(".seg") != std::string::npos && name.find(".cut-") == std::string::npos) {
-      testing::report(__FILE__, __LINE__, "closing the document left the journal segment " + name);
+    if (name != "requests.log") {
+      testing::report(__FILE__, __LINE__, "closing the document left the journal file " + name);
     }
   }
 }
@@ -224,7 +228,7 @@ TEST(journal_keeps_and_reports_checkpoint_temporaries_left_by_a_crash) {
   for (const char *name : {"D7.wal.tmp", "D7.pack.tmp", "D8.wal", "notes.tmp.txt"}) {
     CHECK(std::filesystem::exists(dir + "/" + name));
   }
-  CHECK(kept_names(s) == std::vector<std::string>({"D7.pack.tmp", "D7.wal.tmp"}));
+  CHECK(kept_names(s) == std::vector<std::string>({"D7.pack.tmp", "D7.wal.tmp", "D8.wal"}));
   Call created = s.call("document.create", {{"name", "After"}, {"width", 64}, {"height", 64}, {"background", "white"}});
   CHECK(created.ok() && created.result()["document_id"] == "D9");
 }

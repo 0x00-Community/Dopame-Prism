@@ -21,12 +21,13 @@ namespace {
 
 using Stack = test_support::JournalStack;
 
-enum class Op { Commit, Checkpoint, Recheckpoint, Repartial, During, Undo, Create };
+enum class Op { Commit, Checkpoint, Recheckpoint, Repartial, During, Undo, Create, Duplicate };
 
 struct Row {
   const char *point;
   Op op;
   int delta;
+  int nth = 1;
 };
 
 constexpr const char *kTarget = "tx-kill";
@@ -202,8 +203,12 @@ int run_child(const std::string &dir, const Row &row) {
     try {
       Stack s(dir);
       if (row.op == Op::Create) {
-        arm_fault(row.point, 1, FaultMode::Exit);
+        arm_fault(row.point, row.nth, FaultMode::Exit);
         (void)s.call("document.create", create_payload(), kCreateKey);
+      } else if (row.op == Op::Duplicate) {
+        Base b = prepare(s);
+        arm_fault(row.point, row.nth, FaultMode::Exit);
+        (void)s.call("document.duplicate", {{"document_id", b.doc}}, kCreateKey);
       } else {
         Base b = prepare(s);
         if (compacts(row.op)) {
@@ -218,7 +223,7 @@ int run_child(const std::string &dir, const Row &row) {
           bury(s, b);
           s.kernel.persistence().set_compaction(1, 0.0, 0.5);
         }
-        arm_fault(row.point, 1, row.op == Op::During ? FaultMode::Hold : FaultMode::Exit);
+        arm_fault(row.point, row.nth, row.op == Op::During ? FaultMode::Hold : FaultMode::Exit);
         if (row.op == Op::During) {
           advance(s, b);
         }
@@ -241,8 +246,8 @@ int run_child(const std::string &dir, const Row &row) {
 }
 
 void check_row(const Row &row) {
-  const char *const kinds[] = {" (commit)", " (compaction)", " (second full compaction)", " (second partial compaction)", " (commit during compaction)", " (undo)", " (create)"};
-  const std::string what = std::string(row.point) + kinds[static_cast<int>(row.op)];
+  const char *const kinds[] = {" (commit)", " (compaction)", " (second full compaction)", " (second partial compaction)", " (commit during compaction)", " (undo)", " (create)", " (duplicate)"};
+  const std::string what = std::string(row.point) + "#" + std::to_string(row.nth) + kinds[static_cast<int>(row.op)];
   const std::uint64_t base = base_revision(row.op);
   test_support::TempDir temp("editor-kill");
   const std::string dir = temp.path();
@@ -255,28 +260,54 @@ void check_row(const Row &row) {
   CHECK(temporaries_kept_and_reported(s, dir));
   const std::string point = row.point;
   if (twice(row.op) && (point == "checkpoint.installed" || point == "checkpoint.retiring" || point == "checkpoint.retired")) {
-    bool live_pack = false;
-    for (const auto &e : std::filesystem::directory_iterator(dir + "/journal")) {
-      const std::string name = e.path().filename().string();
-      live_pack = live_pack || name.find("-live.segpack") != std::string::npos;
+    bool kept_pack = false;
+    for (const test_support::JournalFiles &f : test_support::journal_layouts(dir + "/journal")) {
+      kept_pack = kept_pack || !f.layout["packs"].empty();
     }
-    if (live_pack != (row.op == Op::Repartial)) {
-      testing::report(__FILE__, __LINE__, what + (live_pack ? ": a full compaction wrote a partial pack" : ": the partial compaction wrote no pack of its own"));
+    if (kept_pack != (row.op == Op::Repartial)) {
+      testing::report(__FILE__, __LINE__, what + (kept_pack ? ": a full compaction kept an old pack" : ": the partial compaction kept no old pack"));
     }
   }
   Json journals = s.call("journal.list", Json::object()).result()["journals"];
-  if (row.op == Op::Create) {
-    CHECK_EQ(journals.size(), static_cast<std::size_t>(row.delta));
-    Call retry = s.call("document.create", create_payload(), kCreateKey);
+  if (row.op == Op::Create || row.op == Op::Duplicate) {
+    const std::size_t extra = row.op == Op::Duplicate ? 1 : 0;
+    CHECK_EQ(journals.size(), static_cast<std::size_t>(row.delta) + extra);
+    std::string made;
+    std::uint64_t made_revision = 0;
+    for (const Json &j : journals) {
+      if (extra == 0 || j["records"].get<std::size_t>() == 1) {
+        made = j["journal_id"];
+        made_revision = j["revision"];
+      }
+    }
+    std::string source;
+    if (extra == 1) {
+      for (const Json &j : journals) {
+        source = j["journal_id"] != made ? j["journal_id"].get<std::string>() : source;
+      }
+      if (source.empty()) {
+        source = journals[0]["journal_id"];
+      }
+      Call opened = s.call("document.recover", {{"journal_id", source}});
+      REQUIRE(opened.ok());
+      source = opened.result()["document_id"];
+    }
+    if (row.delta == 1 && extra == 1) {
+      CHECK_EQ(records_with(test_support::wal_chain(s.journal, made), kCreateKey), 1);
+      Call rec = s.call("document.recover", {{"journal_id", made}});
+      CHECK(rec.ok() && rec.result()["revision"] == made_revision);
+      return;
+    }
+    Call retry = extra == 0 ? s.call("document.create", create_payload(), kCreateKey)
+                            : s.call("document.duplicate", {{"document_id", source}}, kCreateKey);
     if (row.delta == 1) {
-      CHECK_EQ(records_with(test_support::wal_chain(s.journal, journals[0]["journal_id"]), kCreateKey), 1);
-      if (!restored(retry, 0) || retry.result()["document_id"] != journals[0]["journal_id"]) {
+      CHECK_EQ(records_with(test_support::wal_chain(s.journal, made), kCreateKey), 1);
+      if (!restored(retry, made_revision) || retry.result()["document_id"] != made) {
         testing::report(__FILE__, __LINE__, what + ": the retry answered " + retry.response.dump());
       }
-      CHECK_EQ(s.call("journal.list", Json::object()).result()["journals"].size(), static_cast<std::size_t>(1));
-      CHECK(s.kernel.documents().get(journals[0]["journal_id"]) == nullptr);
-      Call rec = s.call("document.recover", {{"journal_id", journals[0]["journal_id"]}});
-      CHECK(rec.ok() && rec.result()["revision"] == 0);
+      CHECK(s.kernel.documents().get(made) == nullptr);
+      Call rec = s.call("document.recover", {{"journal_id", made}});
+      CHECK(rec.ok() && rec.result()["revision"] == made_revision);
     } else if (!retry.ok() || retry.response.value("replayed", false)) {
       testing::report(__FILE__, __LINE__, what + ": the retry answered " + retry.response.dump());
     }
@@ -328,26 +359,34 @@ void check_row(const Row &row) {
 }
 
 constexpr Row kRows[] = {
-    {"commit.applied", Op::Commit, 0},         {"pack.mid_write", Op::Commit, 0},
-    {"pack.synced", Op::Commit, 0},            {"wal.mid_write", Op::Commit, 0},
-    {"wal.written", Op::Commit, 1},            {"wal.synced", Op::Commit, 1},
-    {"commit.published", Op::Commit, 1},       {"reply.before", Op::Commit, 1},
-    {"reply.after", Op::Commit, 1},            {"checkpoint.temp", Op::Checkpoint, 1},
-    {"checkpoint.renamed", Op::Checkpoint, 1}, {"checkpoint.rotated", Op::Checkpoint, 1},
-    {"checkpoint.installed", Op::Checkpoint, 1}, {"checkpoint.retired", Op::Checkpoint, 1},
-    {"checkpoint.rotated", Op::Recheckpoint, 1}, {"checkpoint.temp", Op::Recheckpoint, 1},
-    {"checkpoint.renamed", Op::Recheckpoint, 1}, {"checkpoint.installed", Op::Recheckpoint, 1},
+    {"commit.applied", Op::Commit, 0},          {"pack.mid_write", Op::Commit, 0},
+    {"pack.synced", Op::Commit, 0},             {"wal.mid_write", Op::Commit, 0},
+    {"wal.written", Op::Commit, 1},             {"wal.synced", Op::Commit, 1},
+    {"commit.published", Op::Commit, 1},        {"reply.before", Op::Commit, 1},
+    {"reply.after", Op::Commit, 1},             {"log.created", Op::Checkpoint, 1},
+    {"manifest.temp", Op::Checkpoint, 1},       {"manifest.linked", Op::Checkpoint, 1},
+    {"manifest.published", Op::Checkpoint, 1},  {"gc.unlinked", Op::Checkpoint, 1},
+    {"checkpoint.temp", Op::Checkpoint, 1},     {"manifest.linked", Op::Checkpoint, 1, 2},
+    {"checkpoint.installed", Op::Checkpoint, 1}, {"gc.unlinked", Op::Checkpoint, 1, 2},
+    {"checkpoint.retiring", Op::Checkpoint, 1}, {"checkpoint.retired", Op::Checkpoint, 1},
+    {"manifest.published", Op::Recheckpoint, 1}, {"checkpoint.temp", Op::Recheckpoint, 1},
+    {"manifest.linked", Op::Recheckpoint, 1, 2}, {"checkpoint.installed", Op::Recheckpoint, 1},
     {"checkpoint.retiring", Op::Recheckpoint, 1}, {"checkpoint.retired", Op::Recheckpoint, 1},
-    {"checkpoint.rotated", Op::Repartial, 1},  {"checkpoint.temp", Op::Repartial, 1},
-    {"checkpoint.renamed", Op::Repartial, 1},  {"checkpoint.installed", Op::Repartial, 1},
-    {"checkpoint.retiring", Op::Repartial, 1}, {"checkpoint.retired", Op::Repartial, 1},
-    {"checkpoint.temp", Op::During, 1},        {"checkpoint.renamed", Op::During, 1},
-    {"checkpoint.installed", Op::During, 1},   {"checkpoint.retired", Op::During, 1},
-    {"wal.mid_write", Op::Undo, 0},            {"wal.written", Op::Undo, 1},
-    {"wal.synced", Op::Undo, 1},               {"commit.published", Op::Undo, 1},
-    {"reply.before", Op::Undo, 1},             {"pack.mid_write", Op::Create, 0},
-    {"pack.synced", Op::Create, 0},            {"wal.mid_write", Op::Create, 0},
-    {"wal.written", Op::Create, 1},            {"wal.synced", Op::Create, 1},
+    {"manifest.published", Op::Repartial, 1},   {"checkpoint.temp", Op::Repartial, 1},
+    {"manifest.linked", Op::Repartial, 1, 2},   {"checkpoint.installed", Op::Repartial, 1},
+    {"checkpoint.retiring", Op::Repartial, 1},  {"checkpoint.retired", Op::Repartial, 1},
+    {"checkpoint.temp", Op::During, 1},         {"manifest.published", Op::During, 1, 2},
+    {"checkpoint.installed", Op::During, 1},    {"checkpoint.retired", Op::During, 1},
+    {"wal.mid_write", Op::Undo, 0},             {"wal.written", Op::Undo, 1},
+    {"wal.synced", Op::Undo, 1},                {"commit.published", Op::Undo, 1},
+    {"reply.before", Op::Undo, 1},              {"log.created", Op::Create, 0},
+    {"manifest.temp", Op::Create, 0},           {"manifest.linked", Op::Create, 0},
+    {"manifest.published", Op::Create, 0},      {"pack.mid_write", Op::Create, 0},
+    {"pack.synced", Op::Create, 0},             {"wal.mid_write", Op::Create, 0},
+    {"wal.written", Op::Create, 1},             {"wal.synced", Op::Create, 1},
+    {"log.created", Op::Duplicate, 0},          {"manifest.published", Op::Duplicate, 0},
+    {"pack.mid_write", Op::Duplicate, 0},       {"pack.synced", Op::Duplicate, 0},
+    {"wal.mid_write", Op::Duplicate, 0},        {"wal.written", Op::Duplicate, 1},
 };
 
 }
@@ -371,15 +410,7 @@ struct JournalRow {
 constexpr const char *kRecoverKey = "recover-kill";
 constexpr const char *kDiscardKey = "discard-kill";
 
-std::size_t wal_files(const std::string &dir) {
-  std::size_t n = 0;
-  std::error_code ec;
-  for (const auto &e : std::filesystem::directory_iterator(dir + "/journal", ec)) {
-    const std::string name = e.path().filename().string();
-    n += name.size() > 4 && name.compare(name.size() - 4, 4, ".wal") == 0 && name.find('-') == std::string::npos ? 1 : 0;
-  }
-  return n;
-}
+std::size_t wal_files(const std::string &dir) { return test_support::journal_layouts(dir + "/journal").size(); }
 
 Call journal_target(Stack &s, JournalOp op, const std::string &id) {
   if (op == JournalOp::Recover) {
@@ -445,6 +476,8 @@ void check_journal_row(const JournalRow &row) {
   }
   const std::string doc = retry.result()["document_id"];
   CHECK_EQ(retry.result()["recovery"].contains("renamed_to"), row.delta == 1);
+  CHECK_EQ(retry.result()["recovery"].value("attached", false), row.delta == 1);
+  CHECK_EQ(records_with(test_support::wal_chain(s.journal, doc), kRecoverKey), 1);
   CHECK(tile_hash(s, doc) == reference);
   CHECK_EQ(wal_files(dir), static_cast<std::size_t>(1));
   int open = 0;
@@ -455,10 +488,11 @@ void check_journal_row(const JournalRow &row) {
 }
 
 constexpr JournalRow kJournalRows[] = {
-    {"wal.mid_write", JournalOp::Recover, 0},   {"wal.written", JournalOp::Recover, 1},
-    {"wal.synced", JournalOp::Recover, 1},      {"recover.renamed", JournalOp::Recover, 1},
+    {"log.created", JournalOp::Recover, 0},     {"manifest.linked", JournalOp::Recover, 0},
+    {"manifest.published", JournalOp::Recover, 0}, {"wal.mid_write", JournalOp::Recover, 0},
+    {"wal.written", JournalOp::Recover, 1},     {"wal.synced", JournalOp::Recover, 1},
     {"reply.before", JournalOp::Recover, 1},    {"discard.recorded", JournalOp::Discard, 1},
-    {"reply.before", JournalOp::Discard, 1},
+    {"gc.unlinked", JournalOp::Discard, 1},     {"reply.before", JournalOp::Discard, 1},
 };
 
 }

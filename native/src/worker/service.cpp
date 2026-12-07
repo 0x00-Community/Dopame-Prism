@@ -144,6 +144,7 @@ const MethodTable &method_table() {
       {"document.close", {methods::document_close, kHeavy}},
       {"journal.list", {methods::journal_list, kPlain}},
       {"journal.discard", {methods::journal_discard, kSideEffecting | kDurable}},
+      {"journal.cleanup", {methods::journal_cleanup, kPlain}},
       {"document.recover", {methods::document_recover, kHeavy | kSideEffecting | kDurable}},
       {"document.export_png", {not_direct, kHeavy | kJob, methods::document_export_png}},
       {"layer.read", {methods::layer_read, kRead}},
@@ -285,6 +286,7 @@ std::string transaction_of(const Json &request) {
 }
 
 struct RequestEnvelope {
+  std::string nested;
   std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
   Json request_id = nullptr;
   Json trace_id;
@@ -530,6 +532,10 @@ Json Service::open(const InFrame &in, ReadStatus status, RequestEnvelope &env) {
     if (payload.contains("document_id") && payload["document_id"].is_string()) {
       env.document = payload["document_id"].get<std::string>();
     }
+    if (payload.contains("transaction") && payload["transaction"].is_object() &&
+        payload["transaction"].contains("document_id") && payload["transaction"]["document_id"].is_string()) {
+      env.nested = payload["transaction"]["document_id"].get<std::string>();
+    }
   }
   return request;
 }
@@ -547,7 +553,12 @@ bool Service::replay(const RequestEnvelope &env, Outcome &out) const {
   };
   const ReceiptIndex &index = kernel_.persistence().receipts();
   auto elsewhere = [&](const std::string &first) {
-    return !first.empty() && !env.document.empty() && index.alias(first) != index.alias(env.document);
+    if (first.empty()) {
+      return false;
+    }
+    const std::string owner = index.alias(first);
+    return (!env.document.empty() && index.alias(env.document) != owner) ||
+           (!env.nested.empty() && index.alias(env.nested) != owner);
   };
   auto hit = cache_.find(env.key);
   if (hit != cache_.end()) {

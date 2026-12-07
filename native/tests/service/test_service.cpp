@@ -466,7 +466,7 @@ TEST(service_journal_records) {
   std::string bg = snap["nodes"][0]["id"];
   REQUIRE(env.commit(doc, 0, {stroke(bg, "brush", {250, 250, 270, 270}, 30)}).ok());
   REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 1}}).ok());
-  std::vector<Json> records = test_support::wal_json(env.journal.path_for(doc));
+  std::vector<Json> records = test_support::journal_records(env.journal.directory(), doc);
   REQUIRE(records.size() == 3);
   CHECK_EQ(records[0]["kind"].get<std::string>(), std::string("create"));
   CHECK_EQ(records[1]["kind"].get<std::string>(), std::string("commit"));
@@ -483,7 +483,7 @@ TEST(service_journal_records) {
   REQUIRE(t != nullptr);
   CHECK_EQ(to_hex(sha256(t->px, kTileBytes)), records[0]["tiles"][3]["sha256"].get<std::string>());
   REQUIRE(env.commit(doc, 2, {stroke(bg, "brush", {285, 285}, 10)}).ok());
-  std::vector<Json> all = test_support::wal_json(env.journal.path_for(doc));
+  std::vector<Json> all = test_support::journal_records(env.journal.directory(), doc);
   REQUIRE(all.size() == 4);
   REQUIRE(all[3]["tiles"].size() == 1);
   const Raster &now = env.kernel.documents().get(doc)->state.layers[0].raster;
@@ -762,7 +762,7 @@ TEST(service_canvas_resize_shrink_undo_redo_and_sharing) {
   CHECK_EQ(r2.result()["snapshot"]["width"].get<int>(), 101);
   CHECK(env.read_layer(doc, top) == top2);
 
-  std::vector<Json> records = test_support::wal_json(env.journal.path_for(doc));
+  std::vector<Json> records = test_support::journal_records(env.journal.directory(), doc);
   REQUIRE(records.size() == 9);
   CHECK_EQ(records[3]["canvas"]["width"].get<int>(), 812);
   CHECK_EQ(records[5]["canvas"]["width"].get<int>(), 812);
