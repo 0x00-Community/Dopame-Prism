@@ -6,6 +6,35 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 459：挖空（浅 / 深，界面可设）、8 位色阶的三次取整与暗部、16 位合成器保留 alpha 低于 256 的样本（T06 109 → 76）**（2026-12-07；[native.md](native.md) 新增 §6.117–§6.119，§10.5 一句；[precision.md](precision.md) §3.8 两行、色阶容差的说明、§3.12 与 §3.13 的操作清单与重新生成的矩阵；[gpu.md](gpu.md) §3 的 `op` 5 与 `isolated` 5、前缀检查点一段、§8.1 一段；[protocol.md](protocol.md) `layer.knockout.set`；README 两种语言的测试数）。M450 留下的 T06 已知失败里挑出四类：挖空、穿透组的填充不透明度、色阶的暗部、新版亮度/对比度与灰度文件的曝光；挖空与色阶做完，其余三类查到了原因但没有对上参考，留作已知失败。
+
+| T06 类别 | 修之前（main `1813ad44`）：文件，最大差 | 现在 |
+|---|---|---|
+| 挖空（`transparency/knockout-*`，9 个文件） | 9，127（`knockout-isolated-groups` 100） | 通过（13 个挖空文件含 4 个“无”全部通过） |
+| 色阶（`levels_rgb`、`levels_grayscale`） | 2，5 / 11 | 通过 |
+| 穿透组的填充（`passthrough_fill_adjustment`、`passthrough_fill_blendmode`） | 2，69 / 19 | 不变 |
+| 新版亮度/对比度（`brightnesscontrast_rgb`、`_grayscale`） | 2，177 / 153 | 不变 |
+| 灰度文件的曝光（`exposure_grayscale`） | 1，26 | 不变 |
+| 其余（嵌套调整、色相/饱和度、混合模式、描边、16 位 4×4、图层复合、蒙版等） | 21，7–255 | 不变 |
+
+语料门禁 309 个文件，通过 1925 → 1958 项（全部验证），0 回退；T06 已知失败 109 → 76 项（每个文件 3 项：打开、另存、改名另存的预览）。仍失败的 T06 文件与最大差：`adjustment_nested_composition_1` 15、`_4` 22、`brightnesscontrast_grayscale` 153、`brightnesscontrast_rgb` 177、`exposure_grayscale` 26、`huesaturation_lightness_rgb` 7、`huesaturation_rgb` 125、`huesaturation_saturation_rgb` 111、`advanced-blending` 193、`gray-blend-modes` 255、`rgb-blend-modes` 255、`clipping-mask2` 87、`4x4_16bit_grayscale` 173、`4x4_16bit_rgb` 99、`north_america_newspaper`（只有打开一项）37、`group-clips-child-stroke` 19、`group-stroke-off-canvas` 255、`stroke-composite` 255、`stroke-effects` 255、`fill_adjustments` 199、`layer_comps.psb` 230、`layer_comps.psd` 226、`masks.psb` 22、`masks.psd` 65、`passthrough_fill_adjustment` 69、`passthrough_fill_blendmode` 19。
+
+**挖空**（native.md §6.118）：挖空的图层或组先隔离地画出内容 E，再按 `out = lerp(背景, K ⊕ E, E.a · 不透明度 · 蒙版)` 换掉下面的结果；浅挖空的目标 K 是父组开始时的状态，深挖空是最近的隔离祖先开始时的状态或 Background 图层。Worker 用 `CompositeOp::Mark` 记目标，页面的 WGSL 用每像素 4 格的 `marks` 寄存器，前缀缓存的检查点停在第一个标记之前。Background 图层现在是文档里的一个标志，从 PSD 读入、写回时满足条件就不写透明通道，快照与崩溃恢复都保留它和挖空。界面上 Layer Style ▸ Blending Options 的 Advanced Blending 下新加 Knockout 下拉框（None / Shallow / Deep，调整图层不显示），预览与确定发 `layer.knockout.set`，动作也记录它。GPU 对拍：6 个挖空文件在默认预算与 16 MiB 下打开 / 切回 24 次全部 `maxDiff 0`，前缀核对 72 次全部 0；同一会话 `adjustment-layers`、`deep-16bit` 仍是 `maxDiff 1`（gpu.md §8.1 的 8 位对 16 位要求成立）。
+
+**色阶**（native.md §6.117）：8 位色阶在输入、gamma、输出三步之后各取整，gamma 大于 1.45 时 `t < 32/255` 一段换成与幂曲线在交界处同值同斜率的二次曲线；Worker 的查表与页面的 `levelsTable` 用同一规则。8 位与 16 位路径因此在同一输入上最多差 2 LSB8，`depth_property_adjustments_agree_between_8_and_16_bits` 里色阶的容差 1 → 2，对照实验：同一测试在 main 上色阶最大差 0、本分支 2，其他七种调整两边都是 0。
+
+**16 位低 alpha**（native.md §6.119）：16 位 alpha 在 1–255 的样本高字节为 0，合成器按高字节瓦片的范围跳过了它们。测试 `precision_sixteen_bit_alpha_below_256_survives_export_save_and_stamp`（300 × 2，alpha 1 + i mod 255）在 main 上 PNG 导出、PSD 存后重开、盖印三条路径都是 600 个 alpha 里 599 个变成 0、颜色最大差 200 LSB16，本分支全部相同、颜色 ≤ 1 LSB16。256 × 64 的 16 位 PNG（上半 alpha 0–255/65535，下半同一斜坡放大 257 倍）打开后 16 位 PNG 导出：上半 8160 个 alpha 非零的样本在 main 上全部变成 0，本分支全部逐值相同。
+
+**没有做的**（证据见 native.md §6.117–§6.119 与本节）：穿透组的填充不透明度——把组当隔离组按填充合成时 `passthrough_fill_adjustment` 69 → 1，但 `passthrough_fill_blendmode` 19 → 33，参考大约落在穿透与隔离两种模型之间 0.43 处，没有找到同时满足两者的规则，代码保持原样。新版亮度/对比度只辨认出一部分曲线。灰度文件的曝光要用文档灰色配置文件的色调曲线（约 gamma 1.735）才对得上，编辑器的灰度文档还按 sRGB 曲线处理。挖空的图层栅格化样式时按“无”烘焙；挖空的图层与组不应用自己的 Blend If；带叠加类效果的挖空图层的部分蒙版在内部逐次乘而不是只乘一次 `s`。一个文档里不同的挖空目标超过 4 个时多出的挖到透明（按文档计，不复用槽）；嵌套正好 16 层的组里的挖空图层在 GPU 上超出组栈。16 位的裁切（trim）仍按 8 位 alpha 求范围，Reveal All 与变换画布外部分时仍按单张字节平面的范围。
+
+界面验证在 `/Volumes/dopame/offload/m459/dev` 起 `dopame-prism-m459` 会话（`build/acdev-o44`），截图在 `/Volumes/dopame/offload/m459/shots/`：`app-ko-2-dialog.png` 是 Blending Options 的 Knockout 下拉框；`app-ko-4-applied.png` 是 `knockout-isolated-groups.psd` 右下角穿透组里 Ellipse 4 设为 Shallow 以后，它覆盖处其他椭圆的正片叠底被挖掉、直接叠在彩虹背景上（对比 `app-ko-1-opened.png`）；`knockout-*-main-m459-ref.png` 是 main、本分支与 Photoshop 预览并排；`app-passthrough-fill-zoom.png` 是填充 47 % 的穿透组（对照 `passthrough-fill-blendmode-ref-x8.png`，仍差 19）；`low-alpha-main-vs-m459.png` 是低 alpha 的 PNG 往返前后。
+
+合入前由 gpt-6.2-sol（effort max）只读评审 `1813ad44..d75b06e4`，15 处发现逐一对照代码核实（`/Volumes/dopame/offload/m459/gpt-review.md`）。成立并已修的 7 处，每处加的测试在修之前都失败：16 位 PSD 读写按各字节平面自己的范围复制，alpha 0xFF00 / 0x0080 而颜色两字节都非零的图层往返后 2048 个样本里 1532 个不同，现在按两平面的并集逐字节复制（native.md §6.119）；只有这类样本时盖印报“没有可见内容”、破坏性 16 位调整不处理只有低字节的瓦片、带样式的向下合并漏掉下层的低字节范围；gamma 恰好 1.45 时 Worker 用二次曲线而页面用幂曲线（输入 3 时 7 对 12），两边改按百分之一精度判断；穿透的剪贴基底里嵌套的隔离组仍会挖空，现在先于选目标排除整棵子树（Worker 与页面）；16 位向下合并把挖空带进小合成程序（结果透明，8 位是白色），合并一律按“无”烘焙；Background 存 PSD 时不再满足条件而文档里有挖空，导出报告写明。其余的作为声明的限制写进 precision.md 与 native.md §6.118–§6.119：标记槽按文档计数、组栈多占一层、缩小显示时组蒙版与溶解坐标的差别、裁切按 8 位 alpha；Layer Style 把不透明度取整到百分之一是原有行为，没有改。
+
+变基到 M457（`50af5dd9`，`recovery.cpp` 拆成 `journal_replay.cpp` 与 `journal_restore.cpp`）以后，`knockout` 与 `background` 的读取放进新的 `read_layer_fields`，也就进了按类型的整条校验：未知名字或类型不对的 `knockout`、不是布尔的 `background` 都是该条记录的损坏（`a_layer_record_with_an_unknown_knockout_is_damage`）；`a_kill_right_after_a_knockout_change_keeps_the_knockout_at_restart` 在子进程里提交挖空后立即 `_exit`，重启恢复后挖空还在。
+
+测试：原生 941 → 951 个，页面与后端 612 → 617 个。`bun run check` 12 步在最后的提交上通过（PSD 语料 1958 项验证、0 回退）。`bun run perf` 24 个场景通过，只有 `adjust levels 30/220 gamma 1.7` 的摘要变了：gamma 1.7 落在暗部那一段，输出本来就该变，`native/bench/baseline.json` 只改了这一项的摘要，计时没有重录。同一负载下对 main `50af5dd9` 的对照里这一项是 2.29 对 3.93 ms；两边交替各跑 3 次 `editor-bench --loop adjust-levels`，指令数都是每次约 311 M，3 s 内都是 985–1106 次，`sample` 的叶子帧都是 `process_row` 约 52 %、`memmove` 约 22 %，所以差别来自负载。其余 23 个场景摘要不变，比值 0.95–1.19，都在容差以内。
+
 **里程碑 457：日志盘上格式第 2 版——清单与内部 UUID、损坏时逻辑隔离不截断、整条校验、持久别名，恢复文件可以在确认后清理**（2026-12-07；[native.md](native.md) 新增 §6.116 与 §10.6 的一条限制；[media-kernel.md](media-kernel.md) MK17 一行与 §4.4.4、§4.4.5、§4.4.7、§4.4.9 的状态；[protocol.md](protocol.md) §7 与 `journal.list`、`journal.cleanup`、`document.recover`、`journal.discard` 各行；[architecture.md](architecture.md) 的日志两处；README 两种语言的测试数）。M451 评审的 #2、#3 余下部分与 #12 在本里程碑完成，请求键契约（MK18）留给 M458。
 
 | 项 | 以前（main `1813ad44`） | 现在 |
