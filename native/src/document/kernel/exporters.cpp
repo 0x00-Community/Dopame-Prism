@@ -305,11 +305,13 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   const std::string narrowed = "16 bits per channel saved as 8 (" + route.narrowed_by + ")";
   AssetInfo info;
   Json report;
+  int raw_extras = 0;
+  bool wrote_icc = false;
   if (layered) {
     OutputAsset out(assets_, name, "image/vnd.adobe.photoshop");
     report = export_psd(
         doc.state, layers, [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, pool_,
-        typeset_, format == ExportFormat::Psb ? PsdVersion::Psb : PsdVersion::Psd);
+        typeset_, format == ExportFormat::Psb ? PsdVersion::Psb : PsdVersion::Psd, options.embed_profile, &wrote_icc);
     info = out.close();
   } else if (format == ExportFormat::Png) {
     OutputAsset out(assets_, name, "image/png");
@@ -318,6 +320,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
                                with_png_icc(with_png_xmp([&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, xmp),
                                             icc, profile ? profile->name : std::string()),
                                &pool_, kPngDefaultLevel, std::size_t{16} << 20, deep ? 16 : 8);
+    wrote_icc = !icc.empty();
     if (deep) {
       report = Json{{"preserved", Json::array({"16 bits per channel"})}, {"degraded", Json::array()}, {"lost", Json::array()}};
     } else if (doc.state.depth == 16) {
@@ -350,6 +353,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
                                                   ? encode_tiff_rgba(w, h, rgba.data(), icc, xmp, deep ? 16 : 8)
                                                   : encode_bmp_rgb(w, h, rgba.data());
     info = assets_.put(name, format == ExportFormat::Tiff ? "image/tiff" : "image/bmp", encoded.data(), encoded.size());
+    wrote_icc = format == ExportFormat::Tiff && !icc.empty();
     if (format == ExportFormat::Tiff && doc.state.depth == 16) {
       report = deep ? Json{{"preserved", Json::array({"16 bits per channel"})}, {"degraded", Json::array()}, {"lost", Json::array()}}
                     : Json{{"preserved", Json::array()}, {"degraded", Json::array({narrowed})}, {"lost", Json::array()}};
@@ -477,6 +481,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
         },
         [&](std::uint64_t at, const std::uint8_t *data, std::size_t size) { out.write_at(at, data, size); });
     info = out.close();
+    raw_extras = static_cast<int>(extras.size());
     Json preserved = Json::array({std::string(color == 3 ? "RGB" : "Grayscale") + " at " + std::to_string(raw.depth) +
                                   " bits per channel"});
     if (!extras.empty()) {
@@ -554,24 +559,28 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
         flatten_over_white(src, dst, w);
       });
     }
-    ByteBuffer encoded = jpeg_with_xmp(jpeg_with_icc(encode_jpeg_rgb(rgb.data(), w, h, options.quality), icc), xmp);
+    ByteBuffer encoded = jpeg_with_xmp(jpeg_with_icc(encode_jpeg_rgb(rgb.data(), w, h, options.quality), icc, &wrote_icc), xmp);
     if (encoded.empty()) {
       fail(StatusCode::InternalError, "jpeg encoding failed");
     }
     info = assets_.put(name, "image/jpeg", encoded.data(), encoded.size());
+    if (!icc.empty() && !wrote_icc) {
+      report = Json{{"preserved", Json::array()},
+                    {"degraded", Json::array()},
+                    {"lost", Json::array({"color profile (larger than the 255 segments JPEG allows)"})}};
+    }
   }
   if (doc.state.depth == 16 && report.is_null()) {
     report = Json{{"preserved", Json::array()},
                   {"degraded", Json::array({"16 bits per channel saved as 8 (the format holds 8)"})},
                   {"lost", Json::array()}};
-  } else if (doc.state.depth == 16 && format == ExportFormat::Gif) {
+  } else if (doc.state.depth == 16 && (format == ExportFormat::Gif || format == ExportFormat::Jpeg)) {
     report["degraded"].push_back("16 bits per channel saved as 8 (the format holds 8)");
   }
   ExportResult out;
   out.info = std::move(info);
-  const bool embeds = layered || format == ExportFormat::Png || format == ExportFormat::Tiff || format == ExportFormat::Jpeg;
-  if (!icc.empty() && embeds) {
-    out.profile = profile->name;
+  if (wrote_icc) {
+    out.profile = layered ? doc_profile.name : profile->name;
   }
   out.written.bits = layered ? (doc.state.bitmap ? 1 : doc.state.depth)
                      : format == ExportFormat::Pbm ? 1
@@ -605,7 +614,8 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     out.written.channels = gray ? "GrayA" : "RGBA";
     break;
   case ExportFormat::Raw:
-    out.written.channels = gray ? "Gray" : "RGB";
+    out.written.channels = std::string(gray ? "Gray" : "RGB") +
+                           (raw_extras > 0 ? " + " + std::to_string(raw_extras) + " alpha" : std::string());
     break;
   case ExportFormat::Psd:
   case ExportFormat::Psb:

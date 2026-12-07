@@ -652,3 +652,61 @@ TEST(precision_export_converts_near_srgb_profiles_instead_of_relabelling) {
   CHECK(s.max <= 0.51);
 }
 
+TEST(export_receipts_report_the_profile_that_is_written) {
+  Env env;
+  const Samples16 source = precision_ref::noise(16, 12, 239u, false);
+  Opened o = open_p3(env, 16, 12, source);
+  REQUIRE(!o.id.empty());
+  auto has_icc_resource = [](const Bytes &psd) {
+    const std::uint8_t marker[] = {'8', 'B', 'I', 'M', 0x04, 0x0F};
+    return std::search(psd.begin(), psd.end(), std::begin(marker), std::end(marker)) != psd.end();
+  };
+  for (const bool embed : {true, false}) {
+    for (const char *format : {"psd", "psb"}) {
+      Call e = env.call("document.export", {{"document_id", o.id}, {"format", format}, {"embed_profile", embed}});
+      REQUIRE(e.ok());
+      CHECK_EQ(has_icc_resource(env.download(e.result())), embed);
+      CHECK_EQ(e.result()["written"]["profile"].is_null(), !embed);
+    }
+  }
+  Bytes huge = builtin_profile("display-p3")->icc;
+  huge.resize(std::size_t{255} * 65519 + 4096, 0);
+  store_be32(huge.data(), static_cast<std::uint32_t>(huge.size()));
+  std::string reason;
+  ProfilePtr big = profile_from_icc(huge.data(), huge.size(), reason);
+  REQUIRE(big != nullptr);
+  env.kernel.documents().find(o.id).state.profile = big;
+  Call jpeg = env.call("document.export", {{"document_id", o.id}, {"format", "jpeg"}, {"embed_profile", true}});
+  REQUIRE(jpeg.ok());
+  CHECK(jpeg.result()["written"]["profile"].is_null());
+  CHECK(embedded_icc(env.download(jpeg.result()).data(), jpeg.result()["size"].get<std::size_t>()).empty());
+  const Json &lost = jpeg.result()["export_report"]["lost"];
+  REQUIRE(lost.size() == 1);
+  CHECK(lost[0].get<std::string>().rfind("color profile", 0) == 0);
+  bool narrowed = false;
+  for (const Json &line : jpeg.result()["export_report"]["degraded"]) {
+    narrowed = narrowed || line.get<std::string>().rfind("16 bits per channel saved as 8", 0) == 0;
+  }
+  CHECK(narrowed);
+}
+
+TEST(export_raw_receipt_lists_alpha_channels) {
+  Env env;
+  const Samples16 source = precision_ref::noise(10, 6, 241u, false);
+  Opened o = open_samples(env, 10, 6, source);
+  REQUIRE(!o.id.empty());
+  REQUIRE(commit(env, o, {op("channel.create", "", {{"name", "Alpha 1"}})}));
+  REQUIRE(commit(env, o, {op("channel.create", "", {{"name", "Alpha 2"}})}));
+  for (const bool interleaved : {true, false}) {
+    Call e = env.call("document.export", {{"document_id", o.id}, {"format", "raw"}, {"interleaved", interleaved}, {"byte_order", "ibm"}});
+    REQUIRE(e.ok());
+    CHECK_EQ(e.result()["written"]["channels"].get<std::string>(), std::string("RGB + 2 alpha"));
+    CHECK_EQ(e.result()["size"].get<std::size_t>(), std::size_t{10 * 6 * 5 * 2});
+    const Samples16 got = read_raw(env.download(e.result()), 10, 6, 5, interleaved, true);
+    REQUIRE(!got.empty());
+    CHECK(compare(got, unit_of(source), 0.51).max <= 0.51);
+  }
+  Call scaled = env.call("document.export", {{"document_id", o.id}, {"format", "raw"}, {"scale", 0.5}});
+  REQUIRE(scaled.ok());
+  CHECK_EQ(scaled.result()["written"]["channels"].get<std::string>(), std::string("RGB"));
+}

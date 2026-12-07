@@ -50,7 +50,7 @@ bool encode_png_bands(int width, int height, const BandSource &source, const Byt
                       int level = kPngDefaultLevel, std::size_t band_bytes = std::size_t{16} << 20, int depth = 8);
 ByteSink with_png_icc(const ByteSink &sink, const std::vector<std::uint8_t> &icc, const std::string &name);
 ByteSink with_png_xmp(const ByteSink &sink, const std::string &xmp);
-ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t> &icc);
+ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t> &icc, bool *embedded = nullptr);
 ByteBuffer jpeg_with_xmp(const ByteBuffer &jpeg, const std::string &xmp);
 ByteBuffer encode_png_stb(const std::uint8_t *rgba, int width, int height, std::size_t stride);
 }

@@ -275,3 +275,16 @@ TEST(png_decode_refuses_a_header_larger_than_the_pixel_limit) {
   CHECK(!decode_image(png.data(), png.size(), [](int, int, const std::uint8_t *, std::size_t) {}, error));
   CHECK(error.find("larger") != std::string::npos);
 }
+
+TEST(jpeg_icc_insert_says_whether_the_profile_fit) {
+  const ByteBuffer jpeg = {0xFF, 0xD8, 0xFF, 0xD9};
+  bool embedded = false;
+  const ByteBuffer small = jpeg_with_icc(jpeg, std::vector<std::uint8_t>(1000, 3), &embedded);
+  CHECK(embedded);
+  CHECK(small.size() > jpeg.size());
+  const ByteBuffer big = jpeg_with_icc(jpeg, std::vector<std::uint8_t>(std::size_t{255} * 65519 + 1, 3), &embedded);
+  CHECK(!embedded);
+  CHECK(big == jpeg);
+  jpeg_with_icc(jpeg, {}, &embedded);
+  CHECK(!embedded);
+}

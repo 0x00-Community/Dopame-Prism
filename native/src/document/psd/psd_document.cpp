@@ -1459,8 +1459,16 @@ bool flat_pixel_image(const DocState &state) {
          l.visible && l.opacity >= 1.0 && l.blend == BlendMode::Normal;
 }
 
+bool keep_profile(std::vector<PsdResource> &resources, bool embed) {
+  if (!embed) {
+    resources.erase(std::remove_if(resources.begin(), resources.end(), [](const PsdResource &r) { return r.id == 1039; }),
+                    resources.end());
+  }
+  return std::any_of(resources.begin(), resources.end(), [](const PsdResource &r) { return r.id == 1039; });
+}
+
 Json export_flat(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
-                 ThreadPool &pool, bool indexed, PsdVersion version) {
+                 ThreadPool &pool, bool indexed, PsdVersion version, bool embed_profile, bool &profile_written) {
   Report report;
   std::vector<PsdResource> resources;
   if (state.profile && indexed) {
@@ -1480,6 +1488,7 @@ Json export_flat(const DocState &state, const std::vector<CompositeLayer> &visib
   }
   KeptWriter flat_kept{report, 0, {}, {}, {}};
   flat_kept.documents(state, resources, nullptr);
+  profile_written = keep_profile(resources, embed_profile);
   std::vector<std::array<std::uint8_t, 3>> palette(state.palette.begin(), state.palette.end());
   const int w = state.width;
   write_psd_flat(
@@ -1978,10 +1987,12 @@ struct PsdExporter {
 }
 
 Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
-                ThreadPool &pool, TextEngine &engine, PsdVersion version) {
+                ThreadPool &pool, TextEngine &engine, PsdVersion version, bool embed_profile, bool *profile_written) {
+  bool written = false;
+  bool &wrote_profile = profile_written ? *profile_written : written;
   const bool indexed = !state.palette.empty() && state.depth == 8 && flat_pixel_image(state);
   if (state.bitmap || indexed) {
-    return export_flat(state, visible, sink, pool, indexed, version);
+    return export_flat(state, visible, sink, pool, indexed, version, embed_profile, wrote_profile);
   }
   PsdExporter ex(state, visible, sink, pool, engine);
   ex.report_conversions();
@@ -1992,6 +2003,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   std::vector<PsdResource> resources = ex.document_resources();
   std::vector<PsdBlock> globals;
   ex.kept.documents(state, resources, &globals);
+  wrote_profile = keep_profile(resources, embed_profile);
   ex.write(channels, resources, globals, version);
   ex.report_counts(channels);
   return ex.report.json();

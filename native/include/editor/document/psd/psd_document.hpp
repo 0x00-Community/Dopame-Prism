@@ -21,6 +21,7 @@ public:
 Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_layer_id, std::uint64_t &generation_clock,
                 ThreadPool &pool, TextEngine &engine);
 Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
-                ThreadPool &pool, TextEngine &engine, PsdVersion version = PsdVersion::Psd);
+                ThreadPool &pool, TextEngine &engine, PsdVersion version = PsdVersion::Psd, bool embed_profile = true,
+                bool *profile_written = nullptr);
 
 }

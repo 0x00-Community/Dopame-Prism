@@ -187,7 +187,10 @@ ByteSink with_png_xmp(const ByteSink &sink, const std::string &xmp) {
   return xmp.empty() || xmp.size() > (std::size_t{1} << 24) ? sink : after_ihdr(sink, itxt_xmp_chunk(xmp));
 }
 
-ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t> &icc) {
+ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t> &icc, bool *embedded) {
+  if (embedded) {
+    *embedded = false;
+  }
   if (icc.empty() || jpeg.size() < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8) {
     return jpeg;
   }
@@ -195,6 +198,9 @@ ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t>
   const std::size_t count = (icc.size() + kMaxPart - 1) / kMaxPart;
   if (count > 255) {
     return jpeg;
+  }
+  if (embedded) {
+    *embedded = true;
   }
   static const char kTag[12] = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0};
   ByteBuffer segments;

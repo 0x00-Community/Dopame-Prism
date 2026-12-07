@@ -1,6 +1,7 @@
 #include "editor/worker/methods.hpp"
 
 #include "editor/base/limits.hpp"
+#include "editor/color/color_profile.hpp"
 #include "editor/document/args/args.hpp"
 #include "editor/document/args/asset_args.hpp"
 #include "editor/scheduler/interrupt.hpp"
@@ -112,6 +113,17 @@ Reply export_png(Kernel &k, const Json &payload) {
     fail(StatusCode::OutOfBudget, "encoded PNG exceeds max_bin");
   }
   Json result{{"width", doc.state.width}, {"height", doc.state.height}, {"bytes", png.size()}};
+  result["written"] = Json{{"bits_per_channel", 8}, {"channels", "RGBA"}, {"profile", nullptr}, {"converted_from", nullptr}};
+  Json degraded = Json::array();
+  if (doc.state.depth == 16) {
+    degraded.push_back("16 bits per channel saved as 8 (document.export_png writes 8-bit PNG; document.export keeps 16)");
+  }
+  if (!is_exact_srgb(doc.state.profile.get())) {
+    degraded.push_back(doc.state.profile->name + " pixels written without a color profile");
+  }
+  if (!degraded.empty()) {
+    result["export_report"] = Json{{"preserved", Json::array()}, {"degraded", std::move(degraded)}, {"lost", Json::array()}};
+  }
   return {std::move(result), blob_from(std::move(png))};
 }
 
