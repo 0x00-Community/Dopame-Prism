@@ -6,6 +6,19 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**运行时换成 `build/acdev-o44`，Export As 去掉固定宽度**（2026-12-07，OS 目标 O44；工作区 `docs/os/o44-picker-and-text-layout.md`；`AGENTS.md` 的运行方式；README 两种语言的快速开始；[architecture.md](architecture.md)、[gpu.md](gpu.md)、[page.md](page.md) 里默认运行时的几处）。M454 查出的两处运行时缺陷由 O44 修在 libacde main（`440cb8a0`、`4742918a`）。一是保存面板选了不存在的名字就建出空文件，写前检查里 Cancel 后留下 0 字节的文件；O44 之后这个名字到第一次写入才建出，Cancel 或可写流 abort 都不留文件，已经存在的文件写入前不变。二是 Export As 预览下的尺寸行在换过说明文字后一词一行，原因是 O38 修过的“量成一行、画成两行”，而编辑器的运行时没有带上 O38 的修复。`build/acdev-o44` 是 o42 加这两处，`dev` 和 `dev:e2e` 默认用它，`dev:o42` 留作后备。`.export-as-line` 的 `width: 260px` 去掉了，`e2e/export-depth.ts` 的两条检查从“目标是 0 字节”收紧为“没有文件”（o42 上这两条失败）。
+
+| 脚本 | 会话 | `build/acdev-o44` |
+|---|---|---|
+| `e2e/runtime-smoke.ts` | `dev:e2e` | 10 步通过 |
+| `e2e/a11y.ts` | 同一会话 | 14 项通过 |
+| `e2e/save-target.ts` | 新的 `dev:e2e` 会话 | 26 / 26 |
+| `e2e/export-depth.ts` | 新的 `dev:e2e` 会话 | 全部通过 |
+| `e2e/parity.ts`，默认预算 | 持久存储 | 16 个用例 × 打开 / 回访 32 次通过，maxDiff ≤ 1，前缀缓存 96 次检查 maxDiff 0 |
+| `e2e/filter-golden.sh` | 持久存储，`?perf`，8192² 照片 | 6 项通过，maxDiff 1，3,862,848 像素 |
+
+会话从编辑器目录以外的工作树起，应用编号 `dopame-prism-o44`，Worker 按 main `017fab75` 重编。截图看过去掉固定宽度后的 Export As（PNG 和 JPG 两种状态）。
+
 **里程碑 454：16 位导出链——缩放、垫底与转 sRGB 留在 16 位，导出前告知位深，回执写实际值（T08）**（2026-12-07；[precision.md](precision.md) §3.2、§3.9、§3.11、新增 §3.16（生成的申请值与实际值表、软校样测量条件），D1、§5.2、§6.5；[native.md](native.md) §6.113；[protocol.md](protocol.md) `document.export` 的 `written` 与配置文件、PNM、TIFF、转换几句；[media-kernel.md](media-kernel.md) PC4；README 两种语言的测试数）。PSDo 评审的 T08：16 位文档缩放到 50 %、铺白底或从 Display P3 转为 sRGB 之后 PNG 写成 8 位，回执不写实际位深和配置文件；软校样的偏差没有写清意图、黑点补偿与单位。
 
 | 项 | 修之前（main `8038e6c7` 的 Worker） | 修之后 | 提交 |
