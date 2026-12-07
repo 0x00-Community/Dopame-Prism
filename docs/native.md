@@ -3874,7 +3874,75 @@ M451 的评审（`/Volumes/dopame/offload/gpt-r1/m451-review.md`）里 #5、#6�
 
 **评审。** 合入前由 gpt-6.2-sol 只读评审 `f0b13804..979d0dc0`（`/Volumes/dopame/offload/m458/gpt-review.md`），逐条对照代码核实。成立并已修的：退役记录不明时，换一个键或不带键的丢弃、以及关闭，都不再删文件（`Persistence::unproven_`，重启再定）；没人定下的预留（答复构建失败时）按不明处理，不再放行第二次执行；预留里提出的文档 id 在启动时抬高 id 下限；已退役的日志只证明退役记录里列出的键，其余为不明；被拒的恢复重启后仍是拒绝；丢弃同键重试时更新缓存的答复；印记的 `state` 按类型读；丢弃有已提交的兜底答复，页面在新建、打开、复制的答复不完整时读快照；等待中的编辑在入队时定下通道；等待中的置入先向新 Worker 上传文件；接手之后到达旧队列的编辑明确报错；重发之后的传输失败报告“may not have been applied”而不是“not applied”。
 
-**没有做的。** 评审里没有修的：没有清单的孤立日志与 CRC 损坏的预留行读作未执行；请求日志重写后的目录同步失败只记日志；有版本守卫的键超出 4096 条后只靠版本守卫，M458 以前的键没有印记；`document.close` 与 `journal.cleanup` 不接受键，`job.cancel` 用共享的事务号时取消的是领头的请求；用新键附着已有别名、对已退役日志用新键清理，结果只在内存里；恢复的不完整答复页面还不能接；目标字段是否出现不进摘要（同一文档只写一处时重放同一回执）；撤销与重做不参与冻结；恢复中 Worker 第二次退出时新队列不会再接手。打开没有单独的杀点行（不明与发布后失败的测试覆盖了它）。批处理的 Load Stack 与 Contact Sheet 仍用租约号置入，重启后报告无法重发。设计里请求日志 4096 / 8192 / 8193 行的边界与重写时的杀点、启动前滚中被杀、目录屏障的逐项故障仍没有测。
+**没有做的。** 评审里没有修的：有版本守卫的键超出 4096 条后只靠版本守卫，M458 以前的键没有印记；`document.close` 与 `journal.cleanup` 不接受键，`job.cancel` 用共享的事务号时取消的是领头的请求；对已退役日志用新键清理，结果只在内存里；恢复的不完整答复页面还不能接；目标字段是否出现不进摘要（同一文档只写一处时重放同一回执）；撤销与重做不参与冻结。批处理的 Load Stack 与 Contact Sheet 仍用租约号置入，重启后报告无法重发。原来列在这里的孤立日志与 CRC 损坏的预留行、请求日志重写后的目录同步、用新键附着、恢复中 Worker 第二次退出、打开的杀点行，以及设计里没有测的请求日志边界、启动中被杀与目录屏障的逐项故障，都在 M460 完成（§6.121）。
+
+### 6.121 持久性测试矩阵补完与 M457、M458 留下的缺口（`journal.cpp`、`wal_frame.cpp`、`durable.cpp`、`recovery.cpp`、`persistence.cpp`、`service.cpp`、`methods/journal.cpp`；页面 `queue.ts`、`lostCommit.ts`、`recoveryRuns.ts`、`recovery.ts`、`journalHealth.ts`；测试 `durable_ledger.cpp`、`fault_points.cpp`、`test_durability_matrix.cpp`、`test_kill_points.cpp`，里程碑 460）
+
+设计（`/Volumes/dopame/offload/gpt-d1/m455-design.md` 的 Testing）列了一张测试矩阵，M455（§6.114）、M457（§6.116）与 M458（§6.120）各做了一部分，余下的连同三处声明过的缺口留到这里。本节把矩阵补完，并修掉新测试找到的缺陷与那些缺口。每个新测试在杀点或故障点没有走到时失败，并核对三件事：重试与压缩之后每个键在盘上只有一条逻辑记录（或者没有），留下的文件字节不变，修订号与像素 SHA-256 与不中断的一次运行相同。
+
+**测试工具。** 断电模型（§6.114 的 `DurableLedger`）原来只有一种取法：没有屏障覆盖的名字与字节全部丢掉。现在由 `CutPlan` 逐个名字决定取屏障时的旧样子还是现在的新样子，同一目录里的改名整体取一边，只增长的文件可以留下未同步部分的任意前缀，改写或截短的文件留同步过的字节。`fsync` 报 EIO 时数据可能到了盘上也可能没到，`FailedSync` 让一个测试两种都跑。故障点多了 `FailOom`（在该点之后的第 k 次分配抛出 `bad_alloc`）与 `EDITOR_FAULT_SYNC`（让同步失败，并按 `FailedSync` 记或不记屏障），`sync_directory` 里有一个 `dir.sync` 点，日志里多了 `truncate`、`requests.dir_sync`、`requests.dir_synced`、`manifest.names`、`dir.list` 与 `attach.stamped`。这些都只在 `editor_fault_points` 重新编译的测试版本里存在，生产版本里是空宏。
+
+**矩阵。** 每行列出新测试与它找到的问题；“修前”一列是同样的测试在 `b219bf93` 上（只加测试与故障点，不加修正）的结果，原始输出在 `/Volumes/dopame/offload/m460/before-native.txt`。
+
+| 行 | 测试 | 情形 | 修前 | 结论 |
+|---|---|---|---|---|
+| 请求日志的大小 | `matrix_request_log_sizes_4096_8192_8193_through_real_requests` | 用真实请求（带键新建、带键丢弃、被拒的带键提交）把日志写到印记之外 4096、8192、8193 行，重启两次 | 通过 | 没有缺陷 |
+| 重写时被杀 | `matrix_a_power_cut_at_each_step_of_the_request_log_rewrite_keeps_every_record` | 在临时文件同步后、改名后、目录同步后杀掉，断电时取旧名字或新名字 | 通过 | 没有缺陷 |
+| 重写后目录同步失败 | `matrix_a_request_log_whose_folder_sync_fails_after_the_rewrite_takes_no_record_until_it_syncs` | 改名之后目录同步失败，再同步追加一条记录，断电 | 失败 | 缺陷：之后同步追加的记录随旧文件一起丢失 |
+| 启动中被杀两次 | `matrix_a_kill_during_startup_recovery_then_another_then_two_restarts_match_an_uninterrupted_start` | 封尾截断、采纳旧格式、完成退役、收旧代、清空文件时杀掉，下一次启动在同一处再杀，各取三种断电，再两次干净启动 | 通过 | 原生没有缺陷；页面的第二次退出见下 |
+| 目录屏障逐项失败 | `matrix_a_failure_at_each_directory_barrier_and_step_then_a_retry_and_a_power_cut_keeps_every_acknowledged_request` | 第一次建目录时父目录的屏障、37 次目录同步（失败的同步按到了盘与没到盘各跑一次）、7 次删除、1 次截断，每处失败后重试该步，最后断电 | 失败 | 缺陷：检查点布局的目录同步失败后重试，第一次的检查点日志没有布局指着，留作“未引用” |
+| 打开 | `kill_points_leave_each_document_open_done_exactly_once_or_not_at_all` | 按内容寻址打开 PNG，11 个杀点，重试前重新上传，像素与不中断的打开比较 | 通过 | 没有缺陷 |
+| 提交的断电取法 | `matrix_each_commit_kill_point_under_every_cut_plan_applies_the_commit_once` | 7 个杀点各 8 种取法：不留、全留、留 1 字节、留一半、差最后 1 字节、只留新名字、只留新的布局名、除布局外的新名字 | 通过 | 没有缺陷 |
+| 新建的断电取法 | `matrix_each_create_kill_point_under_every_cut_plan_makes_one_document` | 9 个杀点各 8 种取法 | 失败 | 缺口 1：布局名留下、日志名丢了 |
+| 检查点的断电取法 | `matrix_each_checkpoint_kill_point_under_every_cut_plan_keeps_the_acknowledged_state` | 9 个杀点各 8 种取法 | 失败 | 缺口 1：同上，启动把文档当作损坏 |
+| `fsync` 报 EIO | `matrix_a_log_sync_that_fails_after_reaching_the_disk_or_not_settles_to_one_commit` | WAL 同步失败，到盘与没到盘，回滚成功与失败，两种断电 | 通过 | 没有缺陷 |
+| 线程 | ThreadSanitizer 构建下的 `jobs_`、`job_progress`、`request_`、`receipt_` 与带键请求的测试 | M458 评审修正之后重跑，M460 评审修正之后再跑一次（含新的请求日志测试） | — | 46 个、再跑 53 个，全过，没有报告 |
+
+**缺口。** M457 与 M458 声明过的六处，都先写了在修前失败的测试。
+
+| 缺口 | 以前 | 现在 | 测试 |
+|---|---|---|---|
+| 链接布局之前没有目录屏障（M457） | 新日志与新包的名字没有同步，布局的名字可能先落盘，留下指向缺失文件的布局 | `Journal::publish` 先同步目录再建临时文件，布局点名的文件名都已在盘上，临时文件的名字不会因此落盘；检查点安装不再另做一次同步 | 新建与检查点的断电取法 |
+| 读不了的日志目录（M457） | `names()` 打不开目录时返回空，启动当作没有文件，id 从头发，键都答没执行 | 打不开（不存在除外）或读到一半出错时抛出；启动时目录读不了就不建索引，拒绝一切写日志的请求，`health.directory` 写明原因，`request.status` 对所有键答 `uncertain`，页面说明在目录可读之前不能恢复、新建或打开 | `matrix_an_unreadable_recovery_folder_refuses_writes_and_says_so` |
+| 目录同步失败后标只读要分配（M457） | `mark_broken` 往集合里插入，内存不够时抛出，文档仍可写 | 每个文档的只读标志在它建第一个文件时分配好，标记只改值；分配不到时所有文档只读；发布之前 JSON 先变成文本，失败展开时不再析构 JSON 树 | `matrix_a_layout_sync_failure_marks_the_document_read_only_even_without_memory` |
+| 损坏的预留行与孤立日志（M458） | CRC 不对的行整行跳过，没有布局的日志不算证据，键读作没执行，重试再建一份 | 损坏行里读得出的键为不明，同键重试答不明（`reason: damaged`）；读不出键的损坏行使所有没有记录的键答 `uncertain`；有内容却没有布局的日志使点名它的预留为不明 | `matrix_a_damaged_request_line_or_a_log_without_its_layout_makes_the_key_uncertain` |
+| 重写请求日志后目录同步失败（M458） | 只记日志，之后的记录写进可能被断电换回旧文件的新文件 | 记下未同步，下一条记录之前先同步目录，同步不了就不写并答已定的失败；`health.request_log` 为 `unsynced` | `matrix_a_request_log_whose_folder_sync_fails_after_the_rewrite_takes_no_record_until_it_syncs` |
+| 用新键附着（M458） | 只记在内存里，重启后键答没执行，可以被别的方法复用 | 附着之后写一条同步的 `stamp`，重启后答已提交，别的方法用它冲突；同键重试照旧再附着一次，不写记录 | `matrix_an_attach_under_a_new_key_is_answered_after_restarts` |
+
+**新测试找到的缺陷。** 目录屏障的扫描找到一处：检查点布局链接之后目录同步失败（结果不明），重试时轮转先发布新的一代，再只删掉旧的布局文件，于是第一次写的检查点日志与包没有任何布局指着，启动按原则留下并报告。现在 `forget_older_layouts` 在新的一代落盘之后用启动时的 `collect`：旧布局点名而新布局不点名的文件先删并同步目录，再删旧布局。修前的同一扫描在第 14 次目录同步失败时就有这个问题，与缺口 1 的修正无关。内存不足的扫描还找到两处在失败展开时析构 JSON 树而结束进程（`Persistence::publish` 的临时对象与 `rotate` 的检查点记录），都改成先转成文本。
+
+**页面：恢复中 Worker 再次退出。** 以前恢复进行中的第二次退出只是加入正在跑的恢复：正在接手的编辑问状态失败，报告“may not have been applied”后就从队列里拿掉，已经接到新 Worker 上的文档没有人再恢复。现在 `settleLostCommit` 认得 Worker 退出（`interrupted`），`CommitQueue` 把正在处理的那一个连同后面的全部原样留在新队列的丢失列表里，不报告；已经发出的那个保留发出时的字节与键。`RecoveryRuns`（Workspace 的 `RecoveryCoordinator` 持有）在一次恢复进行中收到新的丢失时再跑一遍，第二遍按旧 id 逐个恢复，只跳过新 Worker 答“已经打开”的文档（评审之后的改法，见下）；第一遍里因为 Worker 退出而失败的文档不报告，由第二遍报告。
+
+| 测试 | 情形 | 期望 |
+|---|---|---|
+| `a second worker exit while the interrupted edits are settled leaves them, unchanged, for the next restart` | 第 1 个 Worker 在提交时退出，第 2 个在问状态时退出，期间又排了一个编辑，第 3 个回答 | 第二遍按序“applied again”、两个“applied after restart”，重发的字节与键与第一次相同 |
+| `a waiting edit whose send meets a second exit is settled after the next restart by its key, never twice` | 等待中的编辑在恢复的文档上发出时 Worker 退出 | 下一遍按它发出时的键查到已提交，只发过一次 |
+| `RecoveryRuns`（3 个） | 一遍进行中的多次丢失、结束后的丢失、一遍抛出 | 只多跑一遍；重新从第一遍开始；不挡后面那遍 |
+
+**界面。** 读不了的恢复目录与未同步的请求日志各有一句说明（`healthText`），截图见里程碑记录。
+
+**评审之后的修正。** 合入前的独立评审（gpt-6.2-sol，effort max，`/Volumes/dopame/offload/m460/gpt-review.md`）找到的问题逐条对照代码核实，成立的先写在修前失败的测试（修前输出在 `/Volumes/dopame/offload/m460/before-review-fixes.txt`），再修。
+
+| 问题 | 以前 | 现在 | 测试 |
+|---|---|---|---|
+| 启动在读到的内容落盘之前就删文件 | 启动时目录同步失败只记日志，照样收旧代、完成退役、清空文件；断电可能丢掉新布局的名字而留下删除，文档整个不见 | 启动先同步目录与请求日志，任一失败就什么也不删、不压缩，请求日志在目录同步成功之前不写（`request_log: unsynced`） | `matrix_a_start_that_cannot_sync_the_folder_removes_nothing_a_lost_layout_would_need`、`matrix_a_start_that_cannot_sync_the_request_log_finishes_no_retirement` |
+| 请求日志最后一行完整但校验不对 | 当作没写完的追加截掉，键读作没执行 | 完整的坏行是损坏，键为不明，行留在原处；只有写到一半的行才截 | `matrix_a_whole_last_request_line_that_fails_its_checksum_is_damage_not_a_torn_write` |
+| 截掉之前的副本没有落盘 | 副本或它的目录同步失败后，下一条记录直接截短 | 下一条记录之前重做副本并同步，做不到就不写 | `matrix_an_unfinished_request_record_whose_copy_was_not_synced_is_copied_again_before_it_is_cut` |
+| 截断恢复之后收旧代 | 打开损坏布局的有效前缀后，只有旧布局点名的文件被删 | 打开的布局读不完整时，新布局把旧布局点名的文件留作保留文件，显示在 Recovery Files | `matrix_a_truncated_recovery_keeps_the_files_older_layouts_name` |
+| 旧布局旁边的孤立日志 | 有旧布局时，没有布局点名的恢复日志不算证据，键读作没执行，重试再恢复一次 | 读得完整的布局旁边有内容的未点名文件，使点名这个日志的预留为不明 | `matrix_a_recovery_log_without_its_layout_beside_an_older_layout_makes_the_key_uncertain` |
+| 对已打开的文档附着 | 不写印记，重启后别的方法可以用这个键再建一份文档 | 两条附着路径都写印记，跳过的只有已记为已提交的键，槽在写之前建好 | `matrix_an_attach_to_a_document_already_open_is_answered_after_restarts` |
+| 页面：答复之后 Worker 退出 | 补全或应用回执时 Worker 退出，编辑按没发出处理，下一次恢复用新键再发，执行两次 | 按发出时的键与字节留给下一次恢复 | `a waiting edit the worker committed but whose receipt meets a second exit is settled by its key, never sent again` |
+| 页面：重发遇到新 Worker | 新 Worker 答 `document … not found`，重发被当作拒绝，编辑丢掉 | 先判断 Worker 是否换了，换了就留给下一次恢复 | `a re-send that the next worker answers with an unknown document waits for the next restart instead of being dropped` |
+| 页面：以新 id 恢复后再次退出 | 第二遍按 `journal.list` 的旧 id 过滤，跳过已被上一个 Worker 改名的文档 | 第二遍逐个恢复，只跳过“已在本 Worker 打开”的拒绝 | `openOnWorker` 的单元测试 |
+| 页面：一遍恢复结束时的丢失 | 结束与清标记之间报告的丢失不再跑一遍 | 结束的同一步清标记 | `RecoveryRuns` 新测试 |
+
+测试本身也加强了：每个键的逻辑记录数按日志里不同的版本数算，同一日志里执行两次会数出两个；启动中被杀的一行要求至少 12 个情形第二次启动也在同一处被杀（实际 33 个情形中 17 个）；`fsync` 报 EIO 的一行在 Worker 还在运行时取断电结果，到盘与没到盘的预期版本分别断言，不再被析构时的同步合成一种。
+
+**测试数。** 原生 970 → 994 个，页面 625 → 637 个。
+
+**时延。** 对 main `b219bf93`（`/Volumes/dopame/offload/m460/before` 的构建）交替各跑 3 次 `editor-bench --commit-latency`（每个请求都带键），plain 的 p50 范围都与 main 重叠或更低（stroke8 main 20.86–22.11 ms、本分支 17.78–20.10 ms；paste8 161.00–198.87 对 179.38–185.67 ms），没有回退，所以没有再比指令数。数字见里程碑记录。
+
+**没有做的。** 读不出键的损坏行只让 `request.status` 答 `uncertain`，不挡同键的重放：挡住会让请求日志损坏之后永远不能新建，所以这种损坏下同一个键的请求仍可能执行第二次。损坏的退役行只按读得出的键处理，不再当作退役。请求日志有损坏时不再压缩，读不出键的损坏会让没有记录的键一直答 `uncertain`。检查点写完日志、布局还没落盘时被杀（或布局链接后目录同步失败、之后没有重试），检查点日志没有布局指着，启动照 §6.116 的原则留下并报告，可以在 Recovery Files 里清理。nlohmann JSON 析构时要分配内存，失败展开中析构 JSON 树会结束进程：发布与检查点的路径已改，提交答复的路径上还有（内存不足的扫描在答复里停下），Worker 退出后页面按恢复处理。评审里没有修的：一个键名里的字节被改成另一个看似合法的键名时认不出；读不出键的损坏只挡 `request.status` 不挡重放（见上）；校验正确但内容不合格式的请求记录照旧跳过；内存不足时退役记录的准备与分类可能没有记下（M455 起就是这样）；附着的印记写失败时仍答成功（重跑会再附着一次）；每个建过文件的文档在 Journal 里留一个只读标志，关闭后不回收；截短未同步的文件在断电模型里总取旧内容；目录屏障扫描在请求失败处停下；内存不足的扫描把提交答复路径的结束当作边界；打开的杀点行没有压缩与冷启动后的重数；修订（amend）各分配阶段与页面多次重启的加载窗口没有测。§6.120 列的其余各项不变。
 
 ## 7. 测量
 
@@ -4508,7 +4576,7 @@ PSD 里没有建模的块只在图层没有变化时原样写回（§6.40）。W
 
 每次提交只用 `fsync` 落盘，不用 macOS 的 `F_FULLFSYNC`。`fsync` 防得住 Worker 或页面崩溃，但断电或内核崩溃时磁盘写缓存里的最近几步可能丢失。里程碑 446 起，文档 1 s 没有新的提交、撤销或重做时，后台线程对它的 WAL 做一次 `F_FULLFSYNC`，所以这个窗口只在连续编辑时存在（§6.103）。检查点与压缩用 `F_FULLFSYNC`（§6.28）。里程碑 443 量过两种做法每次提交的代价，结论与建议见 §6.101。
 
-日志第 2 版（§6.116）链接清单之前没有单独的目录屏障；名字乱序落盘时可能留下指向缺失文件的清单，启动把它当作损坏并全部留下。读目录失败被当作没有文件，清单读不出时不另记 id 下限。
+里程碑 460 起，链接布局之前先同步目录，布局不会先于它点名的文件名落盘；启动时目录或请求日志同步失败就什么也不删；日志目录读不了时启动不建索引，拒绝一切写日志的请求并说明原因，不再当作空目录（§6.121）。清单读不出时不另记 id 下限。检查点写完日志、布局还没落盘时被杀，检查点日志没有布局指着，启动留下并报告。
 
 后台压缩与提交在同一块盘上争用 I/O：内置 SSD 上，与压缩重叠的画笔提交偶尔要等 0.4 s，外接盘上最长 0.3 s（§6.103）。
 

@@ -6,6 +6,55 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 460：持久性测试矩阵补完——请求日志边界与重写断电、启动中两次被杀、目录屏障逐项故障、打开的杀点、按名字取舍的断电与 EIO 的两种结果；M457 与 M458 声明的六处缺口修正，恢复中 Worker 第二次退出不再丢编辑**（2026-12-07；[native.md](native.md) 新增 §6.121，§6.120 的“没有做的”与 §10.6 更新；[protocol.md](protocol.md) `journal.list` 的 `health.directory` 与 `request_log: unsynced`、`request.status` 的 `reason`、请求日志与页面恢复两段；[media-kernel.md](media-kernel.md) M460 状态；README 两种语言的测试数）。设计（`/Volumes/dopame/offload/gpt-d1/m455-design.md`）的测试矩阵在 M455、M457、M458 各做了一部分，余下各行与三个里程碑声明过的缺口在这里完成。
+
+| 项 | 以前（main `b219bf93`） | 现在 |
+|---|---|---|
+| 链接布局 | 新日志与新包的名字没同步，布局可能先落盘，指向缺失的文件 | 先同步目录再链接布局 |
+| 读不了的日志目录 | 当作空目录，id 从头发，键都答没执行 | 拒绝写日志的请求，`health.directory` 说明，`request.status` 答 `uncertain`，页面有一句说明 |
+| 目录同步失败后的只读标记 | 标记要分配，内存不够时文档仍可写 | 标志预先分配；分配不到时全部只读 |
+| CRC 损坏的预留行、没有布局的日志 | 读作没执行，重试再建一份 | 读作不明，同键重试答不明（`reason: damaged`） |
+| 请求日志重写后目录同步失败 | 只记日志，之后的记录可能随旧文件丢失 | 下一条记录前先同步目录，同步不了就不写；`request_log: unsynced` |
+| 用新键附着 | 只在内存里 | 写一条同步的印记，重启后仍答已提交 |
+| 检查点布局同步失败后重试 | 第一次的检查点日志没有布局指着，启动留作“未引用” | 新一代落盘后按旧布局收掉只有旧布局点名的文件 |
+| 恢复中 Worker 第二次退出 | 正在接手的编辑报告“may not have been applied”后丢掉 | 原样留给下一次恢复，`RecoveryRuns` 再跑一遍 |
+| 启动时目录或请求日志同步失败（评审） | 照样完成退役、收旧代 | 什么也不删，请求日志等目录同步 |
+
+**做法与矩阵**见 native.md §6.121 的三张表。测试工具：`DurableLedger` 的 `CutPlan` 逐个名字取旧样子或新样子、只增长的文件留未同步部分的任意前缀，`FailedSync` 让 `fsync` 失败时按到了盘或没到盘各跑一次，内存不足故障在某个故障点之后让分配失败；这些都只在测试构建里（`editor_fault_points`），生产构建的宏为空，`MODULE_STATE` 与 `NATIVE_STATE` 门不变。
+
+**修前证据。** 在 `b219bf93` 上只加故障点与新测试（`/Volumes/dopame/offload/m460/before`），矩阵的 13 个测试里 8 个失败、50 处检查失败，内存不足的那个以 `bad_alloc` 结束进程（`/Volumes/dopame/offload/m460/before-native.txt`）；修后全部通过。目录屏障的扫描在修前的第 14 次目录同步处就会留下没有布局指着的检查点日志，与链接前同步无关，是这次新找到的缺陷。
+
+**界面验证**在 `/Volumes/dopame/offload/m460/app`（工作树的副本，在编辑器目录之外）起 `dopame-prism-m460` 会话（`build/acdev-o44`），用 `e2e/journal-recovery.ts` 新的 `twice` 与 `unreadable` 两段，5 项检查全部通过，截图在 `/Volumes/dopame/offload/m460/shots/`，会话结束后删掉了应用数据。
+
+| 截图 | 情形 | 结果 |
+|---|---|---|
+| `twice-red-fill.png` | 只选红通道的填充，写盘前杀 Worker；恢复问状态时再杀一次 | 第二次恢复报告“Fill was applied again”，像素 255,255,255 → 0,255,255，只变一次 |
+| `unreadable-folder.png` | 恢复目录设为不可读后重启 | 状态栏说明目录读不了，`journal.list` 的 `directory` 写明原因 |
+| `unreadable-new-file.png` | 目录不可读时新建 | 被拒；错误文字超出状态栏宽度，是以前就有的排版问题 |
+| `unreadable-after-restore.png` | 恢复权限后重启 | Recover Documents 列出 `Untitled-1` |
+
+**线程。** ThreadSanitizer 构建下重跑 `jobs_`、`job_progress`、`request_`、`receipt_`、带键请求与矩阵里涉及请求日志的测试，46 个全过，没有报告（`/Volumes/dopame/offload/m460/tsan/tsan-run.log`）；评审修正之后加上新的请求日志测试再跑 53 个，同样没有报告（`tsan-run2.log`）。
+
+**时延。** 对 main `b219bf93`（`/Volumes/dopame/offload/m460/before` 的构建）交替各跑 3 次 `editor-bench --commit-latency`（每个请求都带键，`/Volumes/dopame/offload/m460/latency.log`）。plain 的 p50（adjust 没有 plain 样本，用全部样本的 p50）：
+
+| 场景 | main | 本分支 |
+|---|---|---|
+| stroke8 | 20.86–22.11 ms | 17.78–20.10 ms |
+| stroke16 | 13.90–20.93 ms | 18.68–20.17 ms |
+| fill8 | 6.88–9.22 ms | 8.36–8.85 ms |
+| fill16 | 10.01–11.64 ms | 10.45–11.62 ms |
+| paste8 | 161.00–198.87 ms | 179.38–185.67 ms |
+| adjust8 | 345.44–397.03 ms | 350.15–366.26 ms |
+| adjust16 | 628.50–640.74 ms | 581.73–639.68 ms |
+
+每一行的范围都与 main 重叠或更低，没有回退，所以没有再比指令数。
+
+**评审。** 合入前由 gpt-6.2-sol（effort max）只读评审 `b219bf93..3ca28675`，1 处严重、9 处主要、2 处次要与几处测试不足，逐条对照代码核实（`/Volumes/dopame/offload/m460/gpt-review.md`）。成立并已修的，每处都先写了在修前失败的测试（`/Volumes/dopame/offload/m460/before-review-fixes.txt`）：启动时目录同步失败仍收旧代，断电留下删除、丢掉新布局的名字时文档整个不见——现在启动同步目录与请求日志，任一失败就什么也不删；请求日志最后一行完整但校验不对时当作没写完截掉；截短之前的副本没落盘就被下一条记录截掉；截断恢复后只有旧布局点名的文件被删；旧布局旁边的孤立恢复日志不算证据；对已打开的文档附着不写印记，重启后别的方法能用同一个键再建一份文档；页面在回执应用中 Worker 退出时用新键重发、重发遇到新 Worker 的 `NOT_FOUND` 时丢掉编辑、第二遍恢复跳过上一个 Worker 改过名的文档、一遍恢复结束时的丢失不再跑；`e2e/journal-recovery.ts` 超过 600 行。测试本身也加强了：记录数按版本数、启动中被杀两次的情形数有下限、EIO 的两种结果在 Worker 运行时分别断言。没有修的列在 native.md §6.121 的“没有做的”。
+
+**测试数。** 原生 970 → 994 个（矩阵 20 个、断电工具 3 个、打开的杀点 1 个），页面 625 → 637 个。`bun run check` 12 步全过。`bun run perf` 在评审修正之前 24 项全过（每核负载 0.35）；评审修正之后机器一直有别的负载（每核 0.42–0.51），本分支三次与 main 对照（`/Volumes/dopame/offload/m460/before`，`b219bf93` 的生产代码）两次都在同样 5 项上超出容差（motion_blur、lens_blur、hue_saturation、export_png、PSD 导出，都是不经过日志的计算），比值一致（例如 motion_blur 1.97 对 1.97、PSD 导出 1.64 对 1.70–1.71），评审修正只改了日志与恢复，所以这 5 项算机器状态，不是回退（`perf3.log`–`perf5.log` 与 `perf-main.log`、`perf-main2.log`）。
+
+没有做的见 native.md §6.121 的“没有做的”：读不出键的损坏行不挡同键重放；损坏的退役行不再当作退役；请求日志有损坏时不压缩；检查点布局没落盘时的检查点日志按原则留下并报告；提交答复路径上的 JSON 析构在内存不足时仍会结束进程；评审里的退役准备时内存不足、键名被改成另一个合法键名、附着印记写失败仍答成功等几处。
+
 **里程碑 458：请求键契约——在途表与预留、提交前准备发布、永久印记、第 2 版规范摘要与内容地址、页面逐字节重发与冻结队列**（2026-12-07；[native.md](native.md) 新增 §6.120；[protocol.md](protocol.md) 幂等一段、日志失败、`document.open` 与 `image.place` 的内容地址、`request.status` 的 `uncertain` 与 `time_ms`、请求日志的 `reserve` 与 `stamp`、页面重发一段；[media-kernel.md](media-kernel.md) §4.4.6 与页面的 M458 状态、MK18 完成）。M451 评审的 #5、#6、#7、#10 的余下部分、#11、#13 与 #16 在本里程碑完成，M455 的止损与 M457 的盘上格式第 2 版之后，请求键按设计（`/Volumes/dopame/offload/gpt-d1/m455-design.md` 的“Request-key contract”）补完。没有拆成 M458a / M458b。
 
 | 项 | 以前（main `f0b13804`） | 现在 |
