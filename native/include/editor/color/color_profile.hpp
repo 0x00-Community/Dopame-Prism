@@ -58,11 +58,15 @@ const std::vector<std::string> &builtin_profile_keys();
 ProfilePtr builtin_profile(const std::string &key);
 const ProfilePtr &srgb_profile();
 bool same_color(const ColorProfile &a, const ColorProfile &b);
+bool exact_color(const ColorProfile &a, const ColorProfile &b);
 bool is_srgb(const ColorProfile *profile);
+bool is_exact_srgb(const ColorProfile *profile);
+
+enum class ColorMatch { Close, Exact };
 
 class ColorTransform {
 public:
-  ColorTransform(const ColorProfile &src, const ColorProfile &dst);
+  ColorTransform(const ColorProfile &src, const ColorProfile &dst, ColorMatch match = ColorMatch::Close);
   bool identity() const { return identity_; }
   void apply_rgba(std::uint8_t *rgba, std::size_t pixels) const;
   std::array<std::uint8_t, 3> apply(std::uint8_t r, std::uint8_t g, std::uint8_t b) const;
@@ -84,15 +88,25 @@ public:
   ColorTransform16 &operator=(const ColorTransform16 &) = delete;
   bool identity() const { return identity_; }
   void apply_rgba(std::uint16_t *rgba, std::size_t pixels) const;
-  void apply_rgba(const float *in, std::uint16_t *out, std::size_t pixels) const;
+  void apply_unit(float *rgba, std::size_t pixels, bool fractional = false) const;
   std::size_t table_bytes() const;
 
 private:
+  float linear_in(std::size_t c, float v) const;
+  float encode_unit(std::size_t c, float linear) const;
+  float encode_code(std::size_t c, float linear) const;
+
   bool identity_ = false;
   std::array<float, 9> matrix_{};
   std::vector<std::vector<float>> tables_;
   std::array<std::uint8_t, 3> in_{};
   std::array<std::uint8_t, 3> out_{};
+  std::array<int, 3> in_toe_{{-2, -2, -2}};
+  std::array<int, 3> out_toe_{{-2, -2, -2}};
+  std::array<float, 3> out_low_{};
+  std::array<float, 3> out_high_{};
+  std::array<ToneCurve, 3> src_curve_;
+  std::array<ToneCurve, 3> dst_curve_;
 };
 
 void transform_rgba(const ColorTransform &t, std::uint8_t *rgba, std::size_t pixels, ThreadPool *pool);

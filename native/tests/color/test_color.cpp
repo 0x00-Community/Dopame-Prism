@@ -209,8 +209,11 @@ TEST(icc_sixteen_bit_transform_rounds_display_p3_to_srgb_like_float64) {
   for (std::size_t i = 0; i < px.size(); ++i) {
     unit[i] = static_cast<float>(px[i]) / 65535.0f;
   }
+  t.apply_unit(unit.data(), px.size() / 4);
   std::vector<std::uint16_t> from_float(px.size());
-  t.apply_rgba(unit.data(), from_float.data(), px.size() / 4);
+  for (std::size_t i = 0; i < px.size(); ++i) {
+    from_float[i] = static_cast<std::uint16_t>(std::min(std::max(unit[i], 0.0f), 1.0f) * 65535.0f + 0.5f);
+  }
   double worst = 0.0;
   std::size_t differ = 0;
   for (std::size_t i = 0; i < px.size(); i += 4) {
@@ -231,4 +234,109 @@ TEST(icc_sixteen_bit_transform_rounds_display_p3_to_srgb_like_float64) {
   std::uint16_t clear[4] = {1234, 2345, 3456, 0};
   t.apply_rgba(clear, 1);
   CHECK_EQ(clear[0], 1234);
+}
+
+namespace {
+
+double encode_float64(const ToneCurve &curve, double lin) {
+  double lo = 0.0;
+  double hi = 1.0;
+  lin = std::min(std::max(lin, 0.0), 1.0);
+  for (int i = 0; i < 60; ++i) {
+    const double mid = (lo + hi) / 2;
+    (curve.linear(mid) < lin ? lo : hi) = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+}
+
+TEST(icc_sixteen_bit_transform_is_exact_between_codes_near_the_toe) {
+  const ColorProfile &p3 = *builtin_profile("display-p3");
+  const ColorProfile &srgb = *srgb_profile();
+  const ColorTransform16 t(p3, srgb);
+  Matrix3 inv{};
+  invert(srgb.to_pcs, inv);
+  const Matrix3 m = multiply(inv, p3.to_pcs);
+  const double toe = p3.trc[0].params[4] * 65535.0;
+  std::vector<float> px;
+  std::vector<double> in;
+  for (double code = std::floor(toe) - 4.0; code <= std::floor(toe) + 4.0; code += 1.0 / 64.0) {
+    for (const double other : {0.0, toe, 30000.0}) {
+      in.insert(in.end(), {code, other, code});
+      px.insert(px.end(), {static_cast<float>(code / 65535.0), static_cast<float>(other / 65535.0), static_cast<float>(code / 65535.0), 1.0f});
+    }
+  }
+  std::vector<float> codes = px;
+  t.apply_unit(px.data(), px.size() / 4, true);
+  t.apply_unit(codes.data(), codes.size() / 4);
+  double worst = 0.0;
+  double worst_unrounded = 0.0;
+  double worst_codes = 0.0;
+  for (std::size_t i = 0; i < px.size() / 4; ++i) {
+    double lin[3];
+    for (std::size_t c = 0; c < 3; ++c) {
+      lin[c] = p3.trc[c].linear(in[i * 3 + c] / 65535.0);
+    }
+    for (std::size_t c = 0; c < 3; ++c) {
+      const double want = encode_float64(srgb.trc[c], m[c * 3] * lin[0] + m[c * 3 + 1] * lin[1] + m[c * 3 + 2] * lin[2]) * 65535.0;
+      const double got = static_cast<double>(px[i * 4 + c]) * 65535.0;
+      worst_unrounded = std::max(worst_unrounded, std::fabs(got - want));
+      worst = std::max(worst, std::fabs(std::floor(got + 0.5) - want));
+      worst_codes = std::max(worst_codes, std::fabs(std::floor(static_cast<double>(codes[i * 4 + c]) * 65535.0 + 0.5) - want));
+    }
+  }
+  std::printf("    16-bit Display P3 to sRGB, %zu fractional inputs within 4 codes of the toe: max %.3f LSB16 rounded, %.4f before rounding\n",
+              px.size() / 4, worst, worst_unrounded);
+  CHECK(worst <= 0.51);
+  CHECK(worst_codes <= 0.51);
+  CHECK(worst_unrounded < 0.05);
+}
+
+TEST(icc_parse_rejects_tone_curves_that_are_not_finite_and_increasing) {
+  auto parse = [](const ToneCurve &curve) {
+    ProfileSpec spec{"Odd", {0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}, {0.3127, 0.3290}, curve};
+    const std::vector<std::uint8_t> icc = write_icc(spec);
+    ColorProfile out;
+    std::string reason;
+    const IccResult r = parse_icc(icc.data(), icc.size(), out, reason);
+    return std::make_pair(r, reason);
+  };
+  ToneCurve overflow;
+  overflow.function = 1;
+  overflow.params = {{300.0, 100.0, 0.0, 0, 0, 0, 0}};
+  ToneCurve falling;
+  falling.kind = ToneCurve::Kind::Table;
+  falling.table = {65535, 30000, 0};
+  ToneCurve step_down;
+  step_down.function = 3;
+  step_down.params = {{2.4, 1 / 1.055, 0.055 / 1.055, 10.0, 0.5, 0, 0}};
+  for (const ToneCurve &bad : {overflow, falling, step_down}) {
+    const auto [result, reason] = parse(bad);
+    CHECK(result == IccResult::Unsupported);
+    CHECK(reason.find("finite and increasing") != std::string::npos);
+  }
+  ToneCurve flat_start;
+  flat_start.kind = ToneCurve::Kind::Table;
+  flat_start.table = {0, 0, 20000, 65535};
+  CHECK(parse(flat_start).first == IccResult::Ok);
+  for (const std::string &key : builtin_profile_keys()) {
+    CHECK(builtin_profile(key) != nullptr);
+  }
+}
+
+TEST(icc_exact_match_is_stricter_than_the_display_tolerance) {
+  const ColorProfile &srgb = *srgb_profile();
+  ProfileSpec spec{"Nearly sRGB", {0.6401, 0.33}, {0.30, 0.60}, {0.15, 0.06}, {0.3127, 0.3290}, srgb.trc[0]};
+  const std::vector<std::uint8_t> icc = write_icc(spec);
+  std::string reason;
+  ProfilePtr near = profile_from_icc(icc.data(), icc.size(), reason);
+  REQUIRE(near != nullptr);
+  CHECK(same_color(*near, srgb));
+  CHECK(!exact_color(*near, srgb));
+  CHECK(exact_color(srgb, srgb));
+  CHECK(is_exact_srgb(nullptr));
+  CHECK(!ColorTransform16(*near, srgb).identity());
+  CHECK(ColorTransform(*near, srgb).identity());
+  CHECK(!ColorTransform(*near, srgb, ColorMatch::Exact).identity());
 }

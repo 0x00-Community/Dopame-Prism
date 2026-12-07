@@ -163,7 +163,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   const bool scaled = w != dw || h != dh;
   const bool layered = format == ExportFormat::Psd || format == ExportFormat::Psb;
   const bool to_srgb = options.convert_srgb && !layered;
-  const bool convert = to_srgb && !is_srgb(doc.state.profile.get());
+  const bool convert = to_srgb && !is_exact_srgb(doc.state.profile.get());
   const int format_bits = format_channel_bits(options);
   const ExportRoute route = route_export(doc.state.depth, format_bits, scaled, matte.has_value(), convert);
   const bool deep = route.deep && !layered;
@@ -182,7 +182,7 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   const std::string &name = options.name;
   const ColorProfile *profile = to_srgb ? srgb_profile().get() : doc.state.profile.get();
   const ColorProfile &doc_profile = doc.state.profile ? *doc.state.profile : *srgb_profile();
-  const ColorTransform transform(doc_profile, *srgb_profile());
+  const ColorTransform transform(doc_profile, *srgb_profile(), ColorMatch::Exact);
   const std::vector<std::uint8_t> icc =
       options.embed_profile && profile ? profile->icc : std::vector<std::uint8_t>{};
   const std::string xmp = doc.state.info.is_object() && !doc.state.info.empty() ? info_xmp(doc.state.info) : std::string();
@@ -270,12 +270,11 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
           }
         }
         if (transform16) {
-          transform16->apply_rgba(f, p, static_cast<std::size_t>(w));
-        } else {
-          for (std::size_t i = 0; i < line; ++i) {
-            const float v = f[i] < 0.0f ? 0.0f : (f[i] > 1.0f ? 1.0f : f[i]);
-            p[i] = static_cast<std::uint16_t>(v * 65535.0f + 0.5f);
-          }
+          transform16->apply_unit(f, static_cast<std::size_t>(w));
+        }
+        for (std::size_t i = 0; i < line; ++i) {
+          const float v = f[i] < 0.0f ? 0.0f : (f[i] > 1.0f ? 1.0f : f[i]);
+          p[i] = static_cast<std::uint16_t>(v * 65535.0f + 0.5f);
         }
       }
       std::uint8_t *o = dst + r * stride;
