@@ -318,4 +318,84 @@ describe('edits lost when the worker exits', () => {
     assert.equal(resent, 1)
     assert.deepEqual(settled, [{ label: 'Fill', outcome: 'lost' }])
   })
+
+  test('a second worker exit while the interrupted edits are settled leaves them, unchanged, for the next restart', async () => {
+    // Worker 1 dies on the first commit; worker 2 dies on the first status question; worker 3 answers.
+    let life = 1
+    let revision = 4
+    const sent = worker((s) => {
+      if (life < 3) return dead
+      if (s.method === 'request.status') return { ok: true, result: { status: 'unknown' } }
+      const tx = s.payload.transaction as { transaction_id: string; expected_revision: number }
+      if (tx.expected_revision !== revision) return { ok: false, code: 'REVISION_CONFLICT', message: 'moved on' }
+      revision += 1
+      return { ok: true, result: { transaction_id: tx.transaction_id, revision } }
+    })
+    const old = queue('D1', 4, null)
+    const fill = (x: number) => [op('fill.apply', 'L2', { color: [0, 80, 255, 255], rect: { x, y: 0, w: 4, h: 4 } })]
+    const a = old.commit('Fill A', fill(0), {})
+    const b = old.commit('Fill B', fill(4), {})
+    await assert.rejects(a)
+    await assert.rejects(b, WaitingForRestart)
+    const first = sent.find((s) => s.method === 'edit.commit')!
+    life = 2
+    const middle = queue('D2', 4, null)
+    assert.deepEqual(await middle.settleLost(old), [])
+    // An edit made on the recovered document meanwhile waits behind the interrupted ones.
+    const c = middle.commit('Fill C', fill(8), {})
+    await assert.rejects(c, WaitingForRestart)
+    assert.equal(sent.filter((s) => s.method === 'edit.commit').length, 1)
+    life = 3
+    const host = { id: 'D3', snapshot: { revision: 4 } as Snapshot, colorChannel: null }
+    const last = new CommitQueue(host, { queueLocal: () => undefined, apply: async (r: { revision: number }) => void (host.snapshot = { revision: r.revision } as Snapshot) } as unknown as ReceiptApplier, () => undefined)
+    assert.deepEqual(await last.settleLost(middle), [
+      { label: 'Fill A', outcome: 'applied again' },
+      { label: 'Fill B', outcome: 'applied after restart' },
+      { label: 'Fill C', outcome: 'applied after restart' },
+    ])
+    const commits = sent.filter((s) => s.method === 'edit.commit')
+    assert.equal(commits.length, 4)
+    assert.equal(commits[1]!.key, first.key)
+    assert.equal(commits[1]!.raw, first.raw.replaceAll('"D1"', '"D3"'))
+    assert.equal(revision, 7)
+  })
+
+  test('a waiting edit whose send meets a second exit is settled after the next restart by its key, never twice', async () => {
+    let life = 1
+    let applied = 0
+    const statuses: string[] = []
+    const sent = worker((s) => {
+      if (life === 1) return dead
+      if (s.method === 'request.status') {
+        const key = s.payload.idempotency_key as string
+        statuses.push(key)
+        return { ok: true, result: { status: key === firstKey ? 'committed' : life === 3 ? 'committed' : 'unknown' } }
+      }
+      if (life === 2) {
+        life = 2.5
+        return dead
+      }
+      applied += 1
+      return { ok: true, result: { transaction_id: (s.payload.transaction as { transaction_id: string }).transaction_id, revision: 6 } }
+    })
+    let firstKey = ''
+    const old = queue('D1', 4, null)
+    const fill = (x: number) => [op('fill.apply', 'L2', { color: [70, 80, 90, 255], rect: { x, y: 0, w: 4, h: 4 } })]
+    const a = old.commit('Fill A', fill(0), {})
+    const b = old.commit('Fill B', fill(4), {})
+    await assert.rejects(a)
+    await assert.rejects(b, WaitingForRestart)
+    firstKey = sent[0]!.key!
+    life = 2
+    const middle = queue('D2', 5, null)
+    // A is in the image; B is built and sent on the recovered document, and the worker exits under it.
+    assert.deepEqual(await middle.settleLost(old), [{ label: 'Fill A', outcome: 'kept' }])
+    const bSend = sent.filter((s) => s.method === 'edit.commit')[1]!
+    life = 3
+    // The next worker has B under the key it was sent with: kept, not built and sent a third time.
+    assert.deepEqual(await queue('D3', 5, null).settleLost(middle), [{ label: 'Fill B', outcome: 'kept' }])
+    assert.equal(statuses.at(-1), bSend.key)
+    assert.equal(applied, 0)
+    assert.equal(sent.filter((s) => s.method === 'edit.commit').length, 2)
+  })
 })

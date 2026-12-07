@@ -2,7 +2,7 @@ import { viewport } from '../../platform/viewport.ts'
 import { fit } from '../core/view.ts'
 import { setActiveDocument } from '../core/activeDocument.ts'
 import { sessionEnv } from '../../session/sessionEnv.ts'
-import { call, onDocumentCheck, onWorkerLost } from '../../platform/rpc.ts'
+import { call, onDocumentCheck, onWorkerLost, workerExited } from '../../platform/rpc.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { store } from '../../state/store.ts'
 import { renameDocUi } from '../../state/docUi.ts'
@@ -10,6 +10,7 @@ import type { JournalCleanup, JournalEntry, JournalHealth, Snapshot } from '../.
 import { notify } from '../../state/notify.ts'
 import { cleanupText, damagedText, healthText, recoveredFromDamage } from '../../model/journalHealth.ts'
 import { settledText } from '../../model/lostCommit.ts'
+import { RecoveryRuns } from '../../model/recoveryRuns.ts'
 import { carryDocState } from '../core/docState.ts'
 import { type DocumentBinding, recoveredModified } from '../../session/binding.ts'
 
@@ -44,24 +45,25 @@ function nameOf(id: string): string {
 }
 
 // The Workspace's recovery of its open documents after an image engine restart (ADR-012: the state lives in this
-// object, which watchWorker() makes once per workspace, not at module scope). One recovery runs at a time; a second
-// loss while it runs joins it.
+// object, which watchWorker() makes once per workspace, not at module scope). One pass runs at a time; a loss while
+// it runs makes one more pass after it, for the documents that pass had moved to the worker that was lost.
 class RecoveryCoordinator {
-  #running: Promise<void> | null = null
+  readonly #runs = new RecoveryRuns((first) => this.#recoverAll(first))
 
   recover(): Promise<void> {
-    if (this.#running) return this.#running
-    this.#running = this.#recoverAll().finally(() => {
-      this.#running = null
-    })
-    return this.#running
+    return this.#runs.request()
   }
 
-  async #recoverAll(): Promise<void> {
+  async #recoverAll(first: boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 300))
     const docs = store.state.docs
+    // After the first pass some documents may already be open on the running worker (recovered by the pass the
+    // loss interrupted, after the restart); only those it lists as recovery journals are recovered again.
+    const known = first ? null : await journalHealth().catch(() => null)
+    const listed = known ? new Set(known.journals.map((j) => j.journal_id)) : null
     const lines: string[] = []
     for (const old of docs) {
+      if (listed && !listed.has(old.id)) continue
       try {
         const { session, revision, damaged } = await recoverKeeping(old.id, old.binding)
         session.view = { ...old.view }
@@ -80,8 +82,10 @@ class RecoveryCoordinator {
         lines.push(damaged ? `${damagedText(name, { last_good_revision: revision })}${settled}` : `“${name}” at revision ${revision}${settled}`)
         console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision} file ${session.binding.source?.name ?? '-'} modified ${session.modified}`)
       } catch (error) {
-        lines.push(`“${old.snapshot.name}” could not be recovered: ${String(error)}`)
         console.log(`[recovery] ${old.id} failed: ${String(error)}`)
+        // The worker exited again: the next pass recovers this document and says how.
+        if (workerExited(error) && this.#runs.pending) continue
+        lines.push(`“${old.snapshot.name}” could not be recovered: ${String(error)}`)
       }
     }
     const health = await journalHealth().catch(() => null)

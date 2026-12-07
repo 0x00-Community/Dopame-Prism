@@ -188,11 +188,14 @@ export class CommitQueue {
     })
   }
 
+  // Settles the interrupted edits in order. When the worker exits again on the way, the edit being settled and every
+  // one after it stay lost on this queue, exactly as they were, for the recovery after that restart; they are not
+  // reported here.
   async #settle(lost: readonly LostCommit[]): Promise<SettledLost[]> {
     const settled: SettledLost[] = []
     // Whether everything before the next edit is known to be exactly as the user left it.
     let inPlace = true
-    for (const one of lost) {
+    for (const [index, one] of lost.entries()) {
       let outcome: LostCommitOutcome
       const sent = one.sent
       if (sent) {
@@ -201,6 +204,7 @@ export class CommitQueue {
             status: async () => (await call<{ status: RequestStatus }>('request.status', { idempotency_key: sent.key })).result.status,
             retry: () => this.#resend(one, sent),
             wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+            exited: (error) => lostWorker(error, this.#host.id),
           },
           { sent: true, resend: one.resend },
         )
@@ -212,8 +216,23 @@ export class CommitQueue {
         // Its files go to the new worker first, as for a re-send; then it is built on the recovered document.
         outcome = await this.#withSources(one.options.sources ?? [], () => this.#commitNow(one.label, one.operations, one.options, one.channel)).then(
           (done) => (done === 'refused' ? 'not re-applied' : 'applied after restart'),
-          (error: unknown) => (error instanceof RpcError && REFUSED.has(error.code) ? 'not applied' : 'lost'),
+          (error: unknown): LostCommitOutcome =>
+            error instanceof WaitingForRestart || lostWorker(error, this.#host.id)
+              ? 'interrupted'
+              : error instanceof RpcError && REFUSED.has(error.code)
+                ? 'not applied'
+                : 'lost',
         )
+      }
+      if (outcome === 'interrupted') {
+        this.#workerLost = true
+        // A send that reached the worker already put itself back, with the exact bytes it sent; the rest go after it
+        // and ahead of anything else lost on this queue.
+        const kept = this.#lost.filter((l) => l.operations === one.operations)
+        const others = this.#lost.filter((l) => l.operations !== one.operations)
+        this.#lost = [...kept, ...lost.slice(kept.length > 0 ? index + 1 : index), ...others]
+        console.log(`[recovery] interrupted again at ${one.label}; ${lost.length - index} edit(s) wait for the next restart`)
+        break
       }
       inPlace = inPlace && (outcome === 'kept' || outcome === 'applied again' || outcome === 'applied after restart')
       console.log(`[recovery] interrupted edit ${sent?.key ?? '(not sent)'} ${one.label} ${outcome}`)

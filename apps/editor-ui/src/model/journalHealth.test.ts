@@ -49,6 +49,17 @@ describe('journal health', () => {
     assert.ok(healthText({ ...ok, status: 'degraded', unreadable: ['abc'] }, (id) => id)?.includes('could not be read'))
   })
 
+  test('an unreadable recovery folder says nothing can be recovered, created or opened until it can be read', () => {
+    const text = healthText({ ...ok, status: 'degraded', directory: 'the recovery folder cannot be read: Permission denied' }, (id) => id)
+    assert.ok(text?.startsWith('The recovery folder cannot be read'))
+    assert.ok(text?.includes('restart the editor'))
+  })
+
+  test('a record of finished edits that could not be flushed is not reported as damage', () => {
+    const text = healthText({ ...ok, status: 'degraded', request_log: 'unsynced' }, (id) => id)
+    assert.equal(text, 'The record of finished edits could not be flushed to disk. Edits that need it wait until it can be.')
+  })
+
   test('only an INTERRUPTED corrupt reply counts as recoverable damage', () => {
     const error = Object.assign(new Error('x'), { code: 'INTERRUPTED', details: { reason: 'corrupt' } })
     assert.equal(recoveredFromDamage(error), true)

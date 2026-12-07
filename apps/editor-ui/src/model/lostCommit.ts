@@ -6,6 +6,8 @@ export interface LostCommitPorts {
   readonly status: () => Promise<RequestStatus>
   readonly retry: () => Promise<RetryResult>
   readonly wait: (ms: number) => Promise<void>
+  // Whether a failure was the worker exiting again: the edit is then settled after that restart, not here.
+  readonly exited?: (error: unknown) => boolean
 }
 
 export type LostCommitOutcome =
@@ -18,6 +20,7 @@ export type LostCommitOutcome =
   | 'blocked'
   | 'unconfirmed'
   | 'lost'
+  | 'interrupted'
 
 export interface LostCommitPlan {
   readonly sent: boolean
@@ -33,8 +36,8 @@ export async function settleLostCommit(ports: LostCommitPorts, plan: LostCommitP
   for (let poll = 0; ; poll += 1) {
     try {
       status = await ports.status()
-    } catch {
-      return 'lost'
+    } catch (error) {
+      return ports.exited?.(error) ? 'interrupted' : 'lost'
     }
     if (status !== 'in_progress') break
     if (poll >= STATUS_POLLS) return 'unconfirmed'
@@ -48,8 +51,8 @@ export async function settleLostCommit(ports: LostCommitPorts, plan: LostCommitP
   if (!plan.resend) return 'not re-applied'
   try {
     return (await ports.retry()) === 'applied' ? 'applied again' : 'not applied'
-  } catch {
-    return 'lost'
+  } catch (error) {
+    return ports.exited?.(error) ? 'interrupted' : 'lost'
   }
 }
 
@@ -77,6 +80,7 @@ const OUTCOME_TEXT: Readonly<Record<LostCommitOutcome, (label: string) => string
   blocked: (l) => `“${l}” was waiting behind an edit that is not in the image, so it was not applied; do it again`,
   unconfirmed: (l) => `“${l}” could not be confirmed; check the image before going on`,
   lost: (l) => `“${l}” may not have been applied; check the image before going on`,
+  interrupted: (l) => `“${l}” is settled after the next restart`,
 }
 
 export function settledText(lines: readonly SettledLine[]): string {

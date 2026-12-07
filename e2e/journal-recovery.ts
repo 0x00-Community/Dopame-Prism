@@ -6,12 +6,16 @@ import { Acdev, sleep, until, WEB } from './lib/acdev.ts'
 import { EditorUi } from './lib/ui.ts'
 
 function usage(): never {
-  console.error('usage: bun e2e/journal-recovery.ts --session <acdev dev pid> --dir <scratch folder> --phase lost|keys|prepare|damaged|after|legacy|alias|alias-after [--as <label>]')
+  console.error('usage: bun e2e/journal-recovery.ts --session <acdev dev pid> --dir <scratch folder> --phase lost|keys|twice|unreadable|prepare|damaged|after|legacy|alias|alias-after [--as <label>]')
   console.error('       bun e2e/journal-recovery.ts --dir <scratch folder> --phase corrupt|make-legacy --data-dir <worker data dir> [--as <label>]')
   console.error('lost: an edit in flight when the image engine is killed before it is written. A Red-only Fill is sent again')
   console.error('      exactly as built (only red changes); a Place Embedded names its file by content, which is uploaded again.')
   console.error('keys: the same two edits killed after they were written (kept, not applied twice); two queued edits across a')
   console.error('      restart (both applied, in order); an edit waiting behind one that is not in the image (reported blocked).')
+  console.error('twice: the engine is killed under a Red-only Fill, then the restarted engine is killed while the page asks it')
+  console.error('       about the fill; the next restart settles the fill once (applied again, only red changes).')
+  console.error('unreadable: started with the journal folder unreadable (chmod 0300 <data dir>/journal before the session starts),')
+  console.error('            the page says that nothing can be recovered, created or opened until the folder can be read.')
   console.error('prepare: leaves an unsaved document with several edits. Stop the session, run corrupt, start it again, run damaged.')
   console.error('corrupt: damages a middle record of that journal and leaves a temporary file and a cut copy next to it.')
   console.error('damaged: the Recover dialog says where the journal stopped; Clean Up… removes the kept files; the notice after recovery.')
@@ -38,7 +42,7 @@ for (let i = 2; i < process.argv.length; i++) {
   else usage()
 }
 const OFFLINE = ['corrupt', 'make-legacy']
-if (!dir || !['lost', 'keys', 'prepare', 'corrupt', 'damaged', 'after', 'make-legacy', 'legacy', 'alias', 'alias-after'].includes(phase)) usage()
+if (!dir || !['lost', 'keys', 'twice', 'unreadable', 'prepare', 'corrupt', 'damaged', 'after', 'make-legacy', 'legacy', 'alias', 'alias-after'].includes(phase)) usage()
 if (OFFLINE.includes(phase) ? !dataDir : !session) usage()
 
 const acdev = new Acdev(session || null)
@@ -131,6 +135,29 @@ const FAIL_UPLOAD = `(() => {
       if (env.method === 'asset.begin') {
         globalThis.fetch = real
         throw new TypeError('the placed file can no longer be read')
+      }
+    }
+    return real(url, init)
+  }
+  return true
+})()`
+
+// Holds the first request.status the recovering page sends, so the test can stop and kill the restarted worker
+// with the question in flight.
+const HOLD_STATUS = `(() => {
+  const real = globalThis.fetch
+  globalThis.__e2eStatus = null
+  globalThis.fetch = async (url, init) => {
+    const body = init?.body
+    if (globalThis.__e2eStatus === null && body instanceof Uint8Array && body.byteLength > 4) {
+      const n = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true)
+      const env = JSON.parse(new TextDecoder().decode(body.subarray(4, 4 + n)))
+      if (env.method === 'request.status') {
+        let go
+        const gate = new Promise((resolve) => (go = resolve))
+        globalThis.__e2eStatus = { key: env.payload.idempotency_key, release: go }
+        await gate
+        globalThis.fetch = real
       }
     }
     return real(url, init)
@@ -322,6 +349,53 @@ async function lost(): Promise<void> {
   check('the held edit named its file by content', JSON.stringify(place.held.transaction).includes('"asset_sha256"'), JSON.stringify(place.held.transaction).slice(0, 200))
   check('the notice says Place Embedded was applied again', place.notice.includes('“Place Embedded” was applied again'), place.notice)
   check('one layer was placed', ui.layers().length === layers + 1, `layers ${layers} -> ${ui.layers().length}`)
+}
+
+async function twice(): Promise<void> {
+  acdev.requireScreen()
+  await ui.settle()
+  await newDocument()
+  const white = pixel(10, 10)
+  acdev.press('3', 'Meta')
+  await sleep(500)
+  acdev.page<boolean>(HOLD)
+  acdev.press('Backspace', 'Alt')
+  const held = await until('the fill to be sent', 60_000, () => acdev.page<Held | null>(HELD))
+  const first = workerPid()
+  execSync(`kill -STOP ${first}`)
+  acdev.page<boolean>(RELEASE)
+  await sleep(400)
+  execSync(`kill -9 ${first}`)
+  acdev.page<boolean>(HOLD_STATUS)
+  const asked = await until('the status question to the restarted engine', 60_000, () => acdev.page<string | null>(`globalThis.__e2eStatus?.key ?? null`))
+  const second = workerPid()
+  execSync(`kill -STOP ${second}`)
+  acdev.page<boolean>(`(globalThis.__e2eStatus.release(), true)`)
+  await sleep(400)
+  execSync(`kill -9 ${second}`)
+  const notice = await until('the notice of the second recovery', 60_000, () => {
+    const text = acdev.page<string | null>(NOTICE)
+    return text?.startsWith('The image engine restarted') && /“Fill[^”]*”/.test(text) ? text : null
+  }, 100)
+  acdev.shot(join(shots, 'twice-red-fill.png'))
+  await sleep(3500)
+  const after = pixel(10, 10)
+  check('the status question was about the held fill', asked === held.key, `${asked} vs ${held.key}`)
+  check('the second recovery says the fill was applied again', /“Fill[^”]*” was applied again/.test(notice), notice)
+  check('only red changed, once', white.join() === '255,255,255,255' && after.join() === '0,255,255,255', `before ${white.join()}, after ${after.join()}`)
+}
+
+async function unreadable(): Promise<void> {
+  acdev.requireScreen()
+  // The startup notice fades; the status bar keeps it.
+  const notice = await until('the unreadable folder notice', 60_000, () => {
+    const text = acdev.page<string | null>(`document.querySelector('.status-bar')?.textContent ?? null`)
+    return text?.includes('The recovery folder cannot be read') ? text : null
+  }, 100)
+  acdev.shot(join(shots, 'unreadable-folder.png'))
+  const listed = acdev.page<{ reply: { result: { journals: unknown[]; health: { status: string; directory?: string } } } }>(`(async () => (${RPC})('journal.list', {}))()`)
+  check('the notice says the folder cannot be read', notice.includes('no document can be created or opened'), notice)
+  check('the worker lists nothing and says why', listed.reply.result.journals.length === 0 && (listed.reply.result.health.directory ?? '') !== '', JSON.stringify(listed.reply.result.health))
 }
 
 async function prepare(): Promise<void> {
@@ -540,6 +614,8 @@ async function aliasAfter(): Promise<void> {
 
 if (phase === 'lost') await lost()
 else if (phase === 'keys') await keys()
+else if (phase === 'twice') await twice()
+else if (phase === 'unreadable') await unreadable()
 else if (phase === 'prepare') await prepare()
 else if (phase === 'corrupt') corrupt()
 else if (phase === 'make-legacy') makeLegacy()

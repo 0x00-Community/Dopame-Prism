@@ -192,7 +192,10 @@ export interface JournalHealth {
   readonly undiscarded: readonly string[]
   readonly remove_failed: readonly string[]
   readonly read_only: readonly string[]
-  readonly request_log: 'ok' | 'damaged' | 'unsealed'
+  readonly request_log: 'ok' | 'damaged' | 'unsealed' | 'unsynced'
+  // Set when the recovery folder cannot be read: why, in the worker's words. Nothing is listed and no journaled
+  // write is taken until it can be read.
+  readonly directory?: string
 }
 
 export interface Guides {

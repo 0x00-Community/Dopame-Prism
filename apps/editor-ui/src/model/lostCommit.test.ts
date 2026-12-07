@@ -52,6 +52,16 @@ describe('settleLostCommit', () => {
     assert.equal(h.log.retries, 1)
   })
 
+  test('a worker exit while settling is not an outcome: the edit is settled after the next restart', async () => {
+    const exited = (e: unknown) => e instanceof Error && e.message === 'worker exited'
+    const asking = ports(new Error('worker exited'))
+    assert.equal(await settleLostCommit({ ...asking.ports, exited }), 'interrupted')
+    const resending = ports('unknown', new Error('worker exited'))
+    assert.equal(await settleLostCommit({ ...resending.ports, exited }), 'interrupted')
+    assert.equal(resending.log.retries, 1)
+    assert.equal(await settleLostCommit({ ...ports(new Error('gone')).ports, exited }), 'lost')
+  })
+
   test('a retry the worker refuses is reported as not applied', async () => {
     assert.equal(await settleLostCommit(ports('unknown', 'refused').ports), 'not applied')
   })

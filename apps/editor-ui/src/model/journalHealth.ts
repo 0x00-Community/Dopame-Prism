@@ -21,6 +21,11 @@ export function recoveredFromDamage(error: unknown): boolean {
 export function healthText(health: JournalHealth, nameOf: (id: string) => string): string | null {
   if (health.status !== 'degraded') return null
   const lines: string[] = []
+  if (health.directory) {
+    lines.push(
+      'The recovery folder cannot be read, so no document can be recovered and no document can be created or opened until it can. Check that the folder is readable, then restart the editor.',
+    )
+  }
   for (const id of health.read_only) {
     lines.push(`“${nameOf(id)}” is read-only because a change could not be written to its recovery file. Save a copy and reopen it.`)
   }
@@ -37,7 +42,9 @@ export function healthText(health: JournalHealth, nameOf: (id: string) => string
   if (health.remove_failed.length > 0) {
     lines.push('Some recovery files of a closed or discarded document could not be removed.')
   }
-  if (health.request_log !== 'ok') {
+  if (health.request_log === 'unsynced') {
+    lines.push('The record of finished edits could not be flushed to disk. Edits that need it wait until it can be.')
+  } else if (health.request_log !== 'ok') {
     lines.push('Part of the record of finished edits was damaged. Edits sent again after a restart may not be recognised.')
   }
   return lines.length > 0 ? lines.join(' ') : null
