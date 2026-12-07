@@ -1041,7 +1041,7 @@ void op_image_place(OpContext &c, const Json &args) {
 
 void add_geometry_ops(OpTable &table) {
   table.insert(table.end(), {
-      {"image.place", adapt<&op_image_place>(), {"asset_id", "binary_index", "index", "name", "x", "y"}, one_binary},
+      {"image.place", adapt<&op_image_place>(), {"asset_id", "asset_sha256", "asset_size", "binary_index", "index", "name", "x", "y"}, one_binary},
       {"canvas.crop", adapt<&op_canvas_crop>(), {"delete_cropped", "h", "w", "x", "y"}, no_binary},
       {"canvas.trim", adapt<&op_canvas_trim>(), {"based_on", "bottom", "left", "right", "top"}, no_binary},
       {"canvas.resize", adapt<&op_canvas_resize>(), {"anchor", "fill", "height", "width"}, no_binary},

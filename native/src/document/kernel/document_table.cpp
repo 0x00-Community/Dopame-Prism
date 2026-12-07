@@ -34,6 +34,24 @@ Document &DocumentTable::install(std::unique_ptr<Document> doc) {
   return ref;
 }
 
+DocumentTable::Slot DocumentTable::stage(const std::string &id) const {
+  std::map<std::string, std::unique_ptr<Document>> one;
+  one.emplace(id, nullptr);
+  return one.extract(one.begin());
+}
+
+Document &DocumentTable::install(Slot &&slot, std::unique_ptr<Document> doc) noexcept {
+  Document &ref = *doc;
+  auto at = docs_.find(slot.key());
+  if (at != docs_.end()) {
+    at->second = std::move(doc);
+    return ref;
+  }
+  slot.mapped() = std::move(doc);
+  (void)docs_.insert(std::move(slot));
+  return ref;
+}
+
 void DocumentTable::raise_number(std::uint64_t at_least) { next_document_ = std::max(next_document_, at_least); }
 
 void DocumentTable::raise_layer_counter(std::uint64_t at_least) { next_layer_ = std::max(next_layer_, at_least); }

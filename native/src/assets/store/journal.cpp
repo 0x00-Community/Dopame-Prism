@@ -289,8 +289,12 @@ void Journal::append(const std::string &owner, const std::string &log, const std
     }
   } catch (...) {
     // Whatever left the write early, the bytes behind `start` are not a committed record: cut them off before
-    // anything else can be appended after them.
-    (void)roll_back(owner, fd, start);
+    // anything else can be appended after them. When that fails, the record may be on disk.
+    if (!roll_back(owner, fd, start)) {
+      throw JournalFailure("journal: the write was interrupted and rolling it back failed, so the change may or may "
+                           "not be on disk and the document is read-only",
+                           false);
+    }
     throw;
   }
   const bool settled = roll_back(owner, fd, start);
@@ -411,9 +415,9 @@ void Journal::rewrite_requests(const std::vector<std::string> &lines) {
 
 void Journal::refuse_broken(const std::string &owner) const {
   if (broken(owner)) {
-    fail(StatusCode::PermissionDenied, "document " + owner +
-                                           " is read-only: a failed journal write could not be rolled back, so its "
-                                           "last change may or may not be on disk; save a copy and reopen it");
+    throw JournalReadOnly("document " + owner +
+                          " is read-only: a failed journal write could not be rolled back, so its last change may or "
+                          "may not be on disk; save a copy and reopen it");
   }
 }
 

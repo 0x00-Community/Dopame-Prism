@@ -113,9 +113,18 @@ TEST(journal_rollback_failure_leaves_the_document_read_only_with_an_unknown_outc
   CHECK(failed.code() != "REVISION_CONFLICT" && failed.code() != "INVALID_ARGUMENT");
   CHECK(s.journal.broken(d.id));
 
+  // The same key stays pending: its first attempt may be on disk, so it is neither run again nor refused.
   Call retry = s.commit(d.id, 1, fill(d.layer, 10), "tx-unknown");
-  CHECK_EQ(retry.code(), std::string("PERMISSION_DENIED"));
-  CHECK(s.commit(d.id, 1, fill(d.layer, 60), "tx-other").code() == "PERMISSION_DENIED");
+  CHECK_EQ(detail(retry, "outcome"), std::string("unknown"));
+  CHECK(retry.response.value("replayed", false));
+  CHECK_EQ(s.call("request.status", {{"idempotency_key", "tx-unknown"}}).result().value("status", ""),
+           std::string("uncertain"));
+  // A new request is refused because the document is read-only, which is not a final answer for its key.
+  Call other = s.commit(d.id, 1, fill(d.layer, 60), "tx-other");
+  CHECK(other.code() == "PERMISSION_DENIED");
+  CHECK(other.response["error"]["details"].value("read_only", false));
+  CHECK_EQ(s.call("request.status", {{"idempotency_key", "tx-other"}}).result().value("status", ""),
+           std::string("unknown"));
   CHECK(s.call("edit.undo", {{"document_id", d.id}, {"expected_revision", 1}}).code() == "PERMISSION_DENIED");
   CHECK(s.call("document.snapshot", {{"document_id", d.id}}).ok());
   CHECK(s.call("composite.read", {{"document_id", d.id}}).ok());

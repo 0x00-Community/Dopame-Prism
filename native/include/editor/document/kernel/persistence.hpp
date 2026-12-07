@@ -17,6 +17,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -105,6 +106,27 @@ struct DeviceFlush {
   std::future<void> done;
 };
 
+// The permanent stamp of a keyed request whose effect no revision guards (create, open, duplicate, recover,
+// discard). It outlives the receipt window, close and discard, so the same key never runs such a request twice.
+enum class StampState : std::uint8_t { Reserved, Committed, Rejected, Absent, Uncertain };
+
+struct KeyStamp {
+  std::string key;
+  std::string method;
+  std::string digest;
+  std::string scope;
+  std::string journal;
+  std::string result;
+  std::string error;
+  std::uint64_t revision = 0;
+  std::int64_t time_ms = 0;
+  StampState state = StampState::Reserved;
+};
+
+struct DiscardResult {
+  bool removed = false;
+};
+
 struct DeviceFlushStats {
   std::uint64_t requested = 0;
   std::uint64_t flushed = 0;
@@ -121,13 +143,18 @@ public:
     compact_ratio_ = ratio;
     keep_ = keep;
   }
-  void journal_document(Document &doc, const std::string &kind, const RequestStamp &request);
+  std::int64_t journal_document(Document &doc, const std::string &kind, const RequestStamp &request);
   Json step_record(const Document &doc, const char *kind, std::uint64_t revision, const std::string &transaction_id,
                    const DocState &target, const Affected &affected, const Json *transaction,
                    const RequestStamp &request);
   void add_precision_state(Json &record, const std::vector<PrecisionNote> &in_effect) const;
-  void note(const Document &doc, const RequestStamp &request, std::uint64_t revision,
-            const std::string &transaction_id) noexcept;
+  StagedReceipt stage_receipt(const std::string &document_id, const RequestStamp &request,
+                              const std::string &transaction_id);
+  void publish_receipt(StagedReceipt &staged, std::uint64_t revision, std::int64_t time_ms) noexcept;
+  void reserve(RequestStamp &request, const std::string &result);
+  const KeyStamp *stamp(const std::string &key) const;
+  void settle_stamp(const std::string &key, StampState state, const std::string &error) noexcept;
+  std::size_t stamps() const { return stamps_.size(); }
   void load_receipts();
   void reject(const RequestStamp &request, const std::string &code) noexcept;
   ReceiptIndex &receipts() { return receipts_; }
@@ -153,8 +180,10 @@ public:
   JournalHealth health(DocumentTable &documents);
   void require_writable(const Document &doc) const { journal_.refuse_broken(doc.id); }
   std::vector<JournalSummary> journals(const DocumentTable &documents);
-  void discard(const DocumentTable &documents, const std::string &journal_id,
-               const RequestStamp &request = RequestStamp{});
+  // Whether `journal_id` was discarded but some of its files are still there (a retry removes them).
+  bool retiring(const std::string &journal_id) const;
+  DiscardResult discard(const DocumentTable &documents, const std::string &journal_id,
+                        const RequestStamp &request = RequestStamp{});
   Recovery recover(DocumentTable &documents, const std::string &journal_id, bool truncate_corrupt = false,
                    const RequestStamp &request = RequestStamp{});
   JournalCleanup cleanup(DocumentTable &documents, const std::vector<std::string> &names);
@@ -175,6 +204,8 @@ private:
   void ensure_epoch();
   std::uint64_t pack_bytes(const Document &doc) const;
   void log_request(const ReceiptRecord &record, bool sync, const char *point);
+  KeyStamp &stamp_slot(const RequestStamp &request, const std::string &journal, const std::string &result);
+  std::vector<std::string> committed_stamps(const std::string &journal) const;
   void read_requests(std::vector<std::string> &lines);
   void migrate(JournalLayouts &layouts, const std::set<std::string> &retiring);
   void collect(const std::string &journal, const JournalGenerations &generations, const Manifest &latest);
@@ -205,6 +236,7 @@ private:
   std::uint64_t logged_high_ = 0;
   std::map<std::string, JournalCatalogEntry> catalog_;
   std::set<std::string> retiring_;
+  std::unordered_map<std::string, KeyStamp> stamps_;
   bool epoch_ = false;
 };
 

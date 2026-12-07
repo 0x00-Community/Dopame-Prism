@@ -48,6 +48,13 @@ private:
   bool settled_;
 };
 
+// A document whose last journal write could not be rolled back takes no more writes until it is reopened. The
+// request refused this way was not applied, but it is not a final answer for its key: it may succeed later.
+class JournalReadOnly : public Error {
+public:
+  explicit JournalReadOnly(const std::string &message) : Error(StatusCode::PermissionDenied, message) {}
+};
+
 class JournalCorrupt : public Error {
 public:
   JournalCorrupt(const std::string &message, std::string file, std::uint64_t offset, std::uint64_t revision)

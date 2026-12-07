@@ -636,34 +636,48 @@ void Persistence::checkpoint_quietly(Document &doc) {
   }
 }
 
-void Persistence::note(const Document &doc, const RequestStamp &request, std::uint64_t revision,
-                       const std::string &transaction_id) noexcept {
+StagedReceipt Persistence::stage_receipt(const std::string &document_id, const RequestStamp &request,
+                                         const std::string &transaction_id) {
   if (request.empty()) {
-    return;
+    return StagedReceipt{};
   }
-  try {
-    ReceiptRecord r;
-    r.key = request.key;
-    r.method = request.method;
-    r.digest = request.digest;
-    r.revision = revision;
-    r.transaction_id = transaction_id;
-    r.time_ms = now_ms();
-    receipts_.add(doc.id, std::move(r));
-  } catch (...) {
-  }
+  ReceiptRecord r;
+  r.key = request.key;
+  r.method = request.method;
+  r.digest = request.digest;
+  r.scope = request.scope;
+  r.transaction_id = transaction_id;
+  r.key_epoch = kKeyEpoch;
+  return receipts_.stage(document_id, std::move(r));
 }
 
-void Persistence::journal_document(Document &doc, const std::string &kind, const RequestStamp &request) {
+void Persistence::publish_receipt(StagedReceipt &staged, std::uint64_t revision, std::int64_t time_ms) noexcept {
+  if (!staged.live()) {
+    return;
+  }
+  ReceiptRecord &r = staged.record();
+  r.revision = revision;
+  r.time_ms = time_ms;
+  auto it = stamps_.find(r.key);
+  if (it != stamps_.end() && it->second.digest == r.digest && it->second.method == r.method) {
+    it->second.state = StampState::Committed;
+    it->second.revision = revision;
+    it->second.time_ms = time_ms;
+  }
+  receipts_.publish(staged);
+}
+
+std::int64_t Persistence::journal_document(Document &doc, const std::string &kind, const RequestStamp &request) {
   Affected all;
   for (const Layer &l : doc.state.layers) {
     all.created.push_back(l.id);
   }
+  const std::int64_t time = now_ms();
   Json record{{"kind", kind},
               {"document_id", doc.id},
               {"journal_id", journal_id(doc.revision)},
               {"revision", doc.revision},
-              {"time_ms", now_ms()},
+              {"time_ms", time},
               {"tile_size", kTileSize},
               {"snapshot", snapshot_json(doc)},
               {"tiles", hash_tiles(changed_tiles(DocState{}, doc.state, all))}};
@@ -678,7 +692,9 @@ void Persistence::journal_document(Document &doc, const std::string &kind, const
   }
   const std::string line = dump_line(record);
   doc.chain = JournalChain{};
-  doc.chain.journal = new_journal_uuid();
+  // A reserved request names its journal before anything is written, so that its fence can tell after a crash
+  // whether this journal holds the commit.
+  doc.chain.journal = request.journal.empty() ? new_journal_uuid() : request.journal;
   doc.packed.clear();
   open_tail(doc, doc.revision);
   try {
@@ -689,6 +705,7 @@ void Persistence::journal_document(Document &doc, const std::string &kind, const
     abandon(doc, true);
     throw;
   }
+  return time;
 }
 
 void Persistence::abandon(Document &doc, bool published) {

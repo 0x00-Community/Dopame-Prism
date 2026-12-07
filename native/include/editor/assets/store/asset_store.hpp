@@ -72,6 +72,9 @@ public:
   AssetInfo close_output(const std::string &id);
   MappedFile map(const std::string &id);
   const AssetInfo &info(const std::string &id);
+  // The lease of an uploaded asset holding exactly this content (SHA-256 hex and size): a request can name its
+  // input by content, so the same request resent after a restart names the same bytes under a new lease.
+  std::string find_content(const std::string &sha256, std::uint64_t size);
   void sweep();
 
   const std::string &directory() const { return dir_; }

@@ -7,6 +7,7 @@
 #include "editor/scheduler/thread_pool.hpp"
 #include "journal_replay.hpp"
 #include "kernel_internal.hpp"
+#include "request_stamps.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -528,6 +529,12 @@ void Persistence::retire(const std::string &journal, const std::vector<std::stri
   if (receipt) {
     record["receipt"] = receipt_json(*receipt);
   }
+  // The reserved requests committed into this journal: once its files are gone, this record is what proves they
+  // happened.
+  const std::vector<std::string> stamps = committed_stamps(journal);
+  if (!stamps.empty()) {
+    record["stamps"] = stamps;
+  }
   ensure_epoch();
   // The journal is fenced before its retirement can be on disk: from here on no recover may reopen it in this
   // process. Only a failure that is known to have left nothing in the log lifts the fence again.
@@ -550,6 +557,7 @@ void Persistence::load_receipts() {
   health_ = JournalHealth{};
   catalog_.clear();
   retiring_.clear();
+  stamps_.clear();
   if (!journal_.present()) {
     return;
   }
@@ -575,7 +583,22 @@ void Persistence::load_receipts() {
     }
     const std::string kind = j.contains("kind") && j["kind"].is_string() ? j["kind"].get<std::string>() : "";
     if (kind == "epoch") {
-      epoch_ = true;
+      // A log begun by an older worker gets a new epoch line before the first record with today's keys.
+      epoch_ = j.contains("key_epoch") && j["key_epoch"].is_number_integer() && j["key_epoch"].get<std::int64_t>() >= kKeyEpoch;
+      continue;
+    }
+    if (kind == "reserve" || kind == "stamp") {
+      KeyStamp stamp;
+      if (!request_stamps::stamp_from_json(j, stamp)) {
+        health_.request_log = health_.request_log == "ok" ? "damaged" : health_.request_log;
+        std::fprintf(stderr, "[editor-worker] request log: line %zu is not a valid %s record\n", i, kind.c_str());
+        continue;
+      }
+      KeyStamp &into = stamps_[stamp.key];
+      // A later line for the same key is a later attempt (after one proven not to have happened) or its outcome.
+      if (kind == "stamp" || into.state != StampState::Committed) {
+        into = std::move(stamp);
+      }
       continue;
     }
     if (kind == "floor") {
@@ -604,7 +627,26 @@ void Persistence::load_receipts() {
       }
       ReceiptRecord receipt;
       if (j.contains("receipt") && receipt_from_json(j["receipt"], receipt)) {
+        if (receipt.key_epoch >= kKeyEpoch && receipt.outcome == ReceiptOutcome::Discarded) {
+          KeyStamp &d = stamps_[receipt.key];
+          d.key = receipt.key;
+          d.method = receipt.method;
+          d.digest = receipt.digest;
+          d.scope = receipt.scope;
+          d.journal = r.journal;
+          d.result = receipt.from;
+          d.time_ms = receipt.time_ms;
+          d.state = StampState::Committed;
+        }
         logged.emplace_back(i, std::move(receipt));
+      }
+      if (j.contains("stamps") && j["stamps"].is_array()) {
+        for (const Json &k : j["stamps"]) {
+          auto st = k.is_string() ? stamps_.find(k.get<std::string>()) : stamps_.end();
+          if (st != stamps_.end() && st->second.journal == r.journal) {
+            st->second.state = StampState::Committed;
+          }
+        }
       }
       retirements.push_back(std::move(r));
       continue;
@@ -701,6 +743,13 @@ void Persistence::load_receipts() {
     }
   }
 
+  // What each journal proves about the reservations that name it (request_stamps.cpp).
+  struct Seen {
+    bool whole = false;
+    std::size_t records = 0;
+    std::set<std::string> names;
+  };
+  std::map<std::string, Seen> seen;
   for (const auto &kv : all) {
     const std::string &uuid = kv.first;
     Manifest m;
@@ -765,10 +814,17 @@ void Persistence::load_receipts() {
       for (const ReceiptRecord &r : jr.r.receipts) {
         receipts_.add(id, r);
       }
+      Seen &proof = seen[uuid];
+      proof.whole = whole;
+      proof.records = jr.r.records;
+      proof.names.insert(entry.ids.begin(), entry.ids.end());
+      proof.names.insert(id);
       for (const auto &a : whole ? jr.r.aliases : merged_aliases(jr.r.aliases, m.aliases)) {
         note_id(a.first);
         note_id(a.second);
         receipts_.rename(a.first, a.second);
+        proof.names.insert(a.first);
+        proof.names.insert(a.second);
       }
       catalog_[id] = std::move(entry);
     } catch (const std::bad_alloc &) {
@@ -777,6 +833,38 @@ void Persistence::load_receipts() {
       health_.unreadable.push_back(uuid);
       std::fprintf(stderr, "[editor-worker] journal %s not indexed: %s\n", uuid.c_str(), e.what());
     }
+  }
+
+  // Settle every reservation from what the journal it names proves. A journal that exists and was read whole holds
+  // the commit of the request that created it (an uncommitted create leaves no journal); a recover is proven by
+  // the name it gave. A journal that cannot be read proves nothing either way.
+  const std::set<std::string> unreadable(health_.unreadable.begin(), health_.unreadable.end());
+  std::set<std::string> retired;
+  for (const Retirement &r : retirements) {
+    retired.insert(r.journal);
+  }
+  for (auto &kv : stamps_) {
+    KeyStamp &st = kv.second;
+    if (st.state != StampState::Reserved && st.state != StampState::Uncertain) {
+      continue;
+    }
+    auto proof = seen.find(st.journal);
+    const bool found = proof != seen.end();
+    const bool committed = st.method == "document.recover"
+                               ? found && proof->second.names.count(st.result) != 0
+                               : (found && (proof->second.whole || proof->second.records > 0)) || retired.count(st.journal) != 0;
+    if (committed) {
+      st.state = StampState::Committed;
+      const ReceiptRecord *r = receipts_.find(st.key);
+      if (r && r->digest == st.digest && r->method == st.method && r->outcome == ReceiptOutcome::Committed) {
+        st.revision = r->revision;
+        st.time_ms = r->time_ms;
+      }
+      continue;
+    }
+    const bool doubtful = unreadable.count(st.journal) != 0 || (found && !proof->second.whole) ||
+                          (st.method == "document.recover" && retiring_.count(st.journal) != 0);
+    st.state = doubtful ? StampState::Uncertain : StampState::Absent;
   }
 
   const std::size_t keep_from = logged.size() > kReceiptWindow ? logged.size() - kReceiptWindow : 0;
@@ -806,10 +894,26 @@ void Persistence::load_receipts() {
     }
     receipts_.log(std::move(r));
   }
-  if (lines.size() > 2 * kReceiptWindow && health_.request_log == "ok") {
+  // Stamps are permanent, so only the lines beyond them count towards a rewrite.
+  if (lines.size() > 2 * kReceiptWindow + stamps_.size() && health_.request_log == "ok") {
     std::vector<std::string> keep;
     keep.push_back(dump_line(Json{{"kind", "epoch"}, {"format", kJournalFormat}, {"key_epoch", kKeyEpoch}}));
     keep.push_back(dump_line(Json{{"kind", "floor"}, {"highest_document", logged_high_}}));
+    // Settled stamps fold into one line each, before the retirements that may name them; an open reservation stays
+    // one, so a later start decides it again; one proven not to have happened goes.
+    std::vector<const KeyStamp *> folded;
+    for (const auto &kv : stamps_) {
+      folded.push_back(&kv.second);
+    }
+    std::sort(folded.begin(), folded.end(), [](const KeyStamp *a, const KeyStamp *b) { return a->key < b->key; });
+    for (const KeyStamp *st : folded) {
+      if (st->state == StampState::Absent) {
+        continue;
+      }
+      keep.push_back(dump_line(st->state == StampState::Uncertain || st->state == StampState::Reserved
+                                   ? request_stamps::reserve_json(*st)
+                                   : request_stamps::stamp_json(*st)));
+    }
     for (const std::size_t i : kept_lines) {
       keep.push_back(lines[i]);
     }
@@ -836,6 +940,7 @@ void Persistence::reject(const RequestStamp &request, const std::string &code) n
     r.key = request.key;
     r.method = request.method;
     r.digest = request.digest;
+    r.scope = request.scope;
     r.outcome = ReceiptOutcome::Rejected;
     r.error = code;
     r.key_epoch = kKeyEpoch;
@@ -1054,7 +1159,7 @@ std::vector<JournalSummary> Persistence::journals(const DocumentTable &documents
   return out;
 }
 
-void Persistence::discard(const DocumentTable &documents, const std::string &id, const RequestStamp &request) {
+DiscardResult Persistence::discard(const DocumentTable &documents, const std::string &id, const RequestStamp &request) {
   if (documents.contains(id)) {
     fail(StatusCode::InvalidArgument, "journal " + id + " belongs to an open document");
   }
@@ -1084,30 +1189,89 @@ void Persistence::discard(const DocumentTable &documents, const std::string &id,
     r.key = request.key;
     r.method = request.method;
     r.digest = request.digest;
+    r.scope = request.scope;
     r.outcome = ReceiptOutcome::Discarded;
     r.from = id;
     r.journal = entry.journal;
     r.key_epoch = kKeyEpoch;
     r.time_ms = now_ms();
   }
-  retire(entry.journal, ids, legacy, "discard", request.empty() ? nullptr : &r);
-  const std::vector<std::string> failed = remove_journal(entry.journal, legacy);
-  if (failed.empty()) {
+  // The retire record is both the fence and the commit record of a discard: nothing is removed before it is on
+  // disk, and it carries the receipt. The stamp is made first, so that marking it committed cannot fail.
+  // A journal already retired by an earlier discard whose files were not all removed is only removed again.
+  const bool again = retiring_.count(entry.journal) != 0;
+  KeyStamp *stamp = nullptr;
+  bool fresh = false;
+  if (!request.empty() && !again) {
+    auto [it, inserted] = stamps_.try_emplace(request.key);
+    fresh = inserted;
+    KeyStamp planned;
+    planned.key = request.key;
+    planned.method = request.method;
+    planned.digest = request.digest;
+    planned.scope = request.scope;
+    planned.journal = entry.journal;
+    planned.result = id;
+    planned.time_ms = r.time_ms;
+    if (!fresh && it->second.state == StampState::Committed) {
+      planned = it->second;
+    }
+    it->second = std::move(planned);
+    stamp = &it->second;
+  }
+  try {
+    if (!again) {
+      retire(entry.journal, ids, legacy, "discard", request.empty() ? nullptr : &r);
+    }
+  } catch (const JournalFailure &e) {
+    if (stamp && stamp->state != StampState::Committed) {
+      if (e.settled() && fresh) {
+        stamps_.erase(request.key);
+      } else {
+        stamp->state = e.settled() ? StampState::Absent : StampState::Uncertain;
+      }
+    }
+    throw;
+  } catch (...) {
+    if (stamp && fresh && stamp->state != StampState::Committed) {
+      stamps_.erase(request.key);
+    }
+    throw;
+  }
+  if (stamp) {
+    stamp->state = StampState::Committed;
+  }
+  DiscardResult out;
+  out.removed = remove_journal(entry.journal, legacy).empty();
+  if (out.removed) {
     catalog_.erase(id);
     retiring_.erase(entry.journal);
     health_.remove_failed.erase(std::remove(health_.remove_failed.begin(), health_.remove_failed.end(), id),
                                 health_.remove_failed.end());
     receipts_.drop(id);
     if (!request.empty()) {
-      receipts_.log(std::move(r));
+      try {
+        receipts_.log(std::move(r));
+      } catch (...) {
+        // The stamp already answers for the key.
+      }
     }
-    return;
+    return out;
   }
+  // Committed all the same: the journal is retired and can no longer be recovered. The files that are left go on a
+  // retry with the same key or at the next start.
   retiring_.insert(entry.journal);
-  health_.remove_failed.push_back(id);
-  throw JournalFailure("journal: the discard of " + id + " was recorded, but " + failed.front() +
-                           " could not be removed; a retry or the next start removes the files that are left",
-                       false);
+  if (std::find(health_.remove_failed.begin(), health_.remove_failed.end(), id) == health_.remove_failed.end()) {
+    health_.remove_failed.push_back(id);
+  }
+  std::fprintf(stderr, "[editor-worker] the discard of %s was recorded, but some of its files could not be removed\n",
+               id.c_str());
+  return out;
+}
+
+bool Persistence::retiring(const std::string &journal_id) const {
+  auto it = catalog_.find(journal_id);
+  return it != catalog_.end() && retiring_.count(it->second.journal) != 0;
 }
 
 std::string Persistence::resolve(const std::string &journal_id) const {
@@ -1235,6 +1399,22 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
   for (const Layer &l : doc->state.layers) {
     documents.raise_layer_counter(numeric_id(l.id, 'L'));
   }
+  // The table slot and the receipt are allocated, and a keyed recover is fenced, before the first write.
+  DocumentTable::Slot slot = documents.stage(doc->id);
+  StagedReceipt staged;
+  if (!attach && !request.empty()) {
+    ReceiptRecord r;
+    r.key = request.key;
+    r.method = request.method;
+    r.digest = request.digest;
+    r.scope = request.scope;
+    r.from = asked;
+    r.key_epoch = kKeyEpoch;
+    staged = receipts_.stage(doc->id, std::move(r));
+    RequestStamp fenced = request;
+    fenced.journal = uuid;
+    reserve(fenced, doc->id);
+  }
   open_tail(*doc, rs.revision);
   const LogEntry tail = chain.logs.back();
   auto drop = [&](bool unlink) {
@@ -1255,10 +1435,11 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
     drop(true);
     throw;
   }
+  const std::int64_t time = now_ms();
   if (!attach) {
     Json record{{"kind", "recover"},   {"document_id", asked},       {"from", asked},
                 {"to", doc->id},       {"revision", rs.revision},    {"journal_id", journal_id(rs.revision)},
-                {"time_ms", now_ms()}};
+                {"time_ms", time}};
     if (!request.empty()) {
       record["request"] = request_json(request);
     }
@@ -1275,24 +1456,26 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
       throw;
     }
   }
-  if (why.empty()) {
-    forget_older_layouts(uuid, chain.generation);
-  }
+  const std::uint64_t generation = chain.generation;
   if (!attach) {
-    receipts_.rename(asked, doc->id);
-    if (!request.empty()) {
-      ReceiptRecord r;
-      r.key = request.key;
-      r.method = request.method;
-      r.digest = request.digest;
-      r.revision = rs.revision;
-      r.from = asked;
-      r.key_epoch = kKeyEpoch;
-      r.time_ms = now_ms();
-      receipts_.add(doc->id, std::move(r));
+    publish_receipt(staged, rs.revision, time);
+    try {
+      receipts_.rename(asked, doc->id);
+    } catch (const std::exception &e) {
+      // The alias is in the recover record, so the next start has it; until then requests naming the old id are
+      // refused as not found rather than applied elsewhere.
+      std::fprintf(stderr, "[editor-worker] the alias %s -> %s was not indexed: %s\n", asked.c_str(),
+                   doc->id.c_str(), e.what());
     }
   }
-  Document &ref = documents.install(std::move(doc));
+  Document &ref = documents.install(std::move(slot), std::move(doc));
+  if (why.empty()) {
+    try {
+      forget_older_layouts(uuid, generation);
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "[editor-worker] older layouts of %s are kept for now: %s\n", asked.c_str(), e.what());
+    }
+  }
   // Listed until the document is open, so a failure on the way leaves it where Recover Documents can find it.
   catalog_.erase(listed);
   Recovery out;

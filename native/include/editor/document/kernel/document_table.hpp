@@ -11,11 +11,17 @@ namespace editor {
 
 class DocumentTable {
 public:
+  // A table entry allocated before a document's first record is written, so that installing the document once the
+  // record is on disk cannot fail.
+  using Slot = std::map<std::string, std::unique_ptr<Document>>::node_type;
+
   const Document *get(const std::string &id) const;
   Document &find(const std::string &id);
   const Layer &find_layer(const Document &doc, const std::string &layer_id) const;
   bool contains(const std::string &id) const { return docs_.count(id) != 0; }
   Document &install(std::unique_ptr<Document> doc);
+  Slot stage(const std::string &id) const;
+  Document &install(Slot &&slot, std::unique_ptr<Document> doc) noexcept;
   void erase(const std::string &id) { docs_.erase(id); }
 
   std::uint64_t reserve_number() { return ++next_document_; }

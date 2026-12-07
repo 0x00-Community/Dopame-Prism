@@ -39,6 +39,8 @@ struct NewDocument {
 };
 
 struct OpenOptions {
+  // The document number, taken before the job runs so that a keyed open can fence its result id first.
+  std::uint64_t number = 0;
   Parsed<std::string> name;
   Parsed<ProfilePolicy> policy;
   Parsed<std::optional<RawLayout>> raw;
@@ -50,7 +52,14 @@ struct StagedOpen {
   Json profile_report;
   std::string kind;
   RequestStamp request{};
+  // Allocated before the first record is written, so installing after it cannot fail.
+  StagedReceipt receipt{};
+  DocumentTable::Slot slot{};
+  std::int64_t time_ms = 0;
 };
+
+// The lease an asset reference names: `asset_id`, or the content address `asset_sha256` + `asset_size`.
+std::string asset_lease(AssetStore &assets, const Json &args);
 
 struct AssetProfile {
   bool embedded = false;
@@ -106,6 +115,8 @@ struct CommitJob {
   Json receipt;
   std::string journal;
   RequestStamp request;
+  StagedReceipt staged;
+  std::int64_t time_ms = 0;
 };
 
 class Kernel {
@@ -116,7 +127,11 @@ public:
   const Document &duplicate_document(const Document &source, std::uint64_t number, const std::string &name);
   StagedOpen stage_open_png(const std::vector<std::uint8_t> &binary, const OpenOptions &options);
   StagedOpen stage_open_asset(const std::string &asset_id, const OpenOptions &options);
-  const Document &adopt(StagedOpen &staged);
+  // On the main thread before the open job: the result id, its table slot and receipt, and a keyed request's
+  // reservation. Returns the document number for OpenOptions.
+  std::uint64_t prepare_open(StagedOpen &staged);
+  void journal_open(StagedOpen &staged);
+  const Document &adopt(StagedOpen &staged) noexcept;
   AssetProfile asset_profile(const std::string &asset_id);
   void close_document(const std::string &id);
   std::vector<std::string> validate(Document &doc, const TxRequest &tx, const std::vector<std::uint8_t> &binary);
@@ -166,7 +181,7 @@ private:
   void admit(std::uint64_t estimate, bool partial, const std::string &what) const;
   void admit_places(const Json &ops, const std::vector<BinarySlice> &binaries) const;
   std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);
-  std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
+  std::unique_ptr<Document> new_document(const OpenOptions &options, int width, int height);
   StagedOpen open_flat(const OpenOptions &options, const std::uint8_t *data, std::size_t size, int width, int height,
                        const char *kind);
   StagedOpen open_raw(const OpenOptions &options, const std::uint8_t *data, std::size_t size, const RawLayout &layout);

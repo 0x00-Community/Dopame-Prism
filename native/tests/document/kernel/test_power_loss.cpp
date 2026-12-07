@@ -791,7 +791,9 @@ TEST(a_checksummed_but_malformed_record_after_the_first_tile_update_stops_there)
   CHECK(test_support::file_text(log).size() > end);
 }
 
-TEST(a_discard_whose_files_cannot_be_removed_is_not_reported_as_done) {
+TEST(a_discard_whose_files_cannot_be_removed_is_committed_and_removes_them_on_retry) {
+  // The retire record is the discard's commit (M458): once it is on disk the journal can no longer be recovered,
+  // whether or not its files went. The reply says what was removed, and the same key removes the rest.
   test_support::TempDir temp("editor-discard-fail");
   std::string id;
   {
@@ -802,25 +804,52 @@ TEST(a_discard_whose_files_cannot_be_removed_is_not_reported_as_done) {
   {
     ArmedFault unlink("journal.unlink", 1, FaultMode::Fail);
     Call discarded = s.call("journal.discard", {{"journal_id", id}}, "discard-fail");
-    CHECK(!discarded.ok());
-    CHECK_EQ(discarded.response["error"]["details"].value("outcome", ""), std::string("unknown"));
+    REQUIRE(discarded.ok());
+    CHECK_EQ(test_support::fault_hits("journal.unlink"), 1);
+    CHECK(!discarded.result().value("removed", true));
   }
   CHECK(!test_support::journal_layouts(journal_dir(temp.path())).empty());
   CHECK(listed(journals(s), id) == nullptr);
-  Call status = s.call("request.status", {{"idempotency_key", "discard-fail"}});
-  CHECK_EQ(status.result().value("status", ""), std::string("unknown"));
+  CHECK_EQ(s.call("request.status", {{"idempotency_key", "discard-fail"}}).result().value("status", ""),
+           std::string("committed"));
+  CHECK_EQ(s.call("document.recover", {{"journal_id", id}}).code(), std::string("NOT_FOUND"));
+  Call retried = s.call("journal.discard", {{"journal_id", id}}, "discard-fail");
+  REQUIRE(retried.ok());
+  CHECK(retried.result().value("removed", false));
+  CHECK(test_support::journal_layouts(journal_dir(temp.path())).empty());
+  CHECK_EQ(s.call("request.status", {{"idempotency_key", "discard-fail"}}).result().value("status", ""),
+           std::string("committed"));
+}
+
+TEST(a_discard_whose_retire_record_is_not_settled_stays_uncertain_until_a_restart) {
+  test_support::TempDir temp("editor-discard-unknown");
+  std::string id;
   {
+    JournalStack s(temp.path());
+    id = prepare(s).doc;
+    // A keyed create first, so that the request log already has its epoch line and the fault hits the retire.
+    REQUIRE(s.call("document.create", {{"width", 8}, {"height", 8}}, "create-first").ok());
+  }
+  {
+    JournalStack s(temp.path());
     test_support::arm_fault("requests.fsync", 1, FaultMode::Fail);
     test_support::arm_fault("requests.rollback", 1, FaultMode::Fail);
-    Call again = s.call("journal.discard", {{"journal_id", id}}, "discard-fail-2");
+    Call first = s.call("journal.discard", {{"journal_id", id}}, "discard-unknown");
+    CHECK_EQ(test_support::fault_hits("requests.fsync"), 1);
     test_support::disarm_faults();
-    CHECK(!again.ok());
+    CHECK(!first.ok());
+    CHECK_EQ(first.response["error"]["details"].value("outcome", ""), std::string("unknown"));
+    CHECK_EQ(s.call("request.status", {{"idempotency_key", "discard-unknown"}}).result().value("status", ""),
+             std::string("uncertain"));
+    Call again = s.call("journal.discard", {{"journal_id", id}}, "discard-unknown");
     CHECK_EQ(again.response["error"]["details"].value("outcome", ""), std::string("unknown"));
   }
-  Call retried = s.call("journal.discard", {{"journal_id", id}}, "discard-fail");
-  CHECK(retried.ok());
-  CHECK(test_support::journal_layouts(journal_dir(temp.path())).empty());
-  CHECK_EQ(s.call("request.status", {{"idempotency_key", "discard-fail"}}).result().value("status", ""), std::string("committed"));
+  // The retire record was written whole, so the restart reads the discard as committed.
+  JournalStack s(temp.path());
+  CHECK_EQ(s.call("request.status", {{"idempotency_key", "discard-unknown"}}).result().value("status", ""),
+           std::string("committed"));
+  CHECK(listed(journals(s), id) == nullptr);
+  CHECK(s.call("journal.discard", {{"journal_id", id}}, "discard-unknown").ok());
 }
 
 TEST(adopting_an_older_recovery_does_not_take_a_pack_that_is_not_its_own) {

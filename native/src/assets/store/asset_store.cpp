@@ -477,6 +477,18 @@ MappedFile AssetStore::map(const std::string &id) {
 
 const AssetInfo &AssetStore::info(const std::string &id) { return entry(id).info; }
 
+std::string AssetStore::find_content(const std::string &sha256, std::uint64_t size) {
+  for (auto &kv : entries_) {
+    Entry &e = kv.second;
+    if (e.ready && !e.output && e.info.size == size && e.info.sha256 == sha256) {
+      e.expires = now() + kAssetLeaseMs;
+      return kv.first;
+    }
+  }
+  fail(StatusCode::NotFound, "no uploaded asset holds content " + sha256 + " of " + std::to_string(size) +
+                                 " bytes; upload it again");
+}
+
 OutputAsset::OutputAsset(AssetStore &store, const std::string &name, const std::string &mime)
     : store_(store), id_(store.open_output(name, mime)) {}
 

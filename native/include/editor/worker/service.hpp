@@ -38,7 +38,7 @@ public:
   Service &operator=(const Service &) = delete;
 
   OutFrame handle(const InFrame &in, ReadStatus status = ReadStatus::Ok) noexcept;
-  Route route(const InFrame &in, ReadStatus status) const noexcept;
+  Route route(const InFrame &in, ReadStatus status, std::string *key = nullptr) const noexcept;
   std::unique_ptr<ServiceJob> begin(InFrame &&in, ReadStatus status, OutFrame &now) noexcept;
   OutFrame finish(ServiceJob &job) noexcept;
   OutFrame refuse(const InFrame &in, StatusCode code, const std::string &message) noexcept;
@@ -47,6 +47,7 @@ public:
   void set_inflight(std::function<bool(const std::string &)> inflight) { inflight_ = std::move(inflight); }
   Json request_status(const std::string &key) const;
   std::size_t cached_keys() const { return cache_.size(); }
+  std::size_t open_slots() const { return slots_.size(); }
 
 private:
   struct Cached {
@@ -55,12 +56,21 @@ private:
     Blob binary;
     std::string digest;
     std::string method;
-    std::string document;
+    std::string scope;
+  };
+  // A keyed request from the moment it is claimed (before any I/O) until its outcome is settled. One whose journal
+  // write could not be settled stays, uncertain, until a restart reads the journal.
+  struct Slot {
+    std::string method;
+    std::string digest;
+    std::string scope;
+    bool uncertain = false;
   };
   OutFrame respond(const InFrame &in, ReadStatus status);
   Json open(const InFrame &in, ReadStatus status, RequestEnvelope &env);
   bool replay(const RequestEnvelope &env, Outcome &out) const;
-  void keep(const RequestEnvelope &env, const Outcome &out) noexcept;
+  void claim(const RequestEnvelope &env);
+  void settle(const RequestEnvelope &env, Outcome &out) noexcept;
   OutFrame seal_committed(const RequestEnvelope &env, Outcome &out);
   OutFrame seal(const RequestEnvelope &env, Outcome &out);
   OutFrame fallback() noexcept;
@@ -70,6 +80,7 @@ private:
   bool verbose_ = false;
   std::unordered_map<std::string, Cached> cache_;
   std::deque<std::string> cache_order_;
+  std::unordered_map<std::string, Slot> slots_;
   std::string spare_fallback_;
   std::function<Json(const Json &)> cancel_;
   std::function<Json()> progress_;
@@ -96,6 +107,7 @@ private:
   struct Waiting {
     InFrame frame;
     ReadStatus status = ReadStatus::Ok;
+    std::string key;
   };
   void start(InFrame &&in, ReadStatus status);
   Json cancel(const Json &payload);

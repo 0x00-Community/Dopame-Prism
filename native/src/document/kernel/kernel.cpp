@@ -3,6 +3,7 @@
 #include "editor/assets/codecs/image_codec.hpp"
 #include "editor/assets/codecs/png_codec.hpp"
 #include "editor/assets/psd/psd_codec.hpp"
+#include "editor/base/fault.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/color/color_convert.hpp"
 #include "editor/document/args/args.hpp"
@@ -127,16 +128,51 @@ Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
 }
 
 Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::string &kind) {
-  persistence_.journal_document(*doc, kind, request_);
-  Document &installed = documents_.install(std::move(doc));
-  persistence_.note(installed, request_, installed.revision, "");
+  // Everything the install needs is allocated before the reservation and the first record; once the record is on
+  // disk the document and its receipt are published without anything that can fail.
+  DocumentTable::Slot slot = documents_.stage(doc->id);
+  StagedReceipt staged = persistence_.stage_receipt(doc->id, request_, "");
+  persistence_.reserve(request_, doc->id);
+  const std::int64_t time = persistence_.journal_document(*doc, kind, request_);
+  persistence_.publish_receipt(staged, doc->revision, time);
+  Document &installed = documents_.install(std::move(slot), std::move(doc));
+  (void)EDITOR_FAULT("install.published");
   return installed;
 }
 
-const Document &Kernel::adopt(StagedOpen &staged) {
-  const Document &installed = documents_.install(std::move(staged.doc));
-  persistence_.note(installed, staged.request, installed.revision, "");
-  return installed;
+std::string asset_lease(AssetStore &assets, const Json &args) {
+  const bool by_lease = has_field(args, "asset_id");
+  const bool by_content = has_field(args, "asset_sha256") || has_field(args, "asset_size");
+  if (by_lease == by_content) {
+    fail(StatusCode::InvalidArgument, "name the asset either by asset_id or by asset_sha256 and asset_size");
+  }
+  if (by_lease) {
+    return get_string(args, "asset_id");
+  }
+  const std::string sha = get_string(args, "asset_sha256");
+  if (sha.size() != 64 || sha.find_first_not_of("0123456789abcdef") != std::string::npos) {
+    fail(StatusCode::InvalidArgument, "asset_sha256 must be 64 lowercase hex digits");
+  }
+  const std::int64_t size = get_int_in(args, "asset_size", 0, static_cast<std::int64_t>(kMaxAssetBytes));
+  return assets.find_content(sha, static_cast<std::uint64_t>(size));
+}
+
+std::uint64_t Kernel::prepare_open(StagedOpen &staged) {
+  const std::uint64_t number = documents_.reserve_number();
+  const std::string id = "D" + std::to_string(number);
+  staged.slot = documents_.stage(id);
+  staged.receipt = persistence_.stage_receipt(id, staged.request, "");
+  persistence_.reserve(staged.request, id);
+  return number;
+}
+
+void Kernel::journal_open(StagedOpen &staged) {
+  staged.time_ms = persistence_.journal_document(*staged.doc, staged.kind, staged.request);
+}
+
+const Document &Kernel::adopt(StagedOpen &staged) noexcept {
+  persistence_.publish_receipt(staged.receipt, staged.doc->revision, staged.time_ms);
+  return documents_.install(std::move(staged.slot), std::move(staged.doc));
 }
 
 const Document &Kernel::create_document(const NewDocument &spec) {
@@ -186,7 +222,7 @@ StagedOpen Kernel::open_flat(const OpenOptions &options, const std::uint8_t *dat
   if (estimate_image(data, size, estimate)) {
     admit(estimate.bytes, estimate.partial, open_label(options));
   }
-  auto doc = new_document(options.name.get(), w, h);
+  auto doc = new_document(options, w, h);
   Layer layer;
   layer.id = documents_.next_layer_id();
   layer.name = "Background";
@@ -228,9 +264,10 @@ StagedOpen Kernel::open_flat(const OpenOptions &options, const std::uint8_t *dat
   return StagedOpen{std::move(doc), std::move(import), std::move(report), kind};
 }
 
-std::unique_ptr<Document> Kernel::new_document(const std::string &name, int width, int height) {
+std::unique_ptr<Document> Kernel::new_document(const OpenOptions &options, int width, int height) {
   auto doc = std::make_unique<Document>();
-  const std::uint64_t number = documents_.reserve_number();
+  const std::string &name = options.name.get();
+  const std::uint64_t number = options.number != 0 ? options.number : documents_.reserve_number();
   doc->id = "D" + std::to_string(number);
   doc->name = name.empty() ? "Untitled-" + std::to_string(number) : name;
   doc->state.width = width;
@@ -253,7 +290,7 @@ StagedOpen Kernel::open_raw(const OpenOptions &options, const std::uint8_t *data
   const std::size_t pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
   admit(tile_grid_bytes(w, h) * (deep ? 2 : 1) + static_cast<std::uint64_t>(extras) * pixels * 2, false,
         open_label(options));
-  auto doc = new_document(options.name.get(), w, h);
+  auto doc = new_document(options, w, h);
   Layer layer;
   layer.id = documents_.next_layer_id();
   layer.name = "Background";
@@ -355,7 +392,7 @@ StagedOpen Kernel::stage_open_asset(const std::string &asset_id, const OpenOptio
     psd.fetch = [&file](std::size_t offset, std::size_t size, std::uint8_t *dst) {
       return file.read(offset, size, dst);
     };
-    auto doc = new_document(options.name.get(), psd.width, psd.height);
+    auto doc = new_document(options, psd.width, psd.height);
     const ProfilePolicy policy = options.policy.get();
     Json report = import_psd(psd, doc->state, documents_.layer_counter(), doc->generation_clock, pool_, typeset_);
     if (psd.depth == 16) {
@@ -407,7 +444,8 @@ std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector
     }
     if (op_takes_binary(op)) {
       ++binary_ops;
-      if (has_field(op, "args") && op["args"].is_object() && has_field(op["args"], "asset_id")) {
+      if (has_field(op, "args") && op["args"].is_object() &&
+          (has_field(op["args"], "asset_id") || has_field(op["args"], "asset_sha256"))) {
         with_asset = &op["args"];
       }
     }
@@ -418,7 +456,7 @@ std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector
   if (binary_ops != 1 || !binary.empty()) {
     fail(StatusCode::InvalidArgument, "an image.place with asset_id must be the only binary op and carry no binary");
   }
-  mapped = assets_.map(get_string(*with_asset, "asset_id"));
+  mapped = assets_.map(asset_lease(assets_, *with_asset));
   return {BinarySlice{mapped.data(), mapped.size()}};
 }
 

@@ -58,8 +58,8 @@ Reply journal_list(Kernel &k, const Json &, const InFrame &) {
 }
 
 Reply journal_discard(Kernel &k, const Json &p, const InFrame &) {
-  k.persistence().discard(k.documents(), get_string(p, "journal_id"), k.request());
-  return {Json::object(), {}};
+  const DiscardResult done = k.persistence().discard(k.documents(), get_string(p, "journal_id"), k.request());
+  return {Json{{"removed", done.removed}}, {}};
 }
 
 Reply journal_cleanup(Kernel &k, const Json &p, const InFrame &) {

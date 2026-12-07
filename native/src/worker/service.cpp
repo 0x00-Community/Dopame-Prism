@@ -11,6 +11,7 @@
 #include "editor/scheduler/interrupt.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/methods.hpp"
+#include "editor/worker/request_digest.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -181,74 +182,6 @@ unsigned method_flags(const std::string &method) {
 }
 
 
-constexpr std::size_t kDigestChunk = std::size_t{1} << 20;
-
-std::string binary_digest(ThreadPool &pool, const std::vector<std::uint8_t> &binary) {
-  if (binary.empty()) {
-    return "";
-  }
-  const std::size_t chunks = (binary.size() + kDigestChunk - 1) / kDigestChunk;
-  std::vector<Sha256Digest> parts(chunks);
-  pool.parallel_for(chunks, [&](std::size_t i) {
-    const std::size_t at = i * kDigestChunk;
-    parts[i] = sha256(binary.data() + at, std::min(kDigestChunk, binary.size() - at));
-  });
-  Sha256 h;
-  const std::string size = std::to_string(binary.size());
-  h.update(size.data(), size.size());
-  for (const Sha256Digest &d : parts) {
-    h.update(d.data(), d.size());
-  }
-  return to_hex(h.finish());
-}
-
-std::string asset_digest(Kernel &kernel, const Json &id) {
-  if (!id.is_string()) {
-    return id.dump();
-  }
-  (void)EDITOR_FAULT("digest.asset");
-  try {
-    const std::string &sha = kernel.assets().info(id.get<std::string>()).sha256;
-    if (!sha.empty()) {
-      return "sha256:" + sha;
-    }
-  } catch (const std::exception &) {
-  }
-  return "lease:" + id.get<std::string>();
-}
-
-std::string payload_digest(Kernel &kernel, const std::string &method, const Json &payload,
-                           const std::vector<std::uint8_t> &binary) {
-  Sha256 h;
-  auto put = [&h](const std::string &text) {
-    h.update(text.data(), text.size());
-    h.update("\n", 1);
-  };
-  put(method);
-  if (payload.is_object()) {
-    for (auto it = payload.begin(); it != payload.end(); ++it) {
-      if (it.key() == "document_id") {
-        continue;
-      }
-      put(it.key());
-      if (it.key() == "transaction" && it->is_object()) {
-        for (auto t = it->begin(); t != it->end(); ++t) {
-          if (t.key() != "document_id") {
-            put(t.key());
-            put(t->dump(-1, ' ', false, Json::error_handler_t::replace));
-          }
-        }
-      } else if (it.key() == "asset_id") {
-        put(asset_digest(kernel, *it));
-      } else {
-        put(it->dump(-1, ' ', false, Json::error_handler_t::replace));
-      }
-    }
-  }
-  put(binary_digest(kernel.pool(), binary));
-  return to_hex(h.finish());
-}
-
 double elapsed_ms(std::chrono::steady_clock::time_point since) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
 }
@@ -295,9 +228,14 @@ struct RequestEnvelope {
   std::string key;
   std::string digest;
   std::string document;
+  // What the request names: payload.document_id, else payload.transaction.document_id, else payload.journal_id;
+  // "" for none. A receipt keeps it apart from the document the request made or changed.
+  std::string scope;
   bool durable = false;
 
-  RequestStamp stamp() const { return durable && !key.empty() ? RequestStamp{key, method, digest} : RequestStamp{}; }
+  RequestStamp stamp() const {
+    return durable && !key.empty() ? RequestStamp{key, method, digest, scope, {}} : RequestStamp{};
+  }
 };
 
 struct Outcome {
@@ -332,6 +270,9 @@ void absorb(Outcome &out, std::exception_ptr error) {
   } catch (const JournalFailure &e) {
     fail_with(out, e.code(), e.what());
     out.body["details"] = Json{{"reason", "journal"}, {"outcome", e.settled() ? "not_committed" : "unknown"}};
+  } catch (const JournalReadOnly &e) {
+    fail_with(out, e.code(), e.what());
+    out.body["details"] = Json{{"reason", "journal"}, {"outcome", "not_committed"}, {"read_only", true}};
   } catch (const JournalCorrupt &e) {
     fail_with(out, e.code(), e.what());
     out.body["details"] = Json{{"reason", "corrupt"}, {"file", e.file}, {"offset", e.offset}, {"last_good_revision", e.revision}};
@@ -404,6 +345,10 @@ Json restored_receipt(const ReceiptRecord &r) {
 }
 
 Json receipt_fields(const Json &body) {
+  if (body.is_object() && !body.contains("transaction_id") && body.contains("document_id") && body.contains("revision")) {
+    // A create, open, duplicate or recover: the document it made.
+    return Json{{"document_id", body["document_id"]}, {"revision", body["revision"]}, {"committed", true}, {"partial", true}};
+  }
   if (!body.is_object() || !body.contains("transaction_id") || !body.contains("revision")) {
     return Json();
   }
@@ -448,7 +393,7 @@ OutFrame Service::handle(const InFrame &in, ReadStatus status) noexcept {
   return fallback();
 }
 
-Route Service::route(const InFrame &in, ReadStatus status) const noexcept {
+Route Service::route(const InFrame &in, ReadStatus status, std::string *key) const noexcept {
   if (status != ReadStatus::Ok) {
     return Route::Read;
   }
@@ -456,6 +401,9 @@ Route Service::route(const InFrame &in, ReadStatus status) const noexcept {
     const Json request = Json::parse(in.json, nullptr, false);
     if (!request.is_object() || !has_field(request, "method") || !request["method"].is_string()) {
       return Route::Read;
+    }
+    if (key && has_field(request, "idempotency_key") && request["idempotency_key"].is_string()) {
+      *key = request["idempotency_key"].get<std::string>();
     }
     auto it = method_table().find(request["method"].get<std::string>());
     if (it == method_table().end()) {
@@ -528,7 +476,26 @@ Json Service::open(const InFrame &in, ReadStatus status, RequestEnvelope &env) {
     }
     env.durable = (method_flags(env.method) & kDurable) != 0;
     const Json &payload = payload_of(request);
-    env.digest = payload_digest(kernel_, env.method, payload, in.binary);
+    const AssetLookup assets = [this](const std::string &lease, AssetIdentity &id) {
+      (void)EDITOR_FAULT("digest.asset");
+      try {
+        const AssetInfo &info = kernel_.assets().info(lease);
+        if (info.sha256.empty()) {
+          return false;
+        }
+        id.sha256 = info.sha256;
+        id.size = info.size;
+        return true;
+      } catch (const Error &) {
+        return false;
+      }
+    };
+    const CanonicalRequest canonical = canonical_request(in.json, env.method, assets);
+    if (!canonical.ok()) {
+      fail(canonical.missing_asset ? StatusCode::NotFound : StatusCode::InvalidArgument, canonical.error);
+    }
+    env.digest =
+        request_digest(env.method, canonical.payload, in.binary.size(), binary_identity(kernel_.pool(), in.binary));
     // A target that is present but not a string names no document, so it can never match the one a receipt
     // belongs to: the placeholder below is not a valid id and makes such a replay a conflict.
     constexpr const char *kMalformed = "\x01malformed";
@@ -540,8 +507,57 @@ Json Service::open(const InFrame &in, ReadStatus status, RequestEnvelope &env) {
       const Json &nested = payload["transaction"]["document_id"];
       env.nested = nested.is_string() ? nested.get<std::string>() : kMalformed;
     }
+    env.scope = !env.document.empty() ? env.document : env.nested;
+    if (env.scope.empty() && payload.contains("journal_id")) {
+      env.scope = payload["journal_id"].is_string() ? payload["journal_id"].get<std::string>() : kMalformed;
+    }
   }
   return request;
+}
+
+namespace {
+
+Json stamp_receipt(const KeyStamp &s) {
+  Json out{{"restored", true}, {"committed", true}, {"partial", true}, {"method", s.method}};
+  if (s.method == "journal.discard") {
+    out["discarded"] = s.result;
+    return out;
+  }
+  out["document_id"] = s.result;
+  out["revision"] = s.revision;
+  out["journal_id"] = "j-" + std::to_string(s.revision);
+  return out;
+}
+
+void uncertain(Outcome &out) {
+  fail_with(out, StatusCode::InternalError,
+            "the first request with this idempotency_key may or may not have been applied: a journal write failed "
+            "and could not be rolled back. Its outcome is known after the editor restarts");
+  out.body["details"] = Json{{"reason", "journal"}, {"outcome", "unknown"}};
+}
+
+// Errors that say what the request is, not what happened to it: replaying them under the same key gives the same
+// answer, so they are kept. The rest left nothing behind and a retry with the same key runs again: memory,
+// deadline, cancel, an internal or journal failure, and NOT_FOUND (the document may be recovered, the asset
+// uploaded again).
+bool terminal(const Outcome &out) {
+  if (out.ok) {
+    return true;
+  }
+  const Json &details = out.body.contains("details") ? out.body["details"] : Json();
+  if (details.is_object() && details.value("reason", "") == "journal") {
+    return false;
+  }
+  const std::string code = out.body.value("code", "");
+  for (StatusCode c : {StatusCode::InvalidArgument, StatusCode::RevisionConflict, StatusCode::PermissionDenied,
+                       StatusCode::Unsupported}) {
+    if (code == status_name(c)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 }
 
 bool Service::replay(const RequestEnvelope &env, Outcome &out) const {
@@ -555,19 +571,44 @@ bool Service::replay(const RequestEnvelope &env, Outcome &out) const {
     out.body["details"] = Json{{"reason", "idempotency"}, {"method", first}};
     return true;
   };
-  const ReceiptIndex &index = kernel_.persistence().receipts();
-  auto elsewhere = [&](const std::string &first) {
-    if (first.empty()) {
+  Persistence &persistence = kernel_.persistence();
+  const ReceiptIndex &index = persistence.receipts();
+  // The target is compared through the recover aliases, so a request naming a document by its old id still
+  // matches; the result owner (a duplicate's copy, a recovered document) is never compared with it.
+  auto elsewhere = [&](const std::string &scope) {
+    if (scope.empty() && env.scope.empty()) {
       return false;
     }
-    const std::string owner = index.alias(first);
-    return (!env.document.empty() && index.alias(env.document) != owner) ||
-           (!env.nested.empty() && index.alias(env.nested) != owner);
+    if (scope.empty() || env.scope.empty()) {
+      return true;
+    }
+    const std::string owner = index.alias(scope);
+    return index.alias(env.scope) != owner || (!env.nested.empty() && index.alias(env.nested) != owner);
   };
+  auto differs = [&](const std::string &method, const std::string &digest, const std::string &scope) {
+    return method != env.method || digest != env.digest || elsewhere(scope);
+  };
+  auto slot = slots_.find(env.key);
+  if (slot != slots_.end()) {
+    if (differs(slot->second.method, slot->second.digest, slot->second.scope)) {
+      return conflict(slot->second.method);
+    }
+    out.replayed = true;
+    if (slot->second.uncertain) {
+      uncertain(out);
+    } else {
+      fail_with(out, StatusCode::Interrupted, "the first request with this idempotency_key is still running");
+      out.body["details"] = Json{{"reason", "in_progress"}};
+    }
+    return true;
+  }
   auto hit = cache_.find(env.key);
   if (hit != cache_.end()) {
-    if (hit->second.digest != env.digest || elsewhere(hit->second.document)) {
+    if (differs(hit->second.method, hit->second.digest, hit->second.scope)) {
       return conflict(hit->second.method);
+    }
+    if (hit->second.method == "journal.discard" && persistence.retiring(hit->second.scope)) {
+      return false;
     }
     out.ok = hit->second.ok;
     out.body = hit->second.body;
@@ -575,47 +616,114 @@ bool Service::replay(const RequestEnvelope &env, Outcome &out) const {
     out.replayed = true;
     return true;
   }
-  if (!env.durable) {
-    return false;
-  }
-  const ReceiptRecord *r = index.find(env.key);
-  if (!r) {
-    return false;
-  }
-  if (r->digest != env.digest || r->method != env.method || elsewhere(r->document)) {
-    return conflict(r->method);
-  }
-  if (r->method == "document.recover") {
-    return false;
-  }
-  out.replayed = true;
-  if (r->outcome == ReceiptOutcome::Rejected) {
-    fail_with(out, StatusCode::InvalidArgument, "the first request with this idempotency_key was rejected");
-    out.body["code"] = r->error;
-    out.body["details"] = Json{{"restored", true}};
+  // Every keyed request is checked against the durable records, so a key once used by a durable request is never
+  // reused by another method, durable or not.
+  if (const ReceiptRecord *r = index.find(env.key)) {
+    if (r->key_epoch < kKeyEpoch || differs(r->method, r->digest, r->scope)) {
+      return conflict(r->method);
+    }
+    if (r->method == "document.recover" ||
+        (r->outcome == ReceiptOutcome::Discarded && persistence.retiring(r->from))) {
+      return false;
+    }
+    out.replayed = true;
+    if (r->outcome == ReceiptOutcome::Rejected) {
+      fail_with(out, StatusCode::InvalidArgument, "the first request with this idempotency_key was rejected");
+      out.body["code"] = r->error;
+      out.body["details"] = Json{{"restored", true}};
+      return true;
+    }
+    out.ok = true;
+    out.body = restored_receipt(*r);
     return true;
   }
-  out.ok = true;
-  out.body = restored_receipt(*r);
-  return true;
+  const KeyStamp *s = persistence.stamp(env.key);
+  if (!s) {
+    return false;
+  }
+  if (differs(s->method, s->digest, s->scope)) {
+    return conflict(s->method);
+  }
+  switch (s->state) {
+  case StampState::Committed:
+    if (s->method == "document.recover" || (s->method == "journal.discard" && persistence.retiring(s->result))) {
+      return false;
+    }
+    out.replayed = true;
+    out.ok = true;
+    out.body = stamp_receipt(*s);
+    return true;
+  case StampState::Rejected:
+    out.replayed = true;
+    fail_with(out, StatusCode::InvalidArgument, "the first request with this idempotency_key was rejected");
+    out.body["code"] = s->error;
+    out.body["details"] = Json{{"restored", true}};
+    return true;
+  case StampState::Uncertain:
+    out.replayed = true;
+    uncertain(out);
+    return true;
+  case StampState::Reserved:
+  case StampState::Absent:
+    break;
+  }
+  return false;
 }
 
-void Service::keep(const RequestEnvelope &env, const Outcome &out) noexcept {
+void Service::claim(const RequestEnvelope &env) {
   if (env.key.empty()) {
     return;
   }
+  slots_[env.key] = Slot{env.method, env.digest, env.scope, false};
+}
+
+void Service::settle(const RequestEnvelope &env, Outcome &out) noexcept {
+  // Only the request that claimed the key settles it; a request refused before it ran leaves no trace.
+  auto slot = env.key.empty() ? slots_.end() : slots_.find(env.key);
+  if (slot == slots_.end() || slot->second.uncertain || slot->second.digest != env.digest) {
+    return;
+  }
   try {
-    (void)EDITOR_FAULT("reply.keep");
-    const bool journal = !out.ok && out.body.contains("details") && out.body["details"].value("reason", "") == "journal";
-    const bool conflict = !out.ok && out.body["code"] == status_name(StatusCode::IdempotencyConflict);
-    if (out.ok || (!journal && !conflict && !out.body["retryable"].get<bool>() &&
-                   out.body["code"] != status_name(StatusCode::Cancelled))) {
-      remember(env.key, Cached{out.ok, out.body, out.binary, env.digest, env.method, env.document});
-      if (!out.ok && env.durable && out.body["code"] != status_name(StatusCode::NotFound)) {
-        kernel_.persistence().reject(env.stamp(), out.body["code"].get<std::string>());
+    Persistence &persistence = kernel_.persistence();
+    if (!out.ok && env.durable) {
+      // A failure after the commit record is on disk does not undo the commit: the reply is the receipt, marked
+      // degraded.
+      const ReceiptRecord *r = persistence.receipts().find(env.key);
+      const KeyStamp *s = persistence.stamp(env.key);
+      if (r && r->outcome != ReceiptOutcome::Rejected && r->digest == env.digest && r->method == env.method) {
+        out = Outcome{};
+        out.ok = true;
+        out.body = restored_receipt(*r);
+        out.body["degraded"] = true;
+      } else if (s && s->state == StampState::Committed && s->digest == env.digest && s->method == env.method) {
+        out = Outcome{};
+        out.ok = true;
+        out.body = stamp_receipt(*s);
+        out.body["degraded"] = true;
       }
     }
+    (void)EDITOR_FAULT("reply.keep");
+    const Json &details = !out.ok && out.body.contains("details") ? out.body["details"] : Json();
+    if (details.is_object() && details.value("reason", "") == "journal" && details.value("outcome", "") == "unknown") {
+      // Neither applied nor refused for certain: the key stays taken until a restart reads the journal.
+      slot->second.uncertain = true;
+      persistence.settle_stamp(env.key, StampState::Uncertain, "");
+      return;
+    }
+    if (terminal(out)) {
+      remember(env.key, Cached{out.ok, out.body, out.binary, env.digest, env.method, env.scope});
+      if (!out.ok && env.durable) {
+        const std::string code = out.body["code"].get<std::string>();
+        persistence.reject(env.stamp(), code);
+        persistence.settle_stamp(env.key, StampState::Rejected, code);
+      }
+    } else if (!out.ok) {
+      persistence.settle_stamp(env.key, StampState::Absent, "");
+    }
   } catch (...) {
+  }
+  if (!slot->second.uncertain) {
+    slots_.erase(slot);
   }
 }
 
@@ -628,6 +736,7 @@ OutFrame Service::respond(const InFrame &in, ReadStatus status) {
       const MethodSpec &spec = lookup(env.method);
       const Json &payload = payload_of(request);
       Kernel::RequestScope scope(kernel_, env.stamp());
+      claim(env);
       attempt(out, [&] {
         if (env.method == "job.cancel") {
           return Reply{cancel_ ? cancel_(payload) : Json{{"cancelled", false}}, {}};
@@ -645,10 +754,11 @@ OutFrame Service::respond(const InFrame &in, ReadStatus status) {
         }
         return spec.fn(kernel_, payload, in);
       });
-      keep(env, out);
+      settle(env, out);
     }
   } catch (...) {
     absorb(out, std::current_exception());
+    settle(env, out);
   }
   return seal_committed(env, out);
 }
@@ -657,7 +767,12 @@ Json Service::request_status(const std::string &key) const {
   if (key.empty()) {
     fail(StatusCode::InvalidArgument, "idempotency_key must not be empty");
   }
-  if (inflight_ && inflight_(key)) {
+  auto slot = slots_.find(key);
+  if (slot != slots_.end() && slot->second.uncertain) {
+    // Not "unknown": that would invite a re-run, and the first attempt may be on disk.
+    return Json{{"status", "uncertain"}, {"method", slot->second.method}};
+  }
+  if (slot != slots_.end() || (inflight_ && inflight_(key))) {
     return Json{{"status", "in_progress"}};
   }
   auto hit = cache_.find(key);
@@ -665,7 +780,7 @@ Json Service::request_status(const std::string &key) const {
     Json out{{"status", hit->second.ok ? "committed" : "rejected"}, {"method", hit->second.method}};
     const Json &body = hit->second.body;
     if (hit->second.ok) {
-      for (const char *field : {"document_id", "revision", "transaction_id"}) {
+      for (const char *field : {"document_id", "revision", "transaction_id", "time_ms"}) {
         if (body.is_object() && body.contains(field)) {
           out[field] = body[field];
         }
@@ -675,22 +790,43 @@ Json Service::request_status(const std::string &key) const {
     }
     return out;
   }
-  const ReceiptRecord *r = kernel_.persistence().receipts().find(key);
-  if (!r) {
+  Persistence &persistence = kernel_.persistence();
+  if (const ReceiptRecord *r = persistence.receipts().find(key)) {
+    Json out{{"status", r->outcome == ReceiptOutcome::Rejected ? "rejected" : "committed"},
+             {"method", r->method},
+             {"restored", true},
+             {"time_ms", r->time_ms}};
+    if (r->outcome == ReceiptOutcome::Rejected) {
+      out["error"] = Json{{"code", r->error}};
+    } else if (r->outcome == ReceiptOutcome::Discarded) {
+      out["discarded"] = r->from;
+    } else {
+      out["document_id"] = r->document;
+      out["revision"] = r->revision;
+      if (!r->transaction_id.empty()) {
+        out["transaction_id"] = r->transaction_id;
+      }
+    }
+    return out;
+  }
+  const KeyStamp *st = persistence.stamp(key);
+  if (!st || st->state == StampState::Absent || st->state == StampState::Reserved) {
+    // Absence is proven: nothing this key names is on disk, so the request can be sent again.
     return Json{{"status", "unknown"}};
   }
-  Json out{{"status", r->outcome == ReceiptOutcome::Rejected ? "rejected" : "committed"},
-           {"method", r->method},
-           {"restored", true}};
-  if (r->outcome == ReceiptOutcome::Rejected) {
-    out["error"] = Json{{"code", r->error}};
-  } else if (r->outcome == ReceiptOutcome::Discarded) {
-    out["discarded"] = r->from;
+  Json out{{"method", st->method}, {"restored", true}, {"time_ms", st->time_ms}};
+  if (st->state == StampState::Uncertain) {
+    out["status"] = "uncertain";
+  } else if (st->state == StampState::Rejected) {
+    out["status"] = "rejected";
+    out["error"] = Json{{"code", st->error}};
   } else {
-    out["document_id"] = r->document;
-    out["revision"] = r->revision;
-    if (!r->transaction_id.empty()) {
-      out["transaction_id"] = r->transaction_id;
+    out["status"] = "committed";
+    if (st->method == "journal.discard") {
+      out["discarded"] = st->result;
+    } else {
+      out["document_id"] = st->result;
+      out["revision"] = st->revision;
     }
   }
   return out;
@@ -724,6 +860,7 @@ std::unique_ptr<ServiceJob> Service::begin(InFrame &&in, ReadStatus status, OutF
           fail(StatusCode::InternalError, job->env.method + " is not a job");
         }
         Kernel::RequestScope scope(kernel_, job->env.stamp());
+        claim(job->env);
         attempt(out, [&] {
           JobWork work = spec.job(kernel_, payload, job->frame);
           job->run = std::move(work.run);
@@ -734,10 +871,11 @@ std::unique_ptr<ServiceJob> Service::begin(InFrame &&in, ReadStatus status, OutF
           job->transaction_id = transaction_of(job->request);
           return job;
         }
-        keep(job->env, out);
+        settle(job->env, out);
       }
     } catch (...) {
       absorb(out, std::current_exception());
+      settle(job->env, out);
     }
     now = seal(job->env, out);
     return nullptr;
@@ -757,9 +895,10 @@ OutFrame Service::finish(ServiceJob &job) noexcept {
         }
         return job.finish();
       });
-      keep(job.env, out);
+      settle(job.env, out);
     } catch (...) {
       absorb(out, std::current_exception());
+      settle(job.env, out);
     }
     return seal_committed(job.env, out);
   } catch (...) {
@@ -887,12 +1026,13 @@ void Dispatcher::submit(InFrame &&in, ReadStatus status) {
     start(std::move(in), status);
     return;
   }
-  if (service_.route(in, status) == Route::Read) {
+  std::string key;
+  if (service_.route(in, status, &key) == Route::Read) {
     ThreadPool::Redirect redirect(read_pool_);
     emit_(service_.handle(in, status));
     return;
   }
-  Waiting next{std::move(in), status};
+  Waiting next{std::move(in), status, std::move(key)};
   try {
     waiting_.push_back(std::move(next));
   } catch (const std::bad_alloc &) {
@@ -959,8 +1099,7 @@ bool Dispatcher::inflight(const std::string &key) const {
     return true;
   }
   for (const Waiting &w : waiting_) {
-    const Json request = Json::parse(w.frame.json, nullptr, false);
-    if (request.is_object() && request.value("idempotency_key", Json()) == key) {
+    if (w.key == key) {
       return true;
     }
   }

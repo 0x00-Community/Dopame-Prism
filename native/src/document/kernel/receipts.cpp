@@ -26,6 +26,7 @@ Json request_json(const RequestStamp &stamp) {
   return Json{{"idempotency_key", stamp.key},
               {"method", stamp.method},
               {"payload_sha256", stamp.digest},
+              {"scope", stamp.scope},
               {"key_epoch", kKeyEpoch}};
 }
 
@@ -52,6 +53,9 @@ Json receipt_json(const ReceiptRecord &r) {
   }
   if (r.key_epoch > 0) {
     out["key_epoch"] = r.key_epoch;
+  }
+  if (r.key_epoch >= 2) {
+    out["scope"] = r.scope;
   }
   return out;
 }
@@ -107,6 +111,7 @@ bool receipt_from_json(const Json &j, ReceiptRecord &out) {
   out.error = j.contains("error_code") && j["error_code"].is_string() ? j["error_code"].get<std::string>() : "";
   out.fingerprint = j.contains("journal_sha256") && j["journal_sha256"].is_string() ? j["journal_sha256"].get<std::string>() : "";
   out.journal = j.contains("journal") && j["journal"].is_string() ? j["journal"].get<std::string>() : "";
+  out.scope = j.contains("scope") && j["scope"].is_string() ? j["scope"].get<std::string>() : "";
   out.key_epoch = 0;
   if (j.contains("key_epoch")) {
     const Json &e = j["key_epoch"];
@@ -118,11 +123,98 @@ bool receipt_from_json(const Json &j, ReceiptRecord &out) {
   return !out.key.empty();
 }
 
-void ReceiptIndex::forget(const std::string &key, const std::string &owner) {
+void ReceiptIndex::forget(const std::string &key, const std::string &owner) noexcept {
   auto it = by_key_.find(key);
   if (it != by_key_.end() && it->second.document == owner) {
     by_key_.erase(it);
   }
+}
+
+void ReceiptIndex::trim(std::deque<std::string> &window, const std::string &journal) noexcept {
+  while (window.size() > kReceiptWindow) {
+    forget(window.front(), journal);
+    window.pop_front();
+  }
+}
+
+StagedReceipt::StagedReceipt(StagedReceipt &&other) noexcept
+    : index_(other.index_), journal_(std::move(other.journal_)), node_(std::move(other.node_)), pushed_(other.pushed_) {
+  other.index_ = nullptr;
+  other.pushed_ = false;
+}
+
+StagedReceipt &StagedReceipt::operator=(StagedReceipt &&other) noexcept {
+  if (this != &other) {
+    if (index_) {
+      index_->unstage(*this);
+    }
+    index_ = other.index_;
+    journal_ = std::move(other.journal_);
+    node_ = std::move(other.node_);
+    pushed_ = other.pushed_;
+    other.index_ = nullptr;
+    other.pushed_ = false;
+  }
+  return *this;
+}
+
+StagedReceipt::~StagedReceipt() {
+  if (index_) {
+    index_->unstage(*this);
+  }
+}
+
+StagedReceipt ReceiptIndex::stage(const std::string &journal, ReceiptRecord record) {
+  StagedReceipt s;
+  record.document = journal;
+  const std::string key = record.key;
+  std::unordered_map<std::string, ReceiptRecord> one;
+  one.emplace(key, std::move(record));
+  s.node_ = one.extract(one.begin());
+  s.journal_ = journal;
+  by_key_.reserve(by_key_.size() + 1);
+  std::deque<std::string> &window = windows_[journal];
+  auto it = by_key_.find(key);
+  if (it == by_key_.end() || it->second.document != journal) {
+    window.push_back(key);
+    s.pushed_ = true;
+  }
+  s.index_ = this;
+  return s;
+}
+
+void ReceiptIndex::publish(StagedReceipt &s) noexcept {
+  if (s.index_ != this) {
+    return;
+  }
+  // Everything below either moves what stage() allocated or erases; the reserve() in stage() keeps the insert from
+  // rehashing.
+  auto it = by_key_.find(s.node_.key());
+  if (it != by_key_.end()) {
+    it->second = std::move(s.node_.mapped());
+  } else {
+    (void)by_key_.insert(std::move(s.node_));
+  }
+  auto w = windows_.find(s.journal_);
+  if (w != windows_.end()) {
+    trim(w->second, s.journal_);
+  }
+  s.index_ = nullptr;
+  s.pushed_ = false;
+}
+
+void ReceiptIndex::unstage(StagedReceipt &s) noexcept {
+  if (s.index_ != this) {
+    return;
+  }
+  if (s.pushed_) {
+    auto w = windows_.find(s.journal_);
+    if (w != windows_.end() && !w->second.empty() && w->second.back() == s.node_.key()) {
+      w->second.pop_back();
+    }
+  }
+  s.index_ = nullptr;
+  s.pushed_ = false;
 }
 
 void ReceiptIndex::add(const std::string &journal, ReceiptRecord record) {
@@ -137,10 +229,7 @@ void ReceiptIndex::add(const std::string &journal, ReceiptRecord record) {
     window.push_back(key);
   }
   by_key_[key] = std::move(record);
-  while (window.size() > kReceiptWindow) {
-    forget(window.front(), journal);
-    window.pop_front();
-  }
+  trim(window, journal);
 }
 
 void ReceiptIndex::log(ReceiptRecord record) {

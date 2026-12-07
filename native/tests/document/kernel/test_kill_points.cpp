@@ -387,6 +387,8 @@ constexpr Row kRows[] = {
     {"log.created", Op::Duplicate, 0},          {"manifest.published", Op::Duplicate, 0},
     {"pack.mid_write", Op::Duplicate, 0},       {"pack.synced", Op::Duplicate, 0},
     {"wal.mid_write", Op::Duplicate, 0},        {"wal.written", Op::Duplicate, 1},
+    {"reserve.synced", Op::Create, 0},          {"install.published", Op::Create, 1},
+    {"reserve.synced", Op::Duplicate, 0},       {"install.published", Op::Duplicate, 1},
 };
 
 }
@@ -488,7 +490,8 @@ void check_journal_row(const JournalRow &row) {
 }
 
 constexpr JournalRow kJournalRows[] = {
-    {"log.created", JournalOp::Recover, 0},     {"manifest.linked", JournalOp::Recover, 0},
+    {"reserve.synced", JournalOp::Recover, 0},  {"log.created", JournalOp::Recover, 0},
+    {"manifest.linked", JournalOp::Recover, 0},
     {"manifest.published", JournalOp::Recover, 0}, {"wal.mid_write", JournalOp::Recover, 0},
     {"wal.written", JournalOp::Recover, 1},     {"wal.synced", JournalOp::Recover, 1},
     {"reply.before", JournalOp::Recover, 1},    {"discard.recorded", JournalOp::Discard, 1},

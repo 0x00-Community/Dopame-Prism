@@ -110,8 +110,10 @@ CommitJob Kernel::begin_commit(Document &doc, const TxRequest &request, const st
   if (job.preview) {
     job.preview_tx = header.transaction_id;
   }
-  job.header = std::move(header);
   job.request = request_;
+  // The receipt is allocated here, so it is published without anything that can fail once the record is on disk.
+  job.staged = persistence_.stage_receipt(doc.id, request_, header.transaction_id);
+  job.header = std::move(header);
   return job;
 }
 
@@ -139,7 +141,12 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   job.entry.touched = std::move(job.outcome.touched);
   job.entry.precision = job.outcome.precision;
   if (job.amend) {
-    merge_precision(job.entry.precision, doc.history[doc.cursor - 1].precision);
+    // The merges allocate, so they are done before the record is written; finish_commit only moves.
+    const HistoryEntry &last = doc.history[doc.cursor - 1];
+    merge_precision(job.entry.precision, last.precision);
+    merge_rects(job.entry.pixel_rects, last.pixel_rects);
+    merge_rects(job.entry.mask_rects, last.mask_rects);
+    job.entry.touched.insert(last.touched.begin(), last.touched.end());
   }
   Json record =
       persistence_.step_record(doc, "commit", job.revision, job.header.transaction_id, job.outcome.state, job.affected, job.tx, job.request);
@@ -153,6 +160,7 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
   job.receipt = committed_receipt(job.header.transaction_id, job.revision);
   job.receipt["amended"] = job.amend;
   job.journal = journal_id(job.revision);
+  job.time_ms = record["time_ms"].get<std::int64_t>();
   (void)EDITOR_FAULT("commit.applied");
   persistence_.write(doc, blobs, record);
 }
@@ -160,6 +168,7 @@ void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
 CommitReceipt Kernel::finish_commit(CommitJob &job) {
   Document &doc = *job.doc;
   HistoryEntry &entry = job.entry;
+  persistence_.publish_receipt(job.staged, job.revision, job.time_ms);
   try {
     persistence_.remember(doc, job.fresh);
   } catch (...) {
@@ -172,11 +181,7 @@ CommitReceipt Kernel::finish_commit(CommitJob &job) {
               std::back_inserter(job.parked));
   }
   if (job.amend) {
-    HistoryEntry &last = doc.history[doc.cursor - 1];
-    merge_rects(entry.pixel_rects, last.pixel_rects);
-    merge_rects(entry.mask_rects, last.mask_rects);
-    entry.touched.insert(last.touched.begin(), last.touched.end());
-    entry.before = std::move(last.before);
+    entry.before = std::move(doc.history[doc.cursor - 1].before);
     doc.history.resize(doc.cursor - 1);
   } else {
     entry.before = std::move(doc.state);
@@ -199,9 +204,8 @@ CommitReceipt Kernel::finish_commit(CommitJob &job) {
       doc.preview_redo.swap(job.parked);
     }
   }
-  const std::size_t trimmed = history_.trim(doc, doc.cursor, doc.cursor - 1);
-  persistence_.note(doc, job.request, job.revision, job.header.transaction_id);
   (void)EDITOR_FAULT("commit.published");
+  const std::size_t trimmed = history_.trim(doc, doc.cursor, doc.cursor - 1);
   persistence_.checkpoint_quietly(doc);
   return CommitReceipt{std::move(job.header.transaction_id), job.amend, trimmed, job.revision, std::move(job.journal)};
 }
@@ -226,13 +230,15 @@ StepReceipt Kernel::step_history(Document &doc, std::int64_t expected, bool forw
   std::string transaction_id = entry.transaction_id;
   std::string journal = journal_id(revision);
   Json receipt = committed_receipt(transaction_id, revision);
+  const std::int64_t time = record["time_ms"].get<std::int64_t>();
+  StagedReceipt staged = persistence_.stage_receipt(doc.id, request_, transaction_id);
   persistence_.persist(doc, doc.state, target, affected);
   persistence_.append(doc, record);
+  persistence_.publish_receipt(staged, revision, time);
   doc.state = std::move(target);
   doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;
   doc.revision = revision;
   doc.generation_clock = clock;
-  persistence_.note(doc, request_, revision, transaction_id);
   (void)EDITOR_FAULT("commit.published");
   persistence_.checkpoint_quietly(doc);
   return StepReceipt{std::move(transaction_id), revision, std::move(journal), std::move(affected), std::move(receipt)};

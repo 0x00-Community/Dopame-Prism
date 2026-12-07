@@ -62,21 +62,26 @@ struct PendingOpen {
 JobWork open_job(Kernel &k, const Json &p, const InFrame &in, bool png) {
   auto pending = std::make_shared<PendingOpen>();
   pending->staged.request = k.request();
-  return {[&k, &p, &in, pending, png](Interrupt *interrupt) {
-            const RequestStamp request = pending->staged.request;
+  const std::uint64_t number = k.prepare_open(pending->staged);
+  return {[&k, &p, &in, pending, png, number](Interrupt *interrupt) {
+            StagedOpen opened;
             {
               InterruptScope scope(interrupt);
+              OpenOptions options = open_options(p);
+              options.number = number;
               if (png) {
-                pending->staged = k.stage_open_png(in.binary, open_options(p));
+                opened = k.stage_open_png(in.binary, options);
               } else {
-                const std::string asset_id = get_string(p, "asset_id");
-                pending->staged = k.stage_open_asset(asset_id, open_options(p));
+                opened = k.stage_open_asset(asset_lease(k.assets(), p), options);
               }
-              pending->result = open_result(pending->staged);
+              pending->result = open_result(opened);
               Interrupt::check();
             }
-            pending->staged.request = request;
-            k.persistence().journal_document(*pending->staged.doc, pending->staged.kind, request);
+            pending->staged.doc = std::move(opened.doc);
+            pending->staged.import_report = std::move(opened.import_report);
+            pending->staged.profile_report = std::move(opened.profile_report);
+            pending->staged.kind = std::move(opened.kind);
+            k.journal_open(pending->staged);
           },
           [&k, pending] {
             k.adopt(pending->staged);

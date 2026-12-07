@@ -334,3 +334,29 @@ TEST(jobs_report_a_running_commit_in_progress_and_answer_its_duplicate_once) {
   CHECK_EQ(status["revision"].get<int>(), 2);
   CHECK_EQ(status["method"].get<std::string>(), std::string("edit.commit"));
 }
+
+TEST(jobs_cancel_waiting_keyed_requests_while_an_export_writes_its_asset) {
+  // job.cancel answers on the main thread while the export job adds its output to the asset store: refusing a
+  // waiting request reads only its envelope, never the store (run under -fsanitize=thread, docs/native.md §6.120).
+  Jobs j;
+  std::string layer;
+  const std::string doc = noisy_document(j, 2048, 1536, layer);
+  const std::vector<std::uint8_t> bytes(4096, 9);
+  const std::string asset = j.env.assets.put("in.raw", "application/octet-stream", bytes.data(), bytes.size()).id;
+  const std::string exporting = j.submit("document.export", {{"document_id", doc}, {"format", "psd"}});
+  CHECK(j.dispatcher.running());
+  std::vector<std::string> waiting;
+  for (int i = 0; i < 32; ++i) {
+    waiting.push_back(j.submit("document.open", {{"asset_id", asset}}, "open-" + std::to_string(i)));
+    (void)j.submit("job.cancel", {{"job_id", waiting.back()}});
+    (void)j.submit("request.status", {{"idempotency_key", "open-" + std::to_string(i)}});
+  }
+  j.dispatcher.drain();
+  REQUIRE(j.reply(exporting) != nullptr);
+  CHECK((*j.reply(exporting))["ok"].get<bool>());
+  for (const std::string &id : waiting) {
+    REQUIRE(j.reply(id) != nullptr);
+    CHECK_EQ((*j.reply(id))["error"]["code"].get<std::string>(), std::string("CANCELLED"));
+  }
+  CHECK_EQ(j.env.service.open_slots(), static_cast<std::size_t>(0));
+}

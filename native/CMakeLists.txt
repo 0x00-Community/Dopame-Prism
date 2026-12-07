@@ -317,6 +317,7 @@ add_library(editor_document STATIC
   src/document/kernel/exporters.cpp
   src/document/kernel/persistence.cpp
   src/document/kernel/recovery.cpp
+  src/document/kernel/request_stamps.cpp
   src/document/kernel/journal_replay.cpp
   src/document/kernel/journal_restore.cpp
   src/document/kernel/journal_layout.cpp
@@ -352,6 +353,7 @@ target_link_libraries(editor_document PUBLIC editor_model editor_color editor_op
 
 add_library(editor_service STATIC
   src/worker/service.cpp
+  src/worker/request_digest.cpp
   src/worker/methods/assets.cpp
   src/worker/methods/document.cpp
   src/worker/methods/edit.cpp
@@ -479,6 +481,8 @@ add_executable(editor_tests
   tests/document/kernel/test_wal_framing.cpp
   tests/document/kernel/test_history_precision.cpp
   tests/document/kernel/test_receipts.cpp
+  tests/document/kernel/test_request_keys.cpp
+  tests/service/test_request_digest.cpp
   tests/document/test_adjust_layers.cpp
   tests/document/test_styles.cpp
   tests/document/test_shapes.cpp
@@ -532,6 +536,7 @@ endif()
 add_library(editor_fault_points OBJECT
   src/assets/store/journal.cpp
   src/base/durable.cpp
+  src/document/kernel/kernel.cpp
   src/document/kernel/kernel_history.cpp
   src/worker/methods/edit.cpp
   src/worker/service.cpp
