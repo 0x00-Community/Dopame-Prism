@@ -123,26 +123,31 @@ void copy_tree(const std::string &from, const std::string &to) {
   std::filesystem::copy(from, to, std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
 }
 
-// The logical durable records of a key: the journals whose records (or checkpoint receipts) carry it, and the
-// retirements whose receipt is its. A request applied once has exactly one.
+// The logical durable records of a key: in each journal, the distinct revisions its records (or the receipts a
+// checkpoint carries over) give it, and the retirements whose receipt is its. A request applied once has exactly
+// one; applied twice in the same journal it has two revisions there.
 int logical_records(const std::string &dir, const std::string &key) {
   int n = 0;
   for (const test_support::JournalFiles &f : test_support::journal_layouts(journal_dir(dir))) {
-    bool here = false;
+    std::set<std::string> revisions;
     for (const std::string &log : f.logs) {
       for (const Json &r : test_support::wal_json(log)) {
         if (!r.is_object()) {
           continue;
         }
-        here = here || (r.contains("request") && r["request"].value("idempotency_key", "") == key);
+        if (r.contains("request") && r["request"].value("idempotency_key", "") == key) {
+          revisions.insert(r.value("revision", Json()).dump());
+        }
         if (r.contains("receipts")) {
           for (const Json &w : r["receipts"]) {
-            here = here || w.value("idempotency_key", "") == key;
+            if (w.value("idempotency_key", "") == key) {
+              revisions.insert(w.value("revision", Json()).dump());
+            }
           }
         }
       }
     }
-    n += here ? 1 : 0;
+    n += static_cast<int>(revisions.size());
   }
   std::set<std::string> retired;
   for (const std::string &line : test_support::wal_lines(journal_dir(dir) + "/requests.log")) {
@@ -533,6 +538,8 @@ TEST(matrix_a_kill_during_startup_recovery_then_another_then_two_restarts_match_
   REQUIRE(hits["gc.unlinked"] >= 3);
   REQUIRE(hits["truncate.synced"] == 1);
   int cases = 0;
+  // Cases whose second start was killed at the same place too, not only the first.
+  int doubled = 0;
   for (const char *point : points) {
     for (int nth = 1; nth <= hits[point]; ++nth) {
       for (const int mode : {0, 1, 2}) {
@@ -572,6 +579,7 @@ TEST(matrix_a_kill_during_startup_recovery_then_another_then_two_restarts_match_
             testing::report(__FILE__, __LINE__, what + ": the second start failed (exit " + std::to_string(exit) + ")");
             continue;
           }
+          doubled += exit == test_support::kKilledExit ? 1 : 0;
           cut.ledger.materialise(third.path(), plan);
         }
         std::map<std::string, std::string> kept;
@@ -593,6 +601,8 @@ TEST(matrix_a_kill_during_startup_recovery_then_another_then_two_restarts_match_
     }
   }
   CHECK(cases >= 12);
+  std::fprintf(stderr, "startup kills: %d cases, %d killed twice\n", cases, doubled);
+  CHECK(doubled >= 12);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1040,12 +1050,21 @@ TEST(matrix_a_log_sync_that_fails_after_reaching_the_disk_or_not_settles_to_one_
           CHECK(!c.ok());
           CHECK_EQ(outcome(c), std::string(rollback_fails ? "unknown" : "not_committed"));
           CHECK_EQ(s.journal.broken(d.id), rollback_fails);
-          if (!rollback_fails) {
-            // Settled as not committed: a power cut now must not bring it back.
-            test_support::TempDir now("editor-matrix-eio-now");
-            cut.ledger.materialise(now.path(), p.plan);
-            JournalStack t(now.path());
-            CHECK_EQ(journals(t)["journals"][0]["revision"].get<std::uint64_t>(), std::uint64_t{2});
+          // A power cut while this worker still runs, before anything later syncs the log again.
+          test_support::TempDir now("editor-matrix-eio-now");
+          cut.ledger.materialise(now.path(), p.plan);
+          JournalStack t(now.path());
+          const Json list = journals(t)["journals"];
+          REQUIRE(list.size() == 1);
+          const std::uint64_t got = list[0]["revision"].get<std::uint64_t>();
+          // Settled as not committed: a power cut must not bring it back. Unknown: the cut shows which way the
+          // failed sync went, the commit when it reached the disk (or every unsynced byte stayed), else not.
+          const bool kept_bytes_plan = p.name == cut_plans()[1].name;
+          const std::uint64_t expected =
+              !rollback_fails ? 2 : (mode == FailedSync::Persisted || kept_bytes_plan ? 3 : 2);
+          if (got != expected) {
+            testing::report(__FILE__, __LINE__, what + " (" + p.name + "): a cut now recovers revision " +
+                                                    std::to_string(got) + ", expected " + std::to_string(expected));
           }
         }
         test_support::TempDir after("editor-matrix-eio-after");
@@ -1379,4 +1398,380 @@ TEST(matrix_an_attach_under_a_new_key_is_answered_after_restarts) {
     }
   }
   CHECK_EQ(test_support::journal_records(journal_dir(temp.path()), to).size(), records);
+}
+
+TEST(matrix_an_attach_to_a_document_already_open_is_answered_after_restarts) {
+  test_support::TempDir temp("editor-matrix-attach-open");
+  std::string from;
+  std::string to;
+  {
+    JournalStack s(temp.path());
+    from = prepare(s, "attach-open").id;
+  }
+  {
+    JournalStack s(temp.path());
+    Call rec = s.call("document.recover", {{"journal_id", from}}, "g7-first");
+    REQUIRE(rec.ok());
+    to = rec.result()["document_id"];
+    // The recovered document is open, so this answer comes from the open document and writes no journal record.
+    Call open = s.call("document.recover", {{"journal_id", from}}, "g7-open");
+    REQUIRE(open.ok());
+    CHECK(open.result()["recovery"].value("already_open", false));
+    CHECK_EQ(open.result()["document_id"].get<std::string>(), to);
+  }
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(temp.path());
+    const std::string st = status(s, "g7-open");
+    if (st != "committed") {
+      testing::report(__FILE__, __LINE__, "round " + std::to_string(round) + ": the key of the open attach reads " + st);
+    }
+    Call other = s.call("document.create", create_payload("other"), "g7-open");
+    CHECK_EQ(other.code(), std::string("IDEMPOTENCY_CONFLICT"));
+    CHECK_EQ(journals(s)["journals"].size(), std::size_t{1});
+  }
+}
+
+// A truncated recovery opens the valid prefix of a layout that does not read whole. Until a layout reads whole,
+// whatever an older layout of the same journal names may be the only copy of some edits, so it stays, byte for
+// byte, through the recovery and the starts after it.
+TEST(matrix_a_truncated_recovery_keeps_the_files_older_layouts_name) {
+  test_support::TempDir temp("editor-matrix-older-kept");
+  const std::string dir = temp.path();
+  std::string first;
+  {
+    JournalStack s(dir);
+    first = prepare(s, "older").id;
+  }
+  const std::string uuid = test_support::journal_for(journal_dir(dir), first).uuid;
+  REQUIRE(!uuid.empty());
+  const int exit = run_child([&] {
+    JournalStack s(dir);
+    Call rec = s.call("document.recover", {{"journal_id", first}}, "ok-recover-1");
+    need(rec.ok(), "recover failed");
+    const std::string id = rec.result()["document_id"];
+    const std::string layer = rec.result()["nodes"][1]["id"];
+    need(s.commit(id, 2, fill(layer, 80, 60), "ok-fill-1").ok(), "commit failed");
+    test_support::arm_fault("checkpoint.installed", 1, FaultMode::Exit);
+    s.kernel.persistence().checkpoint(s.kernel.documents().find(id));
+  });
+  REQUIRE(killed(exit, "the checkpoint", __FILE__, __LINE__));
+  test_support::TempDir saved("editor-matrix-older-saved");
+  copy_tree(journal_dir(dir), saved.path());
+  std::string id;
+  {
+    JournalStack s(dir);
+    const Json list = journals(s);
+    REQUIRE(list["journals"].size() == 1);
+    Call rec = s.call("document.recover", {{"journal_id", list["journals"][0]["journal_id"]}}, "ok-recover-2");
+    REQUIRE(rec.ok());
+    id = rec.result()["document_id"];
+    const std::string layer = rec.result()["nodes"][1]["id"];
+    const std::uint64_t rev = rec.result()["revision"];
+    REQUIRE(s.commit(id, rev, fill(layer, 30, 90), "ok-fill-2").ok());
+    REQUIRE(s.commit(id, rev + 1, fill(layer, 50, 120), "ok-fill-3").ok());
+  }
+  // The older layouts come back as a start that never collected them would have left them.
+  restore_missing(saved.path(), dir, uuid);
+  const std::string log = test_support::tail_log(journal_dir(dir), id);
+  REQUIRE(!log.empty());
+  {
+    std::string text = test_support::file_text(log);
+    const std::size_t last = text.rfind("\nR1 ");
+    REQUIRE(last != std::string::npos);
+    text[last + 40] = static_cast<char>(text[last + 40] ^ 0x01);
+    std::ofstream(log, std::ios::binary | std::ios::trunc) << text;
+  }
+  std::map<std::string, std::string> before;
+  std::error_code ec;
+  std::size_t older = 0;
+  for (const auto &e : std::filesystem::directory_iterator(journal_dir(dir), ec)) {
+    const std::string name = e.path().filename().string();
+    if (name.compare(0, uuid.size(), uuid) != 0) {
+      continue;
+    }
+    if (name.size() > 5 && name.compare(name.size() - 5, 5, ".jman") == 0) {
+      ++older;
+      continue;
+    }
+    before[name] = test_support::file_text(e.path().string());
+  }
+  // Two older layouts (the one before the checkpoint and the checkpoint's) and the damaged current one.
+  REQUIRE(older >= 3);
+  auto check_kept = [&](const std::string &when) {
+    for (const auto &kv : before) {
+      const std::string path = journal_dir(dir) + "/" + kv.first;
+      if (!exists(path)) {
+        testing::report(__FILE__, __LINE__, when + ": " + kv.first + " was removed");
+      } else if (test_support::file_text(path) != kv.second) {
+        testing::report(__FILE__, __LINE__, when + ": " + kv.first + " changed");
+      }
+    }
+  };
+  {
+    JournalStack s(dir);
+    check_kept("after the start that found the damage");
+    const Json list = journals(s);
+    REQUIRE(list["journals"].size() == 1);
+    CHECK(list["journals"][0].contains("damaged"));
+    Call rec = s.call("document.recover", {{"journal_id", list["journals"][0]["journal_id"]}, {"truncate_corrupt", true}});
+    REQUIRE(rec.ok());
+    CHECK(rec.result()["recovery"].value("stopped_early", false));
+    check_kept("after the truncated recovery");
+  }
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(dir);
+    check_kept("after start " + std::to_string(round + 1));
+  }
+}
+
+// A recover killed after its record reached the log, whose new layout is then lost while the older layout of the
+// same journal survives: the log the lost layout named is the only trace of the recovery, so the key is uncertain,
+// and a retry under it does not recover the journal a second time.
+TEST(matrix_a_recovery_log_without_its_layout_beside_an_older_layout_makes_the_key_uncertain) {
+  test_support::TempDir temp("editor-matrix-orphan-older");
+  const std::string dir = temp.path();
+  std::string from;
+  {
+    JournalStack s(dir);
+    from = prepare(s, "orphan-older").id;
+  }
+  const std::string uuid = test_support::journal_for(journal_dir(dir), from).uuid;
+  REQUIRE(!uuid.empty());
+  std::set<std::string> before;
+  for (const auto &e : std::filesystem::directory_iterator(journal_dir(dir))) {
+    before.insert(e.path().filename().string());
+  }
+  const int exit = run_child([&] {
+    JournalStack s(dir);
+    test_support::arm_fault("wal.synced", 1, FaultMode::Exit);
+    (void)s.call("document.recover", {{"journal_id", from}}, "oo-recover");
+  });
+  REQUIRE(killed(exit, "the recover after its record", __FILE__, __LINE__));
+  std::size_t lost = 0;
+  for (const auto &e : std::filesystem::directory_iterator(journal_dir(dir))) {
+    const std::string name = e.path().filename().string();
+    if (before.count(name) == 0 && name.size() > 5 && name.compare(name.size() - 5, 5, ".jman") == 0) {
+      std::filesystem::remove(e.path());
+      ++lost;
+    }
+  }
+  REQUIRE(lost == 1);
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(dir);
+    const std::string st = status(s, "oo-recover");
+    if (st != "uncertain") {
+      testing::report(__FILE__, __LINE__, "round " + std::to_string(round) + ": the recover key reads " + st);
+    }
+    Call retry = s.call("document.recover", {{"journal_id", from}}, "oo-recover");
+    if (retry.ok()) {
+      testing::report(__FILE__, __LINE__, "the retry recovered the journal again: " + retry.response.dump().substr(0, 200));
+    }
+  }
+}
+
+// The last request-log line is whole but fails its checksum (a flipped digit, not a cut-short append): it is
+// damage, so its key is uncertain and the line stays where it is, never cut off as an unfinished write.
+TEST(matrix_a_whole_last_request_line_that_fails_its_checksum_is_damage_not_a_torn_write) {
+  test_support::TempDir temp("editor-matrix-eof-crc");
+  const std::string dir = temp.path();
+  std::string from;
+  {
+    JournalStack s(dir);
+    from = prepare(s, "eof").id;
+  }
+  {
+    JournalStack s(dir);
+    REQUIRE(s.call("document.recover", {{"journal_id", from}}, "eof-first").ok());
+  }
+  {
+    JournalStack s(dir);
+    Call attach = s.call("document.recover", {{"journal_id", from}}, "eof-attach");
+    REQUIRE(attach.ok());
+    REQUIRE(attach.result()["recovery"].value("attached", false));
+  }
+  const std::string log = journal_dir(dir) + "/requests.log";
+  std::string text = test_support::file_text(log);
+  REQUIRE(text.size() > 2 && text.back() == '\n');
+  const std::size_t last = text.rfind("\nR1 ", text.size() - 2);
+  REQUIRE(last != std::string::npos);
+  REQUIRE(text.find("eof-attach", last) != std::string::npos);
+  const std::size_t crc = text.find(' ', last + 4) + 1;
+  text[crc] = text[crc] == '0' ? '1' : '0';
+  std::ofstream(log, std::ios::binary | std::ios::trunc) << text;
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(dir);
+    const std::string st = status(s, "eof-attach");
+    if (st != "uncertain") {
+      testing::report(__FILE__, __LINE__, "round " + std::to_string(round) + ": the key of the damaged last line reads " + st);
+    }
+    CHECK_EQ(journals(s)["health"].value("request_log", ""), std::string("damaged"));
+    CHECK(test_support::file_text(log).compare(0, text.size(), text) == 0);
+  }
+}
+
+// A start finds an unfinished last request-log record and cannot make its copy durable (the folder sync after the
+// copy fails). The next record must not cut the unfinished bytes off before a copy of them is on disk: after a
+// power cut they are still in a `.cut` file.
+TEST(matrix_an_unfinished_request_record_whose_copy_was_not_synced_is_copied_again_before_it_is_cut) {
+  test_support::TempDir temp("editor-matrix-cut-copy");
+  const std::string dir = temp.path();
+  {
+    JournalStack s(dir);
+    (void)prepare(s, "cut", "cc-create");
+  }
+  const std::string log = journal_dir(dir) + "/requests.log";
+  const std::string torn = "R1 64 0badf00d {\"kind\":\"reserve\",\"key\":\"cc-";
+  std::ofstream(log, std::ios::binary | std::ios::app) << torn;
+  PowerCut cut(dir);
+  // The first folder sync is the start's own; the second is the one after the copy of the unfinished bytes.
+  test_support::arm_fault("dir.sync", 2, FaultMode::Fail);
+  JournalStack s(dir);
+  CHECK(test_support::fault_hits("dir.sync") >= 2);
+  test_support::disarm_faults();
+  REQUIRE(journals(s)["health"].value("request_log", "") == "unsealed");
+  Call next = s.call("document.create", create_payload("after"), "cc-after");
+  CHECK(next.ok());
+  const std::string after = cut.survivor();
+  bool copied = false;
+  for (const auto &e : std::filesystem::directory_iterator(journal_dir(after))) {
+    const std::string name = e.path().filename().string();
+    copied = copied || (name.rfind("requests.log.cut-", 0) == 0 && test_support::file_text(e.path().string()) == torn);
+  }
+  if (!copied) {
+    testing::report(__FILE__, __LINE__, "the unfinished request bytes were cut off with no durable copy");
+  }
+}
+
+// A checkpoint is killed after its layout is linked but before the folder holding the new name is synced. The next
+// start cannot sync the folder either, so the new layout may still vanish with a power cut: that start must remove
+// nothing the older layout needs. The power goes right after each removal the start makes in turn (none, once
+// fixed), and every cut then recovers the acknowledged state.
+TEST(matrix_a_start_that_cannot_sync_the_folder_removes_nothing_a_lost_layout_would_need) {
+  std::string reference;
+  auto edit = [](JournalStack &s, const std::string &first) {
+    Call rec = s.call("document.recover", {{"journal_id", first}});
+    need(rec.ok(), "recover failed");
+    const std::string id = rec.result()["document_id"];
+    const std::string layer = rec.result()["nodes"][1]["id"];
+    need(s.commit(id, 2, fill(layer, 80, 60), "su-fill").ok(), "commit failed");
+    return id;
+  };
+  int removals = 0;
+  for (int nth = 1; nth <= 16; ++nth) {
+    test_support::TempDir temp("editor-matrix-start-unsynced");
+    const std::string dir = temp.path();
+    std::string first;
+    {
+      JournalStack s(dir);
+      first = prepare(s, "unsynced").id;
+    }
+    if (reference.empty()) {
+      test_support::TempDir ref("editor-matrix-start-unsynced-ref");
+      copy_tree(dir, ref.path());
+      {
+        JournalStack s(ref.path());
+        const std::string id = edit(s, first);
+        s.kernel.persistence().checkpoint(s.kernel.documents().find(id));
+      }
+      JournalStack s(ref.path());
+      reference = recovered_hash(s, journals(s)["journals"][0]["journal_id"]);
+      REQUIRE(!reference.empty());
+    }
+    PowerCut cut(dir);
+    const int exit = run_child([&] {
+      JournalStack s(dir);
+      const std::string id = edit(s, first);
+      test_support::arm_fault("manifest.linked", 1, FaultMode::Exit);
+      s.kernel.persistence().checkpoint(s.kernel.documents().find(id));
+    });
+    REQUIRE(killed(exit, "the checkpoint after its link", __FILE__, __LINE__));
+    const int start = run_child([&] {
+      test_support::arm_fault("dir.sync", 1, FaultMode::Fail);
+      test_support::arm_fault("gc.unlinked", nth, FaultMode::Exit);
+      JournalStack s(dir);
+      need(test_support::fault_hits("dir.sync") >= 1, "the start's folder sync was not reached");
+      need(journals(s)["health"].value("request_log", "") == "unsynced", "the start does not say the log waits for a sync");
+    });
+    if (start != 0 && start != test_support::kKilledExit) {
+      testing::report(__FILE__, __LINE__, "the start that could not sync the folder failed (child exit " + std::to_string(start) + ")");
+      break;
+    }
+    // Besides the usual plans, the worst one for this start: every removal reached the disk, no new name did.
+    std::vector<NamedPlan> plans = cut_plans();
+    plans.push_back({CutPlan::names_only([&](const std::string &rel) { return !exists(dir + "/" + rel); }), "removals only"});
+    for (const NamedPlan &p : plans) {
+      test_support::TempDir after("editor-matrix-start-unsynced-after");
+      cut.ledger.materialise(after.path(), p.plan);
+      JournalStack t(after.path());
+      const Json list = journals(t)["journals"];
+      const std::string what = "removal " + std::to_string(nth) + " (" + p.name + ")";
+      if (list.size() != 1) {
+        testing::report(__FILE__, __LINE__, what + ": " + std::to_string(list.size()) + " journals listed");
+        continue;
+      }
+      const std::string got = recovered_hash(t, list[0]["journal_id"]);
+      if (got != reference) {
+        testing::report(__FILE__, __LINE__, what + ": recovered " + (got.empty() ? "nothing" : got.substr(0, 40)));
+      }
+    }
+    if (start == 0) {
+      break;
+    }
+    ++removals;
+  }
+  if (removals > 0) {
+    testing::report(__FILE__, __LINE__, "the start that could not sync the folder removed " + std::to_string(removals) + " file(s)");
+  }
+}
+
+// A close is killed after its retirement record is written. The next start cannot sync the request log, so the
+// record may not be on disk: the start leaves the files and does not offer the document. A start that can sync the
+// log finishes the removal.
+TEST(matrix_a_start_that_cannot_sync_the_request_log_finishes_no_retirement) {
+  test_support::TempDir temp("editor-matrix-start-log-sync");
+  const std::string dir = temp.path();
+  std::string first;
+  {
+    JournalStack s(dir);
+    first = prepare(s, "retiring").id;
+  }
+  const std::string uuid = test_support::journal_for(journal_dir(dir), first).uuid;
+  REQUIRE(!uuid.empty());
+  const int exit = run_child([&] {
+    JournalStack s(dir);
+    Call rec = s.call("document.recover", {{"journal_id", first}});
+    need(rec.ok(), "recover failed");
+    test_support::arm_fault("retire.recorded", 1, FaultMode::Exit);
+    (void)s.call("document.close", {{"document_id", rec.result()["document_id"]}});
+  });
+  REQUIRE(killed(exit, "the close after its retirement record", __FILE__, __LINE__));
+  auto files = [&] {
+    std::size_t n = 0;
+    for (const auto &e : std::filesystem::directory_iterator(journal_dir(dir))) {
+      n += e.path().filename().string().compare(0, uuid.size(), uuid) == 0 ? 1 : 0;
+    }
+    return n;
+  };
+  const std::size_t before = files();
+  REQUIRE(before > 0);
+  const int start = run_child([&] {
+    test_support::arm_fault("requests.start_sync", 1, FaultMode::Fail);
+    test_support::arm_fault("gc.unlinked", 1, FaultMode::Exit);
+    JournalStack s(dir);
+    need(test_support::fault_hits("requests.start_sync") == 1, "the start's request-log sync was not reached");
+    const Json list = journals(s);
+    need(list["journals"].empty(), "the retired document is offered");
+    need(list["health"].value("request_log", "") == "unsynced", "the start does not say the log waits for a sync");
+  });
+  if (start != 0) {
+    testing::report(__FILE__, __LINE__, std::string("the start that could not sync the log ") +
+                                            (start == test_support::kKilledExit ? "removed a file" : "failed") +
+                                            " (child exit " + std::to_string(start) + ")");
+  }
+  CHECK_EQ(files(), before);
+  {
+    JournalStack s(dir);
+    CHECK(journals(s)["journals"].empty());
+  }
+  CHECK_EQ(files(), std::size_t{0});
 }
