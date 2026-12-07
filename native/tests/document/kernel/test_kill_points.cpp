@@ -502,3 +502,37 @@ TEST(kill_points_leave_each_recovery_and_discard_done_exactly_once_or_not_at_all
     check_journal_row(row);
   }
 }
+
+TEST(a_kill_right_after_a_knockout_change_keeps_the_knockout_at_restart) {
+  test_support::TempDir temp("editor-kill-knockout");
+  const std::string dir = temp.path();
+  std::fflush(nullptr);
+  const pid_t pid = ::fork();
+  if (pid == 0) {
+    int code = 3;
+    try {
+      Stack s(dir);
+      const Base b = prepare(s);
+      Call set = s.commit(b.doc, 2,
+                          Json::array({Json{{"op", "layer.knockout.set"}, {"target_id", b.layer}, {"args", {{"knockout", "deep"}}}}}),
+                          "tx-knockout");
+      if (set.ok()) {
+        _exit(test_support::kKilledExit);
+      }
+      code = 5;
+    } catch (...) {
+      code = 4;
+    }
+    _exit(code);
+  }
+  int status = 0;
+  REQUIRE(pid > 0 && ::waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+          WEXITSTATUS(status) == test_support::kKilledExit);
+  Stack s(dir);
+  const Json journals = s.call("journal.list", Json::object()).result()["journals"];
+  REQUIRE(journals.size() == 1);
+  Call rec = s.call("document.recover", {{"journal_id", journals[0]["journal_id"]}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["recovery"]["restored_revision"].get<std::uint64_t>(), std::uint64_t{3});
+  CHECK_EQ(rec.result()["nodes"][1]["knockout"].get<std::string>(), std::string("deep"));
+}

@@ -904,3 +904,50 @@ TEST(refusing_a_waiting_request_reads_only_its_envelope) {
   const Json reply = Json::parse(out.json);
   CHECK(reply["request_id"] == "r-cancel" && reply["error"]["code"] == "CANCELLED");
 }
+
+TEST(a_layer_record_with_an_unknown_knockout_is_damage) {
+  // The typed check of a record's layer nodes covers knockout and background (M459): a known value replays, a
+  // value of the wrong type or an unknown name is damage at that record.
+  const Json cases[] = {Json("deep"), Json("sideways"), Json(7)};
+  for (const Json &value : cases) {
+    test_support::TempDir temp("editor-knockout-field");
+    std::string doc;
+    std::string layer;
+    {
+      JournalStack s(temp.path());
+      Base b = prepare(s);
+      doc = b.doc;
+      layer = b.layer;
+    }
+    const std::string log = test_support::tail_log(journal_dir(temp.path()), doc);
+    Json nodes;
+    for (const Json &record : test_support::wal_json(log)) {
+      if (record.contains("nodes") && record["nodes"].is_array() && !record["nodes"].empty()) {
+        nodes = record["nodes"];
+      }
+    }
+    REQUIRE(nodes.is_array() && nodes.size() == 2);
+    nodes[1]["knockout"] = value;
+    nodes[0]["background"] = true;
+    {
+      std::ofstream wal(log, std::ios::binary | std::ios::app);
+      wal << frame_wal_record(Json{{"kind", "commit"},
+                                   {"document_id", doc},
+                                   {"revision", 3},
+                                   {"time_ms", 1},
+                                   {"transaction_id", "tx-knockout"},
+                                   {"nodes", nodes}}
+                                  .dump());
+    }
+    JournalStack s(temp.path());
+    Call rec = s.call("document.recover", {{"journal_id", doc}});
+    if (value == Json("deep")) {
+      REQUIRE(rec.ok());
+      CHECK_EQ(rec.result()["recovery"]["restored_revision"].get<std::uint64_t>(), std::uint64_t{3});
+      CHECK_EQ(rec.result()["nodes"][1]["knockout"].get<std::string>(), std::string("deep"));
+      CHECK(rec.result()["nodes"][0].value("background", false));
+    } else {
+      CHECK_EQ(rec.code(), std::string("INTERRUPTED"));
+    }
+  }
+}
