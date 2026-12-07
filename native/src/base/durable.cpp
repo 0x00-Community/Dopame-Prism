@@ -45,7 +45,14 @@ bool sync_file(int fd, Durability level) {
 
 bool sync_directory(const std::string &dir, Durability level) {
   UniqueFd fd(::open(dir.empty() ? "." : dir.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY));
-  return fd && sync_file(fd.get(), level);
+  if (!fd) {
+    return false;
+  }
+  if (EDITOR_FAULT_SYNC("dir.sync", fd.get()) == fault::Action::Fail) {
+    errno = EIO;
+    return false;
+  }
+  return sync_file(fd.get(), level);
 }
 
 bool sync_parent(const std::string &path, Durability level) {

@@ -30,6 +30,12 @@ public:
 
 constexpr std::size_t kOutsideJson = 4096;
 
+// The same failure armed from a fault point (FaultMode::FailOom): the `skip`-th allocation after the point on this
+// thread throws std::bad_alloc.
+void arm_allocation_failure(std::size_t skip);
+bool allocation_failure_fired();
+void disarm_allocation_failure();
+
 template <typename Fn> void sweep_faults(const char *what, std::size_t min_size, Fn &&run) {
   const std::string clean = run();
   for (std::size_t k = 0; k < 200000; ++k) {

@@ -74,4 +74,15 @@ AllocCount::~AllocCount() { faults.counting = false; }
 
 std::size_t AllocCount::count() const { return faults.count; }
 
+void arm_allocation_failure(std::size_t skip) {
+  faults.armed = true;
+  faults.fired = false;
+  faults.skip = skip;
+  faults.fault_min = 0;
+}
+
+bool allocation_failure_fired() { return faults.fired; }
+
+void disarm_allocation_failure() { faults.armed = false; }
+
 }

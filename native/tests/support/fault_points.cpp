@@ -1,5 +1,6 @@
 #include "fault_points.hpp"
 
+#include "alloc_fault.hpp"
 #include "durable_ledger.hpp"
 
 #include <condition_variable>
@@ -13,6 +14,7 @@ namespace {
 struct Arm {
   int nth = 0;
   test_support::FaultMode mode = test_support::FaultMode::Exit;
+  std::size_t skip = 0;
 };
 
 struct Plan {
@@ -47,6 +49,9 @@ Action hit(const char *point) {
     _exit(test_support::kKilledExit);
   case test_support::FaultMode::Fail:
     return Action::Fail;
+  case test_support::FaultMode::FailOom:
+    test_support::arm_allocation_failure(arm->second.skip);
+    return Action::Fail;
   case test_support::FaultMode::Throw:
     throw std::bad_alloc();
   case test_support::FaultMode::Hold:
@@ -54,6 +59,18 @@ Action hit(const char *point) {
     _exit(test_support::kKilledExit);
   }
   return Action::None;
+}
+
+Action hit_sync(const char *point, int fd) {
+  const Action a = hit(point);
+  if (a == Action::Fail) {
+    Plan &p = plan();
+    std::lock_guard<std::mutex> lock(p.mutex);
+    if (p.ledger) {
+      p.ledger->failed_sync(fd);
+    }
+  }
+  return a;
 }
 
 void barrier(int fd) {
@@ -75,10 +92,10 @@ void install_ledger(DurableLedger *ledger) {
   p.ledger = ledger;
 }
 
-void arm_fault(const std::string &point, int nth, FaultMode mode) {
+void arm_fault(const std::string &point, int nth, FaultMode mode, std::size_t skip) {
   Plan &p = plan();
   std::lock_guard<std::mutex> lock(p.mutex);
-  p.arms[point] = Arm{nth, mode};
+  p.arms[point] = Arm{nth, mode, skip};
   p.hits.clear();
   p.released = false;
 }
@@ -95,6 +112,7 @@ void disarm_faults() {
   std::lock_guard<std::mutex> lock(p.mutex);
   p.arms.clear();
   p.hits.clear();
+  disarm_allocation_failure();
 }
 
 int fault_hits(const std::string &point) {
