@@ -214,12 +214,32 @@ export function levelsParams(params: Readonly<Record<string, number>>, channel: 
   return next
 }
 
-function levelsValue(r: LevelsRecord, c: number): number {
-  const ib = r.in_black / 255
-  const iw = r.in_white / 255
-  let t = Math.min(1, Math.max(0, (c - ib) / (iw - ib)))
-  t = t > 0 ? Math.pow(t, 1 / r.gamma) : 0
-  return r.out_black / 255 + (r.out_white / 255 - r.out_black / 255) * t
+// The gamma stage of Levels on [0, 1], the same curve as the Worker's levels_gamma: above gamma 1.45 a quadratic toe
+// below 32/255 meets the power curve with the same value and slope (native.md §6.116).
+const LEVELS_TOE_END = 32 / 255
+const LEVELS_TOE_INV_GAMMA = 1 / 1.45
+
+function levelsGamma(t: number, invGamma: number): number {
+  if (t <= 0) return 0
+  if (invGamma < LEVELS_TOE_INV_GAMMA && t < LEVELS_TOE_END) {
+    const p = Math.pow(LEVELS_TOE_END, invGamma)
+    const c = (p * (1 - invGamma)) / (LEVELS_TOE_END * LEVELS_TOE_END)
+    const s0 = (p * (2 - invGamma)) / LEVELS_TOE_END
+    return s0 * t - c * t * t
+  }
+  return Math.pow(t, invGamma)
+}
+
+// Photoshop's 8-bit Levels: a whole level after each of the input range, the gamma and the output range, the same
+// integer rule as the Worker's levels_byte.
+function levelsByte(r: LevelsRecord, v: number): number {
+  const span = r.in_white - r.in_black
+  let a = 0
+  if (span <= 0) a = v >= r.in_white ? 255 : 0
+  else if (v >= r.in_white) a = 255
+  else if (v > r.in_black) a = Math.floor(((v - r.in_black) * 510 + span) / (2 * span))
+  const b = Math.floor(255 * levelsGamma(a / 255, 1 / r.gamma) + 0.5)
+  return Math.min(255, Math.max(0, Math.floor(r.out_black + ((r.out_white - r.out_black) * b) / 255 + 0.5)))
 }
 
 export function levelsTable(params: Readonly<Record<string, number>>): number[] {
@@ -228,7 +248,7 @@ export function levelsTable(params: Readonly<Record<string, number>>): number[] 
   for (const ch of TONE_CHANNELS) {
     const rec = levelsRecord(params, ch)
     const identity = LEVELS_KEYS.every((k) => rec[k] === LEVELS_IDENTITY[k])
-    for (let v = 0; v < 256; v++) out.push(levelsValue(master, identity ? v / 255 : levelsValue(rec, v / 255)))
+    for (let v = 0; v < 256; v++) out.push(levelsByte(master, identity ? v : levelsByte(rec, v)) / 255)
   }
   return out
 }

@@ -43,7 +43,11 @@ struct LevelsK {
   float iw = 1.0f;
   float ob = 0.0f;
   float ow = 1.0f;
-  float inv_gamma = 1.0f;
+  int in_black = 0;
+  int in_white = 255;
+  int out_black = 0;
+  int out_white = 255;
+  double inv_gamma_exact = 1.0;
 };
 
 LevelsK levels_k(int in_black, int in_white, float gamma, int out_black, int out_white) {
@@ -52,7 +56,11 @@ LevelsK levels_k(int in_black, int in_white, float gamma, int out_black, int out
   l.iw = unorm8(static_cast<std::uint8_t>(in_white));
   l.ob = unorm8(static_cast<std::uint8_t>(out_black));
   l.ow = unorm8(static_cast<std::uint8_t>(out_white));
-  l.inv_gamma = 1.0f / gamma;
+  l.in_black = in_black;
+  l.in_white = in_white;
+  l.out_black = out_black;
+  l.out_white = out_white;
+  l.inv_gamma_exact = 1.0 / static_cast<double>(gamma);
   return l;
 }
 
@@ -240,14 +248,53 @@ inline float fmax2(float a, float b) { return a < b ? b : a; }
 
 inline float store_value(float c, float t, float k) { return c + (t - c) * k; }
 
+// The gamma stage of Levels on [0, 1]. For gamma above about 1.45 Photoshop bends the curve below level 32 away
+// from the power law's infinite slope: a quadratic that meets the power curve at 32/255 with the same value and
+// slope (native.md §6.116). Gammas up to 1.38 in the corpus follow the plain power law exactly; 1.52, 1.78 and 2.12
+// follow the toe. The 8-bit rule and the Float32 path share this curve and differ only in rounding.
+inline double levels_gamma(double t, double inv_gamma) {
+  if (t <= 0.0) { return 0.0; }
+  constexpr double kToeEnd = 32.0 / 255.0;
+  constexpr double kToeInvGamma = 1.0 / 1.45;
+  if (inv_gamma < kToeInvGamma && t < kToeEnd) {
+    const double p = std::pow(kToeEnd, inv_gamma);
+    const double c = p * (1.0 - inv_gamma) / (kToeEnd * kToeEnd);
+    const double s0 = p * (2.0 - inv_gamma) / kToeEnd;
+    return s0 * t - c * t * t;
+  }
+  return std::pow(t, inv_gamma);
+}
+
 inline float levels_value(const LevelsK &k, float c) {
-  float t = clamp01((c - k.ib) / (k.iw - k.ib));
-  t = t > 0.0f ? std::pow(t, k.inv_gamma) : 0.0f;
+  const float t = static_cast<float>(levels_gamma(clamp01((c - k.ib) / (k.iw - k.ib)), k.inv_gamma_exact));
   return k.ob + (k.ow - k.ob) * t;
 }
 
 inline float levels_channel(const Consts &k, int ch, float c) {
   return levels_value(k.master, k.levels_on[ch] ? levels_value(k.channel_levels[ch], c) : c);
+}
+
+// Photoshop's 8-bit Levels rounds to a whole level after each of its three stages: the input range, the gamma and
+// the output range (native.md §6.116). The channel record runs before the master record, each with its own three
+// roundings.
+inline int levels_byte(const LevelsK &k, int v) {
+  const int span = k.in_white - k.in_black;
+  int a = 0;
+  if (span <= 0) {
+    a = v >= k.in_white ? 255 : 0;
+  } else if (v >= k.in_white) {
+    a = 255;
+  } else if (v > k.in_black) {
+    a = ((v - k.in_black) * 510 + span) / (2 * span);
+  }
+  const int b = static_cast<int>(std::floor(255.0 * levels_gamma(a / 255.0, k.inv_gamma_exact) + 0.5));
+  const double out = k.out_black + (k.out_white - k.out_black) * (b / 255.0);
+  return std::clamp(static_cast<int>(std::floor(out + 0.5)), 0, 255);
+}
+
+inline float levels_channel8(const Consts &k, int ch, std::uint8_t v) {
+  const int c = k.levels_on[ch] ? levels_byte(k.channel_levels[ch], v) : v;
+  return unorm8(static_cast<std::uint8_t>(levels_byte(k.master, c)));
 }
 
 inline float lut_lerp(const std::uint8_t *lut, float v) {
@@ -505,7 +552,7 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v, int ch) {
   case AdjustKind::Invert:
     return 1.0f - c;
   case AdjustKind::Levels:
-    return levels_channel(k, ch, c);
+    return levels_channel8(k, ch, v);
   case AdjustKind::Curves:
     return curves_channel(k, ch, v);
   case AdjustKind::BrightnessContrast:

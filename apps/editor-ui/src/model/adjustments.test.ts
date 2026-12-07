@@ -39,6 +39,14 @@ describe('levels table', () => {
     assert.equal(adjustTable({ kind: 'levels', params })!.length, 768)
   })
 
+  test('the gamma toe and the three roundings match the Worker rule', () => {
+    const t = levelsTable({ in_black: 0, in_white: 255, gamma: 1.78, out_black: 0, out_white: 255 })
+    const samples: Array<[number, number]> = [[2, 7], [3, 10], [5, 17], [8, 26], [11, 35], [14, 43], [17, 51], [20, 58], [23, 64], [27, 72], [30, 77], [33, 81]]
+    for (const [v, want] of samples) assert.equal(Math.round(t[v]! * 255), want)
+    const plain = levelsTable({ in_black: 0, in_white: 255, gamma: 1.38, out_black: 0, out_white: 255 })
+    assert.equal(Math.round(plain[10]! * 255), Math.floor(255 * Math.pow(10 / 255, 1 / 1.38) + 0.5))
+  })
+
   test('an identity channel record leaves no keys behind', () => {
     const set = levelsParams({}, 'green', { in_black: 10, in_white: 255, gamma: 1, out_black: 0, out_white: 255 })
     assert.equal(set.green_in_black, 10)
