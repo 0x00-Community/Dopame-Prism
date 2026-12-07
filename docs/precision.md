@@ -311,7 +311,7 @@ flowchart LR
 | `image.convert_profile`（转换为配置文件） | UInt16 | UInt8（高字节），256 项线性化表 | Float32 矩阵 | Float32 | UInt8（阈值表编码）× 257 | 逐样本 `lo := hi`，几乎全部样本 | 推导 ±(255g + 129) | 未声明 | `color_ops.cpp:48-98`、`color_profile.hpp:63-78` |
 | `image.assign_profile` | 不写像素 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | `color_ops.cpp:46` |
 | 导出时转为 sRGB，8 位文档 | 不适用 | 8 位合成 | Float32 矩阵 | Float32 | UInt8 | 不适用 | 推导 −1..+1 LSB8 | 已声明（“converted to sRGB”） | `exporters.cpp:189-206` |
-| 导出时转为 sRGB，16 位文档（M454、M456） | 不适用 | UInt16 合成，或缩放、垫底之后的 Float32 | Float32：65,536 项线性化表，Float32 输入时插值，参数曲线线性段两侧的两格直接按公式算；矩阵 | Float32 | UInt16，65,535 个阈值二分查找，即在编码域四舍五入；输出 PGM 时先得到不取整的编码值（阈值之间插值，线性段两侧二分求逆），算完灰度再取整 | 不适用 | 实测 ≤ 0.508 LSB16（§3.16 逐项读回）；线性段附近的小数输入 ≤ 0.500（`icc_sixteen_bit_transform_is_exact_between_codes_near_the_toe`，以前 1.114） | 无损失。只有与 sRGB 逐项相同的配置文件跳过转换（`exact_color`），相差在显示容差 5e-4 以内的也转换（以前当作 sRGB 改名） | `color_profile.cpp:543-562`、`:719-800`、`exporters.cpp:162-290` |
+| 导出时转为 sRGB，16 位文档（M454、M456） | 不适用 | UInt16 合成，或缩放、垫底之后的 Float32 | Float64：65,536 项线性化表，Float32 输入时插值；插值在格中点偏离曲线超过相对 1e-7 的格（线性段的接点、表的节点、幂次小于 1 的起点、跳变）直接按曲线算；Float64 矩阵 | Float64 | UInt16，65,535 个 Float64 阈值二分查找，即在编码域四舍五入；输出灰度（PGM，灰度文档的 Raw）时先得到不取整的编码值（阈值之间插值，同样标出的格二分求逆），算完灰度再取整 | 不适用 | 实测 ≤ 0.508 LSB16（§3.16 逐项读回）；65,536 个 P3 像素 ≤ 0.500（Float32 矩阵时一个像素 0.516）；线性段附近的小数输入 ≤ 0.500（以前 1.114）；γ 0.5、表节点、type 1 偏移、type 3 末端跳变 ≤ 0.500（以前最大 29656） | 无损失。只有与 sRGB 逐项相同的配置文件跳过转换（`exact_color`），相差在显示容差 5e-4 以内的也转换（以前当作 sRGB 改名） | `color_profile.cpp:543-562`、`:719-800`、`exporters.cpp:162-290` |
 | CMYK 软校样 | 不适用 | 8 位合成 | Little CMS 16 位进出采样格点，查 33³ 表 | UInt16 格点 | 8 位显示码值 | 不适用 | 实测 33³ 最大 9、平均 0.109 显示码值（`test_proof.cpp`） | 色彩准确性，单独记录 | native.md §6.84 |
 
 ### 3.10 导入
@@ -345,9 +345,9 @@ flowchart LR
 | JPEG、BMP、GIF、Targa | 8 位（格式上限） | UInt8，8 位出口 | 按格式 | 不适用 | ≤ 0.5 LSB8 | 已声明 | `exporters.cpp:237-252`、`:379-448` |
 | Photoshop PDF（页面拼装） | 8 位 | JPEG，8 位出口 | 不写 | 不适用 | ≤ 0.5 LSB8 加 JPEG 误差 | 已声明（“16 bits per channel saved as 8 (the PDF embeds the image as JPEG)”，M448） | `formats/pdf.ts` 的 `pdfReport`、`actions/document/files.ts` |
 
-**垫底的含义**（M456）。垫底色（`matte`）是 8 位的 RGB，在文档的编码 RGB 上合成：C′ = C · a + (m / 255) · (1 − a)，C 是缩放之后的直通颜色，a 是透明度，算完才转换为 sRGB、才取整。所以垫底色按文档的配置文件解释，Display P3 文档的白底是 P3 的白，转换后仍是白；不是先转 sRGB 再铺 sRGB 的颜色。PBM、PGM、PPM 与 Photoshop Raw 不写 alpha，它们隐含的白底与显式的白色垫底是同一步、同一个公式（以前隐含的白底在转换与取整之后由编码器做，先转换的颜色在透明处已经裁剪出色域，P3 转 sRGB 时最大 26240 LSB16）。有垫底色时重采样器输出预乘值，透明度低于半个 LSB16 的像素不先清零，颜色按它们的真实覆盖率参与垫底（以前清零后垫底只剩垫底色，650 × 1 缩到 1 × 1、中心 alpha 300/65535 时红色参考 0.565，写成 0）；没有垫底、写 alpha 的格式仍把这种像素写成全透明，因为 alpha 取整为 0 以后颜色没有意义。
+**垫底的含义**（M456）。垫底色（`matte`）是 8 位的 RGB，在文档的编码 RGB 上合成：C′ = C · a + (m / 255) · (1 − a)，C 是缩放之后的直通颜色，a 是透明度，算完才转换为 sRGB、才取整。所以垫底色按文档的配置文件解释，Display P3 文档的白底是 P3 的白，转换后是 sRGB 的白（内置配置文件的原色按 s15Fixed16 存，P3 白转过去红色是 65534.07，写 65534）；不是先转 sRGB 再铺 sRGB 的颜色。灰度文档垫彩色底时三个通道不再相等，写 PGM 或 Raw 时灰度按 0.30 R + 0.59 G + 0.11 B 在不取整的值上算、只取整一次。PBM、PGM、PPM 与 Photoshop Raw 不写 alpha，它们隐含的白底与显式的白色垫底是同一步、同一个公式（以前隐含的白底在转换与取整之后由编码器做，先转换的颜色在透明处已经裁剪出色域，P3 转 sRGB 时最大 26240 LSB16）。有垫底色时重采样器输出预乘值，透明度低于半个 LSB16 的像素不先清零，颜色按它们的真实覆盖率参与垫底（以前清零后垫底只剩垫底色，650 × 1 缩到 1 × 1、中心 alpha 300/65535 时红色参考 0.565，写成 0）；没有垫底、写 alpha 的格式仍把这种像素写成全透明，因为 alpha 取整为 0 以后颜色没有意义。
 
-批量导出（Batch、Layers to Files、Layer Comps to Files、Artboards to Files、Image Processor、Data Sets、Image Assets）写 8 位格式时，对话框在运行之前写出“16-bit images are written at 8 bits per channel (JPEG holds 8)”一类的一行，每写一个文件在日志里记一行实际位深与降位，完成通知写出降位的文件数（M456，`model/exportOutcome.ts` 的 `bulkOutcome`、`actions/document/fileWrites.ts` 的 `ExportLog`）。旧的 `document.export_png` 只写 8 位、不嵌配置文件，回执的 `written` 写明这一点，16 位或非 sRGB 文档的 `export_report` 列出降位与未嵌入的配置文件。
+批量导出（Batch、Layers to Files、Layer Comps to Files、Artboards to Files、Image Processor、Data Sets）写 8 位格式时，对话框在运行之前写出“16-bit images are written at 8 bits per channel (JPEG holds 8)”一类的一行；这些命令与 Image Assets（没有对话框）每写一个文件在日志里记一行实际位深与降位，完成通知写出降位的文件数；Batch 写 SVG 或 PDF 时日志只有文件名，因为这两种不经过 Worker 的回执（M456，`model/exportOutcome.ts` 的 `bulkOutcome`、`actions/document/fileWrites.ts` 的 `ExportLog`）。旧的 `document.export_png` 只写 8 位、不嵌配置文件，回执的 `written` 写明这一点，16 位或非 sRGB 文档的 `export_report` 列出降位与未嵌入的配置文件。
 
 ### 3.12 不写文档像素的 op
 
@@ -573,18 +573,18 @@ PSDo 评审的 T08 发现，419a77f3 上的 16 位 PNG 在缩放、铺底或颜�
 | PNG | 原尺寸 | 16 位，Display P3 | IHDR 16 | RGBA | iCCP：Display P3 | 无 | 0.000（24576 个样本） | 100.0 % | 4096（4096） |
 | PNG | 缩放 50 % | 16 位，Display P3 | IHDR 16 | RGBA | iCCP：Display P3 | 无 | 0.504（4292 个样本） | 99.6 % | 2048（2048） |
 | PNG | 铺白底 | 16 位，Display P3 | IHDR 16 | RGBA | iCCP：Display P3 | 无 | 0.505（24576 个样本） | 99.6 % | 3082（3082） |
-| PNG | P3 转 sRGB | 16 位，sRGB | IHDR 16 | RGBA | iCCP：sRGB IEC61966-2.1 | 无 | 0.504（24576 个样本） | 80.4 % | 4096（4096） |
-| PNG | 三项同时 | 16 位，sRGB | IHDR 16 | RGBA | iCCP：sRGB IEC61966-2.1 | 无 | 0.504（4292 个样本） | 99.6 % | 2048（2048） |
+| PNG | P3 转 sRGB | 16 位，sRGB | IHDR 16 | RGBA | iCCP：sRGB IEC61966-2.1 | 无 | 0.502（24576 个样本） | 80.4 % | 4096（4096） |
+| PNG | 三项同时 | 16 位，sRGB | IHDR 16 | RGBA | iCCP：sRGB IEC61966-2.1 | 无 | 0.502（4292 个样本） | 99.6 % | 2048（2048） |
 | TIFF | 原尺寸 | 16 位，Display P3 | BitsPerSample 16 | RGBA | tag 34675：Display P3 | 无 | 0.000（24576 个样本） | 100.0 % | 4096（4096） |
 | TIFF | 缩放 50 % | 16 位，Display P3 | BitsPerSample 16 | RGBA | tag 34675：Display P3 | 无 | 0.504（4292 个样本） | 99.6 % | 2048（2048） |
 | TIFF | 铺白底 | 16 位，Display P3 | BitsPerSample 16 | RGBA | tag 34675：Display P3 | 无 | 0.505（24576 个样本） | 99.6 % | 3082（3082） |
-| TIFF | P3 转 sRGB | 16 位，sRGB | BitsPerSample 16 | RGBA | tag 34675：sRGB IEC61966-2.1 | 无 | 0.504（24576 个样本） | 80.4 % | 4096（4096） |
-| TIFF | 三项同时 | 16 位，sRGB | BitsPerSample 16 | RGBA | tag 34675：sRGB IEC61966-2.1 | 无 | 0.504（4292 个样本） | 99.6 % | 2048（2048） |
+| TIFF | P3 转 sRGB | 16 位，sRGB | BitsPerSample 16 | RGBA | tag 34675：sRGB IEC61966-2.1 | 无 | 0.502（24576 个样本） | 80.4 % | 4096（4096） |
+| TIFF | 三项同时 | 16 位，sRGB | BitsPerSample 16 | RGBA | tag 34675：sRGB IEC61966-2.1 | 无 | 0.502（4292 个样本） | 99.6 % | 2048（2048） |
 | PPM | 原尺寸 | 16 位，Display P3 | MAXVAL 16 | RGB | 无 | 无 | 0.505（24576 个样本） | 99.6 % | 3082（3082） |
 | PPM | 缩放 50 % | 16 位，Display P3 | MAXVAL 16 | RGB | 无 | 无 | 0.502（4292 个样本） | 99.7 % | 2048（2048） |
 | PPM | 铺白底 | 16 位，Display P3 | MAXVAL 16 | RGB | 无 | 无 | 0.505（24576 个样本） | 99.6 % | 3082（3082） |
-| PPM | P3 转 sRGB | 16 位，sRGB | MAXVAL 16 | RGB | 无 | 无 | 0.508（24576 个样本） | 93.3 % | 3083（3083） |
-| PPM | 三项同时 | 16 位，sRGB | MAXVAL 16 | RGB | 无 | 无 | 0.504（4292 个样本） | 99.6 % | 2048（2048） |
+| PPM | P3 转 sRGB | 16 位，sRGB | MAXVAL 16 | RGB | 无 | 无 | 0.503（24576 个样本） | 93.3 % | 3083（3083） |
+| PPM | 三项同时 | 16 位，sRGB | MAXVAL 16 | RGB | 无 | 无 | 0.502（4292 个样本） | 99.6 % | 2048（2048） |
 | PGM | 原尺寸 | 16 位，Display P3 | MAXVAL 16 | Gray | 无 | 无 | 0.504（24576 个样本） | 99.6 % | 3082（3082） |
 | PGM | 缩放 50 % | 16 位，Display P3 | MAXVAL 16 | Gray | 无 | 无 | 0.507（4292 个样本） | 99.6 % | 2048（2048） |
 | PGM | 铺白底 | 16 位，Display P3 | MAXVAL 16 | Gray | 无 | 无 | 0.504（24576 个样本） | 99.6 % | 3082（3082） |
@@ -593,13 +593,13 @@ PSDo 评审的 T08 发现，419a77f3 上的 16 位 PNG 在缩放、铺底或颜�
 | PAM | 原尺寸 | 16 位，Display P3 | MAXVAL 16 | RGBA | 无 | 无 | 0.000（24576 个样本） | 100.0 % | 4096（4096） |
 | PAM | 缩放 50 % | 16 位，Display P3 | MAXVAL 16 | RGBA | 无 | 无 | 0.504（4292 个样本） | 99.6 % | 2048（2048） |
 | PAM | 铺白底 | 16 位，Display P3 | MAXVAL 16 | RGBA | 无 | 无 | 0.505（24576 个样本） | 99.6 % | 3082（3082） |
-| PAM | P3 转 sRGB | 16 位，sRGB | MAXVAL 16 | RGBA | 无 | 无 | 0.504（24576 个样本） | 80.4 % | 4096（4096） |
-| PAM | 三项同时 | 16 位，sRGB | MAXVAL 16 | RGBA | 无 | 无 | 0.504（4292 个样本） | 99.6 % | 2048（2048） |
+| PAM | P3 转 sRGB | 16 位，sRGB | MAXVAL 16 | RGBA | 无 | 无 | 0.502（24576 个样本） | 80.4 % | 4096（4096） |
+| PAM | 三项同时 | 16 位，sRGB | MAXVAL 16 | RGBA | 无 | 无 | 0.502（4292 个样本） | 99.6 % | 2048（2048） |
 | RAW | 原尺寸 | 16 位，Display P3 | 回执 16 | RGB | 无 | 无 | 0.505（24576 个样本） | 99.6 % | 3082（3082） |
 | RAW | 缩放 50 % | 16 位，Display P3 | 回执 16 | RGB | 无 | 无 | 0.502（4292 个样本） | 99.7 % | 2048（2048） |
 | RAW | 铺白底 | 16 位，Display P3 | 回执 16 | RGB | 无 | 无 | 0.505（24576 个样本） | 99.6 % | 3082（3082） |
-| RAW | P3 转 sRGB | 16 位，sRGB | 回执 16 | RGB | 无 | 无 | 0.508（24576 个样本） | 93.3 % | 3083（3083） |
-| RAW | 三项同时 | 16 位，sRGB | 回执 16 | RGB | 无 | 无 | 0.504（4292 个样本） | 99.6 % | 2048（2048） |
+| RAW | P3 转 sRGB | 16 位，sRGB | 回执 16 | RGB | 无 | 无 | 0.503（24576 个样本） | 93.3 % | 3083（3083） |
+| RAW | 三项同时 | 16 位，sRGB | 回执 16 | RGB | 无 | 无 | 0.502（4292 个样本） | 99.6 % | 2048（2048） |
 
 <!-- export-matrix:end -->
 
@@ -625,11 +625,12 @@ M456 修了 M454 评审找到的问题。之前是 d07bd6cb 的 Worker 跑同样
 | alpha 低于半个 LSB16，黑底，转换 | 红色 0（参考 0.565） | 1 | 同上 |
 | PPM、Raw 只转换 / 缩放加转换 / 只缩放 | 26240 / 18690 / 1.3 | 0.508 / 0.504 / 0.502 | `precision_export_meets_half_an_lsb_per_sample_in_every_sixteen_bit_format` |
 | PGM | 0.83–1.07，带转换时 7638 / 5453 | ≤ 0.507 | 同上 |
+| 灰度文档垫绿色底写 Raw / PGM | 0.970 / 28221.6（PGM 只取红色通道） | 0.498 / 0.498 | `precision_export_gray_raw_and_pgm_take_the_luminance_once` |
 | 线性段附近的小数输入 | 1.114 | 0.500 | `icc_sixteen_bit_transform_is_exact_between_codes_near_the_toe` |
 | 与 sRGB 相差 4e-4 的配置文件 | 改名成 sRGB，不转换 | 转换，`converted_from` 写出原名 | `precision_export_converts_near_srgb_profiles_instead_of_relabelling` |
-| 非有限或下降的 ICC 曲线 | 照常解析 | 拒绝，“tone curves that are not finite and increasing are not supported” | `icc_parse_rejects_tone_curves_that_are_not_finite_and_increasing` |
+| 非有限（含 Float32 溢出）或下降超过 1e-4 的 ICC 曲线，表的每个节点都查 | 照常解析 | 拒绝，“tone curves that are not finite and increasing are not supported”；接点处 s15 舍入造成的微小下降仍接受 | `icc_parse_rejects_tone_curves_that_are_not_finite_and_increasing` |
 | 1 × 16384 缩到 16384 × 1 的重采样内存 | 约 4 GiB（每个源行一份 Float32 行） | 峰值 16.5 MiB（纵向缩小超过一半时按目标行累加，每带 32 行） | `resample_float32_rows_bound_memory_for_large_vertical_reductions` |
-| PSD `embed_profile: false` | 仍写 1039 资源 | 不写，回执没有配置文件 | `export_receipts_report_the_profile_that_is_written` |
+| PSD `embed_profile: false` | 仍写 1039 资源，报告写配置文件保留 | 不写，回执与报告都没有配置文件 | `export_receipts_report_the_profile_that_is_written` |
 | JPEG 的 ICC 超过 255 段 | 回执写已嵌入 | 回执不写，报告列出未嵌入 | 同上 |
 | Raw 带 Alpha 通道 | `written.channels` 写 “RGB” | “RGB + 2 alpha” | `export_raw_receipt_lists_alpha_channels` |
 

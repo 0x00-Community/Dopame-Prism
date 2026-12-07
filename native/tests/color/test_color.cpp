@@ -196,7 +196,7 @@ TEST(icc_sixteen_bit_transform_rounds_display_p3_to_srgb_like_float64) {
     }
     return (lo + hi) / 2 * 65535.0;
   };
-  std::vector<std::uint16_t> px;
+  std::vector<std::uint16_t> px{29263, 62964, 58412, 65535};
   std::uint32_t state = 7;
   for (int v = 0; v < 65536; ++v) {
     state = state * 1664525u + 1013904223u;
@@ -293,6 +293,61 @@ TEST(icc_sixteen_bit_transform_is_exact_between_codes_near_the_toe) {
   CHECK(worst_unrounded < 0.05);
 }
 
+TEST(icc_sixteen_bit_transform_follows_kinks_and_steep_curves_between_codes) {
+  const ColorProfile &srgb = *srgb_profile();
+  ToneCurve root;
+  root.params[0] = 0.5;
+  ToneCurve knot;
+  knot.kind = ToneCurve::Kind::Table;
+  knot.table = {0, 0, 65535};
+  ToneCurve offset;
+  offset.function = 1;
+  offset.params = {{1.0, 1.0, -0.5, 0, 0, 0, 0}};
+  ToneCurve jump;
+  jump.function = 3;
+  jump.params = {{1.0, 1.0, 0.0, 0.25, 1.0, 0, 0}};
+  double worst = 0.0;
+  double worst_unrounded = 0.0;
+  for (const ToneCurve &curve : {root, knot, offset, jump}) {
+    ProfileSpec spec{"Curve", {0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}, {0.3127, 0.3290}, curve};
+    const std::vector<std::uint8_t> icc = write_icc(spec);
+    std::string reason;
+    ProfilePtr src = profile_from_icc(icc.data(), icc.size(), reason);
+    REQUIRE(src != nullptr);
+    const ColorTransform16 t(*src, srgb);
+    REQUIRE(!t.identity());
+    Matrix3 inv{};
+    invert(srgb.to_pcs, inv);
+    const Matrix3 m = multiply(inv, src->to_pcs);
+    std::vector<double> in;
+    for (const double centre : {0.0, 32767.5, 65535.0 * 0.5, 65534.0}) {
+      for (double code = std::max(0.0, centre - 3.0); code <= std::min(65535.0, centre + 3.0); code += 1.0 / 32.0) {
+        in.push_back(code);
+      }
+    }
+    std::vector<float> px;
+    for (const double code : in) {
+      const float u = static_cast<float>(code / 65535.0);
+      px.insert(px.end(), {u, u, u, 1.0f});
+    }
+    std::vector<float> codes = px;
+    t.apply_unit(px.data(), px.size() / 4, true);
+    t.apply_unit(codes.data(), codes.size() / 4);
+    for (std::size_t i = 0; i < in.size(); ++i) {
+      const double lin = src->trc[0].linear(static_cast<double>(static_cast<float>(in[i] / 65535.0)));
+      for (std::size_t c = 0; c < 3; ++c) {
+        const double want = encode_float64(srgb.trc[c], (m[c * 3] + m[c * 3 + 1] + m[c * 3 + 2]) * lin) * 65535.0;
+        worst_unrounded = std::max(worst_unrounded, std::fabs(static_cast<double>(px[i * 4 + c]) * 65535.0 - want));
+        worst = std::max(worst, std::fabs(std::floor(static_cast<double>(codes[i * 4 + c]) * 65535.0 + 0.5) - want));
+      }
+    }
+  }
+  std::printf("    16-bit transform from gamma 0.5, a table knot between codes, a type 1 offset and a type 3 end jump: max %.3f LSB16 rounded, %.4f before rounding\n",
+              worst, worst_unrounded);
+  CHECK(worst <= 0.51);
+  CHECK(worst_unrounded < 0.05);
+}
+
 TEST(icc_parse_rejects_tone_curves_that_are_not_finite_and_increasing) {
   auto parse = [](const ToneCurve &curve) {
     ProfileSpec spec{"Odd", {0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}, {0.3127, 0.3290}, curve};
@@ -311,7 +366,16 @@ TEST(icc_parse_rejects_tone_curves_that_are_not_finite_and_increasing) {
   ToneCurve step_down;
   step_down.function = 3;
   step_down.params = {{2.4, 1 / 1.055, 0.055 / 1.055, 10.0, 0.5, 0, 0}};
-  for (const ToneCurve &bad : {overflow, falling, step_down}) {
+  ToneCurve float_overflow;
+  float_overflow.function = 1;
+  float_overflow.params = {{256.0, 2.0, 0.0, 0, 0, 0, 0}};
+  ToneCurve odd_knot;
+  odd_knot.kind = ToneCurve::Kind::Table;
+  for (int i = 0; i < 8193; ++i) {
+    odd_knot.table.push_back(static_cast<std::uint16_t>(i * 8));
+  }
+  odd_knot.table[4001] = 65535;
+  for (const ToneCurve &bad : {overflow, falling, step_down, float_overflow, odd_knot}) {
     const auto [result, reason] = parse(bad);
     CHECK(result == IccResult::Unsupported);
     CHECK(reason.find("finite and increasing") != std::string::npos);
@@ -320,6 +384,10 @@ TEST(icc_parse_rejects_tone_curves_that_are_not_finite_and_increasing) {
   flat_start.kind = ToneCurve::Kind::Table;
   flat_start.table = {0, 0, 20000, 65535};
   CHECK(parse(flat_start).first == IccResult::Ok);
+  ToneCurve rounded_joint;
+  rounded_joint.function = 3;
+  rounded_joint.params = {{3.0, 1.0, 0.0, 0.16, 0.4, 0, 0}};
+  CHECK(parse(rounded_joint).first == IccResult::Ok);
   for (const std::string &key : builtin_profile_keys()) {
     CHECK(builtin_profile(key) != nullptr);
   }

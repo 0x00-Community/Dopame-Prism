@@ -262,19 +262,30 @@ double toe_of(const ToneCurve &c) {
 }
 
 bool well_behaved(const ToneCurve &c) {
-  constexpr int kSamples = 4096;
-  double previous = 0.0;
+  constexpr double kDrop = 1e-4;
+  double top = 0.0;
+  if (c.kind == ToneCurve::Kind::Table) {
+    for (std::size_t i = 0; i < c.table.size(); ++i) {
+      const double v = static_cast<double>(c.table[i]) / 65535.0;
+      if (i > 0 && v < top - kDrop) {
+        return false;
+      }
+      top = std::max(top, v);
+    }
+    return true;
+  }
+  constexpr int kSamples = 65535;
   for (int i = 0; i <= kSamples; ++i) {
     const double v = c.linear(static_cast<double>(i) / kSamples);
-    if (!std::isfinite(v) || (i > 0 && v < previous)) {
+    if (!std::isfinite(v) || !std::isfinite(static_cast<float>(v)) || (i > 0 && v < top - kDrop)) {
       return false;
     }
-    previous = v;
+    top = std::max(top, v);
   }
   const double d = toe_of(c);
   if (d > 0.0) {
     const double below = c.params[3] * d + (c.function == 4 ? c.params[6] : 0.0);
-    if (!std::isfinite(below) || below > c.linear(d) || c.params[3] < 0.0) {
+    if (!std::isfinite(below) || below > c.linear(d) + kDrop || c.params[3] < 0.0) {
       return false;
     }
   }
@@ -615,108 +626,21 @@ void ColorTransform::apply_rgba(std::uint8_t *rgba, std::size_t pixels) const {
 
 namespace {
 
-std::uint8_t shared_table(std::vector<std::vector<float>> &tables, std::vector<const ToneCurve *> &curves,
-                          const ToneCurve &curve, bool encode) {
-  for (std::size_t i = 0; i < curves.size(); ++i) {
-    const ToneCurve &c = *curves[i];
-    if (&c == &curve || (c.kind == curve.kind && c.function == curve.function && c.params == curve.params && c.table == curve.table)) {
-      return static_cast<std::uint8_t>(i);
-    }
-  }
-  std::vector<float> t(encode ? 65535 : 65536);
-  for (std::size_t k = 0; k < t.size(); ++k) {
-    t[k] = static_cast<float>(curve.linear(encode ? (static_cast<double>(k) + 0.5) / 65535.0 : static_cast<double>(k) / 65535.0));
-  }
-  tables.push_back(std::move(t));
-  curves.push_back(&curve);
-  return static_cast<std::uint8_t>(tables.size() - 1);
+bool same_curve(const ToneCurve &a, const ToneCurve &b) {
+  return a.kind == b.kind && a.function == b.function && a.params == b.params && a.table == b.table;
 }
 
-inline std::uint16_t encode16(const float *thresholds, float v) {
+bool smooth(double exact, double interpolated) {
+  return std::fabs(exact - interpolated) <= 1e-7 * std::fabs(exact) + 1e-13;
+}
+
+inline std::uint16_t encode16(const double *thresholds, double v) {
   std::size_t lo = 0;
   for (std::size_t step = 32768; step > 0; step >>= 1) {
     lo += thresholds[lo + step - 1] <= v ? step : 0;
   }
   return static_cast<std::uint16_t>(lo);
 }
-
-}
-
-ColorTransform16::ColorTransform16(const ColorProfile &src, const ColorProfile &dst) {
-  identity_ = exact_color(src, dst);
-  if (identity_) {
-    return;
-  }
-  for (std::size_t c = 0; c < 3; ++c) {
-    src_curve_[c] = src.trc[c];
-    dst_curve_[c] = dst.trc[c];
-    const double in_toe = toe_of(src.trc[c]);
-    const double out_toe = toe_of(dst.trc[c]);
-    in_toe_[c] = in_toe < 0.0 ? -2 : static_cast<int>(std::floor(in_toe * 65535.0)) - 1;
-    out_toe_[c] = out_toe < 0.0 ? -2 : static_cast<int>(std::floor(out_toe * 65535.0 + 0.5)) - 1;
-    out_low_[c] = static_cast<float>(dst.trc[c].linear(0.0));
-    out_high_[c] = static_cast<float>(dst.trc[c].linear(1.0));
-  }
-  Matrix3 inv{};
-  invert(dst.to_pcs, inv);
-  const Matrix3 m = multiply(inv, src.to_pcs);
-  for (std::size_t i = 0; i < 9; ++i) {
-    matrix_[i] = static_cast<float>(m[i]);
-  }
-  std::vector<const ToneCurve *> in_curves;
-  std::vector<std::vector<float>> in_tables;
-  std::vector<const ToneCurve *> out_curves;
-  std::vector<std::vector<float>> out_tables;
-  for (std::size_t c = 0; c < 3; ++c) {
-    in_[c] = shared_table(in_tables, in_curves, src.trc[c], false);
-    out_[c] = shared_table(out_tables, out_curves, dst.trc[c], true);
-  }
-  const std::uint8_t first_out = static_cast<std::uint8_t>(in_tables.size());
-  for (std::size_t c = 0; c < 3; ++c) {
-    out_[c] = static_cast<std::uint8_t>(out_[c] + first_out);
-  }
-  tables_ = std::move(in_tables);
-  for (std::vector<float> &t : out_tables) {
-    tables_.push_back(std::move(t));
-  }
-}
-
-std::size_t ColorTransform16::table_bytes() const {
-  std::size_t bytes = 0;
-  for (const std::vector<float> &t : tables_) {
-    bytes += t.size() * sizeof(float);
-  }
-  return bytes;
-}
-
-void ColorTransform16::apply_rgba(std::uint16_t *rgba, std::size_t pixels) const {
-  if (identity_) {
-    return;
-  }
-  const float *ir = tables_[in_[0]].data();
-  const float *ig = tables_[in_[1]].data();
-  const float *ib = tables_[in_[2]].data();
-  const float *orr = tables_[out_[0]].data();
-  const float *og = tables_[out_[1]].data();
-  const float *ob = tables_[out_[2]].data();
-  const std::array<float, 9> &m = matrix_;
-  for (std::size_t i = 0; i < pixels; ++i) {
-    std::uint16_t *p = rgba + i * 4;
-    if (p[3] == 0) {
-      continue;
-    }
-    const float r = ir[p[0]];
-    const float g = ig[p[1]];
-    const float b = ib[p[2]];
-    p[0] = encode16(orr, m[0] * r + m[1] * g + m[2] * b);
-    p[1] = encode16(og, m[3] * r + m[4] * g + m[5] * b);
-    p[2] = encode16(ob, m[6] * r + m[7] * g + m[8] * b);
-  }
-}
-
-namespace {
-
-inline bool near_toe(int i, int toe) { return static_cast<unsigned>(i - toe) <= 1u; }
 
 double inverse_linear(const ToneCurve &curve, double linear) {
   double lo = 0.0;
@@ -730,59 +654,152 @@ double inverse_linear(const ToneCurve &curve, double linear) {
 
 }
 
-float ColorTransform16::linear_in(std::size_t c, float v) const {
-  const float u = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-  const float x = u * 65535.0f;
-  const int i = std::min(static_cast<int>(x), 65534);
-  if (near_toe(i, in_toe_[c])) {
-    return static_cast<float>(src_curve_[c].linear(static_cast<double>(u)));
+ColorTransform16::ColorTransform16(const ColorProfile &src, const ColorProfile &dst) {
+  identity_ = exact_color(src, dst);
+  if (identity_) {
+    return;
   }
-  const float *t = tables_[in_[c]].data();
-  return t[i] + (t[i + 1] - t[i]) * (x - static_cast<float>(i));
-}
-
-float ColorTransform16::encode_unit(std::size_t c, float v) const {
-  const float *t = tables_[out_[c]].data();
-  const int lo = encode16(t, v);
-  if (near_toe(lo, out_toe_[c])) {
-    return static_cast<float>(inverse_linear(dst_curve_[c], static_cast<double>(v)));
+  Matrix3 inv{};
+  invert(dst.to_pcs, inv);
+  const Matrix3 m = multiply(inv, src.to_pcs);
+  for (std::size_t i = 0; i < 9; ++i) {
+    matrix_[i] = m[i];
   }
-  float x = static_cast<float>(lo);
-  if (lo == 0) {
-    const float span = t[0] - out_low_[c];
-    x = v <= out_low_[c] ? 0.0f : span > 0.0f ? 0.5f * (v - out_low_[c]) / span : 0.0f;
-  } else if (lo == 65535) {
-    const float span = out_high_[c] - t[65534];
-    x = v >= out_high_[c] ? 65535.0f : span > 0.0f ? 65534.5f + 0.5f * (v - t[65534]) / span : 65535.0f;
-  } else {
-    const float span = t[lo] - t[lo - 1];
-    if (span > 0.0f) {
-      x = static_cast<float>(lo) - 0.5f + (v - t[lo - 1]) / span;
+  auto find = [](std::vector<Curve16> &list, const ToneCurve &curve) -> std::uint8_t {
+    for (std::size_t i = 0; i < list.size(); ++i) {
+      if (same_curve(list[i].curve, curve)) {
+        return static_cast<std::uint8_t>(i);
+      }
+    }
+    list.push_back(Curve16{{}, {}, curve});
+    return static_cast<std::uint8_t>(list.size() - 1);
+  };
+  for (std::size_t c = 0; c < 3; ++c) {
+    in_[c] = find(in_tables_, src.trc[c]);
+    out_[c] = find(out_tables_, dst.trc[c]);
+    out_low_[c] = dst.trc[c].linear(0.0);
+    out_high_[c] = dst.trc[c].linear(1.0);
+  }
+  for (Curve16 &t : in_tables_) {
+    t.values.resize(65536);
+    for (std::size_t k = 0; k < t.values.size(); ++k) {
+      t.values[k] = t.curve.linear(static_cast<double>(k) / 65535.0);
+    }
+    t.exact.resize(65535);
+    for (std::size_t i = 0; i < t.exact.size(); ++i) {
+      const double mid = t.curve.linear((static_cast<double>(i) + 0.5) / 65535.0);
+      t.exact[i] = smooth(mid, (t.values[i] + t.values[i + 1]) / 2) ? 0 : 1;
     }
   }
-  return x / 65535.0f;
+  for (Curve16 &t : out_tables_) {
+    t.values.resize(65535);
+    for (std::size_t k = 0; k < t.values.size(); ++k) {
+      t.values[k] = t.curve.linear((static_cast<double>(k) + 0.5) / 65535.0);
+    }
+    t.exact.resize(65536);
+    const double low = t.curve.linear(0.0);
+    const double high = t.curve.linear(1.0);
+    for (std::size_t lo = 0; lo < t.exact.size(); ++lo) {
+      const double a = lo == 0 ? 0.0 : static_cast<double>(lo) - 0.5;
+      const double b = lo == 65535 ? 65535.0 : static_cast<double>(lo) + 0.5;
+      const double la = lo == 0 ? low : t.values[lo - 1];
+      const double lb = lo == 65535 ? high : t.values[lo];
+      t.exact[lo] = smooth(t.curve.linear((a + b) / 2 / 65535.0), (la + lb) / 2) ? 0 : 1;
+    }
+  }
 }
 
-float ColorTransform16::encode_code(std::size_t c, float v) const {
-  return static_cast<float>(encode16(tables_[out_[c]].data(), v)) * (1.0f / 65535.0f);
+std::size_t ColorTransform16::table_bytes() const {
+  std::size_t bytes = 0;
+  for (const std::vector<Curve16> *list : {&in_tables_, &out_tables_}) {
+    for (const Curve16 &t : *list) {
+      bytes += t.values.size() * sizeof(double) + t.exact.size();
+    }
+  }
+  return bytes;
+}
+
+void ColorTransform16::apply_rgba(std::uint16_t *rgba, std::size_t pixels) const {
+  if (identity_) {
+    return;
+  }
+  const double *ir = in_tables_[in_[0]].values.data();
+  const double *ig = in_tables_[in_[1]].values.data();
+  const double *ib = in_tables_[in_[2]].values.data();
+  const double *orr = out_tables_[out_[0]].values.data();
+  const double *og = out_tables_[out_[1]].values.data();
+  const double *ob = out_tables_[out_[2]].values.data();
+  const std::array<double, 9> &m = matrix_;
+  for (std::size_t i = 0; i < pixels; ++i) {
+    std::uint16_t *p = rgba + i * 4;
+    if (p[3] == 0) {
+      continue;
+    }
+    const double r = ir[p[0]];
+    const double g = ig[p[1]];
+    const double b = ib[p[2]];
+    p[0] = encode16(orr, m[0] * r + m[1] * g + m[2] * b);
+    p[1] = encode16(og, m[3] * r + m[4] * g + m[5] * b);
+    p[2] = encode16(ob, m[6] * r + m[7] * g + m[8] * b);
+  }
+}
+
+double ColorTransform16::linear_in(std::size_t c, float v) const {
+  const Curve16 &t = in_tables_[in_[c]];
+  const double u = v < 0.0f ? 0.0 : (v > 1.0f ? 1.0 : static_cast<double>(v));
+  const double x = u * 65535.0;
+  const std::size_t i = std::min(static_cast<std::size_t>(x), std::size_t{65534});
+  const double f = x - static_cast<double>(i);
+  if (f == 0.0) {
+    return t.values[i];
+  }
+  if (t.exact[i]) {
+    return t.curve.linear(u);
+  }
+  return t.values[i] + (t.values[i + 1] - t.values[i]) * f;
+}
+
+float ColorTransform16::encode_unit(std::size_t c, double v) const {
+  const Curve16 &t = out_tables_[out_[c]];
+  const std::size_t lo = encode16(t.values.data(), v);
+  if (lo == 0 && v <= out_low_[c]) {
+    return 0.0f;
+  }
+  if (lo == 65535 && v >= out_high_[c]) {
+    return 1.0f;
+  }
+  if (t.exact[lo]) {
+    return static_cast<float>(inverse_linear(t.curve, v));
+  }
+  const double a = lo == 0 ? 0.0 : static_cast<double>(lo) - 0.5;
+  const double b = lo == 65535 ? 65535.0 : static_cast<double>(lo) + 0.5;
+  const double la = lo == 0 ? out_low_[c] : t.values[lo - 1];
+  const double lb = lo == 65535 ? out_high_[c] : t.values[lo];
+  const double span = lb - la;
+  const double x = span > 0.0 ? std::clamp(a + (v - la) / span * (b - a), a, b) : static_cast<double>(lo);
+  return static_cast<float>(x / 65535.0);
+}
+
+float ColorTransform16::encode_code(std::size_t c, double v) const {
+  return static_cast<float>(encode16(out_tables_[out_[c]].values.data(), v)) * (1.0f / 65535.0f);
 }
 
 void ColorTransform16::apply_unit(float *rgba, std::size_t pixels, bool fractional) const {
   if (identity_) {
     return;
   }
-  const std::array<float, 9> &m = matrix_;
+  const std::array<double, 9> &m = matrix_;
   for (std::size_t i = 0; i < pixels; ++i) {
     float *p = rgba + i * 4;
     if (!(p[3] * 65535.0f >= 0.5f)) {
       continue;
     }
-    const float r = linear_in(0, p[0]);
-    const float g = linear_in(1, p[1]);
-    const float b = linear_in(2, p[2]);
-    const float lr = m[0] * r + m[1] * g + m[2] * b;
-    const float lg = m[3] * r + m[4] * g + m[5] * b;
-    const float lb = m[6] * r + m[7] * g + m[8] * b;
+    const double r = linear_in(0, p[0]);
+    const double g = linear_in(1, p[1]);
+    const double b = linear_in(2, p[2]);
+    const double lr = m[0] * r + m[1] * g + m[2] * b;
+    const double lg = m[3] * r + m[4] * g + m[5] * b;
+    const double lb = m[6] * r + m[7] * g + m[8] * b;
     if (fractional) {
       p[0] = encode_unit(0, lr);
       p[1] = encode_unit(1, lg);

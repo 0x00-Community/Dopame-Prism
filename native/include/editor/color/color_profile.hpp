@@ -92,21 +92,24 @@ public:
   std::size_t table_bytes() const;
 
 private:
-  float linear_in(std::size_t c, float v) const;
-  float encode_unit(std::size_t c, float linear) const;
-  float encode_code(std::size_t c, float linear) const;
+  struct Curve16 {
+    std::vector<double> values;
+    std::vector<std::uint8_t> exact;
+    ToneCurve curve;
+  };
+
+  double linear_in(std::size_t c, float v) const;
+  float encode_unit(std::size_t c, double linear) const;
+  float encode_code(std::size_t c, double linear) const;
 
   bool identity_ = false;
-  std::array<float, 9> matrix_{};
-  std::vector<std::vector<float>> tables_;
+  std::array<double, 9> matrix_{};
+  std::vector<Curve16> in_tables_;
+  std::vector<Curve16> out_tables_;
   std::array<std::uint8_t, 3> in_{};
   std::array<std::uint8_t, 3> out_{};
-  std::array<int, 3> in_toe_{{-2, -2, -2}};
-  std::array<int, 3> out_toe_{{-2, -2, -2}};
-  std::array<float, 3> out_low_{};
-  std::array<float, 3> out_high_{};
-  std::array<ToneCurve, 3> src_curve_;
-  std::array<ToneCurve, 3> dst_curve_;
+  std::array<double, 3> out_low_{};
+  std::array<double, 3> out_high_{};
 };
 
 void transform_rgba(const ColorTransform &t, std::uint8_t *rgba, std::size_t pixels, ThreadPool *pool);
