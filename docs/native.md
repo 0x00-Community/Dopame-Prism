@@ -3472,7 +3472,7 @@ PSDo 评审的 T08 指出，16 位文档缩放到 50 %、铺白底或从 Display
 
 第一次截图时 Export As 预览下的两行文字按很窄的宽度折行，盖到了对话框外。DOM 量到的盒子宽 260 px 而且位置正确，是运行时在 flex 列里给收缩到内容宽度的 `span` 排字时用了过窄的宽度；改成固定 260 px 宽的块元素后正常。Export As JPEG 的保存面板在预检之前就建了一个 0 字节的文件，取消后它仍在（运行时的 `showSaveFilePicker` 行为，内容没有写入）。
 
-**没做的。** “转换为配置文件”（U11，`image.convert_profile`）仍是 8 位；批量导出（图层、画板、图层复合、图像处理器）写文件之前没有预检；导出用的转换是矩阵加曲线的相对比色，超出色域的值裁剪，不做黑点补偿。
+**没做的。** “转换为配置文件”（U11，`image.convert_profile`）仍是 8 位；批量导出（图层、画板、图层复合、图像处理器）写文件之前没有预检（M456 补上，§6.115）；导出用的转换是矩阵加曲线的相对比色，超出色域的值裁剪，不做黑点补偿。
 
 ### 6.114 日志的止损：启动不再删文件，丢弃按指纹，损坏与留下的文件显示在页面上，丢失的编辑原样重发（`journal.cpp`、`recovery.cpp`、`persistence.cpp`、`receipts.cpp`、`service.cpp`、`methods/journal.cpp`、`durable.cpp`；页面 `queue.ts`、`lostCommit.ts`、`journalHealth.ts`、`recovery.ts`、`documents.tsx`；测试 `durable_ledger.cpp`、`test_power_loss.cpp`，里程碑 455）
 
@@ -3608,6 +3608,35 @@ M451 之后的独立评审（`/Volumes/dopame/offload/gpt-r1/m451-review.md`）�
 | 测试 | 断电测试对版本的断言太宽；封尾、删除失败后重试、交接竞争没有测；账本按 inode 记，inode 复用时可能张冠李戴 | 前几点成立；inode 复用在这些测试里不会发生 | 断言按杀死点改为确定的版本；补了上面 5 行测试。账本加代号、改名与丢弃边界的断电行归后续 |
 
 **没做的。** 归 M457：带版本的清单与内部 UUID、按代与尝试号命名的文件、逻辑隔离、按类型校验整条记录再改状态、持久的恢复别名、留下的文件的清理工具。归 M458：请求键预留与在途表的不确定状态、提交前准备发布、永久印记、规范摘要与资产身份、页面保存序列化字节与 Blob 并逐字节重发、Place 与打开发内容地址。另外，设计里的测试矩阵只做了上表这部分：4096 / 8192 / 8193 行的请求日志边界、打开与复制的首包杀死点、启动前滚中被杀、分配失败与 TSan 都没有做。
+
+### 6.115 16 位导出链的评审修正：放大的带缝、Float64 累加、隐含白底、线性段与配置文件、Raw 单遍、回执（`resample_rows.cpp`、`resize.cpp`、`color_profile.cpp`、`exporters.cpp`、`raw_codec.cpp`、`asset_store.cpp`、`psd_document.cpp`、`png_codec.cpp`、`methods/export.cpp`；页面 `exportOutcome.ts`、`fileWrites.ts`、`frame.tsx` 与七个批量导出的对话框；工具 `exportMatrix.ts`，里程碑 456）
+
+对 M454（§6.113）的独立评审找到 13 处问题，本节逐项修正。数值的前后对照见 [precision.md](precision.md) §3.16，垫底的含义见 precision.md §3.11 表后的一段。
+
+| 问题 | 原因 | 做法 | 位置 |
+|---|---|---|---|
+| 放大时中止 | 双三次核在边缘裁掉零权重，相邻目标行的起点可能后退一行；行队列按“起点单调”丢弃旧行，16 位 PNG 16200 × 3 放大到 16200 × 257 时在带缝处报 “rows went backwards” | 构造时从下往上取起点的后缀最小值（`keep_from_`），只丢弃之后所有目标行都不再用的源行 | `resample_rows.cpp` 的构造函数与 `read` |
+| 低透明度的颜色相消 | Float32 累加正负权重，alpha 很小时颜色和 alpha 的相对误差被去预乘放大，4 × 1 缩到 3 × 1 到 1.000 LSB16 | 预乘、横向与纵向累加都用 Float64；抽头改由 `resample_taps` 以 double 给出，8 位的 `resample_axis` 由它换成 float，结果逐位不变 | `resize.cpp` 的 `resample_taps`、`resample_rows.cpp` |
+| 垫底前清零 | 去预乘时把 alpha < 0.5/65535 的像素整个清零，垫底以后只剩垫底色 | 输出分直通（`Output::Straight`，写 alpha 的格式，仍清零）与预乘（`Output::Premultiplied`，有垫底时，不清零，颜色按真实覆盖率参与垫底） | `resample_rows.hpp`、`exporters.cpp` |
+| 纵向大幅缩小占内存 | 每个源行保留一份横向结果，1 × 16384 缩到 16384 × 1 约 4 GiB | 源高度超过目标高度两倍时改为按目标行累加：每带 32 个源行横向滤波后加到打开的目标行上，目标行读出即释放；缩放器持有的缓冲峰值 16.5 MiB（不含每个任务的临时行与编码器）。读取必须连续，跳行会先排进全部源行，现在直接拒绝 | `resample_rows.cpp` 的 `scatter_to` |
+| 平面 Raw 重读源 | 编码器按通道各走一遍，每遍从头读合成，缩放器只允许读一次 | 编码器按带读一次源，交错与平面都按位置写（`RawWriter(offset, data, size)`），输出资产支持 `pwrite`；写入一直按顺序时摘要边写边算，出现乱序才在关闭时重读文件算摘要 | `raw_codec.cpp`、`asset_store.cpp` 的 `write_output_at` |
+| PBM、PGM、PPM、Raw 的白底 | 编码器在转换与取整之后才压白，透明处先转换的颜色已裁出色域 | 白底在导出器里与显式垫底同一步；写 PGM 或灰度文档的 Raw 时转换输出不取整的编码值，算灰度后取整一次（灰度文档垫彩色底时以前 Raw 差 0.970，PGM 只取红色）；报告按实际垫底色写“flattened over white”或“over the matte color” | `exporters.cpp` 的 `flattens`、`gray_out` |
+| 曲线被插值抹平 | 65536 项表在 sRGB 曲线线性段与幂段交界处线性插值，小数输入最大 1.114 LSB16；γ 0.5、表节点、type 1 偏移与 type 3 跳变落在格内时误差到 29656 | 构造时逐格比较格中点的插值与曲线，偏差超过相对 1e-7 的格标为“按曲线算”；灰度需要小数输出时，标出的输出格二分求逆（48 步），其余格在阈值间插值；整数输出仍用阈值二分 | `color_profile.cpp` 的 `Curve16`、`linear_in`、`encode_unit` |
+| 矩阵在 Float32 里相消 | Display P3 像素 `[29263, 62964, 58412]` 的红色参考 141.484，Float32 矩阵算到阈值之上，写 142（0.516） | 线性化表、矩阵与阈值都改为 Float64；表从 512 KiB 变为 1 MiB 加 128 KiB 标记 | `color_profile.cpp` |
+| 近似 sRGB 被改名 | 判断“是 sRGB”用显示用的 5e-4 容差，差一点的配置文件不转换却写成 sRGB | 导出与 8 位的导出转换都用逐项相同（`exact_color`、`ColorMatch::Exact`），显示仍用容差 | `color_profile.cpp`、`exporters.cpp` |
+| 坏曲线 | ICC 的曲线可以是 NaN、无穷（包括 double 有限、Float32 溢出的 type 1 γ 256）或下降，阈值二分的前提不成立 | 解析时查表的每个节点、参数曲线的 65536 个点，要求 Float32 有限、下降不超过 1e-4（接点处 s15 舍入的微小下降仍接受，以前接受过的配置文件不因此在恢复时丢掉标签），拒绝时报 “tone curves that are not finite and increasing are not supported” | `color_profile.cpp` 的 `well_behaved` |
+| 回执与文件不符 | PSD 的 `embed_profile: false` 仍写 1039，报告也写配置文件保留；JPEG 的 ICC 超过 255 段时没写进去但回执写了；Raw 带 Alpha 通道时回执写 “RGB” | PSD 按选项去掉 1039 并告诉导出器写没写；`jpeg_with_icc` 返回是否写入，没写入时报告加一行；Raw 写 “RGB + N alpha”；回执的配置文件只在确实写入时给出 | `psd_document.cpp` 的 `keep_profile`、`png_codec.cpp`、`exporters.cpp` |
+| 旧的 PNG 导出 | `document.export_png` 写 8 位、不嵌配置文件，回执不说 | 回执加 `written`，16 位或非 sRGB 文档加 `export_report` 的降位与未嵌入两行 | `methods/export.cpp` |
+| 批量导出不声明 | 批处理、图层导出到文件等七处写 8 位格式时既不预告也不记录 | 对话框运行前显示一行（`bulkOutcome`），每个文件写 `[export] wrote …` 日志，完成通知写降位的文件数（`ExportLog`） | `exportOutcome.ts`、`fileWrites.ts`、`frame.tsx` 的 `OutcomeLine` |
+| 界面的位深 | Bitmap 文档存 PSD 写 “8 bits per channel”；Targa 16 位写 “5 bits per channel”；Export As 的尺寸可以超过 16384；近似 sRGB 的文档导出时会转换，预告却不写 | 写 “1 bit per pixel”、Targa 写实际位数、Export As 把宽度与比例限在 16384 以内（按取整后的高度算，12000 × 12001 可到 16383）；SVG 写“矢量图层保留，其他图层嵌成 PNG”；快照加 `exact_srgb`，预告按它判断是否转换 | `exportOutcome.ts`、`exportAs.tsx`、`document.cpp` |
+
+**测试。** 新增 19 个原生测试。在修改前的代码上失败的：放大带缝（中止）、平面 Raw、低透明度相消与亚 LSB alpha、六种格式逐样本 0.51、近似 sRGB、线性段小数输入、曲线的节点与跳变、坏曲线、纵向大幅缩小的内存、灰度的 Raw 与 PGM、回执的配置文件与 Raw 通道；JPEG ICC 是否写入与资产按位置写用到新接口，在修改前不能编译。随机测试 60 组尺寸（46 组收集、14 组累加）对照 float64 最大 0.0020 LSB16，对照 8 位的瓦片缩放器（输入取 8 位精确值）相差 ≤ 1。`test_export_precision.cpp` 里的参考缩放以前照抄了清零，现在不清零，容差从 0.6 收紧到 0.51。`bun run check` 的导出矩阵对 PNG、TIFF、PPM、PGM、PAM、Raw 逐样本要求 ≤ 0.51，并核对回执的通道、ICC 逐字节相同与尺寸。
+
+合入前另请一个模型（gpt-6.2-sol）独立复核，它找到的 Float32 矩阵相消、其他曲线形状的插值、Float32 溢出与奇数节点、灰度文档的两次取整、PSD 报告、跳行读取与界面的近似 sRGB 都在本节修正，测试也在修正前失败；没有修的写在“没做的”里。比较参考时 alpha 现在每个像素都比，参考 alpha 低于半个 LSB16 时只跳过颜色。
+
+**代价。** 4096²、5 个图层、16 位 PNG，`editor-bench --export-deep`，负载 4–6.5，两轮：转换 738 / 880 ms（修改前 690 / 774），缩放 272 / 276（238 / 348），三项同时 278 / 380（316 / 346），原尺寸 428 / 592（448 / 533），差别在噪声以内。采样折叠后转换一项里 `ColorTransform16` 占 17.3 %（修改前 14.8 %），三项同时 9.3 %（7.9 %），`RowResamplerF32` 4.7 %（4.2 %），zlib 仍是最大的一块。第一版的小数输出让转换多了约 18 %，改为只在 PGM 需要时走小数路径后降到约 5 %。峰值物理占用（`/usr/bin/time -l`）：原尺寸 248.6 MB（252.0），缩放 280.4（275.3），转换 256.7（256.5），三项同时 275.1（272.9）。
+
+**没做的。** TIFF 缩放、垫底或转换时仍整幅拼好再编码（§10.1）。16 位合成器按高字节的 alpha 求图层的有效范围，alpha 低于 256/65535 的像素不参与合成（§10.5）。JPEG、GIF、BMP、Targa 先 8 位转换再编码，没有改；Targa 16 位的报告只写 16 → 8，不写最后的 5 位量化。`trim`（Image Assets 与 SVG 总是裁切）按 8 位 alpha 求范围，alpha 低于 256/65535 的边缘会被裁掉。导出转换不做黑点补偿，超出色域裁剪。Export As 的 16384 上限也作用于 SVG，而 SVG 只改外框，本可以更大。恢复日志时遇到不支持的配置文件仍会去掉标签而不告知。批量导出的对话框接线只有模型层的单元测试和截图，没有 e2e。
 
 ## 7. 测量
 
@@ -4187,6 +4216,8 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 
 导入接收只在 `document.open`、`document.open_png` 和 `image.place` 上做。`document.create`、`canvas.resize`、`image.resize` 和滤镜等其他大量分配的路径不预估，内存真的用尽时 `bad_alloc` 转成 `OUT_OF_BUDGET`。估算不含 journal 写瓦片摘要时的临时内存，也不含 PSD 的图层蒙版。
 
+TIFF 导出在缩放、垫底或转换时先在内存里拼出整幅 16 位图再编码，16384² 的 RGBA 约 2 GiB；PNG、PNM 与 Raw 按带流式写，不受影响（§6.115）。
+
 历史按步数和字节两道上限裁剪（§6.70）。字节只数像素瓦片，JSON 元数据、路径、PSD 原样保留的块和 `DocState` 里的指针数组都不计入。最新一步总是保留，所以单独一步就超过预算时，历史仍比预算大，页面会显示这个数。历史不溢出到磁盘，这一层交给 macOS 的内存压缩与交换。
 
 ### 10.2 性能
@@ -4231,7 +4262,7 @@ PSD 里没有建模的块只在图层没有变化时原样写回（§6.40）。W
 
 打开 PNG 时 `gAMA` 块被忽略。
 
-16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、高斯与方框模糊以外的滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG 与 TIFF 导出是 8 位，导出报告写明。逐项见 [precision.md](precision.md)。
+16 位文档的屏幕显示仍按 8 位合成。只跑在 8 位上的算子（画笔、高斯与方框模糊以外的滤镜、自由变换、图像大小、转换为配置文件等）在它们改了高字节的样本上降为 8 位精度，蒙版、Alpha 通道和图层样式的效果栅格是 8 位（§6.64）。缩放、垫底色或转 sRGB 的 PNG、TIFF、PNM 与 Raw 导出是 16 位（§6.113、§6.115）。16 位合成器按图层 alpha 的高字节求瓦片的有效范围，alpha 低于 256/65535 而高字节为 0 的像素不参与合成，导出时丢掉（§6.115）。逐项见 [precision.md](precision.md)。
 
 ### 10.6 持久化与平台
 
@@ -4433,7 +4464,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/base/scratch.hpp`、`src/base/scratch.cpp` | base | 算子的线程局部暂存：`thread_local ScratchBuffer<T>` 加作用域内的 `ScratchLease<T>`（像 `std::vector<T>` 一样用，可给最小长度）；每个缓冲登记在一个全局链表里，`trim_scratch(keep)` 释放不在租用中、超过 `keep` 字节的缓冲，返回释放的字节数。租用中的缓冲不会被别的线程释放；同一线程里嵌套租用同一个缓冲时共用它（与原来的 `thread_local std::vector` 一样） |
 | `include/editor/base/limits.hpp` | base | 帧大小上限 `kMaxJsonBytes` / `kMaxBinBytes`；`document/` 的读像素与导出也按它拒绝过大的结果，所以放在 `base/`，不依赖帧传输 |
 | `include/editor/host/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃（上限取自 `base/limits.hpp`） |
-| `include/editor/color/color_profile.hpp`、`src/color/color_profile.cpp` | color | ICC 配置文件的解析、合成与描述（§6.42）；16 位进出的矩阵加曲线转换 `ColorTransform16`（§6.113） |
+| `include/editor/color/color_profile.hpp`、`src/color/color_profile.cpp` | color | ICC 配置文件的解析、合成与描述（§6.42）；16 位进出的矩阵加曲线转换 `ColorTransform16`（§6.113），线性段按公式、逐项相同才算同一配置文件、曲线有限且不降的检查（§6.115） |
 | `include/editor/color/color_convert.hpp`、`src/color/color_convert.cpp` | color | 矩阵 / TRC 色彩转换（§6.42） |
 | `include/editor/color/proof_lut.hpp`、`src/color/proof_lut.cpp` | color | lcms2 软校样 LUT（§6.84） |
 | `include/editor/model/blend_mode.hpp`、`src/model/blend_mode.cpp` | model | 混合模式 `BlendMode` 与它的名字表（`parse_blend_mode`、`blend_mode_name`、`blend_mode_names`） |
@@ -4467,7 +4498,7 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/operators/paint/flood.hpp`、`src/operators/paint/flood.cpp` | ops | §5.1 油漆桶与魔棒的区域查找（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
 | `include/editor/operators/paint/gradient.hpp`、`src/operators/paint/gradient.cpp` | ops | §5.2 五种渐变（按瓦片并行、SoA 向量化）；写到蒙版（`apply_gradient_mask`） |
 | `include/editor/operators/geometry/resize.hpp`、`src/operators/geometry/resize.cpp` | ops | §5.3 画布大小、§5.4 图像大小 |
-| `include/editor/operators/geometry/resample_rows.hpp`、`src/operators/geometry/resample_rows.cpp` | ops | §6.113 导出用的 Float32 流式重采样（按行升序读源，16 位缩放） |
+| `include/editor/operators/geometry/resample_rows.hpp`、`src/operators/geometry/resample_rows.cpp` | ops | §6.113、§6.115 导出用的流式重采样（按行升序读源，Float64 累加；纵向缩小超过一半时按目标行累加，内存有界；输出直通或预乘） |
 | `include/editor/operators/geometry/transform.hpp`、`src/operators/geometry/transform.cpp` | ops | §5.5 自由变换（仿射与透视，逆映射、预乘采样、按 64×64 目标块并行） |
 | `include/editor/operators/geometry/rotate.hpp`、`src/operators/geometry/rotate.cpp` | ops | §5.19 图像旋转 / 翻转（无损） |
 | `include/editor/operators/stitch/features.hpp`、`src/operators/stitch/features.cpp` | ops | §6.99 类 ORB 特征点（FAST-9、Harris、方向、256 位描述子）与双向比值匹配 |
@@ -4497,10 +4528,10 @@ tools/fuzz.sh replay psd native/tests/fixtures/hostile/psd/*
 | `include/editor/assets/psd/psd_codec.hpp`、`src/assets/psd/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`read_psd` 有两种像素方式：`PsdPixels::Buffers` 把图层与合并图解成整块 RGBA（测试与对照用），`PsdPixels::Streamed` 只校验结构、记下通道位置，由 `psd_layer_rows` / `psd_composite_rows` 按条带经 `RowSink` 交出 RGBA 行（打开文件走这一种，§6.82；`PsdDocument::fetch` 设了时条带的压缩字节用它读，蒙版、alpha 通道由 `psd_mask_bytes` / `psd_alpha_bytes` 在导入时逐个解，§6.83）；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
 | `include/editor/assets/psd/psd_filter_effects.hpp`、`src/assets/psd/psd_filter_effects.cpp` | io | 全局块 `FEid` / `FXid`：按条目解析（`placed` id、矩形、通道、滤镜蒙版），生成未压缩的条目与版本 3 的块（§6.96） |
 | `include/editor/assets/codecs/pnm_codec.hpp`、`src/assets/codecs/pnm_codec.cpp` | io | Portable Bit Map 读写（§6.95）：P1–P7 文件头与注释、maxval 1–65535（超过 255 时 16 位）、PBM / PGM / PPM 的二进制与 ASCII 写入、带 alpha 的 PAM 写入 |
-| `include/editor/assets/codecs/raw_codec.hpp`、`src/assets/codecs/raw_codec.cpp` | io | Photoshop Raw 读写（§6.95）：版式核对、按条带把交错或平面、两种字节顺序的样本换成大端平面，以及反方向的写入 |
+| `include/editor/assets/codecs/raw_codec.hpp`、`src/assets/codecs/raw_codec.cpp` | io | Photoshop Raw 读写（§6.95）：版式核对、按条带把交错或平面、两种字节顺序的样本换成大端平面，以及反方向的写入（按带读一次源、按位置写，§6.115） |
 | `include/editor/assets/codecs/tga_codec.hpp`、`src/assets/codecs/tga_codec.cpp` | io | Targa 读写（§6.95）：文件头校验兼嗅探、RLE、四种原点、色板、alpha 位数与扩展区、16 / 24 / 32 位与灰度写入 |
 | `src/assets/codecs/compression.cpp`、`compression_internal.hpp` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`InflateReader`（同一规则的分段版：每次 `read` 交出要的字节数，流提前结束或数据坏了返回 false）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
-| `include/editor/assets/store/asset_store.hpp`、`src/assets/store/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
+| `include/editor/assets/store/asset_store.hpp`、`src/assets/store/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放；`write_at` 按位置写，关闭时重新算摘要，§6.115） |
 | `include/editor/assets/store/journal.hpp`、`src/assets/store/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
 | `include/editor/assets/store/wal_frame.hpp`、`src/assets/store/wal_frame.cpp` | io | WAL 记录的帧：`R1`、长度、CRC-32C 的编码与读取，判断坏帧之后是否还有完好的帧（§6.106） |
 | `include/editor/text/text_spec.hpp` | text | 文字引擎的输入 `TextSpec`：内容、基本样式、逐 run 的可选样式、行距、原点、文本框、对齐、竖排、抗锯齿与路径 `TextPathSpec`（§6.91、§6.98） |
