@@ -4,7 +4,7 @@ import { hasEffects, type StylePage } from '../../model/styles.ts'
 import { store } from '../../state/store.ts'
 import { recordStep } from '../../state/presets/macroStore.ts'
 import { op, type EditOp } from '../../model/ops.ts'
-import type { Adjustment, BlendIfWire, BlendMode, LayerNode, LayerStyleSpec, LockName, Rect } from '../../model/types.ts'
+import type { Adjustment, BlendIfWire, BlendMode, KnockoutWire, LayerNode, LayerStyleSpec, LockName, Rect } from '../../model/types.ts'
 import { lockBlocks, guarded, layerIndex, topLevel } from '../core/internal.ts'
 import { docState } from '../core/docState.ts'
 import { viewport } from '../../platform/viewport.ts'
@@ -302,7 +302,7 @@ export function openLayerStyle(page: StylePage = 'blending'): void {
   store.set({ dialog: 'layerStyle', stylePage: ownsPixels(layer) ? page : 'blending' })
 }
 
-export function previewLayerStyle(id: string, style: LayerStyleSpec, fill: number, opacity: number, first: boolean, blendIf: BlendIfWire | null = null): Promise<void> {
+export function previewLayerStyle(id: string, style: LayerStyleSpec, fill: number, opacity: number, first: boolean, blendIf: BlendIfWire | null = null, knockout?: KnockoutWire): Promise<void> {
   const doc = store.doc
   const layer = doc?.layers.find((n) => n.id === id)
   if (!doc || !layer) return Promise.resolve()
@@ -312,6 +312,7 @@ export function previewLayerStyle(id: string, style: LayerStyleSpec, fill: numbe
     ...(effects ? [op('layer.style.set', id, { style: hasEffects(style) ? spec : null }), op('layer.fill.set', id, { fill: Math.round(fill * 100) / 100 })] : []),
     op('layer.opacity.set', id, { opacity: Math.round(opacity * 100) / 100 }),
     op('layer.blend_if.set', id, { blend_if: blendIf }),
+    ...(knockout ? [op('layer.knockout.set', id, { knockout })] : []),
   ]
   return guarded(() => doc.commitPreview('Layer Style', ops, 'layer-style', { amend: !first, ...(bin ? { bin } : {}) })).then(() => undefined)
 }
@@ -382,12 +383,12 @@ export function cancelLayerStyle(): Promise<void> {
   return doc ? guarded(() => doc.dropPreview()) : Promise.resolve()
 }
 
-export function keepLayerStyle(style?: LayerStyleSpec, fill = 1, opacity = 1, blendIf: BlendIfWire | null = null): void {
-  if (style) recordStep('Set Layer Styles', { kind: 'layerStyle', style: hasEffects(style) ? style : null, fill, opacity, blendIf })
+export function keepLayerStyle(style?: LayerStyleSpec, fill = 1, opacity = 1, blendIf: BlendIfWire | null = null, knockout?: KnockoutWire): void {
+  if (style) recordStep('Set Layer Styles', { kind: 'layerStyle', style: hasEffects(style) ? style : null, fill, opacity, blendIf, ...(knockout ? { knockout } : {}) })
   store.doc?.keepPreview('layer-style')
 }
 
-export function applyLayerStyle(style: LayerStyleSpec | null, fill: number, opacity: number, blendIf: BlendIfWire | null = null, doc: DocumentSession | null = store.doc): void {
+export function applyLayerStyle(style: LayerStyleSpec | null, fill: number, opacity: number, blendIf: BlendIfWire | null = null, doc: DocumentSession | null = store.doc, knockout?: KnockoutWire): void {
   const layer = doc?.activeLayer
   if (!doc || !layer) return
   const effects = ownsPixels(layer)
@@ -398,6 +399,7 @@ export function applyLayerStyle(style: LayerStyleSpec | null, fill: number, opac
     ...(effects ? [op('layer.style.set', layer.id, { style: spec }), op('layer.fill.set', layer.id, { fill: Math.round(fill * 100) / 100 })] : []),
     op('layer.opacity.set', layer.id, { opacity: Math.round(opacity * 100) / 100 }),
     op('layer.blend_if.set', layer.id, { blend_if: blendIf }),
+    ...(knockout ? [op('layer.knockout.set', layer.id, { knockout })] : []),
   ]
   void guarded(() => doc.commit('Set Layer Styles', ops, bin ? { bin } : {})).finally(() => viewport.invalidate())
 }

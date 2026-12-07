@@ -95,6 +95,36 @@ describe('displayProgram', () => {
     assert.equal(programDepth(program), 2)
   })
 
+  test('a knockout layer is drawn isolated and its end knocks out to its parent or the Background', () => {
+    const nodes = [node('bg', { background: true }), node('red'), node('green', { parent_id: 'G' }), node('blue', { parent_id: 'G', knockout: 'shallow', opacity: 0.7, fill: 0.5, blend_mode: 'multiply' }), group('G')]
+    const program = displayProgram(nodes)
+    assert.deepEqual(program.map((m) => [m.id, m.op ?? 'layer']), [['bg', 'layer'], ['red', 'layer'], ['G#begin', 'begin'], ['G#mark', 'mark'], ['green', 'layer'], ['blue#knockout', 'begin'], ['blue', 'layer'], ['blue#knockend', 'end'], ['G', 'end']])
+    const inner = program[6]!
+    assert.deepEqual([inner.opacity, inner.fill, inner.mode], [1, undefined, 0])
+    const end = program[7]!
+    assert.deepEqual([end.knockout, end.mark, end.opacity, end.fill, end.mode, end.isolated], [true, 0, 0.7, 0.5, BLEND_INDEX.multiply, true])
+    // Deep with no isolated ancestor knocks out to the Background, marked right after it.
+    const deep = displayProgram(nodes.map((n) => (n.id === 'blue' ? { ...n, knockout: 'deep' as const } : n)))
+    assert.deepEqual(deep.slice(0, 3).map((m) => [m.id, m.op ?? 'layer', m.mark]), [['bg', 'layer', undefined], ['bg#mark', 'mark', 0], ['red', 'layer', undefined]])
+    assert.equal(deep.find((m) => m.knockout)!.mark, 0)
+    // Without a Background, or inside an isolated group, the target is transparent and no mark is written.
+    const clear = displayProgram(nodes.map((n) => (n.id === 'bg' ? { ...n, background: false } : n.id === 'blue' ? { ...n, knockout: 'deep' as const } : n)))
+    assert.equal(clear.some((m) => m.op === 'mark'), false)
+    assert.equal(clear.find((m) => m.knockout)!.mark, -1)
+    const isolated = displayProgram(nodes.map((n) => (n.id === 'G' ? { ...n, blend_mode: 'normal' as const } : n)))
+    assert.equal(isolated.some((m) => m.op === 'mark'), false)
+    assert.equal(isolated.find((m) => m.knockout)!.mark, -1)
+  })
+
+  test('a knockout group is isolated; clipped layers and adjustment layers keep no knockout', () => {
+    const program = displayProgram([node('bg'), node('a', { parent_id: 'G' }), group('G', { knockout: 'deep', fill: 0.5 })])
+    assert.equal(program[1]!.isolated, true)
+    const end = program[3]!
+    assert.deepEqual([end.id, end.knockout, end.mark, end.fill, end.opacity, end.mode], ['G', true, -1, 0.5, 1, 0])
+    const clipped = displayProgram([node('bg'), node('c', { clipped: true, knockout: 'deep' }), node('adj', { kind: 'adjustment', knockout: 'deep', adjustment: { kind: 'invert' } })])
+    assert.equal(clipped.some((m) => m.knockout || m.op === 'mark'), false)
+  })
+
   test('hidden layers and the contents of hidden groups are left out', () => {
     const program = displayProgram([node('bg'), node('a', { parent_id: 'G' }), group('G', { visible: false }), node('h', { visible: false })])
     assert.deepEqual(program.map((m) => m.id), ['bg'])

@@ -46,6 +46,7 @@ const OP_TABLE: Record<OpName, true> = {
   'pixels.paste': true,
   'layer.fill.set': true,
   'layer.blend_if.set': true,
+  'layer.knockout.set': true,
   'layer.locks.set': true,
   'adjustment.create': true,
   'adjustment.update': true,

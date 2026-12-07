@@ -7,6 +7,7 @@ import type {
   AdjustKind,
   BlendIfWire,
   BlendMode,
+  KnockoutWire,
   LayerLocks,
   LayerStyleSpec,
   Rect,
@@ -130,6 +131,7 @@ export interface OpArgs {
   'pixels.paste': { readonly rect: Rect; readonly name?: string; readonly index?: number; readonly mask?: 'selection' | 'selection_inverse'; readonly depth?: 8 | 16 }
   'layer.fill.set': { readonly fill: number }
   'layer.blend_if.set': { readonly blend_if: BlendIfWire | null }
+  'layer.knockout.set': { readonly knockout: KnockoutWire }
   'layer.locks.set': Partial<LayerLocks>
   'adjustment.create': { readonly kind: AdjustKind; readonly lut?: readonly number[]; readonly name?: string; readonly index?: number } & Readonly<Record<string, unknown>>
   'adjustment.update': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>

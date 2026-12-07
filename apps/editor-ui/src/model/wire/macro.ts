@@ -1,4 +1,4 @@
-import type { BlendIfWire } from './layer.ts'
+import type { BlendIfWire, KnockoutWire } from './layer.ts'
 import type { LayerStyleSpec } from './style.ts'
 import type { AdjustKind, Adjustment, FilterPreview } from './filter.ts'
 
@@ -18,7 +18,7 @@ export type MacroCommand =
   | { readonly kind: 'select'; readonly command: 'all' | 'deselect' | 'inverse' }
   | { readonly kind: 'feather'; readonly radius: number }
   | { readonly kind: 'transform'; readonly label: string; readonly matrix: readonly number[] }
-  | { readonly kind: 'layerStyle'; readonly style: LayerStyleSpec | null; readonly fill: number; readonly opacity: number; readonly blendIf?: BlendIfWire | null }
+  | { readonly kind: 'layerStyle'; readonly style: LayerStyleSpec | null; readonly fill: number; readonly opacity: number; readonly blendIf?: BlendIfWire | null; readonly knockout?: KnockoutWire }
   | { readonly kind: 'adjustmentEdit'; readonly adj: Adjustment }
 
 export interface MacroStep {

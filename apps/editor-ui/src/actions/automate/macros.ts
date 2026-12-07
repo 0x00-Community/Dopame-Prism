@@ -132,7 +132,7 @@ function run(cmd: MacroCommand, doc: DocumentSession): void | Promise<void> {
     case 'transform':
       return transformActiveLayer(cmd.label, cmd.matrix, doc)
     case 'layerStyle':
-      return applyLayerStyle(cmd.style, cmd.fill, cmd.opacity, cmd.blendIf ?? null, doc)
+      return applyLayerStyle(cmd.style, cmd.fill, cmd.opacity, cmd.blendIf ?? null, doc, cmd.knockout)
     case 'adjustmentEdit':
       return applyAdjustmentEdit(cmd.adj, doc)
     case 'layer': {
@@ -241,7 +241,7 @@ export function stepDetails(cmd: MacroCommand): string[] {
       return m.length === 6 ? [`Matrix: ${m.map((v) => Math.round(v * 1000) / 1000).join(', ')}`] : ['Perspective / distort (9 numbers)']
     }
     case 'layerStyle':
-      return [`Effects: ${cmd.style ? Object.entries(cmd.style).filter(([, v]) => typeof v === 'object' && v && (v as { enabled?: boolean }).enabled).map(([k]) => words(k)).join(', ') || 'none' : 'none'}`, `Fill: ${Math.round(cmd.fill * 100)}%`, `Opacity: ${Math.round(cmd.opacity * 100)}%`]
+      return [`Effects: ${cmd.style ? Object.entries(cmd.style).filter(([, v]) => typeof v === 'object' && v && (v as { enabled?: boolean }).enabled).map(([k]) => words(k)).join(', ') || 'none' : 'none'}`, `Fill: ${Math.round(cmd.fill * 100)}%`, `Opacity: ${Math.round(cmd.opacity * 100)}%`, ...(cmd.knockout ? [`Knockout: ${words(cmd.knockout)}`] : [])]
     case 'adjustmentEdit':
       return [`Kind: ${ADJUST_LABELS[cmd.adj.kind]}`, ...Object.entries(cmd.adj.params).map(([k, v]) => `${words(k)}: ${shown(v)}`)]
   }

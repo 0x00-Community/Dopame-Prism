@@ -32,6 +32,8 @@ export function metaChanged(o: LayerDisplayMeta, m: LayerDisplayMeta): boolean {
     o.atop !== m.atop ||
     o.keepAlpha !== m.keepAlpha ||
     o.uncomposite !== m.uncomposite ||
+    o.knockout !== m.knockout ||
+    o.mark !== m.mark ||
     o.shadow !== m.shadow ||
     o.maskValue !== m.maskValue ||
     o.solo !== m.solo ||
@@ -75,6 +77,8 @@ export function prefixCut(order: readonly Pick<LayerDisplayMeta, 'id' | 'op'>[],
   for (let i = 0; i <= first; i++) {
     if (depth === 0) cut = i
     const op = order[i]!.op
+    // A knockout mark lives in the pass's registers, not in the prefix texture, so the prefix ends before it.
+    if (op === 'mark') break
     if (op === 'begin') depth++
     else if (op === 'end') depth = Math.max(0, depth - 1)
   }

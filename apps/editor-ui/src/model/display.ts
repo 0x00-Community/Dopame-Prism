@@ -24,11 +24,15 @@ export interface LayerDisplayMeta {
   readonly mode: number
   readonly mask: 0 | 1 | 2 | 3
   readonly maskValue: number
-  readonly op?: 'layer' | 'begin' | 'end' | 'adjust' | 'quickmask'
+  readonly op?: 'layer' | 'begin' | 'end' | 'adjust' | 'quickmask' | 'mark'
   readonly isolated?: boolean
   readonly atop?: boolean
   readonly keepAlpha?: boolean
   readonly uncomposite?: boolean
+  /** An end that knocks out to mark slot `mark` (or to transparency when `mark` is -1); see native.md §6.117. */
+  readonly knockout?: boolean
+  /** The slot a 'mark' writes, or the slot a knockout end reads. */
+  readonly mark?: number
   readonly shadow?: boolean
   readonly adjust?: Adjustment
   readonly solo?: boolean

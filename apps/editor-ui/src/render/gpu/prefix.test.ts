@@ -16,6 +16,15 @@ describe('prefixCut', () => {
     assert.equal(prefixCut(flat, 'a'), 0)
   })
 
+  test('a knockout mark is never inside the prefix: the cut stops at the first mark', () => {
+    const order = [layer('bg'), layer('bg#mark', { op: 'mark', mark: 0 }), layer('red'), layer('blue#knockout', { op: 'begin', isolated: true }), layer('blue'), layer('blue#knockend', { op: 'end', knockout: true, mark: 0 })]
+    assert.equal(prefixCut(order, 'blue'), 1)
+    assert.equal(prefixCut(order, 'red'), 1)
+    assert.equal(prefixCut(order, 'bg'), 0)
+    const inGroup = [layer('bg'), begin('G', false), layer('G#mark', { op: 'mark', mark: 0 }), layer('x'), end('G'), layer('top')]
+    assert.equal(prefixCut(inGroup, 'top'), 1)
+  })
+
   test('no active layer or an unknown one gives no prefix', () => {
     assert.equal(prefixCut(flat, null), 0)
     assert.equal(prefixCut(flat, 'zz'), 0)

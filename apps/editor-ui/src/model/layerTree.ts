@@ -325,6 +325,9 @@ export function typeLayerAt(nodes: readonly LayerNode[], x: number, y: number, b
   return null
 }
 
+/** Mark slots the GPU compositor keeps per pixel (WGSL `marks`); the Worker uses the same limit. */
+export const KNOCKOUT_MARKS = 4
+
 function fillOf(n: LayerNode, layerOpacity: number, isBase: boolean): { opacity: number; fill?: number } {
   const fill = n.fill ?? 1
   if (isBase || fill >= 1 || n.blend_mode === 'pass-through' || !FILL_SPECIAL.has(n.blend_mode)) return { opacity: layerOpacity * fill }
@@ -399,6 +402,51 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     clipStarts.set(start, b)
     clipEnds.set(last, b)
   }
+  // Knockout, the same rule as the Worker's layer_program (native.md §6.117): a knockout layer or group is drawn
+  // isolated and its end knocks out to its parent's start (shallow) or the nearest isolated ancestor's start (deep);
+  // at the top level both knock out to the Background, or to transparency. Targets that are not transparent are
+  // 'mark' entries; past KNOCKOUT_MARKS slots the target becomes transparent.
+  const first = nodes[0]
+  const background = first && first.background && !first.parent_id && !isGroup(first) && !isAdjustment(first) && drawn(0) ? 0 : -1
+  const knocks = nodes.map((n, i) => !!n.knockout && n.knockout !== 'none' && !isAdjustment(n) && !n.artboard && !baseOf.has(i) && !runEnd.has(i) && drawn(i))
+  const isolatedBegin = (g: number) => nodes[g]!.blend_mode !== 'pass-through' || runEnd.has(g) || baseOf.has(g) || knocks[g]!
+  const boardFilled = (g: number) => {
+    const a = nodes[g]!.artboard
+    return !!a && artboardFill(a.background, a.color)[3] !== 0
+  }
+  const target = new Map<number, number>()
+  const markSlot = new Map<number, number>()
+  nodes.forEach((n, i) => {
+    if (!knocks[i]) return
+    let at = -1
+    let top = true
+    for (let p = n.parent_id ? index.get(n.parent_id) : undefined, guard = 0; p !== undefined && guard <= nodes.length; guard++) {
+      if (passBase(p)) {
+        knocks[i] = false
+        return
+      }
+      if (isolatedBegin(p) || n.knockout === 'shallow') {
+        at = isolatedBegin(p) && !boardFilled(p) ? -1 : p
+        top = false
+        break
+      }
+      const up: string | null = nodes[p]!.parent_id
+      p = up ? index.get(up) : undefined
+    }
+    if (top) at = background
+    target.set(i, at)
+    if (at >= 0 && !markSlot.has(at)) markSlot.set(at, markSlot.size)
+  })
+  const markAfter = (at: number) => {
+    const slot = markSlot.get(at)
+    if (slot !== undefined && slot < KNOCKOUT_MARKS) out.push({ id: `${nodes[at]!.id}#mark`, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'mark', mark: slot })
+  }
+  const knockEnd = (i: number) => {
+    const n = nodes[i]!
+    const at = target.get(i) ?? -1
+    const slot = at >= 0 ? (markSlot.get(at) ?? -1) : -1
+    return { op: 'end' as const, isolated: true, knockout: true, mark: slot < KNOCKOUT_MARKS ? slot : -1, opacity: n.opacity, fill: n.fill ?? 1, mode: mode(n) }
+  }
   const out: LayerDisplayMeta[] = []
   nodes.forEach((n, i) => {
     const clipBase = clipStarts.get(i)
@@ -423,7 +471,10 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       if (clipBase !== undefined && g <= clipBase) beginClip()
       const group = nodes[g]!
       if (drawn(g) && passBase(g)) childrenFrom.set(g, out.length)
-      else if (drawn(g)) out.push({ id: `${group.id}#begin`, visible: true, opacity: group.opacity, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: group.blend_mode !== 'pass-through' || runEnd.has(g) || baseOf.has(g), ...boardOf(group) })
+      else if (drawn(g)) {
+        out.push({ id: `${group.id}#begin`, visible: true, opacity: group.opacity, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: isolatedBegin(g), ...boardOf(group) })
+        markAfter(g)
+      }
     }
     beginClip()
     const from = out.length
@@ -443,17 +494,22 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       return
     }
     if (isGroup(n)) {
-      out.push({ id: n.id, visible: true, opacity: (isBase ? 1 : n.opacity) * (n.fill ?? 1), mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase || clippedTo !== undefined, ...(clippedTo !== undefined ? { atop: true } : {}), ...(blendIf ? { blendIf } : {}), ...boardOf(n) })
+      if (knocks[i]) out.push({ id: n.id, visible: true, mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, ...knockEnd(i) })
+      else out.push({ id: n.id, visible: true, opacity: (isBase ? 1 : n.opacity) * (n.fill ?? 1), mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase || clippedTo !== undefined, ...(clippedTo !== undefined ? { atop: true } : {}), ...(blendIf ? { blendIf } : {}), ...boardOf(n) })
       closeClip()
       return
     }
+    const knock = knocks[i]!
     const layerOpacity = isBase ? 1 : n.opacity
+    // A knockout layer and its overlays are drawn at full opacity, fill and Normal inside an isolated pair whose end
+    // applies them (the Worker's `inner`).
+    const inner = knock ? 1 : layerOpacity
     const adjust = isAdjustment(n) ? (adjusting?.get(n.id) ?? adjustmentOf(n)) : null
     const style = activeStyle(n)
-    const effect = (channel: EffectChannel, e: { opacity: number; mode: string }): LayerDisplayMeta => ({
+    const effect = (channel: EffectChannel, e: { opacity: number; mode: string }, within = layerOpacity): LayerDisplayMeta => ({
       id: effectId(n.id, channel),
       visible: true,
-      opacity: layerOpacity * e.opacity,
+      opacity: within * e.opacity,
       mode: BLEND_INDEX[e.mode as keyof typeof BLEND_INDEX] ?? 0,
       mask: 0,
       maskValue: 255,
@@ -467,21 +523,23 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     if (style?.outer_glow?.enabled) out.push(effect('glow', style.outer_glow))
     const overlay = style?.color_overlay.enabled ? style.color_overlay : null
     const grad = style?.gradient_overlay?.enabled ? gradientMeta(style.gradient_overlay, n.bounds) : null
-    const gradient = grad ? { ...grad, opacity: layerOpacity * grad.opacity } : null
+    const gradient = grad ? { ...grad, opacity: inner * grad.opacity } : null
+    if (knock) out.push({ id: `${n.id}#knockout`, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: true })
     out.push({
       id: n.id,
       visible: n.visible,
-      ...fillOf(n, layerOpacity, isBase),
-      ...(blendIf ? { blendIf } : {}),
-      mode: isBase ? 0 : mode(n),
+      ...(knock ? { opacity: 1 } : fillOf(n, layerOpacity, isBase)),
+      ...(blendIf && !knock ? { blendIf } : {}),
+      mode: isBase || knock ? 0 : mode(n),
       mask: isBase && adjust ? 0 : maskFlag(n),
       maskValue: isBase && adjust ? 255 : (n.display_mask?.default ?? 255),
       ...(adjust ? { op: 'adjust' as const, adjust } : {}),
-      ...(overlay ? { overlay: { color: overlay.color, opacity: layerOpacity * overlay.opacity, mode: BLEND_INDEX[overlay.mode] ?? 0 } } : {}),
+      ...(overlay ? { overlay: { color: overlay.color, opacity: inner * overlay.opacity, mode: BLEND_INDEX[overlay.mode] ?? 0 } } : {}),
       ...(gradient ? { gradient } : {}),
     })
-    if (style?.pattern_overlay?.enabled) out.push(effect('pattern_overlay', style.pattern_overlay))
-    if (!adjust) for (const i of extras) if (i.kind === 'color_overlay' || i.kind === 'gradient_overlay') out.push(effect(`${MULTI_CHANNEL[i.kind]}~${i.channel}`, i.effect))
+    if (style?.pattern_overlay?.enabled) out.push(effect('pattern_overlay', style.pattern_overlay, inner))
+    if (!adjust) for (const i of extras) if (i.kind === 'color_overlay' || i.kind === 'gradient_overlay') out.push(effect(`${MULTI_CHANNEL[i.kind]}~${i.channel}`, i.effect, inner))
+    if (knock) out.push({ id: `${n.id}#knockend`, visible: true, mask: 0, maskValue: 255, ...knockEnd(i) })
     if (style?.satin?.enabled) out.push(effect('satin', style.satin))
     if (style?.inner_glow?.enabled) out.push(effect('inner_glow', style.inner_glow))
     if (style?.inner_shadow?.enabled) out.push(effect('inner', style.inner_shadow))
@@ -494,6 +552,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     if (style?.stroke.enabled) out.push(effect('stroke', style.stroke))
     more('stroke')
     if (clippedTo !== undefined) for (let k = from; k < out.length; k++) out[k] = { ...out[k]!, atop: true }
+    if (i === background) markAfter(i)
     closeClip()
   })
   return out

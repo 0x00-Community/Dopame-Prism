@@ -113,6 +113,8 @@ export type BlendIfChannel = 'gray' | 'red' | 'green' | 'blue'
 
 export type BlendIfWire = Partial<Record<BlendIfChannel, { readonly this?: BlendRangeWire; readonly under?: BlendRangeWire }>>
 
+export type KnockoutWire = 'none' | 'shallow' | 'deep'
+
 export interface LayerNode {
   readonly id: string
   readonly kind: string
@@ -148,6 +150,10 @@ export interface LayerNode {
   readonly fill?: number
   readonly blend_if?: BlendIfWire
   readonly clipped?: boolean
+  /** Blending Options › Knockout; absent means none. */
+  readonly knockout?: KnockoutWire
+  /** Photoshop's Background layer (a PSD's bottom layer without a transparency channel). */
+  readonly background?: boolean
   readonly style?: LayerStyleSpec
   readonly shape?: ShapeSpecWire
   readonly fill_layer?: FillLayerWire

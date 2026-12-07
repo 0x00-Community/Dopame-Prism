@@ -2,13 +2,19 @@ import { useEffect, useRef } from 'react'
 import * as actions from '../../../actions/index.ts'
 import { store, useApp, useDoc } from '../../../state/store.ts'
 import { DEFAULT_STYLE, MAX_INSTANCES, STYLE_PAGES, effectOfPage, instancePage, isMultiKind, moreKey, styleOf, type EffectKey, type MultiKind, type StylePage } from '../../../model/styles.ts'
-import { BLEND_MODES, type BlendIfWire, type BlendMode, type LayerStyleSpec } from '../../../model/types.ts'
-import { ownsPixels } from '../../../model/layerTree.ts'
+import { BLEND_MODES, type BlendIfWire, type BlendMode, type KnockoutWire, type LayerStyleSpec } from '../../../model/types.ts'
+import { isAdjustment, ownsPixels } from '../../../model/layerTree.ts'
 import { Check, ColorField, Dropdown, Field } from '../../widgets/widgets.tsx'
 import { DialogFrame } from '../frame.tsx'
 import { useDialogValues } from '../../hooks/sticky.ts'
 import { EffectCheck, GlowFill, GlowQuality, GradientFields, Mode, PatternPicker, Percent, Pixels, Quality } from './styleFields.tsx'
 import { BlendIfSection } from './blendIfSection.tsx'
+
+const KNOCKOUTS: ReadonlyArray<{ id: KnockoutWire; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'shallow', label: 'Shallow' },
+  { id: 'deep', label: 'Deep' },
+]
 
 export function LayerStyleDialog() {
   const doc = useDoc()
@@ -26,31 +32,33 @@ export function LayerStyleDialog() {
   const [fill, setFill] = keep(layer?.fill ?? 1)
   const [opacity, setOpacity] = keep(layer?.opacity ?? 1)
   const [blendIf, setBlendIf] = keep<BlendIfWire | null>(layer?.blend_if ?? null)
+  const [knockout, setKnockout] = keep<KnockoutWire>(layer?.knockout ?? 'none')
   const committed = useRef(0)
   const pending = useRef<{ timer: ReturnType<typeof setTimeout>; run: () => void } | null>(null)
   const id = layer?.id
   const effects = !!layer && ownsPixels(layer)
 
-  const schedule = (s: LayerStyleSpec, f: number, o: number, bi: BlendIfWire | null) => {
+  const schedule = (s: LayerStyleSpec, f: number, o: number, bi: BlendIfWire | null, ko: KnockoutWire) => {
     if (!id) return
     if (pending.current) clearTimeout(pending.current.timer)
     const run = () => {
       pending.current = null
-      void actions.previewLayerStyle(id, s, f, o, committed.current === 0, bi)
+      void actions.previewLayerStyle(id, s, f, o, committed.current === 0, bi, ko)
       committed.current++
     }
     pending.current = { timer: setTimeout(run, 120), run }
   }
-  const update = (s: LayerStyleSpec, f = fill, o = opacity, bi = blendIf) => {
+  const update = (s: LayerStyleSpec, f = fill, o = opacity, bi = blendIf, ko = knockout) => {
     setStyle(s)
     setFill(f)
     setOpacity(o)
     setBlendIf(bi)
-    schedule(s, f, o, bi)
+    setKnockout(ko)
+    schedule(s, f, o, bi, ko)
   }
   useEffect(() => {
     const key = inst ? null : effectOfPage(page)
-    if (key && !styleOf(layer)[key].enabled) schedule(style, fill, opacity, blendIf)
+    if (key && !styleOf(layer)[key].enabled) schedule(style, fill, opacity, blendIf, knockout)
   }, [])
 
   const close = () => store.set({ dialog: null })
@@ -59,7 +67,7 @@ export function LayerStyleDialog() {
       clearTimeout(pending.current.timer)
       pending.current.run()
     }
-    actions.keepLayerStyle(style, fill, opacity, blendIf)
+    actions.keepLayerStyle(style, fill, opacity, blendIf, knockout)
     const global = (['drop_shadow', 'inner_shadow', 'bevel_emboss'] as const).find((k) => style[k].enabled && usesGlobal(k))
     if (global) {
       const angle = style[global].angle
@@ -236,6 +244,11 @@ export function LayerStyleDialog() {
             <Percent label="Opacity:" value={opacity} onChange={(v) => update(s, fill, v)} />
             <span className="muted">Advanced Blending</span>
             {effects ? <Percent label="Fill Opacity:" value={fill} onChange={(v) => update(s, v, opacity)} /> : null}
+            {!isAdjustment(layer) ? (
+              <Field label="Knockout:">
+                <Dropdown<KnockoutWire> value={knockout} options={KNOCKOUTS} width={110} onChange={(ko) => update(s, fill, opacity, blendIf, ko)} />
+              </Field>
+            ) : null}
             <BlendIfSection value={blendIf} onChange={(bi) => update(s, fill, opacity, bi)} />
           </>
         ) : null}

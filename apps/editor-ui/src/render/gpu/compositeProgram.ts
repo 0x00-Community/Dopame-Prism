@@ -84,9 +84,12 @@ export class CompositeProgram {
       mf.set(projective ? [transform.inverse[6]!, transform.inverse[7]!] : [0, 0], base + 46)
       mu[base + 11] = meta.mask
       mf[base + 12] = meta.maskValue / 255
-      mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : meta.op === 'adjust' ? 3 : meta.op === 'quickmask' ? 4 : 0
-      mu[base + 14] = meta.uncomposite ? 4 : meta.atop ? 2 : meta.isolated ? 1 : meta.keepAlpha ? 3 : 0
+      mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : meta.op === 'adjust' ? 3 : meta.op === 'quickmask' ? 4 : meta.op === 'mark' ? 5 : 0
+      mu[base + 14] = meta.knockout ? 5 : meta.uncomposite ? 4 : meta.atop ? 2 : meta.isolated ? 1 : meta.keepAlpha ? 3 : 0
       if (meta.op === 'quickmask') mu[base + 15] = meta.solo ? 1 : 0
+      // A mark writes slot adjKind; a knockout end reads slot adjKind - 1 (0 is transparent).
+      if (meta.op === 'mark') mu[base + 15] = meta.mark ?? 0
+      if (meta.knockout) mu[base + 15] = (meta.mark ?? -1) + 1
       if (meta.board && (meta.op === 'begin' || meta.op === 'end')) {
         const owner = meta.op === 'begin' ? meta.id.slice(0, -'#begin'.length) : meta.id
         const moved = host.transform(owner)?.inverse

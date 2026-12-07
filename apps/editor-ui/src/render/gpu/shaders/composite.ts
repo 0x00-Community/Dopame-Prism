@@ -2,6 +2,8 @@ import { COMPOSITE_PARAMS } from '../layout.ts'
 import { BLEND, ADJUST_FN, PAGES, LEVEL_LOOKUP, LEVELS_STRUCT, LAYER_AT, selAt } from './common.ts'
 
 export const GROUP_STACK = 16
+/** Knockout targets kept per pixel; KNOCKOUT_MARKS in model/layerTree.ts and kKnockoutMarks in the Worker. */
+export const MARKS = 4
 
 export function compositeShader(format: 'rgba8unorm' | 'rgba32float'): string {
   return `
@@ -221,6 +223,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
   var acc = vec4<f32>(0.0);
   if (P.start > 0u) { acc = textureLoad(prefix, o - P.prefixO, 0); }
   var stack: array<vec4<f32>, ${GROUP_STACK}>;
+  var marks: array<vec4<f32>, ${MARKS}>;
   var depth = 0u;
   var skipping = 0u;
   let centre = o * n + vec2<i32>(n / 2);
@@ -229,6 +232,10 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
     if (skipping > 0u) {
       if (m.op == 1u) { skipping++; }
       if (m.op == 2u) { skipping--; }
+      continue;
+    }
+    if (m.op == 5u) {
+      marks[min(m.adjKind, ${MARKS - 1}u)] = acc;
       continue;
     }
     if (m.op == 1u) {
@@ -261,6 +268,22 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
         if (m.pad == 1u) { k = k * nm; }
       }
       k = k * blendIfWeight(m, acc, back);
+      if (m.isolated == 5u) {
+        // Knockout (native.md §6.117): lerp(back, K ⊕ opaque E at fill, E.a * k) in premultiplied colour.
+        let s = acc.a * k;
+        if (s > 0.0) {
+          var key = vec4<f32>(0.0);
+          if (m.adjKind > 0u) { key = marks[min(m.adjKind - 1u, ${MARKS - 1}u)]; }
+          let kp = overAt(key, vec4<f32>(acc.rgb, 1.0), 1.0, m.fill, m.mode, o * n);
+          let a = back.a + (kp.a - back.a) * s;
+          var rgb = vec3<f32>(0.0);
+          if (a > 0.0) { rgb = (back.rgb * back.a * (1.0 - s) + kp.rgb * kp.a * s) / a; }
+          acc = vec4<f32>(rgb, a);
+        } else {
+          acc = back;
+        }
+        continue;
+      }
       if (m.isolated == 3u) {
         if (back.a > 0.0 && k > 0.0) {
           let mixed = overAt(vec4<f32>(back.rgb, 1.0), vec4<f32>(acc.rgb, 1.0), k, 1.0, m.mode, o * n);
