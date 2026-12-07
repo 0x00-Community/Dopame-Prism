@@ -491,6 +491,11 @@ flowchart TB
 | 恢复记录写完，改名之前 | 日志仍用旧 id，末条是恢复记录 | 启动时前滚改名，回放恢复回执 | 不涉及编辑 |
 | 恢复的两次改名之间 | 新 WAL 与旧 id 的包 | 启动时前滚改名，回放恢复回执 | 不涉及编辑 |
 | 启动时建索引或前滚 | 只读，或幂等的改名 | 下次启动重做 | 不涉及编辑 |
+| 第一次建 `journal/` 目录后断电（M455） | 新建的目录项已同步到父目录，文档在 | 回放回执 | 一次 |
+| 链接记录 `fsync` 失败且回滚失败（M455） | 旧链，后继段留在目录里，按 §4.4.5 放置或报告 | `unknown`，重新执行 | 一次 |
+| 末帧（链接记录）损坏，后继段完好（M455） | 唯一能放置的后继接上，链完整；放不下时报损坏，段全部留下 | 回放回执 | 一次 |
+| 请求日志的拒绝写了一半（M455） | 启动时截掉；后面已同步的记录照常读到 | 按那些记录回答 | 不涉及编辑 |
+| 丢弃记录写完，删到一半（M455） | 基 WAL 的指纹与记录相同时补做删除，不同或删不掉时留下并报告 | 基 WAL 已删时回放丢弃回执，还在时再删一次 | 不涉及编辑 |
 
 系统崩溃时，没有 `fsync` 的字节和没有同步的目录项都可能丢失，表中“`fsync` 之前”一行会变成“整条记录在，或者残尾，或者整条丢失”。结论仍然是一次，因为记录在时回执就在，记录不在时回执也不在，重试会重新执行。这正是把回执放进提交记录的好处，“恰好一次”不依赖同步级别。同步级别影响的是另一件事，即已经回复“已提交”的编辑在断电后是否还在。今天每次提交只做普通 `fsync`（F5），它在 macOS 上不清空磁盘的写缓存，断电后可能丢失最后几次已确认的提交，页面会看到恢复出的版本比它记得的旧。改成每次 `F_FULLFSYNC` 可以消除这一点，但代价要先在目标机上测，所以 MK14 只测量并记录，暂不改默认值（§4.6）。F3 的目录同步只在新建、删除和改名时发生，次数少，MK14 直接补上。
 
@@ -510,6 +515,18 @@ flowchart TB
 | `discard.recorded`、`reply.before` | 丢弃 | 2 | 请求日志 1 条 | 启动时补做删除，重试回放丢弃回执 | 不涉及编辑 |
 
 撤销那一行是唯一的“零次”。撤销在写 WAL 之前被杀，恢复出的文档没有历史，同键重试无从撤销，回复 `INVALID_ARGUMENT`；这仍满足“至多一次”，但调用方看到的是拒绝而不是重新执行。
+
+**状态（M455，2026-12-07）。** M451 的评审指出上表在系统崩溃和几处失败路径上不成立，M455 先止损（native.md §6.114）。上表末尾五行是新加的，由下表的测试核对；断电模式按 §4.4.9 的账本在杀死点之后只保留已同步的字节和目录项。
+
+| 杀死点或故障 | 模式 | 测试 | 结果 |
+|---|---|---|---|
+| `pack.synced`、`wal.written`、`wal.synced`、`commit.published`、`reply.before`、`reply.after` | 断电 | `power_loss_after_each_commit_kill_point_applies_the_commit_once` | 6 行都是一次；`reply.after` 时版本必定是新的 |
+| 新数据目录里第一次新建后断电 | 断电 | `power_loss_keeps_a_document_created_in_a_fresh_data_directory` | 文档在 |
+| `wal.fsync` 加 `wal.rollback` 于轮换的链接记录 | 失败 | `a_link_whose_rollback_fails_keeps_its_successor` | 后继段留下 |
+| 基 WAL 或检查点的末帧翻转一位 | 文件损坏 | `a_damaged_final_link_follows_the_segment_that_holds_later_commits`、`a_damaged_checkpoint_keeps_its_segments_and_says_so` | 前者接上后继，后来的提交都在；后者报损坏，段都留下 |
+| `requests.mid_write` 于拒绝，之后同步的丢弃 | `_exit` | `a_torn_rejection_does_not_hide_a_later_discard` | 丢弃在重启后完成，回执可查 |
+| 丢弃、id 复用、写入、两次重启 | 正常退出 | `a_discard_does_not_delete_a_later_document_after_two_restarts` | 新文档在 |
+| `journal.unlink` 于丢弃 | 失败 | `a_discard_whose_files_cannot_be_removed_is_not_reported_as_done` | 回复不是成功，`health.remove_failed` 列出它 |
 
 #### 4.4.5 残尾与中段损坏
 
@@ -536,6 +553,17 @@ WAL 的问题有两个。第一，“停在第一条坏记录”分不清残尾�
 | 旧格式 | 以 `{` 开头的行只在文件里第一条带帧的行之前接受，带帧的行之后再出现旧格式的行按坏帧处理；旧版本的 Worker 读不了带帧的日志，降级不受支持 |
 | 中段损坏的判定 | 从坏帧起点之后的每个字节位置找 `R1 `，并完整校验长度、换行与 CRC；只靠换行的旧格式文件里的中段损坏仍然分不出来，按残尾处理 |
 | 损坏时的回复 | `INTERRUPTED`，`details: {reason: "corrupt", file, offset, last_good_revision}`；`journal.list` 给这个日志加 `damaged: {file, offset}`；启动时清理孤立段文件的那一步遇到损坏的日志就保留全部段文件 |
+
+**状态（M455，2026-12-07）。** 启动时不再清理任何文件（孤立的段与段包、没有 WAL 的包、临时文件），全部留下并由 `journal.list` 的 `health` 报告，页面在 Recover Documents 对话框、状态栏和通知里说明。末帧损坏时 `next` 可能就在那一帧里，回放停下而没有 `next` 时按下表找后继。M457 给每个后继加自描述的头以后，这一步改为读头而不是猜名字。
+
+| 规则 | 现在的行为 |
+|---|---|
+| 候选 | 名字是 `<id>-<rev>-<n>.seg`，前缀是这个链用过的 id，版本不小于停下的版本，至少有一个完整的帧 |
+| 接上 | 名字里的版本等于停下的版本的候选恰好一个，它的首条记录是下一个版本；版本更大的候选沿它的链接走到 |
+| 其他情况 | 按中段损坏处理，`damaged` 多一个 `later_segments` 列出候选，恢复截断时不碰它们 |
+| 推断的段 | 只用于恢复，丢弃日志时不删，留下并报告 |
+| 截断 | 任何截断（残尾、`truncate_corrupt: true`、请求日志封尾）之前，把 WAL 与瓦片包被截掉的部分复制到 `<file>.cut-<offset>` 并同步，复制失败就不截；这些副本由 `health.kept_files` 报告，不会被删 |
+| 页面 | 对话框写“stopped at step N. Later edits may still exist; original recovery files were kept.”，Recover 时带 `truncate_corrupt: true` |
 
 #### 4.4.6 并发重复与键的复用
 
@@ -579,6 +607,8 @@ WAL 的问题有两个。第一，“停在第一条坏记录”分不清残尾�
 `journal.discard` 删除的是整个日志，回执不能写进被删的文件，所以它的记录写进 Worker 级的请求日志。与拒绝不同，丢弃记录要在删除之前 `fsync`：先追加 `kind: "discard"` 记录并 `fsync`，再删除 WAL 与包，最后同步目录。启动时，对已有丢弃记录而文件还在的日志补做删除。同一个键重试时回放成功的回复，不再回复 `NOT_FOUND`。
 
 **状态（M451，2026-12-06）。** 按上表实现，F7 已修。恢复记录是 `{kind: "recover", document_id, from, to, revision, journal_id, time_ms, request?}`，追加在旧链的最后一个文件末尾；前滚放在 `Persistence::load_receipts` 里，与建索引共用一次读链，仍在 `reserve_ids` 之前。与上文不同的有三处。第一，丢弃记录是请求日志里的一条回执，`outcome: "discarded"`、`from: <journal_id>`，不是单独的 `kind: "discard"`。第二，恢复的回执不由 Service 直接回放：同键重试时 `document.recover` 自己处理，旧 id 的 WAL 不在就沿别名找到改名后的日志，文档已经打开时回复它的快照并带 `already_open: true`，没有打开时恢复它并带 `renamed_to`，这样重启之后的重试也能拿到文档，而不是一份没有快照的回执。第三，恢复不带撤销历史（§4.6），所以页面在 Worker 重启以后看到的历史只有恢复出的状态和之后的编辑。
+
+**状态（M455，2026-12-07）。** 只凭名字补做删除是错的：id 从最大的现有日志往后编号，日志删光以后会复用，旧的丢弃记录于是删掉新文档。现在丢弃记录多一个 `journal_sha256`，即删除之前基 WAL 的 SHA-256；启动时只有名字还在而且指纹相同才补做删除，没有指纹（M451 写的记录）或指纹不同就留下，`health.undiscarded` 列出它。id 预留也计入请求日志里出现过的 id 和只剩包的名字。删除的每个 `unlink` 与目录同步都检查，删不掉时 `journal.discard` 不回复成功，重启时 `health.remove_failed` 列出它；基 WAL 还在时回执不进索引，同一个键重试会再删一次。M457 换成内部 UUID 以后丢弃按 UUID 退役，名字不再复用。
 
 #### 4.4.8 跨文档作业
 
@@ -631,6 +661,12 @@ SPEC-10 §6 的第一条验收是“在 commit 每个 I/O 阶段强制杀死 Wor
 | `discard.recorded` | 丢弃记录 `fsync` 之后，删除之前 | 丢弃 |
 | `reply.before` | 回复写出之前 | 全部 |
 | `reply.after` | 回复写出之后 | 全部 |
+| `requests.mid_write`（M455） | 请求日志的记录写了一半 | 拒绝、丢弃 |
+| `requests.fsync`、`requests.rollback`（M455） | 请求日志 `fsync` 失败、截回失败 | 拒绝、丢弃 |
+| `requests.temp`、`requests.renamed`（M455） | 请求日志改写的临时文件写完、改名之后 | 启动 |
+| `journal.unlink`、`remove.dir_sync`（M455） | 删除一个文件、删除后的目录同步失败 | 关闭、丢弃 |
+| `dir.parent`（M455） | 新建目录后同步父目录失败 | 第一次写日志 |
+| `digest.asset`（M455） | 计算载荷里资产的摘要；拒绝时不应走到 | 拒绝 |
 
 **状态（M443）。** 钩子、`fork` 框架和“未到达即失败”已实现（`native/tests/document/kernel/test_kill_points.cpp`，`native/tests/support/fault_points.cpp`），每行的结果见 native.md §6.101。还没做的部分如下，它们不靠假数据补上。
 
@@ -644,7 +680,7 @@ SPEC-10 §6 的第一条验收是“在 commit 每个 I/O 阶段强制杀死 Wor
 | 同键重试回放回执 | M451 已测：40 行提交、压缩、撤销与新建，记录数与重试结果见 §4.4.4 的状态表 | 无 |
 | `recover.renamed`、`discard.recorded` | M451 已测，另加恢复的 `wal.*` 与两者的 `reply.before`，共 7 行 | 无 |
 | 打开文档 | 待做 | 打开走后端资产，框架要能在 `fork` 里准备资产 |
-| 系统崩溃模拟 | M451 做了文件层面的三种：末扇区清零（长度已写、数据没到盘）、中段一个字节翻转或一段清零、末条记录内逐字节截断；记录 `fsync` 长度并撤销未同步改名的 Journal 仍待做 | 测试构建的 Journal 记账 |
+| 系统崩溃模拟 | M451 做了文件层面的三种：末扇区清零（长度已写、数据没到盘）、中段一个字节翻转或一段清零、末条记录内逐字节截断。M455 加了持久账本：`sync_file` 成功后的屏障钩子按 inode 记下文件的字节与目录的名字 → inode 边，子进程被杀以后只沿持久的边建出新树，再在新树上重启（native.md §6.114） | 只丢弃未同步数据的情形已测；“允许的未同步前缀”与改名新旧两种结果的枚举、`fsync` 报 EIO 时的两种结果待做 |
 
 ### 4.5 线上协议提案
 
@@ -664,6 +700,8 @@ SPEC-10 §6 的第一条验收是“在 commit 每个 I/O 阶段强制杀死 Wor
 | 页面提交队列 | 收到“worker exited”且文档恢复以后，对在途请求的键调用 `request.status`，`committed` 时按恢复的回执刷新，而不是报失败 |
 
 **状态（M451，2026-12-06）。** 上表都已写进 protocol.md，有两处不同。重启后的重放回复不附快照，带 `partial: true`，页面读 `document.snapshot`。页面提交队列只记下 Worker 退出时正在执行的那一次提交（预览与合并提交除外），文档恢复以后查 `request.status`：`committed` 时什么也不做，因为恢复出的版本已经包含它；`unknown` 时把同一个事务用同一个键在恢复出的文档上提交一次；`rejected` 时在恢复通知里说明。排在它后面的提交不重试。
+
+**状态（M455，2026-12-07）。** 页面重发时丢了 `channel` 与合并标志，排在后面的提交被吞掉，`in_progress` 被当成终态。现在页面记下当初构造好的事务对象，只换 `document_id`，键与 `expected_revision` 不变；参数里有 `asset_id` 的事务不重发，因为租约随 Worker 消失，通知里说明要重做；排在后面的提交逐条报告（已发出的照样查询，没发出的写“was waiting and was not applied”）；`in_progress` 每 250 ms 再问，最多 20 次。保存序列化后的字节与 Blob、逐字节重发、Place 与打开发内容地址归 M458。
 
 ### 4.6 暂不做
 
@@ -1293,6 +1331,9 @@ Worker 扫描器先把注释、字符串和预处理行换成空白，再按花�
 | MK13 | 故障注入：测试构建的杀死点钩子与 `fork` 测试框架，发布构建不含钩子（§4.4.9） | S | 无 | 已完成（M443） | 每个杀死点都能被走到，未走到时测试失败 |
 | MK14 | 持久化修正：F1 截回、F2 只含回执的回复、F3 目录同步、F6 清理临时文件，并测量每次提交 `F_FULLFSYNC` 的代价（F5） | S | MK13 | 已完成（M443） | R15、R16，F5 的测量写进 native.md |
 | MK15 | 检查点压缩移出提交的路径（WAL 段链与后台安装），按包增量压缩，空闲时 `F_FULLFSYNC`（F5） | M | MK13、MK14 | 已完成（M446） | 触发压缩的提交不再等压缩，杀死点覆盖新的崩溃窗口（native.md §6.103） |
+| MK16 | 止损：启动不删文件而报告，丢弃按指纹，末帧损坏时放置后继，链接回滚不明时留下后继，请求日志封尾，拒绝只读信封，页面原样重发与逐条报告，持久账本（§4.4.4、§4.4.5、§4.4.7、§4.4.9） | M | MK12、MK2、MK3 | M455 完成 | native.md §6.114 的 18 个断电与止损测试，修之前都失败 |
+| MK17 | 盘上格式：带版本的清单、内部 UUID、按代与尝试号命名、后继的自描述头、逻辑隔离、按类型校验、持久别名 | L | MK16 | M457 | 评审 #2、#3 的余下部分、#12 |
+| MK18 | 请求键契约：在途表与预留、提交前准备发布、永久印记、规范摘要与资产身份、页面逐字节重发 | L | MK16，与 MK17 可并行 | M458 | 评审 #5、#6、#7、#10 的余下部分、#11、#13 |
 | PC1 | op 登记表加精度声明（§7.6.2），按 precision.md 的手工基线为 140 个 op 填写；测试：每个 op 都有声明 | S | MK5 | M448 完成 | P1 |
 | PC2 | 由登记表生成 precision.md 的矩阵段（Worker 输出声明表，`tools/` 下的脚本写文档），`bun run check` 检查生成结果最新；手工矩阵由生成结果取代 | S | PC1 | M448 完成 | P2 |
 | PC3 | 回执带精度警告：执行时把选中路径的 `loss` 写进回执，页面在状态栏与历史项显示（precision.md §4 U1） | S | PC1 | M448 完成 | 8 位 op 在 16 位文档里提交时回执有警告 |

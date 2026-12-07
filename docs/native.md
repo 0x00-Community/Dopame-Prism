@@ -3474,6 +3474,141 @@ PSDo 评审的 T08 指出，16 位文档缩放到 50 %、铺白底或从 Display
 
 **没做的。** “转换为配置文件”（U11，`image.convert_profile`）仍是 8 位；批量导出（图层、画板、图层复合、图像处理器）写文件之前没有预检；导出用的转换是矩阵加曲线的相对比色，超出色域的值裁剪，不做黑点补偿。
 
+### 6.114 日志的止损：启动不再删文件，丢弃按指纹，损坏与留下的文件显示在页面上，丢失的编辑原样重发（`journal.cpp`、`recovery.cpp`、`persistence.cpp`、`receipts.cpp`、`service.cpp`、`methods/journal.cpp`、`durable.cpp`；页面 `queue.ts`、`lostCommit.ts`、`journalHealth.ts`、`recovery.ts`、`documents.tsx`；测试 `durable_ledger.cpp`、`test_power_loss.cpp`，里程碑 455）
+
+M451 之后的独立评审（`/Volumes/dopame/offload/gpt-r1/m451-review.md`）列出 17 处持久性缺陷，修法设计在 `/Volumes/dopame/offload/gpt-d1/m455-design.md`。设计把修复分成三批：止损（P0）、换盘上格式（清单、内部 UUID、隔离、按类型校验、别名）、请求键契约（预留、规范摘要、逐字节重发）。M455 做止损和几处小修，第二批归 M457，第三批归 M458。止损的原则是任何可能有效的文件都不删、不截，留下来并告诉用户；能修的小缺陷顺手修掉，修不完的写明交给哪个里程碑。
+
+**各项的结果。** “已修”指缺陷的场景现在得到正确结果；“止损”指不再丢数据，但契约要等后续里程碑才完整。位置写函数名，因为行号会随后续修改移动。
+
+| # | 缺陷 | 结果 | 做法 | 位置 |
+|---|---|---|---|---|
+| 1 | 旧的丢弃记录在 id 复用后删掉新文档 | 已修 | 丢弃记录带 `journal_sha256`（基 WAL 的 SHA-256），启动补做删除时只有指纹相同才删，不同或没有指纹就留下并报告；请求日志里出现过的 id 和只剩包的名字也计入 id 预留 | `recovery.cpp`（`finish_discard`、`reserve_ids`） |
+| 2 | 中断的新建留下的包污染重试 | 止损，余下归 M457 | 只有包的名字也预留 id，不会被下一个新建接着追加；带尝试号的独立文件名和 O_APPEND 之后的坏字节归 M457 | `recovery.cpp`（`reserve_ids`） |
+| 3 | 末帧损坏时启动把完好的段当孤儿删掉 | 已修（止损） | 启动不再删孤立的段与包；末帧坏了而 `next` 可能在其中时，扫描同前缀的段：名字里的版本等于停下的版本的恰好一个、首条记录是下一个版本，就接上它，否则按中段损坏报告并列出这些段；接上的段只用于恢复，丢弃时不删 | `recovery.cpp`（`place_successor`、`removable_files`、`report_kept`） |
+| 3 | 链接回滚结果不明时删掉后继 | 已修 | `link` 只有回滚确定成功（`settled()`）时才删后继，否则留下并记日志 | `journal.cpp`（`Journal::link`） |
+| 4 | 请求日志撕裂的拒绝挡住后面已同步的丢弃 | 已修 | 读请求日志时越过坏的一段，从下一个完整帧接着读，并把日志标为 `damaged`；尾部未完成的记录在追加之前截掉（截不掉标 `unsealed`）；追加失败后、或启动时没能截掉时，下一次追加之前先截回到上一个完好的末尾，截不回就不追加；截掉的字节先存成 `requests.log.cut-<offset>` | `recovery.cpp`（`load_receipts`）、`journal.cpp`（`append_request`、`seal_requests`） |
+| 5 | 首条记录写入结果不明时请求键没有预留 | 归 M458 | 预留记录（`Reserved(key, …)`）是 M458 的内容 | — |
+| 6 | 检查点可能丢掉窗口里的持久回执 | 归 M458 | 提交前准备发布、同步后不再抛出是 M458 的内容 | — |
+| 7 | 回执窗口过期后无版本守护的方法会重复执行 | 归 M458 | 永久的最小印记是 M458 的内容 | — |
+| 8 | 整条记录的 `numbers_fit_int` 丢掉有效记录 | 已修 | 去掉整条检查，只在回放要转换成整数的字段上检查范围：快照与画布的宽高和位深、各处瓦片的 `tx`、`ty`，蒙版的 `default`，选区的 `generation`；超出 int 的整数不再被截断 | `recovery.cpp`（`fits_int`、`converted_numbers_fit`） |
+| 9 | 第一次使用时新建的 `journal/` 目录没有同步父目录 | 已修 | `make_dirs` 对路径上的每一层都同步它的父目录：新建的一层同步失败就失败，已有的一层只容忍无权限、只读和不支持，所以上一次建了一半的路径在重试时也会补上同步；`ensure_directory` 每个 Journal 只做一次，失败时抛出确定的 `JournalFailure` | `journal.cpp`（`make_dirs`、`ensure_directory`） |
+| 10 | 页面重发时丢了 `channel`，租约支撑的 Place 也被重发 | 止损，逐字节重发归 M458 | 页面记下当初构造好的事务对象，只换 `document_id`，键与 `expected_revision` 不变；操作参数里有 `asset_id` 的事务不重发，通知里说明 | `queue.ts`（`commit`、`#retry`）、`lostCommit.ts`（`leaseBacked`） |
+| 11 | 请求目标与结果所有者混在一起 | 归 M458 | — | — |
+| 12 | 恢复别名丢失，冷重试再次恢复 | 归 M457 | — | — |
+| 13 | 摘要有结构碰撞，资产身份用错 | 归 M458 | — | — |
+| 14 | 失败的文件操作被报告为已落定 | 已修 | 拒绝的追加只有 ftruncate 与 fsync 都成功才算落定；unlink、rename、目录同步的结果都检查，删除返回失败的文件名；丢弃删不掉基 WAL 时回复不是成功，回执也不进索引，同一个键重试会再删一次；请求日志改写用唯一的 O_EXCL 临时文件并检查目录同步，请求日志有损坏时不改写 | `journal.cpp`（`append_request`、`rewrite_requests`、`remove`、`rename`）、`recovery.cpp`（`discard`、`finish_discard`） |
+| 15 | 坏记录先改了一部分再停下，未知结果当作已提交 | 已修 | 记录的版本必须是非负整数，否则回放在它之前停下；回执的 `outcome` 是严格枚举，未知值和负版本都不当回执 | `recovery.cpp`（`whole_number`）、`receipts.cpp`（`outcome_from_json`） |
+| 16 | 取消排队的作业时在调度线程上计算资产摘要 | 已修 | 拒绝只读信封（`request_id`、`trace`、`method`），不再计算载荷摘要 | `service.cpp`（`read_envelope`、`refuse`） |
+| 17 | 排在丢失编辑后面的编辑不声不响地消失，`in_progress` 被当成终态 | 已修 | 队列记下 Worker 退出后每一个没有落定的编辑，发出的和没发出的分开；`in_progress` 时每 250 ms 再问一次，最多 20 次；通知逐条写出结果；交接前先等旧队列里排着的提交都失败 | `queue.ts`（`commit`、`settleLost`）、`lostCommit.ts`（`settleLostCommit`） |
+
+**启动时不再删文件。** M446 起启动会删掉没有日志引用的段与段包、只有包没有 WAL 的包和中断的检查点留下的 `.tmp`，评审 #3 说明了“没有引用”可能只是引用所在的帧坏了。现在这一步不删任何东西，`report_kept` 把这些文件连同字节数放进 `JournalHealth.kept`，有日志损坏时在 stderr 上加一句“它们可能仍属于某个日志”。删除只发生在关闭、丢弃和检查点安装之后退役旧段这三处，都是确知文件属于谁的时候。
+
+**丢弃按指纹。** M451 的丢弃记录只有 `from: <journal_id>`。id 从最大的现有日志往后编号，日志删光以后编号会从头开始，于是旧的丢弃记录会在重启时删掉后来复用同一个 id 的新文档（#1）。现在 `journal.discard` 先算基 WAL 的 SHA-256，写进记录的 `journal_sha256`，再删文件。启动时补做删除的条件从“名字还在”改为“名字还在而且指纹相同”。M451 写的没有指纹的记录一律不执行，这个日志留下，`health.undiscarded` 列出它。id 预留也补上了两处：请求日志里任何一行的 `from` 与 `document_id`，以及目录里任何文件名的前导 id（包括只剩 `.pack` 的）。M457 换成内部 UUID 以后 id 不再复用，指纹仍可留作第二道校验。
+
+**放置末帧之后的段。** 基 WAL 或某个段的最后一帧是链接记录，它坏了以后回放停在它之前，`next` 为空。以前这时链到此为止，后面的段成了孤儿。现在回放停下而没有 `next` 时，`place_successor` 在目录里找候选：名字是 `<id>-<rev>-<n>.seg`、前缀是这个链用过的 id、版本不小于停下的版本、至少有一个完整的帧。名字里的版本等于停下的版本的候选恰好一个、它的首条记录是下一个版本时才接上（`Chain.placed`），这是轮换的写法唯一能产生的形状；版本更大的候选是它之后的段，沿真正的链接走到，走不到的作为留下的文件报告。其他情况把日志标为中段损坏，`JournalCorrupt` 的消息和 `journal.list` 的 `damaged.later_segments` 都列出这些段，恢复截断时不碰它们。接上的段是推断出来的，只用于恢复：丢弃这个日志时 `removable_files` 不删它和它后面的段，它们留下并被报告。
+
+**截断之前留副本。** 恢复截断任何文件之前，`truncate` 先把 WAL 与瓦片包被截掉的部分各复制到 `<file>.cut-<offset>` 并同步，名字已被占用时加时间戳与序号，复制失败就不截；启动时封请求日志的尾巴也一样。坏的瓦片包条目之后的完好条目因此不会随截断丢掉。`.cut-` 文件不会被删，`journal.list` 的 `health.kept_files` 列出它们。残尾（进程在写一半时被杀）也留副本，代价是这类文件一直留着并在每次启动时报告，清理工具归 M457。
+
+**启动前滚不覆盖文件。** 恢复记录写完、改名之前被杀时，启动会补做改名。目标名字的瓦片包已经在时（M451 以前“只剩包”的新建会留下这种包），以前 `rename` 会覆盖它；现在前滚遇到目标名字已有文件就不改名，两边都留下并记日志，`Journal::rename` 本身也拒绝覆盖。
+
+**页面上看得到。** `journal.list` 的回复多了 `health: {status, kept_files: [{name, bytes}], kept_bytes, undiscarded, remove_failed, read_only, request_log}`，`damaged` 多了 `last_good_revision` 与可选的 `later_segments`。页面启动时，Recover Documents 对话框在损坏的日志下面写““X” stopped at step N. Later edits may still exist; original recovery files were kept.”，对话框底部和状态栏写 `healthText` 的说明（例如留下了几个文件、多大），同时弹出通知。选 Recover 时损坏的日志带 `truncate_corrupt: true` 恢复，恢复后再通知一次停在哪一步。Worker 中途重启时的恢复通知也带上这两种说明。
+
+**丢失的编辑。** M451 的页面只记下 Worker 退出时正在执行的那一次提交，重发时按标签和操作重新构造事务，`channel`、合并标志都丢了（#10），排在后面的提交被 `DocumentClosed` 吞掉（#17）。现在 `CommitQueue` 在发送失败且判定是 Worker 退出（`worker exited`，或这个文档的 `NOT_FOUND`）时，把当初构造好的事务对象连同二进制部分记进 `#lost`；Worker 已经丢失以后才轮到的提交记为没有发出（`transaction: null`）。预览不记，因为预览会在恢复后的对话框里重新生成。新会话的 `settleLost` 先等旧队列里排着的提交都结束（最多 5 秒），再取出 `#lost`，这样回复晚到的编辑也在其中，然后逐条处理：
+
+| 状态 | 结果 | 通知里的写法 |
+|---|---|---|
+| 没有发出 | 不发 | “X” was waiting and was not applied; do it again |
+| `committed` | 恢复出的版本已经包含它 | “X” was kept |
+| `in_progress` | 每 250 ms 再问，最多 20 次，仍在进行就停 | “X” could not be confirmed; check the image before going on |
+| `unknown`，参数里有 `asset_id` | 不发，租约已随 Worker 消失 | “X” was not applied again because the file it used is no longer available; do it again |
+| `unknown` | 同一个事务、同一个键、同一个 `expected_revision`，只把 `document_id` 换成恢复后的 id | “X” was applied again，被拒绝时 “X” was not applied |
+| `rejected` | 不发 | “X” was not applied |
+| 查询或重发失败 | 不发 | “X” may not have been applied; check the image before going on |
+
+从启动时的 Recover Documents 恢复出的文档现在标为已修改，关闭时会问是否保存；以前它被当作已保存，不问就关闭并删掉日志。恢复出的文档在页面加载失败时只断开，不再发 `document.close` 删日志。重发的是同一个 JavaScript 对象，不是同样的字节：M458 要求页面保存序列化后的载荷与不可变的 Blob，Place 与打开从第一次就发内容地址，这里没有做。
+
+**断电测试的框架。** `editor_fault_points` 原来只有 `_exit` 一种杀法，它模拟进程被杀，页缓存还在，所以测不到没有同步的目录项（#9）。新加的断电模式由三部分组成，都只编译进 `editor_tests`。
+
+| 部分 | 做法 | 位置 |
+|---|---|---|
+| 屏障钩子 | `sync_file` 成功以后调用 `EDITOR_FAULT_BARRIER(fd)`，发布构建里是空宏；文件和目录走同一个入口 | `fault.hpp`、`durable.cpp` |
+| 持久账本 | `DurableLedger` 在每个屏障上按 inode 记一份快照：文件记下当时的全部字节，目录记下名字 → inode 的边；路径由 macOS 的 `F_GETPATH` 或 Linux 的 `/proc/self/fd` 得到；账本放在父进程能读的临时目录里，`fork` 出的子进程写入 | `tests/support/durable_ledger.cpp` |
+| 断电后的目录树 | 子进程在杀死点 `_exit(86)` 以后，`materialise` 从持久的根出发，只沿持久的目录边走，每个文件取它最后一次屏障时的字节，建出一棵新树；重启在这棵树上进行 | 同上，`journal_stack.hpp` 的 `PowerCut` |
+| 注入失败 | `requests.mid_write`（请求日志写一半）、`requests.fsync`、`requests.rollback`、`requests.temp`、`requests.renamed`、`journal.unlink`、`remove.dir_sync`、`dir.parent`、`digest.asset` 几个新点，`Fail` 模式让对应的系统调用返回失败 | `journal.cpp`、`service.cpp` |
+
+测试的 Journal、Kernel 与 Service 由 `journal_stack.hpp` 按测试上下文构造，账本也挂在那里，没有新的全局状态，生产代码里只有空宏。每个用到杀死点的测试都检查子进程的退出码是 86，否则报“杀死点没有走到”而失败。
+
+**测试。** 新加 `test_power_loss.cpp` 的 18 个测试和 `test_durable_ledger.cpp` 的 2 个账本自检，改写 `test_journal_durability.cpp` 的两个清理测试和 `test_kill_points.cpp` 的临时文件断言，原生测试从 874 个到 894 个，页面加 `queue.test.ts` 5 个、`journalHealth.test.ts` 4 个，`lostCommit.test.ts` 改写。下表前 15 行的“修之前”是把测试放在只有测试钩子、没有修复的代码上（`0330dc79`）跑的结果，记录在 `/Volumes/dopame/offload/m455/before-native.txt` 与 `before-page.txt`；最后 5 行是独立评审之后加的，“修之前”是把评审后的几处修改临时撤回再跑的结果。
+
+| 测试 | 对应 | 修之前 |
+|---|---|---|
+| `power_loss_keeps_a_document_created_in_a_fresh_data_directory` | #9 | 失败：断电后 `journal/` 不在，文档没了 |
+| `power_loss_after_each_commit_kill_point_applies_the_commit_once`（6 个杀死点，断电模式） | 恰好一次 | 失败：同样因为 #9 |
+| `a_discard_does_not_delete_a_later_document_after_two_restarts` | #1 | 失败：第二次重启删掉了复用 D1 的新文档 |
+| `a_discard_record_that_cannot_name_its_file_keeps_the_journal` | #1 | 失败 |
+| `a_pack_without_a_log_reserves_its_document_id` | #1、#2 | 失败 |
+| `a_damaged_final_link_follows_the_segment_that_holds_later_commits` | #3 | 失败：段被删，后来的提交丢失 |
+| `a_damaged_checkpoint_keeps_its_segments_and_says_so` | #3 | 失败 |
+| `a_link_whose_rollback_fails_keeps_its_successor`（`wal.fsync` 加 `wal.rollback`） | #3 | 失败 |
+| `a_torn_rejection_does_not_hide_a_later_discard` | #4 | 失败 |
+| `opaque_comp_numbers_do_not_drop_the_record` | #8 | 失败 |
+| `a_negative_record_revision_or_unknown_outcome_is_not_a_receipt` | #15 | 失败 |
+| `a_negative_revision_in_a_record_stops_replay_before_it` | #15 | 失败 |
+| `a_discard_whose_files_cannot_be_removed_is_not_reported_as_done` | #14 | 失败 |
+| `refusing_a_waiting_request_reads_only_its_envelope` | #16 | 失败：`digest.asset` 走到 1 次 |
+| `startup_keeps_and_reports_temporaries_and_unreferenced_segments` | P0 | 失败 |
+| `journal_keeps_and_reports_*`（2 个，改写） | P0 | 失败 |
+| `kill_points_*`（2 个，改断言） | P0 | 失败：`.tmp` 被删、没有 `health` |
+| 页面 `queue.test.ts`：红色通道填充原样重发、Place 不重发、两个排队的编辑、`in_progress` 等待 | #10、#17 | 4 个都失败，第一个是 `channel` 为 `undefined` |
+| `power_loss_keeps_a_document_after_a_failed_first_create_in_nested_new_folders` | #9（评审 R6） | 失败：重试时已有的上层目录没有补同步 |
+| `a_damaged_final_link_is_followed_past_later_segments_but_not_deleted_on_discard` | #3（评审 R2） | 失败：更晚的段被当成竞争者，日志被判为损坏 |
+| `finishing_a_recovery_at_startup_does_not_replace_a_pack_already_there` | 评审 R1 | 失败：已有的包被覆盖 |
+| 页面 `queue.test.ts`：回复晚到的编辑在交接时仍被报告 | #17（评审 R8） | 失败：只报告了第一个 |
+| `a_torn_rejection_does_not_hide_a_later_discard`、`a_discard_whose_files_cannot_be_removed_is_not_reported_as_done`（加断言） | 评审 R4、R5 | 失败：封尾没有留副本；删不掉时回执已进索引 |
+
+**提交延迟。** 提交路径上的追加、存储和分帧没有改，变的是启动、删除和请求日志。`editor-bench --commit-latency --iterations 4` 对修之前（`d07bd6cb`）与修之后的 Worker 各跑 3 轮，交替进行，负载 2.6–4.5，下表是 3 轮的中位数（ms，P50 / P95 / P99）。
+
+| 场景 | 修之前 | 修之后 |
+|---|---|---|
+| 8 位笔画 | 24.0 / 109.8 / 240.2 | 23.5 / 129.8 / 260.8 |
+| 8 位笔画，不触发压缩 | 21.7 / 41.7 / 47.1 | 17.1 / 40.7 / 50.9 |
+| 8 位填充 | 8.7 / 23.8 / 42.7 | 11.7 / 26.9 / 40.6 |
+| 8 位调整 | 314.9 / 460.0 / 486.7 | 367.9 / 500.4 / 547.3 |
+| 8 位粘贴 | 238.0 / 312.9 / 584.6 | 215.5 / 345.2 / 454.3 |
+| 16 位笔画 | 19.3 / 62.3 / 161.2 | 20.0 / 79.3 / 151.4 |
+| 16 位填充 | 15.1 / 35.0 / 41.4 | 10.7 / 30.5 / 31.7 |
+| 16 位调整 | 523.9 / 893.2 / 896.3 | 489.4 / 735.6 / 886.4 |
+
+两边互有快慢，差别方向不一致，同一版本相邻两轮的差别也有这么大，所以没有可归因于代码的变化；提交路径没动，没有做火焰图。原始输出在 `/Volumes/dopame/offload/m455/lat/latency.txt`。
+
+**界面验证。** 在编辑器目录以外的工作树起 `dopame-prism-m455` 会话（`build/acdev-o44`，`ACDE_SIZE=1280x800`），运行新的 `e2e/journal-recovery.ts`。脚本在页面里替换 `fetch`，把下一个 `edit.commit` 扣住，用 `SIGSTOP` 停住 Worker 以后放行，再 `kill -9`，这样请求一定在 Worker 处理之前丢失。截图在 `/Volumes/dopame/offload/m455/shots/`。
+
+| 截图 | 看到的 |
+|---|---|
+| `lost-red-fill` | 选中红色通道（⌘3）后 Fill with Foreground（黑色），Worker 被杀；通知“Recovered “Untitled-1” at revision 0 (“Fill” was applied again)”，画面是青色，`layer.read` 读回 (0, 255, 255, 255)，只有红色变了 |
+| `lost-place-embedded` | Place Embedded 一张 4096² 的 PNG，提交在途时 Worker 被杀；通知写“Place Embedded” was not applied again because the file it used is no longer available; do it again，图层数不变 |
+| `damaged-1-dialog` | 停掉会话，把一个 5 条记录的 WAL 的第 3 条翻转一位，再放一个 `.tmp`，重启；Recover Documents 在这个文档下写“stopped at step 1. Later edits may still exist; original recovery files were kept.”，底部和状态栏写“1 recovery file that no open or listed document uses was kept (4 KiB).”，同时有通知 |
+| `damaged-2-recovered` | 按 Recover 后两个文档都打开，通知写“Untitled-2” stopped at step 1 |
+
+第一次截图时留下的文件大小写成“0.0 MiB”，改为 1 MiB 以下按 KiB 显示；对话框里是“step”，损坏说明原来写“revision”，统一成“step”；健康说明原来只在 3 秒的通知里，对话框开着时容易错过，改为也写进对话框。长通知在状态栏里折成两行、第二行被裁掉，是状态栏原有的布局，这里没有改。
+
+**独立评审。** 提交之前请 gpt-6.2-sol（effort max）只读地评审了改动，它列出 9 处问题和一组测试缺口。每一处都对照代码核实过，结论如下。
+
+| 编号 | 评审说的 | 核实 | 处理 |
+|---|---|---|---|
+| R1 | 启动前滚会用 `rename` 覆盖目标名字已有的瓦片包 | 成立，只在 M451 以前留下的“只剩包”时出现 | 已修：前滚与 `Journal::rename` 遇到已有文件都不改名，两边留下；改名后的目录同步失败只记日志这一点不改，因为恢复记录是提交点，下次启动会重做改名 |
+| R2 | 推断出来的后继会成为删除的依据；更晚的段被当成竞争者 | 两点都成立 | 已修：只比较版本等于停下版本的候选；推断出来的段不随丢弃删除。用自描述的头核对归属归 M457 |
+| R3 | 恢复会不留副本地截掉完整但坏的末帧，截瓦片包会丢掉坏条目之后的完好条目，`.cut-` 名字固定，重试会失败 | 成立 | 已修：每次截断都先给 WAL 与瓦片包留副本，名字被占用时换名。Worker 重启时页面自动带 `truncate_corrupt` 恢复这一点不改，因为原来的字节都留着并告诉了用户；分清“写了一半”与“写完但坏了”归 M457 |
+| R4 | 启动时封尾失败不挡住后面的追加；改写会丢掉跳过的坏字节 | 成立 | 已修：封尾失败时记下要截回的位置，下次追加先截回，截不回就不追加；封尾前留副本；请求日志有损坏时不改写 |
+| R5 | 删除没做完的丢弃仍以“已丢弃”进回执索引 | 成立 | 已修：基 WAL 还在时回执不进索引，同一个键重试会再删一次。没有指纹或指纹不同的旧丢弃仍进索引，因为重新执行它可能删掉新文档；迁移归 M457 |
+| R6 | 嵌套的新目录在重试时缺少上层的同步 | 成立 | 已修：路径上每一层都同步父目录 |
+| R7 | 文字对象里的浮点数仍会让记录被丢掉；超出 int 的画布宽度会被截断成小数值 | 成立 | 已修：只在要转换的字段上检查范围。记录在类型错误前已经改了一部分状态这一点归 M457 的按类型校验 |
+| R8 | 回复晚到的编辑在交接后才进 `#lost`，没人处理；重发的是可变的原对象 | 前一点成立，后一点属实 | 前一点已修（交接前等旧队列，最多 5 秒）；保存不可变的字节归 M458。由别的文档触发恢复时排队的提交：核对后它们发到新 Worker 会得到这个文档的 `NOT_FOUND`，照样被记下，不成立 |
+| R9 | 恢复出的文档被当作已保存，关闭时不问就删日志；加载失败时也发 `document.close` | 成立，M455 之前就有 | 已修：从对话框恢复的文档标为已修改，加载失败时只断开 |
+| 测试 | 断电测试对版本的断言太宽；封尾、删除失败后重试、交接竞争没有测；账本按 inode 记，inode 复用时可能张冠李戴 | 前几点成立；inode 复用在这些测试里不会发生 | 断言按杀死点改为确定的版本；补了上面 5 行测试。账本加代号、改名与丢弃边界的断电行归后续 |
+
+**没做的。** 归 M457：带版本的清单与内部 UUID、按代与尝试号命名的文件、逻辑隔离、按类型校验整条记录再改状态、持久的恢复别名、留下的文件的清理工具。归 M458：请求键预留与在途表的不确定状态、提交前准备发布、永久印记、规范摘要与资产身份、页面保存序列化字节与 Blob 并逐字节重发、Place 与打开发内容地址。另外，设计里的测试矩阵只做了上表这部分：4096 / 8192 / 8193 行的请求日志边界、打开与复制的首包杀死点、启动前滚中被杀、分配失败与 TSan 都没有做。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
