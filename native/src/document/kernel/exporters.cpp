@@ -159,7 +159,10 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   const int dh = plan.area.h;
   const int w = options.width;
   const int h = options.height;
-  const std::optional<Rgba8> &matte = options.matte;
+  const bool flattens = format == ExportFormat::Pbm || format == ExportFormat::Pgm || format == ExportFormat::Ppm ||
+                        format == ExportFormat::Raw;
+  const std::optional<Rgba8> matte =
+      options.matte ? options.matte : flattens ? std::optional<Rgba8>(Rgba8{{255, 255, 255, 255}}) : std::nullopt;
   const bool scaled = w != dw || h != dh;
   const bool layered = format == ExportFormat::Psd || format == ExportFormat::Psb;
   const bool to_srgb = options.convert_srgb && !layered;
@@ -233,7 +236,8 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
   if (deep && convert) {
     transform16.emplace(doc_profile, *srgb_profile());
   }
-  const bool staged = scaled || matte || convert;
+  const bool gray_out = deep && format == ExportFormat::Pgm && !doc.state.gray;
+  const bool staged = scaled || matte || convert || gray_out;
   std::vector<std::uint16_t> wide;
   std::vector<float> unit;
   auto deep_step = [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
@@ -242,7 +246,8 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
     wide.resize(n);
     if (resampler) {
       unit.resize(n);
-      resampler->read(y, rows, unit.data());
+      resampler->read(y, rows, unit.data(),
+                      matte ? RowResamplerF32::Output::Premultiplied : RowResamplerF32::Output::Straight);
     } else {
       composite16(IRect{ox, oy + y, w, rows}, wide.data());
       if (staged) {
@@ -260,17 +265,24 @@ ExportResult Exporters::export_asset(const Document &doc, const ExportPlan &plan
         float *f = unit.data() + r * line;
         if (matte) {
           const Rgba8 m = *matte;
+          const bool premultiplied = resampler.has_value();
           for (int x = 0; x < w; ++x) {
             float *q = f + x * 4;
             const float a = q[3];
             for (int c = 0; c < 3; ++c) {
-              q[c] = q[c] * a + static_cast<float>(m[static_cast<std::size_t>(c)]) / 255.0f * (1.0f - a);
+              q[c] = (premultiplied ? q[c] : q[c] * a) + static_cast<float>(m[static_cast<std::size_t>(c)]) / 255.0f * (1.0f - a);
             }
             q[3] = 1.0f;
           }
         }
         if (transform16) {
-          transform16->apply_unit(f, static_cast<std::size_t>(w));
+          transform16->apply_unit(f, static_cast<std::size_t>(w), gray_out);
+        }
+        if (gray_out) {
+          for (int x = 0; x < w; ++x) {
+            float *q = f + x * 4;
+            q[0] = q[1] = q[2] = 0.30f * q[0] + 0.59f * q[1] + 0.11f * q[2];
+          }
         }
         for (std::size_t i = 0; i < line; ++i) {
           const float v = f[i] < 0.0f ? 0.0f : (f[i] > 1.0f ? 1.0f : f[i]);

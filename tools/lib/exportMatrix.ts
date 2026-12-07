@@ -43,6 +43,9 @@ const FORMATS: Readonly<Record<Mode, readonly string[]>> = {
 
 const LAYERED = new Set(['psd', 'psb'])
 const HOLDS_ICC = new Set(['png', 'tiff', 'jpeg', 'psd', 'psb'])
+const FLATTENS = new Set(['pbm', 'pgm', 'ppm', 'raw'])
+const DETAIL_FORMATS = ['png', 'tiff', 'ppm', 'pgm', 'pam', 'raw'] as const
+const TOLERANCE = 0.51
 
 export interface Cell {
   readonly mode: Mode
@@ -64,6 +67,9 @@ export interface Detail {
   readonly op: Operation
   readonly file: FileFacts
   readonly requested: string
+  readonly receiptChannels: string
+  readonly receiptSize: readonly [number, number]
+  readonly iccMatches: boolean
   readonly maxError: number
   readonly samples: number
   readonly lowBytes: number
@@ -191,7 +197,18 @@ function degradedLines(result: Json): string[] {
 
 const shortProfile = (name: string | null) => (name === null ? '无' : name.startsWith('sRGB') ? 'sRGB' : name === 'Display P3' ? 'P3' : name)
 
-async function cellsFor(s: WorkerSession, mode: Mode, depth: number): Promise<Cell[]> {
+interface Profiles {
+  readonly p3: Uint8Array
+  readonly srgb: Uint8Array
+}
+
+const sameBytes = (a: Uint8Array | undefined, b: Uint8Array) => !!a && a.length === b.length && a.every((v, i) => v === b[i])
+
+function rawLayout(format: string, result: Json, lanes: number, bits: number) {
+  return format === 'raw' ? { width: result.width as number, height: result.height as number, channels: lanes, bits } : undefined
+}
+
+async function cellsFor(s: WorkerSession, mode: Mode, depth: number, profiles: Profiles): Promise<Cell[]> {
   const doc = await s.open(pam16(W, H, noise(W, H, 83)))
   await s.commit(doc, [{ op: 'image.assign_profile', args: { profile: 'display-p3' } }])
   if (mode === 'Gray') await s.commit(doc, [{ op: 'image.mode', args: { color: 'gray' } }])
@@ -210,8 +227,7 @@ async function cellsFor(s: WorkerSession, mode: Mode, depth: number): Promise<Ce
       const lanes = mode === 'Gray' ? 1 : 3
       const pixels = (result.width as number) * (result.height as number)
       const rawBits = receipt ?? (bytes.length / (pixels * lanes) === 2 ? 16 : 8)
-      const raw = format === 'raw' ? { width: result.width as number, height: result.height as number, channels: lanes, bits: rawBits } : undefined
-      const file = probeFile(format, bytes, raw)
+      const file = probeFile(format, bytes, rawLayout(format, result, lanes, rawBits))
       const declared = degradedLines(result).some((l) => l.startsWith(NARROWED))
       const wantProfile = !HOLDS_ICC.has(format) ? null : op.convert && !LAYERED.has(format) ? 'sRGB IEC61966-2.1' : docProfile
       const problems: string[] = []
@@ -223,6 +239,10 @@ async function cellsFor(s: WorkerSession, mode: Mode, depth: number): Promise<Ce
       if (pageBits !== file.bits) problems.push(`the page says ${pageBits} bits, the file has ${file.bits}`)
       if (fileProfile !== wantProfile) problems.push(`profile ${fileProfile ?? 'none'}, requested ${wantProfile ?? 'none'}`)
       if (receiptProfile !== fileProfile) problems.push(`receipt profile ${receiptProfile ?? 'none'}, file ${fileProfile ?? 'none'}`)
+      const wantBytes = wantProfile === null ? null : wantProfile === 'Display P3' ? profiles.p3 : profiles.srgb
+      if (wantBytes && file.icc && !sameBytes(file.icc.bytes, wantBytes)) problems.push(`embedded ${fileProfile ?? '?'} is not the ${wantProfile} profile byte for byte`)
+      const receiptChannels = written ? (written.channels as string) : null
+      if (receiptChannels !== null && receiptChannels !== file.channels) problems.push(`receipt says ${receiptChannels}, file has ${file.channels}`)
       const low = lowShare(file)
       if (low !== null && low < 0.5) problems.push(`16-bit file, but only ${(low * 100).toFixed(1)} % of samples use the low byte`)
       if (file.width !== result.width || file.height !== result.height) {
@@ -331,7 +351,17 @@ function taps(src: number, dst: number): [number, number][][] {
   })
 }
 
-function reference(source: Uint16Array, w: number, h: number, op: Operation, outW: number, outH: number, src: Shaper, dst: Shaper): Float64Array {
+function reference(
+  source: Uint16Array,
+  w: number,
+  h: number,
+  op: Operation,
+  outW: number,
+  outH: number,
+  src: Shaper,
+  dst: Shaper,
+  format: string,
+): Float64Array {
   let px = Float64Array.from(source, (v) => v / 65535)
   if (op.scale) {
     const tx = taps(w, outW)
@@ -349,15 +379,14 @@ function reference(source: Uint16Array, w: number, h: number, op: Operation, out
           }
         }
         const o = (y * outW + x) * 4
-        const a = Math.min(Math.max(acc[3]!, 0), 1)
-        if (Math.floor(a * 65535 + 0.5) === 0) continue
+        if (!(acc[3]! > 0)) continue
         for (let c = 0; c < 3; c++) out[o + c] = Math.min(Math.max(acc[c]! / acc[3]!, 0), 1)
-        out[o + 3] = a
+        out[o + 3] = Math.min(acc[3]!, 1)
       }
     }
     px = out
   }
-  if (op.matte) {
+  if (op.matte || FLATTENS.has(format)) {
     for (let i = 0; i < px.length; i += 4) {
       for (let c = 0; c < 3; c++) px[i + c] = px[i + c]! * px[i + 3]! + (1 - px[i + 3]!)
       px[i + 3] = 1
@@ -374,48 +403,97 @@ function reference(source: Uint16Array, w: number, h: number, op: Operation, out
       }
     }
   }
+  if (format === 'pgm') {
+    for (let i = 0; i < px.length; i += 4) {
+      const l = 0.3 * px[i]! + 0.59 * px[i + 1]! + 0.11 * px[i + 2]!
+      px[i] = px[i + 1] = px[i + 2] = l
+    }
+  }
   return px
 }
 
-async function detailsFor(s: WorkerSession): Promise<Detail[]> {
+const LANES: Readonly<Record<string, number>> = { Gray: 1, GrayA: 2, RGB: 3, RGBA: 4 }
+
+function rgbaSamples(f: FileFacts): Float64Array | null {
+  const lanes = LANES[f.channels]
+  if (!f.samples || !lanes) return null
+  const n = f.width * f.height
+  const out = new Float64Array(n * 4)
+  const scale = 65535 / f.maxval
+  for (let i = 0; i < n; i++) {
+    const p = f.samples.subarray(i * lanes, i * lanes + lanes)
+    const gray = lanes <= 2
+    out[i * 4] = p[0]! * scale
+    out[i * 4 + 1] = p[gray ? 0 : 1]! * scale
+    out[i * 4 + 2] = p[gray ? 0 : 2]! * scale
+    out[i * 4 + 3] = lanes === 2 || lanes === 4 ? p[lanes - 1]! * scale : 65535
+  }
+  return out
+}
+
+async function referenceProfiles(s: WorkerSession): Promise<Profiles> {
+  const doc = await s.open(pam16(4, 4, noise(4, 4, 7)))
+  await s.commit(doc, [{ op: 'image.assign_profile', args: { profile: 'display-p3' } }])
+  const p3 = probeFile('png', (await s.export(doc.id, { format: 'png', convert_srgb: false, embed_profile: true })).bytes).icc
+  const srgb = probeFile('png', (await s.export(doc.id, { format: 'png', convert_srgb: true, embed_profile: true })).bytes).icc
+  await s.call('document.close', { document_id: doc.id })
+  if (!p3 || !srgb) throw new Error('export matrix: the reference exports carry no ICC profile')
+  return { p3: p3.bytes, srgb: srgb.bytes }
+}
+
+async function detailsFor(s: WorkerSession, profiles: Profiles): Promise<Detail[]> {
   const source = noise(DETAIL_W, DETAIL_H, 91)
   const doc = await s.open(pam16(DETAIL_W, DETAIL_H, source))
   await s.commit(doc, [{ op: 'image.assign_profile', args: { profile: 'display-p3' } }])
   const ramped = await s.open(pam16(RAMP_W, 2, ramp(RAMP_W, 2)))
   await s.commit(ramped, [{ op: 'image.assign_profile', args: { profile: 'display-p3' } }])
-  const p3 = probeFile('png', (await s.export(doc.id, { format: 'png', convert_srgb: false, embed_profile: true })).bytes).icc
-  const srgb = probeFile('png', (await s.export(doc.id, { format: 'png', convert_srgb: true, embed_profile: true })).bytes).icc
-  if (!p3 || !srgb) throw new Error('export matrix: the reference exports carry no ICC profile')
-  const src = shaper(p3.bytes)
-  const dst = shaper(srgb.bytes)
+  const src = shaper(profiles.p3)
+  const dst = shaper(profiles.srgb)
   const out: Detail[] = []
-  for (const format of ['png', 'tiff']) {
+  for (const format of DETAIL_FORMATS) {
     for (const op of OPERATIONS) {
       const payload = { ...exportPayload(format, op, DETAIL_W), ...(op.scale ? { width: 37, height: 29 } : {}) }
-      const { bytes } = await s.export(doc.id, payload)
-      const file = probeFile(format, bytes)
-      const want = reference(source, DETAIL_W, DETAIL_H, op, file.width, file.height, src, dst)
+      const { result, bytes } = await s.export(doc.id, payload)
+      const file = probeFile(format, bytes, rawLayout(format, result, 3, 16))
+      const want = reference(source, DETAIL_W, DETAIL_H, op, file.width, file.height, src, dst, format)
+      const got = rgbaSamples(file)
       let maxError = 0
       let samples = 0
-      const scale = 65535 / file.maxval
-      if (file.samples) {
-        for (let i = 0; i < file.samples.length; i++) {
+      if (got) {
+        for (let i = 0; i < got.length; i++) {
           if (want[i - (i % 4) + 3]! * 65535 < 0.5) continue
-          maxError = Math.max(maxError, Math.abs(file.samples[i]! * scale - want[i]! * 65535))
+          maxError = Math.max(maxError, Math.abs(got[i]! - want[i]! * 65535))
           samples++
         }
       }
       const rampPayload = { ...exportPayload(format, op, RAMP_W), ...(op.scale ? { width: RAMP_W / 2, height: 2 } : { height: 2 }) }
-      const rampFile = probeFile(format, (await s.export(ramped.id, rampPayload)).bytes)
-      const rampWant = reference(ramp(RAMP_W, 2), RAMP_W, 2, op, rampFile.width, 2, src, dst)
+      const rampExport = await s.export(ramped.id, rampPayload)
+      const rampFile = probeFile(format, rampExport.bytes, rawLayout(format, rampExport.result, 3, 16))
+      const rampGot = rgbaSamples(rampFile)
+      const rampWant = reference(ramp(RAMP_W, 2), RAMP_W, 2, op, rampFile.width, 2, src, dst, format)
       const levels = new Set<number>()
       const referenceLevels = new Set<number>()
       for (let x = 0; x < rampFile.width; x++) {
-        levels.add(rampFile.samples![x * 4]! * (65535 / rampFile.maxval))
+        levels.add(rampGot ? rampGot[x * 4]! : -1)
         referenceLevels.add(Math.round(rampWant[x * 4]! * 65535))
       }
-      const requested = `16 位，${op.convert ? 'sRGB' : 'Display P3'}`
-      out.push({ format, op, file, requested, maxError, samples, lowBytes: lowShare(file) ?? 0, levels: levels.size, referenceLevels: referenceLevels.size })
+      const wantIcc = !HOLDS_ICC.has(format) ? null : op.convert ? profiles.srgb : profiles.p3
+      const iccMatches = wantIcc === null ? file.icc === null : sameBytes(file.icc?.bytes, wantIcc)
+      const written = result.written as Json
+      out.push({
+        format,
+        op,
+        file,
+        requested: `16 位，${op.convert ? 'sRGB' : 'Display P3'}`,
+        receiptChannels: written.channels as string,
+        receiptSize: [result.width as number, result.height as number],
+        iccMatches,
+        maxError,
+        samples,
+        lowBytes: lowShare(file) ?? 0,
+        levels: levels.size,
+        referenceLevels: referenceLevels.size,
+      })
     }
   }
   await s.call('document.close', { document_id: doc.id })
@@ -425,15 +503,18 @@ async function detailsFor(s: WorkerSession): Promise<Detail[]> {
 
 export async function runExportMatrix(worker: WorkerClient): Promise<MatrixResult> {
   const s = new WorkerSession(worker)
+  const profiles = await referenceProfiles(s)
   const cells: Cell[] = []
-  for (const mode of MODES) for (const depth of [16, 8]) cells.push(...(await cellsFor(s, mode, depth)))
-  return { cells, details: await detailsFor(s) }
+  for (const mode of MODES) for (const depth of [16, 8]) cells.push(...(await cellsFor(s, mode, depth, profiles)))
+  return { cells, details: await detailsFor(s, profiles) }
 }
 
 function cellText(c: Cell): string {
   const bits = c.file.bits < c.depth && c.file.bits < 16 ? `${c.file.bits}（已申报）` : String(c.file.bits)
   return `${bits}，${shortProfile(c.file.icc?.name ?? null)}${c.problems.length ? ' ✗' : ''}`
 }
+
+const HEADER_FIELD: Readonly<Record<string, string>> = { png: 'IHDR', tiff: 'BitsPerSample', ppm: 'MAXVAL', pgm: 'MAXVAL', pam: 'MAXVAL', raw: '回执' }
 
 export function renderExportMatrix(r: MatrixResult): string {
   const lines: string[] = [BEGIN, '']
@@ -443,6 +524,7 @@ export function renderExportMatrix(r: MatrixResult): string {
       `下表由 \`bun tools/export-matrix.ts\` 生成：${r.cells.length} 次导出，每次读回写出的文件，比较申请值、回执与文件；`,
       `${failures === 0 ? '全部一致' : `${failures} 次不一致（✗）`}。`,
       '单元格是文件里的每通道位深与嵌入的配置文件；“已申报”指写入前的预检对话框列出了“16 bits per channel saved as 8”。',
+      '每次还核对回执的通道布局与文件一致、嵌入的 ICC 与内置的 sRGB 或 Display P3 逐字节相同、文件尺寸与回执相同。',
       `源文档 ${W} × ${H}，Display P3，16 位样本的高低字节不同；8 位文档由它转换而来。`,
     ].join(''),
     '',
@@ -461,7 +543,8 @@ export function renderExportMatrix(r: MatrixResult): string {
     '',
     [
       `逐项读回（RGB 16 位、Display P3 文档，${DETAIL_W} × ${DETAIL_H} 噪声图，缩放到 37 × 29；色阶一列是 4096 级的 16 位渐变经同样操作后的级数）。`,
-      '误差是对 float64 参考的最大绝对误差，单位 LSB16；参考链只写公式，配置文件取自写出的 ICC，不调用 Worker 的代码。',
+      `误差是逐样本对 float64 参考的最大绝对误差，单位 LSB16，上限 ${TOLERANCE}；参考链只写公式，配置文件取自写出的 ICC，不调用 Worker 的代码。`,
+      'PPM、PGM、Raw 没有 alpha，参考链在缩放之后、转换之前铺白底，与显式的铺底同一步；PGM 的灰度是转换后 0.30 R + 0.59 G + 0.11 B 一次取整。',
     ].join(''),
     '',
     '| 格式 | 操作 | 申请 | 文件头位深 | 颜色类型 | ICC | 其他颜色块 | 误差 | 用到低字节的颜色样本 | 色阶（参考） |',
@@ -473,11 +556,11 @@ export function renderExportMatrix(r: MatrixResult): string {
       d.format.toUpperCase(),
       d.op.label,
       d.requested,
-      `${d.format === 'png' ? 'IHDR' : 'BitsPerSample'} ${d.file.bits}`,
+      `${HEADER_FIELD[d.format] ?? ''} ${d.file.bits}`,
       d.file.channels,
       d.file.icc ? `${d.file.icc.where}：${d.file.icc.name}` : '无',
       other.length ? other.join('、') : '无',
-      `${d.maxError.toFixed(2)}（${d.samples} 个样本）`,
+      `${d.maxError.toFixed(3)}（${d.samples} 个样本）`,
       `${(d.lowBytes * 100).toFixed(1)} %`,
       `${d.levels}（${d.referenceLevels}）`,
     ]
@@ -491,7 +574,11 @@ export function matrixProblems(r: MatrixResult): string[] {
   const out = r.cells.flatMap((c) => c.problems.map((p) => `${c.mode} ${c.depth}-bit ${c.format} ${c.op.id}: ${p}`))
   for (const d of r.details) {
     if (d.file.bits !== 16) out.push(`detail ${d.format} ${d.op.id}: ${d.file.bits}-bit file`)
-    if (d.maxError > 0.6) out.push(`detail ${d.format} ${d.op.id}: max error ${d.maxError.toFixed(3)} LSB16 above 0.6`)
+    if (d.samples === 0) out.push(`detail ${d.format} ${d.op.id}: no samples compared`)
+    if (d.maxError > TOLERANCE) out.push(`detail ${d.format} ${d.op.id}: max error ${d.maxError.toFixed(3)} LSB16 above ${TOLERANCE}`)
+    if (d.receiptChannels !== d.file.channels) out.push(`detail ${d.format} ${d.op.id}: receipt says ${d.receiptChannels}, file has ${d.file.channels}`)
+    if (d.receiptSize[0] !== d.file.width || d.receiptSize[1] !== d.file.height) out.push(`detail ${d.format} ${d.op.id}: file size differs from the receipt`)
+    if (!d.iccMatches) out.push(`detail ${d.format} ${d.op.id}: embedded ICC is not the requested profile byte for byte`)
     if (d.levels * 10 < d.referenceLevels * 9) out.push(`detail ${d.format} ${d.op.id}: ${d.levels} ramp levels, reference ${d.referenceLevels}`)
   }
   return out

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -107,16 +108,19 @@ std::vector<std::vector<std::pair<int, double>>> taps(int src, int dst) {
   const double widen = scale > 2.0 ? scale : 1.0;
   for (int x = 0; x < dst; ++x) {
     const double u = (x + 0.5) * scale - 0.5;
-    std::vector<double> w(static_cast<std::size_t>(src), 0.0);
+    const long lo = static_cast<long>(std::ceil(u - 2.0 * widen));
+    const long hi = static_cast<long>(std::floor(u + 2.0 * widen));
+    const long first = std::clamp<long>(lo, 0, src - 1);
+    std::vector<double> w(static_cast<std::size_t>(std::clamp<long>(hi, 0, src - 1) - first + 1), 0.0);
     double sum = 0.0;
-    for (long i = static_cast<long>(std::ceil(u - 2.0 * widen)); i <= static_cast<long>(std::floor(u + 2.0 * widen)); ++i) {
+    for (long i = lo; i <= hi; ++i) {
       const double k = kernel((static_cast<double>(i) - u) / widen);
-      w[static_cast<std::size_t>(std::clamp<long>(i, 0, src - 1))] += k;
+      w[static_cast<std::size_t>(std::clamp<long>(i, 0, src - 1) - first)] += k;
       sum += k;
     }
-    for (int i = 0; i < src; ++i) {
-      if (w[static_cast<std::size_t>(i)] != 0.0) {
-        out[static_cast<std::size_t>(x)].push_back({i, w[static_cast<std::size_t>(i)] / sum});
+    for (std::size_t i = 0; i < w.size(); ++i) {
+      if (w[i] != 0.0) {
+        out[static_cast<std::size_t>(x)].push_back({static_cast<int>(first + static_cast<long>(i)), w[i] / sum});
       }
     }
   }
@@ -141,15 +145,14 @@ Pixels resize(const Pixels &in, int sw, int sh, int dw, int dh) {
         }
       }
       double *o = &out[(static_cast<std::size_t>(y) * static_cast<std::size_t>(dw) + static_cast<std::size_t>(x)) * 4];
-      const double a = std::clamp(acc[3], 0.0, 1.0);
-      if (std::floor(a * 65535.0 + 0.5) == 0.0) {
+      if (!(acc[3] > 0.0)) {
         o[0] = o[1] = o[2] = o[3] = 0.0;
         continue;
       }
       for (int c = 0; c < 3; ++c) {
         o[c] = std::clamp(acc[static_cast<std::size_t>(c)] / acc[3], 0.0, 1.0);
       }
-      o[3] = a;
+      o[3] = std::clamp(acc[3], 0.0, 1.0);
     }
   }
   return out;
@@ -266,13 +269,13 @@ TEST(precision_export_resize_matte_and_convert_match_float64) {
     if (converted) {
       convert(want, *builtin_profile("display-p3"), *srgb_profile());
     }
-    const Stats s = compare(png.samples, want, 0.6);
+    const Stats s = compare(png.samples, want, 0.51);
     char what[96];
     std::snprintf(what, sizeof what, "16-bit PNG export%s%s%s against float64", scaled ? ", resized 96x64 to 37x29" : "",
                   matted ? ", matte" : "", converted ? ", Display P3 to sRGB" : "");
     s.print(what, "LSB16");
     CHECK(s.n > 0);
-    CHECK(s.max <= 0.6);
+    CHECK(s.max <= 0.51);
   }
 }
 
@@ -354,3 +357,298 @@ TEST(precision_export_tiff_pnm_and_raw_follow_the_sixteen_bit_chain) {
     CHECK(narrowed);
   }
 }
+
+namespace {
+
+struct Read16 {
+  int width = 0;
+  int height = 0;
+  bool deep = false;
+  Samples16 samples;
+  Bytes icc;
+};
+
+Read16 read16(const Bytes &file) {
+  Read16 out;
+  if (!oriented_dimensions(file.data(), file.size(), out.width, out.height)) {
+    return out;
+  }
+  const std::size_t n = static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4;
+  Bytes hi(n);
+  Bytes lo(n);
+  bool low_seen = false;
+  auto into = [&](Bytes &plane, bool low) {
+    return RowSink([&, low, w = out.width](int y, int rows, const std::uint8_t *px, std::size_t stride) {
+      low_seen = low_seen || low;
+      for (int r = 0; r < rows; ++r) {
+        std::copy(px + static_cast<std::size_t>(r) * stride, px + static_cast<std::size_t>(r) * stride + static_cast<std::size_t>(w) * 4,
+                  plane.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y + r) * static_cast<std::size_t>(w) * 4));
+      }
+    });
+  };
+  const RowSink high = into(hi, false);
+  const RowSink low = into(lo, true);
+  std::string error;
+  if (!decode_image(file.data(), file.size(), high, error, nullptr, &low)) {
+    out.width = out.height = 0;
+    return out;
+  }
+  out.deep = low_seen;
+  out.samples.resize(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    out.samples[i] = static_cast<std::uint16_t>(low_seen ? (hi[i] << 8) | lo[i] : hi[i] * 257);
+  }
+  out.icc = embedded_icc(file.data(), file.size());
+  return out;
+}
+
+Samples16 read_raw(const Bytes &file, int w, int h, int channels, bool interleaved, bool little) {
+  const std::size_t pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  Samples16 out(pixels * 4, 0xFFFF);
+  if (file.size() != pixels * static_cast<std::size_t>(channels) * 2) {
+    return {};
+  }
+  for (std::size_t i = 0; i < pixels; ++i) {
+    for (int c = 0; c < 3; ++c) {
+      const int from = std::min(c, channels - 1);
+      const std::size_t at = (interleaved ? i * static_cast<std::size_t>(channels) + static_cast<std::size_t>(from)
+                                          : static_cast<std::size_t>(from) * pixels + i) *
+                             2;
+      out[i * 4 + static_cast<std::size_t>(c)] =
+          static_cast<std::uint16_t>(little ? file[at] | (file[at + 1] << 8) : (file[at] << 8) | file[at + 1]);
+    }
+  }
+  return out;
+}
+
+void luminance(Pixels &px) {
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    const double l = 0.30 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
+    px[i] = px[i + 1] = px[i + 2] = l;
+  }
+}
+
+struct Step {
+  bool scaled = false;
+  const std::array<int, 3> *matte = nullptr;
+  bool converted = false;
+};
+
+Pixels reference(const Samples16 &source, int sw, int sh, int dw, int dh, const Step &step, const ColorProfile &from, bool gray) {
+  Pixels want = unit_of(source);
+  if (dw != sw || dh != sh) {
+    want = resize(want, sw, sh, dw, dh);
+  }
+  if (step.matte) {
+    matte(want, *step.matte);
+  }
+  if (step.converted) {
+    convert(want, from, *srgb_profile());
+  }
+  if (gray) {
+    luminance(want);
+  }
+  return want;
+}
+
+}
+
+TEST(precision_export_upscale_crosses_png_band_seams) {
+  Env env;
+  constexpr int kW = 16200;
+  const Samples16 source = precision_ref::noise(kW, 3, 211u, true);
+  Opened o = open_samples(env, kW, 3, source);
+  REQUIRE(!o.id.empty());
+  Call e = env.call("document.export", {{"document_id", o.id}, {"format", "png"}, {"width", kW}, {"height", 257}});
+  REQUIRE(e.ok());
+  const Png16 png = read_png(env.download(e.result()));
+  REQUIRE(png.depth == 16);
+  CHECK_EQ(png.width, kW);
+  CHECK_EQ(png.height, 257);
+  const Stats s = compare(png.samples, resize(unit_of(source), kW, 3, kW, 257), 0.51);
+  s.print("16-bit PNG 16200x3 to 16200x257 across 129-row encoder bands", "LSB16");
+  CHECK(s.n > 0);
+  CHECK(s.max <= 0.51);
+}
+
+TEST(precision_export_planar_raw_reads_each_source_row_once) {
+  Env env;
+  for (const int side : {8, 40}) {
+    const Samples16 source = precision_ref::noise(side, side, 223u, true);
+    Opened o = open_p3(env, side, side, source);
+    REQUIRE(!o.id.empty());
+    const int half = side / 2;
+    const std::array<int, 3> white{{255, 255, 255}};
+    Samples16 first;
+    for (const bool interleaved : {true, false}) {
+      for (const char *order : {"mac", "ibm"}) {
+        Call e = env.call("document.export", {{"document_id", o.id}, {"format", "raw"}, {"scale", 0.5}, {"interleaved", interleaved},
+                                              {"byte_order", order}, {"convert_srgb", side == 40}});
+        REQUIRE(e.ok());
+        CHECK_EQ(e.result()["written"]["bits_per_channel"].get<int>(), 16);
+        CHECK_EQ(e.result()["written"]["channels"].get<std::string>(), std::string("RGB"));
+        const Samples16 got = read_raw(env.download(e.result()), half, half, 3, interleaved, std::string(order) == "ibm");
+        REQUIRE(!got.empty());
+        if (first.empty()) {
+          first = got;
+        }
+        CHECK(got == first);
+        Step step;
+        step.matte = &white;
+        step.converted = side == 40;
+        const Stats s = compare(got, reference(source, side, side, half, half, step, *builtin_profile("display-p3"), false), 0.51);
+        CHECK(s.max <= 0.51);
+      }
+    }
+  }
+}
+
+TEST(precision_export_keeps_colour_under_low_alpha) {
+  Env env;
+  const Samples16 cancel{32769, 0, 0, 65529, 32769, 0, 0, 7282, 0, 0, 0, 0, 0, 0, 0, 0};
+  Opened o = open_samples(env, 4, 1, cancel);
+  REQUIRE(!o.id.empty());
+  Call e = env.call("document.export", {{"document_id", o.id}, {"format", "png"}, {"width", 3}, {"height", 1}});
+  REQUIRE(e.ok());
+  const Png16 png = read_png(env.download(e.result()));
+  REQUIRE(png.depth == 16);
+  const Stats low = compare(png.samples, resize(unit_of(cancel), 4, 1, 3, 1), 0.51);
+  low.print("4x1 to 3x1 with alpha cancelling to near zero", "LSB16");
+  CHECK(low.n > 0);
+  CHECK(low.max <= 0.51);
+  constexpr int kN = 650;
+  Samples16 faint(static_cast<std::size_t>(kN) * 4, 0);
+  faint[static_cast<std::size_t>(kN / 2) * 4] = 65535;
+  faint[static_cast<std::size_t>(kN / 2) * 4 + 3] = 300;
+  Opened f = open_p3(env, kN, 1, faint);
+  REQUIRE(!f.id.empty());
+  const std::array<int, 3> black{{0, 0, 0}};
+  e = env.call("document.export", {{"document_id", f.id}, {"format", "png"}, {"width", 1}, {"height", 1}, {"matte", {0, 0, 0}}, {"convert_srgb", true}});
+  REQUIRE(e.ok());
+  const Png16 matted = read_png(env.download(e.result()));
+  REQUIRE(matted.depth == 16);
+  const Pixels resized = resize(unit_of(faint), kN, 1, 1, 1);
+  CHECK(resized[3] > 0.0 && resized[3] * 65535.0 < 0.5);
+  Step step;
+  step.matte = &black;
+  step.converted = true;
+  const Pixels want = reference(faint, kN, 1, 1, 1, step, *builtin_profile("display-p3"), false);
+  CHECK(want[0] * 65535.0 > 0.51);
+  const Stats sub = compare(matted.samples, want, 0.51);
+  std::printf("    %d x 1 to 1 x 1, alpha %.3f LSB16, black matte, Display P3 to sRGB: red %u, float64 %.3f\n", kN, resized[3] * 65535.0,
+              matted.samples[0], want[0] * 65535.0);
+  CHECK(sub.max <= 0.51);
+}
+
+TEST(precision_export_meets_half_an_lsb_per_sample_in_every_sixteen_bit_format) {
+  Env env;
+  constexpr int kW = 40;
+  constexpr int kH = 30;
+  const Samples16 source = precision_ref::noise(kW, kH, 229u, true);
+  Opened o = open_p3(env, kW, kH, source);
+  REQUIRE(!o.id.empty());
+  const ColorProfile &p3 = *builtin_profile("display-p3");
+  const std::array<int, 3> back{{10, 20, 30}};
+  const std::array<int, 3> white{{255, 255, 255}};
+  struct Format {
+    const char *name;
+    const char *channels;
+    bool flattens;
+    bool gray;
+    bool icc;
+  };
+  const Format formats[] = {{"png", "RGBA", false, false, true}, {"tiff", "RGBA", false, false, true}, {"ppm", "RGB", true, false, false},
+                            {"pgm", "Gray", true, true, false},  {"pam", "RGBA", false, false, false}, {"raw", "RGB", true, false, false}};
+  double worst = 0.0;
+  std::size_t compared = 0;
+  for (const Format &f : formats) {
+    double format_worst = 0.0;
+    for (int k = 0; k < 8; ++k) {
+      Step step;
+      step.scaled = (k & 1) != 0;
+      step.matte = (k & 2) != 0 ? &back : f.flattens ? &white : nullptr;
+      step.converted = (k & 4) != 0;
+      Json payload{{"document_id", o.id}, {"format", f.name}, {"convert_srgb", step.converted}};
+      if (step.scaled) {
+        payload["width"] = 23;
+        payload["height"] = 17;
+      }
+      if ((k & 2) != 0) {
+        payload["matte"] = {back[0], back[1], back[2]};
+      }
+      Call e = env.call("document.export", payload);
+      REQUIRE(e.ok());
+      const Json &written = e.result()["written"];
+      CHECK_EQ(written["bits_per_channel"].get<int>(), 16);
+      CHECK_EQ(written["channels"].get<std::string>(), std::string(f.channels));
+      const int dw = step.scaled ? 23 : kW;
+      const int dh = step.scaled ? 17 : kH;
+      const Bytes file = env.download(e.result());
+      env.call("asset.release", {{"asset_id", e.result()["asset_id"]}});
+      Read16 got;
+      if (std::string(f.name) == "raw") {
+        got.samples = read_raw(file, dw, dh, 3, true, false);
+        got.width = dw;
+        got.height = dh;
+        got.deep = true;
+      } else {
+        got = read16(file);
+      }
+      CHECK(got.deep);
+      CHECK_EQ(got.width, dw);
+      CHECK_EQ(got.height, dh);
+      const ColorProfile &target = step.converted ? *srgb_profile() : p3;
+      if (f.icc) {
+        CHECK(got.icc == target.icc);
+        CHECK_EQ(written["profile"].get<std::string>(), target.name);
+      } else {
+        CHECK(written["profile"].is_null());
+      }
+      REQUIRE(got.samples.size() == static_cast<std::size_t>(dw) * static_cast<std::size_t>(dh) * 4);
+      const Stats s = compare(got.samples, reference(source, kW, kH, dw, dh, step, p3, f.gray), 0.51);
+      CHECK(s.n > 0);
+      CHECK(s.max <= 0.51);
+      worst = std::max(worst, s.max);
+      format_worst = std::max(format_worst, s.max);
+      compared += s.n;
+    }
+    std::printf("    16-bit %s, 8 combinations of resize 40x30 to 23x17, matte, Display P3 to sRGB: max %.3f LSB16 against float64\n", f.name,
+                format_worst);
+  }
+  std::printf("    16-bit PNG, TIFF, PPM, PGM, PAM, Raw x {resize, matte, Display P3 to sRGB}: %zu samples, max %.3f LSB16 against float64\n",
+              compared, worst);
+  Call implicit = env.call("document.export", {{"document_id", o.id}, {"format", "ppm"}});
+  Call explicit_white = env.call("document.export", {{"document_id", o.id}, {"format", "ppm"}, {"matte", {255, 255, 255}}});
+  REQUIRE(implicit.ok() && explicit_white.ok());
+  CHECK(env.download(implicit.result()) == env.download(explicit_white.result()));
+}
+
+TEST(precision_export_converts_near_srgb_profiles_instead_of_relabelling) {
+  Env env;
+  constexpr int kW = 24;
+  constexpr int kH = 16;
+  const Samples16 source = precision_ref::noise(kW, kH, 233u, false);
+  Opened o = open_samples(env, kW, kH, source);
+  REQUIRE(!o.id.empty());
+  ProfileSpec spec{"Nearly sRGB", {0.6401, 0.3300}, {0.3000, 0.6000}, {0.1500, 0.0600}, {0.3127, 0.3290}, ToneCurve{}};
+  spec.curve.function = 3;
+  spec.curve.params = {{2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045, 0, 0}};
+  const std::vector<std::uint8_t> icc = write_icc(spec);
+  std::string reason;
+  ProfilePtr near = profile_from_icc(icc.data(), icc.size(), reason);
+  REQUIRE(near != nullptr);
+  CHECK(is_srgb(near.get()));
+  CHECK(!is_exact_srgb(near.get()));
+  env.kernel.documents().find(o.id).state.profile = near;
+  Call e = env.call("document.export", {{"document_id", o.id}, {"format", "png"}, {"convert_srgb", true}});
+  REQUIRE(e.ok());
+  CHECK_EQ(e.result()["written"]["converted_from"].get<std::string>(), std::string("Nearly sRGB"));
+  const Png16 png = read_png(env.download(e.result()));
+  REQUIRE(png.depth == 16);
+  Step step;
+  step.converted = true;
+  const Stats s = compare(png.samples, reference(source, kW, kH, kW, kH, step, *near, false), 0.51);
+  s.print("16-bit PNG from a profile within the sRGB tolerance, converted to sRGB", "LSB16");
+  CHECK(s.max <= 0.51);
+}
+
