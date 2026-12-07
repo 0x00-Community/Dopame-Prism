@@ -58,6 +58,7 @@ public:
 
 private:
   void forget(const std::string &key, const std::string &owner);
+  void flatten(const std::string &from, const std::string &to);
 
   std::unordered_map<std::string, ReceiptRecord> by_key_;
   std::unordered_map<std::string, std::deque<std::string>> windows_;

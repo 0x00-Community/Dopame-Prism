@@ -40,12 +40,20 @@ const sha = (bytes: Uint8Array | string): string => createHash('sha256').update(
 function lastSegment(dataDir: string): Segment | null {
   const dir = join(dataDir, 'journal')
   if (!existsSync(dir)) return null
-  const wals = readdirSync(dir)
-    .filter((f) => f.endsWith('.wal'))
+  const frames = (path: string): Json[] =>
+    readFileSync(path, 'utf8')
+      .trim()
+      .split('\n')
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l.replace(/^R1 \d+ [0-9a-f]{8} /, '')) as Json)
+  // Journal format 2: the newest layout file (<uuid>.<generation>.jman) names the logs in order.
+  const layouts = readdirSync(dir)
+    .filter((f) => f.endsWith('.jman'))
     .map((f) => join(dir, f))
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
-  if (!wals[0]) return null
-  const records = readFileSync(wals[0], 'utf8').trim().split('\n').map((l) => JSON.parse(l.replace(/^R1 \d+ [0-9a-f]{8} /, '')) as Json)
+  if (!layouts[0]) return null
+  const layout = frames(layouts[0])[0] as { logs?: { name: string }[] } | undefined
+  const records = (layout?.logs ?? []).flatMap((l) => frames(join(dir, l.name))).filter((r) => r.kind !== 'header')
   const start = records.findLastIndex((r) => r.kind === 'create')
   if (start < 0) return null
   const snap = records[start]!.snapshot as { name: string; width: number; height: number; nodes: { id: string }[] }

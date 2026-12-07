@@ -284,8 +284,10 @@ void Persistence::collect(const std::string &journal, const JournalGenerations &
   }
 }
 
-void Persistence::migrate(JournalLayouts &layouts) {
-  std::set<std::string> referenced;
+void Persistence::migrate(JournalLayouts &layouts, const std::set<std::string> &retiring) {
+  // Every older-format file a layout or an unfinished retirement names is out of reach: a retirement may already
+  // have removed the layout that named it, and adopting its leftovers would bring a discarded document back.
+  std::set<std::string> referenced(retiring.begin(), retiring.end());
   for (const auto &kv : layouts) {
     for (const auto &g : kv.second) {
       Manifest m;
@@ -321,6 +323,17 @@ void Persistence::migrate(JournalLayouts &layouts) {
     }
   }
   std::sort(ids.begin(), ids.end());
+
+  // Inventory first, write nothing: each older journal becomes a planned layout, and only then is it known whether
+  // two of them lay claim to the same file.
+  struct Planned {
+    std::string id;
+    Manifest m;
+    std::size_t logs = 0;
+    std::string skip;
+  };
+  std::vector<Planned> plans;
+  std::map<std::string, std::size_t> claims;
   for (const std::string &id : ids) {
     LegacyChain c;
     try {
@@ -337,12 +350,11 @@ void Persistence::migrate(JournalLayouts &layouts) {
     if (c.r.records == 0 && !c.corrupt) {
       continue;
     }
-    Manifest m;
-    m.journal = new_journal_uuid();
+    Planned p;
+    p.id = id;
+    Manifest &m = p.m;
     m.generation = 1;
     m.adopted = id;
-    m.time_ms = now_ms();
-    bool clash = false;
     for (std::size_t k = 0; k < c.logs.size(); ++k) {
       LogEntry e;
       e.name = c.logs[k];
@@ -350,15 +362,12 @@ void Persistence::migrate(JournalLayouts &layouts) {
       e.sealed = true;
       e.end = k < c.ends.size() ? c.ends[k] : 0;
       e.legacy = true;
-      clash = clash || referenced.count(e.name) != 0;
+      if (referenced.count(e.name) != 0) {
+        p.skip = "one of its files already belongs to a newer journal";
+      }
       m.logs.push_back(std::move(e));
     }
-    if (clash) {
-      std::fprintf(stderr, "[editor-worker] older journal %s was not adopted: one of its files already belongs to a "
-                           "newer journal\n",
-                   id.c_str());
-      continue;
-    }
+    p.logs = m.logs.size();
     std::set<std::string> packs;
     std::vector<std::string> owners{id};
     for (const auto &a : c.r.aliases) {
@@ -366,10 +375,17 @@ void Persistence::migrate(JournalLayouts &layouts) {
         owners.push_back(a.first);
       }
     }
+    std::size_t holding = 0;
     for (const std::string &owner : owners) {
       if (journal_.exists(owner + ".pack") && referenced.count(owner + ".pack") == 0) {
         packs.insert(owner + ".pack");
+        holding += journal_.file_bytes(owner + ".pack") > 0 ? 1 : 0;
       }
+    }
+    if (holding > 1) {
+      // A rename moves one pack; tiles under both the new and an earlier name mean one of them may belong to some
+      // other document that once had that name, so neither is taken.
+      p.skip = "tile files under more than one of its names hold data";
     }
     std::vector<std::string> stems = c.packs;
     for (const std::string &log : c.logs) {
@@ -396,28 +412,64 @@ void Persistence::migrate(JournalLayouts &layouts) {
         }
       }
     }
+    for (const std::string &name : m.files()) {
+      ++claims[name];
+    }
+    for (const std::string &name : m.retained) {
+      ++claims[name];
+    }
+    plans.push_back(std::move(p));
+  }
+  for (Planned &p : plans) {
+    if (p.skip.empty()) {
+      for (const std::string &name : p.m.files()) {
+        if (claims[name] > 1) {
+          p.skip = "another older journal claims " + name + " as well";
+          break;
+        }
+      }
+      for (const std::string &name : p.m.retained) {
+        if (p.skip.empty() && claims[name] > 1) {
+          p.skip = "another older journal claims " + name + " as well";
+        }
+      }
+    }
+    if (!p.skip.empty()) {
+      std::fprintf(stderr, "[editor-worker] older journal %s was not adopted: %s; its files were kept\n", p.id.c_str(),
+                   p.skip.c_str());
+      continue;
+    }
+    Manifest &m = p.m;
+    m.journal = new_journal_uuid();
+    m.time_ms = now_ms();
     try {
       ensure_epoch();
       publish(m);
+    } catch (const JournalFailure &e) {
+      if (!e.settled()) {
+        // The layout may be on disk under this name; register it so later passes treat its files as owned.
+        layouts[m.journal].emplace_back(m.generation, manifest_name(m.journal, m.generation));
+      }
+      std::fprintf(stderr, "[editor-worker] older journal %s was not adopted: %s\n", p.id.c_str(), e.what());
+      continue;
+    } catch (const std::bad_alloc &) {
+      throw;
     } catch (const std::exception &e) {
-      std::fprintf(stderr, "[editor-worker] older journal %s was not adopted: %s\n", id.c_str(), e.what());
+      std::fprintf(stderr, "[editor-worker] older journal %s was not adopted: %s\n", p.id.c_str(), e.what());
       continue;
     }
-    for (const std::string &name : m.files()) {
-      referenced.insert(name);
-    }
-    referenced.insert(m.retained.begin(), m.retained.end());
     layouts[m.journal].emplace_back(m.generation, manifest_name(m.journal, m.generation));
-    health_.adopted.push_back(id);
-    std::fprintf(stderr, "[editor-worker] adopted older journal %s (%zu log file(s))%s\n", id.c_str(), m.logs.size(),
+    health_.adopted.push_back(p.id);
+    std::fprintf(stderr, "[editor-worker] adopted older journal %s (%zu log file(s))%s\n", p.id.c_str(), p.logs,
                  m.stop.empty() ? "" : "; it stops early and its later files were kept");
   }
 }
 
-std::vector<std::string> Persistence::remove_journal(const std::string &journal, const std::vector<std::string> &also) {
+std::vector<std::string> Persistence::remove_journal(const std::string &journal, const std::vector<std::string> &also,
+                                                     const std::vector<std::string> &keep) {
   std::vector<std::string> manifests;
   std::vector<std::string> data;
-  std::set<std::string> seen;
+  std::set<std::string> seen(keep.begin(), keep.end());
   for (const std::string &name : journal_.names()) {
     if (owner_of(name) != journal) {
       continue;
@@ -453,6 +505,10 @@ std::vector<std::string> Persistence::remove_journal(const std::string &journal,
   if (!manifests.empty() && !journal_.sync_dir()) {
     failed.push_back(journal_.directory());
   }
+  if (!failed.empty()) {
+    // A layout that may still be on disk must not point at removed files: keep the data until the layouts are gone.
+    return failed;
+  }
   const std::vector<std::string> rest = journal_.unlink_names(data);
   failed.insert(failed.end(), rest.begin(), rest.end());
   if (!data.empty() && !journal_.sync_dir()) {
@@ -462,14 +518,29 @@ std::vector<std::string> Persistence::remove_journal(const std::string &journal,
 }
 
 void Persistence::retire(const std::string &journal, const std::vector<std::string> &ids,
-                         const std::vector<std::string> &files, const char *reason, const ReceiptRecord *receipt) {
+                         const std::vector<std::string> &files, const char *reason, const ReceiptRecord *receipt,
+                         const std::vector<std::string> &keep) {
   Json record{{"kind", "retire"}, {"journal", journal}, {"ids", ids},
               {"files", files},   {"reason", reason},   {"time_ms", now_ms()}};
+  if (!keep.empty()) {
+    record["keep"] = keep;
+  }
   if (receipt) {
     record["receipt"] = receipt_json(*receipt);
   }
   ensure_epoch();
-  journal_.append_request(dump_line(record), true, std::strcmp(reason, "discard") == 0 ? "discard.recorded" : "retire.recorded");
+  // The journal is fenced before its retirement can be on disk: from here on no recover may reopen it in this
+  // process. Only a failure that is known to have left nothing in the log lifts the fence again.
+  retiring_.insert(journal);
+  try {
+    journal_.append_request(dump_line(record), true,
+                            std::strcmp(reason, "discard") == 0 ? "discard.recorded" : "retire.recorded");
+  } catch (const JournalFailure &e) {
+    if (e.settled()) {
+      retiring_.erase(journal);
+    }
+    throw;
+  }
   for (const std::string &id : ids) {
     note_id(id);
   }
@@ -492,6 +563,7 @@ void Persistence::load_receipts() {
     std::string journal;
     std::vector<std::string> ids;
     std::vector<std::string> files;
+    std::vector<std::string> keep;
     std::size_t line = 0;
   };
   std::vector<Retirement> retirements;
@@ -517,11 +589,12 @@ void Persistence::load_receipts() {
         continue;
       }
       r.journal = j["journal"].get<std::string>();
-      for (const char *field : {"ids", "files"}) {
+      for (const char *field : {"ids", "files", "keep"}) {
+        std::vector<std::string> &into = std::strcmp(field, "ids") == 0 ? r.ids : std::strcmp(field, "files") == 0 ? r.files : r.keep;
         if (j.contains(field) && j[field].is_array()) {
           for (const Json &v : j[field]) {
             if (v.is_string()) {
-              (std::strcmp(field, "ids") == 0 ? r.ids : r.files).push_back(v.get<std::string>());
+              into.push_back(v.get<std::string>());
             }
           }
         }
@@ -552,25 +625,37 @@ void Persistence::load_receipts() {
   }
 
   JournalLayouts all = layouts();
-  migrate(all);
+  std::set<std::string> retiring_files;
+  for (const Retirement &r : retirements) {
+    retiring_files.insert(r.files.begin(), r.files.end());
+    retiring_files.insert(r.keep.begin(), r.keep.end());
+  }
+  migrate(all, retiring_files);
 
-  std::set<std::string> owners;
+  std::map<std::string, std::vector<std::string>> owners;
   for (const std::string &name : journal_.names()) {
     const std::string owner = owner_of(name);
     if (!owner.empty()) {
-      owners.insert(owner);
+      owners[owner].push_back(name);
     }
   }
   std::set<std::size_t> pending;
   for (const Retirement &r : retirements) {
-    bool left = owners.count(r.journal) != 0;
+    // Files the retirement keeps (set aside after damage) stay where they are and do not count as left over.
+    bool left = false;
+    auto own = owners.find(r.journal);
+    if (own != owners.end()) {
+      for (const std::string &name : own->second) {
+        left = left || std::find(r.keep.begin(), r.keep.end(), name) == r.keep.end();
+      }
+    }
     for (const std::string &f : r.files) {
       left = left || (journal_file_kind(f) == JournalFileKind::Legacy && journal_.exists(f));
     }
     if (!left) {
       continue;
     }
-    const std::vector<std::string> failed = remove_journal(r.journal, r.files);
+    const std::vector<std::string> failed = remove_journal(r.journal, r.files, r.keep);
     all.erase(r.journal);
     owners.erase(r.journal);
     if (failed.empty()) {
@@ -626,7 +711,15 @@ void Persistence::load_receipts() {
         std::fprintf(stderr, "[editor-worker] journal %s has no readable layout file: %s\n", uuid.c_str(), why.c_str());
         continue;
       }
-      if (why.empty()) {
+      const PackSet packs = index_packs(journal_, pack_names(m), false, nullptr);
+      const JournalRead jr = read_journal(journal_, m, &packs);
+      // Older generations and unnamed artifacts go only once the current layout has been read whole: every log
+      // complete and valid, every pack present and indexed. Otherwise the older files may be all that is left.
+      bool verified = why.empty() && jr.damage.empty() && packs.damaged.empty();
+      for (const std::string &name : pack_names(m)) {
+        verified = verified && journal_.exists(name);
+      }
+      if (verified) {
         collect(uuid, kv.second, m);
         auto own = artifacts.find(uuid);
         if (own != artifacts.end()) {
@@ -645,8 +738,6 @@ void Persistence::load_receipts() {
           }
         }
       }
-      const PackSet packs = index_packs(journal_, pack_names(m), false, nullptr);
-      const JournalRead jr = read_journal(journal_, m, &packs);
       if (why.empty() && jr.damage.empty() && jr.r.records == 0) {
         const std::vector<std::string> failed = remove_journal(uuid, {});
         std::fprintf(stderr, "[editor-worker] removed journal %s: nothing in it was ever committed%s\n", uuid.c_str(),
@@ -952,7 +1043,11 @@ std::vector<JournalSummary> Persistence::journals(const DocumentTable &documents
       s.damaged_at = jr.damage.offset;
       s.damaged_revision = r.revision;
       s.damaged_reason = jr.damage.reason;
-      s.unplaced = later_segments(m);
+      for (std::string &later : later_segments(m)) {
+        if (journal_.exists(later + ".seg")) {
+          s.unplaced.push_back(std::move(later));
+        }
+      }
     }
     out.push_back(std::move(s));
   }
@@ -1000,6 +1095,8 @@ void Persistence::discard(const DocumentTable &documents, const std::string &id,
   if (failed.empty()) {
     catalog_.erase(id);
     retiring_.erase(entry.journal);
+    health_.remove_failed.erase(std::remove(health_.remove_failed.begin(), health_.remove_failed.end(), id),
+                                health_.remove_failed.end());
     receipts_.drop(id);
     if (!request.empty()) {
       receipts_.log(std::move(r));
@@ -1049,6 +1146,9 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
                                    const std::string &target, bool truncate_corrupt, const RequestStamp &request) {
   const bool attach = !target.empty();
   const std::string listed = attach ? target : asked;
+  if (retiring_.count(uuid) != 0) {
+    fail(StatusCode::NotFound, "journal " + asked + " was closed or discarded");
+  }
   const JournalGenerations gens = generations(uuid);
   Manifest m;
   std::string why;
@@ -1101,6 +1201,7 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
     const bool after = damaged && i > jr.damage.log;
     if (after || (in_damage && lr.valid == 0) || (!in_damage && !after && lr.valid == 0 && !e.legacy)) {
       retain(e.name);
+      retain(e.pack);
       if (!e.pack.empty() && std::find(chain.packs.begin(), chain.packs.end(), e.pack) == chain.packs.end()) {
         chain.packs.push_back(e.pack);
       }
@@ -1111,8 +1212,12 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
     kept.sealed = true;
     kept.end = lr.valid;
     discarded += lr.size > lr.valid ? lr.size - lr.valid : 0;
+    // A damaged log is set aside whole with its pack, so that no compaction or close removes what follows the
+    // damage. A torn last write is not: it was never acknowledged (the reply follows the sync of the whole
+    // record), and the log stays in the chain until a checkpoint supersedes it.
     if (in_damage) {
       retain(e.name);
+      retain(e.pack);
     }
     chain.logs.push_back(std::move(kept));
   }
@@ -1160,10 +1265,10 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
     try {
       journal_.append(doc->id, tail.name, dump_line(record));
     } catch (const JournalFailure &e) {
-      if (e.settled()) {
-        (void)journal_.unlink_names({manifest_name(uuid, chain.generation)});
-      }
-      drop(e.settled());
+      // The tail's files go only when the layout naming them is gone for certain.
+      const bool unlisted =
+          e.settled() && journal_.unlink_names({manifest_name(uuid, chain.generation)}).empty() && journal_.sync_dir();
+      drop(unlisted);
       throw;
     } catch (...) {
       drop(false);
@@ -1173,7 +1278,6 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
   if (why.empty()) {
     forget_older_layouts(uuid, chain.generation);
   }
-  catalog_.erase(listed);
   if (!attach) {
     receipts_.rename(asked, doc->id);
     if (!request.empty()) {
@@ -1189,6 +1293,8 @@ Recovery Persistence::open_journal(DocumentTable &documents, const std::string &
     }
   }
   Document &ref = documents.install(std::move(doc));
+  // Listed until the document is open, so a failure on the way leaves it where Recover Documents can find it.
+  catalog_.erase(listed);
   Recovery out;
   out.doc = &ref;
   out.journal_id = asked;

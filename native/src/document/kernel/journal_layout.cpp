@@ -259,8 +259,14 @@ bool manifest_from_json(const Json &j, Manifest &out, std::string &why) {
       m.aliases.emplace_back(a[0].get<std::string>(), a[1].get<std::string>());
     }
   }
-  if (j.contains("time_ms") && j.at("time_ms").is_number_integer()) {
-    m.time_ms = j.at("time_ms").get<std::int64_t>();
+  if (j.contains("time_ms")) {
+    const Json &t = j.at("time_ms");
+    if (!t.is_number_integer() ||
+        (t.is_number_unsigned() && t.get<std::uint64_t>() > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))) {
+      why = "manifest time_ms is not a whole number in range";
+      return false;
+    }
+    m.time_ms = t.get<std::int64_t>();
   }
   out = std::move(m);
   return true;

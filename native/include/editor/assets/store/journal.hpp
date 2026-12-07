@@ -105,7 +105,9 @@ public:
   void append(const std::string &owner, const std::string &log, const std::string &line);
   void store(const std::string &owner, const std::string &pack, const std::vector<PackBlob> &blobs);
   void write_new(const NewFile &file) const;
-  void publish(const std::string &name, const std::string &line) const;
+  // `level` is the commit level for layouts on the commit path (create, recover, rotation), whose bytes the idle
+  // device flush covers; a background checkpoint publishes at Durability::Device.
+  void publish(const std::string &name, const std::string &line, Durability level) const;
   void install(const CheckpointPlan &plan, std::atomic<bool> &published) const;
   bool seal(const std::string &name);
   std::vector<std::string> unlink_names(const std::vector<std::string> &names) const;

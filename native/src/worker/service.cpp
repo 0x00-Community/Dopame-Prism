@@ -529,12 +529,16 @@ Json Service::open(const InFrame &in, ReadStatus status, RequestEnvelope &env) {
     env.durable = (method_flags(env.method) & kDurable) != 0;
     const Json &payload = payload_of(request);
     env.digest = payload_digest(kernel_, env.method, payload, in.binary);
-    if (payload.contains("document_id") && payload["document_id"].is_string()) {
-      env.document = payload["document_id"].get<std::string>();
+    // A target that is present but not a string names no document, so it can never match the one a receipt
+    // belongs to: the placeholder below is not a valid id and makes such a replay a conflict.
+    constexpr const char *kMalformed = "\x01malformed";
+    if (payload.contains("document_id")) {
+      env.document = payload["document_id"].is_string() ? payload["document_id"].get<std::string>() : kMalformed;
     }
     if (payload.contains("transaction") && payload["transaction"].is_object() &&
-        payload["transaction"].contains("document_id") && payload["transaction"]["document_id"].is_string()) {
-      env.nested = payload["transaction"]["document_id"].get<std::string>();
+        payload["transaction"].contains("document_id")) {
+      const Json &nested = payload["transaction"]["document_id"];
+      env.nested = nested.is_string() ? nested.get<std::string>() : kMalformed;
     }
   }
   return request;

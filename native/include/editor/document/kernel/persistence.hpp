@@ -176,7 +176,7 @@ private:
   std::uint64_t pack_bytes(const Document &doc) const;
   void log_request(const ReceiptRecord &record, bool sync, const char *point);
   void read_requests(std::vector<std::string> &lines);
-  void migrate(JournalLayouts &layouts);
+  void migrate(JournalLayouts &layouts, const std::set<std::string> &retiring);
   void collect(const std::string &journal, const JournalGenerations &generations, const Manifest &latest);
   bool latest(const JournalGenerations &generations, Manifest &out, std::string &why) const;
   JournalLayouts layouts() const;
@@ -185,8 +185,9 @@ private:
   void publish(const Manifest &m) const;
   void open_tail(Document &doc, std::uint64_t base_revision);
   void retire(const std::string &journal, const std::vector<std::string> &ids, const std::vector<std::string> &files,
-              const char *reason, const ReceiptRecord *receipt);
-  std::vector<std::string> remove_journal(const std::string &journal, const std::vector<std::string> &also);
+              const char *reason, const ReceiptRecord *receipt, const std::vector<std::string> &keep = {});
+  std::vector<std::string> remove_journal(const std::string &journal, const std::vector<std::string> &also,
+                                          const std::vector<std::string> &keep = {});
   std::vector<KeptFile> kept_files(DocumentTable &documents) const;
   Recovery open_journal(DocumentTable &documents, const std::string &journal, const std::string &asked,
                         const std::string &target, bool truncate_corrupt, const RequestStamp &request);

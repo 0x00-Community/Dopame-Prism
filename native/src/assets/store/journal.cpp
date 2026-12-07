@@ -274,15 +274,24 @@ void Journal::append(const std::string &owner, const std::string &log, const std
   int fd = writable(log);
   const std::string record = frame_wal_record(line);
   const off_t start = ::lseek(fd, 0, SEEK_END);
-  const bool written = write_torn(fd, record.data(), record.size(), "wal.mid_write");
-  int saved = errno;
-  if (written) {
-    (void)EDITOR_FAULT("wal.written");
-    if (synced(fd, commit_sync_, "wal.fsync")) {
-      (void)EDITOR_FAULT("wal.synced");
-      return;
-    }
+  bool written = false;
+  int saved = 0;
+  try {
+    written = write_torn(fd, record.data(), record.size(), "wal.mid_write");
     saved = errno;
+    if (written) {
+      (void)EDITOR_FAULT("wal.written");
+      if (synced(fd, commit_sync_, "wal.fsync")) {
+        (void)EDITOR_FAULT("wal.synced");
+        return;
+      }
+      saved = errno;
+    }
+  } catch (...) {
+    // Whatever left the write early, the bytes behind `start` are not a committed record: cut them off before
+    // anything else can be appended after them.
+    (void)roll_back(owner, fd, start);
+    throw;
   }
   const bool settled = roll_back(owner, fd, start);
   throw JournalFailure(std::string("journal: ") + (written ? "fsync" : "write") + " failed: " + std::strerror(saved) +
@@ -329,8 +338,17 @@ void Journal::append_request(const std::string &line, bool sync, const char *poi
   }
   const std::string record = frame_wal_record(line);
   const off_t start = ::lseek(fd, 0, SEEK_END);
-  const bool written = write_torn(fd, record.data(), record.size(), "requests.mid_write");
-  if (!written || (sync && !synced(fd, commit_sync_, "requests.fsync"))) {
+  bool ok = false;
+  try {
+    ok = write_torn(fd, record.data(), record.size(), "requests.mid_write") && (!sync || synced(fd, commit_sync_, "requests.fsync"));
+  } catch (...) {
+    // The partial record is cut off before the next request record goes in.
+    if (start >= 0) {
+      requests_end_ = start;
+    }
+    throw;
+  }
+  if (!ok) {
     const int saved = errno;
     const bool settled = start >= 0 && EDITOR_FAULT("requests.rollback") != fault::Action::Fail &&
                          ::ftruncate(fd, start) == 0 && sync_file(fd, commit_sync_);
@@ -461,7 +479,7 @@ void Journal::write_new(const NewFile &file) const {
   cleanup.commit();
 }
 
-void Journal::publish(const std::string &name, const std::string &line) const {
+void Journal::publish(const std::string &name, const std::string &line, Durability level) const {
   const std::string target = path(name);
   std::string temporary;
   UniqueFd fd = create_temporary(target, temporary);
@@ -470,7 +488,7 @@ void Journal::publish(const std::string &name, const std::string &line) const {
     tmp = TempFile(temporary);
   }
   const std::string record = frame_wal_record(line);
-  if (!fd || !write_all(fd.get(), record.data(), record.size()) || !synced(fd.get(), Durability::Device, "manifest.fsync")) {
+  if (!fd || !write_all(fd.get(), record.data(), record.size()) || !synced(fd.get(), level, "manifest.fsync")) {
     const int saved = errno;
     throw JournalFailure("journal: cannot write the layout " + name + ": " + std::strerror(saved) +
                              "; the previous layout stays in effect",
@@ -493,7 +511,7 @@ void Journal::publish(const std::string &name, const std::string &line) const {
       tmp.commit();
     }
     (void)EDITOR_FAULT("manifest.linked");
-    if (EDITOR_FAULT("manifest.dir_sync") == fault::Action::Fail || !sync_directory(dir_, Durability::Device)) {
+    if (EDITOR_FAULT("manifest.dir_sync") == fault::Action::Fail || !sync_directory(dir_, level)) {
       const int saved = errno ? errno : EIO;
       throw JournalFailure("journal: the layout " + name + " was published but " + dir_ + " could not be synced: " +
                                std::strerror(saved) + "; it may or may not survive a power loss",
@@ -524,7 +542,7 @@ void Journal::install(const CheckpointPlan &plan, std::atomic<bool> &published) 
       throw JournalFailure("journal: cannot sync " + dir_ + " after writing the checkpoint: " + std::strerror(saved), true);
     }
     (void)EDITOR_FAULT("checkpoint.temp");
-    publish(plan.manifest, plan.manifest_line);
+    publish(plan.manifest, plan.manifest_line, Durability::Device);
   } catch (const JournalFailure &e) {
     if (e.settled()) {
       (void)unlink_names(written);
@@ -585,14 +603,21 @@ void Journal::store(const std::string &owner, const std::string &pack, const std
   refuse_broken(owner);
   int fd = writable(pack);
   const off_t start = ::lseek(fd, 0, SEEK_END);
-  const bool written = write_blobs(fd, blobs);
-  int saved = errno;
-  if (written) {
-    if (synced(fd, commit_sync_, "pack.fsync")) {
-      (void)EDITOR_FAULT("pack.synced");
-      return;
-    }
+  bool written = false;
+  int saved = 0;
+  try {
+    written = write_blobs(fd, blobs);
     saved = errno;
+    if (written) {
+      if (synced(fd, commit_sync_, "pack.fsync")) {
+        (void)EDITOR_FAULT("pack.synced");
+        return;
+      }
+      saved = errno;
+    }
+  } catch (...) {
+    (void)roll_back(owner, fd, start);
+    throw;
   }
   const bool settled = roll_back(owner, fd, start);
   throw JournalFailure(std::string("journal: tile pack ") + (written ? "fsync" : "write") + " failed: " +

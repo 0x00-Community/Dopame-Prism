@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import * as actions from '../../../actions/index.ts'
 import { store, useApp } from '../../../state/store.ts'
+import type { KeptFile } from '../../../model/wire/snapshot.ts'
 import { fileSize, keptReason, keptTotal } from '../../../model/journalHealth.ts'
 import { Check } from '../../widgets/widgets.tsx'
 import { DialogFrame } from '../frame.tsx'
@@ -8,8 +9,11 @@ import { DialogFrame } from '../frame.tsx'
 export function RecoveryFilesDialog() {
   const files = useApp((s) => s.keptFiles)
   const back = useApp((s) => s.keptFromRecover)
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
-  const [confirming, setConfirming] = useState(false)
+  // Older-format files may still be a document that could not be taken over yet, so they start unchosen.
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set(files.filter((f) => f.reason === 'older format').map((f) => f.name)))
+  // The confirm step deletes exactly the files it shows, even if the list refreshes underneath it.
+  const [confirming, setConfirming] = useState<readonly KeptFile[] | null>(null)
+  const [busy, setBusy] = useState(false)
   const chosen = files.filter((f) => !skipped.has(f.name))
   const bytes = keptTotal(chosen)
   const close = () => {
@@ -23,17 +27,26 @@ export function RecoveryFilesDialog() {
   }
   if (confirming) {
     const remove = () => {
-      const names = chosen.map((f) => f.name)
-      setConfirming(false)
-      setSkipped(new Set())
-      void actions.cleanUpRecoveryFiles(names).then(() => {
+      if (busy) return
+      setBusy(true)
+      void actions.cleanUpRecoveryFiles(confirming.map((f) => f.name)).then(() => {
+        setBusy(false)
+        setConfirming(null)
+        setSkipped(new Set())
         if (store.state.keptFiles.length === 0) close()
       })
     }
     return (
-      <DialogFrame title="Dopame Prism" label="Recovery Files" alert body="dialog-body" buttons={{ ok: { label: 'Delete', run: remove }, cancel: { label: 'Back', run: () => setConfirming(false) } }}>
+      <DialogFrame
+        title="Dopame Prism"
+        label="Recovery Files"
+        alert
+        destructive
+        body="dialog-body"
+        buttons={{ ok: { label: 'Delete', run: remove, disabled: busy }, cancel: { label: 'Back', run: () => !busy && setConfirming(null) } }}
+      >
         <p>
-          Delete {chosen.length} recovery {chosen.length === 1 ? 'file' : 'files'} ({fileSize(bytes)})?
+          Delete {confirming.length} recovery {confirming.length === 1 ? 'file' : 'files'} ({fileSize(keptTotal(confirming))})?
         </p>
         <p className="muted">Edits that only these files hold cannot be recovered afterwards. This cannot be undone.</p>
       </DialogFrame>
@@ -43,7 +56,7 @@ export function RecoveryFilesDialog() {
     <DialogFrame
       title="Recovery Files"
       body="dialog-body column"
-      buttons={{ ok: { label: 'Delete…', run: () => setConfirming(true), disabled: chosen.length === 0 }, cancel: { label: back ? 'Back' : 'Close', run: close } }}
+      buttons={{ ok: { label: 'Delete…', run: () => setConfirming(chosen), disabled: chosen.length === 0 }, cancel: { label: back ? 'Back' : 'Close', run: close } }}
     >
       {files.length === 0 ? (
         <span>No recovery files are kept. Every recovery file belongs to an open or listed document.</span>

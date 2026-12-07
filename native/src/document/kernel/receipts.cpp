@@ -95,7 +95,9 @@ bool receipt_from_json(const Json &j, ReceiptRecord &out) {
     return false;
   }
   out.revision = j.contains("revision") ? j["revision"].get<std::uint64_t>() : 0;
-  if (j.contains("time_ms") && !j["time_ms"].is_number_integer()) {
+  if (j.contains("time_ms") &&
+      (!j["time_ms"].is_number_integer() ||
+       (j["time_ms"].is_number_unsigned() && j["time_ms"].get<std::uint64_t>() > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())))) {
     return false;
   }
   out.time_ms = j.contains("time_ms") ? j["time_ms"].get<std::int64_t>() : 0;
@@ -184,6 +186,7 @@ void ReceiptIndex::rename(const std::string &from, const std::string &to) {
   auto it = windows_.find(from);
   if (it == windows_.end()) {
     aliases_[from] = to;
+    flatten(from, to);
     return;
   }
   std::deque<std::string> keys = std::move(it->second);
@@ -197,6 +200,21 @@ void ReceiptIndex::rename(const std::string &from, const std::string &to) {
   std::deque<std::string> &into = windows_[to];
   into.insert(into.begin(), keys.begin(), keys.end());
   aliases_[from] = to;
+  flatten(from, to);
+}
+
+void ReceiptIndex::flatten(const std::string &from, const std::string &to) {
+  // Every earlier name points straight at the newest one, so a document recovered many times still resolves in one
+  // step however long its history of names is.
+  for (auto &kv : aliases_) {
+    if (kv.second == from) {
+      kv.second = to;
+    }
+  }
+  auto self = aliases_.find(to);
+  if (self != aliases_.end() && self->second == to) {
+    aliases_.erase(self);
+  }
 }
 
 void ReceiptIndex::drop(const std::string &journal) {

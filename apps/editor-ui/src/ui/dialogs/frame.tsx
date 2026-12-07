@@ -33,6 +33,8 @@ export interface DialogFrameProps {
   readonly layout?: 'side' | 'own'
   readonly passthrough?: boolean
   readonly alert?: boolean
+  /** Enter does not press OK: for steps whose OK deletes something. */
+  readonly destructive?: boolean
   readonly children?: ReactNode
 }
 
@@ -224,7 +226,7 @@ function useAlt(): boolean {
   return alt
 }
 
-export function DialogFrame({ id, title, label, buttons, className, body = 'dialog-body column', layout = 'side', passthrough, alert, children }: DialogFrameProps) {
+export function DialogFrame({ id, title, label, buttons, className, body = 'dialog-body column', layout = 'side', passthrough, alert, destructive, children }: DialogFrameProps) {
   const [key] = useState(() => id ?? store.state.dialog ?? title)
   const box = useRef<HTMLDivElement>(null)
   const back = useRef<HTMLDivElement>(null)
@@ -240,8 +242,8 @@ export function DialogFrame({ id, title, label, buttons, className, body = 'dial
     ok.run()
   }
   const runCancel = () => (cancel ? cancel.run() : close())
-  const latest = useRef({ ok: runOk, cancel: runCancel })
-  latest.current = { ok: runOk, cancel: runCancel }
+  const latest = useRef({ ok: runOk, cancel: runCancel, destructive: !!destructive })
+  latest.current = { ok: runOk, cancel: runCancel, destructive: !!destructive }
   const keyed = buttons !== undefined
   useEffect(() => {
     const release = keyed ? holdCancel(() => latest.current.cancel()) : null
@@ -250,6 +252,7 @@ export function DialogFrame({ id, title, label, buttons, className, body = 'dial
     const enter = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.isComposing || !keyed || !top() || inText(e.target)) return
       if (store.state.picker && !box.current?.classList.contains('color-picker')) return
+      if (latest.current.destructive) return
       e.preventDefault()
       setTimeout(() => latest.current.ok(), 0)
     }

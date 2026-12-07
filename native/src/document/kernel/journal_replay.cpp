@@ -162,15 +162,17 @@ std::string text(const Json &v, const char *what) {
 }
 
 std::int64_t time_value(const Json &v) {
-  if (v.is_number_integer()) {
-    return v.get<std::int64_t>();
-  }
+  // Unsigned first: is_number_integer() holds for unsigned values too, and reading one above INT64_MAX as signed
+  // would wrap it.
   if (v.is_number_unsigned()) {
     const std::uint64_t u = v.get<std::uint64_t>();
     if (u > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
       damage("time_ms is out of range");
     }
     return static_cast<std::int64_t>(u);
+  }
+  if (v.is_number_integer()) {
+    return v.get<std::int64_t>();
   }
   damage(v.is_number_float() ? "time_ms is not a whole number" : "time_ms is not a number");
 }
@@ -500,8 +502,19 @@ RecordDelta decode_record(Json &rec, const Replay &r, bool legacy, const PackSet
       }
     }
   }
-  if (d.kind == RecordKind::Recover && (d.from.empty() || d.to.empty() || d.from == d.to)) {
-    damage("the recovery record does not name both documents");
+  if (d.kind == RecordKind::Recover) {
+    if (d.from.empty() || d.to.empty() || d.from == d.to) {
+      damage("the recovery record does not name both documents");
+    }
+    // A recovery only renames: a field that changes document content does not belong in it.
+    constexpr const char *kAllowed[] = {"kind", "document_id", "from", "to", "revision", "journal_id", "time_ms",
+                                        "request"};
+    for (auto it = rec.begin(); it != rec.end(); ++it) {
+      if (std::none_of(std::begin(kAllowed), std::end(kAllowed),
+                       [&](const char *k) { return it.key() == k; })) {
+        damage("the recovery record carries " + it.key());
+      }
+    }
   }
   if (const Json *v = field(rec, "transaction_id")) {
     d.transaction_id = text(*v, "transaction_id");
@@ -888,7 +901,9 @@ bool frame_incomplete(const char *text, std::size_t size, std::size_t pos, bool 
     return false;
   }
   ++at;
-  return size - at < length + 1;
+  // A torn append is a prefix of one frame, and a frame holds its only newline at its end: a shorter remainder that
+  // already has a newline is a damaged record, not an interrupted one.
+  return size - at < length + 1 && std::memchr(text + at, '\n', size - at) == nullptr;
 }
 
 struct LogScan {
@@ -1063,12 +1078,10 @@ JournalRead read_journal(const Journal &journal, const Manifest &m, const PackSe
     lr.size = f.size();
     lr.read = true;
     out.bytes += f.size();
-    if (e.sealed && e.end > f.size()) {
-      out.damage = Damage{e.name, f.size(), e.name + " is shorter than its recorded end", i};
-      out.logs.push_back(lr);
-      break;
-    }
-    const std::size_t limit = e.sealed ? static_cast<std::size_t>(e.end) : f.size();
+    // A sealed log that lost its end still holds whole records before the loss: they replay, and the damage is
+    // placed after the last of them.
+    const bool shortened = e.sealed && e.end > f.size();
+    const std::size_t limit = e.sealed && !shortened ? static_cast<std::size_t>(e.end) : f.size();
     std::size_t from = 0;
     const bool last = i + 1 == m.logs.size();
     if (!e.legacy) {
@@ -1092,6 +1105,9 @@ JournalRead read_journal(const Journal &journal, const Manifest &m, const PackSe
     LogScan scan;
     replay_log(r, text, limit, from, e.legacy, last && !e.sealed, packs, e.name, out.damage, scan);
     lr.valid = scan.valid;
+    if (shortened && (out.damage.empty() || (out.damage.file == e.name && out.damage.offset == scan.valid))) {
+      out.damage = Damage{e.name, scan.valid, e.name + " is shorter than its recorded end", i};
+    }
     r.next.clear();
     if (e.legacy && !m.adopted.empty()) {
       r.public_id = m.adopted;

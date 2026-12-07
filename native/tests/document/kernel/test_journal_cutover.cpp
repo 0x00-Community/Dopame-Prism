@@ -2,6 +2,8 @@
 #include "harness.hpp"
 #include "journal_stack.hpp"
 
+#include "editor/document/kernel/receipts.hpp"
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -296,11 +298,23 @@ TEST(cutover_cleanup_of_quarantined_files_keeps_the_recovered_document) {
     REQUIRE(s.commit(to, 3, fill(b.layer, 110, 20), "cx-after-2").ok());
     s.settle(to);
     const Json list = journals(s);
-    REQUIRE(kept_names(list).count(name) == 1);
-    Call done = s.call("journal.cleanup", {{"files", Json::array({name})}});
+    const std::set<std::string> kept = kept_names(list);
+    REQUIRE(kept.count(name) == 1);
+    // The damaged log's pack is kept with it even though the checkpoint no longer needs any of its tiles.
+    const std::string pack = name.substr(0, name.size() - 5) + ".jpack";
+    if (exists(journal_dir(temp.path()) + "/" + pack)) {
+      CHECK(kept.count(pack) == 1);
+    }
+    Json names = Json::array();
+    for (const std::string &k : kept) {
+      names.push_back(k);
+    }
+    Call done = s.call("journal.cleanup", {{"files", names}});
     REQUIRE(done.ok());
-    CHECK_EQ(done.result()["removed"].size(), std::size_t{1});
-    CHECK_EQ(done.result()["removed"][0].value("reason", ""), std::string("quarantined"));
+    CHECK_EQ(done.result()["removed"].size(), kept.size());
+    for (const Json &r : done.result()["removed"]) {
+      CHECK_EQ(r.value("reason", ""), std::string("quarantined"));
+    }
     REQUIRE(s.commit(to, 4, fill(b.layer, 120, 30), "cx-after-3").ok());
   }
   CHECK(!exists(log));
@@ -398,7 +412,8 @@ TEST(cutover_a_kill_while_compacting_the_request_log_keeps_every_receipt) {
 }
 
 TEST(cutover_a_kill_while_adopting_an_older_journal_leaves_it_adoptable) {
-  for (const char *point : {"manifest.temp", "manifest.linked", "dir.synced", "manifest.published"}) {
+  // dir.synced is not listed: the startup directory sync reaches it before adoption does.
+  for (const char *point : {"manifest.temp", "manifest.linked", "manifest.published"}) {
     test_support::TempDir temp("editor-cutover-adopt-kill");
     std::string reference;
     Base b;
@@ -571,4 +586,363 @@ TEST(cutover_out_of_memory_at_each_journal_phase_leaves_a_usable_journal) {
     REQUIRE(rec.ok());
     CHECK(tiles(t, rec.result()["document_id"]) == painted);
   }
+}
+
+namespace {
+
+std::set<std::string> artifact_names(const std::string &dir) {
+  std::set<std::string> out;
+  for (const auto &e : std::filesystem::directory_iterator(dir)) {
+    const std::string name = e.path().filename().string();
+    const JournalFileKind kind = journal_file_kind(name);
+    if (kind == JournalFileKind::Manifest || kind == JournalFileKind::Log || kind == JournalFileKind::Pack ||
+        kind == JournalFileKind::Legacy) {
+      out.insert(name);
+    }
+  }
+  return out;
+}
+
+void append_frame(const std::string &path, const Json &record) {
+  std::ofstream(path, std::ios::binary | std::ios::app) << frame_wal_record(record.dump());
+}
+
+}
+
+TEST(cutover_an_append_that_throws_midway_is_cut_off_before_the_next_commit) {
+  for (const char *point : {"wal.mid_write", "wal.written"}) {
+    test_support::TempDir temp("editor-cutover-append-throw");
+    Base b;
+    std::string painted;
+    {
+      JournalStack s(temp.path());
+      b = prepare(s);
+      {
+        ArmedFault oom(point, 1, FaultMode::Throw);
+        Call failed = s.commit(b.doc, 2, fill(b.layer, 60, 140), "cx-thrown");
+        REQUIRE(test_support::fault_hits(point) == 1);
+        CHECK(!failed.ok());
+      }
+      Call next = s.commit(b.doc, 2, fill(b.layer, 90, 30), "cx-next");
+      REQUIRE(next.ok());
+      painted = tiles(s, b.doc);
+    }
+    for (int round = 0; round < 2; ++round) {
+      JournalStack s(temp.path());
+      const Json list = journals(s);
+      const Json *entry = listed(list, b.doc);
+      REQUIRE(entry != nullptr);
+      CHECK(!entry->contains("damaged"));
+      CHECK_EQ((*entry)["revision"].get<std::uint64_t>(), std::uint64_t{3});
+      if (round == 1) {
+        Call rec = s.call("document.recover", {{"journal_id", b.doc}});
+        REQUIRE(rec.ok());
+        CHECK(tiles(s, rec.result()["document_id"]) == painted);
+        CHECK(s.call("request.status", {{"idempotency_key", "cx-thrown"}}).result().value("status", "") != "committed");
+      }
+    }
+  }
+}
+
+TEST(cutover_a_damaged_checkpoint_layout_leaves_the_older_generation_on_disk) {
+  test_support::TempDir temp("editor-cutover-verify-gc");
+  PowerCut cut(temp.path());
+  const int exit = run_child([&] {
+    JournalStack s(temp.path());
+    Base b = prepare(s);
+    s.kernel.persistence().set_compaction(1, 0.0);
+    test_support::arm_fault("checkpoint.installed", 1, FaultMode::Exit);
+    need(s.commit(b.doc, 2, fill(b.layer, 60, 140), "cx-cut").ok(), "commit");
+    s.settle(b.doc);
+  });
+  if (!killed(exit, "checkpoint.installed", __FILE__, __LINE__)) {
+    return;
+  }
+  const std::string after = cut.survivor();
+  const std::string dir = journal_dir(after);
+  std::vector<std::string> manifests;
+  for (const std::string &name : artifact_names(dir)) {
+    if (journal_file_kind(name) == JournalFileKind::Manifest) {
+      manifests.push_back(name);
+    }
+  }
+  REQUIRE(manifests.size() >= 2);
+  std::sort(manifests.begin(), manifests.end(), [](const std::string &a, const std::string &b) {
+    std::string ja;
+    std::string jb;
+    std::uint64_t ga = 0;
+    std::uint64_t gb = 0;
+    parse_manifest_name(a, ja, ga);
+    parse_manifest_name(b, jb, gb);
+    return ga < gb;
+  });
+  const std::vector<Json> layout = test_support::wal_json(dir + "/" + manifests.back());
+  REQUIRE(!layout.empty());
+  const std::string checkpoint = dir + "/" + layout[0]["logs"][0]["name"].get<std::string>();
+  {
+    std::fstream f(checkpoint, std::ios::in | std::ios::out | std::ios::binary);
+    f.seekp(-30, std::ios::end);
+    f.put('#');
+  }
+  const std::set<std::string> before = artifact_names(dir);
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(after);
+    const Json list = journals(s);
+    REQUIRE(list["journals"].size() == 1);
+    CHECK(list["journals"][0].contains("damaged"));
+    const std::set<std::string> now = artifact_names(dir);
+    for (const std::string &name : before) {
+      if (now.count(name) == 0) {
+        testing::report(__FILE__, __LINE__, "round " + std::to_string(round) + ": startup removed " + name);
+      }
+    }
+  }
+}
+
+TEST(cutover_an_interrupted_discard_of_an_adopted_journal_is_not_adopted_again) {
+  test_support::TempDir temp("editor-cutover-legacy-discard");
+  Base b;
+  {
+    JournalStack s(temp.path());
+    b = prepare(s);
+  }
+  const std::string dir = journal_dir(temp.path());
+  const std::vector<std::string> legacy = test_support::make_legacy(dir, b.doc, {1});
+  REQUIRE(legacy.size() == 2);
+  PowerCut cut(temp.path());
+  const int exit = run_child([&] {
+    JournalStack s(temp.path());
+    need(listed(journals(s), b.doc) != nullptr, "adopted");
+    // The first directory sync of the discard follows the unlink of its layout file.
+    test_support::arm_fault("dir.synced", 1, FaultMode::Exit);
+    (void)s.call("journal.discard", {{"journal_id", b.doc}}, "cx-discard");
+  });
+  if (!killed(exit, "the discard's layout unlink", __FILE__, __LINE__)) {
+    return;
+  }
+  const std::string after = cut.survivor();
+  const std::string survivor_dir = journal_dir(after);
+  bool layout_left = false;
+  for (const std::string &name : artifact_names(survivor_dir)) {
+    layout_left = layout_left || journal_file_kind(name) == JournalFileKind::Manifest;
+  }
+  CHECK(!layout_left);
+  REQUIRE(exists(survivor_dir + "/" + b.doc + ".wal"));
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(after);
+    const Json list = journals(s);
+    CHECK(list["journals"].empty());
+    CHECK(kept_names(list).empty());
+    CHECK_EQ(list["health"].value("status", ""), std::string("ok"));
+    CHECK(list["health"]["adopted"].empty());
+    CHECK_EQ(s.call("request.status", {{"idempotency_key", "cx-discard"}}).result().value("status", ""),
+             std::string("committed"));
+  }
+  for (const std::string &name : legacy) {
+    CHECK(!exists(survivor_dir + "/" + name));
+  }
+  CHECK(!exists(survivor_dir + "/" + b.doc + ".pack"));
+}
+
+TEST(cutover_a_half_renamed_older_journal_with_two_full_packs_is_not_adopted) {
+  test_support::TempDir temp("editor-cutover-two-packs");
+  Base b;
+  {
+    JournalStack s(temp.path());
+    b = prepare(s);
+  }
+  const std::string dir = journal_dir(temp.path());
+  test_support::make_legacy(dir, b.doc);
+  append_frame(dir + "/" + b.doc + ".wal", Json{{"kind", "recover"}, {"document_id", b.doc}, {"from", b.doc}, {"to", "D7"},
+                                               {"revision", 2}, {"journal_id", "j-2"}, {"time_ms", 1}});
+  std::filesystem::rename(dir + "/" + b.doc + ".wal", dir + "/D7.wal");
+  std::ofstream(dir + "/D7.pack", std::ios::binary) << "tiles of some other document";
+  const std::set<std::string> planted{"D7.wal", "D7.pack", b.doc + ".pack"};
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(temp.path());
+    const Json list = journals(s);
+    CHECK(list["journals"].empty());
+    CHECK(kept_names(list) == planted);
+    for (const Json &k : list["health"]["kept_files"]) {
+      CHECK_EQ(k.value("reason", ""), std::string("older format"));
+    }
+    for (const std::string &name : planted) {
+      CHECK(exists(dir + "/" + name));
+    }
+  }
+  CHECK_EQ(test_support::file_text(dir + "/D7.pack"), std::string("tiles of some other document"));
+}
+
+TEST(cutover_a_last_frame_with_a_longer_length_is_damage_not_a_torn_write) {
+  test_support::TempDir temp("editor-cutover-length");
+  Base b;
+  {
+    JournalStack s(temp.path());
+    b = prepare(s);
+  }
+  const std::string log = test_support::tail_log(journal_dir(temp.path()), b.doc);
+  std::string text = test_support::file_text(log);
+  const std::size_t last = text.rfind("R1 ", text.size() - 2);
+  REQUIRE(last != std::string::npos);
+  const std::size_t space = text.find(' ', last + 3);
+  const std::uint64_t length = std::stoull(text.substr(last + 3, space - last - 3));
+  text.replace(last + 3, space - last - 3, std::to_string(length + 7));
+  std::ofstream(log, std::ios::binary | std::ios::trunc) << text;
+  JournalStack s(temp.path());
+  const Json list = journals(s);
+  const Json *entry = listed(list, b.doc);
+  REQUIRE(entry != nullptr);
+  CHECK(entry->contains("damaged"));
+  CHECK_EQ(s.call("document.recover", {{"journal_id", b.doc}}).code(), std::string("INTERRUPTED"));
+}
+
+TEST(cutover_a_recovery_record_that_changes_content_or_overflows_time_is_damage) {
+  const Json extras[] = {Json{{"canvas", {{"width", 1}, {"height", 1}}}},
+                         Json{{"time_ms", static_cast<std::uint64_t>(UINT64_MAX)}}};
+  for (const Json &extra : extras) {
+    test_support::TempDir temp("editor-cutover-recover-fields");
+    Base b;
+    {
+      JournalStack s(temp.path());
+      b = prepare(s);
+    }
+    Json record{{"kind", "recover"}, {"document_id", b.doc}, {"from", b.doc}, {"to", "D99"},
+                {"revision", 2},     {"journal_id", "j-2"},  {"time_ms", 1}};
+    for (auto it = extra.begin(); it != extra.end(); ++it) {
+      record[it.key()] = it.value();
+    }
+    const std::string log = test_support::tail_log(journal_dir(temp.path()), b.doc);
+    append_frame(log, record);
+    JournalStack s(temp.path());
+    const Json list = journals(s);
+    const Json *entry = listed(list, b.doc);
+    if (!entry || !entry->contains("damaged") || (*entry)["revision"] != 2) {
+      testing::report(__FILE__, __LINE__, extra.dump() + " -> " + (entry ? entry->dump() : std::string("not listed")).substr(0, 400));
+    }
+  }
+}
+
+TEST(cutover_a_malformed_target_on_a_retry_is_a_conflict) {
+  test_support::TempDir temp("editor-cutover-malformed-target");
+  JournalStack s(temp.path());
+  Base a = prepare(s);
+  REQUIRE(s.commit(a.doc, 2, fill(a.layer, 70, 9), "cx-target").ok());
+  for (const Json &bad : {Json(17), Json(nullptr), Json::array()}) {
+    Json t{{"schema_version", "1.0"},
+           {"transaction_id", "cx-target"},
+           {"document_id", bad},
+           {"expected_revision", 2},
+           {"origin", "human"},
+           {"label", "test"},
+           {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+           {"operations", fill(a.layer, 70, 9)}};
+    CHECK_EQ(s.call("edit.commit", {{"document_id", a.doc}, {"transaction", t}}, "cx-target").code(),
+             std::string("IDEMPOTENCY_CONFLICT"));
+    t["document_id"] = a.doc;
+    CHECK_EQ(s.call("edit.commit", {{"document_id", bad}, {"transaction", t}}, "cx-target").code(),
+             std::string("IDEMPOTENCY_CONFLICT"));
+  }
+}
+
+TEST(cutover_aliases_resolve_in_one_step_after_many_recoveries) {
+  ReceiptIndex index;
+  for (int i = 1; i < 80; ++i) {
+    index.rename("D" + std::to_string(i), "D" + std::to_string(i + 1));
+  }
+  CHECK_EQ(index.alias("D1"), std::string("D80"));
+  CHECK_EQ(index.alias("D40"), std::string("D80"));
+  CHECK_EQ(index.alias("D80"), std::string("D80"));
+}
+
+TEST(cutover_a_discard_that_fails_after_its_record_fences_the_journal) {
+  test_support::TempDir temp("editor-cutover-discard-fence");
+  Base b;
+  {
+    JournalStack s(temp.path());
+    b = prepare(s);
+  }
+  {
+    JournalStack s(temp.path());
+    {
+      ArmedFault oom("discard.recorded", 1, FaultMode::Throw);
+      Call failed = s.call("journal.discard", {{"journal_id", b.doc}}, "cx-discard");
+      REQUIRE(test_support::fault_hits("discard.recorded") == 1);
+      CHECK(!failed.ok());
+    }
+    Call rec = s.call("document.recover", {{"journal_id", b.doc}});
+    CHECK(!rec.ok());
+  }
+  JournalStack s(temp.path());
+  CHECK(listed(journals(s), b.doc) == nullptr);
+  CHECK(!s.call("document.recover", {{"journal_id", b.doc}}).ok());
+}
+
+TEST(cutover_closing_a_recovered_document_keeps_the_files_set_aside_after_damage) {
+  test_support::TempDir temp("editor-cutover-close-keeps");
+  Base b;
+  {
+    JournalStack s(temp.path());
+    b = prepare(s);
+    REQUIRE(s.commit(b.doc, 2, fill(b.layer, 60, 140), "cx-first").ok());
+  }
+  const std::string dir = journal_dir(temp.path());
+  const std::string log = test_support::tail_log(dir, b.doc);
+  {
+    std::fstream f(log, std::ios::in | std::ios::out | std::ios::binary);
+    f.seekp(-20, std::ios::end);
+    f.put('#');
+  }
+  std::set<std::string> kept;
+  {
+    JournalStack s(temp.path());
+    Call rec = s.call("document.recover", {{"journal_id", b.doc}, {"truncate_corrupt", true}});
+    REQUIRE(rec.ok());
+    const std::string to = rec.result()["document_id"];
+    s.kernel.persistence().set_compaction(1, 0.0);
+    REQUIRE(s.commit(to, 2, fill(b.layer, 100, 10), "cx-after").ok());
+    s.settle(to);
+    kept = kept_names(journals(s));
+    REQUIRE(kept.count(std::filesystem::path(log).filename().string()) == 1);
+    REQUIRE(s.call("document.close", {{"document_id", to}}).ok());
+  }
+  for (const std::string &name : kept) {
+    CHECK(exists(dir + "/" + name));
+  }
+  for (int round = 0; round < 2; ++round) {
+    JournalStack s(temp.path());
+    const Json list = journals(s);
+    CHECK(list["journals"].empty());
+    CHECK(kept_names(list) == kept);
+  }
+}
+
+TEST(cutover_a_sealed_log_that_lost_its_end_still_recovers_the_records_before_the_loss) {
+  test_support::TempDir temp("editor-cutover-shortened");
+  Base b;
+  {
+    JournalStack s(temp.path());
+    b = prepare(s);
+  }
+  const std::string dir = journal_dir(temp.path());
+  const std::string first = test_support::tail_log(dir, b.doc);
+  std::string to;
+  {
+    JournalStack s(temp.path());
+    Call rec = s.call("document.recover", {{"journal_id", b.doc}});
+    REQUIRE(rec.ok());
+    to = rec.result()["document_id"];
+    REQUIRE(s.commit(to, 2, fill(b.layer, 100, 10), "cx-after").ok());
+  }
+  REQUIRE(test_support::tail_log(dir, to) != first);
+  std::filesystem::resize_file(first, std::filesystem::file_size(first) - 10);
+  JournalStack s(temp.path());
+  const Json list = journals(s);
+  REQUIRE(list["journals"].size() == 1);
+  const Json &entry = list["journals"][0];
+  REQUIRE(entry.contains("damaged"));
+  CHECK(entry.value("recoverable", false));
+  CHECK_EQ(entry["revision"].get<std::uint64_t>(), std::uint64_t{1});
+  Call rec = s.call("document.recover", {{"journal_id", entry["journal_id"]}, {"truncate_corrupt", true}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["revision"].get<std::uint64_t>(), std::uint64_t{1});
 }

@@ -249,7 +249,7 @@ Manifest Persistence::layout_of(const Document &doc, std::uint64_t generation) c
 }
 
 void Persistence::publish(const Manifest &m) const {
-  journal_.publish(manifest_name(m.journal, m.generation), dump_line(manifest_json(m)));
+  journal_.publish(manifest_name(m.journal, m.generation), dump_line(manifest_json(m)), journal_.commit_sync());
 }
 
 void Persistence::open_tail(Document &doc, std::uint64_t base_revision) {
@@ -483,13 +483,21 @@ void Persistence::finish(Document &doc, JournalCompaction &job) {
   if (!job.published.load()) {
     return;
   }
-  doc.chain.logs = {job.layout.logs.front(), doc.chain.logs.back()};
-  doc.chain.packs = job.layout.packs;
-  for (const std::string &hex : job.copied) {
-    doc.chain.where[hex] = job.plan.pack.name;
-  }
-  for (auto it = doc.chain.where.begin(); it != doc.chain.where.end();) {
-    it = doc.packed.count(it->first) == 0 ? doc.chain.where.erase(it) : std::next(it);
+  // The layout is on disk now, so the chain has to follow it without failing halfway: the planned layout already
+  // holds {checkpoint log, current tail} (nothing changes the tail entry while the job runs), and swapping it in
+  // cannot throw.
+  doc.chain.logs.swap(job.layout.logs);
+  doc.chain.packs.swap(job.layout.packs);
+  try {
+    for (const std::string &hex : job.copied) {
+      doc.chain.where[hex] = job.plan.pack.name;
+    }
+    for (auto it = doc.chain.where.begin(); it != doc.chain.where.end();) {
+      it = doc.packed.count(it->first) == 0 ? doc.chain.where.erase(it) : std::next(it);
+    }
+  } catch (...) {
+    // `where` only decides which packs the next checkpoint keeps; a missing or stale entry makes it copy that
+    // tile again, which is safe.
   }
 }
 
@@ -689,17 +697,21 @@ void Persistence::abandon(Document &doc, bool published) {
     return;
   }
   std::vector<std::string> names;
-  if (published) {
-    names.push_back(manifest_name(doc.chain.journal, doc.chain.generation));
-  }
   for (const LogEntry &l : doc.chain.logs) {
     journal_.close(l.name);
     journal_.close(l.pack);
     names.push_back(l.name);
     names.push_back(l.pack);
   }
-  (void)journal_.unlink_names(names);
-  (void)journal_.sync_dir();
+  // The data goes only once no layout that names it can be left on disk; otherwise startup finds a layout whose
+  // files are whole and recovers it.
+  const bool unlisted =
+      !published || (journal_.unlink_names({manifest_name(doc.chain.journal, doc.chain.generation)}).empty() &&
+                     journal_.sync_dir());
+  if (unlisted) {
+    (void)journal_.unlink_names(names);
+    (void)journal_.sync_dir();
+  }
   doc.chain = JournalChain{};
   doc.packed.clear();
 }
@@ -824,13 +836,26 @@ void Persistence::remove(Document &doc) {
       legacy.push_back(p);
     }
   }
+  // Files set aside after damage outlive the close: they may hold later edits, and only Recovery Files removes them.
+  const std::vector<std::string> keep = doc.chain.retained;
   try {
-    retire(doc.chain.journal, ids, legacy, "close", nullptr);
+    retire(doc.chain.journal, ids, legacy, "close", nullptr, keep);
   } catch (const std::exception &e) {
-    std::fprintf(stderr, "[editor-worker] closing %s: the retirement of its journal was not recorded: %s\n",
+    if (retiring_.count(doc.chain.journal) == 0) {
+      // Nothing was recorded, so nothing may go: the journal stays and is offered for recovery like any other.
+      std::fprintf(stderr, "[editor-worker] closing %s kept its journal: the retirement could not be recorded: %s\n",
+                   doc.id.c_str(), e.what());
+      JournalCatalogEntry entry;
+      entry.journal = doc.chain.journal;
+      entry.ids = ids;
+      catalog_[doc.id] = std::move(entry);
+      doc.chain = JournalChain{};
+      return;
+    }
+    std::fprintf(stderr, "[editor-worker] closing %s: the retirement of its journal may not be on disk: %s\n",
                  doc.id.c_str(), e.what());
   }
-  const std::vector<std::string> failed = remove_journal(doc.chain.journal, legacy);
+  const std::vector<std::string> failed = remove_journal(doc.chain.journal, legacy, keep);
   if (!failed.empty()) {
     health_.remove_failed.push_back(doc.id);
     std::fprintf(stderr, "[editor-worker] closing %s kept its journal: %s could not be removed\n", doc.id.c_str(),
